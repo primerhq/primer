@@ -27,15 +27,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
+import shutil
+import stat
+import tempfile
 import time
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from primer.model.except_ import SubprocessTimeoutError
+from primer.model.except_ import BadRequestError, SubprocessTimeoutError
 from primer.model.workspace_session import (
     AgentBinding,
     SessionInfo,
@@ -59,6 +63,7 @@ from primer.workspace.state_helpers import (
     validate_session_id as _validate_session_id,
     validate_sha as _validate_sha,
 )
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import _curated_subprocess_env
 
 
@@ -85,6 +90,12 @@ logger = logging.getLogger(__name__)
 
 _AUTHOR_NAME = "primer"
 _AUTHOR_EMAIL = "primer@local"
+
+#: The settings a repo found on disk keeps: what git's look at the filesystem decided, and the on-disk format.
+_KEPT_FLAGS = re.compile(r"(?im)^\s*(filemode|ignorecase|precomposeunicode|symlinks)\s*=\s*(true|false)\s*$")
+_KEPT_FORMATS = re.compile(r"(?im)^\s*(objectformat|refstorage)\s*=\s*(sha256|reftable)\s*$")
+#: Files in a repo that bring in settings or objects from outside its config.
+_SETTING_FILES = ("config.worktree", "commondir", "info/attributes", "objects/info/alternates")
 
 # Trailer keys, the valid-op set, the commit-message builder, and the
 # path / session-id validators are shared with SandboxStateRepo via
@@ -118,10 +129,13 @@ class LocalStateRepo:
         *,
         workspace_id: str,
         subprocess_timeout_seconds: float = 120.0,
+        root: Path | None = None,
     ) -> None:
         if not workspace_id:
             raise ValueError("workspace_id must be non-empty")
         self._path = Path(path)
+        #: The workspace root: file operations below ``.state/`` start there, so no link on the way down is followed.
+        self._root = Path(root) if root is not None else self._path.parent
         self._workspace_id = workspace_id
         self._subprocess_timeout_seconds = subprocess_timeout_seconds
         self._commit_lock = asyncio.Lock()
@@ -214,6 +228,11 @@ class LocalStateRepo:
         return self._path
 
     @property
+    def root(self) -> Path:
+        """The workspace root the repo lives in."""
+        return self._root
+
+    @property
     def workspace_id(self) -> str:
         """The workspace id stamped into every commit's trailer."""
         return self._workspace_id
@@ -236,13 +255,15 @@ class LocalStateRepo:
     async def initialize(self) -> None:
         """Open / initialise the repo. Idempotent.
 
-        Creates the directory if missing, runs ``git init`` if no
-        ``.git/`` is present, and rebuilds the in-memory
+        Creates the directory if missing, gives a repo found there settings
+        of its own again (:func:`_reset_repo`) before git reads it, runs
+        ``git init`` if there is none, and rebuilds the in-memory
         ``session_id -> agent_id`` cache by scanning every existing
-        ``sessions/<session_id>/agent.json``.
+        ``sessions/<session_id>/agent.json``. Refuses a state folder or a
+        ``.git`` that is not a real folder.
         """
-        await asyncio.to_thread(self._path.mkdir, parents=True, exist_ok=True)
-        if not (self._path / ".git").exists():
+        await asyncio.to_thread(_open_state_folder, self._path)
+        if not (self._path / ".git" / "HEAD").is_file():
             await self._run_git("init", "--initial-branch=main")
         await asyncio.to_thread(_exclude_lock_files, self._path)
         await self._scan_existing_sessions()
@@ -338,7 +359,7 @@ class LocalStateRepo:
 
         slot = self._path / "sessions" / session_id
         async with self._commit_lock:
-            await asyncio.to_thread(slot.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread(rooted.makedirs, self._root, slot)
             staged_paths: list[str] = []
             files, appends = dict(files or {}), dict(appends or {})
             touches_log = LOG_NAME in files or LOG_NAME in appends or log_rewrite is not None
@@ -346,9 +367,9 @@ class LocalStateRepo:
             # before this (and appends to the old segment, which the glob below stages) or after (and appends to the new one).
             async with AsyncExitStack() as guard:
                 if touches_log:
-                    await guard.enter_async_context(alog_slot_lock(slot))
+                    await guard.enter_async_context(alog_slot_lock(self._root, slot))
                 if touches_log:
-                    active, rotate_to = await asyncio.to_thread(_log_target, slot, segment_bytes_default())
+                    active, rotate_to = await asyncio.to_thread(_log_target, self._root, slot, segment_bytes_default())
                     if LOG_NAME in files and active != LOG_NAME:
                         raise ConflictError(f"session {session_id!r} has rotated to {active!r}: rewrite its log with log_rewrite, not files")
                     if log_rewrite is not None:
@@ -365,17 +386,13 @@ class LocalStateRepo:
                 for rel, content in files.items():
                     _validate_relative_path(rel)
                     target = slot / rel
-                    await asyncio.to_thread(
-                        target.parent.mkdir, parents=True, exist_ok=True
-                    )
-                    await asyncio.to_thread(_write_atomic, target, content)
+                    await asyncio.to_thread(rooted.write, self._root, target, _as_bytes(content))
                     staged_paths.append(self._repo_relative(target))
 
                 for rel, data in appends.items():
                     _validate_relative_path(rel)
                     target = slot / rel
-                    await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
-                    await asyncio.to_thread(_append_bytes, target, data)
+                    await asyncio.to_thread(rooted.append, self._root, target, data, end_previous_line=True)
                     staged_paths.append(self._repo_relative(target))
 
             # Stage them. A commit that touches the log stages every segment of the slot: the end of the segment it just closed (event rows appended
@@ -465,15 +482,7 @@ class LocalStateRepo:
             for rel, content in (files or {}).items():
                 _validate_relative_path(rel)
                 target = self._path / rel
-                await asyncio.to_thread(
-                    target.parent.mkdir, parents=True, exist_ok=True
-                )
-                if isinstance(content, bytes):
-                    await asyncio.to_thread(target.write_bytes, content)
-                else:
-                    await asyncio.to_thread(
-                        target.write_text, content, encoding="utf-8"
-                    )
+                await asyncio.to_thread(rooted.write, self._root, target, _as_bytes(content))
                 staged_paths.append(self._repo_relative(target))
 
             if staged_paths:
@@ -688,20 +697,14 @@ class LocalStateRepo:
     async def load_session_info(self, session_id: str) -> SessionInfo | None:
         """Read ``sessions/<session_id>/session.json`` if present."""
         _validate_session_id(session_id)
-        path = self._path / "sessions" / session_id / "session.json"
-        if not await asyncio.to_thread(path.exists):
-            return None
-        raw = await asyncio.to_thread(path.read_bytes)
-        return SessionInfo.model_validate_json(raw)
+        raw = await self._read(self._path / "sessions" / session_id / "session.json")
+        return None if raw is None else SessionInfo.model_validate_json(raw)
 
     async def load_agent_binding(self, session_id: str) -> AgentBinding | None:
         """Read ``sessions/<session_id>/agent.json`` if present."""
         _validate_session_id(session_id)
-        path = self._path / "sessions" / session_id / "agent.json"
-        if not await asyncio.to_thread(path.exists):
-            return None
-        raw = await asyncio.to_thread(path.read_bytes)
-        return AgentBinding.model_validate_json(raw)
+        raw = await self._read(self._path / "sessions" / session_id / "agent.json")
+        return None if raw is None else AgentBinding.model_validate_json(raw)
 
     async def load_waiting_state(self, session_id: str) -> WaitingState | None:
         """Read ``sessions/<session_id>/waiting.json`` if present.
@@ -713,11 +716,8 @@ class LocalStateRepo:
         latter raises a Pydantic ``ValidationError``).
         """
         _validate_session_id(session_id)
-        path = self._path / "sessions" / session_id / "waiting.json"
-        if not await asyncio.to_thread(path.exists):
-            return None
-        raw = await asyncio.to_thread(path.read_bytes)
-        return _waiting_state_adapter.validate_json(raw)
+        raw = await self._read(self._path / "sessions" / session_id / "waiting.json")
+        return None if raw is None else _waiting_state_adapter.validate_json(raw)
 
     async def read_state_file(self, path: str) -> bytes | None:
         """Read a file by path relative to the ``.state/`` repo root.
@@ -727,17 +727,16 @@ class LocalStateRepo:
         ``"sessions/sess-1/messages.jsonl"``).
         """
         _validate_relative_path(path)
-        target = self._path / path
-        if not await asyncio.to_thread(target.exists):
-            return None
-        return await asyncio.to_thread(target.read_bytes)
+        return await self._read(self._path / path)
 
     async def stat_state_file(self, path: str) -> tuple[int, int] | None:
         """``(size, mtime_ns)`` of a file under ``.state/``, or ``None`` when it is absent: a cheap way to tell that a file read before is unchanged."""
         _validate_relative_path(path)
         try:
-            info = await asyncio.to_thread((self._path / path).stat)
-        except FileNotFoundError:
+            info = await asyncio.to_thread(rooted.lstat, self._root, self._path / path)
+        except rooted.Refused:
+            return None
+        if info is None or not stat.S_ISREG(info.st_mode):
             return None
         return info.st_size, info.st_mtime_ns
 
@@ -747,8 +746,8 @@ class LocalStateRepo:
 
         def _names() -> list[str]:
             try:
-                return [e.name for e in os.scandir(self._path / path) if e.is_file()]
-            except (FileNotFoundError, NotADirectoryError):
+                return [name for name, info in rooted.listdir(self._root, self._path / path) if stat.S_ISREG(info.st_mode)]
+            except (FileNotFoundError, NotADirectoryError, rooted.Refused):
                 return []
 
         return await asyncio.to_thread(_names)
@@ -756,21 +755,32 @@ class LocalStateRepo:
     # ---- internals -------------------------------------------------------
 
     def _repo_relative(self, p: Path) -> str:
-        """Return ``p`` as a forward-slash path relative to the repo root."""
-        rel = p.resolve().relative_to(self._path.resolve())
-        return rel.as_posix()
+        """Return ``p`` as a forward-slash path relative to the repo root (as written: nothing is resolved)."""
+        return p.relative_to(self._path).as_posix()
+
+    async def _read(self, path: Path) -> bytes | None:
+        """A file under ``.state/``; ``None`` when there is none, or when it is not a regular file reached without a link
+        (the helper logs that)."""
+        try:
+            return await asyncio.to_thread(rooted.read_bytes, self._root, path)
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError, rooted.Refused):
+            return None
 
     async def _scan_existing_sessions(self) -> None:
-        """Rebuild the session_id -> agent_id cache from disk."""
+        """Rebuild the session_id -> agent_id cache from disk. One unreadable slot does not stop the others."""
         sessions_dir = self._path / "sessions"
-        if not await asyncio.to_thread(sessions_dir.exists):
+        try:
+            entries = await asyncio.to_thread(rooted.listdir, self._root, sessions_dir)
+        except (FileNotFoundError, NotADirectoryError, rooted.Refused):
             return
-        for entry in await asyncio.to_thread(_list_subdirs, sessions_dir):
-            agent_path = entry / "agent.json"
-            if not await asyncio.to_thread(agent_path.exists):
+        for name, info in entries:
+            if not stat.S_ISDIR(info.st_mode):
                 continue
-            raw = await asyncio.to_thread(agent_path.read_bytes)
+            agent_path = sessions_dir / name / "agent.json"
             try:
+                raw = await self._read(agent_path)
+                if raw is None:
+                    continue
                 binding = AgentBinding.model_validate_json(raw)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
@@ -778,7 +788,7 @@ class LocalStateRepo:
                     extra={"path": str(agent_path), "error": str(exc)},
                 )
                 continue
-            self._agent_by_session[entry.name] = binding.agent_id
+            self._agent_by_session[name] = binding.agent_id
 
     async def _run_git(
         self,
@@ -816,10 +826,13 @@ class LocalStateRepo:
         """Remove ``.git/index.lock`` when it is older than the subprocess timeout (no live git holds a lock that long); True when removed."""
         lock = self._path / ".git" / "index.lock"
         try:
-            age = time.time() - lock.stat().st_mtime
+            found = rooted.lstat(self._root, lock)
+            if found is None:
+                return True
+            age = time.time() - found.st_mtime
             if age <= self._subprocess_timeout_seconds:
                 return False
-            lock.unlink()
+            rooted.unlink(self._root, lock)
         except FileNotFoundError:
             return True  # gone since the failure: the retry may proceed
         except OSError:
@@ -832,12 +845,10 @@ class LocalStateRepo:
             "git",
             "-C",
             str(self._path),
-            # Hooks, the fsmonitor, and gpg signing can all be planted
-            # into this repo by an agent (the .state/.git tree is
-            # agent-reachable through exec), and a planted hook or
-            # gpg.program would run with the API process's environment.
-            # Disable all three on the command line: a -c value outranks
-            # any planted repo config.
+            # This repo and no other: without these git looks for one in the folders above.
+            "--git-dir=.git",
+            "--work-tree=.",
+            # The repo's settings are reset when it is opened (_reset_repo); these three hold whatever it says.
             "-c", "core.hooksPath=/dev/null",
             "-c", "core.fsmonitor=false",
             "-c", "commit.gpgsign=false",
@@ -846,7 +857,8 @@ class LocalStateRepo:
             stderr=asyncio.subprocess.PIPE,
             # Never the API process's environment: its DSN passwords and
             # provider keys must not reach a git subprocess.
-            env=_curated_subprocess_env(),
+            # And the repo's settings only: not the server user's or the system's.
+            env={**_curated_subprocess_env(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -890,14 +902,18 @@ class LocalStateRepo:
 # ===========================================================================
 
 
-def _log_target(slot: Path, threshold: int) -> tuple[str, str | None]:
+def _log_target(root: Path, slot: Path, threshold: int) -> tuple[str, str | None]:
     """``(active segment name, next segment name or None)`` for a commit to the session log: the next one when rotation is on and the active
     segment (not empty) has reached ``threshold`` bytes."""
-    names = ordered(os.listdir(slot)) if slot.is_dir() else []
+    try:
+        sizes = {name: info.st_size for name, info in rooted.listdir(root, slot) if stat.S_ISREG(info.st_mode)}
+    except (FileNotFoundError, NotADirectoryError):
+        sizes = {}
+    names = ordered(sizes)
     if not names:
         return LOG_NAME, None
     index, name = names[-1]
-    size = (slot / name).stat().st_size
+    size = sizes[name]
     return name, (segment_name(index + 1) if threshold > 0 and size > 0 and size >= threshold else None)
 
 
@@ -907,13 +923,13 @@ _EXCLUDE_LINE = f"sessions/*/{LOCK_NAME}"
 _warned_no_flock = False
 
 
-def active_log_name(slot: Path) -> str:
+def active_log_name(root: Path, slot: Path) -> str:
     """The segment an event row is appended to right now: the newest one in the slot, or ``messages.jsonl`` when the session has no log yet."""
-    return _log_target(slot, 0)[0]
+    return _log_target(root, slot, 0)[0]
 
 
 @contextmanager
-def log_slot_lock(slot: Path):
+def log_slot_lock(root: Path, slot: Path):
     """An exclusive ``flock`` on the session's ``.log.lock``, held around "resolve the active segment + rotate + append" by ``commit`` and around
     "resolve + append" by the event-row writer, so a writer in ANOTHER process cannot append to a segment a commit has just closed (design 4.4).
 
@@ -926,8 +942,12 @@ def log_slot_lock(slot: Path):
             logger.warning("flock is not available on this platform: event-row appends and log rotation are not serialised across processes")
         yield
         return
-    slot.mkdir(parents=True, exist_ok=True)
-    fd = os.open(slot / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fd = rooted.open_file(root, slot / LOCK_NAME, os.O_RDWR | os.O_CREAT, create_parents=True)
+    except rooted.Refused:
+        # The lock file is the server's alone: a link or a FIFO left in its place is replaced.
+        rooted.unlink(root, slot / LOCK_NAME)
+        fd = rooted.open_file(root, slot / LOCK_NAME, os.O_RDWR | os.O_CREAT, create_parents=True)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -936,14 +956,71 @@ def log_slot_lock(slot: Path):
 
 
 @asynccontextmanager
-async def alog_slot_lock(slot: Path):
+async def alog_slot_lock(root: Path, slot: Path):
     """:func:`log_slot_lock` for the event loop: acquired and released off it, held across the awaits in between."""
-    lock = log_slot_lock(slot)
+    lock = log_slot_lock(root, slot)
     await asyncio.to_thread(lock.__enter__)
     try:
         yield
     finally:
         await asyncio.to_thread(lock.__exit__, None, None, None)
+
+
+def _real_folder(path: Path) -> bool:
+    """False when nothing is there; refuses anything that is not a real folder."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        raise BadRequestError(f"cannot open the workspace state: {path.name!r} is not a real folder")
+    return True
+
+
+def _open_state_folder(path: Path) -> None:
+    """The state folder, ready for git: made if missing, a repo found in it reset."""
+    if not _real_folder(path):
+        path.mkdir(parents=True, exist_ok=True)
+    if _real_folder(path / ".git"):
+        _reset_repo(path / ".git")
+
+
+def _reset_repo(git_dir: Path) -> None:
+    """Give a repo found on disk the server's settings, before git reads it.
+
+    The server's repo holds plain files and folders only, takes no settings or
+    objects from elsewhere, and its config is the one written here.
+    """
+    for folder, folders, files in os.walk(git_dir):
+        for name in (*folders, *files):
+            entry = Path(folder) / name
+            with suppress(FileNotFoundError):  # another process's git removes its temp files
+                mode = entry.lstat().st_mode
+                if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                    entry.unlink()
+    for name in _SETTING_FILES:
+        extra = git_dir / name
+        if extra.is_dir():
+            shutil.rmtree(extra)
+        else:
+            extra.unlink(missing_ok=True)
+    try:
+        found = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        found = ""
+    flags = {"filemode": "false" if os.name == "nt" else "true", "bare": "false", "logallrefupdates": "true"}
+    flags.update((key.lower(), value.lower()) for key, value in _KEPT_FLAGS.findall(found))
+    formats = {key.lower(): value.lower() for key, value in _KEPT_FORMATS.findall(found)}
+    lines = ["[core]", f"\trepositoryformatversion = {1 if formats else 0}"]
+    lines += [f"\t{key} = {value}" for key, value in flags.items()]
+    if formats:
+        lines += ["[extensions]", *(f"\t{key} = {value}" for key, value in formats.items())]
+    # A temp name of its own: the same repo can be opened twice at once.
+    handle, fresh = tempfile.mkstemp(prefix=".config.", dir=git_dir)
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write("\n".join(lines) + "\n")
+    os.chmod(fresh, 0o644)  # git's own mode for it; mkstemp makes 0600
+    os.replace(fresh, git_dir / "config")
 
 
 def _exclude_lock_files(repo: Path) -> None:
@@ -958,33 +1035,12 @@ def _exclude_lock_files(repo: Path) -> None:
         exclude.write_text(text + ("" if not text or text.endswith("\n") else "\n") + _EXCLUDE_LINE + "\n")
 
 
-def _append_bytes(target: Path, data: bytes) -> None:
-    """Add ``data`` to the end of ``target`` (created if absent) in one O_APPEND write, after a newline if the file does not end in one."""
-    lead = b""
-    try:
-        with open(target, "rb") as existing:
-            existing.seek(0, os.SEEK_END)
-            if existing.tell() > 0:
-                existing.seek(-1, os.SEEK_END)
-                lead = b"" if existing.read(1) == b"\n" else b"\n"
-    except FileNotFoundError:
-        pass
-    with open(target, "ab") as out:
-        out.write(lead + data)
-
-
 # How long a git that timed out gets to clean up after SIGTERM before SIGKILL.
 _TERMINATE_GRACE_SECONDS = 2.0
 
 
-def _write_atomic(target: Path, content: str | bytes) -> None:
-    """Write through a temp file and ``os.replace``, so a reader (``list_sessions`` re-reads ``session.json`` from disk) never sees a torn file."""
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    if isinstance(content, bytes):
-        tmp.write_bytes(content)
-    else:
-        tmp.write_text(content, encoding="utf-8")
-    os.replace(tmp, target)
+def _as_bytes(content: str | bytes) -> bytes:
+    return content if isinstance(content, bytes) else content.encode("utf-8")
 
 
 class _GitCommandError(RuntimeError):
@@ -1082,10 +1138,6 @@ def _parse_trailers(block: str) -> dict[str, str]:
         key, _, value = line.partition(":")
         result[key.strip()] = value.strip()
     return result
-
-
-def _list_subdirs(root: Path) -> list[Path]:
-    return [entry for entry in root.iterdir() if entry.is_dir()]
 
 
 __all__ = [

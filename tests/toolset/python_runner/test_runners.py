@@ -115,6 +115,11 @@ def test_sandbox_exec_level_logs_no_best_effort_note(monkeypatch, caplog) -> Non
     assert not [r for r in caplog.records if "best effort" in r.getMessage()]
 
 
+def test_the_macos_sandbox_program_is_named_by_its_full_path(monkeypatch) -> None:
+    monkeypatch.setattr(runners, "detect_local_isolation", lambda: IsolationLevel.SANDBOX_EXEC)
+    assert LocalHardenedRunner()._argv("/nowhere")[0] == "/usr/bin/sandbox-exec"
+
+
 def test_seccomp_present_logs_no_best_effort_note(monkeypatch, caplog) -> None:
     import logging
 

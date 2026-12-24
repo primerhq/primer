@@ -438,6 +438,7 @@ jobs:
           tests/workspace/test_confine.py
           tests/workspace/test_sandbox_live.py
           tests/workspace/test_sandbox_live_real_home.py
+          tests/workspace/local
           tests/toolset/python_runner
           tests/integration/test_remote_machine.py
 

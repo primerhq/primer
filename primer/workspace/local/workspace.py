@@ -12,17 +12,19 @@ See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` and
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import itertools
 import logging
 import os
-import shutil
+import stat
 import tarfile
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import BinaryIO, TypeVar
 
 from primer.common.process_group import kill_process_group, start_to_the_end
 from primer.int.workspace import Workspace
@@ -44,14 +46,27 @@ from primer.model.workspace import (
 )
 from primer.session.write_clock import locked_for_write
 from primer.workspace._locks import WorkspaceLockTable
+from primer.workspace.local import rooted
 from primer.workspace.local.cache import LocalTruncationStore
+from primer.workspace.local.confine import (
+    ExecUnavailable,
+    confine,
+    confined_env,
+    confinement_applies,
+    current_policy,
+    prepare_workspace,
+    state_folders,
+)
 from primer.workspace.local.state import LocalStateRepo, _GitCommandError
 from primer.workspace.local.tools import Edit, Exec, Glob, Grep, Ls, Read, Write
+from primer.workspace.local.tools._common import inside_tree
 from primer.workspace.session import AgentSession
 from primer.workspace.tool import WorkspaceTool
 
 
 _TAR_CHUNK_BYTES = 64 * 1024
+
+_T = TypeVar("_T")
 
 # Emit a debug trace when a writer parks longer than this on a busy lock
 # (mirrors the runtime's ops.py:_LOCK_WAIT_TRACE_S). Kept at debug level so
@@ -86,6 +101,9 @@ class LocalWorkspace(Workspace):
     ) -> None:
         self._workspace_id = workspace_id
         self._root = root
+        #: The folder behind ``root`` when this handle was made; the sandbox is built on it for
+        #: the life of the handle.
+        self._real_root = Path(os.path.realpath(root))
         self._template = template
         self._env = env
         self._state = state_repo
@@ -124,12 +142,71 @@ class LocalWorkspace(Workspace):
         ``subprocess_timeout_seconds`` is forwarded to
         :class:`LocalStateRepo` so git subprocesses are bounded.
         """
-        state_path = root / template.state_path
-        tmp_path = root / template.tmp_path
+        # The folder as it is now is the one the tools and the sandbox work in from here on; ``root``,
+        # which may be a link an operator left, stays the handle's own (see ``real_root``).
+        real = Path(os.path.realpath(root))
+        if root.is_symlink():
+            logger.warning(
+                "workspace %s: its folder is a link; commands and file tools work in %s", workspace_id, real,
+            )
+        repo = await cls.open_state(
+            workspace_id=workspace_id,
+            root=real,
+            template=template,
+            subprocess_timeout_seconds=subprocess_timeout_seconds,
+        )
+        cache = LocalTruncationStore(real / template.tmp_path, workspace_root=real)
+
+        # One shared lock table for the whole workspace: the mutating tools
+        # (write/edit/exec) and the workspace's own file mutations
+        # (write_file/move_file/...) all take Tier-A/Tier-B locks from it, so
+        # a tool write and a same-dir exec / API write serialize.
+        locks = WorkspaceLockTable()
+        strict = template.strict_write_locking
+        # The git-internals directory the agent's write / edit tools must
+        # refuse: a file planted there (a git hook, a clobbered config)
+        # is executed or parsed by primer's own per-turn commit later.
+        # The rest of the state tree (.state/shared/ notes,
+        # .state/sessions/<sid>/ state) stays agent-writable.
+        git_dir = f"{template.state_path}/.git"
+        tools: list[WorkspaceTool] = [
+            Ls(real),
+            Read(real),
+            Write(real, locks=locks, strict=strict, git_dir=git_dir),
+            Edit(real, locks=locks, strict=strict, git_dir=git_dir),
+            Glob(real),
+            Grep(real),
+            Exec(real, env=env if env else None, locks=locks, strict=strict, template=template),
+        ]
+        workspace = cls(
+            workspace_id=workspace_id,
+            root=root,
+            template=template,
+            env=env,
+            state_repo=repo,
+            truncation_store=cache,
+            tools=tools,
+            locks=locks,
+        )
+        workspace._cleanup_task = cache.start_background_cleanup()
+        return workspace
+
+    @staticmethod
+    async def open_state(
+        *,
+        workspace_id: str,
+        root: Path,
+        template: WorkspaceTemplate,
+        subprocess_timeout_seconds: float,
+    ) -> LocalStateRepo:
+        """The state repo of the workspace at ``root``, initialised."""
+        if any(folder.is_symlink() for folder in state_folders(root, template.state_path)):
+            raise BadRequestError("cannot open the workspace state: its state folder is reached through a link")
         repo = LocalStateRepo(
-            state_path,
+            root / template.state_path,
             workspace_id=workspace_id,
             subprocess_timeout_seconds=subprocess_timeout_seconds,
+            root=root,
         )
         # Catch _GitCommandError + OSError so a malformed state_path
         # (deep nesting overflowing MAX_PATH, invalid filename chars,
@@ -147,41 +224,7 @@ class LocalWorkspace(Workspace):
                 else f"cannot initialise workspace state at "
                 f"{template.state_path!r}: {exc}"
             ) from exc
-        cache = LocalTruncationStore(tmp_path)
-
-        # One shared lock table for the whole workspace: the mutating tools
-        # (write/edit/exec) and the workspace's own file mutations
-        # (write_file/move_file/...) all take Tier-A/Tier-B locks from it, so
-        # a tool write and a same-dir exec / API write serialize.
-        locks = WorkspaceLockTable()
-        strict = template.strict_write_locking
-        # The git-internals directory the agent's write / edit tools must
-        # refuse: a file planted there (a git hook, a clobbered config)
-        # is executed or parsed by primer's own per-turn commit later.
-        # The rest of the state tree (.state/shared/ notes,
-        # .state/sessions/<sid>/ state) stays agent-writable.
-        git_dir = f"{template.state_path}/.git"
-        tools: list[WorkspaceTool] = [
-            Ls(root),
-            Read(root),
-            Write(root, locks=locks, strict=strict, git_dir=git_dir),
-            Edit(root, locks=locks, strict=strict, git_dir=git_dir),
-            Glob(root),
-            Grep(root),
-            Exec(root, env=env if env else None, locks=locks, strict=strict, template=template),
-        ]
-        workspace = cls(
-            workspace_id=workspace_id,
-            root=root,
-            template=template,
-            env=env,
-            state_repo=repo,
-            truncation_store=cache,
-            tools=tools,
-            locks=locks,
-        )
-        workspace._cleanup_task = cache.start_background_cleanup()
-        return workspace
+        return repo
 
     # ---- Workspace ABC --------------------------------------------------
 
@@ -208,6 +251,11 @@ class LocalWorkspace(Workspace):
             url=f"local://{self._workspace_id}",
             token=SecretStr(""),
         )
+
+    @property
+    def real_root(self) -> Path:
+        """``root`` with links followed, as it was when this handle was made."""
+        return self._real_root
 
     @property
     def root(self) -> Path:
@@ -266,8 +314,9 @@ class LocalWorkspace(Workspace):
             # Heal cross-process / cross-instance status staleness before
             # filtering / returning (see ``get_session``): a session ended by
             # a worker writes ``session.json`` on disk but leaves this cached
-            # handle at RUNNING, so an unrefreshed list would mis-report it.
-            await session.refresh_from_disk()
+            # handle at RUNNING, so an unrefreshed list would mis-report it. A slot that cannot be read keeps its cached
+            # view: it does not stop the listing.
+            await self._refresh_cached_session(session, session.session_id)
             info = await session.info()
             if agent_id is not None and info.agent_id != agent_id:
                 continue
@@ -349,7 +398,7 @@ class LocalWorkspace(Workspace):
             # w.r.t. a concurrent rehydrate. ignore_errors keeps a slow /
             # failed rmtree from wedging the delete.
             slot = self._state.path / "sessions" / session_id
-            await asyncio.to_thread(shutil.rmtree, slot, ignore_errors=True)
+            await asyncio.to_thread(rooted.rmtree, self._real_root, slot, ignore_errors=True)
             return removed
 
     async def list_files(
@@ -360,53 +409,38 @@ class LocalWorkspace(Workspace):
         max_entries: int | None = None,
         skip_reserved: bool = False,
     ) -> list[FileEntry]:
-        target = self._resolve_path(path)
-        if not await asyncio.to_thread(target.exists):
-            raise NotFoundError(f"{path!r} not found")
-        if not await asyncio.to_thread(target.is_dir):
+        target = self._locate(path)
+        if not stat.S_ISDIR((await self._stat(target, path)).st_mode):
             raise BadRequestError(f"{path!r} is not a directory")
 
         reserved = _reserved_rel_paths(self._template) if skip_reserved else ()
-        return await asyncio.to_thread(
-            _walk_for_user, target, self._root,
-            recursive=recursive, max_entries=max_entries, reserved=reserved,
-        )
+        try:
+            return await asyncio.to_thread(
+                _walk_for_user, target, self._real_root,
+                recursive=recursive, max_entries=max_entries, reserved=reserved,
+            )
+        except PermissionError as exc:
+            raise BadRequestError(f"cannot list {path!r}: Permission denied") from exc
 
     async def read_file(self, path: str) -> bytes:
-        target = self._resolve_path(path)
-        if not await asyncio.to_thread(target.exists):
-            raise NotFoundError(f"{path!r} not found")
-        if not await asyncio.to_thread(target.is_file):
-            raise BadRequestError(f"{path!r} is not a file")
-        return await asyncio.to_thread(target.read_bytes)
+        return await self._read(path, lambda handle: handle.read())
 
     async def read_file_from(self, path: str, offset: int) -> bytes:
-        target = self._resolve_path(path)
-        if not await asyncio.to_thread(target.exists):
-            raise NotFoundError(f"{path!r} not found")
-        if not await asyncio.to_thread(target.is_file):
-            raise BadRequestError(f"{path!r} is not a file")
+        def _from(handle: BinaryIO) -> bytes:
+            handle.seek(offset)
+            return handle.read()
 
-        def _tail() -> bytes:
-            with target.open("rb") as handle:
-                handle.seek(offset)
-                return handle.read()
-
-        return await asyncio.to_thread(_tail)
+        return await self._read(path, _from)
 
     async def read_file_tail(self, path: str, max_bytes: int) -> tuple[bytes, bool]:
         """The last ``max_bytes`` of a file and whether that is the whole file."""
-        target = self._resolve_path(path)
-        if not await asyncio.to_thread(target.is_file):
-            raise NotFoundError(f"{path!r} not found")
 
-        def _tail() -> tuple[bytes, bool]:
-            with target.open("rb") as handle:
-                size = handle.seek(0, 2)
-                handle.seek(max(0, size - max_bytes))
-                return handle.read(), size <= max_bytes
+        def _tail(handle: BinaryIO) -> tuple[bytes, bool]:
+            size = handle.seek(0, 2)
+            handle.seek(max(0, size - max_bytes))
+            return handle.read(), size <= max_bytes
 
-        return await asyncio.to_thread(_tail)
+        return await self._read(path, _tail, not_a_file=NotFoundError)
 
     async def download_archive(
         self,
@@ -422,8 +456,7 @@ class LocalWorkspace(Workspace):
             members = []
             for p in paths:
                 resolved = self._resolve_path(p)
-                if not await asyncio.to_thread(resolved.exists):
-                    raise NotFoundError(f"{p!r} not found")
+                await self._stat(resolved, p)
                 members.append(resolved)
 
         buf = io.BytesIO()
@@ -431,7 +464,7 @@ class LocalWorkspace(Workspace):
         # the buffer is yielded in chunks afterwards. Acceptable for v1
         # because workspaces are bounded in size; a streaming writer can
         # come later if/when archives grow large.
-        await asyncio.to_thread(_build_tar, buf, members, self._root)
+        await asyncio.to_thread(_build_tar, buf, members, self._real_root)
         buf.seek(0)
         while True:
             chunk = buf.read(_TAR_CHUNK_BYTES)
@@ -440,10 +473,9 @@ class LocalWorkspace(Workspace):
             yield chunk
 
     async def file_info(self, path: str) -> FileEntry:
-        target = self._resolve_path(path)
-        if not await asyncio.to_thread(target.exists):
-            raise NotFoundError(f"{path!r} not found")
-        return await asyncio.to_thread(_make_file_entry, target, self._root)
+        target = self._locate(path)
+        info = await self._stat(target, path)
+        return _make_file_entry(target, info, self._real_root)
 
     async def write_file(self, path: str, content: bytes) -> None:
         target = self._resolve_path(path)
@@ -451,11 +483,6 @@ class LocalWorkspace(Workspace):
         # API can't corrupt the backend's bookkeeping. Before the is_dir
         # check, so the error does not reveal what exists there (A-22).
         self._refuse_reserved(target, path)
-        if await asyncio.to_thread(target.is_dir):
-            raise BadRequestError(
-                f"{path!r} is a directory; cannot overwrite with file content"
-            )
-        parent = target.parent
         _t0 = time.monotonic()
         try:
             async with self._locks.hold_write(self._scope_key(target), str(target)):
@@ -465,8 +492,9 @@ class LocalWorkspace(Workspace):
                         "write_file waited %.3fs on busy lock for %r",
                         _waited, path,
                     )
-                await asyncio.to_thread(parent.mkdir, parents=True, exist_ok=True)
-                await asyncio.to_thread(_atomic_write_bytes, target, content)
+                await asyncio.to_thread(rooted.write, self._real_root, target, content, fsync=True)
+        except IsADirectoryError as exc:
+            raise BadRequestError(f"{path!r} is a directory; cannot overwrite with file content") from exc
         except FileNotFoundError as exc:
             # The workspace tree was removed underneath us (e.g. a concurrent
             # destroy removed the root dir mid-write). Surface as 404
@@ -489,10 +517,10 @@ class LocalWorkspace(Workspace):
         # Refuse creation inside the reserved state / tmp trees so the API
         # can't shadow the backend's bookkeeping.
         self._refuse_reserved(target, path)
-        if await asyncio.to_thread(target.exists):
-            raise BadRequestError(f"{path!r} already exists")
         try:
-            await asyncio.to_thread(target.mkdir, parents=True, exist_ok=False)
+            await asyncio.to_thread(rooted.makedirs, self._real_root, target, exist_ok=False)
+        except FileExistsError as exc:
+            raise BadRequestError(f"{path!r} already exists") from exc
         except OSError as exc:
             raise BadRequestError(
                 f"cannot create directory {path!r}: {exc.strerror or exc}"
@@ -502,14 +530,13 @@ class LocalWorkspace(Workspace):
         # An entry that is itself a symlink is deleted AS A LINK: its target (a directory ``rmtree``'d, a file outside the root) is not touched
         # (review of workspaces, W15). Containment is still judged on where the entry lives.
         target = self._resolve_entry(path)
-        is_link = await asyncio.to_thread(target.is_symlink)
         # Refuse a reserved path BEFORE the existence check: 404-vs-400
         # would tell a caller whether a .state / .tmp file exists (A-22).
         self._refuse_reserved(target, path)
-        if not await asyncio.to_thread(os.path.lexists, target):
-            raise NotFoundError(f"{path!r} not found")
-        if target == self._root.resolve():
+        self._refuse_holding_reserved(target, path)
+        if target == self._real_root:
             raise BadRequestError("refusing to delete workspace root")
+        kind = (await self._stat(target, path)).st_mode
         _t0 = time.monotonic()
         async with self._locks.hold_write(self._scope_key(target), str(target)):
             _waited = time.monotonic() - _t0
@@ -517,63 +544,65 @@ class LocalWorkspace(Workspace):
                 logger.debug(
                     "delete_file waited %.3fs on busy lock for %r", _waited, path,
                 )
-            if is_link:
-                await asyncio.to_thread(target.unlink)
-                return
-            if await asyncio.to_thread(target.is_dir):
-                if recursive:
-                    await asyncio.to_thread(shutil.rmtree, target)
-                    return
-                try:
-                    await asyncio.to_thread(target.rmdir)  # rmdir => empty-only
-                except OSError as exc:
+            try:
+                if not stat.S_ISDIR(kind):
+                    await asyncio.to_thread(rooted.unlink, self._real_root, target)
+                elif recursive:
+                    await asyncio.to_thread(rooted.rmtree, self._real_root, target)
+                else:
+                    await asyncio.to_thread(rooted.rmdir, self._real_root, target)  # empty only
+            except rooted.Refused as exc:
+                raise BadRequestError(f"{path!r} goes through a link") from exc
+            except PermissionError as exc:
+                raise BadRequestError(f"cannot delete {path!r}: Permission denied") from exc
+            except OSError as exc:
+                if stat.S_ISDIR(kind) and not recursive:
                     raise BadRequestError(
                         f"directory {path!r} is not empty; pass recursive=true "
                         f"to delete it and its contents"
                     ) from exc
-            else:
-                await asyncio.to_thread(target.unlink)
+                raise
 
     async def move_file(self, src: str, dst: str) -> None:
         """Move / rename ``src`` to ``dst`` within the workspace.
 
         Mirrors :meth:`delete_file`'s safety envelope (root-relative,
         no reserved-tree escapes, no clobber, no dir-into-itself) — see the
-        ABC docstring. Uses ``shutil.move`` so a rename and a cross-directory
-        move share one primitive.
+        ABC docstring. A rename, so a rename and a cross-directory move share
+        one primitive.
         """
         # A symlink endpoint is the link, not its target (review of workspaces, W15): a link moves as a link, and a link at ``dst`` is a taken name.
         src_target = self._resolve_entry(src)
         dst_target = self._resolve_entry(dst)
-        src_is_link = await asyncio.to_thread(src_target.is_symlink)
         # Both endpoints must stay outside the reserved .state / .tmp trees so
         # the API can't shuffle the backend's bookkeeping around. Refused
         # BEFORE the existence check, or 404-vs-400 tells a caller whether a
         # reserved file exists (A-22).
         self._refuse_reserved(src_target, src)
         self._refuse_reserved(dst_target, dst)
-        if not await asyncio.to_thread(os.path.lexists, src_target):
-            raise NotFoundError(f"{src!r} not found")
-        if src_target == self._root.resolve():
+        self._refuse_holding_reserved(src_target, src)
+        self._refuse_holding_reserved(dst_target, dst)
+        if src_target == self._real_root:
             raise BadRequestError("refusing to move workspace root")
-        if await asyncio.to_thread(os.path.lexists, dst_target):
+        kind = (await self._stat(src_target, src)).st_mode
+        try:
+            taken = await asyncio.to_thread(rooted.lstat, self._real_root, dst_target)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{dst!r} goes through a link") from exc
+        except PermissionError as exc:
+            raise BadRequestError(f"cannot move to {dst!r}: Permission denied") from exc
+        if taken is not None:
             raise ConflictError(
                 f"{dst!r} already exists; refusing to overwrite it"
             )
         # A directory may not be moved onto itself or into one of its own
         # descendants (that would orphan the subtree). dst_target need not
         # exist for this pure-path check.
-        if not src_is_link and await asyncio.to_thread(src_target.is_dir):
-            try:
-                dst_target.relative_to(src_target)
-            except ValueError:
-                pass
-            else:
-                raise BadRequestError(
-                    f"cannot move directory {src!r} into itself or a "
-                    f"descendant ({dst!r})"
-                )
-        parent = dst_target.parent
+        if stat.S_ISDIR(kind) and dst_target.is_relative_to(src_target):
+            raise BadRequestError(
+                f"cannot move directory {src!r} into itself or a "
+                f"descendant ({dst!r})"
+            )
         # A move is a Tier-A writer across TWO directories, so it takes the
         # scope locks for BOTH endpoints (via hold_multi), not just path
         # locks -- otherwise a move into dir D would fail to serialize with a
@@ -593,10 +622,7 @@ class LocalWorkspace(Workspace):
                         "move_file waited %.3fs on busy lock for %r -> %r",
                         _waited, src, dst,
                     )
-                await asyncio.to_thread(parent.mkdir, parents=True, exist_ok=True)
-                await asyncio.to_thread(
-                    shutil.move, str(src_target), str(dst_target)
-                )
+                await asyncio.to_thread(rooted.rename, self._real_root, src_target, dst_target)
         except OSError as exc:
             raise BadRequestError(
                 f"cannot move {src!r} to {dst!r}: {exc.strerror or exc}"
@@ -647,6 +673,7 @@ class LocalWorkspace(Workspace):
         from primer.workspace.diagnostic import parse_diagnostic_command
 
         argv = parse_diagnostic_command(command)
+        program = argv[0]
         start = time.perf_counter()
         # Place the process and its descendants in a new process group so we
         # can kill the whole tree on timeout.
@@ -656,10 +683,26 @@ class LocalWorkspace(Workspace):
         # The workspace's template env (``self._env`` is already secret-resolved, a plain ``dict[str, str]``) over a
         # minimal base: PATH only. Merging ``os.environ`` here let a diagnostic command read the primer process's secrets.
         proc_env = {"PATH": os.environ.get("PATH") or os.defpath, **self._env}
+        # A non-privileged workspace's diagnostic runs in the same sandbox as its commands.
+        if confinement_applies(self._template):
+            policy = current_policy()
+            try:
+                argv = confine(
+                    argv,
+                    workspace_root=self._real_root,
+                    policy=policy,
+                    shell=False,
+                    state_path=self._template.state_path,
+                    env=proc_env,
+                )
+                await asyncio.to_thread(prepare_workspace, self._real_root, policy)
+            except ExecUnavailable as exc:
+                raise BadRequestError(str(exc)) from exc
+            proc_env = confined_env(proc_env, workspace_root=self._real_root, policy=policy)
         try:
             proc = await start_to_the_end(asyncio.create_subprocess_exec(
                 *argv,
-                cwd=str(self._root),
+                cwd=str(self._real_root),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=proc_env,
@@ -670,7 +713,7 @@ class LocalWorkspace(Workspace):
             missing = isinstance(exc, FileNotFoundError)
             return WorkspaceDiagnosticResult(
                 stdout="",
-                stderr=f"{argv[0]}: {'command not found' if missing else 'cannot execute'}\n",
+                stderr=f"{program}: {'command not found' if missing else 'cannot execute'}\n",
                 exit_code=127 if missing else 126,
                 duration_seconds=time.perf_counter() - start,
             )
@@ -737,16 +780,15 @@ class LocalWorkspace(Workspace):
         if not line.endswith(b"\n"):
             line = line + b"\n"
 
-        slot = self._root / self._template.state_path / "sessions" / session_id
+        slot = self._real_root / self._template.state_path / "sessions" / session_id
 
         def _append() -> None:
             # The active segment is resolved afresh at every append, under the session's cross-process lock (the one ``LocalStateRepo.commit`` holds
             # around resolve + rotate + append), so a row never lands in a segment a commit has just closed. An event row never rotates the log.
             from primer.workspace.local import state as log_state
 
-            with log_state.log_slot_lock(slot):
-                with (slot / log_state.active_log_name(slot)).open("ab") as fh:
-                    fh.write(line)
+            with log_state.log_slot_lock(self._real_root, slot):
+                rooted.append(self._real_root, slot / log_state.active_log_name(self._real_root, slot), line)
 
         # Serialise against this session's messages.jsonl read->rewrite
         # windows (AgentSession.append_instruction, the executor's turn
@@ -762,33 +804,24 @@ class LocalWorkspace(Workspace):
     async def append_state_line(self, relative_path: str, line: bytes) -> None:
         """Append ``line`` to ``<root>/<relative_path>``.
 
-        Path is constrained to live under the workspace root (the same
-        check used by ``_resolve_path``); writes outside it raise
-        :class:`BadRequestError`. Uses ``open(path, 'ab')`` for an
-        O_APPEND write, which is atomic at the OS level for distinct
-        files; concurrent callers writing to the SAME path are not
-        expected (the turn-log writer is per-session / per-node) but
-        the append would still interleave at the line level.
+        Path is constrained to live under the workspace root and no link on
+        it is followed (:meth:`_own_path`). An O_APPEND write, which is
+        atomic at the OS level for distinct files; concurrent callers writing
+        to the SAME path are not expected (the turn-log writer is per-session
+        / per-node) but the append would still interleave at the line level.
         """
         if not line:
             return
         if not line.endswith(b"\n"):
             line = line + b"\n"
 
-        root_resolved = self._root.resolve()
-        candidate = (root_resolved / relative_path).resolve()
-        try:
-            candidate.relative_to(root_resolved)
-        except ValueError as exc:
-            raise BadRequestError(
-                f"turn-log path resolves outside workspace: "
-                f"{relative_path!r}"
-            ) from exc
+        candidate = self._own_path(relative_path)
 
         def _append() -> None:
-            candidate.parent.mkdir(parents=True, exist_ok=True)
-            with candidate.open("ab") as fh:
-                fh.write(line)
+            try:
+                rooted.append(self._real_root, candidate, line)
+            except rooted.Refused as exc:
+                raise BadRequestError(exc.strerror) from exc
 
         _t0 = time.monotonic()
         async with self._locks.hold_write(
@@ -811,20 +844,11 @@ class LocalWorkspace(Workspace):
         an overwrite that bypasses ``_refuse_reserved`` while still staying
         within the workspace root.
         """
-        root_resolved = self._root.resolve()
-        candidate = (root_resolved / relative_path).resolve()
+        candidate = self._own_path(relative_path)
         try:
-            candidate.relative_to(root_resolved)
-        except ValueError as exc:
-            raise BadRequestError(
-                f"state path resolves outside workspace: {relative_path!r}"
-            ) from exc
-
-        def _write() -> None:
-            candidate.parent.mkdir(parents=True, exist_ok=True)
-            candidate.write_bytes(content)
-
-        await asyncio.to_thread(_write)
+            await asyncio.to_thread(rooted.write, self._real_root, candidate, content)
+        except rooted.Refused as exc:
+            raise BadRequestError(exc.strerror) from exc
 
     async def aclose(self) -> None:
         """Release this handle: forget the cached session handles. Ends NO session.
@@ -862,7 +886,7 @@ class LocalWorkspace(Workspace):
 
     def _reserved_tree_of_resolved(self, resolved: Path) -> str | None:
         return reserved_tree_of_resolved(
-            self._root,
+            self._real_root,
             (self._template.state_path, self._template.tmp_path),
             resolved,
         )
@@ -884,6 +908,19 @@ class LocalWorkspace(Workspace):
                 f"{original!r}"
             )
 
+    def _refuse_holding_reserved(self, target: Path, original: str) -> None:
+        """Refuse to delete or move a folder that holds a reserved tree (a ``state_path`` or ``tmp_path`` nested in it)."""
+        root_resolved = self._real_root
+        if target == root_resolved:
+            return  # refused on its own, in its own words
+        for name in (self._template.state_path, self._template.tmp_path):
+            for folder in state_folders(root_resolved, name)[:-1]:
+                with contextlib.suppress(OSError):
+                    if os.path.samefile(folder, target):
+                        raise BadRequestError(
+                            f"refusing to mutate path holding the reserved tree {name!r}: {original!r}"
+                        )
+
     # ---- internals ------------------------------------------------------
 
     def _scope_key(self, target: Path) -> str:
@@ -897,7 +934,7 @@ class LocalWorkspace(Workspace):
         ``target`` is expected to be an already-``resolve()``d path.
         """
         if self._template.strict_write_locking:
-            return str(self._root.resolve())
+            return str(self._real_root)
         return str(target.parent)
 
     def _resolve_path(self, path: str) -> Path:
@@ -905,7 +942,7 @@ class LocalWorkspace(Workspace):
             raise BadRequestError("path must be non-empty")
         if "\x00" in path:
             raise BadRequestError("path contains a null byte")
-        root_resolved = self._root.resolve()
+        root_resolved = self._real_root
         candidate = (root_resolved / path).resolve()
         try:
             candidate.relative_to(root_resolved)
@@ -913,6 +950,58 @@ class LocalWorkspace(Workspace):
             raise BadRequestError(
                 f"path resolves outside workspace: {path!r}"
             ) from exc
+        return candidate
+
+    def _locate(self, path: str) -> Path:
+        """What a read of ``path`` opens: resolved and contained in the user's part of the workspace, as written inside
+        the reserved trees, where no link is followed."""
+        resolved = self._resolve_path(path)
+        written = self._own_path(path).relative_to(self._real_root).as_posix()
+        if any(written == tree or written.startswith(tree + "/") for tree in _reserved_rel_paths(self._template)):
+            return self._own_path(path)
+        return resolved
+
+    async def _stat(self, target: Path, path: str) -> os.stat_result:
+        """The stat of a located entry; ``NotFoundError`` when there is none."""
+        try:
+            info = await asyncio.to_thread(rooted.lstat, self._real_root, target)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{path!r} goes through a link") from exc
+        except PermissionError as exc:
+            raise BadRequestError(f"cannot access {path!r}: Permission denied") from exc
+        if info is None:
+            raise NotFoundError(f"{path!r} not found")
+        return info
+
+    async def _read(
+        self, path: str, take: Callable[[BinaryIO], _T], *, not_a_file: type[Exception] = BadRequestError,
+    ) -> _T:
+        """``take`` applied to the regular file ``path`` names, opened without following a link."""
+        target = self._locate(path)
+
+        def _open_and_take() -> _T:
+            info = rooted.lstat(self._real_root, target)
+            if info is not None and not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
+                # The caller reports this one. The open below still refuses whatever takes the file's place.
+                raise not_a_file(f"{path!r} is not a file")
+            with rooted.open_read(self._real_root, target) as handle:
+                return take(handle)
+
+        try:
+            return await asyncio.to_thread(_open_and_take)
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            raise NotFoundError(f"{path!r} not found") from exc
+        except (IsADirectoryError, rooted.Refused) as exc:
+            raise not_a_file(f"{path!r} is not a file") from exc
+        except OSError as exc:
+            raise BadRequestError(f"cannot read {path!r}: {exc.strerror or exc}") from exc
+
+    def _own_path(self, relative_path: str) -> Path:
+        """A path of the server's own below the root, as written: nothing is resolved, so the helper meets every link."""
+        root = self._real_root
+        candidate = Path(os.path.normpath(root / relative_path))
+        if not candidate.is_relative_to(root):
+            raise BadRequestError(f"path resolves outside workspace: {relative_path!r}")
         return candidate
 
     def _resolve_entry(self, path: str) -> Path:
@@ -925,12 +1014,12 @@ class LocalWorkspace(Workspace):
             raise BadRequestError("path must be non-empty")
         if "\x00" in path:
             raise BadRequestError("path contains a null byte")
-        root_resolved = self._root.resolve()
+        root_resolved = self._real_root
         lexical = Path(os.path.normpath(root_resolved / path))
         if lexical.name in ("", ".", "..") or lexical == root_resolved:
             return self._resolve_path(path)
         entry = lexical.parent.resolve() / lexical.name
-        if not entry.is_symlink():
+        if not os.path.islink(entry):  # unlike Path.is_symlink, never raises; the operation reports a refusal
             return self._resolve_path(path)
         try:
             entry.parent.relative_to(root_resolved)
@@ -941,11 +1030,8 @@ class LocalWorkspace(Workspace):
     def _collect_default_members(self) -> list[Path]:
         """Top-level entries under root EXCEPT .state/ and .tmp/."""
         skip = {self._template.state_path, self._template.tmp_path}
-        return [
-            entry
-            for entry in self._root.iterdir()
-            if entry.name not in skip
-        ]
+        root = self._real_root
+        return [root / name for name, _ in sorted(rooted.listdir(root, root)) if name not in skip]
 
 
 # ===========================================================================
@@ -953,75 +1039,18 @@ class LocalWorkspace(Workspace):
 # ===========================================================================
 
 
-def _atomic_write_bytes(target: Path, content: bytes) -> None:
-    """Write ``content`` to ``target`` atomically.
-
-    A naive ``target.write_bytes(content)`` opens the file ``O_TRUNC``
-    and then writes, so a concurrent reader can observe the file in a
-    truncated / partially-written (torn or empty) state mid-write. To
-    guarantee readers always see either the full old content or the
-    full new content, write to a uniquely-named temp file in the SAME
-    directory (so ``os.replace`` is a same-filesystem rename, which is
-    atomic on POSIX and Windows) and then rename it over the target.
-
-    When ``target`` already exists, its file mode is preserved so the
-    atomic swap doesn't silently change permissions.
-    """
-    import tempfile
-
-    directory = target.parent
-    existing_mode: int | None = None
-    try:
-        existing_mode = os.stat(target).st_mode
-    except OSError:
-        existing_mode = None
-
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=str(directory)
-    )
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        if existing_mode is not None:
-            os.chmod(tmp_path, existing_mode)
-        else:
-            # mkstemp makes 0600; a new file gets what a plain open would give it (review of workspaces, W55a).
-            umask = os.umask(0)
-            os.umask(umask)
-            os.chmod(tmp_path, 0o666 & ~umask)
-        os.replace(tmp_path, target)
-    except BaseException:
-        # Best-effort cleanup so a failed write doesn't leak temp files.
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
-        raise
-
-
-def _make_file_entry(target: Path, workspace_root: Path) -> FileEntry:
-    """Build one :class:`FileEntry` for ``target`` (file/dir/symlink)."""
-    stat = target.stat()
-    if target.is_symlink():
-        kind: str = "symlink"
-        size = 0
-    elif target.is_dir():
-        kind = "dir"
-        size = 0
-    else:
-        kind = "file"
-        size = stat.st_size
-    rel = target.resolve().relative_to(workspace_root.resolve()).as_posix()
-    if rel == ".":
-        rel = ""
+def _make_file_entry(target: Path, info: os.stat_result, root: Path) -> FileEntry:
+    """One :class:`FileEntry` for ``target`` (below the resolved ``root``) from its own stat."""
+    kind, size = "file", info.st_size
+    if stat.S_ISLNK(info.st_mode):
+        kind, size = "symlink", 0
+    elif stat.S_ISDIR(info.st_mode):
+        kind, size = "dir", 0
     return FileEntry(
-        path=rel or ".",
+        path=target.relative_to(root).as_posix(),
         kind=kind,  # type: ignore[arg-type]
         size_bytes=size,
-        modified_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
+        modified_at=datetime.fromtimestamp(info.st_mtime, tz=timezone.utc),
     )
 
 
@@ -1038,15 +1067,12 @@ def reserved_tree_of_resolved(
     same way before asking this.
     """
     root_resolved = root.resolve()
+    # A link handed in is an entry to delete or move (``_resolve_entry``): where it lives counts, not where it leads.
+    if os.path.islink(resolved):
+        resolved = resolved.parent
     for reserved_name in reserved_names:
-        if not reserved_name:
-            continue
-        reserved = (root_resolved / reserved_name).resolve()
-        try:
-            resolved.relative_to(reserved)
-        except ValueError:
-            continue
-        return reserved_name
+        if reserved_name and inside_tree(root_resolved, reserved_name, resolved):
+            return reserved_name
     return None
 
 
@@ -1061,105 +1087,85 @@ def _reserved_rel_paths(template) -> tuple[str, ...]:
     )
 
 
-def _walk_pruned(target: Path, root_resolved: Path, reserved: tuple[str, ...]):
-    """``target.rglob("*")`` that does not yield the ``reserved`` trees (root-relative) nor descend into them. Lazy, like rglob, so a cap stops it."""
+def _walk_entries(
+    root: Path, target: Path, *, recursive: bool, reserved: tuple[str, ...],
+) -> Iterator[tuple[Path, os.stat_result]]:
+    """The entries under ``target`` with their own stat, lazily (a cap stops the walk): a link is listed, never entered,
+    and the ``reserved`` trees (root-relative) are neither yielded nor entered. A folder that is gone lists nothing and one
+    below ``target`` that may not be read shows by name only; ``target`` itself raises PermissionError."""
     stack = [target]
     while stack:
         directory = stack.pop()
         try:
-            children = sorted(directory.iterdir(), key=lambda p: p.name)
+            children = sorted(rooted.listdir(root, directory), key=lambda child: child[0])
+        except PermissionError:
+            if directory == target:
+                raise  # the folder that was asked for: the caller says so
+            continue
         except OSError:
             continue
-        for child in children:
-            try:
-                rel = child.relative_to(root_resolved).as_posix()
-            except ValueError:
-                rel = child.name
-            if rel in reserved:
+        for name, info in children:
+            child = directory / name
+            if child.relative_to(root).as_posix() in reserved:
                 continue
-            yield child
-            if child.is_dir() and not child.is_symlink():
+            yield child, info
+            if recursive and stat.S_ISDIR(info.st_mode):
                 stack.append(child)
 
 
 def _walk_for_user(
     target: Path,
-    workspace_root: Path,
+    root: Path,
     *,
     recursive: bool,
     max_entries: int | None = None,
     reserved: tuple[str, ...] = (),
 ) -> list[FileEntry]:
-    # `target` is already a resolved path (see _resolve_path). Resolve the
-    # workspace root too so entries from `target.iterdir()` share a common
-    # prefix with it — otherwise `entry.relative_to(workspace_root)`
-    # raises ValueError on platforms where the unresolved root differs
-    # from its resolved form (e.g. Windows short-name 8.3 temp paths
-    # like USMANS~1 vs the long-name Usman Shahid).
-    root_resolved = workspace_root.resolve()
-    out: list[FileEntry] = []
-    # `iterdir()` and `rglob()` both raise OSError (e.g.
-    # FileNotFoundError) when the target directory disappears
-    # between the list_files exists()/is_dir() gate and this walk
-    # (TOCTOU window under concurrent PUT/DELETE). Treat the
-    # missing-dir case as an empty listing — the priority-6
-    # contract is "no /errors/internal leak on the listing path";
-    # callers can re-check existence with /files/info if they
-    # need to distinguish "empty" from "gone".
-    try:
-        if recursive:
-            # `rglob` is a lazy generator that yields as it discovers
-            # entries; `islice` stops pulling from it (and therefore
-            # stops descending into as-yet-unvisited directories) the
-            # moment `max_entries` is reached, rather than the walk
-            # materialising the whole subtree before anyone gets to
-            # page/slice the result (the pre-existing, unbounded shape
-            # this replaces -- a workspace with a large tree, e.g. a
-            # vendored node_modules, made every recursive=True call
-            # here expensive regardless of how few entries the caller
-            # actually wanted back).
-            # With reserved trees to skip the walk is ours (rglob cannot prune): never descend into them, so the cap is spent on real entries.
-            walk = _walk_pruned(target, root_resolved, reserved) if reserved else target.rglob("*")
-            if max_entries is not None:
-                walk = itertools.islice(walk, max_entries)
-            iterator = list(walk)
-        else:
-            iterator = sorted(target.iterdir(), key=lambda p: p.name)
-    except OSError:
-        return out
-    for entry in iterator:
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
-        if entry.is_symlink():
-            kind: str = "symlink"
-            size = 0
-        elif entry.is_dir():
-            kind = "dir"
-            size = 0
-        else:
-            kind = "file"
-            size = stat.st_size
-        rel = entry.relative_to(root_resolved).as_posix()
-        out.append(
-            FileEntry(
-                path=rel,
-                kind=kind,  # type: ignore[arg-type]
-                size_bytes=size,
-                modified_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
-            )
-        )
+    # A directory that disappears between the check and this walk lists as empty (concurrent PUT/DELETE): callers can
+    # re-check existence with /files/info if they need to tell "empty" from "gone". The cap stops the walk itself, not
+    # only the result, so a workspace with a large tree costs no more than the caller asked for.
+    walk = _walk_entries(root, target, recursive=recursive, reserved=reserved if recursive else ())
+    if recursive and max_entries is not None:
+        walk = itertools.islice(walk, max_entries)
+    out = [_make_file_entry(entry, info, root) for entry, info in walk]
     if recursive:
         out.sort(key=lambda fe: fe.path)
     return out
 
 
-def _build_tar(buf: io.BytesIO, members: list[Path], workspace_root: Path) -> None:
-    with tarfile.open(fileobj=buf, mode="w") as tf:
+def _build_tar(buf: io.BytesIO, members: list[Path], root: Path) -> None:
+    with tarfile.open(fileobj=buf, mode="w") as tf, rooted.LastFolder(root) as files:
         for member in members:
-            arcname = member.relative_to(workspace_root).as_posix()
-            tf.add(str(member), arcname=arcname, recursive=True)
+            _add_to_tar(tf, files, root, member, member.relative_to(root).as_posix())
+
+
+def _add_to_tar(tf: tarfile.TarFile, files: rooted.LastFolder, root: Path, path: Path, arcname: str) -> None:
+    """Add ``path`` and what is under it as it is on disk: a link as a link, a file's bytes through the helper (never
+    through a link), nothing for a special file or an entry gone meanwhile."""
+    try:
+        info = files.lstat(path)
+        if info is None:
+            return
+        if stat.S_ISREG(info.st_mode):
+            with files.open_read(path) as handle:
+                tf.addfile(tf.gettarinfo(arcname=arcname, fileobj=handle), handle)
+            return
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):
+            return
+        entry = tarfile.TarInfo(arcname)
+        entry.mode, entry.mtime = stat.S_IMODE(info.st_mode), info.st_mtime
+        entry.uid, entry.gid = info.st_uid, info.st_gid
+        if stat.S_ISLNK(info.st_mode):
+            entry.type, entry.linkname = tarfile.SYMTYPE, rooted.readlink(root, path)
+            tf.addfile(entry)
+            return
+        entry.type = tarfile.DIRTYPE
+        tf.addfile(entry)
+        names = sorted(name for name, _ in rooted.listdir(root, path))
+    except (FileNotFoundError, rooted.Refused):
+        return  # removed, or swapped for a link, while the archive was built: nothing from elsewhere goes in
+    for name in names:
+        _add_to_tar(tf, files, root, path / name, f"{arcname}/{name}")
 
 
 __all__ = ["LocalWorkspace"]

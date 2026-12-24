@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -64,7 +65,7 @@ def make_policy(
 
 @pytest.fixture
 def macos_env(tmp_path):
-    """A home with a config file and DB, a symlinked workspace root, two
+    """A home with a config file and DB, a workspace root and a link to it, two
     toolchain dirs (one under the home, one outside) and two home-installed
     toolchain roots (a uv root and a pipx venv)."""
     home = tmp_path / "home"
@@ -90,23 +91,22 @@ def macos_env(tmp_path):
         toolchains=(tc_home.resolve(), tc_out.resolve()),
         roots=(uv_root.resolve(), pipx_venv.resolve()),
     )
-    return policy, link, home, tc_home, tc_out, uv_root, pipx_venv
+    return policy, real.resolve(), home, tc_home, tc_out, uv_root, pipx_venv
 
 
 def test_macos_profile_order_and_rules(macos_env):
     """The home deny precedes every workspace allow (last-match-wins),
     and the toolchain roots ride over the deny read-only."""
-    policy, ws_link, home, tc_home, tc_out, uv_root, pipx_venv = macos_env
+    policy, real, home, tc_home, tc_out, uv_root, pipx_venv = macos_env
     argv = confine.confine(
-        "echo hi", workspace_root=ws_link, policy=policy, shell=True
+        "echo hi", workspace_root=real, policy=policy, shell=True
     )
-    assert argv[0] == "sandbox-exec"
+    assert argv[0] == "/usr/bin/sandbox-exec"
     assert argv[1] == "-p"
     assert argv[3:] == ["/bin/sh", "-c", "echo hi"]
     profile = argv[2]
     assert profile.startswith("(version 1)(deny default)")
 
-    real = ws_link.resolve()
     workspace_home = real / ".tmp" / "home"
     tmpdir = Path(tempfile.gettempdir()).resolve()
     home_deny_read = profile.index(f'(deny file-read* (subpath "{home}"))')
@@ -118,9 +118,10 @@ def test_macos_profile_order_and_rules(macos_env):
         profile.index(f'(allow file-write* (subpath "{workspace_home}"))'),
         profile.index(f'(allow file-read* (subpath "{tc_home}"))'),
         profile.index(f'(allow file-read* (subpath "{tc_out}"))'),
-        profile.index(f'(allow file-read* (subpath "{tmpdir}"))'),
-        profile.index(f'(allow file-write* (subpath "{tmpdir}"))'),
     )
+    # The server's temp folder is opened before the homes are closed: a closed home inside it stays closed.
+    assert profile.index(f'(allow file-read* (subpath "{tmpdir}"))') < home_deny_read
+    assert profile.index(f'(allow file-write* (subpath "{tmpdir}"))') < home_deny_write
     # The toolchain roots: read and process-exec allowed over the deny
     # (a reorder fails the same way the workspace allows do), and never
     # writable (the writes stay in the workspace and its HOME).
@@ -141,10 +142,7 @@ def test_macos_profile_order_and_rules(macos_env):
                 "the home is unreadable"
             )
 
-    # The workspace root is carried RESOLVED (Review Focus 1): the symlink
-    # name never appears, only the real path.
     assert str(real) in profile
-    assert str(ws_link) not in profile
 
     # Network: the allow precedes each per-port deny, in the localhost
     # host form (seatbelt rejects IP-literal hosts, probed 2026-12-09).
@@ -170,25 +168,24 @@ def test_macos_profile_order_and_rules(macos_env):
 def test_macos_profile_closes_the_process_info_read_right_after_sysctl_read(macos_env):
     """The shared process-info rules ride immediately after the existing
     ``(allow sysctl-read)``, in order (last-match-wins)."""
-    policy, ws_link, *_ = macos_env
+    policy, real, *_ = macos_env
     argv = confine.confine(
-        "echo hi", workspace_root=ws_link, policy=policy, shell=True
+        "echo hi", workspace_root=real, policy=policy, shell=True
     )
     profile = argv[2]
     anchor = "(allow sysctl-read)"
     expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     assert expected in profile
+    assert "(allow file-read*)" + hardening.MACOS_OWN_TERMINAL_RULE in profile
 
 
 def test_bwrap_argv_layers_and_flags(tmp_path):
-    """bwrap is allow-by-mount: RO host root, a tmpfs over the home, then
-    the re-binds on top (mounts layer in listed order)."""
+    """bwrap is allow-by-mount: RO host root, a tmpfs over ``/run`` and the
+    home, then the re-binds on top (mounts layer in listed order)."""
     home = tmp_path / "home"
     home.mkdir()
     real = tmp_path / "real"
     real.mkdir()
-    link = tmp_path / "link"
-    os.symlink(real, link)
     tc = home / "tc"
     tc.mkdir()
     uv_root = home / ".local" / "share" / "uv"
@@ -200,9 +197,9 @@ def test_bwrap_argv_layers_and_flags(tmp_path):
         level=ExecIsolation.BWRAP,
     )
     argv = confine.confine(
-        ["/bin/echo", "hi"], workspace_root=link, policy=policy, shell=False
+        ["/bin/echo", "hi"], workspace_root=real, policy=policy, shell=False
     )
-    assert argv[0] == "bwrap"
+    assert argv[0] == policy.bwrap and os.path.isabs(argv[0])
     assert "--unshare-user" in argv
     assert "--unshare-pid" in argv
     assert "--die-with-parent" in argv
@@ -215,8 +212,8 @@ def test_bwrap_argv_layers_and_flags(tmp_path):
 
     base_i = argv.index("--ro-bind")
     assert argv[base_i + 1 : base_i + 3] == ["/", "/"]
-    tmpfs_i = argv.index("--tmpfs")
-    assert argv[tmpfs_i + 1] == str(home)
+    tmpfs_i = argv.index(str(home))
+    assert argv[tmpfs_i - 1] == "--tmpfs"
     assert base_i < tmpfs_i
 
     # A toolchain under the home is re-bound RO on top of the home tmpfs.
@@ -229,20 +226,102 @@ def test_bwrap_argv_layers_and_flags(tmp_path):
     # The workspace root (resolved) is re-bound RW on top of the tmpfs.
     root_i = argv.index(str(real))
     assert argv[root_i - 1] == "--bind"
-    # The temp dir is RW.
-    tmp_i = argv.index(str(Path(tempfile.gettempdir()).resolve()))
-    assert argv[tmp_i - 1] == "--bind"
-    for rebind in (tc_i, tr_i, root_i, tmp_i):
+    # The shared temp folder is not bound back: the workspace gets its own. (On Linux that folder is
+    # /tmp, which is also where the workspace's own one is mounted, so only the sources are checked.)
+    sources = [argv[i + 1] for i, word in enumerate(argv) if word in ("--bind", "--bind-try", "--ro-bind", "--ro-bind-try")]
+    assert str(Path(tempfile.gettempdir()).resolve()) not in sources
+    for rebind in (tc_i, tr_i, root_i):
         assert tmpfs_i < rebind
 
     # The command rides at the tail, unwrapped.
     assert argv[-2:] == ["/bin/echo", "hi"]
 
 
+@pytest.mark.parametrize("level", [ExecIsolation.SANDBOX_EXEC, ExecIsolation.BWRAP])
+@pytest.mark.parametrize("root", ["a-link", "below-a-link", "the-home", "above-the-home", "state-is-a-link", "git-is-a-file"])
+def test_confine_refuses_a_folder_it_cannot_sandbox_safely(tmp_path, level, root) -> None:
+    """The folder handed in is taken as it is, never followed, and one that holds the server user's home is not a workspace."""
+    home = tmp_path / "users" / "home"
+    home.mkdir(parents=True)
+    real = tmp_path / "real"
+    (real / "sub").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(real)
+    state_link = tmp_path / "ws-state-link"
+    state_link.mkdir()
+    (state_link / ".state").symlink_to(real)
+    git_file = tmp_path / "ws-git-file"
+    (git_file / ".state").mkdir(parents=True)
+    (git_file / ".state" / ".git").write_text("gitdir: elsewhere\n")
+    chosen = {
+        "a-link": tmp_path / "link",
+        "below-a-link": tmp_path / "link" / "sub",
+        "the-home": home,
+        "above-the-home": home.parent,
+        "state-is-a-link": state_link,
+        "git-is-a-file": git_file,
+    }[root]
+
+    with pytest.raises(confine.ExecUnavailable, match="cannot be sandboxed"):
+        confine.confine("true", workspace_root=chosen, policy=make_policy(home, level=level), shell=True)
+
+
+@pytest.mark.parametrize("level", [ExecIsolation.SANDBOX_EXEC, ExecIsolation.BWRAP])
+def test_confine_keeps_the_folder_and_its_state_repo(tmp_path, level) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    root = tmp_path / "ws"
+    (root / "meta" / ".state" / ".git").mkdir(parents=True)
+    git = root / "meta" / ".state" / ".git"
+
+    argv = confine.confine(
+        "true", workspace_root=root, policy=make_policy(home, level=level), shell=True, state_path="meta/.state",
+    )
+
+    if level is ExecIsolation.BWRAP:
+        binds = [(argv[i], argv[i + 1]) for i, word in enumerate(argv) if word in ("--bind", "--bind-try", "--ro-bind-try")]
+        order = [
+            ("--bind", str(root)),
+            ("--bind-try", str(root / "meta")),
+            ("--bind-try", str(root / "meta" / ".state")),
+            ("--ro-bind-try", str(git)),
+        ]
+        assert [b for b in binds if b in order] == order, argv
+        return
+    profile = argv[2]
+    after = profile.index(f'(allow file-write-unlink (subpath "{root}"))')
+    for rule in (
+        f'(deny file-write-unlink (literal "{root}"))',
+        f'(deny file-write-unlink (literal "{root}/meta"))',
+        f'(deny file-write-unlink (literal "{root}/meta/.state"))',
+        f'(deny file-write* (subpath "{git}"))',
+        f'(deny file-write-unlink (subpath "{git}"))',
+    ):
+        assert profile.index(rule) > after, rule
+
+
+@pytest.mark.parametrize("level", [ExecIsolation.SANDBOX_EXEC, ExecIsolation.BWRAP])
+def test_loader_settings_reach_the_command_and_not_the_sandbox_program(tmp_path, level) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    env = {"GCONV_PATH": "g", "LOCPATH": "l", "GLIBC_TUNABLES": "t",
+           "LD_LIBRARY_PATH": "lib", "DYLD_INSERT_LIBRARIES": "x", "SEEN": "1"}
+    (tmp_path / "home").mkdir()
+    policy = make_policy(tmp_path / "home", level=level)
+
+    argv = confine.confine(["true"], workspace_root=root, policy=policy, shell=False, env=env)
+    out = confined_env(env, workspace_root=root, policy=policy)
+
+    assert set(env) - set(out) == set(env) - {"SEEN"}
+    assert out["SEEN"] == "1"
+    inside = level is ExecIsolation.BWRAP
+    assert (argv[argv.index("true") - 3 : argv.index("true")] == ["--setenv", "DYLD_INSERT_LIBRARIES", "x"]) is inside
+    assert ("LD_LIBRARY_PATH" in argv) is inside and "SEEN" not in argv
+
+
 def test_confined_env_overrides_template_home_last(tmp_path):
     """A template env that sets HOME gets the per-workspace HOME (Review
-    Focus 2); the rest of the env is unchanged and the input is not
-    mutated."""
+    Focus 2), and TMPDIR is the workspace's; the rest of the env is unchanged
+    and the input is not mutated."""
     root = tmp_path / "ws"
     root.mkdir()
     real_home = tmp_path / "realhome"
@@ -250,7 +329,7 @@ def test_confined_env_overrides_template_home_last(tmp_path):
     out = confined_env(env, workspace_root=root, policy=make_policy(tmp_path / "h"))
     assert out["HOME"] == str(root / ".tmp" / "home")
     assert out["PATH"] == "/a:/b"
-    assert out["TMPDIR"] == "/t"
+    assert out["TMPDIR"] != "/t"
     assert out["FOO"] == "bar"
     assert env["HOME"] == str(real_home)
 
@@ -365,6 +444,7 @@ def test_build_policy_home_toolchain_roots(tmp_path, monkeypatch) -> None:
     (home / ".cargo" / "credentials").write_text("token")
     base = tmp_path / "base-prefix"
     base.mkdir()
+    monkeypatch.setattr(confine, "_account_home", lambda: None)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(local_bin))
     monkeypatch.setattr(sys, "base_prefix", str(base))
@@ -373,6 +453,76 @@ def test_build_policy_home_toolchain_roots(tmp_path, monkeypatch) -> None:
     assert policy.toolchain_roots == (uv.resolve(), base.resolve(), pipx_venv.resolve())
     for root in policy.toolchain_roots:
         assert home / ".cargo" not in root.parents
+
+
+def _linked_program(owner: Path, target: str, mode: int = 0o755) -> Path:
+    """A file in ``owner`` and a link to it in the owner's ``.local/bin``."""
+    path = owner / target
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(mode)
+    (owner / ".local" / "bin").mkdir(parents=True, exist_ok=True)
+    (owner / ".local" / "bin" / target.replace("/", "-")).symlink_to(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    "target, mode, root",
+    [
+        ("projects/tool/tool", 0o755, "projects/tool/tool"),  # the file alone
+        ("projects/tool/bin/tool", 0o755, "projects/tool/bin"),  # a folder that holds programs
+        (".local/share/tool/v1/tool", 0o755, ".local/share/tool/v1"),
+        (".local/share/tool/tool", 0o755, ".local/share/tool"),  # a tool's own folder
+        (".local/share/tool", 0o755, ".local/share/tool"),  # .local/share holds every tool's data: the file alone
+        (".local/tool", 0o755, ".local/tool"),  # its folder is .local itself, not below it
+        (".LOCAL/share/tool/tool", 0o755, ".LOCAL/share/tool/tool"),  # other letters open less
+        ("projects/tool/BIN/tool", 0o755, "projects/tool/BIN/tool"),
+        (".ssh/key", 0o600, None),  # not a program: nothing
+        (".local/share/tool/notes", 0o644, None),
+    ],
+)
+def test_a_link_in_local_bin_opens_a_program_not_the_folder_around_it(tmp_path, target, mode, root) -> None:
+    home = tmp_path.resolve() / "home"
+    home.mkdir()
+    _linked_program(home, target, mode)
+
+    assert confine._local_bin_symlink_roots(home, [home]) == ([] if root is None else [home / root])
+
+
+def test_a_link_in_local_bin_to_a_folder_opens_nothing(tmp_path) -> None:
+    home = tmp_path.resolve() / "home"
+    (home / "projects" / "tool").mkdir(parents=True)
+    (home / ".local" / "bin").mkdir(parents=True)
+    (home / ".local" / "bin" / "tool").symlink_to(home / "projects" / "tool")
+
+    assert confine._local_bin_symlink_roots(home, [home]) == []
+
+
+def test_a_program_in_a_folder_that_holds_a_home_is_opened_alone(tmp_path) -> None:
+    account = tmp_path.resolve() / "account"
+    tool = _linked_program(account, "work/bin/tool")
+    inner = tool.parent / "home"
+    inner.mkdir()
+
+    assert confine._local_bin_symlink_roots(account, [account, inner]) == [tool]
+
+
+def test_build_policy_follows_the_links_of_both_homes_by_one_rule(tmp_path, monkeypatch) -> None:
+    account = tmp_path.resolve() / "account"
+    home = account / "instance"
+    made = [
+        (_linked_program(owner, "projects/tool/tool"), _linked_program(owner, ".local/share/other/v1/other"))
+        for owner in (account, home)
+    ]
+    monkeypatch.setattr(confine, "_account_home", lambda: account)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin")
+
+    roots = confine.build_policy(AppConfig(host="127.0.0.1", port=8123)).toolchain_roots
+
+    for alone, in_a_program_folder in made:
+        assert alone in roots and alone.parent not in roots
+        assert in_a_program_folder.parent in roots
 
 
 def test_build_policy_a_custom_home_dir_moves_the_primer_root(
@@ -451,6 +601,87 @@ def test_build_policy_custom_sqlite_path(tmp_path, monkeypatch) -> None:
     policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123, db=db))
     assert policy.db_file == custom.resolve()
     assert policy.loopback_ports == (8123,)
+
+
+def test_build_policy_names_the_database_the_server_opens(tmp_path, monkeypatch) -> None:
+    """A ``~`` in the sqlite path is the home, not a folder with that name."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(confine, "_detect_level", lambda: ExecIsolation.BWRAP)
+    db = StorageProviderConfig(provider=StorageProviderType.SQLITE, config=SqliteConfig(path="~/store.sqlite"))
+    policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123, db=db))
+    assert policy.db_file == (tmp_path / "store.sqlite").resolve()
+
+
+def test_build_policy_skips_a_link_loop_on_path_and_in_local_bin(tmp_path, monkeypatch) -> None:
+    local_bin = tmp_path / "home" / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    (local_bin / "again").symlink_to(local_bin / "again")
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", f"{tmp_path / 'loop'}:/usr/bin")
+    policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123))
+    assert Path("/usr/bin").resolve() in policy.toolchain_dirs
+
+
+def test_a_user_id_with_no_account_entry_has_no_account_home(monkeypatch) -> None:
+    pwd = pytest.importorskip("pwd")
+
+    def no_entry(uid):
+        raise KeyError(uid)
+
+    monkeypatch.setattr(pwd, "getpwuid", no_entry)
+    assert confine._account_home() is None
+
+
+def test_the_toolchains_of_the_accounts_home_are_found_and_named_to_the_shims(tmp_path, monkeypatch) -> None:
+    account = tmp_path / "account"
+    (account / ".rustup").mkdir(parents=True)
+    (account / ".pyenv" / "versions").mkdir(parents=True)
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(confine, "_account_home", lambda: account)
+    policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123))
+
+    out = confined_env({}, workspace_root=tmp_path, policy=policy)
+
+    assert out["RUSTUP_HOME"] == str(account / ".rustup") and out["PYENV_ROOT"] == str(account / ".pyenv")
+
+
+def test_a_workspace_that_holds_a_closed_home_is_not_sandboxed(tmp_path) -> None:
+    root = tmp_path / "ws"
+    (root / "account").mkdir(parents=True)
+    policy = replace(make_policy(tmp_path / "home"), other_homes=(root / "account",))
+    with pytest.raises(ExecUnavailable, match="holds"):
+        confine.confine("true", workspace_root=root, policy=policy, shell=True)
+
+
+def test_a_workspace_that_holds_a_closed_home_in_other_letters_is_not_sandboxed(tmp_path) -> None:
+    root = tmp_path.resolve() / "ws"
+    (root / "account").mkdir(parents=True)
+    other = root.with_name("WS")
+    if not other.exists():
+        pytest.skip("names are case sensitive here")
+    (tmp_path / "beside").mkdir()
+    policy = replace(make_policy(tmp_path / "home"), other_homes=(root / "account",))
+
+    assert confine.confine("true", workspace_root=tmp_path.resolve() / "beside", policy=policy, shell=True)
+    with pytest.raises(ExecUnavailable, match="holds"):
+        confine.confine("true", workspace_root=other, policy=policy, shell=True)
+
+
+def test_bwrap_does_not_mount_over_a_server_file_that_is_out_of_sight_already(tmp_path) -> None:
+    """A mount over a file the sandbox does not show would make an empty one in the workspace's temp folder."""
+    with tempfile.NamedTemporaryFile(dir="/tmp") as gone, tempfile.NamedTemporaryFile(dir="/var/tmp") as seen:
+        gone_file, seen_file = Path(gone.name).resolve(), Path(seen.name).resolve()
+        policy = replace(
+            make_policy(tmp_path / "home", level=ExecIsolation.BWRAP), config_files=(gone_file, seen_file)
+        )
+
+        (tmp_path / "ws").mkdir()
+        argv = confine.confine("true", workspace_root=tmp_path / "ws", policy=policy, shell=True)
+
+    assert str(seen_file) in argv
+    assert str(gone_file) not in argv
 
 
 def test_detect_level_darwin_uses_sandbox_exec(monkeypatch) -> None:

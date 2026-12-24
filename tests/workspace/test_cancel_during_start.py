@@ -57,6 +57,7 @@ def _as_if_confined(monkeypatch: pytest.MonkeyPatch, module: object) -> None:
     monkeypatch.setattr(module, "current_policy", lambda: None)
     monkeypatch.setattr(module, "confine", lambda command, **kw: ["/bin/sh", "-c", command] if kw["shell"] else command)
     monkeypatch.setattr(module, "confined_env", lambda env, **kw: env)
+    monkeypatch.setattr(module, "prepare_workspace", lambda *a: None, raising=False)
 
 
 def _end_the_program(root: Path) -> None:
@@ -78,7 +79,7 @@ def _exec(root: Path, locks: WorkspaceLockTable):
 
 def _run_as_program(root: Path, locks: WorkspaceLockTable, command: str = COMMAND, seconds: float = 60):
     (root / "stay.sh").write_text(command)
-    workspace = SimpleNamespace(_root=root, _env={})
+    workspace = SimpleNamespace(_root=root, _real_root=root.resolve(), _env={}, _template=None)
     return LocalWorkspace.diagnostic_exec(workspace, "/bin/sh stay.sh", timeout_seconds=seconds)
 
 

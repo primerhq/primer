@@ -77,6 +77,9 @@ Mac; it is stopped only where the timeout or the caller's own judgment ends
 the call. CPU, file size, descriptor and core-dump limits are unaffected and
 still apply.
 
+A tool can read what the server's user can read: the profile limits writes and
+the network, not reads. Linux with Landlock is stricter.
+
 ### What holds at every level
 
 Primer's own packages are never importable from a tool. The local runner
@@ -109,8 +112,17 @@ by family, so the network fd is closed at the door instead, which also covers
 TCP fast open through `sendmmsg`. `socketpair()` and `socket(AF_UNIX)` stay
 allowed: asyncio builds its event-loop self-pipe from an AF_UNIX pair, and a
 local pair carries no network bytes. `connect`, `bind`, `listen`, `accept`,
-the send/recv family, `sendmmsg`, `recvmmsg` and the `io_uring_*` calls are
-denied as well (the review 2026-11-23 named bypasses, 5.10).
+the send/recv family, `sendmmsg` and `recvmmsg` are denied as well (the review
+2026-11-23 named bypasses, 5.10). The `io_uring_*` calls are denied in every
+case.
+
+`allow_network` allows the network, not the host's local services. With it on,
+`socket(AF_UNIX)` is refused, and `socketpair()` gives stream and seqpacket
+pairs only. On macOS the seatbelt profile denies all network access, local
+sockets included, whatever `allow_network` says.
+
+Under the macOS profile and under Landlock a tool also keeps to its own
+terminal: no other terminal or serial device is read.
 
 Setup failures fail closed. A host without libseccomp runs best effort (the
 tool runs, the local runner logs once that the network deny is best effort

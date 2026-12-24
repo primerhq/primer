@@ -13,8 +13,9 @@ from pydantic import BaseModel, Field
 from primer.model.except_ import BadRequestError, ConflictError
 from primer.workspace._locks import WorkspaceLockTable
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import (
-    inside_git_dir,
+    inside_tree,
     resolve_workspace_path,
 )
 
@@ -102,20 +103,30 @@ class Write(WorkspaceTool):
         # is refused -- the rest of the .state tree (.state/shared/ notes,
         # .state/sessions/<sid>/ state) and .tmp are agent-writable by
         # design.
-        if inside_git_dir(self._root, self._git_dir, target):
+        if inside_tree(self._root, self._git_dir, target):
             raise BadRequestError(
                 f"refusing to write inside the git directory "
                 f"{self._git_dir!r}: {args.path!r}"
             )
 
+        mode: int | None = None
+        if args.mode is not None:
+            try:
+                mode = int(args.mode, 8)
+            except ValueError as exc:
+                raise BadRequestError(f"mode must be octal, got {args.mode!r}") from exc
+
         # Read-before-write rule: only enforced when overwriting an
         # existing file. New files are always allowed.
-        if target.exists():
-            if not args.force and not ctx.session.was_read(args.path):
-                raise ConflictError(
-                    f"refusing to overwrite {args.path!r}: read it first "
-                    "or pass force=True"
-                )
+        try:
+            existing = await asyncio.to_thread(rooted.lstat, self._root, target)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{args.path!r} goes through a link") from exc
+        if existing is not None and not args.force and not ctx.session.was_read(args.path):
+            raise ConflictError(
+                f"refusing to overwrite {args.path!r}: read it first "
+                "or pass force=True"
+            )
 
         # UX reconcile wave 5: a live "editing {file} +N -N" chip needs an
         # exact line-delta, which - unlike edit's own unified-diff output -
@@ -129,20 +140,11 @@ class Write(WorkspaceTool):
         # missing one, so no diff-stat is attached at all rather than a
         # false one.
         old_lines: list[str] | None = []
-        if target.exists():
+        if existing is not None:
             try:
-                old_lines = (
-                    await asyncio.to_thread(
-                        target.read_text, encoding="utf-8", errors="strict"
-                    )
-                ).splitlines()
+                old_lines = (await asyncio.to_thread(rooted.read_bytes, self._root, target)).decode("utf-8").splitlines()
             except (OSError, UnicodeDecodeError):
                 old_lines = None
-
-        # Reuse the backend's atomic write primitive (temp file + os.replace)
-        # so a concurrent reader never sees a torn / truncated file. Imported
-        # lazily to avoid a circular import (workspace.py imports this module).
-        from primer.workspace.local.workspace import _atomic_write_bytes
 
         content_bytes = args.content.encode("utf-8")
         if self._locks is not None:
@@ -150,21 +152,11 @@ class Write(WorkspaceTool):
         else:
             lock_ctx = contextlib.nullcontext()
         async with lock_ctx:
-            await asyncio.to_thread(
-                target.parent.mkdir, parents=True, exist_ok=True
-            )
-            await asyncio.to_thread(_atomic_write_bytes, target, content_bytes)
-        if args.mode is not None:
+            # One step (temp file, then rename), so a concurrent reader never sees a torn file; no link is followed.
             try:
-                octal = int(args.mode, 8)
-            except ValueError as exc:
-                raise BadRequestError(f"mode must be octal, got {args.mode!r}") from exc
-            try:
-                await asyncio.to_thread(target.chmod, octal)
-            except (OSError, NotImplementedError):
-                # POSIX modes are not always meaningful (Windows, etc.);
-                # fail soft.
-                pass
+                await asyncio.to_thread(rooted.write, self._root, target, content_bytes, mode=mode, fsync=True)
+            except rooted.Refused as exc:
+                raise BadRequestError(f"{args.path!r} goes through a link") from exc
 
         # Mark as read so a later overwrite of OUR content doesn't trip
         # the read-before-write rule.
