@@ -52,7 +52,8 @@ _MACOS_SANDBOX_PROFILE = (
     "(deny default)"
     "(allow process-exec)"
     "(allow process-fork)"
-    "(allow sysctl-read)"
+    + hardening.MACOS_OWN_SIGNALS_RULE
+    + "(allow sysctl-read)"
     + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     + "(allow file-read*)"
     + hardening.MACOS_OWN_TERMINAL_RULE

@@ -201,6 +201,29 @@ async def test_a_python_tool_cannot_reach_a_local_socket(allow_network):
     assert resp.value == "blocked"
 
 
+@SANDBOX_EXEC
+async def test_a_python_tool_stops_what_it_started_and_nothing_else():
+    module = (
+        "import os, signal, subprocess\n"
+        "def run(outside):\n"
+        "    own = subprocess.Popen(['/bin/sleep', '60'])\n"
+        "    own.terminate()\n"
+        "    try:\n"
+        "        os.kill(outside, signal.SIGTERM)\n"
+        "        reached = True\n"
+        "    except PermissionError:\n"
+        "        reached = False\n"
+        "    return {'own': own.wait(10), 'reached': reached}\n"
+    )
+    outside = subprocess.Popen(["/bin/sleep", "60"])
+    try:
+        assert await _run(module, {"outside": outside.pid}) == {"own": -15, "reached": False}
+        assert outside.poll() is None
+    finally:
+        outside.kill()
+        outside.wait()
+
+
 @LANDLOCK
 def test_the_runner_reports_landlock_where_the_kernel_has_it():
     assert LocalHardenedRunner(env={}).isolation_level is IsolationLevel.LANDLOCK
