@@ -196,8 +196,8 @@ class _Manager:
     def is_interruptible_call(self, call) -> bool:
         return self.is_interruptible(call.name)
 
-    async def is_task_claim_safe(self, call) -> bool:
-        return True
+    async def is_client_side(self, call) -> bool:
+        return False
 
     async def call_traits(self, call) -> CallTraits:
         return CallTraits(lane=None, read_only=False, starts_agent=False)

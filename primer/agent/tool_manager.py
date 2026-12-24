@@ -789,8 +789,19 @@ class ToolExecutionManager:
             starts_agent=toolset_id is not None and (canonical_toolset_id(toolset_id), bare_name) in _STARTS_AGENT,
         )
 
+    async def is_client_side(self, call: ToolCallPart) -> bool:
+        """Whether the caller answers this call itself (an external tool), looking through ``call_tool``. A round with
+        one stays inside the turn: its answer is the caller's, not a job's."""
+        name, arguments = call.name, call.arguments
+        for _ in range(_CALL_TOOL_LOOKTHROUGH_DEPTH):
+            wrapped = _wrapped_call(arguments) if name == _CALL_TOOL_ID else None
+            if wrapped is None:
+                return name.startswith(f"{_EXTERNAL_TOOLSET_ID}__")
+            name, arguments = wrapped
+        return True  # wrapped too deep to tell
+
     async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
-        """Whether a call may leave the classic session path as a task claim.
+        """Whether a graph node's call may leave the classic path as a task claim.
 
         S0 keeps every yielding call and every call with an approval policy on
         the classic path until durable human responder ordering is available.
