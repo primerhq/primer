@@ -131,6 +131,33 @@ def _park_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
     }]
 
 
+def gate_parked_at(session: Any, gate: dict[str, Any]) -> str | None:
+    """Since when ``gate`` waits, as an ISO string: its own time (a job's gate), else the park's."""
+    if gate.get("parked_at"):
+        return gate["parked_at"]
+    return session.parked_at.isoformat() if session.parked_at is not None else None
+
+
+def as_single_park(
+    blob: dict[str, Any], *, tool_call_id: str, gate_id: str | None, kind: str | None = None,
+) -> dict[str, Any] | None:
+    """The gate of a round of jobs that a request names, in the shape of a classic single park's blob.
+
+    The entry under ``gate_id`` when one carries it, else the first under ``tool_call_id`` (the caller's own fence then
+    refuses a ``gate_id`` that is no longer pending). ``None`` when no job waits on that call.
+    """
+    gate = resolve_pending_gate(blob, tool_call_id=tool_call_id, kind=kind, gate_id=gate_id)
+    gate = gate or resolve_pending_gate(blob, tool_call_id=tool_call_id, kind=kind)
+    if gate is None:
+        return None
+    return {
+        "tool_call_id": gate["tool_call_id"],
+        "yielded": {
+            "tool_name": gate["kind"], "event_key": gate["event_key"], "resume_metadata": gate["resume_metadata"],
+        },
+    }
+
+
 def pending_key_deadlines(session: Any) -> dict[str, datetime]:
     """When each key of a parked session's park is due (GR-4), for the timer and timeout sweeps.
 
@@ -292,9 +319,11 @@ def resolve_pending_gate(
 
 __all__ = [
     "PENDING_TASK_GATES",
+    "as_single_park",
     "enumerate_pending_gates",
     "fired_key_names_a_pending_entry",
     "gate_is_decided",
+    "gate_parked_at",
     "matching_pending_gates",
     "pending_entries",
     "resolve_pending_gate",

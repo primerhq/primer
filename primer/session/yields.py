@@ -52,6 +52,7 @@ from primer.session.responder_attribution import (
     ReservationFences,
     ResponderDecision,
 )
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.storage import raw_generation
 from primer.storage._patch import json_equal
 from primer.storage.cas import patch_if_checked
@@ -99,6 +100,19 @@ def _reservation_matches_decision(
         and reservation.source_identity == decision.source.identity
         and reservation.person == decision.person
     )
+
+
+# While a round of jobs waits, its jobs move these two: a record one of them writes, a gate one of them opens.
+_MOVED_BY_JOBS = ("last_seq", "parked_until")
+
+
+def park_fences(row: WorkspaceSession) -> dict[str, list[str | int | float | bool | None]]:
+    """The fences of a write that answers ``row``'s park, without what the park's own jobs move."""
+    where = ReservationFences.from_session(row).where()
+    if is_tool_wait_park(row.parked_state):
+        for field in _MOVED_BY_JOBS:
+            where.pop(field)
+    return where
 
 
 def _responder_decision_patch(
@@ -158,12 +172,13 @@ def _responder_decision_patch(
     candidate = row.model_copy(update=updates)
     stored = dump_for_storage(candidate)
     patch = {field: stored[field] for field in updates}
-    where = ReservationFences.from_session(row).where()
+    where = park_fences(row)
     # A rolling-upgrade or raw-SQL park can hold the same UTC deadline in
     # datetime.isoformat()'s ``+00:00`` spelling instead of pydantic's
     # canonical ``Z`` spelling. Admit only those two spellings of the exact
     # datetime this decision read; every other responder fence stays exact.
-    where["parked_until"] = _datetime_fence_spellings(row, "parked_until")
+    if "parked_until" in where:
+        where["parked_until"] = _datetime_fence_spellings(row, "parked_until")
     where.update({
         field: [raw_generation(row, field)]
         for field in _RESPONDER_GENERATIONS
@@ -175,8 +190,8 @@ def _same_gate_occurrence_for_responder_retry(
     before: WorkspaceSession, after: WorkspaceSession,
 ) -> bool:
     """Allow a retry only for another leaf/responder CAS of this park."""
-    before_fences = ReservationFences.from_session(before).where()
-    after_fences = ReservationFences.from_session(after).where()
+    before_fences = park_fences(before)
+    after_fences = park_fences(after)
     before_fences.pop("parked_status")
     after_fences.pop("parked_status")
     return before_fences == after_fences

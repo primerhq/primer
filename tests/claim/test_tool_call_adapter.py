@@ -20,6 +20,7 @@ from primer.model.chat import ToolResultPart
 from primer.model.tool_call_task import TaskGateRepairStage, ToolCallTask, ToolCallTaskState
 from primer.model.yield_ import Yielded
 from primer.session.task_gates import job_gate_blob
+from primer.session.yields import leaf_key_for
 from primer.worker.yield_runtime import ParkedState
 from tests.conftest import _InMemoryStorage
 
@@ -167,6 +168,21 @@ async def test_on_release_gate_keeps_the_gate_on_the_gated_row() -> None:
     assert updated.state == ToolCallTaskState.GATED
     assert updated.gate == park.parked_state
     assert updated.claim_token is None, "a gated row has no owner; its token must die with the claim"
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_waits_on_a_key_already_answered_is_queued_at_once() -> None:
+    park = _gate()
+    reply = {"event_key": park.parked_event_key, "payload": {"decision": "approved"}}
+    storage = FakeStorage(_make_task("t1", wakes={leaf_key_for(park.parked_event_key): reply}))
+    adapter = ToolCallClaimAdapter(task_storage=storage)
+
+    await adapter.on_release(
+        conn=None, entity_id="t1", outcome=_release("t1", success=True, drop_lease=False, park=park),
+    )
+
+    updated = await storage.get("t1")
+    assert (updated.state, updated.gate) == (ToolCallTaskState.QUEUED, park.parked_state)
 
 
 # ---------------------------------------------------------------------------

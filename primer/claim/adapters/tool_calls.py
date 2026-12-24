@@ -245,7 +245,8 @@ class ToolCallClaimAdapter(ClaimAdapter):
         if outcome.park is not None:
             # Lazy imports keep the claim adapter importable without pulling
             # worker execution modules into every claim-engine process.
-            from primer.session.task_gates import project_task_gates
+            from primer.session.task_gates import gate_event_keys, project_task_gates
+            from primer.session.yields import leaf_key_for
             from primer.worker.yield_runtime import ParkedState
 
             blob = outcome.park.parked_state
@@ -260,7 +261,15 @@ class ToolCallClaimAdapter(ClaimAdapter):
                 {"state": ToolCallTaskState.GATED.value, "gate": blob, "claim_token": None, **update},
                 fence, conn, handler_values=update,
             )
-            if updated is not None and self._session_storage is not None:
+            if updated is None:
+                return None
+            if any(leaf_key_for(key) in updated.wakes for key in gate_event_keys(blob)):
+                # The reply arrived while the job was still running: it goes on at once.
+                await self._storage.patch_if(
+                    entity_id, {"state": ToolCallTaskState.QUEUED.value},
+                    where={"state": [ToolCallTaskState.GATED.value]}, conn=conn,
+                )
+            if self._session_storage is not None:
                 await project_task_gates(self._session_storage, self._storage, updated.session_id, conn=conn)
             return None
 

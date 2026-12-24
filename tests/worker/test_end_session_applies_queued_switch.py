@@ -146,16 +146,6 @@ async def test_a_tool_wait_resume_that_finds_a_task_row_missing_applies_the_queu
 
 
 @pytest.mark.asyncio
-async def test_a_tool_wait_resume_that_finds_a_task_not_terminal_applies_the_queued_switch():
-    world = _World(_tool_wait_session(), _task(TASK_A, ToolCallTaskState.DONE), _task(TASK_B, ToolCallTaskState.QUEUED))
-    await world.seed()
-
-    await tool_wait_coordinator.resume_engine_tool_wait(world.pool, _lease(), world.session)
-
-    await _assert_ended_failed_with_the_switch_applied(world)
-
-
-@pytest.mark.asyncio
 async def test_a_tool_wait_resume_whose_persist_fails_applies_the_queued_switch(monkeypatch):
     world = _World(_tool_wait_session(), _task(TASK_A, ToolCallTaskState.DONE), _task(TASK_B, ToolCallTaskState.DONE))
     await world.seed()

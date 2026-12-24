@@ -9,6 +9,9 @@ The list is never edited in place: :func:`project_task_gates` rebuilds it, with 
 earliest deadline, from the job rows. Any number of writers may run it; each write stamps a fresh revision in the same
 blob and is guarded by the one it read, so a writer whose read is stale repeats from fresh rows. A new park has no
 revision, and the transaction that writes it projects too, so a stale write never lands on it.
+
+A reply is stored on the session row like a reply to a classic gate. The resume it wakes hands it to the job that asked
+(:func:`forward_task_wakes`) and, while jobs are still open, parks the round again (:func:`park_round_again`).
 """
 
 from __future__ import annotations
@@ -19,16 +22,19 @@ from uuid import uuid4
 
 from pydantic_core import to_jsonable_python
 
+from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import OffsetPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import NON_ENDED_STATUSES
 from primer.model.yield_ import parse_wait_deadline
 from primer.session.pending_gates import PENDING_TASK_GATES, enumerate_pending_gates
-from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.tool_wait_batches import batches_referenced_by_park, is_tool_wait_park
+from primer.session.yields import leaf_key_for
 from primer.storage.q import Q
 
 if TYPE_CHECKING:
+    from primer.int.claim import ClaimEngine
     from primer.int.storage import Storage
     from primer.model.workspace_session import WorkspaceSession
     from primer.worker.yield_runtime import ParkedState
@@ -37,6 +43,7 @@ _REVISION = "task_gates_revision"
 _ATTEMPTS = 50
 _PAGE = 200  # shortcut: one page; a round with more gated jobs than this lists the first 200
 _ROUND_KEY_PREFIX = "tool_wait:"
+_REPLY_FIELDS = ("resume_event_payload", "resume_event_payloads", "resume_event_key", PENDING_TASK_GATES, _REVISION)
 
 
 def job_gate_blob(parked: "ParkedState", *, parked_at: datetime, deadline: datetime) -> dict[str, Any]:
@@ -45,7 +52,7 @@ def job_gate_blob(parked: "ParkedState", *, parked_at: datetime, deadline: datet
 
 
 def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
-    """The open requests of one gated job (a job that runs a graph can hold several), each with its job and deadline."""
+    """The open requests of one gated job (a job that runs a graph can hold several), each with its job and times."""
     gate = task.gate or {}
     primary = (gate.get("yielded") or {}).get("event_key")
     checkpoint = gate.get("graph_checkpoint") or {}
@@ -58,6 +65,7 @@ def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
         {
             **entry,
             "task_id": task.id,
+            "parked_at": gate.get("parked_at"),
             "deadline": due.get(entry["event_key"]) or (gate.get("deadline") if entry["event_key"] == primary else None),
         }
         for entry in enumerate_pending_gates(gate)
@@ -109,8 +117,9 @@ async def project_task_gates(
         if job_keys:
             event_keys = list(dict.fromkeys([*round_keys, *job_keys]))
         else:
-            # What the round's own park wrote: a list for a graph or for several batches, else no list.
-            event_keys = round_keys if len(round_keys) > 1 or state.get("graph_checkpoint") else None
+            # A list once there was one: a wake that lands while the row is resumable is only taken from a list.
+            listed = session.parked_event_keys is not None or state.get("graph_checkpoint")
+            event_keys = round_keys if listed else None
         due = [when for when in (parse_wait_deadline(entry["deadline"]) for entry in entries) if when is not None]
         revision = state.get(_REVISION)
         try:
@@ -132,4 +141,73 @@ async def project_task_gates(
     raise ConflictError(f"session {session_id!r}: its list of job gates moved under {_ATTEMPTS} rebuilds")
 
 
-__all__ = ["gate_entries", "gate_event_keys", "job_gate_blob", "project_task_gates"]
+async def forward_task_wakes(
+    session: "WorkspaceSession", task_storage: "Storage[ToolCallTask]", *, engine: "ClaimEngine | None" = None,
+) -> frozenset[str]:
+    """Hand each reply ``session`` holds to the job that asked for it; returns every reply's leaf key looked at.
+
+    A reply goes on the job row, and a gated job becomes queued, in one guarded write. A reply nobody asks for, or one
+    the job already holds, changes nothing and still counts as looked at, so it does not wake the session again.
+    """
+    stored = (session.parked_state or {}).get("resume_event_payloads") or {}
+    replies = {
+        entry["event_key"]: entry
+        for entry in stored.values()
+        if isinstance(entry, dict) and entry.get("event_key") and not entry["event_key"].startswith(_ROUND_KEY_PREFIX)
+    }
+    if replies:
+        for ref in batches_referenced_by_park(session.parked_state).values():
+            for task_id in ref.outstanding_ids:
+                job = await task_storage.get(task_id)
+                for key in gate_event_keys((job and job.gate) or {}):
+                    if key in replies:
+                        await _hand_over(task_storage, task_id, replies[key], engine)
+    return frozenset(stored)
+
+
+async def _hand_over(
+    task_storage: "Storage[ToolCallTask]", task_id: str, reply: dict[str, Any], engine: "ClaimEngine | None",
+) -> None:
+    leaf = leaf_key_for(reply["event_key"])
+    for _ in range(_ATTEMPTS):
+        job = await task_storage.get(task_id)
+        if job is None or leaf in job.wakes:
+            return
+        waiting = job.state is ToolCallTaskState.GATED
+        written = await task_storage.patch_if(
+            task_id,
+            {"state": ToolCallTaskState.QUEUED.value} if waiting else None,
+            set_paths={("wakes", leaf): reply},
+            where={"state": [job.state.value], ("wakes", leaf): [None]},
+        )
+        if written is not None:
+            if waiting and engine is not None:
+                await engine.mark_resumable(ClaimKind.TOOL_CALL, task_id)
+            return
+    raise ConflictError(f"job {task_id!r}: its state moved under {_ATTEMPTS} attempts to hand it a reply")
+
+
+def park_round_again(session: "WorkspaceSession", *, handed: frozenset[str]) -> ReleaseOutcome:
+    """The release of a resume that found jobs still open: the same park, without the replies it handed over.
+
+    ``parked_at`` stays, so a wake that names this park is still taken. The keys stay a list, so one that lands while the
+    row is resumable is stored and carried. The release's own transaction rebuilds the list of gates.
+    """
+    keys = session.parked_event_keys or [session.parked_event_key]
+    return ReleaseOutcome(
+        success=True,
+        drop_lease=True,
+        park=ParkRequest(
+            parked_state={k: v for k, v in (session.parked_state or {}).items() if k not in _REPLY_FIELDS},
+            parked_event_key=session.parked_event_key,
+            parked_event_keys=[key for key in keys if key and key.startswith(_ROUND_KEY_PREFIX)],
+            parked_until=None,
+            parked_at=session.parked_at,
+            drained_reply_keys=handed,
+        ),
+    )
+
+
+__all__ = [
+    "forward_task_wakes", "gate_entries", "gate_event_keys", "job_gate_blob", "park_round_again", "project_task_gates",
+]

@@ -158,7 +158,7 @@ from primer.workspace.template_secrets import restore_template_secrets
 from primer.bus.watch_notify import wake_watchers_best_effort
 from primer.session.mutation_lock import KeyedLock, session_lifecycle_lock
 from primer.model.yield_ import gate_id_of, with_wake_park
-from primer.session.pending_gates import undecided_pending_gates
+from primer.session.pending_gates import gate_parked_at, undecided_pending_gates
 from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_infos
 from primer.storage import raw_generation
 from primer.storage.secret_fields import refuse_secret_fields
@@ -3709,7 +3709,7 @@ def _pending_item(sess: Any, gate: dict) -> dict:
         "tool_call_id": gate["tool_call_id"],
         # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
         "gate_id": gate_id_of(metadata),
-        "parked_at": sess.parked_at.isoformat() if sess.parked_at is not None else None,
+        "parked_at": gate_parked_at(sess, gate),
         # Who may decide (P6 approver routing); None = anyone.
         "approvers": metadata.get("approvers"),
         "resume_metadata": {
@@ -4450,8 +4450,9 @@ async def list_pending_attention(
 
     rows = []
     for sess in sessions:
-        created_at = sess.parked_at if sess.parked_at is not None else sess.created_at
         for gate in undecided_pending_gates(sess):
+            since = gate_parked_at(sess, gate)
+            created_at = datetime.fromisoformat(since) if since else sess.created_at
             tool_name: str = gate["kind"]
             metadata: dict = gate["resume_metadata"]
             kind = {"_approval": "approval", "ask_user": "ask"}.get(tool_name, "parked")

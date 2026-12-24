@@ -189,17 +189,21 @@ async def test_a_done_task_with_no_result_is_also_answered_with_an_error_part(mo
     assert (part.id, part.output, part.error) == (A, "tool call failed", True)
 
 
-# ---- fail closed ------------------------------------------------------------------------------------------
+# ---- open jobs --------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", [ToolCallTaskState.QUEUED, ToolCallTaskState.RUNNING, ToolCallTaskState.GATED])
-async def test_a_non_terminal_sibling_ends_the_session_failed_and_injects_nothing(monkeypatch, state):
+async def test_an_open_sibling_parks_the_round_again_and_injects_nothing(monkeypatch, state):
     tasks = [_task(A), _task(B, state, result=None)]
     outcome, executor, ended, persisted = await _resume(monkeypatch, tasks, outstanding=[A, B])
 
-    assert outcome == "ended" and ended == ["failed"]
-    assert executor.injected == [] and persisted == []
+    assert ended == [] and executor.injected == [] and persisted == []
+    assert outcome.drop_lease is True
+    assert outcome.park.parked_state["outstanding_task_ids"] == [A, B]
+
+
+# ---- fail closed ------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

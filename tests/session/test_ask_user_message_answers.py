@@ -31,9 +31,11 @@ from primer.model.workspace_session import (
     SessionStatus,
 )
 from primer.session.enqueue import SessionWakeReceipt, wake_session
+from primer.session.pending_gates import PENDING_TASK_GATES
 from primer.session.pending_messages import has_queued_messages
+from primer.session.yields import tool_wait_event_key
 from primer.worker.yield_resume_registry import ResumeContext
-from primer.worker.yield_runtime import classify_marker_payload
+from primer.worker.yield_runtime import ToolWaitParkedState, classify_marker_payload
 from tests.session._peer_fakes import make_world, seed_session
 
 OWNER = PrincipalRef(
@@ -349,3 +351,74 @@ async def test_a_different_persons_message_still_queues():
     assert not (fresh.parked_state or {}).get("resume_event_payload"), "nothing was stamped"
     assert receipt.outcome == "queued"
     assert await has_queued_messages(world.sp, SID), "the message waits in the queue"
+
+
+def _job_request(n: int, kind: str) -> dict:
+    """The open request of job ``n`` as the list on the session row holds it."""
+    prefix = "ask_user" if kind == "ask_user" else "tool_approval"
+    return {
+        "kind": kind, "node_id": None, "tool_call_id": f"tc-{n}",
+        "event_key": f"{prefix}:{SID}:x:tool:0:{n}:tc-{n}:aaaaaaaa",
+        "resume_metadata": {"prompt": "Which colour do you want?", "gate_id": f"gate-{n}"},
+        "task_id": f"{SID}/x:tool:0:{n}", "parked_at": PARKED_AT.isoformat(), "deadline": None,
+    }
+
+
+async def _seed_round_of_jobs(world, *requests: dict):
+    """An agent session parked on a round of tool jobs whose jobs wait on ``requests``."""
+    task_id = f"{SID}/x:tool:0:1"
+    round_key = tool_wait_event_key(SID, scoped_task_id=task_id)
+    state = ToolWaitParkedState(
+        outstanding_task_ids=[task_id], notifying_task_ids=[], event_key=round_key,
+        llm_messages=[], turn_no=0, started_at=PARKED_AT,
+    ).to_jsonable()
+    return await seed_session(
+        world,
+        sid=SID,
+        workspace_id=WSID,
+        status=SessionStatus.WAITING,
+        binding=AgentSessionBinding(agent_id="agent-1"),
+        turn_status="idle",
+        parked_status="parked",
+        parked_event_key=round_key,
+        parked_event_keys=[round_key, *(request["event_key"] for request in requests)],
+        parked_at=PARKED_AT,
+        parked_state={**state, PENDING_TASK_GATES: list(requests)},
+        initiated_by=OWNER,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_owners_message_answers_the_only_question_a_round_of_jobs_has_open():
+    world = make_world(with_bus=True)
+    request = _job_request(1, "ask_user")
+    await _seed_round_of_jobs(world, request)
+
+    row, receipt = await _wake(world, human_intent=True, by=OWNER)
+
+    fresh = await world.sessions.get(SID)
+    state = fresh.parked_state or {}
+    assert receipt.outcome == "woken"
+    assert fresh.parked_status == "resumable"
+    assert state["resume_event_key"] == request["event_key"]
+    assert state["resume_event_payload"]["person_said"] == ANSWER
+    assert not await has_queued_messages(world.sp, SID)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kinds",
+    [("ask_user", "ask_user"), ("ask_user", "_approval"), ("_approval",), ()],
+    ids=["two questions", "a question and an approval", "an approval", "only running jobs"],
+)
+async def test_a_message_queues_unless_a_question_is_all_a_round_waits_for(kinds):
+    world = make_world(with_bus=True)
+    await _seed_round_of_jobs(world, *(_job_request(n, kind) for n, kind in enumerate(kinds, start=1)))
+
+    _row, receipt = await _wake(world, human_intent=True, by=OWNER)
+
+    fresh = await world.sessions.get(SID)
+    assert receipt.outcome == "queued"
+    assert fresh.parked_status == "parked"
+    assert not (fresh.parked_state or {}).get("resume_event_payload")
+    assert await has_queued_messages(world.sp, SID)
