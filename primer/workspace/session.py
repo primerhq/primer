@@ -133,29 +133,30 @@ def _normalise_path(path: str) -> str:
     return PurePosixPath(path.replace("\\", "/")).as_posix()
 
 
-#: The bare ids of the workspace tools that touch a file path.
-_READ_WRITE_TOOLS = frozenset({"read", "write"})
+#: The scoped ids of the workspace tools that touch a file path. Only the workspace's OWN
+#: read/write count: comparing the bare id alone would let a ``github__read`` of the same path
+#: open the write guard for a file the agent never read.
+_READ_WRITE_TOOLS = frozenset({"workspace__read", "workspace__write"})
 
 
-def _resolve_tool(name: object, arguments: object) -> tuple[str | None, object]:
-    """The (bare tool id, arguments) a record names, looking through a ``call_tool`` wrap."""
-    from primer.agent.tool_manager import _wrapped_call
+def _counts_as_read(name: object, arguments: object, key: str) -> bool:
+    """Whether a stored call is the workspace's read or write of ``key``.
+
+    The stored ``name`` is the scoped id the model used (``workspace__read``) or the
+    ``system__call_tool`` wrapper; a wrapped call is looked through with ``_wrapped_call``
+    and the inner name compared the same way. A match is a non-empty ``path`` argument
+    normalised to ``key``.
+    """
+    from primer.agent.tool_manager import _CALL_TOOL_ID, _wrapped_call
 
     if not isinstance(name, str) or not name:
-        return None, None
-    bare = name.rpartition("__")[2] or name
-    if bare != "call_tool":
-        return bare, arguments
-    wrapped = _wrapped_call(arguments)
-    if wrapped is None:
-        return None, None
-    inner, inner_args = wrapped
-    return inner.rpartition("__")[2] or inner, inner_args
-
-
-def _targets_key(bare: str | None, arguments: object, key: str) -> bool:
-    """Whether a resolved read/write call's ``path`` argument is ``key``."""
-    if bare not in _READ_WRITE_TOOLS or not isinstance(arguments, dict):
+        return False
+    if name == _CALL_TOOL_ID:
+        wrapped = _wrapped_call(arguments)
+        if wrapped is None:
+            return False
+        name, arguments = wrapped
+    if name not in _READ_WRITE_TOOLS or not isinstance(arguments, dict):
         return False
     path = arguments.get("path")
     if not isinstance(path, str) or not path:
@@ -163,14 +164,13 @@ def _targets_key(bare: str | None, arguments: object, key: str) -> bool:
     return _normalise_path(path) == key
 
 
-def _scan_segment(data: bytes, finished: set[str], key: str) -> tuple[bool, set[str]]:
-    """One segment's bytes: collect finished results and its calls, return (found, new finished ids).
+def _scan_segment(data: bytes, finished: set[str], key: str) -> bool:
+    """One segment's bytes: mark finished results and report whether a read/write of ``key`` is done.
 
-    A result may pair with a call in an older segment, so ``finished`` accumulates
-    across segments; only the ids this segment adds are returned.
+    A result may pair with a call in an older segment, so ``finished`` accumulates across
+    segments; the caller owns the set and nothing else holds it.
     """
     found = False
-    new_ids: set[str] = set()
     calls: list[tuple[object, object, object]] = []
     for line in data.split(b"\n"):
         if not line.strip():
@@ -193,15 +193,13 @@ def _scan_segment(data: bytes, finished: set[str], key: str) -> tuple[bool, set[
             call_id = payload.get("call_id")
             if not isinstance(call_id, str) or payload.get("error"):
                 continue
-            if call_id not in finished:
-                finished.add(call_id)
-                new_ids.add(call_id)
+            finished.add(call_id)
     for call_id, name, arguments in calls:
         if call_id in finished:
-            bare, resolved = _resolve_tool(name, arguments)
-            if _targets_key(bare, resolved, key):
+            if _counts_as_read(name, arguments, key):
                 found = True
-    return found, new_ids
+    return found
+
 
 UNREADABLE_TAIL_NOTE = (
     "[note: the most recent messages kept after the summary above could not be read and were dropped; "
@@ -819,11 +817,10 @@ class AgentSession:
             except Exception:
                 logger.warning("read-before-write: could not read segment %r of %r", info.name, self.session_id, exc_info=True)
                 continue
-            found, new_ids = await asyncio.to_thread(_scan_segment, data, finished, key)
-            finished |= new_ids
-            if found:
+            if await asyncio.to_thread(_scan_segment, data, finished, key):
                 return True
         return False
+
     # ---- User-facing operations ------------------------------------------
 
     async def status(self) -> SessionStatus:
