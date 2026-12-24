@@ -1,6 +1,7 @@
 """Tool jobs end to end: a round of calls that runs as separate jobs on two worker processes.
 
-Only the model is scripted. The jobs run in real workers, one of which is killed in the middle of its calls.
+Only the model is scripted. The jobs run in real workers, one of which is killed in the middle of its calls, and the
+requests they wait on are answered through the same routes the console uses.
 """
 
 from __future__ import annotations
@@ -21,12 +22,18 @@ from tests._support.runs import make_local_workspace, make_scripted_agent, start
 from tests.distributed.cluster import TestCluster
 from tests.e2e.tool_jobs.harness import (
     add_slow_toolset,
+    approval_of,
+    decide,
+    gate_tool,
     job_rows,
     move_park_back,
     new_cluster,
     new_schema,
     parked_status,
+    session_path,
     tool_results,
+    wait_for_job_state,
+    wait_for_requests,
     wait_for_starts,
     wait_for_text,
 )
@@ -180,3 +187,136 @@ async def test_a_round_still_goes_on_after_more_than_an_hour(
     await wait_for_text(api, session_id, f"still-there-{s}")
     results = tool_results(registry, model)
     assert "read finished" in results["call_read"] and "write finished" in results["call_write"], results
+
+
+async def test_an_approval_waits_while_the_call_beside_it_finishes(
+    cluster: TestCluster, api, mock_llm, tmp_path: Path,
+) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    read = await add_slow_toolset(api, f"open-read-{s}")
+    write = await add_slow_toolset(api, f"gated-write-{s}")
+    await gate_tool(api, write)
+    marker = tmp_path / "starts.txt"
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=f"gate-{s}", calls=_slow_round(read, write, marker, 0),
+        tools=[f"{read}__slow_read", f"{write}__slow_write"], done=f"approved-{s}",
+    )
+    requests = await wait_for_requests(api, session_id, 1)
+    await wait_for_job_state(cluster.schema, session_id, f"{read}__slow_read", "done")
+    assert marker.read_text().split() == ["read"], "the gated call ran before it was approved"
+
+    await decide(api, session_id, approval_of(requests, write), "approved")
+    await wait_for_text(api, session_id, f"approved-{s}")
+    results = tool_results(registry, model)
+    assert "read finished" in results["call_read"] and "write finished" in results["call_write"], results
+
+
+async def test_three_approvals_answered_in_reverse_order_and_one_refused(api, mock_llm, tmp_path: Path) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    toolsets = [await add_slow_toolset(api, f"three-{n}-{s}") for n in range(3)]
+    for toolset in toolsets:
+        await gate_tool(api, toolset)
+    marker = tmp_path / "starts.txt"
+    calls = [
+        ToolEmit(f"{toolset}__slow_write", {"marker": str(marker), "seconds": 0}, f"call_{n}")
+        for n, toolset in enumerate(toolsets)
+    ]
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=f"three-{s}", calls=calls,
+        tools=[f"{toolset}__slow_write" for toolset in toolsets], done=f"all-three-{s}",
+    )
+    requests = await wait_for_requests(api, session_id, 3)
+    assert not marker.exists(), "a gated call ran before it was approved"
+
+    for toolset, decision in zip(reversed(toolsets), ["approved", "rejected", "approved"]):
+        await decide(api, session_id, approval_of(requests, toolset), decision)
+    await wait_for_text(api, session_id, f"all-three-{s}")
+    results = tool_results(registry, model)
+    assert "write finished" in results["call_0"] and "write finished" in results["call_2"], results
+    assert "rejected" in results["call_1"] and "write finished" not in results["call_1"], results
+    assert marker.read_text().split() == ["write", "write"]
+
+
+async def test_an_approval_inside_an_agent_that_runs_as_a_job(api, mock_llm, tmp_path: Path) -> None:
+    registry, base_url = mock_llm
+    s = uuid.uuid4().hex[:8]
+    inner = await add_slow_toolset(api, f"inner-{s}")
+    await gate_tool(api, inner)
+    side = await add_slow_toolset(api, f"beside-{s}")
+    marker = tmp_path / "inner.txt"
+    child = await make_scripted_agent(
+        api, registry, base_url, suffix=f"gated-child-{s}", scenario=f"scripted:tool-jobs-gated-child-{s}",
+        tools=[f"{inner}__slow_write"],
+        rules=[
+            Rule(when_tool_result=True, emit_text=f"child-wrote-{s}"),
+            Rule(emit_tools=[ToolEmit(f"{inner}__slow_write", {"marker": str(marker), "seconds": 0}, "child_write")]),
+        ],
+    )
+    calls = [
+        ToolEmit("system__invoke_agent", {"agent_id": child["agent_id"], "prompt": "go"}, "call_agent"),
+        ToolEmit(f"{side}__slow_read", {"marker": str(tmp_path / "side.txt"), "seconds": 0}, "call_side"),
+    ]
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=f"inside-{s}", calls=calls,
+        tools=["system__invoke_agent", f"{side}__slow_read"], done=f"agent-back-{s}",
+    )
+    requests = await wait_for_requests(api, session_id, 1)
+    assert not marker.exists(), "the gated call ran before it was approved"
+
+    await decide(api, session_id, approval_of(requests, inner), "approved")
+    await wait_for_text(api, session_id, f"agent-back-{s}")
+    assert f"child-wrote-{s}" in tool_results(registry, model)["call_agent"]
+    assert marker.read_text().split() == ["write"]
+
+
+async def test_a_question_is_answered_by_a_message_once_it_is_the_only_request(
+    api, mock_llm, tmp_path: Path,
+) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    write = await add_slow_toolset(api, f"asked-write-{s}")
+    await gate_tool(api, write)
+    calls = [
+        ToolEmit("system__ask_user", {"prompt": "Which colour?"}, "call_ask"),
+        ToolEmit(f"{write}__slow_write", {"marker": str(tmp_path / "starts.txt"), "seconds": 0}, "call_write"),
+    ]
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=f"ask-{s}", calls=calls,
+        tools=["system__ask_user", f"{write}__slow_write"], done=f"both-answered-{s}",
+    )
+    requests = await wait_for_requests(api, session_id, 2)
+    await decide(api, session_id, approval_of(requests, write), "approved")
+    [question] = await wait_for_requests(api, session_id, 1)
+    assert question["kind"] == "ask_user", question
+
+    path = await session_path(api, session_id)
+    r = await api.post(f"{path}/steer", json={"instruction": f"teal-{s}"})
+    assert r.status_code == 200, r.text
+    await wait_for_text(api, session_id, f"both-answered-{s}")
+    results = tool_results(registry, model)
+    assert f"teal-{s}" in results["call_ask"], "the message did not answer the question"
+    assert "write finished" in results["call_write"], results
+
+
+async def test_a_gate_that_times_out_leaves_the_other_job_its_result(api, mock_llm, tmp_path: Path) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    gated = await add_slow_toolset(api, f"slow-to-answer-{s}")
+    await gate_tool(api, gated, timeout_seconds=5)
+    free = await add_slow_toolset(api, f"not-gated-{s}")
+    marker = tmp_path / "starts.txt"
+    args = {"marker": str(marker), "seconds": 0}
+    calls = [
+        ToolEmit(f"{gated}__slow_write", args, "call_gated"),
+        ToolEmit(f"{free}__slow_write", args, "call_free"),
+    ]
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=f"timeout-{s}", calls=calls,
+        tools=[f"{gated}__slow_write", f"{free}__slow_write"], done=f"timed-{s}",
+    )
+    await wait_for_text(api, session_id, f"timed-{s}", timeout_s=120)  # the deadline sweeper passes every 30 s
+    results = tool_results(registry, model)
+    assert "timed-out" in results["call_gated"] and "write finished" in results["call_free"], results
+    assert marker.read_text().split() == ["write"], "the gated call ran without an approval"
