@@ -19,8 +19,7 @@ export interface ApprovalGateInfo {
   kind: "approval";
   tool_call_id: string;
   gate_id?: string | null;
-  // The wake key of THIS gate: a stable per-gate identity for the row key,
-  // for the parks whose gate_id is still null (pre-gate-id parks).
+  // The wake key of THIS gate, for parks whose gate_id is still null.
   event_key?: string | null;
   tool_name: string;
   arguments?: unknown;
@@ -30,8 +29,7 @@ export interface AskGateInfo {
   kind: "ask";
   tool_call_id: string;
   gate_id?: string | null;
-  // The wake key of THIS gate: a stable per-gate identity for the row key,
-  // for the parks whose gate_id is still null (pre-gate-id parks).
+  // The wake key of THIS gate, for parks whose gate_id is still null.
   event_key?: string | null;
   prompt: string;
   choices?: string[] | null;
@@ -44,11 +42,13 @@ export type GateInfo = ApprovalGateInfo | AskGateInfo;
 type Mode = "idle" | "reject_feedback" | "submitting" | "resolved";
 
 // A decision for a gate that has MOVED ON: 409 approval_stale (the id is
-// pending under another gate) or 404 gate_not_pending (the id is pending under
-// no gate of its kind). Both resolve to the calm "Already resolved" line.
+// pending under another gate), 409 already_decided (somebody else answered
+// first) or 404 gate_not_pending (the id is pending under no gate of its
+// kind). All resolve to the calm "Already resolved" line.
 function isMovedOnGate(err: unknown): boolean {
   if (err instanceof ApiError) {
     if (err.status === 409 && err.code === "approval_stale") return true;
+    if (err.status === 409 && err.code === "already_decided") return true;
     if (err.status === 404 && err.code === "gate_not_pending") return true;
   }
   return false;

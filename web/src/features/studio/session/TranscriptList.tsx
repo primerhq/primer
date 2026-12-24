@@ -102,18 +102,11 @@ export function TranscriptList({
   const contentRef = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
 
-  // The virtualizer reads getItemKey during its own render, before the new
-  // keys memo below has committed; a ref holds the latest keys so the key of
-  // an index is always the key of the row that index names in the CURRENT
-  // list (a stale closure would key a row by the list it was built from).
-  const keysRef = useRef<string[]>([]);
   const { rows, keys } = useMemo(() => {
     const out: Row[] = [];
     if (hasOlder) out.push({ kind: "load-earlier" });
-    // Anchoring is per GATE identity, not per tool_call_id: a provider may
-    // repeat one call id across the gates of a fan-out, and every gate must
-    // tether to its own call's tool row (or land unanchored at the tail).
-    // Every gate of one call id tethers under that call's tool row.
+    // Anchoring is per GATE identity, not per tool_call_id: every gate tethers
+    // to its own call's tool row (or lands unanchored at the tail).
     const anchored = new Set<string>();
     for (const item of completedItems) {
       out.push({ kind: "item", item });
@@ -149,16 +142,20 @@ export function TranscriptList({
       occurrence.set(identity, n + 1);
       return `gate:${identity}:${n}`;
     });
-    keysRef.current = rowKeys;
     return { rows: out, keys: rowKeys };
   }, [completedItems, gates, optimisticMessages, hasOlder]);
+
+  const getItemKey = useCallback(
+    (index: number) => keys[index] ?? index,
+    [keys],
+  );
 
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 110,
     overscan: 6,
-    getItemKey: (index) => keysRef.current[index] ?? "row:unknown",
+    getItemKey,
   });
 
   const scrollToBottom = useCallback(() => {
@@ -273,7 +270,7 @@ export function TranscriptList({
             if (row == null) return null;
             return (
               <div
-                key={keys[virtualRow.index] ?? rowKey(row, virtualRow.index)}
+                key={virtualRow.key}
                 data-index={virtualRow.index}
                 ref={virtualizer.measureElement}
                 className="absolute top-0 left-0 w-full"

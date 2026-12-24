@@ -44,8 +44,7 @@ export interface PendingYieldApproval {
 
 // GET /v1/yields/pending (workspaces.py): a workspace-shaped projection of
 // everything parked on a human. kind is "approval" | "ask" | "parked". One
-// row per session: a session with several open gates answers once, so the
-// row's gate_id / tool_call_id name its primary gate only.
+// row per session: gate_id / tool_call_id name its primary gate only.
 export interface PendingYieldItem {
   workspace_id: string;
   workspace_name?: string | null;
@@ -55,8 +54,7 @@ export interface PendingYieldItem {
   created_at?: string;
   prompt?: string;
   approval?: PendingYieldApproval | null;
-  // The id of the session's primary gate (C-033): sent back with the
-  // decision, and the per-request key of the row when there is one.
+  // The id of the session's primary gate: sent back with the decision.
   gate_id?: string | null;
   tool_call_id?: string | null;
 }
@@ -67,21 +65,17 @@ export interface PendingYieldsResp {
 }
 
 // GET /v1/workspaces/{wid}/sessions/{sid}/yields/pending: EVERY undecided
-// gate of one session, one item each (a graph fan-out can park on several at
-// once, and a provider may repeat one tool_call_id across them). kind is the
-// internal tool name: "approval" for a tool-approval gate, "ask_user" for a
-// question, or the waiting tool's own name for a machine wait.
+// gate of one session, one item each. kind is "approval" for a tool-approval
+// gate, "ask_user" for a question, or the waiting tool's name for a machine
+// wait.
 export interface SessionPendingYieldItem {
   session_id: string;
   kind: string;
   prompt?: string | null;
   tool_call_id?: string | null;
-  // The id of THIS gate, sent back with the decision (C-033); null for a
-  // park from before gates had ids.
+  // The id of THIS gate, sent back with the decision.
   gate_id?: string | null;
-  // The wake key this gate waits on: a stable per-gate identity for readers
-  // that must tell two gates sharing a tool_call_id apart. null when the
-  // park recorded none.
+  // The wake key this gate waits on; null when the park recorded none.
   event_key?: string | null;
   parked_at?: string | null;
   approvers?: unknown;

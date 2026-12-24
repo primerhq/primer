@@ -3,7 +3,7 @@
 // on that same identity, and answering one card never hands the next card
 // the state of the row that was answered.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TranscriptList, gateIdentity, rowKey } from "./TranscriptList";
 import { GateCard, type GateInfo } from "./GateCard";
@@ -140,7 +140,7 @@ describe("TranscriptList gate rows", () => {
     ]);
     const cards = screen.getAllByTestId("gate-card");
     // The second card is the second gate: its answer names g-2.
-    const secondApprove = cards[1].getByTestId("approve-button");
+    const secondApprove = within(cards[1]).getByTestId("approve-button");
     await userEvent.click(secondApprove);
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith(
@@ -170,7 +170,7 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
     expect(cards).toHaveLength(2);
 
     // Answer the FIRST card.
-    await userEvent.click(cards[0].getByTestId("approve-button"));
+    await userEvent.click(within(cards[0]).getByTestId("approve-button"));
     await waitFor(() =>
       expect(screen.getByTestId("gate-resolved")).toBeInTheDocument(),
     );
@@ -184,9 +184,7 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
     );
     const remaining = screen.getByTestId("gate-card");
     expect(remaining).toBeInTheDocument();
-    expect(
-      remaining.querySelector('[data-testid="approve-button"]'),
-    ).not.toBeNull();
+    expect(within(remaining).queryByTestId("approve-button")).not.toBeNull();
     expect(screen.queryByTestId("gate-resolved")).toBeNull();
     expect(screen.queryByText("Approved")).toBeNull();
   });
@@ -217,14 +215,12 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
       </SessionContext.Provider>,
     );
     const cards = screen.getAllByTestId("gate-card");
-    await userEvent.click(cards[0].getByTestId("approve-button"));
+    await userEvent.click(within(cards[0]).getByTestId("approve-button"));
     await waitFor(() =>
-      expect(cards[0].getByTestId("gate-resolved")).toBeInTheDocument(),
+      expect(within(cards[0]).getByTestId("gate-resolved")).toBeInTheDocument(),
     );
     // The second card is untouched: still a live approval, not resolved.
-    expect(
-      cards[1].querySelector('[data-testid="approve-button"]'),
-    ).not.toBeNull();
-    expect(cards[1].querySelector('[data-testid="gate-resolved"]')).toBeNull();
+    expect(within(cards[1]).queryByTestId("approve-button")).not.toBeNull();
+    expect(within(cards[1]).queryByTestId("gate-resolved")).toBeNull();
   });
 });
