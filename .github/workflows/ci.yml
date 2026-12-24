@@ -420,7 +420,8 @@ jobs:
     # Intel, because jobs for the arm64 image often wait past GitHub's limit
     # and are cancelled. It is the same macOS version.
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    # A normal run takes 11 minutes, and some of these machines are much slower.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -484,7 +485,7 @@ jobs:
           - os: macos-26-intel
             remote: tests/workspace/remote
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
