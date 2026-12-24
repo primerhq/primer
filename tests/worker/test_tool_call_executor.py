@@ -501,14 +501,17 @@ async def test_flag_on_pool_claims_runs_and_wakes_a_parked_tool_call():
 
 @pytest.mark.asyncio
 async def test_a_task_not_referenced_by_the_live_park_is_voided_never_executed():
-    """A task whose id the owning session's live tool_wait parked_state no longer
-    references (the non-byte-identical crash-retry orphan, D-A2-06) is voided: terminal
-    FAILED without running the tool, lease dropped, never QUEUED again."""
+    """A task whose id the owning session's live tool_wait parked_state does not list (the non-byte-identical crash-retry
+    orphan, D-A2-06) is not claimed while its turn lasts, and once the session has moved past that turn the claim voids
+    it: terminal FAILED without running the tool, lease dropped, never QUEUED again."""
     other_task_id = f"{SESSION_ID}/x:tool:9:1"
     pool, engine, provider, toolset, session_rows, task_rows, scheduler, _wake = await _build_pool(
-        # The session parked on a LATER turn's batch: TASK_ID is not in it.
+        # The session parked on another batch: TASK_ID is not in it.
         outstanding_task_ids=[other_task_id],
     )
+    assert await engine.claim_due("w-early", max_count=1, kinds=[ClaimKind.TOOL_CALL]) == []
+    sessions = provider.get_storage(WorkspaceSession)
+    await sessions.update((await sessions.get(SESSION_ID)).model_copy(update={"turn_no": 1}))
     try:
         await pool.start()
         task_storage = provider.get_storage(ToolCallTask)

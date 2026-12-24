@@ -1,4 +1,4 @@
-"""When a tool job may be claimed: its round has parked, and every job before it has ended.
+"""When a tool job may be claimed: its session's park lists it, and every job before it has ended.
 
 The rule lives twice, ``ToolCallClaimAdapter.eligibility_sql`` (the Postgres claim query) and ``is_eligible`` (the in-memory
 engine). One table of cases is run over both. The SQL half runs in the CI Postgres lane only (``tests/pg_gate.py``), inside
@@ -21,6 +21,7 @@ from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.session.tool_wait_batches import task_is_live_for_session
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.worker.yield_runtime import ToolWaitParkedState
 from tests.pg_gate import explicit_port, needs_postgres, require_postgres_url
@@ -63,7 +64,10 @@ CASES = (
     _Case("resumable park of the round before", False, park="resumable", named=False),
     _Case("graph park that names it", True, park="resumable", graph=True),
     _Case("graph park of the round before", False, park="resumable", named=False, graph=True),
-    _Case("parked, not named (the runner voids it)", True, named=False),
+    _Case("parked on a park that does not name it", False, named=False),
+    _Case("parked on a graph park that does not name it", False, named=False, graph=True),
+    _Case("turn moved on past a park that does not name it (the runner voids it)", True, named=False, turn_no=1),
+    _Case("session ended while parked on it (the runner voids it)", True, status=SessionStatus.ENDED),
     _Case("turn moved on without it (the runner voids it)", True, park=None, turn_no=1),
     _Case("session ended (the runner voids it)", True, park=None, status=SessionStatus.ENDED),
     _Case("session being cancelled (the runner voids it)", True, park=None, cancel_requested=True),
@@ -234,3 +238,34 @@ async def test_a_job_is_claimed_once_its_round_parks_and_the_next_when_it_failed
 
     assert (await tasks.get("first")).state is _FAILED
     assert [lease.entity_id for lease in await claim()] == ["second"]
+
+
+async def test_the_next_rounds_jobs_wait_for_their_own_park(sqlite_provider):
+    """A graph resume writes the next round's rows and leases while the session still carries the previous park."""
+    sessions = sqlite_provider.get_storage(WorkspaceSession)
+    tasks = sqlite_provider.get_storage(ToolCallTask)
+
+    def park(*ids: str) -> dict:
+        return ToolWaitParkedState(
+            outstanding_task_ids=list(ids), notifying_task_ids=[], event_key=f"tool_wait:s1:{ids[0]}",
+            llm_messages=[], turn_no=0, started_at=NOW,
+        ).to_jsonable()
+
+    session = WorkspaceSession(
+        id="s1", workspace_id="w1", binding=AgentSessionBinding(agent_id="ag1"), status=SessionStatus.RUNNING,
+        created_at=NOW, turn_no=0, parked_status="resumable", parked_at=NOW, parked_state=park("previous"),
+    )
+    await sessions.create(session)
+    await tasks.create(ToolCallTask(
+        id="next", session_id="s1", turn_no=0, tool_name="workspace__write", state=_QUEUED, record_seq=1, created_at=NOW,
+    ))
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: _adapter(sqlite_provider)})
+    await engine.upsert(ClaimKind.TOOL_CALL, "next")
+
+    assert await engine.claim_due("w", max_count=10, kinds=[ClaimKind.TOOL_CALL]) == []
+
+    await sessions.update(session.model_copy(update={"parked_status": "parked", "parked_state": park("next")}))
+    [claimed] = await engine.claim_due("w", max_count=10, kinds=[ClaimKind.TOOL_CALL])
+
+    assert claimed.entity_id == "next"
+    assert task_is_live_for_session(await tasks.get("next"), await sessions.get("s1")) == (True, "")
