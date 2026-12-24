@@ -387,6 +387,77 @@ def _short_error(exc: BaseException) -> str:
     return text[:300]
 
 
+async def _release_with_result(pool, engine_lease, token: str, attempts: int, result) -> None:
+    """The row is DONE with ``result``.
+
+    A tool's own error is still a successful execution, so the resume shows the model that error under its own tool_use.
+    """
+    from primer.int.claim import ReleaseOutcome
+
+    await pool._release_lease(
+        engine_lease,
+        ReleaseOutcome(
+            success=True,
+            drop_lease=True,
+            claim_token=token,
+            entity_update={
+                "result_state": result.model_dump(mode="json"),
+                "attempts": attempts,
+                "last_error": result.output[:300] if result.error else None,
+            },
+        ),
+    )
+
+
+async def _write_job_result(pool, log, task_storage, task, token: str, node_id: str | None, result) -> None:
+    """Write the job's TOOL_RESULT now, so it is read without waiting for the round's other jobs.
+
+    Only while the row still holds this claim: a job that was taken over or ended writes nothing. A failure is logged and
+    never changes the job's result; the resume writes the record of a call that has none.
+    """
+    from primer.model.tool_call_task import ToolCallTaskState
+    from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
+    from primer.session.persistence import publish_tick
+
+    try:
+        row = await task_storage.get(task.id)
+        if row is None or row.claim_token != token or row.state is not ToolCallTaskState.RUNNING:
+            return
+        seq = await log.append(SessionMessageRecord(
+            seq=1,  # overwritten by the writer
+            kind=SessionMessageKind.TOOL_RESULT,
+            payload={"call_id": task.scoped_call_id, "output": result.output, "error": result.error, "metadata": result.metadata},
+            node_id=node_id,
+            created_at=_now(),
+        ))
+        await publish_tick(pool._event_bus, task.session_id, seq)
+    except Exception:  # noqa: BLE001 - the call was made: its result stands whatever the log does
+        logger.warning("tool-call task %s: its result could not be written to the log", task.id, exc_info=True)
+
+
+async def _logged_result(pool, workspace_id: str, task):
+    """The result this task's job already wrote to the log, or ``None``. A call that has one did finish."""
+    from primer.claim.tool_call_lookup import read_tool_result_records
+    from primer.model.chat import ToolResultPart
+
+    try:
+        workspace = None
+        if pool._workspace_registry is not None:
+            workspace = await pool._workspace_registry.get_workspace(workspace_id)
+        if workspace is None:
+            return None
+        record = (await read_tool_result_records(_WorkspaceReadFileIO(workspace), [task])).get(task.id)
+        if record is None:
+            return None
+        return ToolResultPart(
+            id=task.wire_call_id, output=record.payload.get("output") or "",
+            error=bool(record.payload.get("error")), metadata=record.payload.get("metadata"),
+        )
+    except Exception:  # noqa: BLE001 - no result found: the call is treated as cut off
+        logger.warning("tool-call task %s: the log could not be searched for its result", task.id, exc_info=True)
+        return None
+
+
 async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
     """Execute one claimed TOOL_CALL task: the claim-based tool-call executor.
 
@@ -413,8 +484,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        branches on what it became.
        A CALL ALREADY MADE: ``started_at`` is written only directly before the
        tool is called, so a row claimed with it set lost its worker inside the
-       call. A ``repeatable`` (read-only) one runs again; any other is answered
-       as unclear and never called again.
+       call or after it. If the log holds the call's TOOL_RESULT, the call
+       finished: the row ends with that result and nothing runs. Otherwise a
+       ``repeatable`` (read-only) one runs again; any other is answered as
+       unclear and never called again.
     3. THE RETRY CAP (D-A2-03): a lease that has already failed
        ``max_attempts`` times does not run the tool again: it goes terminal
        FAILED carrying a SYNTHESIZED error result_state, so the resume
@@ -446,10 +519,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        the execution). A cancelled execution re-raises: the row stays RUNNING
        with its token and ``started_at``, and the next claim applies the rule of
        step 2.
-    8. IDEMPOTENCY: the executor writes ONLY ``result_state`` on the row
-       (through the fenced release); the durable TOOL_RESULT transcript
-       records are written exactly once by the resume coordinator under the
-       session log's single-writer lock, so the transcript cannot duplicate.
+    8. TRANSCRIPT: what an agent does inside the call is recorded as it is
+       inside a turn, and the TOOL_RESULT of a call that was made is written
+       before the release, while the row still holds the claim token. The resume
+       writes a record only for a call that has none, so each call has one.
     """
     from primer.claim.tool_call_lookup import (
         ToolCallRecordMismatch,
@@ -462,6 +535,8 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
     from primer.model.yield_ import YieldToWorker
     from primer.model.workspace_session import WorkspaceSession
+    from primer.session.delegation import DelegationRecorder, delegation_sink
+    from primer.session.persistence import WorkspaceMessageWriter
     from primer.session.tool_wait_batches import task_is_live_for_session
     from primer.worker.task_gate_runtime import (
         TaskGateDecisionClass,
@@ -581,10 +656,16 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
 
-    if resolved_gate is None and gate_error is None and claimed_row.started_at is not None and not claimed_row.repeatable:
-        logger.warning("tool-call task %s: its worker stopped during the call; answered as unclear, not repeated", task.id)
-        await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _INTERRUPTED_CALL_TEXT)
-        return
+    if resolved_gate is None and gate_error is None and claimed_row.started_at is not None:
+        done = await _logged_result(pool, session.workspace_id, claimed_row)
+        if done is not None:
+            logger.warning("tool-call task %s: its call had finished; it ends with the result in the log", task.id)
+            await _release_with_result(pool, engine_lease, token, claimed_row.attempts, done)
+            return
+        if not claimed_row.repeatable:
+            logger.warning("tool-call task %s: its worker stopped during the call; answered as unclear, not repeated", task.id)
+            await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _INTERRUPTED_CALL_TEXT)
+            return
 
     # ---- 3. the retry cap (D-A2-03) ---------------------------------------------
     # The cap counts UNCLEAN executions across holders: the lease's
@@ -720,8 +801,16 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
 
+    # The job's records take one seq each, so that the other jobs of the session can write the same log.
+    log = WorkspaceMessageWriter(
+        workspace_io=workspace, session_id=session.id, start_seq=session.last_seq, lease=session_storage, shared=True,
+    )
+    recorder = DelegationRecorder(
+        writer=log, event_bus=pool._event_bus, session_id=session.id, turn_no=session.turn_no, node_id=record.node_id,
+    )
     try:
-        result = await tool_manager.execute(call, principal=None)
+        with delegation_sink(recorder):
+            result = await tool_manager.execute(call, principal=None)
     except asyncio.CancelledError:
         # A lost lease (or a drain) preempted the execution: the pool owns the
         # lease from here. Re-raise so the pool's scope machinery runs; the row
@@ -841,22 +930,8 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
             output = f"tool {call.name} failed with an internal error; see the server logs"
         result = ToolResultPart(id=call.id, output=output, error=True)
 
-    # A tool-level error (result.error) is still a SUCCESSFUL execution: the
-    # row stays DONE carrying the real result_state, so the resume coordinator
-    # shows the model the tool's own error under its own tool_use.
-    await pool._release_lease(
-        engine_lease,
-        ReleaseOutcome(
-            success=True,
-            drop_lease=True,
-            claim_token=token,
-            entity_update={
-                "result_state": result.model_dump(mode="json"),
-                "attempts": claimed_row.attempts,
-                "last_error": result.output[:300] if result.error else None,
-            },
-        ),
-    )
+    await _write_job_result(pool, log, task_storage, claimed_row, token, record.node_id, result)
+    await _release_with_result(pool, engine_lease, token, claimed_row.attempts, result)
 
 
 async def _run_resolved_task_gate(

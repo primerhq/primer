@@ -272,22 +272,18 @@ class ToolCallTask(Identifiable):
 
     # The tool-execution result (primer.model.chat.ToolResultPart's own
     # shape: output/error/metadata), NOT itself a durable TOOL_RESULT
-    # record. Ruling (01a0518b, "same philosophy as gate_state"): the
-    # SINGLE in-process session-log writer + its in-memory seq counter is
-    # the shared, working invariant this design must not touch (a claim
-    # worker allocating its own atomic seq would still race the
-    # still-active original turn's stale in-memory counter) - so the
-    # intended claim worker writes ONLY here + publishes the tick, and
-    # the resume coordinator (primer.worker.tool_wait_resume_coordinator)
-    # reads it to assemble the continuation message and then writes the
-    # durable TOOL_RESULT records, in-process, under the session log's
-    # existing single-writer lock, when the parked turn resumes. Nothing
-    # clears it after that read; only ToolCallClaimAdapter.on_release's
-    # retry branch resets it to None. The production writers are the park
-    # handlers, for notifying calls (born DONE with the result already
-    # set), and the claim executor (primer.worker.engine_handlers), which
-    # writes it for a claimable call on a terminal release (the real result
-    # on success, the synthesized error part at the retry cap).
+    # record. The claim worker writes the TOOL_RESULT of a call it made
+    # to the log when the call ends (seqs taken one at a time from the
+    # session row). The resume coordinator
+    # (primer.worker.tool_wait_resume_coordinator) reads this field to
+    # assemble the continuation message and writes the record of a call
+    # that has none. Nothing clears it after that read; only
+    # ToolCallClaimAdapter.on_release's retry branch resets it to None. The
+    # production writers are the park handlers, for notifying calls (born
+    # DONE with the result already set), and the claim executor
+    # (primer.worker.engine_handlers), which writes it for a claimable call
+    # on a terminal release (the real result on success, the synthesized
+    # error part at the retry cap).
     result_state: dict[str, Any] | None = None
 
     # Unclean executions so far. BUILT (the claim executor, primer.worker.engine_handlers;

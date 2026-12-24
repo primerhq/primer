@@ -425,7 +425,10 @@ async def persist_resume_tool_result_records(
     pool: "WorkerPool", session: "WorkspaceSession", tasks: "list[ToolCallTask]",
     *, node_id_by_task_id: "dict[str, str] | None" = None,
 ) -> None:
-    """Write the modern TOOL_RESULT counterpart for every resumed task.
+    """Write the modern TOOL_RESULT counterpart for every resumed task that has none.
+
+    A job writes its own record when its call ends, so what is left for here is a call that failed before it was made, one
+    ended by a Stop, one whose worker stopped, and one whose record could not be written.
 
     Batch-shaped sibling of ``session_resume_coordinator.
     _persist_resume_tool_result_record`` — same reasoning (secondary,
@@ -469,6 +472,7 @@ async def persist_resume_tool_result_records(
     """
     if pool._storage is None:
         return
+    from primer.claim.tool_call_lookup import read_tool_result_records
     from primer.model.workspace_session import (
         SessionMessageKind,
         SessionMessageRecord,
@@ -483,9 +487,13 @@ async def persist_resume_tool_result_records(
         ws = await pool._load_workspace_for_persist(session.workspace_id)
         writer = WorkspaceMessageWriter(
             workspace_io=ws, session_id=session.id, start_seq=last_seq,
+            lease=pool._storage.get_storage(WorkspaceSession), shared=True,     # a graph node's jobs may still be writing
         )
         new_seq = last_seq
+        recorded = await read_tool_result_records(ws, tasks)
         for task in tasks:
+            if task.id in recorded:
+                continue
             result = task.result_state or {}
             new_seq = await writer.append(SessionMessageRecord(
                 seq=1,  # overwritten by the writer's monotonic counter
@@ -495,6 +503,7 @@ async def persist_resume_tool_result_records(
                     "call_id": task.scoped_call_id,
                     "output": result.get("output", task.last_error),
                     "error": result.get("error", task.state == "failed"),
+                    **({"metadata": result["metadata"]} if result.get("metadata") else {}),
                 },
                 node_id=(node_id_by_task_id or {}).get(task.id),
                 created_at=datetime.now(timezone.utc),

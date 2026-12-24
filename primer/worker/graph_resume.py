@@ -389,8 +389,14 @@ class _ResumeDrainTap:
                 pool, session,
             )
             ws = await pool._load_workspace_for_persist(session.workspace_id)
+            # With jobs on, another node's jobs may be writing this log while the drain runs.
+            lease = None
+            if tool_calls_as_claims_enabled and pool._storage is not None:
+                from primer.model.workspace_session import WorkspaceSession
+
+                lease = pool._storage.get_storage(WorkspaceSession)
             writer = WorkspaceMessageWriter(
-                workspace_io=ws, session_id=session.id, start_seq=last_seq,
+                workspace_io=ws, session_id=session.id, start_seq=last_seq, lease=lease, shared=lease is not None,
             )
         except Exception:  # noqa: BLE001 - best-effort, see class docstring
             logger.exception(

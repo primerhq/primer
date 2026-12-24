@@ -165,7 +165,10 @@ async def _write_graph_end(pool: "WorkerPool", session, *, reason: str, executor
 
         _fresh, last_seq = await fresh_session_row_and_last_seq(pool, session)
         ws = await pool._load_workspace_for_persist(session.workspace_id)
-        writer = WorkspaceMessageWriter(workspace_io=ws, session_id=session.id, start_seq=last_seq)
+        writer = WorkspaceMessageWriter(
+            workspace_io=ws, session_id=session.id, start_seq=last_seq,
+            lease=pool._storage.get_storage(WorkspaceSession), shared=True,     # tool jobs may still be writing this log
+        )
         record = graph_end_for(getattr(executor, "last_done_reason", None), executor) if executor is not None else None
         new_seq = await writer.append(record or graph_end_record(failed=reason != "completed", ended_reason=reason))
         await writer.flush()
@@ -797,6 +800,7 @@ async def persist_resume_tool_result_record_for_graph(
         ws = await pool._load_workspace_for_persist(session.workspace_id)
         writer = WorkspaceMessageWriter(
             workspace_io=ws, session_id=session.id, start_seq=last_seq,
+            lease=pool._storage.get_storage(WorkspaceSession), shared=True,     # tool jobs may still be writing this log
         )
         new_seq = await writer.append(SessionMessageRecord(
             seq=1,  # overwritten by the writer's monotonic counter
