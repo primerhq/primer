@@ -595,8 +595,7 @@ class ToolWaitPark(Exception):
     own explicit ``except ToolWaitPark`` arm — same loud-over-silent
     principle as the aggregated-profile ``provider_id=None`` ruling.
 
-    ``event_key`` is a synthetic, non-pub/sub identifier (mirrors how
-    ``ToolCallTask.gate_event_key`` already works) — nothing ever
+    ``event_key`` is a synthetic, non-pub/sub identifier: nothing ever
     publishes to it or subscribes on it; the actual wake trigger is
     the LAST outstanding task's ``on_release`` re-arming the session's
     claim lease directly (ruling 2), not an event-bus fire. It exists

@@ -14,6 +14,7 @@ from primer.model.workspace_session import AgentSessionBinding, SessionStatus, W
 from primer.model.yield_ import Yielded
 from primer.session.pending_gates import enumerate_pending_gates, pending_key_deadlines
 from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.tool_wait_reconcile import reconcile_terminal_tool_wait_parks
 from primer.session.responder_attribution import classic_gate_responder_decision
 from primer.session.task_gates import forward_task_wakes, job_gate_blob, project_task_gates
 from primer.session.yields import durably_mark_session_resumable, leaf_key_for, tool_wait_event_key
@@ -130,6 +131,21 @@ async def test_a_gate_of_an_earlier_turn_is_not_listed():
     await project_task_gates(sessions, jobs, SESSION_ID)
 
     assert enumerate_pending_gates((await sessions.get(SESSION_ID)).parked_state) == []
+
+
+async def test_the_periodic_check_repairs_a_list_that_is_out_of_date():
+    provider = _FakeStorageProvider()
+    sessions, jobs = provider.get_storage(WorkspaceSession), provider.get_storage(ToolCallTask)
+    await sessions.create(_session(parked_tool_batches=True))
+    await jobs.create(_task(IDS[0], gate=_gate(IDS[0])))
+    await jobs.create(_task(IDS[1], state=ToolCallTaskState.QUEUED))
+
+    await reconcile_terminal_tool_wait_parks(provider, _Engine(), source="periodic")
+    row = await sessions.get(SESSION_ID)
+    assert [e["task_id"] for e in enumerate_pending_gates(row.parked_state)] == [IDS[0]]
+
+    await reconcile_terminal_tool_wait_parks(provider, _Engine(), source="periodic")
+    assert await sessions.get(SESSION_ID) == row, "a list that is right is not written again"
 
 
 async def test_a_write_that_lost_to_a_new_park_is_repeated_from_it():

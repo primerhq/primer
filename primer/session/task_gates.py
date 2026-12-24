@@ -107,11 +107,15 @@ async def project_task_gates(
     session_id: str,
     *,
     conn: Any = None,
+    only_if_changed: bool = False,
 ) -> None:
     """Rebuild ``session_id``'s list of job gates from its gated rows.
 
     Writes the list, the keys the session waits on (the round's own, then each gate's) and ``parked_until`` (the earliest
     gate deadline, or none). A session that is not parked on a round of jobs is left alone.
+
+    ``only_if_changed`` skips the write when the row already says all of it: for the periodic check only. A writer inside
+    a transaction must always write, or one that read before a later commit could leave the row out of date.
     """
     for _ in range(_ATTEMPTS):
         session = await session_storage.get(session_id, conn=conn)
@@ -130,11 +134,16 @@ async def project_task_gates(
             listed = session.parked_event_keys is not None or state.get("graph_checkpoint")
             event_keys = round_keys if listed else None
         due = [when for when in (parse_wait_deadline(entry["deadline"]) for entry in entries) if when is not None]
+        until = min(due, default=None)
+        if only_if_changed and (state.get(PENDING_TASK_GATES) or [], session.parked_event_keys, session.parked_until) == (
+            to_jsonable_python(entries), event_keys, until,
+        ):
+            return
         revision = state.get(_REVISION)
         try:
             written = await session_storage.patch_if(
                 session_id,
-                to_jsonable_python({"parked_event_keys": event_keys, "parked_until": min(due, default=None)}),
+                to_jsonable_python({"parked_event_keys": event_keys, "parked_until": until}),
                 set_paths={("parked_state", PENDING_TASK_GATES): entries, ("parked_state", _REVISION): uuid4().hex},
                 where={
                     "status": NON_ENDED_STATUSES(),

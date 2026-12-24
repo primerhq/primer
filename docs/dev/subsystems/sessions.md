@@ -34,8 +34,8 @@ A session has two persisted faces that are reconciled at turn boundaries:
   while an authenticated starter may retain `turn_person` with a null projection
   until durable USER_INPUT. These fields
   never appear in public session JSON or OpenAPI. S2 defines storage and
-  validation only: it does not reserve sources, rotate epochs, write task receipts,
-  or connect lifecycle writers, so human task-gate decisions remain hard-disabled.
+  validation only: it does not reserve sources, rotate epochs or connect lifecycle
+  writers.
 - S3a adds only the internal source codec and active-epoch reservation primitive
   (`primer/session/responder_attribution.py`). The codec stores a typed canonical
   JSON/bytes identity and hashes an unambiguous version/domain/identity frame into
@@ -47,8 +47,8 @@ A session has two persisted faces that are reconciled at turn boundaries:
   fence includes pause/cancel/interrupt requests and their stored timestamps and
   `last_seq`, so a request or durable message that lands after the read refuses
   the stale reservation. It
-  does not rotate epochs, create starter reservations, project `turn_person`,
-  write task receipts, expose a route, or enable human task gates.
+  does not rotate epochs, create starter reservations, project `turn_person` or
+  expose a route.
 - S3b adds internal rotation and projection primitives only. Rotation clears the
   old epoch map and projection, preserves the lifetime sequence high-water,
   increments the reservation version once, and may add one authenticated starter
@@ -57,7 +57,7 @@ A session has two persisted faces that are reconciled at turn boundaries:
   applies an existing reservation in sequence order: newer wins, an exact retry
   is idempotent, an older reservation cannot regress it, and a same-sequence
   disagreement fails closed. Neither helper is wired to lifecycle writers,
-  routes, task receipts, UI, tools or activation flags in S3b.
+  routes, UI, tools or activation flags in S3b.
 - S4.1 wires only structural session boundaries. A new row is born with an
   active empty responder epoch. The authenticated REST create path may bake one
   baseline `user_input` reservation into that same create when it also writes a
@@ -66,9 +66,8 @@ A session has two persisted faces that are reconciled at turn boundaries:
   row rotates to a fresh empty epoch in the existing closing CAS, preserving the
   lifetime sequence and incrementing the mutation version once. A no-instruction
   resume preserves an active epoch, while legacy all-null rows retain their old
-  compatibility behavior. Wake-time USER_INPUT attribution, classic gates,
-  task receipts and public human-gate activation remain unwired until later S4
-  slices; human task gates therefore remain hard-disabled.
+  compatibility behavior. Wake-time USER_INPUT attribution and classic gates
+  remain unwired until later S4 slices.
 - S4.2 wires only the binding-switch structural boundary. The same fenced CAS
   that commits a new binding now rotates to a fresh empty responder epoch,
   preserves the lifetime responder sequence, increments the mutation version
@@ -91,9 +90,9 @@ A session has two persisted faces that are reconciled at turn boundaries:
   lets a retry repair a missing lease without restamping acceptance; competing
   gate leaves merge through a bounded fresh-row CAS retry. Automated timeouts,
   machine rejects, cancels and ChannelInbox replies create no reservation and
-  preserve their established authority behavior. Task-scoped human gates,
-  aggregate inboxes, queued input attribution and public activation remain
-  disabled for later slices.
+  preserve their established authority behavior. A waiting tool job's gate is
+  listed on the session row and decided by the same path. Aggregate inboxes and
+  queued input attribution remain disabled for later slices.
 - S4.4a added model and storage contracts only. A session may carry one typed,
   storage-only pending responder intent with a server-owned occurrence, target
   epoch, authenticated starter, canonical reservation-compatible source,
@@ -113,8 +112,7 @@ A session has two persisted faces that are reconciled at turn boundaries:
   A dead-arm sweep completes that same promotion or clears an arm whose record
   was never appended. Corrupt or mismatched proof remains quarantined and no
   claimable row retains an intent. Direct input attribution, UI, tools,
-  channels, MCP and human task-gate activation remain disabled for later
-  slices.
+  channels and MCP remain disabled for later slices.
 - S4.4c realizes only server-owned proof on queued steers from the authenticated
   workspace message route. Queueing stores no reservation and rotates no epoch.
   The trusted proof must name the same authenticated person as the queued
@@ -162,48 +160,6 @@ A session has two persisted faces that are reconciled at turn boundaries:
   ``mcp_steer`` capability follows direct and queued delivery exactly like the
   other responder producers. Session tools, delegated or system calls and other
   machine entrypoints remain ineligible, and the tool schema is unchanged.
-- The dormant task ask-user S1 schema adds no responder producer. It extends
-  the task-gate codec with a backward-readable version-2 resolution whose
-  `ask_user` form requires one server-principal responder receipt in the
-  `ask_user` domain. A storage-only envelope digest and scalar repair stage
-  prepare later field-scoped repair scans. No route, claim, executor, repair or
-  capability behavior changes, and human task gates remain hard-disabled.
-- Dormant task ask-user S2 adds only internal staged CAS primitives. The task
-  first retains a receipt while GATED, then the session's existing responder
-  ledger reserves and projects the server principal under exact park, turn,
-  binding and epoch fences. Only a durable projection permits the task to move
-  to QUEUED and re-arm its lease. Exact retries reuse the stored acceptance
-  time, and a later classic projection wins by sequence without regression.
-  No REST route, executor, repair scan or activation is added; human task gates
-  remain hard-disabled.
-- Dormant task ask-user S3 lets focused router tests exercise the existing
-  ask-user wire models against one validated standalone task occurrence. The
-  server actor supplies responder identity, schema and access checks precede
-  S2 staging, and an exact task token cannot fall into classic resolution.
-  The reserved capability remains false and rejects production activation;
-  graph task asks, channels, cancellation, timeout and background repair stay
-  outside this slice.
-- Dormant task ask-user S4A adds only the worker-side authority fence. A
-  promoted standalone ask can reach its resume hook only when its exact
-  responder reservation is durably represented by the current session
-  projection, or a later valid projection has taken authority without
-  regressing sequence. The worker dynamically rechecks that projected
-  person's role and FULL workspace access, then re-reads the occurrence and
-  projection before any hook effect. Re-yield creates a fresh occurrence and
-  cancellation retains the old receipt for takeover. Pause or interrupt races
-  preserve the receipt by returning exact worker ownership to
-  GATED/PROJECTED before lease deletion, for later S4B repair. S0 still blocks
-  production task asks; routing activation, repair, graphs, channels, timeout
-  and cancel fan-out remain deferred.
-- Dormant task ask-user S4B adds bounded crash repair for decisions already
-  accepted by the dormant S3 seam. It resumes the S2 projection and promotion
-  stages, repairs a missing task lease only after durable projection, and
-  exact-CAS holds a promoted task at GATED/PROJECTED before removing its lease
-  while the owning session is paused or interrupted. An already-GATED staged
-  task remains unchanged.
-  Dead or corrupt occurrences fail with a fixed redacted tool result and enter
-  the existing final-sibling wake path. This adds no responder producer or
-  public activation; S0 remains false.
 - `SessionInfo` (`primer/model/workspace_session.py`) is the on-disk projection inside the workspace's git-backed `.state/` repo, written as `.state/sessions/<sid>/session.json`. It plus `agent.json` (an `AgentBinding` snapshot) and, when blocked, `waiting.json` (a `WaitingState` discriminated union) describe the session from inside the workspace.
 
 The two are allowed to diverge for at most one turn (the at-least-once trade-off of the background-execution scheduler). The `AgentSession` (`primer/workspace/session.py`) is the live in-process handle the executor drives; it owns status transitions and the read-before-write tracking.
@@ -1086,7 +1042,7 @@ Per the project convention, smoke-test session changes with `uv run primer api` 
 - **A session with no `initiated_by` runs as `PrincipalRef.unattributed()` (an ordinary `user`), never as the system principal.** Why: the system principal clears every role floor, and two user-reachable paths produced unattributed runs: the "main" session `POST /v1/workspaces` seeds (now stamped with the caller) and the `create_workspace_session` / `invoke_agent` tools called over `/v1/mcp`, which hands handlers no `ToolContext`. The worker's fallback (`primer/worker/executor_builders.py`, agent and graph builders) and the `create_workspace_session` tool's fallback (`primer/toolset/workspaces.py`) fail closed now, and `system__invoke_agent` (`primer/toolset/system.py`) passes the unattributed principal to `run_subagent` when it has no `ToolContext`. The subagent's own manager has no system fallback either: `build_subagent_toolmanager` (`primer/agent/invoke.py`) ranks a context that names no initiator as the unattributed user, and a subagent resumed from a park runs as its parent session (`build_invocation_services` replaces the frame's `initiated_by` with the session's run principal (`resolve_run_principal`), the rule `primer/worker/executor_builders.py` builds the session's own turn with (the creator's current role capped by the recorded one, below), and clears its `principal` string, the one every tool call of the resumed turn is handed as its dispatch identity; an MCP toolset's OAuth sign-in is one shared sign-in per toolset and is never chosen by it), never as anything stored in the park. The builder's old system fallback was reached by a frame parked before `AgentResumeContext.initiated_by` existed: its approved re-run and the rest of its turn ran as the system principal (`tests/agent/test_subagent_identity_fallback.py`). Rows saved before attribution landed (including every "main" session seeded before this change) lose admin-only tools; a new session is attributed to its creator. The default workspace's own main session is not seeded at boot at all (pivot P2, lead ruling 3): `POST /v1/workspaces/{id}/main_session` returns the caller's own open primer session on the workspace or creates it as the caller, so it runs at the caller's rank (`docs/dev/subsystems/bootstrap-primer.md`). Security review A-20.
 - **Sessions are single-use; resuming after `ENDED` is not supported in v1.** Why: it avoids designing reanimation semantics before they are needed; `parent_session_id` is reserved for fork/spawn attribution without committing to a resume API. Spec: docs/superpowers/specs/2026-05-02-workspace-design.md.
 - **A tool-call batch parks the session once (`tool_wait`) instead of once per gated call.** Why: the classic path raised `YieldToWorker` from the sequential dispatch loop, so one gated call parked the whole turn and the calls after it never started; a batch-granular park whose wake is "the last task went terminal" lets a gated call hold only its own row. The kind is carried in `parked_state` rather than a new `parked_status` value, so the claim predicate, the sweepers and `session_state` needed no change. Spec: docs/superpowers/2026-08-29-phase3-execution-topology-design.md.
-- **The `tool_wait` path ships behind a default-off flag despite its built standalone executor.** Why: `run_engine_tool_call` is registered and standalone non-gated agent batches run through claim, terminal release and session wake. Exact boot and leader-periodic repair closes the marked terminal-batch wake crash window, but the graph binding executor is unsupported, GATED decisions are unwired, and cancel fan-out and nested topology remain gaps. Pre-marker rows retain the 3600-second timeout compatibility boundary. The flag therefore remains a development switch. Source: the 7a spec-versus-main audit of 2026-10-04 and BPF wave 1.
+- **The `tool_wait` path ships behind a default-off flag despite its built standalone executor.** Why: `run_engine_tool_call` is registered and standalone non-gated agent batches run through claim, terminal release and session wake. Exact boot and leader-periodic repair closes the marked terminal-batch wake crash window, but the graph binding executor is unsupported, and cancel fan-out and nested topology remain gaps. Pre-marker rows retain the 3600-second timeout compatibility boundary. The flag therefore remains a development switch. Source: the 7a spec-versus-main audit of 2026-10-04 and BPF wave 1.
 
 ## 12. Stored waits (non-blocking waits)
 

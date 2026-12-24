@@ -195,13 +195,8 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ),
     ],
     "toolcalltask": [
-        (
-            "gate_route",
-            False,
-            "(json_extract(data,'$.state'), "
-            "json_extract(data,'$.session_id'), "
-            "json_extract(data,'$.gate_occurrence_token'))",
-        ),
+        # Mirrors postgres._HOT_FIELD_INDEXES' toolcalltask entry.
+        ("gate_route", False, "(json_extract(data,'$.state'), json_extract(data,'$.session_id'))"),
     ],
 }
 
