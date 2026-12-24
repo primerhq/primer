@@ -1686,7 +1686,7 @@ def build_workspaces_toolset(
         (
             "List the workspace providers you may use (a use grant, or public; an admin all of them) by id, kind and label, sorted by id: ``items`` of ``{id, kind, label, default_image}``. "
             "``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``; ``label`` is Local, Docker, Podman, containerd, Kubernetes or Remote machine; "
-            "``default_image`` is the image a container provider runs when a template names none (``primer/workspace-runtime:1.1``), "
+            f"``default_image`` is the image a container provider runs when a template names none (``{DOCKER_RUNTIME_IMAGE}``), "
             "null for the other kinds. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
             "(its runner's report: which kinds the machine offers right now, and why it would not offer one that is off); "
             "a machine that never joined reads ``machine_kinds=null, online=false``. Never returns a provider's configuration. Takes no arguments."
@@ -1704,7 +1704,7 @@ def build_workspaces_toolset(
                 args={},
                 returns=(
                     '{"items": [{"id": "docker-1", "kind": "container", "label": "Docker", '
-                    '"default_image": "primer/workspace-runtime:1.1"}]}'
+                    f'"default_image": "{DOCKER_RUNTIME_IMAGE}"}}]}}'
                 ),
             ),
         ],

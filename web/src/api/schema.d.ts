@@ -7821,8 +7821,8 @@ export interface components {
             kind: "container";
             /**
              * Image
-             * @description OCI image; must contain the primer workspace runtime (build a custom one FROM primer/workspace-runtime:1.1). Defaults to the built-in runtime image.
-             * @default primer/workspace-runtime:1.1
+             * @description OCI image; must contain the primer workspace runtime (build a custom one FROM the default image). Defaults to the primer-runtime image published for this release.
+             * @default ghcr.io/primerhq/primer-runtime:1.0.1
              */
             image: string;
             /**

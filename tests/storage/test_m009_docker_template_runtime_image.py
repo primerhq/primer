@@ -25,9 +25,11 @@ from primer.int.storage_provider import StorageProvider
 from primer.model.common import Identifiable
 from primer.model.provider import SqliteConfig
 from primer.model.storage import OffsetPage
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from primer.model.workspace import WorkspaceTemplate as LiveWorkspaceTemplate
 from primer.storage.sqlite import SqliteStorageProvider
+
+# What m009 writes: a literal, because a shipped migration does not follow the default image when a release moves it.
+RAN_IMAGE = "primer/workspace-runtime:1.1"
 
 SECRET = "s3cr3t"
 PASSWORD = "pw"
@@ -58,7 +60,7 @@ ROWS = {
     ),
     "docker-empty": _row("docker-empty", provider_id="docker-1", description="d", backend={"kind": "container", "image": ""}),
     "docker-runtime": _row(
-        "docker-runtime", provider_id="docker-1", description="d", backend={"kind": "container", "image": DOCKER_RUNTIME_IMAGE, "cpu_cores": 1},
+        "docker-runtime", provider_id="docker-1", description="d", backend={"kind": "container", "image": RAN_IMAGE, "cpu_cores": 1},
     ),
     "docker-other-tag": _row("docker-other-tag", provider_id="docker-1", description="d", backend={"kind": "container", "image": "primer/workspace-runtime:1.0"}),
     "k8s": _row("k8s", provider_id="k3s", description="d", backend={"kind": "kubernetes", "image": "reg:5000/rt:1", "pvc_size": "10Gi"}),
@@ -182,7 +184,7 @@ async def test_m009_pages_through_every_template(sp: StorageProvider, monkeypatc
 
     await _migration().apply(sp)
 
-    assert {row_id: row["backend"]["image"] for row_id, row in (await _raw(sp)).items()} == {f"docker-{i}": DOCKER_RUNTIME_IMAGE for i in range(7)}
+    assert {row_id: row["backend"]["image"] for row_id, row in (await _raw(sp)).items()} == {f"docker-{i}": RAN_IMAGE for i in range(7)}
 
 
 # ---- idempotent, and quiet about secrets -------------------------------------------------------------------------------------------------------------------------------
@@ -205,7 +207,7 @@ async def test_m009_is_idempotent_and_logs_ids_and_images_only(sp: StorageProvid
     assert await _raw(sp) == once, "a second run changes nothing"
     assert second == [], "and says nothing"
     assert {r.template_id: r.previous_image for r in first} == {"docker-custom": "python:3.12", "docker-empty": "", "docker-other-tag": "primer/workspace-runtime:1.0"}
-    assert all(r.image == DOCKER_RUNTIME_IMAGE for r in first)
+    assert all(r.image == RAN_IMAGE for r in first)
     everything = " ".join(r.getMessage() + " " + str(r.__dict__) for r in caplog.records + first)
     assert SECRET not in everything and PASSWORD not in everything and "files.local" not in everything, "the log names ids and images, never a value"
 
@@ -220,7 +222,7 @@ async def test_every_row_loads_through_the_live_model_afterwards(sp: StorageProv
     by_id = {row.id: row for row in page.items}
     assert set(by_id) == set(ROWS)
     for row_id in MOVED:
-        assert by_id[row_id].backend.image == DOCKER_RUNTIME_IMAGE
+        assert by_id[row_id].backend.image == RAN_IMAGE
     assert by_id["docker-custom"].backend.entrypoint == ["python"]
     assert by_id["docker-custom"].env["TOKEN"].get_secret_value() == SECRET
     assert by_id["k8s"].backend.image == "reg:5000/rt:1"
@@ -250,7 +252,7 @@ async def test_the_runner_applies_it_to_a_database_at_version_eight(sp: StorageP
     version = await run_migrations(sp, is_fresh_install=False)
 
     assert version == LATEST_VERSION and (await sp.get_system_state()).schema_version == LATEST_VERSION
-    assert (await _raw(sp))["docker-custom"]["backend"]["image"] == DOCKER_RUNTIME_IMAGE
+    assert (await _raw(sp))["docker-custom"]["backend"]["image"] == RAN_IMAGE
 
 
 # ---- golden characterization (PERF-T16) -------------------------------------------------------------------------------------------------------------------------------
@@ -275,7 +277,7 @@ async def _old_apply(sp: StorageProvider) -> None:
         moved, _ = _previous_image(row.backend)
         if not moved:
             continue
-        await storage.update(row.model_copy(update={"backend": {**row.backend, "image": DOCKER_RUNTIME_IMAGE}}))
+        await storage.update(row.model_copy(update={"backend": {**row.backend, "image": RAN_IMAGE}}))
 
 
 def _container(image: Any = None, **extra: Any) -> dict[str, Any]:
@@ -288,13 +290,13 @@ async def _golden_seed(sp: StorageProvider) -> None:
         "t-empty": {"description": "d", "backend": _container("")},
         "t-null": {"backend": _container(None)},
         "t-noimage": {"backend": {"kind": "container", "cpu_cores": 1}},
-        "t-runtime": {"backend": _container(DOCKER_RUNTIME_IMAGE)},
+        "t-runtime": {"backend": _container(RAN_IMAGE)},
         "t-other-tag": {"backend": _container("primer/workspace-runtime:1.0")},
         "t-num": {"backend": _container(5)},
         "t-float": {"backend": _container(1.5)},
         "t-bool": {"backend": _container(True)},
-        "t-dict": {"backend": _container({"name": DOCKER_RUNTIME_IMAGE})},
-        "t-list": {"backend": _container([DOCKER_RUNTIME_IMAGE])},
+        "t-dict": {"backend": _container({"name": RAN_IMAGE})},
+        "t-list": {"backend": _container([RAN_IMAGE])},
         "t-image-first": {"backend": {"image": "python:3.12", "kind": "container"}},
         "t-k8s": {"backend": {"kind": "kubernetes", "image": "reg:5000/rt:1"}},
         "t-local": {"backend": {"kind": "local"}},

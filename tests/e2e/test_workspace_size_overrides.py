@@ -10,7 +10,7 @@ Lead-scheduled. ``test_kubernetes_override_env_and_size_reach_the_pod`` needs a 
 ``PRIMER_E2E_BASE_URL`` at the in-cluster ``primer-api`` Service; ``PRIMER_K8S_RUNTIME_IMAGE`` or ``PRIMER_K8S_REGISTRY`` names a
 cluster-pullable runtime image; ``PRIMER_K8S_NAMESPACE`` defaults to ``primer-workspaces``).
 ``test_a_docker_workspace_gets_its_cpu_and_memory`` needs a Docker daemon the server reaches (``workspace:container``) and the
-``primer/workspace-runtime:1.1`` image, and reads the limits back with ``docker inspect``. The refusal tests need only the
+default runtime image (``DOCKER_RUNTIME_IMAGE``), and reads the limits back with ``docker inspect``. The refusal tests need only the
 server. Never run any of them alongside another e2e run.
 """
 
@@ -24,6 +24,7 @@ import subprocess
 
 import pytest
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.testconfig import requires
 
 pytestmark = pytest.mark.asyncio
@@ -217,7 +218,7 @@ async def test_a_docker_disk_override_is_refused(authed_client, unique_suffix):
                 "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
             },
         },
-        backend={"kind": "container", "image": "primer/workspace-runtime:1.1"},
+        backend={"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
     )
     try:
         r = await authed_client.post(
@@ -247,7 +248,7 @@ async def test_an_absurd_size_override_is_a_422_not_a_500(authed_client, unique_
                 "reachability": {"kind": "in_cluster"},
             },
         },
-        backend={"kind": "kubernetes", "image": "primer/workspace-runtime:1.1"},
+        backend={"kind": "kubernetes", "image": DOCKER_RUNTIME_IMAGE},
     )
     try:
         for field, absurd in (("cpu_cores", 1e308), ("memory_bytes", 10**30), ("disk_bytes", 10**30)):
@@ -318,7 +319,7 @@ async def test_a_docker_workspace_gets_its_cpu_and_memory(authed_client, unique_
                 "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
             },
         },
-        backend={"kind": "container", "image": "primer/workspace-runtime:1.1", "cpu_cores": 1, "memory_bytes": 536870912},
+        backend={"kind": "container", "image": DOCKER_RUNTIME_IMAGE, "cpu_cores": 1, "memory_bytes": 536870912},
     )
     try:
         rw = await authed_client.post(
@@ -331,8 +332,8 @@ async def test_a_docker_workspace_gets_its_cpu_and_memory(authed_client, unique_
         assert info is not None, "workspace:container is enabled, but docker inspect could not read the workspace container"
         assert info["HostConfig"]["NanoCpus"] == 500000000, info["HostConfig"]
         assert info["HostConfig"]["Memory"] == 268435456, info["HostConfig"]
-        assert info["Config"]["Image"] == "primer/workspace-runtime:1.1", info["Config"]["Image"]
-        assert info["Config"]["Labels"]["primer.workspace.template.image"] == "primer/workspace-runtime:1.1"
+        assert info["Config"]["Image"] == DOCKER_RUNTIME_IMAGE, info["Config"]["Image"]
+        assert info["Config"]["Labels"]["primer.workspace.template.image"] == DOCKER_RUNTIME_IMAGE
     finally:
         if wid is not None:
             d = await authed_client.delete(f"/v1/workspaces/{wid}")

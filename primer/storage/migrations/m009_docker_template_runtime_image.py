@@ -7,11 +7,12 @@ or an empty string. The adapter now runs the image a template names, which must 
 template that still said ``python:3.12`` would, from the first workspace created after the upgrade, start ``python:3.12``, whose
 entrypoint is not the runtime, and fail 30 seconds later. Nothing that worked would still work.
 
-So every stored Docker template is rewritten to the image it was already running, ``DOCKER_RUNTIME_IMAGE``
-(``primer/workspace-runtime:1.1``), before the image is honoured (design 20 Q6: "Existing Docker templates are rewritten to the
+So every stored Docker template is rewritten to the image it was already running,
+``primer/workspace-runtime:1.1`` (a literal here: a shipped migration does not change what it writes when the default image
+moves), before the image is honoured (design 20 Q6: "Existing Docker templates are rewritten to the
 runtime image they were already running. Nothing that worked breaks; the typed value was never used."). From then on the image is
 the template's own. A row whose ``backend.kind`` is not ``container`` is not touched (a Kubernetes template's image always ran), and
-neither is one that has no ``image`` key (the live model defaults it to the same runtime image) or already names it.
+neither is one that has no ``image`` key (the live model defaults it to the runtime image) or already names it.
 
 **Why this module redefines WorkspaceTemplate.** The migration must write the row back exactly as it was except for ``backend.image``:
 the live model would mask the password of a ``url`` file source and the values of ``env`` in the JSON-mode dump, would drop a key
@@ -34,13 +35,14 @@ from pydantic import ConfigDict, Field
 from primer.int.storage_provider import StorageProvider
 from primer.model.common import Identifiable
 from primer.model.storage import Op
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from primer.storage.migrations._rows import iter_rows
 from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
+# What the Docker adapter ran before it honoured the typed image. Frozen: it does not follow ``DOCKER_RUNTIME_IMAGE``.
+_RAN_IMAGE = "primer/workspace-runtime:1.1"
 
 
 class WorkspaceTemplate(Identifiable):  # noqa: N801 - the class name selects the storage table
@@ -57,7 +59,7 @@ def _previous_image(backend: Any) -> tuple[bool, Any]:
     if not isinstance(backend, dict) or backend.get("kind") != "container" or "image" not in backend:
         return False, None
     image = backend["image"]
-    if image == DOCKER_RUNTIME_IMAGE:
+    if image == _RAN_IMAGE:
         return False, None
     return True, image
 
@@ -73,21 +75,21 @@ class M009DockerTemplateRuntimeImage:
         # Every row _previous_image moves, and a few it skips (no image key): NE alone would miss a null image, so IS NULL is OR-ed in.
         stale = Q.or_(
             Q(WorkspaceTemplate).where_null("backend.image"),
-            Q(WorkspaceTemplate).where_op("backend.image", Op.NE, DOCKER_RUNTIME_IMAGE),
+            Q(WorkspaceTemplate).where_op("backend.image", Op.NE, _RAN_IMAGE),
         ).where("backend.kind", "container").build()
         async for row in iter_rows(storage, predicate=stale, page_size=_PAGE):
             moved, previous = _previous_image(row.backend)
             if not moved:
                 continue
             await storage.patch_if(
-                row.id, {"backend": {**row.backend, "image": DOCKER_RUNTIME_IMAGE}}, where={("backend", "kind"): ["container"]},
+                row.id, {"backend": {**row.backend, "image": _RAN_IMAGE}}, where={("backend", "kind"): ["container"]},
             )
             logger.warning(
                 "moved a Docker workspace template to the runtime image it already ran",
                 extra={
                     "template_id": row.id,
                     "previous_image": previous if isinstance(previous, str) else repr(previous),
-                    "image": DOCKER_RUNTIME_IMAGE,
+                    "image": _RAN_IMAGE,
                 },
             )
 

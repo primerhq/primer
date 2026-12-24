@@ -3,8 +3,8 @@
 Requirements
 ------------
 - Docker daemon reachable
-- ``primer/workspace-runtime:1.1`` image built locally
-  (``docker build -t primer/workspace-runtime:1.1 runtime/``)
+- the default runtime image (``DOCKER_RUNTIME_IMAGE``) built locally
+  (``docker build -t <that name> runtime/``)
 
 Skip gracefully when either precondition is absent (``pytest.mark.docker``
 marker is collected but tests skip at runtime via ``pytestmark``).
@@ -35,13 +35,15 @@ from collections.abc import AsyncIterator
 
 import pytest
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
+
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Docker / image availability guards
 # ---------------------------------------------------------------------------
 
-_RUNTIME_IMAGE = "primer/workspace-runtime:1.1"
+_RUNTIME_IMAGE = DOCKER_RUNTIME_IMAGE
 _RUNTIME_PORT = 5959
 _READY_POLL_S = 0.1
 _READY_TIMEOUT_S = 60.0
@@ -79,8 +81,8 @@ except Exception:
 pytestmark = pytest.mark.skipif(
     not _DOCKER_OK or not _IMAGE_OK,
     reason=(
-        "Docker not available or primer/workspace-runtime:1.1 not built. "
-        "Run `docker build -t primer/workspace-runtime:1.1 runtime/` first."
+        f"Docker not available or {DOCKER_RUNTIME_IMAGE} not built. "
+        f"Run `docker build -t {DOCKER_RUNTIME_IMAGE} runtime/` first."
     ),
 )
 

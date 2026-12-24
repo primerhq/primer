@@ -40,6 +40,7 @@ import subprocess
 
 import pytest
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
     make_scripted_agent,
@@ -117,7 +118,7 @@ async def _make_container_workspace(client, suffix: str) -> tuple[str, str, str]
             "description": "cookbook code interpreter sandbox",
             "provider_id": wp,
             # ContainerTemplateConfig: the sandbox image the code runs in.
-            "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1"},
+            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
         },
     )
     assert rt.status_code in (200, 201), rt.text

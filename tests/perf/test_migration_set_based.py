@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from primer.model.provider import SqliteConfig
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
+from primer.model.workspace import OLD_DOCKER_RUNTIME_IMAGE
 from primer.storage.migrations.m008_embedding_provider_repair import EmbeddingProvider as EmbeddingView
 from primer.storage.migrations.m008_embedding_provider_repair import M008EmbeddingProviderRepair
 from primer.storage.migrations.m009_docker_template_runtime_image import M009DockerTemplateRuntimeImage
@@ -92,7 +92,7 @@ async def test_m008_reads_only_openai_rows_and_writes_only_the_refused_ones(sp) 
 
 
 async def test_m009_reads_and_writes_only_the_container_rows_on_another_image(sp) -> None:
-    moved, current = {"kind": "container", "image": "python:3.12"}, {"kind": "container", "image": DOCKER_RUNTIME_IMAGE}
+    moved, current = {"kind": "container", "image": "python:3.12"}, {"kind": "container", "image": OLD_DOCKER_RUNTIME_IMAGE}
     await insert_raw(sp, TemplateView, _mix({"backend": moved}, {"backend": current}))
 
     with sp.counted() as c:

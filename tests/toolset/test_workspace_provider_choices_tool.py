@@ -15,7 +15,7 @@ import pytest
 from primer.api.registries import WorkspaceRegistry
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
-from primer.model.workspace import WorkspaceProvider
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE, WorkspaceProvider
 from primer.model.yield_ import ToolContext
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.workspaces import build_workspaces_toolset
@@ -109,7 +109,7 @@ async def test_a_user_run_gets_the_same_choices_as_the_route(world) -> None:
     assert not is_error, answer
     assert answer["items"] == [
         {
-            "id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1",
+            "id": "dock", "kind": "container", "label": "Docker", "default_image": DOCKER_RUNTIME_IMAGE,
             "machine_kinds": None, "online": None,
         },
         {"id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None, "machine_kinds": None, "online": None},

@@ -9,6 +9,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from primer.model.workspace import (
+    DOCKER_RUNTIME_IMAGE,
     ContainerConnectionSocket,
     ContainerNetworkConfig,
     ContainerReachabilityBridge,
@@ -468,7 +469,7 @@ class TestContainerTemplateConfig:
     def test_image_defaults_to_the_runtime_image(self):
         # Design 14.2 (platform revamp 2026-10): Docker runs the image a template names, and the built-in
         # runtime image is the default when none is set, so the image is no longer required.
-        assert ContainerTemplateConfig().image == "primer/workspace-runtime:1.1"
+        assert ContainerTemplateConfig().image == DOCKER_RUNTIME_IMAGE
 
     def test_full_shape(self):
         tpl = ContainerTemplateConfig(
