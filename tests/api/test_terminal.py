@@ -259,6 +259,24 @@ async def test_default_resolver_discriminates(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_terminal_of_a_linked_workspace_opens_in_the_folder_behind_the_link(tmp_path):
+    """The resolver hands the PTY the real root: the sandbox refuses a folder reached through a link."""
+    from primer.api.routers.terminal import _default_resolve_pty
+    from primer.model.workspace import LocalTemplateConfig, WorkspaceTemplate
+    from primer.workspace.local.workspace import LocalWorkspace
+
+    real, link = tmp_path.resolve() / "real", tmp_path.resolve() / "link"
+    real.mkdir()
+    link.symlink_to(real)
+    template = WorkspaceTemplate(description="linked", provider_id="local-1", backend=LocalTemplateConfig())
+    workspace = await LocalWorkspace.materialise(workspace_id="ws-1", root=link, template=template, env={})
+
+    session = await _default_resolve_pty(workspace, cols=80, rows=24)
+
+    assert workspace.root == link and session._root == real
+
+
+@pytest.mark.asyncio
 async def test_runtime_stdin_refusal_drops_the_input_and_keeps_the_terminal():
     """A runtime error answer to stdin (queue full while the program is not reading) drops the input, never raises."""
     from primer.api.routers.terminal import _RuntimePtyAdapter

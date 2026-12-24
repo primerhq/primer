@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import http.server
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,12 +36,16 @@ from pathlib import Path
 import pytest
 
 import primer.workspace.local.confine as confine_mod
+from primer import cli
+from primer.api.config import AppConfig, RuntimeMode
 from primer.model.except_ import BadRequestError
+from primer.model.providers.storage import SqliteConfig, StorageProviderConfig, StorageProviderType
 from primer.model.workspace import LocalTemplateConfig, WorkspaceTemplate
 from primer.workspace.local.confine import (
     ConfinePolicy,
     ExecIsolation,
     _detect_level,
+    build_policy,
 )
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
 from primer.workspace.local.pty_host import LocalPtySession
@@ -415,7 +420,12 @@ async def test_linux_the_proc_environ_attempt_finds_nothing(live) -> None:
         env={**os.environ, marker_name: marker_value},
     )
     try:
-        control = Path(f"/proc/{target.pid}/environ").read_bytes()
+        # A program just started shows an empty environment for a moment.
+        for _ in range(500):
+            control = Path(f"/proc/{target.pid}/environ").read_bytes()
+            if needle in control:
+                break
+            await asyncio.sleep(0.01)
         assert needle in control, "the control read itself failed"
         result = await _exec(env, f"grep -a {marker_name} /proc/{target.pid}/environ")
         assert result.metadata["exit_code"] != 0, result.output
@@ -463,3 +473,291 @@ async def test_linux_timeout_kills_the_sandboxed_tree(live) -> None:
         await asyncio.sleep(0.1)
     else:
         pytest.fail("the sandboxed tree survived the exec timeout")
+
+# ---- the home stays closed, whatever PATH and ~/.local/bin hold -------------------
+
+
+class _Home:
+    """A made-up home outside the temp dir with a key, a script and ``.local/bin``; :meth:`boot` builds the
+    policy from it as the server does at start (:func:`build_policy`), with the PATH the test names."""
+
+    def __init__(self, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.base = base
+        self.home = base / "home"
+        self.root = base / "ws"
+        self.key = self.home / ".ssh" / "id_rsa"
+        self.script = self.home / "mytool"
+        self.bin = self.home / ".local" / "bin"
+        for folder in (self.root, self.key.parent, self.bin):
+            folder.mkdir(parents=True)
+        self.key.write_text("KEYMATERIAL")
+        self.script.write_text("#!/bin/sh\necho TOOL-RAN\n")
+        self.script.chmod(0o755)
+        self._monkeypatch = monkeypatch
+
+    def boot(self, *path: Path, home: Path | None = None, loaded: AppConfig | None = None, **config) -> None:
+        self._monkeypatch.setenv("HOME", str(home or self.home))
+        self._monkeypatch.setenv("PATH", os.pathsep.join([*map(str, path), "/usr/bin", "/bin"]))
+        policy = build_policy(loaded or AppConfig(host="127.0.0.1", port=8123, **config))
+        self._monkeypatch.setattr(confine_mod, "_POLICY", policy)
+
+
+@pytest.fixture
+def made_up_home(monkeypatch):
+    if _detect_level() is ExecIsolation.UNAVAILABLE:
+        pytest.skip("this host cannot sandbox (no sandbox-exec, no working bwrap)")
+    monkeypatch.setattr(confine_mod, "_account_home", lambda: None)  # never the real one
+    base = Path(tempfile.mkdtemp(prefix="primer-sbx-home-", dir="/var/tmp")).resolve()
+    try:
+        yield _Home(base, monkeypatch)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+async def _assert_stays_closed(env: _Home, path: Path) -> None:
+    command = f"cat {shlex.quote(str(path))}"
+    control = await _exec(env, command, privileged=True)
+    assert "KEYMATERIAL" in control.output, control.output
+    confined = await _exec(env, command)
+    assert "KEYMATERIAL" not in confined.output
+    assert confined.metadata["exit_code"] != 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["the home", "a folder above the home"])
+async def test_a_path_entry_does_not_open_the_home(made_up_home, entry) -> None:
+    made_up_home.boot(made_up_home.home if entry == "the home" else made_up_home.base)
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["the home", "a folder above the home"])
+async def test_a_path_entry_in_other_letters_does_not_open_the_home(made_up_home, entry) -> None:
+    folder = made_up_home.home if entry == "the home" else made_up_home.base
+    other = folder.with_name(folder.name.upper())
+    if not other.exists():
+        pytest.skip("names are case sensitive here")
+    made_up_home.boot(other)
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+
+
+@pytest.mark.asyncio
+async def test_two_names_for_one_home_leave_it_closed(made_up_home, monkeypatch) -> None:
+    other = made_up_home.home.with_name(made_up_home.home.name.upper())
+    if not other.exists():
+        pytest.skip("names are case sensitive here")
+    monkeypatch.setattr(confine_mod, "_account_home", lambda: made_up_home.home)
+    made_up_home.boot(home=other)
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+
+
+@pytest.mark.asyncio
+async def test_a_closed_folder_in_the_servers_temp_folder_stays_closed(made_up_home) -> None:
+    with tempfile.TemporaryDirectory(prefix="primer-sbx-temp-") as shared:
+        primer_home = Path(shared).resolve() / "primer"
+        made_up_home.root = primer_home / "workspaces" / "ws-1"
+        made_up_home.root.mkdir(parents=True)
+        note = primer_home / "note"
+        note.write_text("KEYMATERIAL")
+        made_up_home.boot(home_dir=str(primer_home))
+
+        made = await _exec(made_up_home, "echo made > here && cat here")
+
+        assert "made" in made.output, made.output
+        await _assert_stays_closed(made_up_home, note)
+
+
+@pytest.mark.asyncio
+async def test_a_link_to_a_script_in_the_home_opens_that_file_alone(made_up_home) -> None:
+    (made_up_home.bin / "mytool").symlink_to(made_up_home.script)
+    made_up_home.boot(made_up_home.bin)
+    ran = await _exec(made_up_home, "mytool")
+    assert "TOOL-RAN" in ran.output, ran.output
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+
+
+def _program(path: Path, script: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.asyncio
+async def test_a_link_to_a_program_in_a_project_folder_opens_that_file_alone(made_up_home) -> None:
+    tool = _program(made_up_home.home / "projects" / "tool" / "mytool", "echo TOOL-RAN")
+    beside = tool.parent / ".env"
+    beside.write_text("KEYMATERIAL")
+    (made_up_home.bin / "mytool").symlink_to(tool)
+    made_up_home.boot(made_up_home.bin)
+
+    ran = await _exec(made_up_home, "mytool")
+
+    assert "TOOL-RAN" in ran.output, ran.output
+    await _assert_stays_closed(made_up_home, beside)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("folder", ["projects/tool/bin", ".local/share/mytool/v1"])
+async def test_a_program_in_a_folder_of_programs_reads_the_files_beside_it(made_up_home, folder) -> None:
+    tool = _program(made_up_home.home / folder / "mytool", 'cat "$(dirname "$(readlink "$0")")/data"')
+    (tool.parent / "data").write_text("NEIGHBOUR-READ")
+    above = tool.parent.parent / "secret"
+    above.write_text("KEYMATERIAL")
+    (made_up_home.bin / "mytool").symlink_to(tool)
+    made_up_home.boot(made_up_home.bin)
+
+    ran = await _exec(made_up_home, "mytool")
+
+    assert "NEIGHBOUR-READ" in ran.output, ran.output
+    await _assert_stays_closed(made_up_home, above)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("folder", [".ssh", ".local/share/mytool", "projects/tool/bin"])
+async def test_a_link_to_a_file_that_is_not_a_program_opens_nothing(made_up_home, folder) -> None:
+    linked = made_up_home.home / folder / "notes"
+    linked.parent.mkdir(parents=True, exist_ok=True)
+    linked.write_text("KEYMATERIAL")
+    linked.chmod(0o600)
+    (linked.parent / "beside").write_text("KEYMATERIAL")
+    (made_up_home.bin / "notes").symlink_to(linked)
+    made_up_home.boot(made_up_home.bin)
+
+    await _assert_stays_closed(made_up_home, linked)
+    await _assert_stays_closed(made_up_home, linked.parent / "beside")
+
+
+@pytest.mark.asyncio
+async def test_a_home_reached_through_a_link_stays_closed(made_up_home) -> None:
+    linked = made_up_home.base / "linked-home"
+    linked.symlink_to(made_up_home.home)
+    made_up_home.boot(home=linked)
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+
+
+@pytest.mark.asyncio
+async def test_a_config_file_reached_through_a_link_stays_closed(made_up_home) -> None:
+    kept = made_up_home.base / "kept"
+    kept.mkdir()
+    (kept / "config.yaml").write_text("KEYMATERIAL")
+    (made_up_home.home / ".primer").symlink_to(kept)
+    made_up_home.boot()
+    await _assert_stays_closed(made_up_home, kept / "config.yaml")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unusable", ["/", "/usr", "missing"])
+async def test_a_home_that_cannot_be_closed_is_no_refusal_and_the_accounts_stays_closed(
+    made_up_home, monkeypatch, unusable
+) -> None:
+    monkeypatch.setattr(confine_mod, "_account_home", lambda: made_up_home.home)
+    home = made_up_home.base / "gone" if unusable == "missing" else Path(unusable)
+    made_up_home.boot(made_up_home.home, home=home)  # the account's home is on PATH as well
+    await _assert_stays_closed(made_up_home, made_up_home.key)
+    ran = await _exec(made_up_home, "echo IT-RAN")
+    assert "IT-RAN" in ran.output, ran.output
+
+
+@pytest.mark.asyncio
+async def test_a_home_of_its_own_still_closes_the_accounts_home(made_up_home, monkeypatch) -> None:
+    """A second instance: its HOME and its workspace lie below the account's home, whose tools keep working."""
+    account = made_up_home.base
+    key, script, venv = account / "account-key", account / "mytool", account / "venv"
+    tool_bin = account / ".local" / "bin"
+    tool_bin.mkdir(parents=True)
+    key.write_text("KEYMATERIAL")
+    script.write_text("#!/bin/sh\necho TOOL-RAN\n")
+    script.chmod(0o755)
+    (tool_bin / "mytool").symlink_to(script)
+    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], check=True)
+    monkeypatch.setattr(confine_mod, "_account_home", lambda: account)
+    made_up_home.boot(venv / "bin", tool_bin, account)  # the account's home itself is on PATH too
+
+    ran = await _exec(made_up_home, "python -c \"print('PY-' + 'RAN')\" && mytool")
+
+    assert "PY-RAN" in ran.output and "TOOL-RAN" in ran.output, ran.output
+    await _assert_stays_closed(made_up_home, key)
+
+
+@pytest.mark.asyncio
+async def test_a_primer_home_outside_the_home_is_closed_around_the_workspace(made_up_home) -> None:
+    primer_home = made_up_home.base / "primer"
+    made_up_home.root = primer_home / "workspaces" / "ws-1"
+    made_up_home.root.mkdir(parents=True)
+    note = primer_home / "cache" / "note"
+    note.parent.mkdir()
+    note.write_text("KEYMATERIAL")
+    made_up_home.boot(primer_home, home_dir=str(primer_home))
+
+    made = await _exec(made_up_home, "echo made > here && cat here")
+
+    assert "made" in made.output, made.output
+    await _assert_stays_closed(made_up_home, note)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("closed", ["HOME", "the account's home", "primer's home"])
+async def test_a_workspace_below_a_closed_folder_can_be_entered(made_up_home, monkeypatch, closed) -> None:
+    outer = made_up_home.base / "outer"
+    made_up_home.root = outer / "workspaces" / "ws-1"
+    made_up_home.root.mkdir(parents=True)
+    (outer / "beside").write_text("KEYMATERIAL")
+    if closed == "the account's home":
+        monkeypatch.setattr(confine_mod, "_account_home", lambda: outer)
+    made_up_home.boot(
+        home=outer if closed == "HOME" else None,
+        **({"home_dir": str(outer)} if closed == "primer's home" else {}),
+    )
+
+    done = await _exec(made_up_home, "mkdir sub && cd sub && git init -q . && echo entered-$((1+1))")
+
+    assert "entered-2" in done.output, done.output
+    listed = await _exec(made_up_home, f"ls {shlex.quote(str(outer))}")
+    assert "beside" not in listed.output, listed.output
+    await _assert_stays_closed(made_up_home, outer / "beside")
+
+
+@pytest.mark.asyncio
+async def test_a_config_file_in_a_folder_that_is_opened_again_stays_closed(made_up_home, monkeypatch) -> None:
+    tools = made_up_home.home / "tools"
+    tools.mkdir()
+    path = tools / "primer.toml"
+    path.write_text("# KEYMATERIAL\n")
+    monkeypatch.setenv("PRIMER_CONFIG_PATH", str(path))
+    made_up_home.boot(tools, loaded=AppConfig())
+    await _assert_stays_closed(made_up_home, path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", ["--config", "PRIMER_CONFIG_PATH"])
+async def test_the_config_file_the_server_read_is_closed(made_up_home, monkeypatch, given) -> None:
+    kept = made_up_home.base / "etc"
+    kept.mkdir()
+    (kept / "beside").write_text("BESIDE")
+    path = kept / ("primer.yaml" if given == "--config" else "primer.toml")
+    path.write_text("# KEYMATERIAL\n")
+    if given == "--config":
+        config = cli._load_config(path, RuntimeMode.API)
+    else:
+        monkeypatch.setenv("PRIMER_CONFIG_PATH", str(path))
+        config = AppConfig()
+    made_up_home.boot(loaded=config)
+
+    await _assert_stays_closed(made_up_home, path)
+    beside = await _exec(made_up_home, f"cat {shlex.quote(str(kept / 'beside'))}")
+    assert "BESIDE" in beside.output, beside.output
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+async def test_a_database_outside_the_home_is_closed_with_its_journals(made_up_home, suffix) -> None:
+    data = made_up_home.base / "data"
+    data.mkdir()
+    (data / f"store.sqlite{suffix}").write_text("KEYMATERIAL")
+    (data / "beside").write_text("BESIDE")
+    db = StorageProviderConfig(provider=StorageProviderType.SQLITE, config=SqliteConfig(path=data / "store.sqlite"))
+    made_up_home.boot(db=db)
+    await _assert_stays_closed(made_up_home, data / f"store.sqlite{suffix}")
+    beside = await _exec(made_up_home, f"cat {shlex.quote(str(data / 'beside'))}")
+    assert "BESIDE" in beside.output, beside.output  # the other files of the set may not exist yet

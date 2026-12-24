@@ -55,7 +55,8 @@ _MACOS_SANDBOX_PROFILE = (
     "(allow sysctl-read)"
     + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     + "(allow file-read*)"
-    "(deny network*)"
+    + hardening.MACOS_OWN_TERMINAL_RULE
+    + "(deny network*)"
 )
 
 
@@ -249,7 +250,7 @@ class LocalHardenedRunner(Runner):
     def _argv(self) -> list[str]:
         base = [sys.executable, "-I", "-S", "-c", SHIM_SOURCE]
         if self._level is IsolationLevel.SANDBOX_EXEC:
-            return ["sandbox-exec", "-p", _MACOS_SANDBOX_PROFILE, *base]
+            return [hardening.MACOS_SANDBOX_EXEC, "-p", _MACOS_SANDBOX_PROFILE, *base]
         return base
 
     async def run(

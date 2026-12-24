@@ -138,7 +138,7 @@ async def _default_resolve_pty(
 
     if isinstance(workspace, LocalWorkspace):
         return LocalPtySession(
-            root=workspace.root,
+            root=workspace.real_root,
             cols=cols,
             rows=rows,
             env=getattr(workspace, "_env", None),

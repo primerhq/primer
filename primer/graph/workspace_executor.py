@@ -67,6 +67,7 @@ from primer.observability.turn_log_writer import (
     WorkspaceTurnLogWriter,
 )
 from primer.workspace.instructions import workspace_instructions_parts
+from primer.workspace.local import rooted
 
 
 if TYPE_CHECKING:
@@ -235,17 +236,14 @@ provider_registry: Any | None = None,
 
         if _local_path is not None:
             state_root = _local_path / "graphs" / graph_session_id
+            # The turn logs are the server's own files: nothing on the way down from the workspace root is followed.
+            workspace_root: Path = getattr(state_repo, "root", None) or _local_path.parent
 
             def _make_append_line(rel_path: Path):
                 target = rel_path
 
                 async def _append(line: bytes) -> None:
-                    def _do() -> None:
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        with target.open("ab") as fh:
-                            fh.write(line)
-
-                    await asyncio.to_thread(_do)
+                    await asyncio.to_thread(rooted.append, workspace_root, target, line)
 
                 return _append
 
@@ -254,9 +252,10 @@ provider_registry: Any | None = None,
 
                 async def _read() -> bytes:
                     def _do() -> bytes:
-                        if not target.exists():
+                        try:
+                            return rooted.read_bytes(workspace_root, target)
+                        except FileNotFoundError:
                             return b""
-                        return target.read_bytes()
 
                     return await asyncio.to_thread(_do)
 
@@ -267,9 +266,11 @@ provider_registry: Any | None = None,
 
                 async def _read(max_bytes: int):
                     def _do():
-                        if not target.exists():
+                        try:
+                            fh = rooted.open_read(workspace_root, target)
+                        except FileNotFoundError:
                             return b"", True
-                        with target.open("rb") as fh:
+                        with fh:
                             size = fh.seek(0, 2)
                             fh.seek(max(0, size - max_bytes))
                             return fh.read(), size <= max_bytes
@@ -968,11 +969,9 @@ provider_registry: Any | None = None,
         state_path: Path | None = getattr(self._state_repo, "path", None)
         if state_path is None:
             return
-        artifact_dir = state_path.parent / "artifacts" / self._graph_session_id
+        root: Path = getattr(self._state_repo, "root", None) or state_path.parent
         try:
-            await asyncio.to_thread(
-                artifact_dir.mkdir, parents=True, exist_ok=True
-            )
+            await asyncio.to_thread(rooted.make_user_folder, root, f"artifacts/{self._graph_session_id}")
         except OSError as exc:  # noqa: BLE001 -- best-effort, never fatal
             logger.warning(
                 "graph %s: best-effort artifact dir create failed: %s",

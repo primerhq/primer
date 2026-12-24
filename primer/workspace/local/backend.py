@@ -41,6 +41,7 @@ from primer.model.workspace import (
 )
 from primer.workspace.base_backend import BaseWorkspaceBackend
 from primer.workspace.files import FileResolvers, ResolvedFile
+from primer.workspace.local import rooted
 from primer.workspace.local.confine import (
     EXEC_UNAVAILABLE_FIX,
     ExecIsolation,
@@ -48,6 +49,8 @@ from primer.workspace.local.confine import (
     confinement_applies,
     confined_env,
     current_policy,
+    discard_workspace_temp,
+    prepare_workspace,
 )
 from primer.workspace.local.workspace import LocalWorkspace
 
@@ -214,8 +217,16 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 lambda rf: self._materialise_resolved_file(ws_root, rf),
                 resolvers=resolvers,
             )
+            if merged.init_commands and confinement_applies(template):
+                # The state repo is there before a command runs, so a command only meets it protected.
+                await LocalWorkspace.open_state(
+                    workspace_id=workspace_id,
+                    root=Path(os.path.realpath(ws_root)),
+                    template=template,
+                    subprocess_timeout_seconds=self._subprocess_timeout_seconds,
+                )
             for cmd in merged.init_commands:
-                await self._run_init_command(ws_root, cmd, env_str, template=template)
+                await self._run_init_command(Path(os.path.realpath(ws_root)), cmd, env_str, template=template)
             ws = await LocalWorkspace.materialise(
                 workspace_id=workspace_id,
                 root=ws_root,
@@ -227,6 +238,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
             # Roll back the partially-built workspace directory so a
             # retry sees a clean root; an adopted one keeps its files.
             if made_root:
+                await asyncio.to_thread(discard_workspace_temp, ws_root)
                 try:
                     await asyncio.to_thread(shutil.rmtree, ws_root)
                 except Exception:  # noqa: BLE001
@@ -324,6 +336,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 "LocalWorkspaceBackend: aclose on destroy failed",
                 extra={"workspace_id": workspace_id, "error": str(exc)},
             )
+        await asyncio.to_thread(discard_workspace_temp, ws.root)
         await asyncio.to_thread(shutil.rmtree, ws.root, ignore_errors=True)
 
     async def _destroy_uncached(self, workspace_id: str) -> None:
@@ -339,6 +352,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
             ws_root = None
         if ws_root is None or not await asyncio.to_thread(ws_root.is_dir):
             raise NotFoundError(f"workspace {workspace_id!r} not found")
+        await asyncio.to_thread(discard_workspace_temp, ws_root)
         await asyncio.to_thread(shutil.rmtree, ws_root, ignore_errors=True)
 
     # ---- internals ------------------------------------------------------
@@ -348,25 +362,20 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
     ) -> None:
         if "\x00" in rf.path:
             raise BadRequestError(f"file path contains null byte: {rf.path!r}")
-        target = ws_root / rf.path
         # Defensive: keep writes inside ws_root.
         try:
-            target.resolve().relative_to(ws_root.resolve())
-        except ValueError as exc:
+            target = rooted.contained(ws_root, rf.path)
+        except rooted.Refused as exc:
             raise BadRequestError(
                 f"file path resolves outside workspace: {rf.path!r}"
             ) from exc
-        await asyncio.to_thread(
-            target.parent.mkdir, parents=True, exist_ok=True
-        )
-        await asyncio.to_thread(target.write_bytes, rf.content)
+        mode = None
         if rf.mode is not None:
             try:
-                octal = int(rf.mode, 8)
-                await asyncio.to_thread(target.chmod, octal)
-            except (ValueError, OSError, NotImplementedError):
-                # Mode application is best-effort on local backend.
-                pass
+                mode = int(rf.mode, 8)
+            except ValueError:
+                pass  # Mode application is best-effort on local backend.
+        await asyncio.to_thread(rooted.write, ws_root, target, rf.content, mode=mode)
 
     async def _run_init_command(
         self,
@@ -395,15 +404,12 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 workspace_root=ws_root,
                 policy=policy,
                 shell=True,
+                state_path=getattr(template, "state_path", ".state"),
+                env=proc_env,
             )
-            # The per-workspace HOME must exist before the command runs
-            # (confined_env is pure by design; a tool that writes to
-            # $HOME otherwise fails with ENOENT).
-            await asyncio.to_thread(
-                (ws_root / ".tmp" / "home").mkdir,
-                parents=True,
-                exist_ok=True,
-            )
+            # The per-workspace HOME and temp folder must exist before the
+            # command runs: confined_env is pure by design.
+            await asyncio.to_thread(prepare_workspace, ws_root, policy)
             proc_env = confined_env(proc_env, workspace_root=ws_root, policy=policy)
             proc = await asyncio.create_subprocess_exec(
                 *argv,

@@ -24,6 +24,7 @@ from primer.workspace.local.confine import (
     confinement_applies,
     confined_env,
     current_policy,
+    prepare_workspace,
 )
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
 from primer.workspace.local.tools._common import (
@@ -209,19 +210,16 @@ class Exec(WorkspaceTool):
                     workspace_root=self._root,
                     policy=policy,
                     shell=True,
+                    state_path=getattr(self._template, "state_path", ".state"),
+                    env=proc_env,
                 )
+                # The per-workspace HOME and temp folder must exist before the
+                # command runs: confined_env is pure by design.
+                await asyncio.to_thread(prepare_workspace, self._root, policy)
             except ExecUnavailable as exc:
                 # A host that cannot sandbox never runs the command
                 # unconfined. The refusal names the fix (spec 5.4).
                 raise BadRequestError(str(exc)) from exc
-            # The per-workspace HOME must exist before the command runs:
-            # confined_env is pure by design, and a tool that writes to
-            # $HOME otherwise fails with ENOENT.
-            await asyncio.to_thread(
-                (self._root / ".tmp" / "home").mkdir,
-                parents=True,
-                exist_ok=True,
-            )
             proc_env = confined_env(proc_env, workspace_root=self._root, policy=policy)
         # Tier-B: hold the write lock for the whole subprocess lifetime so a
         # writing command serializes against same-scope tool writes / execs.

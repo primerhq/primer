@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -34,6 +35,7 @@ from primer.common.user_regex import (
 )
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import resolve_workspace_path, workspace_relative
 
 
@@ -328,28 +330,27 @@ def _grep_files(
     out: list[str] = []
     total = 0
     file_count = 0
-    for path in files:
-        rel = workspace_relative(workspace_root, path)
-        if rel is None:
-            continue   # a symlink leading out of the workspace
-        try:
-            with path.open("rb") as fh:
-                head = fh.read(_BINARY_SNIFF_BYTES)
-        except OSError:
-            continue
-        if b"\x00" in head:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        lines, count = grep_text(
-            text, rel, rx=rx, mode=mode, context=context, multiline=multiline, budget=budget,
-        )
-        if count:
-            total += count
-            file_count += 1
-            out.extend(lines)
+    with rooted.LastFolder(workspace_root.resolve()) as folders:
+        for path in files:
+            rel = workspace_relative(workspace_root, path)
+            if rel is None:
+                continue   # a symlink leading out of the workspace
+            try:
+                # The resolved path that was just contained, opened without following a link.
+                with folders.open_read(rel) as fh:
+                    if b"\x00" in fh.read(_BINARY_SNIFF_BYTES):
+                        continue
+                    fh.seek(0)
+                    text = io.TextIOWrapper(fh, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            lines, count = grep_text(
+                text, rel, rx=rx, mode=mode, context=context, multiline=multiline, budget=budget,
+            )
+            if count:
+                total += count
+                file_count += 1
+                out.extend(lines)
     return out, total, file_count
 
 

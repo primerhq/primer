@@ -120,7 +120,8 @@ async def test_the_exec_tool_confines_a_non_privileged_template(
     policy = install_policy()
     calls: list[tuple] = []
 
-    def _recorder(command, *, workspace_root, policy, shell):
+    def _recorder(command, *, workspace_root, policy, shell, state_path, env):
+        assert state_path == ".state"
         calls.append((command, workspace_root, policy, shell))
         return ["/bin/echo", "wrapped"]
 
@@ -175,7 +176,8 @@ async def test_init_commands_are_confined_for_a_non_privileged_template(
     policy = install_policy()
     calls: list[tuple] = []
 
-    def _recorder(command, *, workspace_root, policy, shell):
+    def _recorder(command, *, workspace_root, policy, shell, state_path, env):
+        assert state_path == ".state"
         calls.append((command, workspace_root, policy, shell))
         return ["/bin/sh", "-c", f"echo init-ran > {workspace_root}/marker.txt"]
 
@@ -244,7 +246,8 @@ async def test_the_terminal_confines_a_non_privileged_template(
     policy = install_policy()
     calls: list[tuple] = []
 
-    def _recorder(cmd, *, workspace_root, policy, shell):
+    def _recorder(cmd, *, workspace_root, policy, shell, state_path, env):
+        assert state_path == ".state"
         calls.append((cmd, workspace_root, policy, shell))
         return list(cmd)
 

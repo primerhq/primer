@@ -8,8 +8,11 @@ are properties of the process, not of any Python object.
 from __future__ import annotations
 
 import json
+import os
+import socket
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -285,6 +288,55 @@ def test_allow_network_permits_connect() -> None:
     # 192.0.2.0/24 is TEST-NET-1 and never routes, so the call times out or is
     # refused. Either proves the syscall was permitted; only EPERM would not.
     assert out["value"] == "reached-network"
+
+
+@SECCOMP_ONLY
+def test_allow_network_still_refuses_a_local_socket(tmp_path) -> None:
+    # Control first: the socket answers this process. The path is short enough for AF_UNIX.
+    with tempfile.TemporaryDirectory(prefix="psk-") as folder:
+        path = os.path.join(folder, "s")
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(path)
+            server.listen(4)
+            with socket.socket(socket.AF_UNIX) as control:
+                control.connect(path)
+            mod = (
+                "import socket\n"
+                "def probe(x: str) -> str:\n"
+                "    try:\n"
+                "        socket.socket(socket.AF_UNIX).connect(x)\n"
+                "        return 'connected'\n"
+                "    except PermissionError:\n"
+                "        return 'blocked'\n"
+            )
+            out = _run(_req("probe", {"x": path}) | {"module": mod, "allow_network": True})
+    assert out["value"] == "blocked", out
+
+
+@SECCOMP_ONLY
+def test_with_the_network_a_tool_makes_stream_pairs_only() -> None:
+    mod = (
+        "import socket\n"
+        "def probe(x: str) -> str:\n"
+        "    out = []\n"
+        "    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):\n"
+        "        try:\n"
+        "            for end in socket.socketpair(socket.AF_UNIX, kind):\n"
+        "                end.close()\n"
+        "            out.append('made')\n"
+        "        except PermissionError:\n"
+        "            out.append('refused')\n"
+        "    return '/'.join(out)\n"
+    )
+    out = _run(_req("probe", {"x": "1"}) | {"module": mod, "allow_network": True})
+    assert out["value"] == "made/refused", out
+
+
+@SECCOMP_ONLY
+def test_an_async_tool_still_runs_with_network_allowed() -> None:
+    mod = "async def slow(a: str) -> str:\n    return 'async ' + a\n"
+    out = _run(_req("slow", {"a": "x"}) | {"module": mod, "allow_network": True})
+    assert out["ok"] is True, out.get("error")
 
 
 @SECCOMP_ONLY

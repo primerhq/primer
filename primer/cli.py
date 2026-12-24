@@ -139,7 +139,10 @@ def _load_config(
     # CLI-chosen runtime_mode always wins.
     data["runtime_mode"] = runtime_mode.value
     try:
-        return AppConfig(**data)
+        config = AppConfig(**data)
+        if resolved is not None:
+            config._config_files += (resolved.resolve(),)
+        return config
     except ValidationError as exc:
         first = "; ".join(
             ":".join(str(part) for part in err["loc"]) + ": " + err["msg"]

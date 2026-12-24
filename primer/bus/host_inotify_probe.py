@@ -85,6 +85,12 @@ class HostInotifyProbe(WatchProbe):
             return abs_path[len(prefix):]
         return abs_path
 
+    def _leads_out(self, abs_path: str) -> bool:
+        """Whether the folder of ``abs_path`` is outside the root once links are resolved: the recursive watch follows them."""
+        root = os.path.realpath(self._root)
+        parent = os.path.realpath(os.path.dirname(abs_path))
+        return parent != root and not parent.startswith(root + os.sep)
+
     def _spec(self, path: str) -> str:
         """A watch spec as workspace-relative text: absolute paths under the root made relative, ``.`` as the empty (whole-workspace) spec."""
         rel = self._rel(path) if os.path.isabs(path) else path
@@ -136,6 +142,8 @@ class HostInotifyProbe(WatchProbe):
                     rel = self._rel(abs_path)
                     if rel == abs_path:
                         continue  # the root itself (or something outside it): not a workspace path
+                    if self._leads_out(abs_path):
+                        continue
                     if not any(path_matches_watch(rel, spec) for spec in specs):
                         continue
                     if self._state_churn(rel, specs):

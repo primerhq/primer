@@ -38,6 +38,7 @@ from primer.workspace.local.confine import (
     confinement_applies,
     confined_env,
     current_policy,
+    prepare_workspace,
 )
 
 logger = logging.getLogger(__name__)
@@ -195,15 +196,12 @@ class LocalPtySession:
                 workspace_root=self._root,
                 policy=policy,
                 shell=False,
+                state_path=getattr(self._template, "state_path", ".state"),
+                env=proc_env,
             )
-            # The per-workspace HOME must exist before the shell runs
-            # (confined_env is pure by design; a tool that writes to
-            # $HOME otherwise fails with ENOENT).
-            await asyncio.to_thread(
-                (self._root / ".tmp" / "home").mkdir,
-                parents=True,
-                exist_ok=True,
-            )
+            # The per-workspace HOME and temp folder must exist before the
+            # shell runs: confined_env is pure by design.
+            await asyncio.to_thread(prepare_workspace, self._root, policy)
             proc_env = confined_env(proc_env, workspace_root=self._root, policy=policy)
 
         master_fd, slave_fd = pty.openpty()

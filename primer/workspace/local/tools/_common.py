@@ -46,23 +46,23 @@ def resolve_workspace_path(root: Path, rel: str) -> Path:
     return candidate
 
 
-def inside_git_dir(root: Path, git_dir_rel: str, target: Path) -> bool:
-    """Whether ``target`` is the workspace's git-internals directory
-    (``git_dir_rel``, root-relative; usually ``.state/.git``) or inside it.
+def inside_tree(root: Path, tree_rel: str, target: Path) -> bool:
+    """Whether ``target`` is the workspace directory ``tree_rel``
+    (root-relative) or inside it.
 
-    The reserved check the agent-facing ``write`` / ``edit`` tools
-    apply: primer's own per-turn commit reads this directory, so a file
-    planted there (a git hook, a clobbered config) is executed or parsed
-    by the API process later. Compares against the REAL directory with
+    The check behind the reserved trees, and behind the agent-facing
+    ``write`` / ``edit`` tools' refusal of ``.state/.git``: primer's own
+    per-turn commit reads that directory, so a file planted there is
+    parsed by the API process later. Compares against the REAL directory with
     :func:`os.path.samefile`, not a string prefix: on a case-insensitive
     filesystem (macOS APFS) ``.state/.GIT/...`` and ``.state/./.git/...``
     reach the same directory, and a symlink inside the workspace pointing
     into it must be refused too; walking ``target`` and every ancestor up
-    to ``root`` covers all three. When the git directory does not exist
+    to ``root`` covers all three. When the directory does not exist
     yet (a fresh root), the resolved-path containment check answers for
     it.
     """
-    git_dir = root / git_dir_rel
+    git_dir = root / tree_rel
     try:
         target.resolve().relative_to(git_dir.resolve())
         return True
@@ -142,7 +142,7 @@ def _curated_subprocess_env() -> dict[str, str]:
 __all__ = [
     "TOOL_RESULT_CAP_BYTES",
     "_curated_subprocess_env",
-    "inside_git_dir",
+    "inside_tree",
     "resolve_workspace_path",
     "workspace_relative",
 ]
