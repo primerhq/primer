@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[3]
 SLOW_SERVER = Path(__file__).with_name("slow_server.py")
 
 
-def postgres_url() -> str:
+def server_database_url() -> str:
     """The database ``scripts/e2e/bringup.sh`` made; each cluster takes a schema of its own in it."""
     db = yaml.safe_load((REPO / "tests" / ".e2e" / "config.yaml").read_text())["db"]["config"]
     return f"postgresql://{db['username']}:{db['password']}@{db['hostname']}:{db['port']}/{db['database']}"
@@ -42,7 +42,7 @@ def new_cluster(home: Path, *, schema: str, start_port: int, api_count: int = 1,
         "PRIMER_HOME_DIR": str(home),
     }
     return TestCluster(
-        postgres_url=postgres_url(), api_count=api_count, worker_count=worker_count,
+        postgres_url=server_database_url(), api_count=api_count, worker_count=worker_count,
         start_port=start_port, env_overrides=env, schema=schema,
     )
 
@@ -92,7 +92,7 @@ def tool_results(registry: ScriptRegistry, model: str) -> dict[str, str]:
 
 async def job_rows(schema: str, session_id: str) -> dict[str, tuple[str, list[str]]]:
     """Each job of the session, by tool name: its id and the ids of the jobs it waits for."""
-    conn = await asyncpg.connect(postgres_url())
+    conn = await asyncpg.connect(server_database_url())
     try:
         rows = await conn.fetch(
             f"SELECT id, data->>'tool_name' AS name, data->'after' AS after FROM \"{schema}\".toolcalltask "
@@ -106,7 +106,7 @@ async def job_rows(schema: str, session_id: str) -> dict[str, tuple[str, list[st
 
 async def move_park_back(schema: str, session_id: str, *, hours: int) -> None:
     """Make the session's park ``hours`` old, as if the clock had moved: every time the park holds goes back."""
-    conn = await asyncpg.connect(postgres_url())
+    conn = await asyncpg.connect(server_database_url())
     try:
         row = await conn.fetchrow(
             f"UPDATE \"{schema}\".sessions SET data = data || jsonb_build_object("
@@ -121,7 +121,7 @@ async def move_park_back(schema: str, session_id: str, *, hours: int) -> None:
 
 
 async def parked_status(schema: str, session_id: str) -> str | None:
-    conn = await asyncpg.connect(postgres_url())
+    conn = await asyncpg.connect(server_database_url())
     try:
         return await conn.fetchval(f"SELECT data->>'parked_status' FROM \"{schema}\".sessions WHERE id = $1", session_id)
     finally:
