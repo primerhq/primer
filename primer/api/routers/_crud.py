@@ -94,6 +94,9 @@ def _build_search_predicate(search_fields: Sequence[str], q: str) -> Predicate:
     return combined
 
 
+# Callback signature ``(entity_id, request) -> row | None``: the Request is threaded
+# through so callbacks can reach ``request.app.state``; a create hook may return a
+# refreshed row (the route then responds with it), None keeps the created row.
 _OnMutateHook = Callable[[str, Request], Awaitable[Any]] | None
 
 # Pre-write hook signature: ``(entity, request) -> None``.

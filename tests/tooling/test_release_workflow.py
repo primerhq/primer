@@ -35,6 +35,13 @@ def test_psr_never_creates_the_github_release() -> None:
     assert step["with"]["vcs_release"] is False
 
 
+def test_psr_never_writes_a_changelog() -> None:
+    # There is no CHANGELOG.md in the repo; without this input the action would
+    # create one from scratch with the whole commit history on the next release.
+    step = _psr_step(_load())
+    assert step["with"]["changelog"] == "false"
+
+
 def test_there_is_no_vcs_release_dispatch_input() -> None:
     inputs = _load()[True]["workflow_dispatch"]["inputs"]
     assert "vcs_release" not in inputs
