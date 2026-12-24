@@ -17,6 +17,7 @@ import pytest
 from primer.int.sandbox import Sandbox
 from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.workspace import (
+    DOCKER_RUNTIME_IMAGE,
     ContainerConnectionSocket,
     ContainerReachabilityConfig,
     ContainerReachabilityHostPort,
@@ -193,7 +194,7 @@ async def test_an_empty_image_runs_the_runtime_image(tmp_path: Path) -> None:
         backend=ContainerTemplateConfig(image=""),
     )
     await backend.create(template)
-    assert adapter.calls[0]["image"] == "primer/workspace-runtime:1.1"
+    assert adapter.calls[0]["image"] == DOCKER_RUNTIME_IMAGE
     await backend.aclose()
 
 
@@ -203,7 +204,7 @@ async def test_a_template_with_the_default_image_runs_the_runtime_image(tmp_path
     backend = ContainerWorkspaceBackend(_config(), adapter=adapter)
     await backend.initialize()
     await backend.create(WorkspaceTemplate(id="t1", provider_id="c1", description="", backend=ContainerTemplateConfig()))
-    assert adapter.calls[0]["image"] == "primer/workspace-runtime:1.1"
+    assert adapter.calls[0]["image"] == DOCKER_RUNTIME_IMAGE
     await backend.aclose()
 
 

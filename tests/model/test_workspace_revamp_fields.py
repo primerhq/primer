@@ -16,6 +16,7 @@ from primer.model import workspace as workspace_models
 from primer.model.workspace import (
     DEFAULT_GPU_RESOURCE_NAME,
     DOCKER_RUNTIME_IMAGE,
+    OLD_DOCKER_RUNTIME_IMAGE,
     MAX_GPU_COUNT,
     MAX_WORKSPACE_CPU_CORES,
     MAX_WORKSPACE_DISK_BYTES,
@@ -36,7 +37,8 @@ from primer.model.workspace import (
 
 
 def test_the_runtime_image_is_the_docker_default():
-    assert DOCKER_RUNTIME_IMAGE == "primer/workspace-runtime:1.1"
+    assert DOCKER_RUNTIME_IMAGE.startswith("ghcr.io/primerhq/primer-runtime:")
+    assert OLD_DOCKER_RUNTIME_IMAGE == "primer/workspace-runtime:1.1"
     assert ContainerTemplateConfig().image == DOCKER_RUNTIME_IMAGE
 
 
@@ -363,6 +365,6 @@ def test_the_patterns_match_what_kubernetes_accepts():
 def test_the_new_names_are_exported():
     for name in ("MAX_GPU_COUNT", "MAX_WORKSPACE_CPU_CORES", "MAX_WORKSPACE_DISK_BYTES", "MAX_WORKSPACE_MEMORY_BYTES"):
         assert name in workspace_models.__all__, name
-    for name in ("DEFAULT_GPU_RESOURCE_NAME", "DOCKER_RUNTIME_IMAGE", "K8S_LABEL_KEY_PATTERN", "K8S_LABEL_VALUE_PATTERN", "K8S_RESOURCE_NAME_PATTERN",
+    for name in ("DEFAULT_GPU_RESOURCE_NAME", "DOCKER_RUNTIME_IMAGE", "OLD_DOCKER_RUNTIME_IMAGE", "K8S_LABEL_KEY_PATTERN", "K8S_LABEL_VALUE_PATTERN", "K8S_RESOURCE_NAME_PATTERN",
                  "K8S_SERVICE_ACCOUNT_PATTERN", "K8sToleration", "K8sGpu", "WorkspaceResourceOverrides"):
         assert name in workspace_models.__all__, name

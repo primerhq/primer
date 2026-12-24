@@ -24,6 +24,7 @@ from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.runner import CreateParams, DestroyParams, RECONNECT_WAIT_SECONDS, RunnerMachine
 from primer.model.workspace import (
     DOCKER_RUNTIME_IMAGE,
+    OLD_DOCKER_RUNTIME_IMAGE,
     ContainerTemplateConfig,
     LocalTemplateConfig,
     ResourceLimits,
@@ -352,7 +353,9 @@ def _bare(template: WorkspaceTemplate) -> WorkspaceTemplate:
     travels in its own field, where it is not masked), and an image named."""
     backend = template.backend
     if isinstance(backend, ContainerTemplateConfig):
-        backend = backend.model_copy(update={"image": backend.image or DOCKER_RUNTIME_IMAGE})
+        # The old default name is the default here too: the machine's allowed_images rule judges the image that runs.
+        image = backend.image if backend.image not in ("", OLD_DOCKER_RUNTIME_IMAGE) else DOCKER_RUNTIME_IMAGE
+        backend = backend.model_copy(update={"image": image})
     return template.model_copy(update={"backend": backend, "files": [], "init_commands": [], "env": {}})
 
 

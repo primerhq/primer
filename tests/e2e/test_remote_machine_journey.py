@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.remote_machine import end_group, until
 from tests._support.remote_processes import Runner
@@ -34,7 +35,7 @@ from tests._support.testconfig import requires
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="signals and process groups of a POSIX host")
 
-_IMAGE = "primer/workspace-runtime:1.1"
+_IMAGE = DOCKER_RUNTIME_IMAGE
 _NAME = "rmj"  # names of everything this test makes: one prefix, easy to ask Docker about
 
 

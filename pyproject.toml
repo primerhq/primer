@@ -298,6 +298,12 @@ version_toml = [
     "pyproject.toml:project.version",
     "runtime/pyproject.toml:project.version",
 ]
+# The default workspace image is the runtime image of this release, so its tag moves in the release commit: the constant, and
+# the console's generated API types that repeat it as a default.
+version_variables = [
+    "primer/model/workspace.py:ghcr.io/primerhq/primer-runtime",
+    "web/src/api/schema.d.ts:ghcr.io/primerhq/primer-runtime",
+]
 build_command = ""
 commit_message = "chore(release): {version} [skip ci]"
 commit_author = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"

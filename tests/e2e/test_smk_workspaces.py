@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
     make_graph,
@@ -267,7 +268,7 @@ async def test_container_backend(authed_client, unique_suffix):
             "id": tpl,
             "description": "smk container backend",
             "provider_id": wp,
-            "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1"},
+            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
         },
     )
     assert rt.status_code in (200, 201), rt.text
@@ -392,7 +393,7 @@ async def _make_container_workspace(authed_client, unique_suffix):
             "id": tpl,
             "description": "smk container graph/agent session",
             "provider_id": wp,
-            "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1"},
+            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
         },
     )
     assert rt.status_code in (200, 201), rt.text

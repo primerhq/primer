@@ -1,6 +1,6 @@
 """E2E: concurrent workspace writers never corrupt files (write-safety).
 
-Container-backed so the primer/workspace-runtime:1.1 image (runtime-side
+Container-backed so the default runtime image (runtime-side
 Tier-A/Tier-B locks + protocol 1.2 negotiation) is exercised end to end
 through the real REST file surface.
 
@@ -31,6 +31,8 @@ import os
 import pytest
 import pytest_asyncio
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
+
 
 async def _docker_available() -> bool:
     """Return True if Docker daemon is reachable."""
@@ -45,11 +47,11 @@ async def _docker_available() -> bool:
 
 
 async def _runtime_image_present() -> bool:
-    """Return True if primer/workspace-runtime:1.1 exists locally."""
+    """Return True if the default runtime image exists locally."""
     try:
         import aiodocker as _aiodocker
         docker = _aiodocker.Docker()
-        await docker.images.inspect("primer/workspace-runtime:1.1")
+        await docker.images.inspect(DOCKER_RUNTIME_IMAGE)
         await docker.close()
         return True
     except Exception:
@@ -71,8 +73,8 @@ pytestmark = [
     pytest.mark.skipif(
         not _DOCKER_AVAILABLE or not _IMAGE_PRESENT,
         reason=(
-            "Docker not available or primer/workspace-runtime:1.1 not built. "
-            "Run `docker build -t primer/workspace-runtime:1.1 runtime/` first."
+            f"Docker not available or {DOCKER_RUNTIME_IMAGE} not built. "
+            f"Run `docker build -t {DOCKER_RUNTIME_IMAGE} runtime/` first."
         ),
     ),
 ]
@@ -98,7 +100,7 @@ async def container_ws(client, unique_suffix):
     assert rp.status_code in (200, 201), rp.text
     rt = await client.post("/v1/workspace_templates", json={
         "id": tpl, "description": "write-safety e2e", "provider_id": wp,
-        "backend": {"kind": "container", "image": "primer/workspace-runtime:1.1"},
+        "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
     })
     assert rt.status_code in (200, 201), rt.text
     rw = await client.post("/v1/workspaces", json={"template_id": tpl})

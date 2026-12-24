@@ -16,7 +16,7 @@ from httpx import ASGITransport
 
 from primer.auth.passwords import hash_password
 from primer.model.user import User
-from primer.model.workspace import WorkspaceProvider
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE, WorkspaceProvider
 from primer.workspace import provider_choices
 from tests.api.conftest import app, fake_provider_registry  # noqa: F401
 
@@ -118,7 +118,7 @@ async def test_a_user_lists_provider_choices(app, user) -> None:  # noqa: F811
     assert r.status_code == 200, r.text
     items = r.json()["items"]
     assert {
-        "id": "dock", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1",
+        "id": "dock", "kind": "container", "label": "Docker", "default_image": DOCKER_RUNTIME_IMAGE,
         "machine_kinds": None, "online": None,
     } in items
     assert {
@@ -163,7 +163,7 @@ async def test_the_label_names_the_container_runtime_and_the_default_image_is_th
     assert (by_id["pod"]["kind"], by_id["pod"]["label"]) == ("container", "Podman")
     assert (by_id["ctd"]["kind"], by_id["ctd"]["label"]) == ("container", "containerd")
     # Any container provider runs the runtime image unless a template names another; Local and Kubernetes have nothing to pre-fill.
-    assert [by_id[i]["default_image"] for i in ("dock", "pod", "ctd")] == ["primer/workspace-runtime:1.1"] * 3
+    assert [by_id[i]["default_image"] for i in ("dock", "pod", "ctd")] == [DOCKER_RUNTIME_IMAGE] * 3
     assert by_id["k3s"]["default_image"] is None
 
 

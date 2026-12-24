@@ -42,6 +42,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.testconfig import caps
 
 pytestmark = pytest.mark.asyncio
@@ -153,7 +154,7 @@ def _container_config(suffix: str, kubeconfig: str) -> dict[str, Any]:
 def _container_backend() -> dict[str, Any]:
     return {
         "kind": "container",
-        "image": "primer/workspace-runtime:1.1",
+        "image": DOCKER_RUNTIME_IMAGE,
         "entrypoint": ["python", "-m", "primer_runtime.server"],
     }
 

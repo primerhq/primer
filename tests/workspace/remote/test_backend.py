@@ -21,6 +21,7 @@ from primer.model.except_ import ConfigError, NotFoundError, WorkspaceUnreachabl
 from primer.model.runner import RECONNECT_WAIT_SECONDS, RunnerMachine
 from primer.model.workspace import (
     DOCKER_RUNTIME_IMAGE,
+    OLD_DOCKER_RUNTIME_IMAGE,
     ContainerTemplateConfig,
     FileMount,
     LocalTemplateConfig,
@@ -138,6 +139,23 @@ async def test_create_sends_a_bare_template_and_does_the_rest_over_the_link(stor
         assert made.runtime_meta.token.get_secret_value() == ""
         assert await backend.get("ws-1", template=template) is made
         assert await backend.list() == ["ws-old"]
+
+
+@pytest.mark.parametrize(
+    ("named", "sent"),
+    [
+        (OLD_DOCKER_RUNTIME_IMAGE, DOCKER_RUNTIME_IMAGE),
+        ("", DOCKER_RUNTIME_IMAGE),
+        ("registry.local/team/runtime:7", "registry.local/team/runtime:7"),
+    ],
+)
+async def test_the_machine_is_sent_the_image_it_should_judge(storage, tmp_path, named, sent) -> None:
+    async with _joined(storage, tmp_path) as (api, workspaces, root), _backend(api) as backend:
+        template = _template(root, backend=ContainerTemplateConfig(image=named, workdir=str(root)))
+
+        await backend.create(template, workspace_id="ws-1")
+
+        assert workspaces.created[0].template.backend.image == sent
 
         await backend.destroy("ws-1")
         assert workspaces.events[-1] == "destroyed ws-1"

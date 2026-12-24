@@ -1,14 +1,17 @@
 # Workspace runtime base image.
 #
+# Every release publishes this image as ghcr.io/primerhq/primer-runtime:<version>, for linux/amd64 and linux/arm64, and it is
+# the image a Docker workspace template runs when it names none.
+#
 # Build:
-#   docker build -t primer/workspace-runtime:1.1 runtime/
+#   docker build -t primer-runtime runtime/
 #
 # Run (minimal):
 #   docker run --rm -e PRIMER_RUNTIME_TOKEN=<secret> \
-#              -p 5959:5959 primer/workspace-runtime:1.1
+#              -p 5959:5959 primer-runtime
 #
 # Workspace templates extend this image with:
-#   FROM primer/workspace-runtime:1.1
+#   FROM ghcr.io/primerhq/primer-runtime:<your primer version>
 #   RUN ...operator-specific deps...
 # They must NOT override ENTRYPOINT; run custom init via init_commands after
 # .runtime.ready appears.

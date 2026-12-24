@@ -240,7 +240,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={},
-                returns='{"items": [{"id": "docker-1", "kind": "container", "label": "Docker", "default_image": "primer/workspace-runtime:1.1"}]}',
+                returns=f'{{"items": [{{"id": "docker-1", "kind": "container", "label": "Docker", "default_image": "{DOCKER_RUNTIME_IMAGE}"}}]}}',
             ),
             ToolExample(args={}, returns="error storage-error: the provider store is unavailable"),
         ),

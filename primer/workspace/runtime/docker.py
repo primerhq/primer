@@ -5,14 +5,16 @@ return a :class:`WSSandbox` backed by a :class:`RuntimeClient`.  The old
 ``DockerSandbox`` class has been removed.
 
 The template's image is the image that RUNS (platform revamp 2026-10, design 14.2
-and 20 Q6; until then the adapter always ran ``primer/workspace-runtime:1.1`` and
-only recorded the typed image in a label, so the form's Image field did nothing).
-It must contain the primer workspace runtime: the adapter sets no ``Cmd``, so the
-image's own entrypoint is the runtime server, and a custom image is built
-``FROM primer/workspace-runtime:1.1``.  A template that names no image runs
-``primer/workspace-runtime:1.1`` (:data:`DOCKER_RUNTIME_IMAGE`).  A container whose
-runtime never answers fails with an error that names the image
-(:func:`_silent_runtime_message`), and the create's rollback still removes it.
+and 20 Q6; until then the adapter ran one fixed image and only recorded the typed
+one in a label, so the form's Image field did nothing). It must contain the primer
+workspace runtime: the adapter sets no ``Cmd``, so the image's own entrypoint is
+the runtime server, and a custom image is built ``FROM`` the default.  A template
+that names no image runs :data:`DOCKER_RUNTIME_IMAGE`, the runtime image this
+release publishes.  :data:`OLD_DOCKER_RUNTIME_IMAGE`, the default of earlier
+releases, runs where the host already has it and otherwise is replaced by the
+default; it is never pulled.  A container whose runtime never answers fails with
+an error that names the image (:func:`_silent_runtime_message`), and the create's
+rollback still removes it.
 
 Container lifecycle (stop / remove) is delegated to a lightweight
 :class:`_DockerContainerHandle` that wraps the aiodocker container object.
@@ -31,6 +33,7 @@ from primer.model.except_ import ConfigError
 from primer.model.workspace import (
     DEFAULT_WORKSPACE_ROOT,
     DOCKER_RUNTIME_IMAGE,
+    OLD_DOCKER_RUNTIME_IMAGE,
     ContainerReachabilityBridge,
     ContainerReachabilityConfig,
     ContainerReachabilityHostPort,
@@ -51,8 +54,8 @@ logger = logging.getLogger(__name__)
 
 _LABEL_KEY = "primer.workspace.id"
 _VOLUME_CREATE_TOKEN_LABEL = "primer.internal.volume-create-token"
-# The image a container runs when its template names none. The model owns the value (the migration that rewrites stored Docker
-# templates writes it too); the module name stays for the imports that use it.
+# The image a container runs when its template names none. The model owns the value; the module name stays for the imports
+# that use it.
 _RUNTIME_IMAGE = DOCKER_RUNTIME_IMAGE
 _RUNTIME_PORT = 5959
 _READY_POLL_INTERVAL_S = 0.1
@@ -558,6 +561,16 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         # aiodocker DockerError escape the request as an unhandled 500.
         from aiodocker import DockerError
         try:
+            if runtime_image == OLD_DOCKER_RUNTIME_IMAGE:
+                # The old default is published nowhere: the image this host has under it runs without a pull, whatever the
+                # policy says, and a host without it runs the default.
+                try:
+                    await self._docker.images.inspect(runtime_image)
+                    pull_policy = "never"
+                except Exception as exc:
+                    if not _is_not_found(exc):
+                        raise
+                    runtime_image = _RUNTIME_IMAGE
             if pull_policy == "always":
                 await self._docker.images.pull(runtime_image)
             elif pull_policy == "if_missing":
