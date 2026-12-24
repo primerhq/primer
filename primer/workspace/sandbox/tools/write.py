@@ -40,7 +40,7 @@ class SandboxWrite(WorkspaceTool):
                     f"{args.path!r} is a directory; cannot overwrite "
                     "with file content"
                 )
-            if not args.force and not ctx.session.was_read(args.path):
+            if not args.force and not await ctx.session.was_read(args.path):
                 raise ConflictError(
                     f"refusing to overwrite {args.path!r}: read it first "
                     "or pass force=True"

@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.workspace.local.tools import Edit, EditArgs
 
-_CTX = SimpleNamespace(session=SimpleNamespace(was_read=lambda p: True, mark_read=lambda p: None))
+async def _was_read_true(path: str) -> bool:
+    return True
+_CTX = SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 
 async def test_crlf_file_stays_crlf(tmp_path: Path) -> None:

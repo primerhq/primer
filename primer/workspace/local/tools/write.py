@@ -122,7 +122,7 @@ class Write(WorkspaceTool):
             existing = await asyncio.to_thread(rooted.lstat, self._root, target)
         except rooted.Refused as exc:
             raise BadRequestError(f"{args.path!r} goes through a link") from exc
-        if existing is not None and not args.force and not ctx.session.was_read(args.path):
+        if existing is not None and not args.force and not await ctx.session.was_read(args.path):
             raise ConflictError(
                 f"refusing to overwrite {args.path!r}: read it first "
                 "or pass force=True"

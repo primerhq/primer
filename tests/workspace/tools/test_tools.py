@@ -268,7 +268,7 @@ class TestRead:
     ) -> None:
         (workspace_root / "x.txt").write_text("hi")
         await Read(workspace_root).execute(ReadArgs(path="x.txt"), ctx)
-        assert session.was_read("x.txt")
+        assert await session.was_read("x.txt")
 
     async def test_rejects_missing_file(
         self, workspace_root: Path, ctx: ToolCallContext

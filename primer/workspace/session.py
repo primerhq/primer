@@ -131,6 +131,50 @@ def _normalise_path(path: str) -> str:
     are kept literal so ``a`` and ``./a`` collapse to the same key.
     """
     return PurePosixPath(path.replace("\\", "/")).as_posix()
+#: The bare ids of the workspace tools that touch a file path: ``read`` and ``write``. A record's
+#: ``name`` carries the toolset prefix (``workspace__read``) or wraps the real call in ``call_tool``;
+#: both are resolved here so the read-before-write scan recognises them.
+_READ_WRITE_TOOLS = frozenset({"read", "write"})
+_CALL_TOOL_BARE = "call_tool"
+
+
+def _resolve_tool(name, arguments):
+    """The (bare tool id, arguments) a record names, looking through one ``call_tool`` wrap.
+
+    ``name`` is the scoped id the model used (``workspace__read``) or ``system__call_tool`` wrapping the
+    real call. A toolset id may itself hold the separator, so the bare id is the part after the LAST
+    separator. When the call wraps ``call_tool``, the inner ``tool``/``arguments`` (or the legacy
+    ``toolset_id``/``tool_name`` pair) name the real tool, mirroring
+    ``primer.agent.tool_manager._wrapped_call``. Returns ``(None, None)`` when neither names a tool.
+    """
+    if not isinstance(name, str) or not name:
+        return None, None
+    bare = name.rpartition("__")[2] or name
+    if bare != _CALL_TOOL_BARE:
+        return bare, arguments
+    if not isinstance(arguments, dict):
+        return None, None
+    inner_tool = arguments.get("tool")
+    if isinstance(inner_tool, str) and inner_tool:
+        inner_bare = inner_tool.rpartition("__")[2] or inner_tool
+        inner_args = arguments.get("arguments")
+        return inner_bare, inner_args if isinstance(inner_args, dict) else {}
+    toolset_id, tool_name = arguments.get("toolset_id"), arguments.get("tool_name")
+    if isinstance(toolset_id, str) and toolset_id and isinstance(tool_name, str) and tool_name:
+        inner_args = arguments.get("arguments")
+        return tool_name, inner_args if isinstance(inner_args, dict) else {}
+    return None, None
+
+
+def _targets_key(bare, arguments, key):
+    """Whether a resolved read/write call's ``path`` argument is ``key`` (both normalised)."""
+    if bare not in _READ_WRITE_TOOLS or not isinstance(arguments, dict):
+        return False
+    path = arguments.get("path")
+    if not isinstance(path, str) or not path:
+        return False
+    return _normalise_path(path) == key
+
 
 
 UNREADABLE_TAIL_NOTE = (
@@ -531,7 +575,9 @@ class AgentSession:
         self._end_requested = False
         # Read-tracker for the write tool's read-before-write rule.
         # Populated by the read tool via :meth:`mark_read`; consulted by
-        # the write tool via :meth:`was_read`. Volatile (in-memory only).
+        # the write tool via :meth:`was_read`. Volatile (in-memory only);
+        # :meth:`was_read` falls back to the durable log when this set misses,
+        # so the rule holds across workers (see Task 6).
         self._read_files: set[str] = set()
 
     # ---- Construction / lifecycle ----------------------------------------
@@ -711,9 +757,81 @@ class AgentSession:
         """
         self._read_files.add(_normalise_path(path))
 
-    def was_read(self, path: str) -> bool:
-        """Whether the agent has read ``path`` in this session."""
-        return _normalise_path(path) in self._read_files
+    async def was_read(self, path: str) -> bool:
+        """Whether the agent has read ``path`` in this session.
+
+        The in-memory set answers first. When it does not know the path, the
+        session's durable log is searched for a finished read or write of it,
+        newest segment first, so a file read on one worker may be written on
+        another (the set is volatile and does not survive a worker switch).
+        A hit is remembered in the set; a miss never is. A log that cannot be
+        read answers "not read" with a warning, never ends the turn.
+        """
+        key = _normalise_path(path)
+        if key in self._read_files:
+            return True
+        found = await self._log_has_read_or_write(key)
+        if found:
+            self._read_files.add(key)
+        return found
+
+    async def _log_has_read_or_write(self, key: str) -> bool:
+        """Whether the durable log holds a finished, non-error read or write of ``key``.
+
+        The records of kind ``tool_call`` (payload ``id``, ``name``,
+        ``arguments``) and ``tool_result`` (payload ``call_id``, ``error``)
+        are paired by id; a call counts only when its result exists and is
+        not an error. The running turn's messages are NOT in ``log_view`` yet,
+        so the raw records are read, not the rebuilt history. A call wrapped
+        in ``call_tool`` is unwrapped to the tool it runs. Parsing runs off
+        the event loop; a line that cannot be parsed is skipped.
+        """
+        from primer.workspace.segments import SessionLog, StateRepoSource
+
+        try:
+            log = SessionLog(StateRepoSource(self._state), f"sessions/{self.session_id}")
+            segments = await log.segments()
+        except Exception:
+            logger.warning("read-before-write: could not list the session log for %r", self.session_id, exc_info=True)
+            return False
+
+        # A call and its result can live in two different segments, so the
+        # scan walks every segment newest first and keeps the calls seen so
+        # far; a result may pair with a call from an earlier segment.
+        calls: dict[str, tuple[object, object]] = {}
+        for info in reversed(segments):
+            try:
+                data = await log.read_segment(info)
+            except Exception:
+                logger.warning("read-before-write: could not read segment %r of %r", info.name, self.session_id, exc_info=True)
+                continue
+            for line in data.split(b"\n"):
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                kind = rec.get("kind")
+                payload = rec.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if kind == "tool_call":
+                    call_id = payload.get("id")
+                    if isinstance(call_id, str) and call_id:
+                        calls[call_id] = (payload.get("name"), payload.get("arguments"))
+                elif kind == "tool_result":
+                    call_id = payload.get("call_id")
+                    if not isinstance(call_id, str) or payload.get("error"):
+                        continue
+                    entry = calls.get(call_id)
+                    if entry is None:
+                        continue
+                    name, arguments = entry
+                    bare, resolved = _resolve_tool(name, arguments)
+                    if _targets_key(bare, resolved, key):
+                        return True
+        return False
 
     # ---- User-facing operations ------------------------------------------
 
