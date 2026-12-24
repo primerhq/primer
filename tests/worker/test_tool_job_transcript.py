@@ -247,6 +247,23 @@ async def test_a_result_that_cannot_be_written_does_not_change_the_jobs_result()
     assert task.result_state["output"] == "ok-from-do_thing"
 
 
+async def test_a_job_that_answered_and_lost_its_worker_writes_no_second_result():
+    """The reply to a question only formats the result, so ``started_at`` stays unset; the log says that the job is done."""
+    pool, engine, _sessions, tasks, _toolset, log, scheduler = await _job_world(row={
+        "state": ToolCallTaskState.RUNNING,
+        "claim_token": "a-worker-that-died",
+        "gate": {"yielded": {"tool_name": "ask_user", "event_key": "ask_user:q"}},
+        "wakes": {"ask_user:q": {"payload": {"response": "Paris"}}},
+    })
+    log.written = _result_line(output="Paris")
+
+    await _run(pool, engine, scheduler)
+
+    task = await tasks.get(TASK_ID)
+    assert task.state is ToolCallTaskState.DONE
+    assert task.result_state["output"] == "Paris"
+    assert len(log.results()) == 1
+
 
 @pytest.mark.parametrize(("decision", "output"), [("approved", "ran after approval"), ("rejected", "rejected")])
 async def test_a_job_that_waited_writes_its_result_when_it_goes_on_and_only_once(decision, output):
