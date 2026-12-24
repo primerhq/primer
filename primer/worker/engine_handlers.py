@@ -527,6 +527,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        before the release, while the row still holds the claim token. The resume
        writes a record only for a call that has none, so each call has one.
     """
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL
     from primer.claim.tool_call_lookup import (
         ToolCallRecordMismatch,
         read_tool_call_record,
@@ -541,6 +542,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.session.delegation import delegation_sink
     from primer.session.tool_wait_batches import task_is_live_for_session
     from primer.worker.job_gates import job_scope, park_job_on_gate, resume_job
+    from primer.worker.job_stop import run_job_call
 
     if pool._storage is None:
         # A pool built without storage (bare loop tests) cannot read the row,
@@ -589,6 +591,12 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     if not live:
         await _void_tool_call_task(
             pool, engine_lease, task_storage, task, void_reason,
+        )
+        return
+    if session.interrupt_requested:
+        # A Stop is on its way to end this round: no call starts after it.
+        await pool._release_lease(
+            engine_lease, ReleaseOutcome(success=True, entity_noop=True, requeue_after=timedelta(seconds=5.0)),
         )
         return
 
@@ -731,7 +739,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     log, recorder = _job_log(pool, session, workspace, record.node_id)
     try:
         with delegation_sink(recorder), gate_scoped(job_scope(claimed_row, token)):
-            result = await tool_manager.execute(call, principal=None)
+            result = await run_job_call(
+                pool, task=claimed_row, token=token, call=call, tool_manager=tool_manager,
+                run=lambda: tool_manager.execute(call, principal=None),
+            )
     except asyncio.CancelledError:
         # A lost lease (or a drain) preempted the execution: the pool owns the
         # lease from here. Re-raise so the pool's scope machinery runs; the row
@@ -751,6 +762,11 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
             logger.exception("tool-call task %s: %r raised", task.id, call.name)
             output = f"tool {call.name} failed with an internal error; see the server logs"
         result = ToolResultPart(id=call.id, output=output, error=True)
+
+    if result is None:
+        # A Stop cut the call off. A job that was already ended refuses this write by its token.
+        await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _PARK_STOPPED_REFUSAL)
+        return
 
     await _write_job_result(pool, log, task_storage, claimed_row, token, record.node_id, result)
     await _release_with_result(pool, engine_lease, token, claimed_row.attempts, result)
