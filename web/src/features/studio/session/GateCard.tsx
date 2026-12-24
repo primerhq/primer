@@ -90,9 +90,6 @@ export function GateCard({
   const [feedback, setFeedback] = useState("");
   const [answer, setAnswer] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  // True when the last failure came from the reason box: the card stays in
-  // reject_feedback with the typed reason instead of dropping back to idle.
-  const [stayInFeedback, setStayInFeedback] = useState(false);
   const [resolvedLabel, setResolvedLabel] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   // A synchronous guard against double-clicks (state updates are async).
@@ -108,9 +105,6 @@ export function GateCard({
     busyRef.current = true;
     setMode("submitting");
     setError(null);
-    // A rejection sent from the reason box keeps the box open on failure,
-    // with the typed reason, so a plain retry does not send it with none.
-    const fromFeedback = decision === "rejected" && stayInFeedback;
     try {
       await apiPost(
         `/sessions/${encodeURIComponent(sessionId)}/tool_approval/respond`,
@@ -130,7 +124,8 @@ export function GateCard({
         setMode("resolved");
         onResolved();
       } else {
-        setMode(fromFeedback ? "reject_feedback" : "idle");
+        // The mode from before the send: an open reason box stays open.
+        setMode(mode);
         setError(
           err instanceof ApiError
             ? (err.detail ?? err.message)
@@ -161,10 +156,6 @@ export function GateCard({
     busyRef.current = true;
     setMode("submitting");
     setError(null);
-    // A single-answer question (multiple false) takes ONE thing, a label or a
-    // typed text: the card keeps the two mutually exclusive (picking a choice
-    // clears the text, typing clears the pick), so exactly one is set and the
-    // server never sees a pick and text together, which it refuses.
     const response = hasChoices
       ? { choices: selected, other: hasTypedText ? answer.trim() : null }
       : answer.trim();
@@ -243,9 +234,7 @@ export function GateCard({
           ? prev.filter((c) => c !== label)
           : [...prev, label];
       });
-      // A single-answer question takes one thing only: picking a choice
-      // replaces the one before and clears the text, and typing clears the
-      // choice (the other way round), so the two never ride together.
+      // The server refuses a pick and a text together unless `multiple` is on.
       if (!gate.multiple) setAnswer("");
     };
     return (
@@ -294,8 +283,6 @@ export function GateCard({
             value={answer}
             onChange={(e) => {
               setAnswer(e.target.value);
-              // Typing a text answer on a single-answer question clears the
-              // picked choice: the server takes one answer only.
               if (!gate.multiple) setSelected([]);
             }}
             placeholder="Type your answer"
@@ -356,24 +343,14 @@ export function GateCard({
 
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         {mode === "reject_feedback" ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setMode("idle");
-              setStayInFeedback(false);
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={() => setMode("idle")}>
             Cancel
           </Button>
         ) : (
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              setStayInFeedback(true);
-              setMode("reject_feedback");
-            }}
+            onClick={() => setMode("reject_feedback")}
             data-testid="reject-feedback-toggle"
           >
             Reject with feedback
@@ -398,10 +375,7 @@ export function GateCard({
           variant="primary"
           size="sm"
           busy={submitting}
-          onClick={() => {
-            setStayInFeedback(false);
-            void submitApproval("approved", "");
-          }}
+          onClick={() => void submitApproval("approved", "")}
           data-testid="approve-button"
         >
           Approve
