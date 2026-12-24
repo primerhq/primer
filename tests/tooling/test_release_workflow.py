@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,3 +60,29 @@ def test_the_release_notes_readme_and_1_0_0_file_exist() -> None:
     notes_dir = ROOT / ".github" / "release-notes"
     assert (notes_dir / "README.md").is_file()
     assert (notes_dir / "v1.0.0.md").is_file()
+
+
+def _position(job: dict, predicate) -> int:
+    return next(i for i, step in enumerate(job["steps"]) if predicate(step))
+
+
+@pytest.mark.parametrize("job_name", ["test", "publish-pypi"])
+def test_the_console_is_built_before_the_package(job_name: str) -> None:
+    """``publish-pypi`` uploads what it builds. ``test`` builds the same before the tag exists, so that a release that
+    cannot be packaged stops while there is nothing to repair."""
+    job = _load()["jobs"][job_name]
+    console = _position(job, lambda s: s.get("working-directory") == "web" and "pnpm build" in s.get("run", ""))
+    package = _position(job, lambda s: "uv build" in s.get("run", ""))
+    assert console < package
+    assert "pnpm install --frozen-lockfile" in job["steps"][console]["run"]
+    assert _position(job, lambda s: s.get("run") == "corepack enable") < console
+
+
+@pytest.mark.parametrize("job_name", ["test", "publish-pypi"])
+def test_the_release_builds_the_console_with_the_node_the_console_tests_use(job_name: str) -> None:
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+
+    def node(job: dict) -> list:
+        return [s["with"]["node-version"] for s in job["steps"] if "setup-node" in s.get("uses", "")]
+
+    assert node(_load()["jobs"][job_name]) == node(ci["jobs"]["web-console"]) != []

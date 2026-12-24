@@ -1,4 +1,4 @@
-"""Hatch build hook: optional force-includes that a plain Python checkout may lack.
+"""Hatch build hook: force-includes that a plain Python checkout may lack.
 
 Two force-included trees live outside the ``primer/`` package and may not exist
 yet in a fresh checkout:
@@ -10,12 +10,11 @@ yet in a fresh checkout:
   install resolves the wiki from the checkout at runtime (``resolve_wiki_dir()``),
   so a fresh clone can ``uv sync`` before the fetch.
 * the console SPA build (``web/dist``), produced by ``pnpm build`` in
-  ``web/``. A standard build ships it as ``primer/_ui_dist`` when it exists and
-  silently drops the entry when it does not (a Python-only dev environment has
-  no Node toolchain, and ``_resolve_console_dist_dir()`` simply skips the mount);
-  an editable build always drops the entry, mirroring the wiki: the dev server
-  and dev checkouts serve ``/console`` from the repo-root ``web/dist``
-  path, not from a copied tree.
+  ``web/``. A standard build ships it as ``primer/_ui_dist`` and REFUSES to
+  build without it (a released wheel never ships without the console); an
+  editable build drops the entry, so a checkout without Node can
+  ``uv sync``: it serves ``/console`` from the repo-root ``web/dist`` once
+  that is built, and skips the mount until then.
 """
 
 from __future__ import annotations
@@ -44,26 +43,25 @@ class OptionalTreeForceIncludeHook(BuildHookInterface):
                 if source not in (wiki, web_dist)
             }
             return
-        # Standard build: the wiki is mandatory, the SPA build is optional.
+        # Standard build: both are mandatory.
         if wiki in forced and not os.path.isdir(wiki):
             raise RuntimeError(
                 "a standard build ships the platform wiki: docs/wiki is missing, "
                 "run scripts/fetch_wiki.sh first"
             )
-        if web_dist in forced and not os.path.isdir(web_dist):
-            # No web/dist (a Python-only environment): drop the entry
-            # instead of failing; the wheel simply has no /console
-            # mount. The standard builder reads the force-include map from
-            # the build config (not from build_data), so the entry comes
-            # out of the config itself. The config object is constructed
-            # per build from pyproject.toml, so mutating it here only
-            # affects this build; the cached force_include mapping is
-            # invalidated so the next read re-resolves from the pruned map.
-            raw = self.build_config.target_config.get("force-include", {})
-            if isinstance(raw, dict):
-                for source in [s for s in raw if s.endswith(WEB_DIST_SOURCE)]:
-                    del raw[source]
-                self.build_config.__dict__.pop("force_include", None)
+        if web_dist in forced and not _is_built_console(web_dist):
+            raise RuntimeError(
+                "a standard build ships the console: web/dist has no built console, "
+                "run `pnpm install --frozen-lockfile && pnpm build` in web/ first"
+            )
+
+
+def _is_built_console(dist: str) -> bool:
+    """The page the server mounts, and at least one of the files it loads."""
+    assets = os.path.join(dist, "assets")
+    if not os.path.isfile(os.path.join(dist, "index.html")):
+        return False
+    return os.path.isdir(assets) and bool(os.listdir(assets))
 
 
 def get_build_hook():

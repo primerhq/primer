@@ -121,15 +121,22 @@ packages = ["primer"]
 "docs/wiki" = "primer/_docs/wiki"
 # Ship the console SPA build beside the package; _resolve_console_dist_dir()
 # prefers this location so an installed primer-ai serves /console. web/dist
-# is the Vite build output (git-ignored); hatch_build.py drops the entry on an
-# editable build and on a standard build without it, so a Python-only checkout
-# can uv sync / build before web/ has ever been built.
+# is the Vite build output (git-ignored); hatch_build.py refuses a standard
+# build without it and drops the entry on an editable build, so a Python-only
+# checkout can uv sync before web/ has ever been built.
 "web/dist" = "primer/_ui_dist"
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 # hatch_build.py: an editable build drops the wiki force-include (uv sync on a
 # fresh clone must work before scripts/fetch_wiki.sh); a standard build
-# refuses to build without the wiki.
+# refuses to build without the wiki or the console.
+
+# Both are git-ignored, so the sdist would leave them out, and no wheel could be
+# built from it. node_modules is the other way round: web/.gitignore ignores it,
+# hatchling does not read that file, and the console build creates it.
+[tool.hatch.build.targets.sdist]
+artifacts = ["/docs/wiki", "/web/dist"]
+exclude = ["node_modules"]
 
 
 [tool.pytest.ini_options]

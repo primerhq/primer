@@ -6,7 +6,8 @@ embedded SQLite at `~/.primer/db/data.sqlite` with auto-bootstrap). The
 platform wiki is not in the repository: `uv sync` and `uv run` work without
 it, but a server boot, the docs hygiene suite (`tests/docs`) and the unit
 tests that read the wiki need `scripts/fetch_wiki.sh` first, and a standard
-wheel build refuses to build without it. Read the
+wheel build refuses to build without it, or without a built console
+(`pnpm build` in `web/`; editable installs need no Node). Read the
 architecture docs in the order below, then satisfy the five-track completeness
 checklist for any feature-bearing change.
 
