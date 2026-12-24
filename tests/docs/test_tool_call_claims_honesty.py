@@ -55,7 +55,7 @@ def test_flag_default_and_schema_description_keep_the_capability_guardrails() ->
     assert schema["description"] == description
     for marker in (
         "Standalone non-gated agent batches are implemented",
-        "only when a batch has at least one claimable call",
+        "a batch with at least one claimable call takes the claims path only when",
         "born-terminal row for each notifying sibling",
         "all-notifying batch stays in-process and creates no ToolCallTask rows",
         "Default OFF",

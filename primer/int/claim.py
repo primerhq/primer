@@ -150,12 +150,9 @@ class PostReleaseWake:
 
     Accepted crash window: if the process dies AFTER this release's
     transaction commits but BEFORE the bound hook actually runs, the
-    task goes terminal but the session never gets woken - it degrades to
-    the EXISTING park-timeout backstop (consistent with the system's
-    at-least-once philosophy elsewhere), not a permanently stuck park.
-    Recovery-boot reconciliation (re-arming any tool_wait park whose
-    siblings are ALL already terminal) is a deliberate follow-up, not
-    built here.
+    task goes terminal but this hook never wakes the session: the boot and
+    leader-periodic reconciliation (``primer.claim.tool_wait_reconcile``)
+    re-arms any tool_wait park whose batch is already terminal.
 
     Why not just thread ``conn`` into ``durably_mark_session_resumable``
     instead of this signal split (the option considered and rejected

@@ -534,7 +534,7 @@ class ToolCallClaimAdapter(ClaimAdapter):
         from primer.session.yields import tool_wait_event_key_or_none
 
         # This runs inside the release transaction: a malformed id must not raise here (the rollback would lose
-        # this task's result). No key, no wake; the park's own timeout is the backstop.
+        # this task's result). No key, no wake; the terminal-batch reconciliation is the backstop.
         event_key = tool_wait_event_key_or_none(task.session_id, scoped_task_id=task.id, site="adapter")
         if event_key is None:
             return None
