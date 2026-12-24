@@ -4579,7 +4579,7 @@ async def list_session_pending_yields(
                 "tool_call_id": gate["tool_call_id"],
                 # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
                 "gate_id": gate_id_of(metadata),
-                # The wake key this gate waits on: a stable per-gate identity for readers that need to tell apart two gates sharing one tool_call_id (a provider repeating a raw id across a graph fan-out). None when the park did not record one.
+                # The wake key this gate waits on; None when the park recorded none.
                 "event_key": gate.get("event_key"),
                 "parked_at": (
                     sess.parked_at.isoformat()

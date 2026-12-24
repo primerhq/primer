@@ -339,66 +339,22 @@ describe("SessionView open gates", () => {
     );
   });
 
-  it("shows tools running with a Stop button while the turn runs and nothing waits on a person", async () => {
-    mockedGet.mockImplementation(async (path: string) => {
-      if (path === "/auth/status") {
-        return {
-          has_user: true,
-          authenticated: true,
-          role: "admin",
-          username: "op",
-          must_change_password: false,
-          setup_complete: true,
-          setup_missing: [],
-        };
-      }
-      if (path.startsWith("/sessions/sess-1/messages"))
-        return { items: [], total: 0 };
-      if (path === "/sessions/sess-1")
-        return {
-          ...sessionRow,
-          // Parked, yet the turn is still running: the session waits on its
-          // own tools, not on a person.
-          parked_status: "parked",
-          turn_status: "running",
-        };
-      if (path === "/workspaces/ws-1/sessions/sess-1/yields/pending")
-        return { items: [] };
-      return {};
-    });
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/studio/w/ws-1/s/sess-1"]}>
-            <Routes>
-              <Route path="/studio/w/:wid/s/:sid" element={<SessionView />} />
-            </Routes>
-          </MemoryRouter>
-        </TooltipProvider>
-      </QueryClientProvider>,
+  it("a 409 already_decided on the answer resolves the card calmly", async () => {
+    // Somebody else answered first: the card goes calm, never an error.
+    mockedPost.mockRejectedValue(
+      new ApiError({
+        status: 409,
+        title: "decided",
+        extensions: { code: "already_decided" },
+      }),
     );
+    renderSession([approvalItem({ gate_id: "g-1" })]);
     await waitFor(() =>
-      expect(screen.getByTestId("jobs-running-bar")).toBeInTheDocument(),
+      expect(screen.getByTestId("approve-button")).toBeInTheDocument(),
     );
-    expect(screen.getByText("Tools are running")).toBeInTheDocument();
-    mockedPost.mockResolvedValue({});
-    await userEvent.click(screen.getByTestId("stop-jobs"));
+    await userEvent.click(screen.getByTestId("approve-button"));
     await waitFor(() =>
-      expect(mockedPost).toHaveBeenCalledWith(
-        "/workspaces/ws-1/sessions/sess-1/interrupt",
-        {},
-      ),
+      expect(screen.getByText("Already resolved")).toBeInTheDocument(),
     );
-  });
-
-  it("shows no jobs-running bar while an open gate waits on a person", async () => {
-    renderSession([approvalItem()]);
-    await waitFor(() =>
-      expect(screen.getByTestId("gate-card")).toBeInTheDocument(),
-    );
-    expect(screen.queryByTestId("jobs-running-bar")).toBeNull();
   });
 });

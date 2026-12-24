@@ -3,18 +3,12 @@
 // It seeds the session store from REST, retains the workspace tap, polls the
 // pending approval/question gates, and handles a 404 (a session that no longer
 // exists) with a clean empty state.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Square } from "lucide-react";
-import {
-  Banner,
-  Button,
-  EmptyState,
-  Skeleton,
-  useToastStore,
-} from "@/components/ui";
-import { ApiError, apiGet, apiPost } from "@/api/client";
+import { ArrowLeft } from "lucide-react";
+import { Banner, Button, EmptyState, Skeleton } from "@/components/ui";
+import { ApiError, apiGet } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useAuth } from "@/features/auth/useAuth";
 import { useDialogStore } from "@/lib/ui-stores";
@@ -194,9 +188,7 @@ export function SessionView({
 
   // ---- pending gates (approval + question) --------------------------------
   // ONE read of the session's own pending list: every undecided gate, one
-  // entry each (a graph fan-out can park on several at once, and a provider
-  // may repeat one tool_call_id across them). The two single-gate routes are
-  // no longer read here; they stay on the server for other callers.
+  // entry each. The two single-gate routes are no longer read here.
   const gatesQuery = useQuery({
     queryKey: queryKeys.sessionGates(wid, sid),
     queryFn: async ({ signal }) => {
@@ -210,32 +202,6 @@ export function SessionView({
     refetchInterval: 15_000,
   });
   const gates = useMemo(() => gatesQuery.data ?? [], [gatesQuery.data]);
-
-  // A session that waits for nothing a person can answer, while its turn is
-  // still running, is waiting on its own tools: show that it is running, and
-  // offer Stop (spec section 7.2: it is not "waiting for a person"). A
-  // parked session with no open gate falls here; a session that parks on a
-  // machine wait (sleep, watch_files) has its own wait bar in WaitControls
-  // instead, so the two never stack.
-  const jobsRunningBar =
-    session != null &&
-    !ended &&
-    session.parked_status != null &&
-    sessionRunning &&
-    gates.length === 0 &&
-    WaitControls.waitParkOf(session) == null;
-
-  const pushToast = useToastStore((s) => s.push);
-  const onStopJobs = useCallback((): void => {
-    void apiPost(
-      `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
-      {},
-    )
-      .then(() => pushToast({ tone: "success", message: "Turn stopped" }))
-      .catch(() =>
-        pushToast({ tone: "error", message: "Could not stop the turn" }),
-      );
-  }, [wid, sid, pushToast]);
 
   const onGateResolved = (): void => {
     void queryClient.invalidateQueries({
@@ -309,35 +275,6 @@ export function SessionView({
             setTraceOpen(true);
           }}
         />
-
-        {jobsRunningBar ? (
-          <div
-            className="shrink-0 border-t border-border-subtle px-4 py-2"
-            data-testid="jobs-running-bar"
-          >
-            <div className="flex items-center gap-3 py-1">
-              <span className="text-[13px] text-text-secondary">
-                Tools are running
-              </span>
-              <span className="flex-1" />
-              {canWrite ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={onStopJobs}
-                  data-testid="stop-jobs"
-                >
-                  <Square aria-hidden="true" size={12} />
-                  Stop
-                </Button>
-              ) : (
-                <span className="text-[12px] text-text-muted">
-                  You need full access to this workspace to stop it.
-                </span>
-              )}
-            </div>
-          </div>
-        ) : null}
 
         <WaitControls sid={sid} session={session} canDecide={canWrite} />
 
