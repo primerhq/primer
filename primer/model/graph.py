@@ -26,8 +26,6 @@ from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import SessionStatus
 
 
-
-
 class NodeRuntimeStatus(str, Enum):
     """Per-node lifecycle within a graph execution.
 
@@ -71,8 +69,6 @@ class NodeRuntimeState(BaseModel):
     def _error_carries_no_credentials(cls, value: str | None) -> str | None:
         """Mask URL credentials and Bearer/Basic tokens: node_states serves this text and state.json commits it."""
         return redact_credentials(value) if isinstance(value, str) else value
-
-
 
 
 class NodeOutput(BaseModel):
@@ -259,8 +255,6 @@ class GraphContext(BaseModel):
             "overrides it with real workspace ids."
         ),
     )
-
-
 
 
 _DEFAULT_INPUT_TEMPLATE = (
@@ -616,8 +610,6 @@ GraphNode = Annotated[
 ]
 
 
-
-
 class BranchCondition(BaseModel):
     """One predicate inside a JsonPathRouter branch.
 
@@ -718,8 +710,6 @@ GraphRouter = Annotated[
 ]
 
 
-
-
 class _StaticEdge(BaseModel):
     """Unconditional edge: always fires from ``from_node`` to ``to_node``."""
 
@@ -749,8 +739,6 @@ GraphEdge = Annotated[
     _StaticEdge | _ConditionalEdge,
     Field(discriminator="kind"),
 ]
-
-
 
 
 class Graph(Owned, Describeable):
@@ -1111,8 +1099,6 @@ class Graph(Owned, Describeable):
         # _CallableRouter: targets unknown at validation time; treat as
         # potentially reaching anything for incoming-edge purposes.
         return True
-
-
 
 
 class GraphThread(Identifiable):

@@ -262,8 +262,6 @@ class VectorStoreProviderConfig(BaseModel):
         return self
 
 
-
-
 class SemanticSearchProviderType(str, Enum):
     """Supported semantic-search backends.
 

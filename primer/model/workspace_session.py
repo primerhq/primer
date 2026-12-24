@@ -35,8 +35,6 @@ if TYPE_CHECKING:
     from primer.model.graph import Graph
 
 
-
-
 class LastTurnError(BaseModel):
     """How the session's last turn failed: the code and the time (``WorkspaceSession.last_turn_error``)."""
 
@@ -99,8 +97,6 @@ def NON_ENDED_STATUSES_NOT_PAUSED() -> list[str]:
     return [s.value for s in SessionStatus if s not in (SessionStatus.ENDED, SessionStatus.PAUSED)]
 
 
-
-
 class _UserInputWaiting(BaseModel):
     """Session is waiting for the user to respond to a question."""
 
@@ -161,8 +157,6 @@ the runtime just writes a new ``kind`` into ``waiting.json``.
 """
 
 
-
-
 class AgentBinding(BaseModel):
     """Snapshot of agent metadata captured at session start.
 
@@ -205,8 +199,6 @@ class AgentBinding(BaseModel):
             "conversation's external-tool behaviour."
         ),
     )
-
-
 
 
 class SessionInfo(BaseModel):
@@ -309,8 +301,6 @@ class SessionInfo(BaseModel):
     )
 
 
-
-
 class Instruction(BaseModel):
     """One user-supplied instruction appended to a running session.
 
@@ -341,8 +331,6 @@ class Instruction(BaseModel):
         ...,
         description="UTC instant the instruction was committed to state.",
     )
-
-
 
 
 class AgentSessionBinding(BaseModel):
@@ -1332,8 +1320,6 @@ def session_state_predicate(state: SessionState) -> Predicate:
     raise ValueError(f"unknown session state {state!r}")
 
 
-
-
 class SessionMessageKind(StrEnum):
     """Wire-level message kinds emitted by the session executor.
 
@@ -1570,8 +1556,6 @@ def _rebuild_models() -> None:
 
 
 _rebuild_models()
-
-
 
 
 __all__ = [

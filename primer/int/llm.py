@@ -18,8 +18,6 @@ if TYPE_CHECKING:
     from primer.model.model_profile import ModelProfileConfig
 
 
-
-
 def _extract_json_object(text: str) -> dict[str, Any]:
     """The one JSON object in a reply (reasoning models wrap it in prose or fences); raise if there is none, so the
     caller fails closed.

@@ -16,7 +16,6 @@ from primer.model.principal import PrincipalRef
 from primer.model.work_priority import WorkPriority
 
 
-
 def _read_as_utc(value: datetime | None) -> datetime | None:
     """Read a zoneless time as UTC, on input and on a stored row: comparing a naive ``fire_at`` with the aware clock
     raises.
@@ -193,8 +192,6 @@ class Trigger(Owned, Identifiable):
         return v
 
 
-
-
 class SubscriptionKind(str, Enum):
     AGENT_FRESH_SESSION = "agent_fresh_session"
     GRAPH_FRESH_SESSION = "graph_fresh_session"
@@ -274,8 +271,6 @@ SubscriptionConfig = Annotated[
 #: Typed this way on every door, create and update.
 Parallelism = Literal["skip", "queue"]
 PARALLELISM_VALUES: tuple[str, ...] = get_args(Parallelism)
-
-
 
 
 class ExplicitReplyTarget(BaseModel):

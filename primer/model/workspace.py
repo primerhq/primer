@@ -165,8 +165,6 @@ def _positive_unless_stored(value: Any, handler: ValidatorFunctionWrapHandler, i
         raise
 
 
-
-
 class _InlineSource(BaseModel):
     """File content supplied inline as a string."""
 
@@ -264,8 +262,6 @@ class FileMount(BaseModel):
     )
 
 
-
-
 class ResourceLimits(BaseModel):
     """Backend-enforced bounds on a workspace.
 
@@ -314,8 +310,6 @@ class ResourceLimits(BaseModel):
         return _positive_unless_stored(value, handler, info)
 
 
-
-
 class VolumeMount(BaseModel):
     """Extra volume to mount into a sandbox.
 
@@ -326,8 +320,6 @@ class VolumeMount(BaseModel):
     source: str = Field(..., min_length=1)
     target: str = Field(..., min_length=1)
     read_only: bool = False
-
-
 
 
 Op = Literal[
@@ -424,8 +416,6 @@ class CommitInfo(BaseModel):
             "count must not read None as zero."
         ),
     )
-
-
 
 
 class LocalTemplateConfig(BaseModel):
@@ -882,8 +872,6 @@ WorkspaceTemplateBackendConfig = Annotated[
 ]
 
 
-
-
 class WorkspaceTemplate(Owned, Describeable):
     """Declarative recipe for materialising a workspace.
 
@@ -1085,8 +1073,6 @@ class WorkspaceTemplateOverrides(BaseModel):
     )
 
 
-
-
 class FileEntry(BaseModel):
     """User-facing file listing entry.
 
@@ -1117,8 +1103,6 @@ class FileEntry(BaseModel):
         default=None,
         description="Set to 'collection' on a directory that is a mounted collection root.",
     )
-
-
 
 
 class WorkspaceDiagnosticResult(BaseModel):
@@ -1164,8 +1148,6 @@ class WorkspaceStatus(BaseModel):
         default_factory=dict,
         description="Backend-specific extras (image id, pod phase, ...).",
     )
-
-
 
 
 class WorkspaceProviderType(str, Enum):
@@ -1688,8 +1670,6 @@ class WorkspaceProviderChoices(BaseModel):
     items: list[WorkspaceProviderChoice] = Field(..., description="Every provider, sorted by id.")
 
 
-
-
 class WorkspaceRuntimeMeta(BaseModel):
     """Per-workspace runtime connection metadata.
 
@@ -1923,8 +1903,6 @@ def env_uses_secret(row: Workspace) -> bool:
     if row.overrides is not None:
         envs.append(row.overrides.env)
     return any(PLACEHOLDER_RE.search(value.get_secret_value()) for env in envs for value in env.values())
-
-
 
 
 __all__ = [

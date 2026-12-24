@@ -25,8 +25,6 @@ if TYPE_CHECKING:
     from primer.workspace.files import FileResolvers
 
 
-
-
 class Workspace(ABC):
     """One materialised sandbox + ``.state`` + ``.tmp`` + session registry.
 
@@ -237,8 +235,6 @@ class Workspace(ABC):
         """Release the handle; whether data survives is the backend's choice, and one that destroys it MUST say so in
         its config.
         """
-
-
 
 
 class WorkspaceBackend(ABC):
