@@ -112,6 +112,77 @@ async def test_session_scoped_pending_yields(parked_session_client):
     assert items[0]["kind"] in ("ask_user", "approval", "watch_files", "sleep")
     assert items[0]["prompt"] == "What is your name?"
     assert items[0]["tool_call_id"] == "tcid-ask-1"
+    # The per-gate wake key: a stable identity for readers that need to tell
+    # two gates apart when a provider repeats one tool_call_id (the console
+    # keys each pending card on it).
+    assert items[0]["event_key"] == "ask_user:s-parked:tcid-ask-1"
+    assert items[0]["gate_id"] is None
+
+
+async def test_session_scoped_pending_yields_lists_two_gates_sharing_a_tool_call_id(
+    client, app, fake_storage_provider
+):
+    """A graph fan-out where two gates repeat the same tool_call_id: both
+    are offered, each with its own event_key, so the console can render and
+    answer every one instead of only the first."""
+    from primer.model.workspace_session import SessionStatus
+
+    wid, sid = "ws-yields-scoped-dup", "s-parked-dup"
+    # Two gates that repeat one raw tool_call_id (a provider reuse): the
+    # checkpoint entries carry distinct node ids, so their wake keys differ
+    # even though the tool_call_id does not.
+    key_a = f"tool_approval:{sid}:worker[0]:tcid-dup"
+    key_b = f"tool_approval:{sid}:worker[1]:tcid-dup"
+    await _seed_session(
+        fake_storage_provider,
+        sid=sid,
+        wid=wid,
+        status=SessionStatus.WAITING,
+        parked_status="parked",
+        parked_at=_now(),
+        parked_state={
+            "tool_call_id": "tcid-dup",
+            "yielded": {
+                "tool_name": "_approval",
+                "event_key": key_a,
+                "resume_metadata": {
+                    "original_call": {"id": "tcid-dup", "name": "delete_workspace", "arguments": {"id": "ws-1"}},
+                },
+            },
+            "graph_checkpoint": {
+                "pending_toolcalls": [
+                    {
+                        "node_id": "worker[0]",
+                        "tool_call_id": "tcid-dup",
+                        "parked_event_key": key_a,
+                        "tool_name": "_approval",
+                        "resume_metadata": {
+                            "original_call": {"id": "tcid-dup", "name": "delete_workspace", "arguments": {"id": "ws-1"}},
+                        },
+                    },
+                    {
+                        "node_id": "worker[1]",
+                        "tool_call_id": "tcid-dup",
+                        "parked_event_key": key_b,
+                        "tool_name": "_approval",
+                        "resume_metadata": {
+                            "original_call": {"id": "tcid-dup", "name": "delete_workspace", "arguments": {"id": "ws-2"}},
+                        },
+                    },
+                ],
+                "pending_agent_yields": [],
+                "pending_dispatch": [],
+            },
+        },
+    )
+    resp = await client.get(f"/v1/workspaces/{wid}/sessions/{sid}/yields/pending")
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+    assert len(items) == 2
+    assert all(i["tool_call_id"] == "tcid-dup" for i in items)
+    assert all(i["kind"] == "approval" for i in items)
+    assert {i["event_key"] for i in items} == {key_a, key_b}
+    assert {i["resume_metadata"]["original_call"]["arguments"]["id"] for i in items} == {"ws-1", "ws-2"}
 
 
 async def test_session_scoped_pending_yields_empty_when_running(running_session_client):
