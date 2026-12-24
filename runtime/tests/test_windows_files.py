@@ -124,6 +124,7 @@ async def test_there_is_no_terminal(root: pathlib.Path) -> None:
 
     assert answer["ok"] is False
     assert answer["error"]["code"] == ErrorCode.EUNSUPPORTED
+    assert answer["error"]["message"] == "Workspaces on Windows have no terminal yet"
 
 
 # --- names ---------------------------------------------------------------------------------------------------------

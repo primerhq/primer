@@ -360,10 +360,13 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
                 # --- Single-shot ops ------------------------------------------
                 handler = HANDLERS.get(op_name)
                 if handler is None:
+                    message = f"Op not implemented: {op_name!r}"
+                    if WINDOWS and op_name == OpName.PTY_OPEN:
+                        message = "Workspaces on Windows have no terminal yet"
                     err_resp = Response(
                         req_id=frame_req_id,
                         ok=False,
-                        error={"code": ErrorCode.EUNSUPPORTED, "message": f"Op not implemented: {op_name!r}"},
+                        error={"code": ErrorCode.EUNSUPPORTED, "message": message},
                     )
                     await ws.send_str(serialize(err_resp))
                     continue

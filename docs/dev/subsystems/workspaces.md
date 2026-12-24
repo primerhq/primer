@@ -27,6 +27,18 @@ erDiagram
 
 A `remote` provider (`REMOTE`) is different from the other three: it names a machine a person joined to primer with `primer-runner`, not a cluster or a local folder. `RemoteWorkspaceBackend` (`primer/workspace/remote/backend.py`) is a plain `WorkspaceBackend` like the others, so nothing above it changes, but the workspaces live on that machine and the machine dials out to primer and keeps one control connection. Who dials whom, the control connection and the one stream per open workspace, the machine's own settings and why its policy wins, what an offline machine costs (nothing: a turn pauses and resumes when the machine returns), and what is logged are in [remote machine link](../architecture/remote-machine-link.md).
 
+**The workspace runtime on Windows** (`runtime/primer_runtime`, for a joined Windows machine). Paths travel as `/c/Users/...` and are turned into Windows paths at the runtime's edge. Commands run through Git for Windows' `sh`, so Git for Windows must be installed; `python3` is the Python the runtime runs on, and Python programs print UTF-8. Each command starts suspended and joins its own job object, and the runtime holds all of them in one more: a stop or a timeout ends every program a command started, a finished command leaves its background programs running, and nothing is left when the runtime ends, however it ends. What differs from Linux and macOS:
+
+- Commands run with the rights of the user who runs the machine program.
+- There is no terminal. The runtime refuses `pty_open` with `EUNSUPPORTED`, the terminal socket closes with `terminal_unsupported`, and the console says so without offering to reconnect.
+- A stop gives no grace period: Windows has no signal a program could act on.
+- Background programs of a finished command end with the runtime.
+- A program that does not exist exits 127 with `sh`'s message instead of answering with an error.
+- A native program that itself starts `python3` gets the Windows store alias: the name the runtime provides is a script only `sh` runs.
+- A runtime that is killed leaves a small `primer-python3-*` folder in `%TEMP%`.
+- Names Windows treats in its own way are refused (reserved names, `<>:"|?*`, a trailing dot or space). A junction is treated as a link. A file another program holds open is retried for 2 s and then refused; a read-only file cannot be written over or deleted.
+- Long paths are on for the state repository's git only; other programs need the Windows long path setting.
+
 ## 3. Architecture patterns implemented
 
 - **Provider pattern.** `WorkspaceBackend` is a sibling ABC to `LLM`, `Embedder`, `Storage`, and `VectorStore`. `WorkspaceBackendFactory.create` (`primer/workspace/factory.py`) resolves a persisted `WorkspaceProvider` row to a concrete backend (`LocalWorkspaceBackend`, `ContainerWorkspaceBackend`, `KubernetesWorkspaceBackend`, or `RemoteWorkspaceBackend`). See [provider pattern](../architecture/provider-pattern.md).

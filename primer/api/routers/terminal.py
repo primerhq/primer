@@ -46,6 +46,7 @@ from primer.access.workspaces import WorkspaceAccessWatch, require_workspace
 from primer.api.deps import require_auth_ws, require_role_ws, require_user_ws
 from primer.model.access import AccessLevel
 from primer.model.except_ import AccessDeniedError, NotFoundError
+from primer.workspace.runtime.protocol import ErrorCode
 from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,12 @@ class _RuntimePtyAdapter:
             logger.warning("terminal: the runtime refused stdin: %s", exc)
 
     async def resize(self, cols: int, rows: int) -> None:
-        await self._handle.resize(cols, rows)
+        try:
+            await self._handle.resize(cols, rows)
+        except RuntimeOpError as exc:
+            # As for input: a refused request ends nothing by itself. The console asks for a size as soon as its
+            # socket is open, before a runtime without a terminal has been heard.
+            logger.warning("terminal: the runtime refused a resize: %s", exc)
 
     async def close(self) -> None:
         await self._handle.close()
@@ -324,8 +330,15 @@ async def _recv_loop(websocket: WebSocket, session: _TerminalPty, watch: Workspa
 
 async def _send_loop(websocket: WebSocket, session: _TerminalPty) -> None:
     """PTY → browser: output bytes as binary frames; ``{"exit": code}`` at end."""
-    async for chunk in session.output():
-        await websocket.send_bytes(chunk)
+    try:
+        async for chunk in session.output():
+            await websocket.send_bytes(chunk)
+    except RuntimeOpError as exc:
+        # A runtime without a terminal (Windows) refuses the open, and says so only here, after the accept.
+        if exc.code != ErrorCode.EUNSUPPORTED:
+            raise
+        await websocket.close(code=1011, reason="terminal_unsupported")
+        return
     code = session.exit_code if session.exit_code is not None else -1
     try:
         await websocket.send_json({"exit": code})
