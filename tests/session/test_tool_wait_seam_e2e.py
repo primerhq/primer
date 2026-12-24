@@ -242,6 +242,7 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
     # here, the chat/workspace surface's node_id=None convention), not
     # ToolWaitPark's own synthetic observability-only event_key.
     assert outcome.park.parked_event_key == "tool_wait:s-tool-wait-1:0:x"
+    assert outcome.park.parked_until is None  # its jobs wake it, so a round has no deadline
 
     # The notifying call's DONE row exists, result_state populated -
     # answered inline, durable home for the resume coordinator to read.

@@ -828,8 +828,9 @@ def _never_started(session, grace_seconds: float) -> bool:
     function and its caller make: ``turn_no == 0`` and no lease row. Without this guard a
     first turn waiting on a human approval, ``ask_user`` or a timer for ten minutes was
     ended ``failed`` / ``never_started`` while the human was still deciding. A park has its
-    own bound: the dispatch and resume park writers all set ``parked_until``, and
-    ``TimeoutSweeper`` / ``TimerScheduler`` wake it when that passes.
+    own end: the dispatch and resume park writers set ``parked_until``, and
+    ``TimeoutSweeper`` / ``TimerScheduler`` wake it when that passes; a round of tool jobs has
+    no deadline, and its jobs wake it.
 
     So did a first turn that FAILED and left the session resting (``last_turn_error``, C-024): it is not selected unless its row is still RUNNING, which
     means its failure exit stamped it and never finished (see the guard below).
