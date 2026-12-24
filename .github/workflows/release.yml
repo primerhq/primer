@@ -241,6 +241,8 @@ jobs:
           # images have actually published, from a committed notes file when
           # one exists for the tag or generated notes otherwise.
           vcs_release: false
+          # Without a CHANGELOG.md the action would write one with the whole history.
+          changelog: "false"
       # The images-only path (images_tag set): no version bump, no new tag,
       # just the outputs the publish jobs below key off. The tag must
       # already exist; this never creates one. Read through env, never

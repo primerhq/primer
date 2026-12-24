@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 _CACHE_MAXSIZE = DEFAULT_CACHE_MAXSIZE
 _BoundedDict = BoundedDict
 
-# Agents shown per page in the /agent inline-keyboard picker.
+# A message's text is 1-4096 characters after entities parsing, counted in UTF-16 code units
+# (core.telegram.org/bots/api#sendmessage).
 _TELEGRAM_TEXT_MAX = 4096
 
 

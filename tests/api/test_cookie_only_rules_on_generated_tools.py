@@ -223,7 +223,7 @@ async def test_cookie_rest_path_can_still_update_exposure(client):
 # Before the fix the trusted route-tool branch always rebuilt
 # state.actor as type "user", so a session created by a bearer-originated
 # tool call was PERSISTED with a user initiator; a turn in that session then
-# saw _originating_credential_kind == "user" and the cookie-only rules
+# saw an actor of kind "user" and the cookie-only rules
 # passed, minting a token whose plaintext lands in a transcript the bearer
 # can read. The dispatch now carries the whole originating PrincipalRef and
 # the middleware rebuilds the actor with the initiator's real kind, so a
