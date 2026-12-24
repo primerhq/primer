@@ -166,6 +166,23 @@ describe("Composer drafts", () => {
     expect(chip()).not.toBeNull();
   });
 
+  it("drops an attachment that failed along with the message", async () => {
+    mockedPut.mockRejectedValue(new Error("offline"));
+    const { container } = render(box("sess-4"));
+    await userEvent.upload(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(["x"], "bad.txt", { type: "text/plain" }),
+    );
+    await waitFor(() =>
+      expect(
+        useDrafts.getState().messages["sess-4"]?.attachments[0]?.status,
+      ).toBe("failed"),
+    );
+    await userEvent.type(screen.getByLabelText("Message"), "without it");
+    await userEvent.click(screen.getByTestId("composer-primary"));
+    await waitFor(() => expect(useDrafts.getState().messages).toEqual({}));
+  });
+
   it("keeps what was typed and attached while a send was under way", async () => {
     let finish = () => {};
     mockedPost.mockImplementationOnce(

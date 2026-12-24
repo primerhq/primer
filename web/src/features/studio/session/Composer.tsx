@@ -169,13 +169,13 @@ export function Composer({
           message: `${dropped.length} attachment${dropped.length > 1 ? "s" : ""} could not be read by the model`,
         });
       }
-      // The box stayed open: drop what went, keep what was added meanwhile.
+      // The box stayed open: drop what it held at Send, keep what was added since.
       editMessage(sid, (d) => ({
         text: d.text.startsWith(steerText)
           ? d.text.slice(steerText.length)
           : d.text,
         attachments: d.attachments.filter(
-          (a) => !ready.some((sent) => sent.id === a.id),
+          (a) => !attachments.some((held) => held.id === a.id),
         ),
       }));
       closeSlash();
