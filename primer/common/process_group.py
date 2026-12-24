@@ -7,8 +7,10 @@ timeout and a 3 s child took 3.0 s), and a task that was merely cancelled killed
 
 The fix has two halves, and the caller must do both: start the process in its own session
 (``start_new_session=True``, which makes it the leader of a new group whose id is its pid) and, on a timeout or a cancel,
-:func:`kill_process_group` it. ``LocalWorkspace.diagnostic_exec`` and the workspace init command already did this for
-their timeouts; the agent-facing ``exec`` tool and the local python runner did not.
+:func:`kill_process_group` it. The ``exec`` tool, the local python runner, ``LocalWorkspace.diagnostic_exec`` and the
+workspace init command do both, on a timeout and on a cancel. A cancel can also land while the process is still being
+started, before there is anything to kill: ``exec``, run-as-program, init commands and terminals start theirs through
+:func:`start_to_the_end`, which holds the cancel until the start is over and then kills the group.
 
 The workspace runtime image cannot import ``primer``, so the change that gives it process-group handling (stop slice
 B0b) carries its own copy of the same idea, ``runtime/primer_runtime/process_group.py`` (it differs on purpose: it sends
@@ -24,9 +26,12 @@ ignored). Nothing here runs when the command FINISHES: a job it left behind is l
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import signal
+from collections.abc import Coroutine
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +99,26 @@ async def kill_process_group(proc: asyncio.subprocess.Process, *, reap_timeout_s
             await asyncio.sleep(_REAP_POLL_S)
     finally:
         _close_the_pipes(proc)
+
+
+async def start_to_the_end(start: Coroutine[Any, Any, asyncio.subprocess.Process]) -> asyncio.subprocess.Process:
+    """Await *start*, a ``create_subprocess_*`` call made with :data:`NEW_SESSION`, so that a cancel cannot cut it in half.
+
+    The child runs as soon as it is forked, while asyncio is still connecting its pipes. Cancelled there, asyncio kills
+    that one process and then waits for the pipes, which whatever it has started by then still holds: the cancel does
+    not return, and the caller keeps its lock. So the start is finished first, the group is killed, and then the cancel
+    goes on.
+    """
+    task = asyncio.ensure_future(start)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():  # a further cancel must not cut it either
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([task])
+        if not task.cancelled() and task.exception() is None:
+            await kill_process_group(task.result())
+        raise
 
 
 def _is_gone(proc: asyncio.subprocess.Process) -> bool:

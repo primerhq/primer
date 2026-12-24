@@ -118,6 +118,26 @@ def _signal_command_groups(sig: int) -> None:
 _JOBS: dict[asyncio.subprocess.Process, "winjob.Job"] = {}
 
 
+async def start_to_the_end(*argv: str, **options: Any) -> asyncio.subprocess.Process:
+    """``create_subprocess_exec`` that a cancel cannot cut in half. Not for Windows, where the child starts suspended and
+    has started nothing yet; *options* must put the child in a group of its own.
+
+    The child runs as soon as it is forked, while asyncio is still connecting its pipes. Cancelled there, asyncio kills
+    that one process and then waits for the pipes, which whatever it has started by then still holds. So the start is
+    finished first, the whole group is stopped, and then the cancel goes on.
+    """
+    start = asyncio.ensure_future(asyncio.create_subprocess_exec(*argv, **options))
+    try:
+        return await asyncio.shield(start)
+    except asyncio.CancelledError:
+        while not start.done():  # a further cancel must not cut it either
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([start])
+        if not start.cancelled() and start.exception() is None:
+            await stop_process_group(start.result())
+        raise
+
+
 async def start_group(cmd: list[str], env_extra: dict[str, str] | None, **options: Any) -> asyncio.subprocess.Process:
     """Start *cmd* so that :func:`stop_process_group` stops everything it starts.
 
@@ -125,7 +145,7 @@ async def start_group(cmd: list[str], env_extra: dict[str, str] | None, **option
     """
     if not WINDOWS:
         env = {**os.environ, **env_extra} if env_extra else None
-        return await asyncio.create_subprocess_exec(*cmd, env=env, **options, **NEW_SESSION)
+        return await start_to_the_end(*cmd, env=env, **options, **NEW_SESSION)
     # Off the loop: finding Git's sh asks git, which can take seconds or not answer.
     argv, env = await asyncio.to_thread(winjob.shell_command, cmd, env_extra)
     return await start_in_job(argv, env=env, **options)

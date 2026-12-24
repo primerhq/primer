@@ -25,6 +25,16 @@ NEEDS_UNIX = frozenset(
         "test_parent_pipe.py::test_a_runtime_without_a_parent_pipe_keeps_no_command_groups",
         "test_parent_pipe.py::test_a_command_group_is_kept_only_while_something_in_it_lives",
         "test_parent_pipe.py::test_a_group_that_ends_by_itself_is_forgotten_without_another_command",
+        "test_spawn_cancel.py::test_an_exec_cancelled_while_it_starts_leaves_nothing_running[1]",
+        "test_spawn_cancel.py::test_an_exec_cancelled_while_it_starts_leaves_nothing_running[2]",
+        "test_spawn_cancel.py::test_a_second_cancel_while_the_group_is_being_stopped_leaves_nothing_running",
+        "test_spawn_cancel.py::test_a_terminal_cancelled_while_it_starts_leaves_nothing_running_or_open[1]",
+        "test_spawn_cancel.py::test_a_terminal_cancelled_while_it_starts_leaves_nothing_running_or_open[2]",
+        "test_spawn_cancel.py::test_an_exec_a_client_stops_while_it_starts_leaves_nothing_running[cancel]",
+        "test_spawn_cancel.py::test_an_exec_a_client_stops_while_it_starts_leaves_nothing_running[close]",
+        "test_spawn_cancel.py::test_an_exec_a_client_stops_while_it_starts_leaves_nothing_running[cancel+close]",
+        "test_spawn_cancel.py::test_a_terminal_a_client_closes_while_it_starts_is_hung_up[cancel]",
+        "test_spawn_cancel.py::test_a_terminal_a_client_closes_while_it_starts_is_hung_up[close]",
     }
 )
 

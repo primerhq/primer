@@ -59,7 +59,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 from primer_runtime.ops import OpError, _resolve_safe
-from primer_runtime.process_group import forget_dead_groups, remember_group
+from primer_runtime.process_group import forget_dead_groups, remember_group, start_to_the_end
 from primer_runtime.protocol import ErrorCode, Event, serialize
 
 log = logging.getLogger(__name__)
@@ -417,7 +417,7 @@ async def _run_pty(
 
     try:
         _set_winsize(master_fd, cols, rows)
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_to_the_end(
             *cmd,
             stdin=slave_fd,
             stdout=slave_fd,
@@ -435,6 +435,10 @@ async def _run_pty(
             error={"code": ErrorCode.EINTERNAL, "message": f"pty_open: spawn failed: {exc}"},
         )))
         return
+    except asyncio.CancelledError:
+        os.close(master_fd)
+        os.close(slave_fd)
+        raise
 
     # Parent keeps only the master end.
     os.close(slave_fd)

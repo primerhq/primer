@@ -22,12 +22,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shutil
-import signal
 import uuid
 from pathlib import Path
 
+from primer.common.process_group import kill_process_group, start_to_the_end
 from primer.int.workspace import Workspace
 from primer.model.except_ import (
     BadRequestError,
@@ -405,44 +404,40 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 exist_ok=True,
             )
             proc_env = confined_env(proc_env, workspace_root=ws_root, policy=policy)
-            proc = await asyncio.create_subprocess_exec(
+            proc = await start_to_the_end(asyncio.create_subprocess_exec(
                 *argv,
                 cwd=str(ws_root),
                 env=proc_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
-            )
+            ))
         else:
-            proc = await asyncio.create_subprocess_shell(
+            proc = await start_to_the_end(asyncio.create_subprocess_shell(
                 command,
                 cwd=str(ws_root),
                 env=proc_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
-            )
+            ))
+        finished = False
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(),
                 timeout=self._subprocess_timeout_seconds,
             )
+            finished = True
         except TimeoutError as exc:
-            # Kill the entire process group so child processes spawned by
-            # the shell (e.g. a "sleep" inside "apt-get install") don't
-            # keep the pipes open and cause proc.wait() to hang.
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except (ProcessLookupError, OSError):
-                pass
-            try:
-                await asyncio.wait_for(proc.wait(), timeout=5.0)
-            except TimeoutError:
-                pass
             raise SubprocessTimeoutError(
                 f"init_command timed out after "
                 f"{self._subprocess_timeout_seconds}s: {command!r}"
             ) from exc
+        finally:
+            # The timeout, a cancel, anything but the command finishing: kill the whole group, so that nothing the shell
+            # started keeps running or holds the pipes. A job that a finished command left behind is left alone.
+            if not finished:
+                await kill_process_group(proc)
         if proc.returncode != 0:
             raise BadRequestError(
                 f"init command failed (rc={proc.returncode}): {command!r}\n"
