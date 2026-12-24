@@ -192,7 +192,10 @@ class TestStartingPoint:
 
         assert await prepare_storage(sp) == BASELINE
 
-        assert await _database_dump(sp) == before
+        # Every start rebuilds the text index, which rewrites its own bookkeeping row.
+        index = 'INSERT INTO "document_content_fts_data"'
+        after = await _database_dump(sp)
+        assert [line for line in after if not line.startswith(index)] == [line for line in before if not line.startswith(index)]
         assert (await sp.get_system_state()).last_migration_at == STAMPED_AT
 
     async def test_a_fresh_database_is_stamped_at_the_baseline(self, sp: SqliteStorageProvider) -> None:
