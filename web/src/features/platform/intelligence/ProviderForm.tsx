@@ -17,6 +17,7 @@ import { apiGet, apiPost, readRefusal } from "@/api/client";
 import { CapabilityBanner } from "../shared/CapabilityBanner";
 import { FormSection } from "../shared/FormSection";
 import { SecretRefInput } from "../shared/SecretRefInput";
+import { useEditRow } from "../shared/useEditRow";
 import {
   K8S_DEFAULTS,
   KUBERNETES_KIND,
@@ -26,6 +27,7 @@ import {
   k8sAdvanced,
   k8sBody,
   k8sErrors,
+  paneError,
 } from "./KubernetesProviderFields";
 
 // Per-tab descriptor the form needs to build a valid create/update body.
@@ -101,6 +103,12 @@ function isSecretField(field: FieldDesc): boolean {
 // written by hand (one field), not built from _types.
 const REMOTE_KIND = "remote";
 
+// Set by the server's own probes, so a change in one is nobody's edit.
+const PLATFORM_WRITTEN = ["last_probe_at", "last_probe_ok", "last_error"];
+
+// The fields whose stored value is a list, shown as comma-separated text.
+const LIST_KEYS: Record<string, true> = { pass_env: true };
+
 const schema = z
   .object({
     id: z.string().optional(),
@@ -124,9 +132,10 @@ export interface ProviderFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   spec: ProviderFormSpec;
-  /** Existing row to edit, or null when creating. */
+  /** The listed row to edit, or null when creating. */
   row: Record<string, unknown> | null;
-  onSubmit: (body: Record<string, unknown>) => Promise<void>;
+  /** Sends a new row. An edit saves itself, over the stored row. */
+  onCreate: (body: Record<string, unknown>) => Promise<void>;
 }
 
 // The ONE register/edit form for every provider backend: id, backend
@@ -140,7 +149,7 @@ export function ProviderForm({
   onOpenChange,
   spec,
   row,
-  onSubmit,
+  onCreate,
 }: ProviderFormProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -212,33 +221,35 @@ export function ProviderForm({
   const showDiscover =
     types != null ? activeMeta?.discoverable === true : spec.supportsDiscover;
 
+  // An edit is filled from the row as stored now, not as it was listed, and
+  // saved over the row as it is then.
+  const existing = useEditRow<Record<string, unknown>>(
+    spec.basePath,
+    open && row?.id != null ? String(row.id) : null,
+    (stored) => {
+      const draft = draftOf(spec, types, stored);
+      return bodyOf(spec, types, stored, draft.values, draft.k8s);
+    },
+    PLATFORM_WRITTEN,
+  );
+
   // The reset signature: the sheet-open event plus the row and spec. The
   // dynamic field lists DERIVE from the selected kind, so depending on them
   // would re-run the reset on every kind change and snap the select back
   // to its first option; the signature only changes when the sheet opens
   // for a different row (or none).
-  const resetSignature = row != null ? `row:${String(row.id ?? "")}` : "create";
+  const signature = `${row != null ? `row:${String(row.id ?? "")}` : "create"}:${spec.basePath}`;
   const lastResetRef = useRef<string | null>(null);
+  // The opening whose values the form holds. Save waits for it.
+  const [filled, setFilled] = useState<string | null>(null);
+  const ready = filled === signature;
   useEffect(() => {
     if (!open) {
       lastResetRef.current = null;
+      setFilled(null);
       return;
     }
-    const signature = `${resetSignature}:${spec.basePath}`;
     if (lastResetRef.current === signature) return;
-    // In edit mode on a types-backed tab, wait for _types to settle
-    // before hydrating: the unmapped-key computation needs the real
-    // field list, and hydrating before it lands would dump every config
-    // key into the advanced JSON pane.
-    if (
-      row != null &&
-      spec.hasTypesEndpoint === true &&
-      types == null &&
-      typesQuery.status !== "error"
-    ) {
-      return;
-    }
-    lastResetRef.current = signature;
     setServerError(null);
     setTestVerdict(null);
     setTestError(null);
@@ -247,112 +258,26 @@ export function ProviderForm({
     setHfCheck(null);
     setAdvancedOpen(false);
     setK8s(K8S_DEFAULTS);
-    if (row) {
-      const config = (row.config ?? {}) as Record<string, unknown>;
-      const limits = (row.limits ?? null) as Record<string, unknown> | null;
-      // Hydrate against the row's OWN kind metadata, not the memoized
-      // configFields/rowFields: those derive from the form's current
-      // kind, which is still unset on the first hydration pass and would
-      // count every config key as unmapped.
-      const rowKind = String(row[spec.kindField] ?? "");
-      if (rowKind === REMOTE_KIND) {
-        form.reset({
-          id: typeof row.id === "string" ? row.id : "",
-          kind: rowKind,
-          machineName: String(config.machine_name ?? ""),
-          fields: {},
-          configJson: "",
-        });
+    if (row != null) {
+      // In edit mode on a types-backed tab, wait for _types to settle
+      // before hydrating: the unmapped-key computation needs the real
+      // field list, and hydrating before it lands would dump every config
+      // key into the advanced JSON pane.
+      const stored = existing.row;
+      if (
+        stored === undefined ||
+        (spec.hasTypesEndpoint === true &&
+          types == null &&
+          typesQuery.status !== "error")
+      ) {
+        // Blank meanwhile: nothing of the last opening may stay.
+        form.reset({ id: "", kind: "", fields: {}, configJson: "" });
         return;
       }
-      if (rowKind === KUBERNETES_KIND) {
-        setK8s(hydrateK8s(config));
-        const advanced = k8sAdvanced(config);
-        if (advanced !== "") setAdvancedOpen(true);
-        form.reset({
-          id: typeof row.id === "string" ? row.id : "",
-          kind: rowKind,
-          fields: {},
-          configJson: advanced,
-        });
-        return;
-      }
-      const rowMeta = types != null ? (types[rowKind] ?? null) : null;
-      const rowConfigFields = (rowMeta?.config_fields ?? []).map(
-        normalizeField,
-      );
-      const rowRowFields = (rowMeta?.row_fields ?? []).map(normalizeField);
-      const fields: Record<string, string | boolean> = {};
-      for (const [key, value] of Object.entries(config)) {
-        if (
-          typeof value === "string" ||
-          typeof value === "boolean" ||
-          typeof value === "number"
-        ) {
-          fields[key] = String(value);
-        }
-      }
-      // The row_fields entries hydrate from the top level of the row.
-      for (const field of rowRowFields) {
-        const value = row[field.key];
-        if (field.type === "model_list") {
-          if (Array.isArray(value)) {
-            fields[field.key] = value
-              .map((m) =>
-                typeof m === "object" && m !== null
-                  ? String((m as Record<string, unknown>).name ?? "")
-                  : String(m),
-              )
-              .filter(Boolean)
-              .join(", ");
-          }
-        } else if (
-          typeof value === "string" ||
-          typeof value === "boolean" ||
-          typeof value === "number"
-        ) {
-          fields[field.key] = String(value);
-        }
-      }
-      // The limits block hydrates into the typed limit inputs, never the
-      // advanced JSON pane.
-      if (limits != null) {
-        for (const key of [
-          "max_concurrency",
-          "request_timeout_seconds",
-          "connect_timeout_seconds",
-          "total_timeout_seconds",
-          "retry_backoff_seconds",
-          "retry_backoff_max_seconds",
-        ]) {
-          const value = limits[key];
-          if (typeof value === "number") fields[key] = String(value);
-        }
-        if (typeof limits.max_retries === "number") {
-          fields.connection_attempts = String(limits.max_retries + 1);
-        }
-      }
-      // Only genuinely unmapped config keys go into the advanced JSON pane,
-      // which auto-opens for them.
-      const known = new Set([
-        ...rowConfigFields.map((f) => f.key),
-        ...rowRowFields.map((f) => f.key),
-        ...Object.keys(LIMIT_KEYS),
-        ...Object.keys(ROW_LEVEL_KEYS),
-      ]);
-      const extra: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(config)) {
-        if (!known.has(key)) extra[key] = value;
-      }
-      const advanced =
-        Object.keys(extra).length > 0 ? JSON.stringify(extra, null, 2) : "";
-      if (advanced !== "") setAdvancedOpen(true);
-      form.reset({
-        id: typeof row.id === "string" ? row.id : "",
-        kind: rowKind,
-        fields,
-        configJson: advanced,
-      });
+      const draft = draftOf(spec, types, stored);
+      setK8s(draft.k8s);
+      if (draft.values.configJson !== "") setAdvancedOpen(true);
+      form.reset(draft.values);
       createdLimitsRef.current = false;
     } else {
       const fields: Record<string, string | boolean> = {};
@@ -367,7 +292,18 @@ export function ProviderForm({
         configJson: "",
       });
     }
-  }, [open, row, resetSignature, spec, form, types, typesQuery.status]);
+    lastResetRef.current = signature;
+    setFilled(signature);
+  }, [
+    open,
+    row,
+    existing.row,
+    signature,
+    spec,
+    form,
+    types,
+    typesQuery.status,
+  ]);
 
   // The create-mode limit defaults must survive the _types-lands re-seed
   // below: that effect rewrites `fields` wholesale when the sheet opened
@@ -414,13 +350,13 @@ export function ProviderForm({
     value: K8sState[K],
   ): void => setK8s((prev) => ({ ...prev, [key]: value }));
 
-  // Watched so the Kubernetes errors appear and clear while the operator
-  // types: the pane's text and the reachability/connection picks all feed
-  // the same derived pair.
-  const configJsonLive = form.watch("configJson");
-  const k8sLiveErrors = isK8s
-    ? k8sErrors(k8s, (configJsonLive ?? "").trim())
-    : { pane: null, reachability: null };
+  // Watched so the errors appear and clear while the operator types: the
+  // pane's text and the reachability/connection picks all feed them.
+  const configJsonLive = (form.watch("configJson") ?? "").trim();
+  const livePaneError = isRemote ? null : paneError(configJsonLive);
+  const reachabilityError = isK8s
+    ? k8sErrors(k8s, configJsonLive).reachability
+    : null;
 
   // Test & discover: probe the draft connection for its model inventory.
   const discover = async () => {
@@ -511,17 +447,17 @@ export function ProviderForm({
   };
 
   const submit = form.handleSubmit(async (values) => {
+    if (!ready) return;
     setServerError(null);
     setBusy(true);
     try {
       // The pane and the reachability pick must be saveable before the
       // body is built; the errors render on their own fields.
-      const k8sErr =
-        values.kind === KUBERNETES_KIND
-          ? k8sErrors(k8s, (values.configJson ?? "").trim())
-          : { pane: null, reachability: null };
-      if (k8sErr.pane != null) {
-        form.setError("configJson", { message: k8sErr.pane });
+      const configJson = (values.configJson ?? "").trim();
+      const badPane =
+        values.kind === REMOTE_KIND ? null : paneError(configJson);
+      if (badPane != null) {
+        form.setError("configJson", { message: badPane });
         setAdvancedOpen(true); // the error shows only in the open pane
         return;
       }
@@ -529,21 +465,15 @@ export function ProviderForm({
       // reachability with no routing object in the pane) already shows its
       // reason on the Reachability field; block the save without duplicating
       // the message.
-      if (k8sErr.reachability != null) {
+      if (
+        values.kind === KUBERNETES_KIND &&
+        k8sErrors(k8s, configJson).reachability != null
+      ) {
         return;
       }
-      const body =
-        values.kind === REMOTE_KIND
-          ? remoteBody(row, values)
-          : values.kind === KUBERNETES_KIND
-            ? k8sBody(
-                row,
-                (values.id ?? "").trim(),
-                k8s,
-                (values.configJson ?? "").trim(),
-              )
-            : buildBody(spec, values, configFields, rowFields);
-      await onSubmit(body);
+      const body = bodyOf(spec, types, existing.row ?? null, values, k8s);
+      if (row != null) await existing.save(body);
+      else await onCreate(body);
       onOpenChange(false);
     } catch (err) {
       setServerError(readRefusal(err).message);
@@ -700,6 +630,7 @@ export function ProviderForm({
             form="provider-form"
             variant="primary"
             busy={busy}
+            disabled={!ready}
           >
             {row ? "Save changes" : "Register"}
           </Button>
@@ -771,7 +702,7 @@ export function ProviderForm({
             <KubernetesProviderFields
               k8s={k8s}
               setField={setK8sField}
-              reachabilityError={k8sLiveErrors.reachability}
+              reachabilityError={reachabilityError}
             />
           ) : hasDynamicFields ? (
             <>
@@ -933,7 +864,7 @@ export function ProviderForm({
                 help="Merged under the typed fields above; also carries the limits block when you edit an existing row."
                 error={
                   form.formState.errors.configJson?.message ??
-                  k8sLiveErrors.pane ??
+                  livePaneError ??
                   undefined
                 }
               >
@@ -1022,6 +953,11 @@ export function ProviderForm({
             {serverError}
           </p>
         ) : null}
+        {existing.error != null ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {readRefusal(existing.error).message}
+          </p>
+        ) : null}
       </form>
     </Sheet>
   );
@@ -1075,37 +1011,140 @@ function buildConfig(
     if (typeof value === "boolean") {
       config[key] = value;
     } else if (typeof value === "string" && value.trim() !== "") {
-      config[key] = numericKeys.has(key)
-        ? Number.isFinite(Number(value))
+      config[key] = LIST_KEYS[key]
+        ? value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : numericKeys.has(key) && Number.isFinite(Number(value))
           ? Number(value)
-          : value.trim()
-        : value.trim();
+          : value.trim();
     }
   }
   return config;
 }
 
-// The body for a remote machine. The update route replaces the whole row,
-// so an edit sends back everything the row holds and changes only the name.
-function remoteBody(
-  row: Record<string, unknown> | null,
-  values: FormValues,
-): Record<string, unknown> {
-  const stored =
-    row?.provider === REMOTE_KIND
-      ? (row.config as Record<string, unknown>)
-      : {};
+// The body for a remote machine: its name is all there is to fill in.
+function remoteBody(values: FormValues): Record<string, unknown> {
   const id = values.id?.trim();
   return {
-    ...row,
     ...(id ? { id } : {}),
     provider: REMOTE_KIND,
     config: {
-      ...stored,
       kind: REMOTE_KIND,
       machine_name: (values.machineName ?? "").trim(),
     },
   };
+}
+
+// What the form holds when it is opened on a stored row.
+function draftOf(
+  spec: ProviderFormSpec,
+  types: Record<string, ProviderTypeMeta> | null,
+  row: Record<string, unknown>,
+): { values: FormValues; k8s: K8sState } {
+  const config = (row.config ?? {}) as Record<string, unknown>;
+  const limits = (row.limits ?? null) as Record<string, unknown> | null;
+  const kind = String(row[spec.kindField] ?? "");
+  const id = typeof row.id === "string" ? row.id : "";
+  if (kind === REMOTE_KIND) {
+    const machineName = String(config.machine_name ?? "");
+    return {
+      values: { id, kind, machineName, fields: {}, configJson: "" },
+      k8s: K8S_DEFAULTS,
+    };
+  }
+  if (kind === KUBERNETES_KIND) {
+    return {
+      values: { id, kind, fields: {}, configJson: k8sAdvanced(config) },
+      k8s: hydrateK8s(config),
+    };
+  }
+  // The row's OWN kind metadata: the form's current kind may not be set yet.
+  const meta = types?.[kind] ?? null;
+  const configFields = (meta?.config_fields ?? []).map(normalizeField);
+  const rowFields = (meta?.row_fields ?? []).map(normalizeField);
+  // The config members that have an input. The pane holds every other one:
+  // a hidden copy would override what the person writes there.
+  const shown = new Set(
+    configFields.length + rowFields.length > 0
+      ? configFields.map((f) => f.key)
+      : ["url", "api_key"],
+  );
+  const fields: Record<string, string | boolean> = {};
+  const extra: Record<string, unknown> = {};
+  const show = (key: string, value: unknown) => {
+    if (
+      typeof value === "string" ||
+      typeof value === "boolean" ||
+      typeof value === "number"
+    ) {
+      fields[key] = String(value);
+    }
+  };
+  for (const [key, value] of Object.entries(config)) {
+    if (LIMIT_KEYS[key] === true || ROW_LEVEL_KEYS[key] === true) continue;
+    if (!shown.has(key)) extra[key] = value;
+    else if (LIST_KEYS[key] && Array.isArray(value)) {
+      show(key, value.join(", "));
+    } else show(key, value);
+  }
+  // The row_fields entries hydrate from the top level of the row.
+  for (const field of rowFields) {
+    const value = row[field.key];
+    if (field.type !== "model_list") show(field.key, value);
+    else if (Array.isArray(value)) {
+      fields[field.key] = value
+        .map((m) =>
+          typeof m === "object" && m !== null
+            ? String((m as Record<string, unknown>).name ?? "")
+            : String(m),
+        )
+        .filter(Boolean)
+        .join(", ");
+    }
+  }
+  // The limits block hydrates into the typed limit inputs, never the
+  // advanced JSON pane.
+  if (limits != null) {
+    for (const key of Object.keys(LIMIT_KEYS)) {
+      const value = limits[key];
+      if (typeof value === "number") fields[key] = String(value);
+    }
+    if (typeof limits.max_retries === "number") {
+      fields.connection_attempts = String(limits.max_retries + 1);
+    }
+  }
+  const configJson =
+    Object.keys(extra).length > 0 ? JSON.stringify(extra, null, 2) : "";
+  return { values: { id, kind, fields, configJson }, k8s: K8S_DEFAULTS };
+}
+
+// The body the form sends for what it shows. `stored` is the row an edit was
+// opened on; the form's own body never carries the rest of it.
+function bodyOf(
+  spec: ProviderFormSpec,
+  types: Record<string, ProviderTypeMeta> | null,
+  stored: Record<string, unknown> | null,
+  values: FormValues,
+  k8s: K8sState,
+): Record<string, unknown> {
+  if (values.kind === REMOTE_KIND) return remoteBody(values);
+  if (values.kind === KUBERNETES_KIND) {
+    return k8sBody(
+      (values.id ?? "").trim(),
+      k8s,
+      (values.configJson ?? "").trim(),
+    );
+  }
+  const meta = types?.[values.kind] ?? null;
+  return buildBody(
+    spec,
+    values,
+    (meta?.config_fields ?? []).map(normalizeField),
+    (meta?.row_fields ?? []).map(normalizeField),
+    stored,
+  );
 }
 
 // Build the create/update body from the form values, per tab spec.
@@ -1114,13 +1153,14 @@ function buildBody(
   values: FormValues,
   configFields: FieldDesc[],
   rowFields: FieldDesc[],
+  stored: Record<string, unknown> | null = null,
 ): Record<string, unknown> {
   const config = buildConfig(values, configFields, rowFields);
 
   const body: Record<string, unknown> = { config };
   if (values.id?.trim()) body.id = values.id.trim();
   body[spec.kindField] = values.kind;
-  applyRowFields(body, spec, values, rowFields);
+  applyRowFields(body, spec, values, rowFields, stored);
 
   // The advanced JSON pane may carry a limits block verbatim; typed limit
   // fields overlay it so the operator never has to hand-write JSON.
@@ -1167,6 +1207,21 @@ function buildBody(
   return body;
 }
 
+// The models a field names. A stored model keeps the settings the field does
+// not show.
+function modelList(raw: unknown, stored: unknown): object[] {
+  if (typeof raw !== "string") return [];
+  const models = Array.isArray(stored)
+    ? (stored as Array<{ name: string }>)
+    : [];
+  const known = new Map(models.map((m) => [m.name, m] as const));
+  return raw
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((name) => known.get(name) ?? { name });
+}
+
 // Populate the top-level body fields from the row_fields metadata and the
 // form values: model lists become name objects, numbers coerce, booleans
 // stay boolean, everything else emits the non-empty trimmed string.
@@ -1175,21 +1230,15 @@ function applyRowFields(
   spec: ProviderFormSpec,
   values: FormValues,
   rowFields: FieldDesc[],
+  stored: Record<string, unknown> | null,
 ): void {
   const seen = new Set<string>();
   const emit = (field: FieldDesc) => {
     const raw = values.fields?.[field.key];
     seen.add(field.key);
     if (field.type === "model_list" || field.key === "models") {
-      const names =
-        typeof raw === "string"
-          ? raw
-              .split(/[\n,]/)
-              .map((s) => s.trim())
-              .filter(Boolean)
-              .map((name) => ({ name }))
-          : [];
-      if (names.length > 0) body[field.key] = names;
+      const models = modelList(raw, stored?.[field.key]);
+      if (models.length > 0) body[field.key] = models;
       return;
     }
     if (typeof raw === "boolean") {
@@ -1213,14 +1262,8 @@ function applyRowFields(
   // defaults ride on the top level even when _types names no field for
   // them.
   if (spec.hasModels && !seen.has("models")) {
-    const raw = values.fields?.models;
-    if (typeof raw === "string" && raw.trim() !== "") {
-      body.models = raw
-        .split(/[\n,]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((name) => ({ name }));
-    }
+    const models = modelList(values.fields?.models, stored?.models);
+    if (models.length > 0) body.models = models;
   }
   if (spec.hasSpeechDefaults) {
     for (const key of ["default_model", "default_voice"]) {

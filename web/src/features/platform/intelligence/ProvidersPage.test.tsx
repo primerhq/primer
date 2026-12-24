@@ -456,20 +456,20 @@ describe("dynamic _types and _test provider forms", () => {
       if (path.startsWith("/capabilities")) {
         return { version: "1", extras: {}, speech: {} };
       }
+      const row = {
+        id: "prov-1",
+        provider: "openresponses",
+        config: { url: "https://x.invalid/v1" },
+        limits: { max_concurrency: 2, max_retries: 4 },
+      };
+      if (path === "/llm_providers/prov-1") return row;
       if (path.startsWith("/llm_providers")) {
         return {
           kind: "offset",
           offset: 0,
           length: 1,
           total: 1,
-          items: [
-            {
-              id: "prov-1",
-              provider: "openresponses",
-              config: { url: "https://x.invalid/v1" },
-              limits: { max_concurrency: 2, max_retries: 4 },
-            },
-          ],
+          items: [row],
         };
       }
       return { items: [], total: 0 };
@@ -507,6 +507,8 @@ describe("remote machine provider", () => {
       if (path.startsWith("/capabilities")) {
         return { version: "1", extras: {}, speech: {} };
       }
+      const one = rows.find((r) => path === `/workspace_providers/${r.id}`);
+      if (one) return one;
       if (path.startsWith("/workspace_providers")) {
         return {
           kind: "offset",
@@ -643,6 +645,8 @@ function listK8s(rows: Array<Record<string, unknown>>) {
     if (path.startsWith("/capabilities")) {
       return { version: "1", extras: {}, speech: {} };
     }
+    const one = rows.find((r) => path === `/workspace_providers/${r.id}`);
+    if (one) return one;
     if (path.startsWith("/workspace_providers")) {
       return {
         kind: "offset",
@@ -656,11 +660,18 @@ function listK8s(rows: Array<Record<string, unknown>>) {
   });
 }
 
+// The edit form is filled, and Save enabled, once the row has been read.
+const loaded = () =>
+  waitFor(() =>
+    expect(screen.getByRole("button", { name: /save changes/i })).toBeEnabled(),
+  );
+
 async function openEdit(row: Record<string, unknown> = K8S_ROW) {
   listK8s([row]);
   renderPage();
   await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
   await userEvent.click(await screen.findByLabelText("Edit k8s-1"));
+  await loaded();
 }
 
 async function openCreateK8s() {
@@ -859,6 +870,7 @@ describe("Kubernetes provider advanced options pane", () => {
     renderPage();
     await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
     await userEvent.click(await screen.findByLabelText("Edit k8s-gw"));
+    await loaded();
     const pane = await openPane();
     // The row carried future_setting; the pane is the source of truth now.
     const parsed = JSON.parse((pane as HTMLTextAreaElement).value) as Record<

@@ -55,6 +55,7 @@ navigation, sessions, theme and the global actions.
   edit form saves through `useEditRow`: the body is the stored row with only
   what the person changed laid over it. The row is read again at save time; if
   it is gone or changed, nothing is written and the form keeps what was typed.
+  Changing the kind of a row or of a part of it drops the old kind's settings.
 - **Lazy by area.** The heavy viewers (terminal, graph editor, code editors,
   canvas) and the dialogs are lazy chunks; the first paint carries the shell.
 - **Mobile is one bundle.** Below the `md` band the desktop rail yields to a

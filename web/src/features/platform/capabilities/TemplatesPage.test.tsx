@@ -78,6 +78,7 @@ function serve(rows: unknown[] = []) {
         items: [LOCAL, MACHINE, UNREPORTED, OFFLINE, LIMITED, LIMITED_OFFLINE],
       };
     }
+    if (path === "/workspace_templates/tpl-1") return rows[0];
     if (path.startsWith("/workspace_templates")) {
       return {
         kind: "offset",
