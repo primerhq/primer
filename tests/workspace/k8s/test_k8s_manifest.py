@@ -17,6 +17,7 @@ from primer.model.workspace import (
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
     KubernetesTemplateConfig,
+    OLD_DOCKER_RUNTIME_IMAGE,
 )
 import pytest
 from pydantic import SecretStr
@@ -643,6 +644,12 @@ def test_the_placement_fields_and_pod_overrides_apply_together():
 def test_the_pull_policy_lands_on_the_container_not_the_pod():
     m = _m(_template(image_pull_policy="Never"))
     assert _c(m)["imagePullPolicy"] == "Never" and "imagePullPolicy" not in _pod(m)
+
+
+@pytest.mark.parametrize("policy", [None, "Always", "IfNotPresent", "Never"])
+def test_the_earlier_default_image_is_never_pulled(policy):
+    c = _c(_m(_template(image=OLD_DOCKER_RUNTIME_IMAGE, image_pull_policy=policy)))
+    assert (c["image"], c["imagePullPolicy"]) == (OLD_DOCKER_RUNTIME_IMAGE, "Never")
 
 
 # ===========================================================================

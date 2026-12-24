@@ -140,6 +140,10 @@ async def test_create_sends_a_bare_template_and_does_the_rest_over_the_link(stor
         assert await backend.get("ws-1", template=template) is made
         assert await backend.list() == ["ws-old"]
 
+        await backend.destroy("ws-1")
+        assert workspaces.events[-1] == "destroyed ws-1"
+        assert await made.ping() is False, "a destroyed handle's connection is closed"
+
 
 @pytest.mark.parametrize(
     ("named", "sent"),
@@ -156,10 +160,6 @@ async def test_the_machine_is_sent_the_image_it_should_judge(storage, tmp_path, 
         await backend.create(template, workspace_id="ws-1")
 
         assert workspaces.created[0].template.backend.image == sent
-
-        await backend.destroy("ws-1")
-        assert workspaces.events[-1] == "destroyed ws-1"
-        assert await made.ping() is False, "a destroyed handle's connection is closed"
 
 
 async def test_a_create_size_reaches_the_machine_including_the_disk(storage, tmp_path) -> None:
