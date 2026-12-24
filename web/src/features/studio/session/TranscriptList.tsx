@@ -56,7 +56,10 @@ export function gateIdentity(gate: GateInfo): string {
 // suffix computed once per list (two gates can share one identity when the
 // park minted no gate ids and the provider repeated a call id), so the
 // occurrence lives with the list builder, not here.
-export function rowKey(row: Row, index: number): string {
+export function rowKey(
+  row: Exclude<Row, { kind: "gate" }>,
+  index: number,
+): string {
   switch (row.kind) {
     case "load-earlier":
       return "row:load-earlier";
@@ -64,8 +67,6 @@ export function rowKey(row: Row, index: number): string {
       if (row.item.kind === "tool") return `item:tool:${row.item.item.seq}`;
       if ("seq" in row.item) return `item:${row.item.kind}:${row.item.seq}`;
       return `item:legacy:${index}`;
-    case "gate":
-      return `gate:${gateIdentity(row.gate)}`;
     case "optimistic":
       return `optimistic:${row.clientId}`;
     case "streaming":

@@ -6,7 +6,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TranscriptList, gateIdentity, rowKey } from "./TranscriptList";
-import { GateCard, type GateInfo } from "./GateCard";
+import type { GateInfo } from "./GateCard";
 import { apiPost } from "@/api/client";
 import { getSessionStore, SessionContext } from "./session-store";
 import type { TranscriptItem } from "./session-store";
@@ -103,8 +103,6 @@ describe("gate identity and row keys", () => {
   });
 
   it("keys rows on the row's own identity, stable across list changes", () => {
-    const gate = approvalGate({ gate_id: "g-1" });
-    expect(rowKey({ kind: "gate", gate }, 0)).toBe("gate:g-1");
     expect(rowKey({ kind: "load-earlier" }, 0)).toBe("row:load-earlier");
     expect(rowKey({ kind: "streaming" }, 1)).toBe("row:streaming");
     expect(rowKey({ kind: "optimistic", clientId: "c-1" }, 2)).toBe(
@@ -193,43 +191,5 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
     expect(within(remaining).queryByTestId("approve-button")).not.toBeNull();
     expect(screen.queryByTestId("gate-resolved")).toBeNull();
     expect(screen.queryByText("Approved")).toBeNull();
-  });
-
-  it("a GateCard keyed on its gate keeps its own state when the list reorders", async () => {
-    // Two gates of ONE tool_call_id: answering the first must not move its
-    // resolved state onto the second's row.
-    mockedPost.mockResolvedValue({});
-    const { wid, sid } = freshIds();
-    const first = approvalGate({ gate_id: "g-1" });
-    const second = approvalGate({ gate_id: "g-2" });
-    render(
-      <SessionContext.Provider value={{ wid, sid }}>
-        <div>
-          <GateCard
-            gate={first}
-            sessionId={sid}
-            canDecide
-            onResolved={() => undefined}
-          />
-          <GateCard
-            gate={second}
-            sessionId={sid}
-            canDecide
-            onResolved={() => undefined}
-          />
-        </div>
-      </SessionContext.Provider>,
-    );
-    const cards = screen.getAllByTestId("gate-card") as [
-      HTMLElement,
-      HTMLElement,
-    ];
-    await userEvent.click(within(cards[0]).getByTestId("approve-button"));
-    await waitFor(() =>
-      expect(within(cards[0]).getByTestId("gate-resolved")).toBeInTheDocument(),
-    );
-    // The second card is untouched: still a live approval, not resolved.
-    expect(within(cards[1]).queryByTestId("approve-button")).not.toBeNull();
-    expect(within(cards[1]).queryByTestId("gate-resolved")).toBeNull();
   });
 });

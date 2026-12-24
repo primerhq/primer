@@ -261,6 +261,31 @@ describe("SessionView open gates", () => {
     );
   });
 
+  it("shows a pending question's choice labels in the server's shape", async () => {
+    // The server sends each choice as {label, description?}; the card must
+    // draw the labels (and never render an object as a React child).
+    renderSession([
+      askItem({
+        gate_id: "g-ask",
+        resume_metadata: {
+          choices: [
+            { label: "staging", description: "the test bed" },
+            { label: "production" },
+          ],
+        },
+      }),
+    ]);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /staging/ }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("button", { name: /production/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("the test bed")).toBeInTheDocument();
+  });
+
   it("an approval answer is posted with its OWN gate id", async () => {
     mockedPost.mockResolvedValue({});
     renderSession([approvalItem({ gate_id: "g-1" })]);

@@ -82,7 +82,9 @@ export interface SessionPendingYieldItem {
   resume_metadata?: {
     original_call?: { id?: string; name?: string; arguments?: unknown } | null;
     response_schema?: unknown;
-    choices?: string[] | null;
+    // The server sends each choice as an object {label, description?}; the
+    // label is what goes back in the answer.
+    choices?: { label: string; description?: string | null }[] | null;
     multiple?: boolean | null;
     allow_other?: boolean | null;
   };
