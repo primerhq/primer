@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from primer.model.yield_ import ToolContext, Yielded, scoped_event_key, timer_event_key
+from primer.model.yield_ import ToolContext, Yielded, scoped_event_key, timer_event_key, wait_key
 
 ASK_USER = "ask_user"
 TIMER = "timer"
@@ -56,10 +56,7 @@ def to_yielded(
 
     node_scope = current_graph_node_id()
     if kind == ASK_USER:
-        event_key = (
-            f"ask_user:{ctx.session_id}:{node_scope}:{ctx.tool_call_id}" if node_scope is not None
-            else f"ask_user:{ctx.session_id}:{ctx.tool_call_id}"
-        )
+        event_key = wait_key("ask_user", ctx.session_id, node_scope, ctx.tool_call_id)
         timeout = None
     elif kind == TIMER:
         event_key = timer_event_key(ctx, node_scope)

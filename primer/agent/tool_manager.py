@@ -69,7 +69,7 @@ from primer.model.except_ import (
     UnsupportedContentError,
 )
 from primer.model.principal import ActorRef, PrincipalRef
-from primer.model.yield_ import ToolContext, ToolWaitPark, Yielded, YieldToWorker
+from primer.model.yield_ import ToolContext, ToolWaitPark, Yielded, YieldToWorker, wait_key
 from primer.secret.placeholders import (
     SecretNotAvailableError,
     redact_exception_message,
@@ -1300,13 +1300,7 @@ class ToolExecutionManager:
                     # tool_call_id collides. None (every non-graph path,
                     # e.g. a plain agent session or chat) keeps the
                     # existing shape byte-identical.
-                    node_scope = current_graph_node_id()
-                    event_key = (
-                        f"tool_approval:{session_or_chat}:{node_scope}:"
-                        f"{call.id}"
-                        if node_scope is not None
-                        else f"tool_approval:{session_or_chat}:{call.id}"
-                    )
+                    event_key = wait_key("tool_approval", session_or_chat, current_graph_node_id(), call.id)
                     raise YieldToWorker(
                         Yielded(
                             tool_name="_approval",

@@ -103,7 +103,8 @@ async def write_approval_record_for_session(
         agent_id=getattr(session.binding, "agent_id", None),
         session_id=session.id,
         workspace_id=session.workspace_id,
-        requested_at=session.parked_at,
+        # A job's gate carries its own time; the session's park is the round's.
+        requested_at=datetime.fromisoformat(blob["parked_at"]) if blob.get("parked_at") else session.parked_at,
         # Stamped by the respond route (P6); synthesized verdicts
         # (timeout/cancel) carry none.
         decided_by=(

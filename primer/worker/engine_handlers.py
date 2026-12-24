@@ -533,12 +533,12 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.model.chat import ToolCallPart, ToolResultPart
     from primer.model.except_ import PrimerError
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-    from primer.model.yield_ import YieldToWorker
+    from primer.model.yield_ import YieldToWorker, gate_scoped
     from primer.model.workspace_session import WorkspaceSession
     from primer.session.delegation import DelegationRecorder, delegation_sink
     from primer.session.persistence import WorkspaceMessageWriter
     from primer.session.tool_wait_batches import task_is_live_for_session
-    from primer.worker.job_gates import park_job_on_gate
+    from primer.worker.job_gates import job_scope, park_job_on_gate, resume_job
     from primer.worker.task_gate_runtime import (
         TaskGateDecisionClass,
         TaskGateState,
@@ -740,6 +740,11 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         )
         return
 
+    if claimed_row.gate is not None:
+        # The call was made and waits: the reply goes to the resume of its gate, never to a second call.
+        await resume_job(pool, engine_lease, token=token, task=claimed_row, session=session, workspace=workspace)
+        return
+
     try:
         record = await read_tool_call_record(_WorkspaceReadFileIO(workspace), task)
     except ToolCallRecordMismatch as exc:
@@ -805,7 +810,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         writer=log, event_bus=pool._event_bus, session_id=session.id, turn_no=session.turn_no, node_id=record.node_id,
     )
     try:
-        with delegation_sink(recorder):
+        with delegation_sink(recorder), gate_scoped(job_scope(claimed_row, token)):
             result = await tool_manager.execute(call, principal=None)
     except asyncio.CancelledError:
         # A lost lease (or a drain) preempted the execution: the pool owns the

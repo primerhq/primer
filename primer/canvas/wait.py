@@ -26,7 +26,7 @@ from primer.model.event import EventFilter, FieldMatcher
 from primer.model.except_ import NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import CANVAS_EVENT_PAYLOAD_KEY, PendingSessionMessage
-from primer.model.yield_ import ToolContext
+from primer.model.yield_ import ToolContext, wait_key
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +51,7 @@ def canvas_wait_event_key(ctx: ToolContext, node_id: str | None) -> str:
     A provider repeats ``call_0``, ``call_1`` ... in every conversation and two fan-out siblings of one graph superstep can share a raw
     id, so the key carries the session and, in a graph, the node instance (as ``ask_user``'s and ``sleep``'s keys do).
     """
-    if node_id is not None:
-        return f"{CANVAS_WAIT_PREFIX}{ctx.session_id}:{node_id}:{ctx.tool_call_id}"
-    return f"{CANVAS_WAIT_PREFIX}{ctx.session_id}:{ctx.tool_call_id}"
+    return wait_key(CANVAS_WAIT_PREFIX.rstrip(":"), ctx.session_id, node_id, ctx.tool_call_id)
 
 
 def _any_of(words: Sequence[str]) -> str:
