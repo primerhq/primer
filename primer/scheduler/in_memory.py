@@ -87,9 +87,6 @@ class InMemoryScheduler(Scheduler):
         going through Storage[Session]."""
         self._sessions[sid] = _SessionState(turn_no=turn_no, status=status)
 
-    def session_snapshot_for_test(self, sid: str) -> _SessionState:
-        return self._sessions[sid]
-
     def mark_worker_dead_for_test(self, worker_id: str) -> None:
         """Flip a registered worker to ``dead``.
 

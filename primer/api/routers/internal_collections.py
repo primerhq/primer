@@ -51,9 +51,7 @@ from primer.api.errors import (
 from primer.model.except_ import NotFoundError
 from primer.model.internal import (
     INTERNAL_COLLECTION_IDS,
-    INTERNAL_COLLECTIONS_BOOTSTRAP_STATUS_ID,
     INTERNAL_COLLECTIONS_CONFIG_ID,
-    InternalCollectionsBootstrapStatus,
     InternalCollectionsConfig,
 )
 from primer.model.provider import SemanticSearchProvider
@@ -326,29 +324,6 @@ async def delete_config(
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-async def _read_status(
-    storage,
-) -> InternalCollectionsBootstrapStatus:
-    """Return the current status row, or a fresh idle row if missing."""
-    row = await storage.get(INTERNAL_COLLECTIONS_BOOTSTRAP_STATUS_ID)
-    if row is not None:
-        return row
-    return InternalCollectionsBootstrapStatus(
-        id=INTERNAL_COLLECTIONS_BOOTSTRAP_STATUS_ID,
-        status="idle",
-    )
-
-
-async def _upsert_status(
-    storage, row: InternalCollectionsBootstrapStatus,
-) -> None:
-    existing = await storage.get(row.id)
-    if existing is None:
-        await storage.create(row)
-    else:
-        await storage.update(row)
 
 
 @router.post(
