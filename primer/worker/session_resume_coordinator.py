@@ -214,7 +214,6 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
         kept so the next claim runs the continuation LLM turn.
       * fail-closed   -> _end_session(reason='failed') (drop_lease=True).
     """
-    import json
     from primer.model.chat import ToolResultPart
 
     sid = session.id
@@ -302,6 +301,30 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
     workspace = await pool._load_workspace_for_persist(session.workspace_id)
     executor_or_driver = await pool._build_agent_executor(session, workspace)
     executor = getattr(executor_or_driver, "_executor", executor_or_driver)
+
+    answered = await resume_parked_call(
+        pool, session, parked, blob, resume_payload.payload, workspace=workspace, executor=executor,
+    )
+    if not isinstance(answered, ToolResultPart):
+        return answered  # the call waits again: the outcome that parks it
+    return await pool._inject_resume_and_continue(
+        session, executor, parked, answered,
+    )
+
+
+async def resume_parked_call(
+    pool: "WorkerPool", session, parked: "ParkedState", blob: dict, payload, *, workspace, executor,
+):
+    """Answer the call ``blob`` is parked on with ``payload``.
+
+    Returns the call's ``ToolResultPart``, or, when it waits again, the ``ReleaseOutcome`` whose ``park`` holds the new
+    park. Used for a session's own park and for the gate of a tool job (a job has no turn to go on with: the result is
+    the job's). ``parked`` is ``blob`` parsed; ``payload`` is the classified resume payload.
+    """
+    import json
+    from primer.model.chat import ToolResultPart
+
+    sid = session.id
     tool_manager = getattr(executor, "_tool_manager", None)
 
     # Unified nested-yield continuation: a non-empty frame stack means the
@@ -331,7 +354,7 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
         fired_key = blob.get("resume_event_key")        # stamped by the flip with the payload: the key the reply FIRED
         if _leaf_is_an_approval_gate(pool, parked, fired_key=fired_key):
             await pool._write_approval_record_for_session(
-                session=session, blob=blob, payload=resume_payload.payload,
+                session=session, blob=blob, payload=payload,
             )
         # the gate the decision named, read from the RAW wake: the payload below is the classified one and has lost it (security review of #724, round 3, B1-r2a)
         wake_gate = wake_gate_id_of(parked.resume_event_payload)
@@ -339,7 +362,7 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
             outcome = await resume_continuation(
                 parked.frames,
                 parked.yielded,
-                resume_payload.payload,
+                payload,
                 services,
                 fired_key=fired_key,
                 leaf_tool_call_id=parked.tool_call_id,
@@ -374,9 +397,7 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
                 # mid-unwind -> re-park the reconstructed stack + new leaf.
                 return pool._repark_continuation(session, parked, outcome)
             tool_result_part = outcome.tool_result
-        return await pool._inject_resume_and_continue(
-            session, executor, parked, tool_result_part,
-        )
+        return tool_result_part
 
     tool_name = parked.yielded.tool_name
     try:
@@ -386,11 +407,11 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
             # classify_approval_payload is the same classifier the resume
             # uses, so the record's verdict cannot drift from the result.
             await pool._write_approval_record_for_session(
-                session=session, blob=blob, payload=resume_payload.payload,
+                session=session, blob=blob, payload=payload,
             )
             tool_result_part = await _resume_tool_approval(
                 blob=blob,
-                payload=resume_payload.payload,
+                payload=payload,
                 tool_manager=tool_manager,
             )
         else:
@@ -398,7 +419,7 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
             registry = getattr(pool, "_provider_registry", None)
             hook_result = hook(
                 parked.yielded.resume_metadata,
-                resume_payload.payload,
+                payload,
                 ResumeContext(
                     tool_name=tool_name,
                     tool_call_id=parked.tool_call_id or "unknown",
@@ -438,9 +459,7 @@ async def resume_engine_session(pool: "WorkerPool", engine_lease, session):
             exc=exc,
         )
 
-    return await pool._inject_resume_and_continue(
-        session, executor, parked, tool_result_part,
-    )
+    return tool_result_part
 
 
 async def inject_resume_and_continue(
