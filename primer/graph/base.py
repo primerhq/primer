@@ -1077,6 +1077,8 @@ class _BaseGraphExecutor(
                             llm_messages=list(twp.llm_messages or []),
                             iteration=ay.iteration,
                             call_ids=dict(twp.call_ids),
+                            after=dict(twp.after),
+                            repeatable=sorted(twp.repeatable),
                             # Compaction controls: same carry-forward as this loop's YieldToWorker re-park.
                             context_edits=[*ay.context_edits, *list(getattr(twp, "context_edits", None) or [])],
                         )
@@ -1236,6 +1238,8 @@ class _BaseGraphExecutor(
                             llm_messages=list(twp.llm_messages or []),
                             iteration=tw.iteration,
                             call_ids=dict(twp.call_ids),
+                            after=dict(twp.after),
+                            repeatable=sorted(twp.repeatable),
                             # Compaction controls: same carry-forward as this loop's YieldToWorker re-park.
                             context_edits=[*tw.context_edits, *list(getattr(twp, "context_edits", None) or [])],
                         )

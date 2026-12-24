@@ -921,7 +921,6 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
     of this repark (a node's own next dispatch round) must not re-mint a
     colliding scoped id.
     """
-    from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
     from primer.model.tool_call_task import tool_call_task_id
     from primer.session.persistence import TurnInvariantError
@@ -950,7 +949,6 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
             "scoped tool-call id, and a park nothing can wake is never written"
         )
     now = datetime.now(timezone.utc)
-    timeout = 3600.0
     # The park exception carries scoped call ids; the rows, leases and blobs use the session-qualified form.
     # The flat lists are the entries' own ids, in the form each entry stores (a carried-over entry parked before ids
     # were qualified keeps its bare ids, because its rows are under them). Only when there are no entries does the
@@ -987,7 +985,7 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
             parked_state=parked_state.to_jsonable(),
             parked_event_key=wake_keys[0] if wake_keys else repark.event_key,
             parked_event_keys=wake_keys or None,
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=None,  # a round's park: its jobs wake the session, so it has no deadline
             parked_at=now,
             drained_reply_keys=_drained_reply_keys(session),
         ),

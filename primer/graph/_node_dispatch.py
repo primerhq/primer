@@ -583,6 +583,8 @@ class _NodeDispatchMixin:
                     llm_messages=list(twp.llm_messages or []),
                     iteration=context.iteration,
                     call_ids=dict(twp.call_ids),
+                    after=dict(twp.after),
+                    repeatable=sorted(twp.repeatable),
                     # Compaction controls: same stamp as the YieldToWorker arm above (``_agent_node.py``).
                     context_edits=list(getattr(twp, "context_edits", None) or []),
                 )

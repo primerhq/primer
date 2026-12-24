@@ -47,6 +47,7 @@ import primer.observability.metrics as _metrics
 
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
 from primer.agent.interrupt import Interrupted, interruptible
+from primer.agent.job_plan import plan_jobs
 from primer.agent.stoppable_call import run_stoppable
 from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_user_notice, with_system_notice
 from primer.agent.tool_manager import ToolExecutionManager
@@ -1492,12 +1493,11 @@ async def _dispatch_tool_calls(
     call that was RUNNING when the Stop landed leaves through the exception: ``run_agent_turn`` ends it as a Stop
     (see its ``interrupt`` parameter).
 
-    When ``tool_calls_as_claims_enabled`` and the batch has at least one
-    CLAIMABLE call (see :func:`_partition_notifying`), routes to
-    :func:`_dispatch_as_claims` instead, which never returns normally --
-    it raises :class:`~primer.model.yield_.ToolWaitPark`. Any other
-    combination (flag off, or a batch that turns out to be entirely
-    notifying once partitioned) falls through to the in-process loop.
+    When ``tool_calls_as_claims_enabled`` and the round's claimable calls (see :func:`_partition_notifying`) are all safe
+    to run as jobs and worth it (:func:`primer.agent.job_plan.plan_jobs`: two may overlap and one of them changes
+    something), routes to :func:`_dispatch_as_claims` instead, which never returns normally -- it raises
+    :class:`~primer.model.yield_.ToolWaitPark`. Otherwise the round runs in the turn; with the switch on, a round of only
+    read-only calls runs side by side.
 
     ``await_dispatch_barrier`` (graph surface only, ``None`` elsewhere) is awaited ONCE per batch before the in-process loop runs a call:
     the graph's drainer writes a node's ToolCallStart/ToolCallEnd asynchronously, and a tool that delegates writes its run's records
@@ -1509,21 +1509,27 @@ async def _dispatch_tool_calls(
         if claimable_calls and all(
             [await tool_manager.is_task_claim_safe(call) for call in claimable_calls]
         ):
-            return await _dispatch_as_claims(
-                notifying_calls,
-                claimable_calls,
-                tool_manager=tool_manager,
-                principal=principal,
-                actions_out=actions_out,
-                resolve_scoped_call=resolve_scoped_call,
-                await_dispatch_barrier=await_dispatch_barrier,
-            )
+            traits = [await tool_manager.call_traits(call) for call in claimable_calls]
+            after = plan_jobs(traits)
+            if after is not None:
+                return await _dispatch_as_claims(
+                    notifying_calls,
+                    claimable_calls,
+                    tool_manager=tool_manager,
+                    principal=principal,
+                    actions_out=actions_out,
+                    resolve_scoped_call=resolve_scoped_call,
+                    await_dispatch_barrier=await_dispatch_barrier,
+                    after=after,
+                    repeatable=[t.read_only for t in traits],
+                )
 
     if await_dispatch_barrier is not None:
         await await_dispatch_barrier()
 
+    # With tool jobs on, a round that stays in the turn still runs its read-only calls side by side.
     if (
-        getattr(tool_manager, "parallel_readonly_tool_calls", False)
+        (tool_calls_as_claims_enabled or getattr(tool_manager, "parallel_readonly_tool_calls", False))
         and len(calls) > 1
         and not (interrupt is not None and interrupt.is_set())
         and all([await tool_manager.is_parallel_safe(call) for call in calls])
@@ -1655,8 +1661,13 @@ async def _dispatch_as_claims(
     actions_out: list[_ClientAction],
     resolve_scoped_call: "Callable[[str], tuple[str, int]]",
     await_dispatch_barrier: "Callable[[], Awaitable[None]] | None" = None,
+    after: "list[tuple[int, ...]] | None" = None,
+    repeatable: "list[bool] | None" = None,
 ) -> list[Message]:
     """Answer notifying calls inline, then park the claimable batch.
+
+    ``after`` and ``repeatable`` are per claimable call, in order (:func:`primer.agent.job_plan.plan_jobs` and the
+    call's read-only flag); the park carries them by scoped id.
 
     Never returns normally -- always raises
     :class:`~primer.model.yield_.ToolWaitPark`. ``notifying_calls`` are
@@ -1723,6 +1734,12 @@ async def _dispatch_as_claims(
         event_key=event_key,
         notifying_results=notifying_results,
         call_ids=call_ids,
+        after={
+            outstanding_task_ids[i]: [outstanding_task_ids[j] for j in waits]
+            for i, waits in enumerate(after or [])
+            if waits
+        },
+        repeatable={scoped_id for scoped_id, ok in zip(outstanding_task_ids, repeatable or []) if ok},
     )
 
 

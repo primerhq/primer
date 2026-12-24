@@ -1112,6 +1112,10 @@ class _PendingToolWait:
     iteration: int
     # scoped call id -> the provider's raw id for every call of this node's batch (S1b); see ``ToolWaitPark.call_ids``.
     call_ids: dict[str, str] = field(default_factory=dict)
+    # scoped call id -> the scoped ids its job waits for, and the scoped ids that may run again after a crash
+    # (``ToolWaitPark.after`` / ``.repeatable``).
+    after: dict[str, list[str]] = field(default_factory=dict)
+    repeatable: list[str] = field(default_factory=list)
     # Compaction controls: same doctrine as _PendingAgentYield.context_edits -
     # the node's ctx__ edits this batch's park was made after, carried so the
     # claims-batch resume rebuilds the guard with them.
