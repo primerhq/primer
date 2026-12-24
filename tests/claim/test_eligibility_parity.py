@@ -298,7 +298,7 @@ async def test_sql_half_eligibility_sql_agrees_with_is_eligible_row_by_row(sqlit
                     table = f'"{pg.schema}"."{_table_name_for(_MODELS[kind])}"'
                     assert table.endswith(f'."{adapter.entity_table}"'), "the adapter's entity table is the model's table"
                     selected = await conn.fetch(
-                        f"SELECT e.id FROM {table} e WHERE e.id = ANY($1::text[]) AND ({adapter.eligibility_sql()})",
+                        f"SELECT e.id FROM {table} e WHERE e.id = ANY($1::text[]) AND ({adapter.eligibility_sql(schema=pg.schema)})",
                         [row.entity.id for row in mine],
                     )
                     chosen = {record["id"] for record in selected}

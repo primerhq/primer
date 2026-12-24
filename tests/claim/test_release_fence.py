@@ -74,7 +74,7 @@ async def test_in_memory_release_is_fenced_on_ownership():
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -102,7 +102,7 @@ async def test_in_memory_release_runs_when_still_owned():
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -135,7 +135,7 @@ async def test_in_memory_release_with_a_stale_claimed_at_still_runs_on_release()
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -170,7 +170,7 @@ async def test_in_memory_release_fires_post_release_hook_after_mutation():
         kind = ClaimKind.TOOL_CALL
         entity_table = "toolcalltask"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -212,7 +212,7 @@ async def test_in_memory_release_skips_hook_when_signal_is_none():
         kind = ClaimKind.TOOL_CALL
         entity_table = "toolcalltask"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -307,7 +307,7 @@ async def test_postgres_release_fires_post_release_hook_after_transaction_exits(
         kind = ClaimKind.TOOL_CALL
         entity_table = "toolcalltask"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -356,7 +356,7 @@ async def test_postgres_release_skips_hook_when_signal_is_none():
         kind = ClaimKind.TOOL_CALL
         entity_table = "toolcalltask"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -415,7 +415,7 @@ async def test_in_memory_entity_noop_release_skips_on_release_and_only_moves_the
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -450,7 +450,7 @@ async def test_in_memory_entity_noop_requeue_leaves_attempt_count_and_last_error
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self):
+        def eligibility_sql(self, *, schema=None):
             return "true"
 
         async def on_release(self, conn, entity_id, *, outcome):

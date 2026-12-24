@@ -239,7 +239,7 @@ async def test_postgres_claim_due_respects_max_count(pg_storage, entity_seeder):
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             # Always-true fragment referencing only the lease row alias.
             return "l.kind IS NOT NULL"
 
@@ -269,7 +269,7 @@ async def test_postgres_claim_due_skips_already_claimed(pg_storage, entity_seede
         kind = ClaimKind.SESSION
         entity_table = "sessions"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -301,7 +301,7 @@ async def test_postgres_claim_due_kinds_restricts_the_claim_to_those_adapters(pg
         class _Adapter(ClaimAdapter):
             entity_table = table
 
-            def eligibility_sql(self) -> str:
+            def eligibility_sql(self, *, schema: str | None = None) -> str:
                 return "l.kind IS NOT NULL"
 
             async def on_release(self, conn, entity_id, *, outcome): ...
@@ -494,7 +494,7 @@ async def test_postgres_heartbeat_refreshes_expiry(pg_storage, entity_seeder):
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -545,7 +545,7 @@ async def test_postgres_heartbeat_rejects_non_owner(pg_storage, entity_seeder):
         kind = ClaimKind.SESSION
         entity_table = "sessions"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -592,7 +592,7 @@ async def test_postgres_release_drop_lease_deletes_row(pg_storage, entity_seeder
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -635,7 +635,7 @@ async def test_postgres_release_with_a_stale_claimed_at_still_runs_on_release(
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -690,7 +690,7 @@ async def test_postgres_pool_same_worker_reclaim_neither_preempts_nor_redispatch
         def __init__(self, k: ClaimKind) -> None:
             self.kind = k
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -754,7 +754,7 @@ async def test_postgres_entity_noop_release_skips_on_release_and_only_moves_the_
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -801,7 +801,7 @@ async def test_postgres_entity_noop_requeue_leaves_the_failure_history_and_place
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -850,7 +850,7 @@ async def test_postgres_release_without_drop_clears_claim_fields(pg_storage, ent
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -886,7 +886,7 @@ async def test_postgres_release_failure_bumps_attempt_count(pg_storage, entity_s
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -950,7 +950,7 @@ async def test_postgres_release_fenced_when_reclaimed_by_other_worker(
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome):
@@ -1353,7 +1353,7 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...
@@ -1672,7 +1672,7 @@ async def test_postgres_heartbeat_waits_on_an_open_release_and_has_lease_sees_th
         kind = ClaimKind.TRIGGER
         entity_table = "chats"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "l.kind IS NOT NULL"
 
         async def on_release(self, conn, entity_id, *, outcome): ...

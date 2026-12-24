@@ -342,7 +342,7 @@ class _Adapter(ClaimAdapter):
         self.failing = failing if failing is not None else {}
         self.read: list[str] = []
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "TRUE"
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
@@ -518,7 +518,7 @@ async def test_an_adapter_without_is_eligible_is_a_bug_that_propagates_and_is_no
         kind = ClaimKind.TRIGGER
         entity_table = "trigger"
 
-        def eligibility_sql(self) -> str:
+        def eligibility_sql(self, *, schema: str | None = None) -> str:
             return "TRUE"
 
         async def work_priority(self, entity_id: str) -> int:
@@ -564,7 +564,7 @@ class _FlipAdapter(ClaimAdapter):
         self.gate: asyncio.Event | None = None
         self.read: list[str] = []
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "TRUE"
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:

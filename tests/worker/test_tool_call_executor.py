@@ -84,7 +84,7 @@ class _NeverClaimedSessionAdapter(ClaimAdapter):
 
     entity_table = "sessions"
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         return "false"
 
     async def is_eligible(self, entity_id: str, now: object) -> bool:

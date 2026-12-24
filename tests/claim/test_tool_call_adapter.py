@@ -139,22 +139,12 @@ def test_tool_call_adapter_kind():
     assert a.entity_table == "toolcalltask"
 
 
-def test_tool_call_eligibility_sql():
-    a = ToolCallClaimAdapter(task_storage=None)
-    sql = a.eligibility_sql()
-    # state lives in the JSONB data column - a bare e.state reference
-    # raises UndefinedColumnError on Postgres and breaks the WHOLE claim
-    # loop, not just this kind (same footgun the session adapter's own
-    # test guards against).
-    assert "e.data->>'state'" in sql
+def test_tool_call_eligibility_reads_state_from_the_document():
+    sql = ToolCallClaimAdapter(task_storage=None).eligibility_sql()
+    # state lives in the JSONB data column: a bare e.state reference raises UndefinedColumnError on Postgres and
+    # breaks the WHOLE claim loop, not just this kind. Which rows are selected is test_tool_call_job_eligibility.py's.
+    assert "e.data->>'state' IN ('queued', 'running')" in sql
     assert "e.state" not in sql
-    assert "'queued'" in sql
-    assert "'running'" in sql
-    # Excluded: gated (task-granular gating - the whole point) and both
-    # terminal states.
-    assert "'gated'" not in sql
-    assert "'done'" not in sql
-    assert "'failed'" not in sql
 
 
 def test_tool_call_entity_indexes_are_safe_to_repeat():

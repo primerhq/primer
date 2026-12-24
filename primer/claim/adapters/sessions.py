@@ -72,7 +72,7 @@ class SessionClaimAdapter(ClaimAdapter):
             return False
         return row.parked_status != "resumable" or not getattr(row, "priority_revision", 0) or row.priority == priority
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         # parked_status lives inside the entity's JSONB ``data`` column, not as
         # a top-level column. Use the JSONB accessor (matching the trigger
         # adapter); ``e.parked_status`` raises UndefinedColumnError on

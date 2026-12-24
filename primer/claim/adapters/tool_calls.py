@@ -89,38 +89,85 @@ class ToolCallClaimAdapter(ClaimAdapter):
             raise ValueError("cannot arm work priority for a missing task")
         return await read_priority(self._session_storage, task.session_id)
 
-    def eligibility_sql(self) -> str:
-        # ``state`` lives inside the entity's JSONB ``data`` column, not a
-        # top-level column (matches every other adapter's convention - a
-        # bare ``e.state`` reference raises UndefinedColumnError on
-        # Postgres and breaks the WHOLE claim loop, not just this kind).
-        #
-        # Excludes GATED (approval/yield unsatisfied - the whole point of
-        # task-granular gating: this ONE row is ineligible, its batch
-        # siblings are not) and terminal states (DONE/FAILED, nothing left
-        # to claim). RUNNING is also excluded under normal operation - a
-        # live lease already makes it unclaimable via the shared
-        # ``claimed_by IS NULL OR expires_at < now()`` guard in sql.py, so
-        # admitting it here only matters for a crashed worker's expired
-        # lease, which is exactly the reclaim-for-retry case and SHOULD be
-        # eligible again.
-        return "e.data->>'state' IN ('queued', 'running')"
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
+        """A job may be claimed when it is unfinished, its round has parked and every job before it has ended.
+
+        ``state`` lives inside the entity's JSONB ``data`` column, not a top-level column (matches every other adapter:
+        a bare ``e.state`` raises UndefinedColumnError on Postgres and breaks the WHOLE claim loop, not just this kind).
+
+        GATED (an unanswered approval) and the finished states are never claimed. RUNNING stays eligible: a live lease
+        already makes it unclaimable through the ``claimed_by`` guard in sql.py, so it matters only for the expired
+        lease of a dead worker, which must be claimed again.
+
+        ``after``: a job waits for every job it names; one that FAILED counts as ended, a missing row does not.
+
+        The round: a job's row is written before the park that names it, so it waits while its session is alive, still
+        in the job's turn, and either unparked or ``resumable`` on a park that does not name it (the park of the round
+        before). Every other case is claimable: a park names it, or the job is an orphan that the runner then voids.
+        """
+        prefix = f'"{schema}".' if schema else ""
+        tasks, sessions = f'{prefix}"toolcalltask"', f'{prefix}"sessions"'
+        park = "s.data->'parked_state'"
+        entries = f"{park}->'graph_checkpoint'->'pending_tool_waits'"
+        named = (
+            f"(COALESCE({park}->>'kind', 'tool_wait') = 'tool_wait' AND CASE "
+            f"WHEN COALESCE(jsonb_typeof({park}->'graph_checkpoint'), 'null') <> 'null' THEN EXISTS ("
+            f"SELECT 1 FROM jsonb_array_elements("
+            f"CASE WHEN jsonb_typeof({entries}) = 'array' THEN {entries} ELSE '[]'::jsonb END) AS w(entry) "
+            f"WHERE COALESCE(w.entry->'outstanding_task_ids' ? e.id, false)) "
+            f"ELSE COALESCE({park}->>'kind' = 'tool_wait' AND {park}->'outstanding_task_ids' ? e.id, false) END)"
+        )
+        return (
+            "e.data->>'state' IN ('queued', 'running') "
+            "AND NOT EXISTS ("
+            "SELECT 1 FROM jsonb_array_elements_text("
+            "CASE WHEN jsonb_typeof(e.data->'after') = 'array' THEN e.data->'after' ELSE '[]'::jsonb END) AS a(id) "
+            f"LEFT JOIN {tasks} d ON d.id = a.id "
+            "WHERE COALESCE(d.data->>'state', '') NOT IN ('done', 'failed')) "
+            "AND NOT EXISTS ("
+            f"SELECT 1 FROM {sessions} s WHERE s.id = e.data->>'session_id' "
+            "AND s.data->>'status' <> 'ended' "
+            "AND COALESCE(s.data->>'cancel_requested', 'false') <> 'true' "
+            "AND s.data->>'turn_no' = e.data->>'turn_no' "
+            "AND (s.data->>'parked_status' IS NULL "
+            f"OR (s.data->>'parked_status' = 'resumable' AND NOT {named})))"
+        )
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
-        """Mirrors :meth:`eligibility_sql`, ``e.data->>'state' IN ('queued', 'running')``.
+        """The in-process twin of :meth:`eligibility_sql`.
 
-        A missing row is not eligible (the claim query's inner join); with no storage the lease stays claimable. ``state`` is
-        read as stored: a document without the key is NULL to the SQL, so not eligible, while the model would default it to
-        ``queued``; the row as read from storage carries exactly its stored keys (``model_fields_set``).
+        A missing row is not eligible (the claim query's inner join); with no storage the lease stays claimable. ``state``
+        is read as stored: a document without the key is NULL to the SQL, so not eligible, while the model would default
+        it to ``queued``; the row as read from storage carries exactly its stored keys (``model_fields_set``).
         """
         if self._storage is None:
             return True
         task = await read_for_eligibility(self._storage, entity_id)
-        return (
-            task is not None
-            and "state" in task.model_fields_set
-            and task.state in (ToolCallTaskState.QUEUED, ToolCallTaskState.RUNNING)
-        )
+        if task is None or "state" not in task.model_fields_set or task.state.value not in _LIVE_STATES:
+            return False
+        for before_id in task.after:
+            before = await read_for_eligibility(self._storage, before_id)
+            if before is None or before.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED):
+                return False
+        return not await self._round_not_parked(task)
+
+    async def _round_not_parked(self, task: ToolCallTask) -> bool:
+        """True while the park of the round that made this job is still to be written."""
+        if self._session_storage is None:
+            return False
+        session = await read_for_eligibility(self._session_storage, task.session_id)
+        status = getattr(session, "status", None)
+        if status is None or getattr(status, "value", status) == "ended" or getattr(session, "cancel_requested", False):
+            return False
+        if getattr(session, "turn_no", None) != task.turn_no:
+            return False
+        parked = getattr(session, "parked_status", None)
+        if parked != "resumable":
+            return parked is None
+        from primer.session.tool_wait_batches import batches_referenced_by_park
+
+        batches = batches_referenced_by_park(session.parked_state)
+        return not any(task.id in ref.outstanding_ids for ref in batches.values())
 
     def entity_indexes(self, qualified_table: str) -> list[str]:
         # Backs the eligibility filter above (runs every claim cycle) and

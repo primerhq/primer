@@ -33,7 +33,7 @@ class CollectionSyncClaimAdapter(ClaimAdapter):
     def __init__(self, *, storage: Storage | None) -> None:
         self._storage = storage
 
-    def eligibility_sql(self) -> str:
+    def eligibility_sql(self, *, schema: str | None = None) -> str:
         # ``source`` is a nested object in the row document (``data->'source'``);
         # ``refresh_minutes`` null = manual only (spec 3.1), so its absence from the
         # JSONB excludes the row. ``next_fire_at`` is top-level, as the trigger's.
