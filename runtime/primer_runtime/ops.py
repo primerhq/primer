@@ -29,7 +29,7 @@ import tempfile
 import time as _time
 
 from collections import deque
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 
 import regex
@@ -126,8 +126,10 @@ def _atomic_write_bytes(target: pathlib.Path, content: bytes, mode: int | None) 
             os.chmod(tmp_path, 0o666 & ~umask)
         _when_free(lambda: os.replace(tmp_path, target), target, target.name)
     except BaseException:
+        if WINDOWS:
+            with contextlib.suppress(OSError):
+                os.chmod(tmp_path, 0o600)  # a read-only file cannot be removed there
         with contextlib.suppress(OSError, OpError):
-            os.chmod(tmp_path, 0o600)  # a read-only file cannot be removed on Windows
             _when_free(tmp_path.unlink, tmp_path, tmp_name)
         raise
 
@@ -263,9 +265,34 @@ def _git_env() -> dict[str, str] | None:
 _TERMINATE_GRACE_S: float = 2.0
 
 
+@contextlib.asynccontextmanager
+async def _git_process(*args: str, env: dict[str, str] | None) -> AsyncIterator[asyncio.subprocess.Process]:
+    """One ``git`` with its output piped; stop it with :func:`_stop_git`.
+
+    On Windows the ``git`` on the path only starts the real git, so each gets a job of its own and a stop ends both.
+    """
+    pipes = {"stdout": asyncio.subprocess.PIPE, "stderr": asyncio.subprocess.PIPE}
+    if not WINDOWS:
+        yield await asyncio.create_subprocess_exec("git", *args, env=env, **pipes)
+        return
+    from primer_runtime import process_group  # it imports winjob, which imports this module
+
+    proc = await process_group.start_in_job(["git", *args], env=env, **pipes)
+    try:
+        yield proc
+    finally:
+        process_group.release_group(proc)
+
+
 async def _stop_git(proc: asyncio.subprocess.Process) -> None:
     """SIGTERM first: git removes its lockfiles on it. SIGKILL left ``.git/index.lock`` behind and wedged every later
     commit (GI-6)."""
+    if WINDOWS:
+        # There is no signal to ask with, and kill() would end only the git that started the real one.
+        from primer_runtime import process_group
+
+        await process_group.stop_process_group(proc)
+        return
     try:
         proc.terminate()
     except ProcessLookupError:
@@ -282,27 +309,18 @@ async def _stop_git(proc: asyncio.subprocess.Process) -> None:
 
 async def _run_git_once(state_dir: str, args: tuple[str, ...], allow_empty_repo: bool) -> tuple[str, str]:
     timeout = _subprocess_timeout()
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        *_GIT_OPTIONS,
-        "-C",
-        state_dir,
-        *args,
-        env=_git_env(),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(
-            proc.communicate(),
-            timeout=timeout,
-        )
-    except TimeoutError:
-        await _stop_git(proc)
-        raise OpError(
-            ErrorCode.EINTERNAL,
-            f"git {' '.join(args)} timed out after {timeout}s",
-        )
+    async with _git_process(*_GIT_OPTIONS, "-C", state_dir, *args, env=_git_env()) as proc:
+        try:
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=timeout,
+            )
+        except TimeoutError:
+            await _stop_git(proc)
+            raise OpError(
+                ErrorCode.EINTERNAL,
+                f"git {' '.join(args)} timed out after {timeout}s",
+            )
     stdout = stdout_bytes.decode("utf-8", errors="replace")
     stderr = stderr_bytes.decode("utf-8", errors="replace")
     if proc.returncode != 0:
@@ -1232,20 +1250,15 @@ async def _ensure_state_repo(state_dir: str) -> None:
         return
     timeout = _subprocess_timeout()
     os.makedirs(state_dir, exist_ok=True)
-    proc = await asyncio.create_subprocess_exec(
-        "git", *_GIT_OPTIONS, "-C", state_dir, "init", "--initial-branch=main",
-        env=_git_env(),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        _, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except TimeoutError:
-        await _stop_git(proc)
-        raise OpError(
-            ErrorCode.EINTERNAL,
-            f"git init timed out after {timeout}s",
-        )
+    async with _git_process(*_GIT_OPTIONS, "-C", state_dir, "init", "--initial-branch=main", env=_git_env()) as proc:
+        try:
+            _, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError:
+            await _stop_git(proc)
+            raise OpError(
+                ErrorCode.EINTERNAL,
+                f"git init timed out after {timeout}s",
+            )
     if proc.returncode != 0:
         stderr = stderr_bytes.decode("utf-8", errors="replace")
         raise OpError(
@@ -1257,20 +1270,15 @@ async def _ensure_state_repo(state_dir: str) -> None:
         ["config", "user.email", "primer@local"],
         ["config", "user.name", "primer"],
     ):
-        proc2 = await asyncio.create_subprocess_exec(
-            "git", *_GIT_OPTIONS, "-C", state_dir, *cfg_args,
-            env=_git_env(),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            await asyncio.wait_for(proc2.communicate(), timeout=timeout)
-        except TimeoutError:
-            await _stop_git(proc2)
-            raise OpError(
-                ErrorCode.EINTERNAL,
-                f"git config timed out after {timeout}s",
-            )
+        async with _git_process(*_GIT_OPTIONS, "-C", state_dir, *cfg_args, env=_git_env()) as proc2:
+            try:
+                await asyncio.wait_for(proc2.communicate(), timeout=timeout)
+            except TimeoutError:
+                await _stop_git(proc2)
+                raise OpError(
+                    ErrorCode.EINTERNAL,
+                    f"git config timed out after {timeout}s",
+                )
 
 
 async def state_commit(

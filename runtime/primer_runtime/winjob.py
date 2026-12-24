@@ -1,7 +1,8 @@
 """Running commands on Windows: Git's ``sh`` instead of ``/bin/sh``, and a job object where Unix has a process group.
 
-A job holds a process and everything it starts, also a grandchild whose parent has ended. Ending the job ends them
-all. Used on Windows only.
+A job holds a process and the programs it starts, also a grandchild whose parent has ended. Ending the job ends them
+all. What Windows itself starts for a process (through WMI, the task scheduler or a service) is not in it. Used on
+Windows only.
 """
 
 from __future__ import annotations
