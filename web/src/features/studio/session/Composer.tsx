@@ -156,13 +156,11 @@ export function Composer({
   const doSend = async (steerText: string): Promise<void> => {
     if (sending) return;
     setSending(true);
-    const readyAttachments = attachments
-      .filter((a) => a.status === "done")
-      .map((a) => ({ path: a.path }));
+    const ready = attachments.filter((a) => a.status === "done");
     try {
       const res = await sendOptimisticMessage(wid, sid, {
         text: steerText,
-        attachments: readyAttachments,
+        attachments: ready.map((a) => ({ path: a.path })),
       });
       const dropped = res.dropped_attachments;
       if (Array.isArray(dropped) && dropped.length > 0) {
@@ -171,7 +169,15 @@ export function Composer({
           message: `${dropped.length} attachment${dropped.length > 1 ? "s" : ""} could not be read by the model`,
         });
       }
-      editMessage(sid, () => NO_MESSAGE);
+      // The box stayed open: drop what went, keep what was added meanwhile.
+      editMessage(sid, (d) => ({
+        text: d.text.startsWith(steerText)
+          ? d.text.slice(steerText.length)
+          : d.text,
+        attachments: d.attachments.filter(
+          (a) => !ready.some((sent) => sent.id === a.id),
+        ),
+      }));
       closeSlash();
     } catch {
       // sendOptimisticMessage already marked the row failed with Retry/Dismiss.

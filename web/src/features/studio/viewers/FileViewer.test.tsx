@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EditorView } from "@codemirror/view";
-import { apiGet, apiPut } from "@/api/client";
+import { ApiError, apiGet, apiPut } from "@/api/client";
 import { isUnsaved, useDrafts } from "../drafts";
 import { FileViewer } from "./FileViewer";
 
@@ -121,5 +121,45 @@ describe("FileViewer unsaved edits", () => {
     await waitFor(() => expect(doc(view)).toBe("changed elsewhere"));
     expect(isUnsaved(held())).toBe(false);
     expect(screen.getByTestId("file-revert")).toBeDisabled();
+  });
+
+  const changedOnDisk = () =>
+    new ApiError({ status: 412, title: "Precondition Failed" });
+
+  it("are dropped by Reload for what the disk holds, also when already read", async () => {
+    mockedPut.mockRejectedValueOnce(changedOnDisk());
+    const client = new QueryClient();
+    renderViewers(client, 2);
+    const [left, right] = (await editors(2)) as [EditorView, EditorView];
+    type(left, " mine");
+    disk = "theirs";
+    await userEvent.click(screen.getAllByTestId("file-save")[0] as HTMLElement);
+    await screen.findByText("Changed on disk");
+    // A window focus may have read the new content before the person asks.
+    await act(() => client.invalidateQueries({ queryKey: ["file-content"] }));
+    expect(doc(left)).toBe("disk mine");
+
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(doc(left)).toBe("theirs"));
+    expect(doc(right)).toBe("theirs");
+    expect(isUnsaved(held())).toBe(false);
+    expect(screen.queryByText("Changed on disk")).toBeNull();
+  });
+
+  it("replace the version on disk when saved again after a refusal", async () => {
+    mockedPut.mockRejectedValueOnce(changedOnDisk()).mockResolvedValue(null);
+    renderViewers(new QueryClient());
+    type(await editor(), " mine");
+    await userEvent.click(screen.getByTestId("file-save"));
+    await screen.findByText("Changed on disk");
+    await userEvent.click(screen.getByTestId("file-save"));
+
+    await waitFor(() => expect(mockedPut).toHaveBeenCalledTimes(2));
+    const [first, second] = mockedPut.mock.calls.map((call) => call[0]);
+    expect(first).toContain("&etag=disk");
+    expect(second).not.toContain("etag=");
+    await waitFor(() =>
+      expect(screen.queryByText("Changed on disk")).toBeNull(),
+    );
   });
 });

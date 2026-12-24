@@ -288,6 +288,10 @@ export function FileViewer({ wid, path }: FileViewerProps) {
       canWrite={canWrite}
       isMd={MD_EXTS.has(ext)}
       downloadUrl={downloadUrl}
+      onReload={async () => {
+        const read = await contentQuery.refetch();
+        return read.isError ? null : (read.data ?? null);
+      }}
     />
   );
 }
@@ -301,6 +305,7 @@ function TextEditor({
   canWrite,
   isMd,
   downloadUrl,
+  onReload,
 }: {
   wid: string;
   path: string;
@@ -308,6 +313,8 @@ function TextEditor({
   canWrite: boolean;
   isMd: boolean;
   downloadUrl: string;
+  /** A fresh read of the file, or null when it could not be read. */
+  onReload: () => Promise<FileContent | null>;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -346,10 +353,11 @@ function TextEditor({
 
   const saveMutation = useMutation({
     mutationFn: async (content: string) => {
+      // Saving again under "Changed on disk" is how the person says: replace
+      // it. Without the etag the server writes whatever is there.
+      const etag = conflict ? null : etagRef.current;
       const url = `/workspaces/${encodeURIComponent(wid)}/files?path=${encodeURIComponent(path)}${
-        etagRef.current != null
-          ? `&etag=${encodeURIComponent(etagRef.current)}`
-          : ""
+        etag != null ? `&etag=${encodeURIComponent(etag)}` : ""
       }`;
       await apiPut(url, { content, encoding: "text" });
     },
@@ -383,6 +391,20 @@ function TextEditor({
     saveMutation.mutate(view.state.doc.toString());
   };
   saveRef.current = save;
+
+  // Takes what the disk holds into the buffer (and so into both panes). Asked
+  // of the server each time: the query may already hold the new content.
+  const reload = async (): Promise<void> => {
+    const fresh = await onReload();
+    if (fresh == null) {
+      pushToast({ tone: "error", message: "Could not reload the file" });
+      return;
+    }
+    setConflict(false);
+    savedRef.current = fresh.content;
+    etagRef.current = fresh.etag;
+    track(fresh.content);
+  };
 
   const revert = (): void => {
     const view = viewRef.current;
@@ -474,8 +496,13 @@ function TextEditor({
     () =>
       useDrafts.subscribe((state, previous) => {
         const buffer = state.files[key];
+        const before = previous.files[key];
         const view = viewRef.current;
-        if (buffer == null || buffer === previous.files[key]) return;
+        if (buffer == null || buffer === before) return;
+        // Saved or reloaded, here or in the other pane: the warning is settled.
+        if (buffer.saved !== before?.saved || buffer.etag !== before.etag) {
+          setConflict(false);
+        }
         if (view == null) return;
         savedRef.current = buffer.saved;
         etagRef.current = buffer.etag;
@@ -565,15 +592,12 @@ function TextEditor({
           <Banner
             tone="warn"
             title="Changed on disk"
-            onRetry={() => {
-              setConflict(false);
-              void queryClient.invalidateQueries({
-                queryKey: ["file-content", wid, path],
-              });
-            }}
+            retryLabel="Reload"
+            onRetry={() => void reload()}
           >
-            The file changed on disk since this buffer was read. Reload to see
-            the current version, or keep editing and save again.
+            The file changed on disk since you opened it. Reload drops your
+            changes and shows the version on disk. Save again replaces the
+            version on disk with yours.
           </Banner>
         </div>
       ) : null}

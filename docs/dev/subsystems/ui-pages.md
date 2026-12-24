@@ -116,6 +116,11 @@ message and attachments) is held in memory by
 last tab of an unsaved file asks first, the browser asks before the page is
 left while a file is unsaved, and a reload drops it.
 
+A save that the server refuses because the file changed on disk shows a
+banner with two ways out: Reload takes the version on disk and drops the
+edits, and saving again replaces the version on disk. A send clears only what
+it sent, so text typed or a file attached meanwhile stays in the box.
+
 ## 8. Public surfaces
 
 - The three area routes: `/studio/*`, `/platform/*`, `/system/*`, each with
