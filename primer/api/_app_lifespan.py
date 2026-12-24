@@ -544,7 +544,6 @@ def _make_lifespan(config: AppConfig):
         workspace_event_bridge = None
         stuck_session_sweeper = None
         session_messaging_sweeper = None
-        task_ask_reconciler = None
         tool_wait_reconciler = None
         watcher_manager = None
         mcp_task_bridge = None
@@ -895,34 +894,18 @@ def _make_lifespan(config: AppConfig):
             # Void orphaned ToolCallTask rows and their leases BEFORE the pool starts, so its first claim cycle sees a
             # clean table.
             await sweep_orphaned_tool_call_tasks(claim_engine, storage_provider)
-            from primer.bus.scheduler_tasks import (
-                TaskAskDecisionReconciler,
-                ToolWaitWakeReconciler,
-            )
-            from primer.claim.task_ask_reconcile import (
-                reconcile_staged_task_asks,
-            )
+            from primer.bus.scheduler_tasks import ToolWaitWakeReconciler
             from primer.claim.tool_wait_reconcile import (
                 reconcile_terminal_tool_wait_parks,
             )
 
-            # Repair accepted task-ask decisions before terminal tool-wait
-            # wake repair: a quarantine may make the task the final sibling.
-            await reconcile_staged_task_asks(
-                storage_provider, claim_engine, source="boot",
-            )
             await reconcile_terminal_tool_wait_parks(
                 storage_provider, claim_engine, source="boot",
-            )
-            task_ask_reconciler = TaskAskDecisionReconciler(
-                storage_provider=storage_provider,
-                claim_engine=claim_engine,
             )
             tool_wait_reconciler = ToolWaitWakeReconciler(
                 storage_provider=storage_provider,
                 claim_engine=claim_engine,
             )
-            task_ask_reconciler.start(coordinator.leader_elector)
             tool_wait_reconciler.start(coordinator.leader_elector)
 
         # Re-dispatch the webhook deliveries a crash left ``pending`` (senders never retry a 202). Runs with no claim
@@ -1159,7 +1142,6 @@ def _make_lifespan(config: AppConfig):
                 (wait_sweeper, "wait_sweeper"),
                 (stuck_session_sweeper, "stuck_session_sweeper"),
                 (session_messaging_sweeper, "session_messaging_sweeper"),
-                (task_ask_reconciler, "task_ask_reconciler"),
                 (tool_wait_reconciler, "tool_wait_reconciler"),
                 (timer_scheduler, "timer_scheduler"),
                 (yield_listener, "yield_listener"),

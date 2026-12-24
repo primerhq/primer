@@ -59,9 +59,11 @@ def test_the_flag_and_the_reserve_default_to_off_and_unset():
     assert cfg.tool_call_reserved_concurrency is None
 
 
-def test_human_task_gate_capability_cannot_be_enabled_before_p3():
-    with pytest.raises(ValueError, match="reserved until responder ordering P3"):
-        WorkerConfig(task_gate_human_decisions_enabled=True)
+def test_the_task_gate_switch_is_accepted_and_only_warns(caplog):
+    with caplog.at_level("WARNING", logger="primer.model.scheduler"):
+        cfg = WorkerConfig(task_gate_human_decisions_enabled=True)
+    assert cfg.task_gate_human_decisions_enabled is True
+    assert "task_gate_human_decisions_enabled does nothing" in caplog.text
 
 
 @pytest.mark.parametrize(

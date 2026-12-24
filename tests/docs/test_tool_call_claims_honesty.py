@@ -54,35 +54,27 @@ def test_flag_default_and_schema_description_keep_the_capability_guardrails() ->
     assert schema["default"] is False
     assert schema["description"] == description
     for marker in (
-        "Standalone non-gated agent batches are implemented",
+        "Agent-session rounds can run as jobs",
         "a batch with at least one claimable call takes the claims path only when",
         "born-terminal row for each notifying sibling",
         "all-notifying batch stays in-process and creates no ToolCallTask rows",
         "Default OFF",
         "graph binding executor is unsupported",
-        "GATED decisions are unwired",
         "Exact boot and leader-periodic reconciliation repairs marked terminal-batch wake loss",
         "pre-marker rows retain the 3600-second park-timeout compatibility boundary",
     ):
         assert marker in description
 
     human_field = WorkerConfig.model_fields["task_gate_human_decisions_enabled"]
-    human_schema = WorkerConfig.model_json_schema()["properties"]["task_gate_human_decisions_enabled"]
     assert human_field.default is False
-    assert human_schema["default"] is False
-    assert "not available yet" in (human_field.description or "")
+    assert "No effect" in (human_field.description or "")
 
 
-def test_s0_docs_and_code_disable_human_task_gate_surfaces() -> None:
+def test_docs_describe_the_waiting_jobs() -> None:
     claim_doc = _read("docs/dev/architecture/claim-machine.md")
-    worker_doc = _read("docs/dev/architecture/worker-system.md")
-    router = _read("primer/api/routers/tool_approval.py")
-    executor = _read("primer/worker/engine_handlers.py")
-    for content in (claim_doc, worker_doc):
-        assert "S0" in content
-        assert "responder ordering P3" in content
-    assert "if _task_gate_human_decisions_enabled(request):" in router
-    assert "not _task_gate_human_execution_enabled(pool)" in executor
+    for marker in ("**Waiting jobs.**", "parked_state.pending_task_gates", "resume_parked_call"):
+        assert marker in claim_doc
+    assert "**Waiting jobs.**" in _read("docs/dev/architecture/worker-system.md")
 
 
 def test_all_notifying_batches_are_documented_as_staying_out_of_the_claims_path() -> None:
@@ -101,7 +93,6 @@ def test_docs_name_every_surface_that_keeps_the_flag_off() -> None:
     claim_doc = _read("docs/dev/architecture/claim-machine.md")
     for marker in (
         "graph binding executor is unsupported",
-        "GATED decisions are unwired",
         "cancel fan-out",
         "nested subagent",
     ):

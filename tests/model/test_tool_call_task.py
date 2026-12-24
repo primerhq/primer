@@ -14,11 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from primer.model.common import dump_for_storage, stored_row_context
-from primer.model.tool_call_task import (
-    TaskGateRepairStage,
-    ToolCallTask,
-    ToolCallTaskState,
-)
+from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 
 
 def _now() -> datetime:
@@ -61,7 +57,7 @@ def test_constructs_with_a_valid_record_seq() -> None:
     )
     assert task.record_seq == 5
     assert task.state == ToolCallTaskState.QUEUED
-    assert task.gate_state is None
+    assert task.gate is None
     assert task.result_state is None
 
 
@@ -77,76 +73,56 @@ def _task(**extra) -> ToolCallTask:
 
 def test_the_executor_bookkeeping_fields_default_to_a_fresh_unowned_row() -> None:
     task = _task()
-    assert (task.attempts, task.gate_seq) == (0, 0)
+    assert task.attempts == 0
     assert task.claim_token is None
-    assert task.gate_occurrence_token is None
-    assert task.gate_resolution is None
-    assert task.gate_state_sha256 is None
-    assert task.repair_stage is TaskGateRepairStage.NONE
+    assert task.gate is None
+    assert task.wakes == {}
     assert task.materialized_at is None
 
 
-@pytest.mark.parametrize("field", ["attempts", "gate_seq"])
-def test_the_counters_reject_a_negative_value(field) -> None:
+def test_the_counter_rejects_a_negative_value() -> None:
     with pytest.raises(ValidationError):
-        _task(**{field: -1})
+        _task(attempts=-1)
 
 
 def test_a_row_stored_before_the_fields_existed_still_loads() -> None:
     """Rows written by the park handlers on main carry none of the new keys."""
     stored = dump_for_storage(_task())
-    for key in (
-        "attempts", "claim_token", "gate_seq", "gate_occurrence_token",
-        "gate_resolution", "gate_state_sha256", "repair_stage",
-        "materialized_at",
-    ):
+    for key in ("attempts", "claim_token", "gate", "wakes", "materialized_at"):
         del stored[key]
     loaded = ToolCallTask.model_validate(stored, context=stored_row_context())
-    assert (
-        loaded.attempts,
-        loaded.claim_token,
-        loaded.gate_seq,
-        loaded.gate_occurrence_token,
-        loaded.gate_resolution,
-        loaded.gate_state_sha256,
-        loaded.repair_stage,
-        loaded.materialized_at,
-    ) == (0, None, 0, None, None, None, TaskGateRepairStage.NONE, None)
+    assert (loaded.attempts, loaded.claim_token, loaded.gate, loaded.wakes, loaded.materialized_at) == (
+        0, None, None, {}, None,
+    )
+
+
+def test_a_row_stored_with_the_removed_gate_fields_still_loads() -> None:
+    """A gate used to be spread over fields the model no longer has."""
+    task = _task()
+    stored = dump_for_storage(task) | {
+        "gate_event_key": "tool_approval:sess-1:x:tool:1:1",
+        "gate_until": None,
+        "gate_occurrence_token": "a" * 32,
+        "gate_resolution": {"schema_version": 1},
+        "gate_state": {"kind": "approval"},
+        "gate_state_sha256": "b" * 64,
+        "repair_stage": "projected",
+        "gate_seq": 2,
+    }
+    assert ToolCallTask.model_validate(stored, context=stored_row_context()) == task
 
 
 def test_the_new_fields_round_trip_through_the_stored_json() -> None:
-    task = _task(attempts=3, claim_token="wrk-1:2026-10-05T00:00:00+00:00:ab12cd34", gate_seq=2,
-                 gate_occurrence_token="a" * 32,
-                 gate_resolution={"schema_version": 1},
-                 gate_state_sha256="b" * 64,
-                 repair_stage=TaskGateRepairStage.PROJECTED,
-                 materialized_at=_now())
+    task = _task(
+        attempts=3,
+        claim_token="wrk-1:2026-10-05T00:00:00+00:00:ab12cd34",
+        gate={"tool_call_id": "w:tool:1:1"},
+        wakes={"tool_approval:sess-1:w:tool:1:1": {"decision": "approved"}},
+        materialized_at=_now(),
+    )
     assert ToolCallTask.model_validate(
         dump_for_storage(task), context=stored_row_context(),
     ) == task
-
-
-def test_task_gate_repair_fields_are_storage_only() -> None:
-    task = _task(
-        gate_state_sha256="b" * 64,
-        repair_stage=TaskGateRepairStage.RECEIPT_STAGED,
-    )
-    public = task.model_dump(mode="json")
-    schema = ToolCallTask.model_json_schema(mode="serialization")
-    stored = dump_for_storage(task)
-
-    assert "gate_state_sha256" not in public
-    assert "repair_stage" not in public
-    assert "gate_state_sha256" not in schema["properties"]
-    assert "repair_stage" not in schema["properties"]
-    assert stored["gate_state_sha256"] == "b" * 64
-    assert stored["repair_stage"] == "receipt_staged"
-
-
-@pytest.mark.parametrize("token", ["", "A" * 32, "g" * 32, "a" * 31, "a" * 33])
-def test_gate_occurrence_token_is_canonical_lowercase_hex(token) -> None:
-    with pytest.raises(ValidationError):
-        _task(gate_occurrence_token=token)
 
 
 # ---- session-qualified identity (S1b) -------------------------------------------------------------------
