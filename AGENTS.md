@@ -258,3 +258,25 @@ reason rather than skipping it silently.
 - Every relative markdown link from `AGENTS.md` or `docs/dev/` must resolve.
 - Keep `AGENTS.md` and the architecture/subsystem docs in sync with the code:
   the hygiene suite asserts the architecture and subsystem doc sets exist.
+
+---
+
+## 7. Keep it small
+
+- **Comments and docstrings** say why, a limit or a danger, in at most five
+  lines. They do not retell the code, its history or an argument with a
+  reviewer. A rule about locks, order or crash safety is stated in one or two
+  lines; if it needs more, the long form goes to its page in `docs/dev/`.
+- **No ticket, review, spec, plan or pull request numbers** in code, tests or
+  docs. Git has them.
+- **Tests:** before you write one, look for a table it can join. Test a
+  behaviour once, at the lowest level that shows it.
+- **Every change** says in its pull request what it removed or made unnecessary,
+  and removes it in the same pull request.
+- **Reuse** before you write: a helper, a fake or a fixture that exists is used,
+  not copied.
+- **Unfinished work** is not merged switched off without a date by which it is
+  finished or removed, written in the pull request.
+- `scripts/check_growth.py` (part of the CI lint job) holds three counts that
+  may only go down. When a change lowers one, lower its limit in the same pull
+  request. Raising a limit needs a reason in the pull request.

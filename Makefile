@@ -32,6 +32,7 @@ test: ## Run the narrowed unit sweep (docs/e2e/distributed/ui_e2e/integration ex
 
 lint: ## Lint with ruff (matches the CI lint job)
 	uv run ruff check .
+	uv run python scripts/check_growth.py
 
 fmt: ## Auto-fix lint findings and sort/format what ruff can fix safely
 	uv run ruff check --fix .
