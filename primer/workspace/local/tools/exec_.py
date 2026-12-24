@@ -14,7 +14,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
-from primer.common.process_group import NEW_SESSION, kill_process_group
+from primer.common.process_group import NEW_SESSION, kill_process_group, start_to_the_end
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.model.workspace import WorkspaceTemplate
 from primer.workspace._locks import WorkspaceLockTable
@@ -231,23 +231,23 @@ class Exec(WorkspaceTool):
             # (and the timeout waiting for them, since they hold the pipes). The lock is released only after the
             # kill, so a stopped command no longer runs on without it.
             if confined:
-                proc = await asyncio.create_subprocess_exec(
+                proc = await start_to_the_end(asyncio.create_subprocess_exec(
                     *argv,
                     cwd=str(cwd),
                     env=proc_env,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     **NEW_SESSION,
-                )
+                ))
             else:
-                proc = await asyncio.create_subprocess_shell(
+                proc = await start_to_the_end(asyncio.create_subprocess_shell(
                     args.command,
                     cwd=str(cwd),
                     env=proc_env,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     **NEW_SESSION,
-                )
+                ))
             finished = False
             try:
                 stdout, stderr, dropped = await asyncio.wait_for(

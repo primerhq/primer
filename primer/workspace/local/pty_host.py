@@ -32,6 +32,7 @@ import termios
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from primer.common.process_group import start_to_the_end
 from primer.model.workspace import WorkspaceTemplate
 from primer.workspace.local.confine import (
     confine,
@@ -219,7 +220,7 @@ class LocalPtySession:
 
         try:
             _set_winsize(master_fd, self._cols, self._rows)
-            self._proc = await asyncio.create_subprocess_exec(
+            self._proc = await start_to_the_end(asyncio.create_subprocess_exec(
                 *cmd,
                 stdin=slave_fd,
                 stdout=slave_fd,
@@ -227,7 +228,7 @@ class LocalPtySession:
                 cwd=str(self._root),
                 env=proc_env,
                 preexec_fn=_child_preexec,
-            )
+            ))
         finally:
             os.close(slave_fd)
 

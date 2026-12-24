@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
+from primer.common.process_group import kill_process_group, start_to_the_end
 from primer.int.workspace import Workspace
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
 from primer.model.workspace_session import (
@@ -656,14 +657,14 @@ class LocalWorkspace(Workspace):
         # minimal base: PATH only. Merging ``os.environ`` here let a diagnostic command read the primer process's secrets.
         proc_env = {"PATH": os.environ.get("PATH") or os.defpath, **self._env}
         try:
-            proc = await asyncio.create_subprocess_exec(
+            proc = await start_to_the_end(asyncio.create_subprocess_exec(
                 *argv,
                 cwd=str(self._root),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=proc_env,
                 **kwargs,
-            )
+            ))
         except (FileNotFoundError, PermissionError, NotADirectoryError) as exc:
             # What a shell reports for a program it cannot run (127: not found, 126: not executable).
             missing = isinstance(exc, FileNotFoundError)
@@ -673,10 +674,12 @@ class LocalWorkspace(Workspace):
                 exit_code=127 if missing else 126,
                 duration_seconds=time.perf_counter() - start,
             )
+        finished = False
         try:
             stdout_b, stderr_b = await asyncio.wait_for(
                 proc.communicate(), timeout=timeout_seconds,
             )
+            finished = True
             exit_code = proc.returncode if proc.returncode is not None else -1
             duration = time.perf_counter() - start
         except TimeoutError:
@@ -706,6 +709,11 @@ class LocalWorkspace(Workspace):
             except Exception:  # noqa: BLE001
                 stdout_b, stderr_b = b"", b""
             exit_code = -1
+        finally:
+            # A cancel, the timeout, anything but the command finishing: kill the whole group, as ``exec`` does. A job
+            # that a finished command left behind is left alone.
+            if not finished:
+                await kill_process_group(proc)
         return WorkspaceDiagnosticResult(
             stdout=stdout_b.decode("utf-8", errors="replace"),
             stderr=stderr_b.decode("utf-8", errors="replace"),
