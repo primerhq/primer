@@ -85,7 +85,6 @@ operator running Slack alone sees that rather than a bare "no".
 | `primer/common/optional.py` | `EXTRA_MODULES`, `CHANNEL_PLATFORM_MODULES`, `has_extra`, `channel_platforms`, `install_hint`, `require_extra`, and the `_find_spec` test seam |
 | `primer/api/routers/capabilities.py` | `GET /v1/capabilities` |
 | `ui/foundation/capabilities.js` | `useCapabilities`, `capabilityHint`, `extraInstalled`, `CapabilityGate`, `EXTRA_FOR_PROVIDER_TYPE` |
-| `scripts/measure_install.sh` | installed-size measurement per target |
 | `pyproject.toml` | the extras themselves plus the `[tool.importlinter]` contracts |
 | `.github/workflows/ci.yml` | the `core-install` lane and the `lint-imports` step |
 
@@ -211,7 +210,7 @@ them on the extra being present, and leave the fallback tests ungated.
   counts now need `primer-ai[huggingface]`; core installs degrade to the
   character heuristic.
 - **Core dependency audit (2026-08-09).** A core install measures 345M of
-  site-packages, via `scripts/measure_install.sh`. The rest of the heavy
+  site-packages. The rest of the heavy
   core dependencies were examined and kept, each because it serves an
   always-on path: `mini-racer` transpiles the console JSX bundle at
   startup, `grpcio` backs the OTLP gRPC span exporter, `trafilatura`
