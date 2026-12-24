@@ -112,7 +112,7 @@ async def wait_for_job_state(schema: str, session_id: str, name: str, state: str
     """Wait until the job that runs the tool ``name`` is ``state``."""
     deadline = time.monotonic() + timeout_s
     seen = None
-    conn = await asyncpg.connect(postgres_url())
+    conn = await asyncpg.connect(server_database_url())
     try:
         while time.monotonic() < deadline:
             seen = await conn.fetchval(
