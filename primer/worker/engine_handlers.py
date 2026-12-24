@@ -602,13 +602,14 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
 
-    if claimed_row.started_at is not None:
+    # A plain answer to a gate sets no ``started_at``, but its result may be in the log already.
+    if claimed_row.started_at is not None or claimed_row.gate is not None:
         done = await _logged_result(pool, session.workspace_id, claimed_row)
         if done is not None:
             logger.warning("tool-call task %s: its call had finished; it ends with the result in the log", task.id)
             await _release_with_result(pool, engine_lease, token, claimed_row.attempts, done)
             return
-        if not claimed_row.repeatable:
+        if claimed_row.started_at is not None and not claimed_row.repeatable:
             logger.warning("tool-call task %s: its worker stopped during the call; answered as unclear, not repeated", task.id)
             await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _INTERRUPTED_CALL_TEXT)
             return
