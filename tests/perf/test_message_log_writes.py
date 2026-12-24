@@ -29,15 +29,15 @@ async def _run(tmp_path, append_only: bool, monkeypatch):
         for i in range(1000):  # a 2 MB log
             await workspace.append_message_line(session.session_id, (user_message(f"{i} {chunk}").model_dump_json() + "\n").encode())
         written = {"whole": 0, "appended": 0}
-        real_write, real_append = state_mod._write_atomic, state_mod._append_bytes
+        real_write, real_append = state_mod.rooted.write, state_mod.rooted.append
 
-        def counting_write(target, content):
-            written["whole"] += len(content.encode() if isinstance(content, str) else content) if target.name == "messages.jsonl" else 0
-            return real_write(target, content)
+        def counting_write(root, target, data, **kw):
+            written["whole"] += len(data) if target.name == "messages.jsonl" else 0
+            return real_write(root, target, data, **kw)
 
-        def counting_append(target, data):
+        def counting_append(root, target, data, **kw):
             written["appended"] += len(data)
-            return real_append(target, data)
+            return real_append(root, target, data, **kw)
 
         git_calls = []
         real_exec = asyncio.create_subprocess_exec
@@ -46,8 +46,8 @@ async def _run(tmp_path, append_only: bool, monkeypatch):
             git_calls.append(args[3] if len(args) > 3 else args)
             return await real_exec(*args, **kw)
 
-        monkeypatch.setattr(state_mod, "_write_atomic", counting_write)
-        monkeypatch.setattr(state_mod, "_append_bytes", counting_append)
+        monkeypatch.setattr(state_mod.rooted, "write", counting_write)
+        monkeypatch.setattr(state_mod.rooted, "append", counting_append)
         monkeypatch.setattr(state_mod.asyncio, "create_subprocess_exec", counting_exec)
         await env.ex._persist_turn([user_message("next question"), assistant_message("the answer")])
         await session.append_instruction("a steer")

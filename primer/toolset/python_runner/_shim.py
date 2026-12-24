@@ -78,6 +78,7 @@ def _apply_seccomp(allow_network):
     SCMP_ACT_ENOSYS = 0x00050000 | ENOSYS
     SCMP_CMP_NE = 1
     SCMP_CMP_MASKED_EQ = 7
+    SOCK_DGRAM_BIT = 0x2            # set in SOCK_DGRAM (2) and SOCK_RAW (3), not in SOCK_STREAM or SOCK_SEQPACKET
     CLONE_THREAD = 0x00010000
     AF_UNIX = 1                     # 1 on every arch libseccomp supports
 
@@ -93,6 +94,8 @@ def _apply_seccomp(allow_network):
         "mount", "umount2", "pivot_root", "chroot",
         "init_module", "finit_module", "delete_module",
         "kexec_load", "reboot", "swapon", "swapoff",
+        # Denied whatever allow_network says.
+        "io_uring_setup", "io_uring_enter", "io_uring_register",
     ]
     if not allow_network:
         # socketpair() is deliberately NOT denied: asyncio builds its event loop
@@ -103,10 +106,9 @@ def _apply_seccomp(allow_network):
             "connect", "bind", "listen", "accept", "accept4",
             "sendto", "sendmsg", "recvfrom", "recvmsg",
             # The named 2026-11-23 bypasses (5.10): sendmmsg (which also opens
-            # TCP with MSG_FASTOPEN) and io_uring both move bytes without any
-            # of the syscalls above.
+            # TCP with MSG_FASTOPEN) moves bytes without any of the syscalls
+            # above.
             "sendmmsg", "recvmmsg",
-            "io_uring_setup", "io_uring_enter", "io_uring_register",
         ]
 
     lib.seccomp_init.restype = ctypes.c_void_p
@@ -163,22 +165,25 @@ def _apply_seccomp(allow_network):
                 ctypes.c_int(nr), ctypes.c_uint(0),
             ) != 0:
                 return "failed"
-        if not allow_network:
-            # read()/write() on an existing fd cannot be judged by family, so
-            # the network is closed at creation: socket() is refused for every
-            # family except AF_UNIX (it is how asyncio builds its event-loop
-            # self-pipe, and it carries no network bytes). Round 1 of 2026-11-23:
-            # the earlier allow-list of AF_INET/AF_INET6 left AF_NETLINK,
-            # AF_PACKET and AF_VSOCK creatable. family is argument 0 on every
-            # arch libseccomp supports.
-            nr = lib.seccomp_syscall_resolve_name(b"socket")
-            if nr >= 0:
-                not_unix = _ArgCmp(0, SCMP_CMP_NE, AF_UNIX, 0)
-                if lib.seccomp_rule_add_array(
-                    ctypes.c_void_p(ctx), ctypes.c_uint32(SCMP_ACT_ERRNO),
-                    ctypes.c_int(nr), ctypes.c_uint(1), ctypes.byref(not_unix),
-                ) != 0:
-                    return "failed"
+        # What a tool may not reach is refused when the socket is made. family is argument 0 on every arch libseccomp
+        # supports.
+        # Network off: every family except AF_UNIX (it is how asyncio builds its event-loop self-pipe, and connect is
+        # denied above). Round 1 of 2026-11-23: the earlier allow-list of AF_INET/AF_INET6 left AF_NETLINK, AF_PACKET and
+        # AF_VSOCK creatable.
+        # Network on: AF_UNIX, so the tool reaches the network and not the programs of this host that listen on a local
+        # socket.
+        refused = [("socket", _ArgCmp(0, SCMP_CMP_MASKED_EQ, 0xFFFFFFFF, AF_UNIX)
+                    if allow_network else _ArgCmp(0, SCMP_CMP_NE, AF_UNIX, 0))]
+        if allow_network:
+            # socketpair() stays for asyncio, stream and seqpacket pairs only.
+            refused.append(("socketpair", _ArgCmp(1, SCMP_CMP_MASKED_EQ, SOCK_DGRAM_BIT, SOCK_DGRAM_BIT)))
+        for sysname, cmp in refused:
+            nr = lib.seccomp_syscall_resolve_name(sysname.encode())
+            if nr >= 0 and lib.seccomp_rule_add_array(
+                ctypes.c_void_p(ctx), ctypes.c_uint32(SCMP_ACT_ERRNO),
+                ctypes.c_int(nr), ctypes.c_uint(1), ctypes.byref(cmp),
+            ) != 0:
+                return "failed"
         if lib.seccomp_load(ctypes.c_void_p(ctx)) != 0:
             return "failed"
         return "loaded"

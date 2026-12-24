@@ -9,6 +9,9 @@ pattern ends in a bad request that names its cause instead of stalling the call.
 from __future__ import annotations
 
 import asyncio
+import io
+import os
+import stat
 from pathlib import Path
 from typing import ClassVar
 
@@ -23,6 +26,7 @@ from primer.common.user_regex import (
 )
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import (
     TOOL_RESULT_CAP_BYTES,
     resolve_workspace_path,
@@ -105,15 +109,17 @@ class Read(WorkspaceTool):
     async def execute(self, args: BaseModel, ctx: ToolCallContext) -> ToolResult:
         assert isinstance(args, ReadArgs)
         target = resolve_workspace_path(self._root, args.path)
-        if not target.exists():
-            raise NotFoundError(f"{args.path!r} not found")
-        if not target.is_file():
-            raise BadRequestError(f"{args.path!r} is not a file")
-
-        # Binary sniff first: avoid loading a 2 GB binary into memory.
-        sample = await asyncio.to_thread(_read_head_bytes, target, _BINARY_SNIFF_BYTES)
+        try:
+            found = await asyncio.to_thread(rooted.lstat, self._root, target)
+            if found is None:
+                raise NotFoundError(f"{args.path!r} not found")
+            if not stat.S_ISREG(found.st_mode):
+                raise BadRequestError(f"{args.path!r} is not a file")
+            # Binary sniff first: avoid loading a 2 GB binary into memory.
+            sample, size = await asyncio.to_thread(_read_head_bytes, self._root, target, _BINARY_SNIFF_BYTES)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{args.path!r} goes through a link") from exc
         if _looks_binary(sample):
-            size = await asyncio.to_thread(lambda: target.stat().st_size)
             ctx.session.mark_read(args.path)
             return ToolResult(
                 output=f"<binary file: {size} bytes>",
@@ -142,10 +148,12 @@ class Read(WorkspaceTool):
         )
         try:
             lines, cut, had_more, line_cut, dropped = await asyncio.to_thread(
-                _read_window, target, args.offset, args.limit, rx, budget
+                _read_window, self._root, target, args.offset, args.limit, rx, budget
             )
         except UserRegexTimeout as exc:
             raise BadRequestError(str(exc)) from exc
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{args.path!r} goes through a link") from exc
         formatted = "\n".join(lines)
         ctx.session.mark_read(args.path)
 
@@ -165,12 +173,14 @@ class Read(WorkspaceTool):
         return ToolResult(output=output, truncated=truncated)
 
 
-def _read_head_bytes(path: Path, n: int) -> bytes:
-    with path.open("rb") as fh:
-        return fh.read(n)
+def _read_head_bytes(root: Path, path: Path, n: int) -> tuple[bytes, int]:
+    """The first ``n`` bytes of the file and its size."""
+    with rooted.open_read(root, path) as fh:
+        return fh.read(n), os.fstat(fh.fileno()).st_size
 
 
 def _read_window(
+    root: Path,
     path: Path,
     offset: int,
     limit: int | None,
@@ -213,7 +223,7 @@ def _read_window(
     dropped = False
     window_lines = 0
     idx = -1
-    with path.open(encoding="utf-8", errors="replace", newline=None) as fh:
+    with io.TextIOWrapper(rooted.open_read(root, path), encoding="utf-8", errors="replace", newline=None) as fh:
         while True:
             piece = fh.readline(_LINE_READ_CHARS)
             if not piece:

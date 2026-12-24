@@ -15,7 +15,7 @@ import pytest
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.workspace import ResourceLimits, WorkspaceTemplate
 from primer.workspace import LocalWorkspace
-from primer.workspace.local.workspace import _atomic_write_bytes
+from primer.workspace.local import rooted
 
 
 def _tpl() -> WorkspaceTemplate:
@@ -181,7 +181,7 @@ async def test_moving_a_regular_file_and_directory_still_works(ws):
 def test_a_new_file_gets_the_mode_a_plain_open_would(tmp_path, umask, expected):
     old = os.umask(umask)
     try:
-        _atomic_write_bytes(tmp_path / "new.txt", b"x")
+        rooted.write(tmp_path, tmp_path / "new.txt", b"x")
         (tmp_path / "plain.txt").write_bytes(b"x")
     finally:
         os.umask(old)
@@ -194,6 +194,6 @@ def test_an_overwritten_file_keeps_its_mode(tmp_path):
     target.write_bytes(b"old")
     target.chmod(0o755)
 
-    _atomic_write_bytes(target, b"new")
+    rooted.write(tmp_path, target, b"new")
 
     assert stat.S_IMODE(target.stat().st_mode) == 0o755 and target.read_bytes() == b"new"

@@ -607,7 +607,9 @@ class AgentSession:
         local path -> None (callers rely on create-on-write).
         """
         state_path = getattr(self._state, "path", None)
-        return state_path.parent if state_path is not None else None
+        if state_path is None:
+            return None
+        return getattr(self._state, "root", None) or state_path.parent
 
     @property
     def workspace_tools(self) -> list["WorkspaceTool"]:

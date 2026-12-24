@@ -26,13 +26,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import shutil
+import stat
 import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from primer.workspace.local import rooted
 
 
 logger = logging.getLogger(__name__)
@@ -109,6 +111,7 @@ class LocalTruncationStore:
         max_lines: int = _DEFAULT_MAX_LINES,
         max_bytes: int = _DEFAULT_MAX_BYTES,
         retention: timedelta = _DEFAULT_RETENTION,
+        workspace_root: Path | None = None,
     ) -> None:
         if max_lines < 1:
             raise ValueError("max_lines must be >= 1")
@@ -118,12 +121,14 @@ class LocalTruncationStore:
             raise ValueError("retention must be positive")
 
         self._root = Path(root)
+        #: File operations below ``.tmp/`` start at the workspace root, so no link on the way down is followed.
+        self._workspace_root = Path(workspace_root) if workspace_root is not None else self._root.parent
         self._max_lines = max_lines
         self._max_bytes = max_bytes
         self._retention = retention
         self._counter = 0
         self._counter_lock = asyncio.Lock()
-        self._root.mkdir(parents=True, exist_ok=True)
+        self._own_folder(self._root)
 
     # ---- public surface --------------------------------------------------
 
@@ -190,10 +195,15 @@ class LocalTruncationStore:
         """
         _validate_session_id(session_id)
         session_dir = self._root / session_id
-        session_dir.mkdir(parents=True, exist_ok=True)
         filename = await self._next_filename()
         path = session_dir / filename
-        await asyncio.to_thread(path.write_text, text, encoding="utf-8")
+
+        def _store() -> None:
+            self._own_folder(self._root)
+            self._own_folder(session_dir)
+            rooted.write(self._workspace_root, path, text.encode("utf-8"))
+
+        await asyncio.to_thread(_store)
         logger.debug(
             "LocalTruncationStore wrote cache file",
             extra={
@@ -212,22 +222,7 @@ class LocalTruncationStore:
         coming again would just have to re-create the directory.
         """
         cutoff_nanos = time.time_ns() - int(self._retention.total_seconds() * 1_000_000_000)
-        removed = 0
-        if not self._root.exists():
-            return 0
-        for session_dir in await asyncio.to_thread(_list_subdirs, self._root):
-            for entry in await asyncio.to_thread(_list_files, session_dir):
-                match = _FILENAME_PATTERN.match(entry.name)
-                if match is None:
-                    continue
-                file_nanos = int(match.group(1))
-                if file_nanos < cutoff_nanos:
-                    try:
-                        await asyncio.to_thread(entry.unlink)
-                        removed += 1
-                    except FileNotFoundError:
-                        # Concurrent cleanup beat us to it; fine.
-                        pass
+        removed = await asyncio.to_thread(self._sweep, cutoff_nanos)
         if removed:
             logger.info(
                 "LocalTruncationStore retention sweep removed cache files",
@@ -245,11 +240,10 @@ class LocalTruncationStore:
         """
         _validate_session_id(session_id)
         session_dir = self._root / session_id
-        if not session_dir.exists():
+        if await asyncio.to_thread(rooted.lstat, self._workspace_root, session_dir) is None:
             return 0
-        files = await asyncio.to_thread(_list_files, session_dir)
-        count = sum(1 for f in files if _FILENAME_PATTERN.match(f.name) is not None)
-        await asyncio.to_thread(shutil.rmtree, session_dir)
+        count = sum(1 for name in await asyncio.to_thread(self._files, session_dir) if _FILENAME_PATTERN.match(name) is not None)
+        await asyncio.to_thread(rooted.rmtree, self._workspace_root, session_dir)
         logger.info(
             "LocalTruncationStore reaped session cache directory",
             extra={"session_id": session_id, "removed": count},
@@ -273,6 +267,39 @@ class LocalTruncationStore:
         return asyncio.create_task(self._background_loop(interval_seconds))
 
     # ---- internals -------------------------------------------------------
+
+    def _own_folder(self, folder: Path) -> None:
+        """Make ``folder``, one of the store's own: a link left in its place is removed, never followed."""
+        rooted.drop_link(self._workspace_root, folder)
+        rooted.makedirs(self._workspace_root, folder)
+
+    def _files(self, session_dir: Path) -> list[str]:
+        """The regular files of one session's folder; none for a folder that is not there or is not one."""
+        try:
+            return [name for name, info in rooted.listdir(self._workspace_root, session_dir) if stat.S_ISREG(info.st_mode)]
+        except OSError:
+            return []
+
+    def _sweep(self, cutoff_nanos: int) -> int:
+        try:
+            sessions = rooted.listdir(self._workspace_root, self._root)
+        except OSError:
+            return 0
+        removed = 0
+        for session_id, info in sessions:
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            session_dir = self._root / session_id
+            for name in self._files(session_dir):
+                match = _FILENAME_PATTERN.match(name)
+                if match is None or int(match.group(1)) >= cutoff_nanos:
+                    continue
+                try:
+                    rooted.unlink(self._workspace_root, session_dir / name)
+                    removed += 1
+                except OSError:  # gone already, or swapped for a link: one folder does not stop the sweep
+                    continue
+        return removed
 
     async def _next_filename(self) -> str:
         """Return a fresh ``tool_<nanos>_<counter>.txt`` name."""
@@ -345,14 +372,6 @@ def _build_preview(
         f"to view specific sections."
     )
     return preview + hint
-
-
-def _list_subdirs(root: Path) -> list[Path]:
-    return [entry for entry in root.iterdir() if entry.is_dir()]
-
-
-def _list_files(directory: Path) -> list[Path]:
-    return [entry for entry in directory.iterdir() if entry.is_file()]
 
 
 __all__ = [
