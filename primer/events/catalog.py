@@ -10,6 +10,7 @@ ACTION_EVENT_TYPES: frozenset[str] = frozenset({
     "session.messaged",
     "session.replied",
     "session.parked",
+    "session.gate_opened",
     "session.resumed",
     "session.ended",
     "session.turn_failed",

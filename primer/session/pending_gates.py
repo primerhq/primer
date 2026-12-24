@@ -41,6 +41,10 @@ Known, accepted gap: a checkpoint written before 575c9b1d can carry a
 shape, which this module does not reproduce) -- verified real but not
 worth a fallback here: that pre-575c9b1d window was brief and no park
 from it survived into this deployment.
+
+A round of tool jobs is the third shape: its blob has no ``yielded``, and the gates its jobs wait on are listed at
+``parked_state[PENDING_TASK_GATES]``, already in this module's entry shape, plus ``task_id`` and ``deadline``
+(:func:`primer.session.task_gates.project_task_gates`).
 """
 
 from __future__ import annotations
@@ -51,10 +55,14 @@ from typing import Any
 
 from primer.model.yield_ import gate_id_of, parse_wait_deadline, wake_gate_id_of
 from primer.session.gate_token import gate_token_matches
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.session.yields import _tool_call_id_for
 
 
 logger = logging.getLogger(__name__)
+
+PENDING_TASK_GATES = "pending_task_gates"
+"""Where a session parked on a round of tool jobs lists the gates its jobs wait on."""
 
 
 def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
@@ -80,8 +88,15 @@ def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
     order, so callers that only look at ``[0]`` see the same "primary"
     entry that endpoint already projects today.
 
+    A round of tool jobs adds one entry per gate its jobs wait on (see :data:`PENDING_TASK_GATES`), after the above.
+
     Returns ``[]`` for an unparked/empty blob.
     """
+    return [*_park_gates(blob), *(dict(entry) for entry in blob.get(PENDING_TASK_GATES) or [])]
+
+
+def _park_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
+    """The entries of the park itself, not of the jobs it waits for."""
     checkpoint = blob.get("graph_checkpoint")
     if checkpoint:
         entries: list[dict[str, Any]] = []
@@ -119,21 +134,28 @@ def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
 def pending_key_deadlines(session: Any) -> dict[str, datetime]:
     """When each key of a parked session's park is due (GR-4), for the timer and timeout sweeps.
 
-    A graph park's pending entry carries its own ``deadline``. The primary key, when no entry gives it one, is due at the row's
-    ``parked_until`` (a single park, or a graph park written before entries carried a deadline). Any other key (a co-pending ``tool_wait``
-    batch, or an entry of such an older park) has no deadline here, and neither has an entry whose key the row does not wait on.
+    A graph park's pending entry, and a job's gate, carry their own ``deadline``. The primary key of a park that is not a round of tool
+    jobs, when no entry gives it one, is due at the row's ``parked_until`` (a single park, or a graph park written before entries carried
+    a deadline). Any other key (a ``tool_wait`` batch, or an entry of such an older park) has no deadline here, and neither has an entry
+    whose key the row does not wait on. The key of a round of tool jobs is never due: its ``parked_until`` is the earliest of its jobs'
+    gate deadlines.
     """
     out: dict[str, datetime] = {}
     waited = {*(session.parked_event_keys or []), session.parked_event_key}
-    checkpoint = (getattr(session, "parked_state", None) or {}).get("graph_checkpoint") or {}
-    for entry in [*(checkpoint.get("pending_toolcalls") or []), *(checkpoint.get("pending_agent_yields") or [])]:
+    blob = getattr(session, "parked_state", None) or {}
+    checkpoint = blob.get("graph_checkpoint") or {}
+    for entry in [
+        *(checkpoint.get("pending_toolcalls") or []),
+        *(checkpoint.get("pending_agent_yields") or []),
+        *(blob.get(PENDING_TASK_GATES) or []),
+    ]:
         if not isinstance(entry, dict):
             continue
         key = entry.get("parked_event_key") or entry.get("event_key")
         deadline = parse_wait_deadline(entry.get("deadline"))
         if key in waited and deadline is not None:
             out[key] = min(deadline, out.get(key, deadline))
-    if session.parked_event_key and session.parked_until is not None:
+    if session.parked_event_key and session.parked_until is not None and not is_tool_wait_park(blob):
         out.setdefault(session.parked_event_key, session.parked_until)
     return out
 
@@ -269,6 +291,7 @@ def resolve_pending_gate(
 
 
 __all__ = [
+    "PENDING_TASK_GATES",
     "enumerate_pending_gates",
     "fired_key_names_a_pending_entry",
     "gate_is_decided",

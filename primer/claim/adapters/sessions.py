@@ -11,7 +11,7 @@ from primer.int.storage import Storage
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.workspace_session import SessionStatus
 from primer.model.workspace_refusal import WorkspaceRefusedError
-from primer.session.tool_wait_batches import strict_batches_referenced_by_park
+from primer.session.tool_wait_batches import is_tool_wait_park, strict_batches_referenced_by_park
 from primer.storage import raw_generation
 
 if TYPE_CHECKING:
@@ -38,8 +38,11 @@ class SessionClaimAdapter(ClaimAdapter):
         session_storage: Storage | None,
         workspace_registry: "WorkspaceRegistry | None" = None,
         event_bus: "EventBus | None" = None,
+        task_storage: Storage | None = None,
     ) -> None:
         self._storage = session_storage
+        # A park on a round of jobs lists the gates of the jobs already waiting (primer.session.task_gates).
+        self._task_storage = task_storage
         # 01a068ea: a workspace's I/O handle is resolved per-session (each
         # session belongs to its own workspace), so this adapter -- a
         # process-wide singleton spanning every workspace -- needs the
@@ -235,6 +238,11 @@ class SessionClaimAdapter(ClaimAdapter):
                 )
             else:
                 await self._repark_carrying_replies(entity_id, sess, conn, owned, p)
+            if self._task_storage is not None and is_tool_wait_park(p.parked_state):
+                # Lazy: the session package reaches back into the claim package.
+                from primer.session.task_gates import project_task_gates
+
+                await project_task_gates(self._storage, self._task_storage, entity_id, conn=conn)
             return
 
         # Preserve-park branch: the operator paused a resumable session (the

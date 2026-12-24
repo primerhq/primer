@@ -3699,19 +3699,30 @@ def _extract_yield_prompt(tool_name: str, metadata: dict) -> str:
     return ""
 
 
-def _tool_call_id_from_blob(blob: dict) -> str | None:
-    """Resolve the tool_call_id from a raw parked_state blob.
-
-    Mirrors the logic in ``yields.py::_tool_call_id_for``: top-level key
-    first, then fallback into ``yielded.resume_metadata``.
-    """
-    tcid = blob.get("tool_call_id")
-    if tcid:
-        return str(tcid)
-    yielded = blob.get("yielded") or {}
-    meta = yielded.get("resume_metadata") or {}
-    tcid = meta.get("tool_call_id")
-    return str(tcid) if tcid else None
+def _pending_item(sess: Any, gate: dict) -> dict:
+    """One open request of a parked session (an entry of ``primer.session.pending_gates``), as the workspace lists show it."""
+    metadata: dict = gate["resume_metadata"]
+    return {
+        "session_id": sess.id,
+        "kind": _extract_yield_kind(gate["kind"]),
+        "prompt": _extract_yield_prompt(gate["kind"], metadata),
+        "tool_call_id": gate["tool_call_id"],
+        # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
+        "gate_id": gate_id_of(metadata),
+        "parked_at": sess.parked_at.isoformat() if sess.parked_at is not None else None,
+        # Who may decide (P6 approver routing); None = anyone.
+        "approvers": metadata.get("approvers"),
+        "resume_metadata": {
+            # The literal gated call, so the decision card can show the command being judged (never a free-text question).
+            "original_call": metadata.get("original_call"),
+            # An ask_user park stamps this at yield time, so a card built from a list can offer discrete answers, not only free text.
+            "response_schema": metadata.get("response_schema"),
+            # A choices question: the card draws the options and posts the {choices, other} answer the respond route validates.
+            "choices": metadata.get("choices"),
+            "multiple": metadata.get("multiple"),
+            "allow_other": metadata.get("allow_other"),
+        },
+    }
 
 
 @yields_pending_router.get(
@@ -3747,9 +3758,10 @@ async def list_pending_yields(
             ]
         }
 
-    Only sessions with ``parked_status == "parked"`` are included; running
-    and ended sessions are excluded. Sessions from other workspaces are never
-    returned.
+    One item per open request: a session parked on several (a graph fan-out,
+    several tool jobs) has several, and one that only waits for running jobs
+    has none. A request already answered is not offered. Running and ended
+    sessions are excluded. Sessions from other workspaces are never returned.
     """
     from primer.model.storage import OffsetPage
     from primer.storage.q import Q
@@ -3758,7 +3770,7 @@ async def list_pending_yields(
     predicate = (
         Q(WorkspaceSession)
         .where("workspace_id", workspace_id)
-        .where("parked_status", "parked")
+        .where_in("parked_status", ["parked", "resumable"])
         .build()
     )
 
@@ -3771,51 +3783,7 @@ async def list_pending_yields(
             OffsetPage(offset=offset, length=page_size),
         )
         for sess in resp.items:
-            blob: dict = sess.parked_state or {}
-            yielded_blob: dict = blob.get("yielded") or {}
-            tool_name: str = yielded_blob.get("tool_name") or ""
-            metadata: dict = yielded_blob.get("resume_metadata") or {}
-
-            kind = _extract_yield_kind(tool_name)
-            prompt = _extract_yield_prompt(tool_name, metadata)
-            tcid = _tool_call_id_from_blob(blob)
-            parked_at = (
-                sess.parked_at.isoformat() if sess.parked_at is not None else None
-            )
-
-            items.append(
-                {
-                    "session_id": sess.id,
-                    "kind": kind,
-                    "prompt": prompt,
-                    "tool_call_id": tcid,
-                    # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
-                    "gate_id": gate_id_of(metadata),
-                    "parked_at": parked_at,
-                    # Who may decide (P6 approver routing); None = anyone.
-                    "approvers": metadata.get("approvers"),
-                    # The literal gated call, so the decision card can
-                    # show the command being judged (design section 8:
-                    # never a free-text question). BDD pass 2026-08-24.
-                    "resume_metadata": {
-                        "original_call": metadata.get("original_call"),
-                        # UX reconcile wave 5: an ask_user park stamps this
-                        # at yield time (_system_tools.py) and the
-                        # dedicated ask_user/pending route already returns
-                        # it (AskUserPendingResponse.response_schema) -
-                        # this route dropped it, so a card built from the
-                        # aggregate list could never offer discrete answer
-                        # options, only free text.
-                        "response_schema": metadata.get("response_schema"),
-                        # A choices question: the card draws the
-                        # options and posts the {choices, other} answer the
-                        # respond route validates (primer/model/ask_choices.py).
-                        "choices": metadata.get("choices"),
-                        "multiple": metadata.get("multiple"),
-                        "allow_other": metadata.get("allow_other"),
-                    },
-                }
-            )
+            items.extend(_pending_item(sess, gate) for gate in undecided_pending_gates(sess))
         if len(resp.items) < page_size:
             break
         offset += page_size
@@ -4438,7 +4406,8 @@ async def list_pending_attention(
     ``"ask"`` (``ask_user``), and ``"parked"`` (everything else parked
     pending a human -- ``watch_files``, ``sleep``, etc).
 
-    Only sessions with ``parked_status == "parked"`` are included. Items are
+    One item per open request: a session parked on several has several, and
+    one that only waits for running jobs has none. Items are
     ordered newest-first by the same timestamp exposed as ``created_at`` and
     capped at ``limit`` (default 100); ``total`` reports the full matching
     count regardless of the cap. A non-admin sees only the sessions of
@@ -4449,7 +4418,7 @@ async def list_pending_attention(
     from primer.storage.q import Q
     from primer.model.workspace_session import WorkspaceSession
 
-    predicate_q = Q(WorkspaceSession).where("parked_status", "parked")
+    predicate_q = Q(WorkspaceSession).where_in("parked_status", ["parked", "resumable"])
     if workspace_id is not None:
         predicate_q = predicate_q.where("workspace_id", workspace_id)
     nothing, predicate = await scope_to_readable_workspaces(
@@ -4481,44 +4450,35 @@ async def list_pending_attention(
 
     rows = []
     for sess in sessions:
-        blob: dict = sess.parked_state or {}
-        yielded_blob: dict = blob.get("yielded") or {}
-        tool_name: str = yielded_blob.get("tool_name") or ""
-
-        if tool_name == "_approval":
-            kind = "approval"
-        elif tool_name == "ask_user":
-            kind = "ask"
-        else:
-            kind = "parked"
-
         created_at = sess.parked_at if sess.parked_at is not None else sess.created_at
-
-        row = {
-            "workspace_id": sess.workspace_id,
-            "workspace_name": await _workspace_name(sess.workspace_id),
-            "session_id": sess.id,
-            "session_name": sess.name,
-            "kind": kind,
-            "agent_binding": sess.binding.model_dump(mode="json"),
-            # The console mirrors the rank floor before offering a human-input
-            # control. The server remains authoritative on the mutation.
-            "initiated_by": (
-                sess.initiated_by.model_dump(mode="json")
-                if sess.initiated_by is not None else None
-            ),
-            "created_at": created_at.isoformat(),
-            "tool_call_id": _tool_call_id_from_blob(blob),
-        }
-        metadata: dict = yielded_blob.get("resume_metadata") or {}
-        # The id of THIS gate (the primary one, like tool_call_id), sent back with the decision (C-033).
-        row["gate_id"] = gate_id_of(metadata)
-        if kind == "approval":
-            row["approval"] = _approval_preview(metadata.get("original_call"), _preview_stamp(metadata))
-            row["approvers"] = metadata.get("approvers")
-        else:
-            row["prompt"] = _attention_prompt(_extract_yield_prompt(tool_name, metadata))
-        rows.append((created_at, row))
+        for gate in undecided_pending_gates(sess):
+            tool_name: str = gate["kind"]
+            metadata: dict = gate["resume_metadata"]
+            kind = {"_approval": "approval", "ask_user": "ask"}.get(tool_name, "parked")
+            row = {
+                "workspace_id": sess.workspace_id,
+                "workspace_name": await _workspace_name(sess.workspace_id),
+                "session_id": sess.id,
+                "session_name": sess.name,
+                "kind": kind,
+                "agent_binding": sess.binding.model_dump(mode="json"),
+                # The console mirrors the rank floor before offering a human-input
+                # control. The server remains authoritative on the mutation.
+                "initiated_by": (
+                    sess.initiated_by.model_dump(mode="json")
+                    if sess.initiated_by is not None else None
+                ),
+                "created_at": created_at.isoformat(),
+                "tool_call_id": gate["tool_call_id"],
+                # The id of THIS gate, sent back with the decision (C-033).
+                "gate_id": gate_id_of(metadata),
+            }
+            if kind == "approval":
+                row["approval"] = _approval_preview(metadata.get("original_call"), _preview_stamp(metadata))
+                row["approvers"] = metadata.get("approvers")
+            else:
+                row["prompt"] = _attention_prompt(_extract_yield_prompt(tool_name, metadata))
+            rows.append((created_at, row))
 
     rows.sort(key=lambda row: row[0], reverse=True)
     items = [row[1] for row in rows]
@@ -4567,37 +4527,10 @@ async def list_session_pending_yields(
             f"Session {session_id!r} does not exist on workspace "
             f"{workspace_id!r}"
         )
-    items: list[dict] = []
-    if sess.parked_status in ("parked", "resumable"):
-        for gate in undecided_pending_gates(sess):
-            tool_name = gate["kind"]
-            metadata: dict = gate["resume_metadata"]
-            items.append({
-                "session_id": sess.id,
-                "kind": _extract_yield_kind(tool_name),
-                "prompt": _extract_yield_prompt(tool_name, metadata),
-                "tool_call_id": gate["tool_call_id"],
-                # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
-                "gate_id": gate_id_of(metadata),
-                # The wake key this gate waits on; None when the park recorded none.
-                "event_key": gate.get("event_key"),
-                "parked_at": (
-                    sess.parked_at.isoformat()
-                    if sess.parked_at is not None else None
-                ),
-                # Who may decide (P6 approver routing); None = anyone.
-                "approvers": metadata.get("approvers"),
-                # The literal gated call (see the aggregated route above).
-                "resume_metadata": {
-                    "original_call": metadata.get("original_call"),
-                    # UX reconcile wave 5 - see the aggregated route above.
-                    "response_schema": metadata.get("response_schema"),
-                    # A choices question - see the aggregated route above.
-                    "choices": metadata.get("choices"),
-                    "multiple": metadata.get("multiple"),
-                    "allow_other": metadata.get("allow_other"),
-                },
-            })
+    items = (
+        [_pending_item(sess, gate) for gate in undecided_pending_gates(sess)]
+        if sess.parked_status in ("parked", "resumable") else []
+    )
     return {"items": items}
 
 
