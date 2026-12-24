@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from primer.int.claim import Lease, ParkRequest, ReleaseOutcome
-from primer.model.chat import ToolResultPart
+from primer.model.chat import ToolCallPart, ToolResultPart
 from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import (
     SessionMessageKind,
@@ -36,6 +36,18 @@ def job_scope(task: ToolCallTask, token: str) -> str:
     return f"{task.scoped_call_id}:{token.rsplit(':', 1)[-1][:8]}"
 
 
+def _resumed_call(task: ToolCallTask, parked: Any) -> ToolCallPart:
+    """The call a reply lets ``task`` go on with: it decides whether a Stop may cut that off. An approved call is the one
+    the gate recorded (the inner one of ``call_tool``); a wait inside an agent is the job's own."""
+    metadata = {} if parked.frames else parked.yielded.resume_metadata or {}
+    original = metadata.get("original_call") or {}
+    name = original.get("name") or task.tool_name
+    via = metadata.get("via_call_tool") or {}
+    if via.get("toolset_id"):
+        name = f"{via['toolset_id']}__{name}"
+    return ToolCallPart(id=task.wire_call_id, name=name, arguments=original.get("arguments") or {})
+
+
 async def resume_job(
     pool: "WorkerPool",
     engine_lease: Lease,
@@ -46,9 +58,11 @@ async def resume_job(
     workspace: Any,
 ) -> None:
     """Go on with a job that waits, with the reply it was handed: the job ends with the call's result, or waits again."""
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL
     from primer.session.delegation import delegation_sink
     from primer.session.task_gates import gate_event_keys, unused_reply_key
     from primer.worker.engine_handlers import (
+        _fail_claimed_tool_call_task,
         _hand_back_moved_row,
         _job_log,
         _mark_call_started,
@@ -56,6 +70,7 @@ async def resume_job(
         _transient_tool_call_failure,
         _write_job_result,
     )
+    from primer.worker.job_stop import run_job_call
     from primer.worker.session_resume_coordinator import resume_parked_call
     from primer.worker.yield_runtime import ParkedState, classify_resume_payload
 
@@ -82,12 +97,18 @@ async def resume_job(
         await _hand_back_moved_row(pool, engine_lease, pool._storage.get_storage(ToolCallTask), task.id)
         return
 
+    base = getattr(executor, "_executor", executor)
     log, recorder = _job_log(pool, session, workspace, None)
     with delegation_sink(recorder), gate_scoped(job_scope(task, token)):
-        answered = await resume_parked_call(
-            pool, runner, parked, blob, payload, workspace=workspace, executor=getattr(executor, "_executor", executor),
+        answered = await run_job_call(
+            pool, task=task, token=token, call=_resumed_call(task, parked),
+            tool_manager=getattr(base, "_tool_manager", None),
+            run=lambda: resume_parked_call(pool, runner, parked, blob, payload, workspace=workspace, executor=base),
         )
 
+    if answered is None:
+        await _fail_claimed_tool_call_task(pool, engine_lease, token, task, _PARK_STOPPED_REFUSAL)
+        return
     if isinstance(answered, ToolResultPart):
         result = answered.model_copy(update={"id": task.wire_call_id})
         await _write_job_result(pool, log, pool._storage.get_storage(ToolCallTask), task, token, None, result)
