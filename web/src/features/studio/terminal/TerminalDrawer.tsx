@@ -9,7 +9,8 @@
 //     {"resize": {"cols": N, "rows": M}} carries a resize.
 //   server -> client: binary frames carry PTY output; JSON {"exit": code}
 //     announces a clean shell exit. Close codes: 4401 signed out,
-//     4403 access denied, 4404 workspace gone, anything else transient.
+//     4403 access denied, 4404 workspace gone, 1011 terminal_unsupported the
+//     workspace has no terminal (not tried again), anything else transient.
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Terminal } from "@xterm/xterm";
@@ -23,6 +24,8 @@ import { useWorkspaces } from "../use-workspaces";
 // The drawer's own height bounds (the preferences store clamps too).
 const MIN_HEIGHT = 120;
 const MAX_HEIGHT = 520;
+
+const NO_TERMINAL = "This workspace has no terminal.";
 
 type ConnState = "connecting" | "connected" | "disconnected";
 
@@ -118,6 +121,8 @@ export function TerminalDrawer({ workspaceId }: TerminalDrawerProps) {
         );
       } else if (ev.code === 4404) {
         setDenial("This workspace no longer exists.");
+      } else if (ev.code === 1011 && ev.reason === "terminal_unsupported") {
+        setDenial(NO_TERMINAL);
       } else {
         setDenial("Connection lost. This is usually transient.");
       }
@@ -231,7 +236,7 @@ export function TerminalDrawer({ workspaceId }: TerminalDrawerProps) {
           {statusLabel[conn]}
         </span>
         <span className="flex-1" />
-        {conn === "disconnected" ? (
+        {conn === "disconnected" && denial !== NO_TERMINAL ? (
           <Button
             variant="secondary"
             size="sm"

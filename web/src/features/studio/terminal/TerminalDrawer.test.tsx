@@ -195,6 +195,33 @@ describe("TerminalDrawer", () => {
     );
   });
 
+  it("says a workspace has no terminal and does not offer to try again", async () => {
+    renderDrawer();
+    const sock = wsInstances[0];
+    if (sock == null) throw new Error("no socket");
+    sock.onclose?.({ code: 1011, reason: "terminal_unsupported" });
+    await waitFor(() =>
+      expect(screen.getByTestId("terminal-denied")).toHaveTextContent(
+        "This workspace has no terminal.",
+      ),
+    );
+    expect(screen.queryByTestId("terminal-reconnect")).not.toBeInTheDocument();
+    expect(wsInstances).toHaveLength(1);
+  });
+
+  it("a terminal that failed to open can be tried again", async () => {
+    renderDrawer();
+    const sock = wsInstances[0];
+    if (sock == null) throw new Error("no socket");
+    sock.onclose?.({ code: 1011, reason: "terminal_open_failed" });
+    await waitFor(() =>
+      expect(screen.getByTestId("terminal-reconnect")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("terminal-denied")).toHaveTextContent(
+      "Connection lost",
+    );
+  });
+
   it("Close terminal sets the preference shut", async () => {
     usePreferences.getState().setTerminalOpen(true);
     renderDrawer();
