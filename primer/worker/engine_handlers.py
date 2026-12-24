@@ -334,6 +334,11 @@ _TASK_GATE_DEFAULT_TIMEOUT_SECONDS = 3600.0
 # holder (fenced on its own token), and that write is one statement.
 _CLAIM_ROW_MAX_ATTEMPTS = 3
 
+# What the model is told about a changing call whose worker stopped inside it: it is never made a second time.
+_INTERRUPTED_CALL_TEXT = (
+    "The worker stopped while this call was running. It may or may not have taken effect. Check before you repeat it."
+)
+
 
 def _task_gate_human_execution_enabled(pool) -> bool:
     """Reserved S0 capability check, isolated for dormant-path tests."""
@@ -402,10 +407,14 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        row is left alone (entity-only hand-back; the gate is another slice's
        state).
     2. MINT THE TOKEN AND CLAIM THE ROW: one fenced ``patch_if`` writes
-       ``state=running``, ``started_at`` and the fresh claim token (the
-       takeover overwrites the dead previous holder's token by design and
-       counts the unclean execution on the row's ``attempts``); a refused patch
-       (the row moved) re-reads and branches on what it became.
+       ``state=running`` and the fresh claim token (the takeover overwrites the
+       dead previous holder's token by design and counts the unclean execution
+       on the row's ``attempts``); a refused patch (the row moved) re-reads and
+       branches on what it became.
+       A CALL ALREADY MADE: ``started_at`` is written only directly before the
+       tool is called, so a row claimed with it set lost its worker inside the
+       call. A ``repeatable`` (read-only) one runs again; any other is answered
+       as unclear and never called again.
     3. THE RETRY CAP (D-A2-03): a lease that has already failed
        ``max_attempts`` times does not run the tool again: it goes terminal
        FAILED carrying a SYNTHESIZED error result_state, so the resume
@@ -425,28 +434,31 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
        break, which terminates the task instead of requeueing a known-bad
        row).
     6. EXECUTE an ordinary call through the session's own executor build (the same
-       ``build_agent_executor`` the turn path uses, so the tool surface, the
-       approval gate and the run's principal are the turn's own), mapping the
-       outcome exactly one way each: success (a tool-level error is still a
-       successful execution and stays DONE with the result), gate (the
-       approval/yield YieldToWorker parks the TASK, not the session), and
-       transient failure (requeue with the config's backoff).
+       ``build_agent_executor`` the turn path uses, so the tool surface and the
+       approval gate are the turn's own), as the person the job was made for
+       (``run_as``). ``started_at`` is written first, fenced on the claim token;
+       a refused write means the call is not made. Success and a raised tool
+       both end DONE with a result (the error one is what a turn would show); a
+       gate (the approval/yield YieldToWorker) parks the TASK, not the session.
+       Only a failure BEFORE the call is requeued with the config's backoff.
     7. Heartbeat and cancel ride the pool's generic loops (the pool's
        ``_release_lease`` marks the scope lease-returned; a lost lease preempts
-       the execution). A cancelled execution re-raises: the row keeps the
-       token and the next claim takes it over (at-least-once, step 8).
+       the execution). A cancelled execution re-raises: the row stays RUNNING
+       with its token and ``started_at``, and the next claim applies the rule of
+       step 2.
     8. IDEMPOTENCY: the executor writes ONLY ``result_state`` on the row
        (through the fenced release); the durable TOOL_RESULT transcript
        records are written exactly once by the resume coordinator under the
-       session log's single-writer lock, so the transcript cannot duplicate
-       while the tool's own external side effects may (at-least-once).
+       session log's single-writer lock, so the transcript cannot duplicate.
     """
     from primer.claim.tool_call_lookup import (
         ToolCallRecordMismatch,
         read_tool_call_record,
     )
+    from primer.common.log import redact_credentials
     from primer.int.claim import ParkRequest, ReleaseOutcome
     from primer.model.chat import ToolCallPart, ToolResultPart
+    from primer.model.except_ import PrimerError
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
     from primer.model.yield_ import YieldToWorker
     from primer.model.workspace_session import WorkspaceSession
@@ -566,21 +578,12 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     if token is None:
         # The row moved under the step-1 read (a stale release from the previous
         # holder landed first): branch on what it became.
-        fresh = await task_storage.get(task.id)
-        if fresh is None or fresh.state in (
-            ToolCallTaskState.DONE, ToolCallTaskState.FAILED,
-        ):
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(success=True, drop_lease=True, entity_noop=True),
-            )
-        else:
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(
-                    success=True, entity_noop=True, requeue_after=timedelta(seconds=5.0),
-                ),
-            )
+        await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
+        return
+
+    if resolved_gate is None and gate_error is None and claimed_row.started_at is not None and not claimed_row.repeatable:
+        logger.warning("tool-call task %s: its worker stopped during the call; answered as unclear, not repeated", task.id)
+        await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _INTERRUPTED_CALL_TEXT)
         return
 
     # ---- 3. the retry cap (D-A2-03) ---------------------------------------------
@@ -696,9 +699,11 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     # The turn path's own seam: the executor build resolves the agent, the LLM
     # and the toolsets, and stamps the run's principal (resolve_run_principal);
     # the manager's initiated_by carries the authority, so execute is called
-    # the same way the loop calls it (principal=None).
+    # the same way the loop calls it (principal=None). The person is the one the
+    # job was made for: another one's input may have moved the session since.
+    runner = session if claimed_row.run_as is None else session.model_copy(update={"turn_person": claimed_row.run_as})
     try:
-        executor = await pool._build_agent_executor(session, workspace)
+        executor = await pool._build_agent_executor(runner, workspace)
     except Exception as exc:  # noqa: BLE001 - the build is one failure class here (RunRefused included)
         await _transient_tool_call_failure(pool, engine_lease, token, claimed_row.attempts, exc)
         return
@@ -711,13 +716,17 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
         )
         return
 
+    if not await _mark_call_started(task_storage, task.id, token):
+        await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
+        return
 
     try:
         result = await tool_manager.execute(call, principal=None)
     except asyncio.CancelledError:
         # A lost lease (or a drain) preempted the execution: the pool owns the
         # lease from here. Re-raise so the pool's scope machinery runs; the row
-        # keeps the token and the next claim takes it over (at-least-once).
+        # keeps the token and ``started_at``, so the next claim repeats it only
+        # if it is repeatable.
         raise
     except YieldToWorker as yld:
         if not _task_gate_human_execution_enabled(pool):
@@ -824,11 +833,13 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
             ),
         )
         return
-    except Exception as exc:  # noqa: BLE001 - ordinary setup/execution retries
-        await _transient_tool_call_failure(
-            pool, engine_lease, token, claimed_row.attempts, exc,
-        )
-        return
+    except Exception as exc:  # noqa: BLE001 - the tool was called: answer it, never call it again
+        if isinstance(exc, PrimerError):
+            output = redact_credentials(str(exc))
+        else:
+            logger.exception("tool-call task %s: %r raised", task.id, call.name)
+            output = f"tool {call.name} failed with an internal error; see the server logs"
+        result = ToolResultPart(id=call.id, output=output, error=True)
 
     # A tool-level error (result.error) is still a SUCCESSFUL execution: the
     # row stays DONE carrying the real result_state, so the resume coordinator
@@ -1407,21 +1418,7 @@ async def _void_tool_call_task(
         pool, task_storage, task, engine_lease,
     )
     if token is None:
-        fresh = await task_storage.get(task.id)
-        if fresh is None or fresh.state in (
-            ToolCallTaskState.DONE, ToolCallTaskState.FAILED,
-        ):
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(success=True, drop_lease=True, entity_noop=True),
-            )
-        else:
-            await pool._release_lease(
-                engine_lease,
-                ReleaseOutcome(
-                    success=True, entity_noop=True, requeue_after=timedelta(seconds=5.0),
-                ),
-            )
+        await _hand_back_moved_row(pool, engine_lease, task_storage, task.id)
         return
     logger.info(
         "tool-call task %s voided without running (%s)", task.id, reason,
@@ -1474,7 +1471,6 @@ async def _claim_tool_call_row(
         took_over = last.state is ToolCallTaskState.RUNNING
         patch = {
             "state": ToolCallTaskState.RUNNING.value,
-            "started_at": datetime.now(timezone.utc),
             "claim_token": token,
         }
         if took_over:
@@ -1505,6 +1501,40 @@ async def _claim_tool_call_row(
         task.id, _CLAIM_ROW_MAX_ATTEMPTS,
     )
     return None, None
+
+
+async def _mark_call_started(task_storage, task_id: str, token: str) -> bool:
+    """Write ``started_at`` directly before the tool is called, only while this claim still holds the row.
+
+    False (taken over, finished or gone) means the call must not be made.
+    """
+    from pydantic_core import to_jsonable_python
+
+    from primer.model.except_ import NotFoundError
+    from primer.model.tool_call_task import ToolCallTaskState
+
+    try:
+        updated = await task_storage.patch_if(
+            task_id, to_jsonable_python({"started_at": datetime.now(timezone.utc)}),
+            where={"state": [ToolCallTaskState.RUNNING.value], "claim_token": [token]},
+        )
+    except NotFoundError:
+        return False
+    return updated is not None
+
+
+async def _hand_back_moved_row(pool: "WorkerPool", engine_lease: "ClaimLease", task_storage, task_id: str) -> None:
+    """Return the lease of a row this claim may no longer write: a finished or deleted row drops it, any other requeues."""
+    from primer.int.claim import ReleaseOutcome
+    from primer.model.tool_call_task import ToolCallTaskState
+
+    fresh = await task_storage.get(task_id)
+    finished = fresh is None or fresh.state in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED)
+    await pool._release_lease(
+        engine_lease,
+        ReleaseOutcome(success=True, drop_lease=True, entity_noop=True) if finished
+        else ReleaseOutcome(success=True, entity_noop=True, requeue_after=timedelta(seconds=5.0)),
+    )
 
 
 async def _transient_tool_call_failure(

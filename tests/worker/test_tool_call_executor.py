@@ -537,8 +537,8 @@ async def test_a_poisoned_tool_call_reaches_terminal_failed_with_a_synthesized_r
     the task goes terminal FAILED carrying a synthesized error result_state (the resume
     coordinator hands the model a tool_result for its tool_use instead of wedging).
 
-    The poison is the tool manager's own failure: a tool that raises is answered by the
-    manager as an error result (W16, ruling D1; the next test), so it no longer poisons."""
+    The poison is a failure BEFORE the call (the executor cannot be built): only that is
+    retried. Once a call is made, what it raises is its result (the next test)."""
     config = WorkerConfig(
         concurrency=2,
         heartbeat_interval_seconds=1,
@@ -555,10 +555,11 @@ async def test_a_poisoned_tool_call_reaches_terminal_failed_with_a_synthesized_r
         config=config,
         tool="boom",
     )
-    tool_manager = _PoisonToolManager()
+    builds: list[str] = []
 
     async def _poison_executor(session, workspace):
-        return _executor_with(tool_manager)
+        builds.append(session.id)
+        raise RuntimeError("the executor cannot be built")
 
     pool._build_agent_executor = _poison_executor  # type: ignore[method-assign]
     try:
@@ -572,8 +573,8 @@ async def test_a_poisoned_tool_call_reaches_terminal_failed_with_a_synthesized_r
         )
         task = task_storage._data[TASK_ID]  # noqa: SLF001
         assert task.state is ToolCallTaskState.FAILED
-        assert tool_manager.executed == config.max_attempts, (
-            f"the call ran {tool_manager.executed} times; it must run exactly max_attempts "
+        assert len(builds) == config.max_attempts, (
+            f"the build ran {len(builds)} times; it must run exactly max_attempts "
             f"({config.max_attempts}) times before the cap"
         )
         assert task.attempts >= config.max_attempts, "the row's unclean-execution count did not advance"
@@ -677,17 +678,6 @@ async def test_a_tool_that_raises_is_done_with_an_error_result_on_its_first_atte
 
 
 # ---- branch coverage (green-only; the three probes above are the red-first core) ----
-
-
-class _PoisonToolManager:
-    """A tool manager whose execute itself fails (not a tool's error: the manager does not answer it)."""
-
-    def __init__(self) -> None:
-        self.executed = 0
-
-    async def execute(self, call, *, principal=None):
-        self.executed += 1
-        raise RuntimeError("the tool manager broke")
 
 
 class _GatingToolManager:
@@ -2261,8 +2251,8 @@ async def test_s0_unexpected_generic_yield_uses_terminal_backstop(
 
 @pytest.mark.asyncio
 async def test_a_running_row_is_taken_over_with_a_fresh_token():
-    """At-least-once: a row left RUNNING by a crashed holder (stale token) is
-    re-claimed on takeover, the token is replaced, and the call still runs to DONE."""
+    """A row left RUNNING by a holder that died before it made the call (stale token, no
+    ``started_at``) is taken over: the token is replaced and the call runs to DONE."""
     pool, engine, provider, toolset, session_rows, task_rows, scheduler, _wake = await _build_pool(
         outstanding_task_ids=[TASK_ID],
     )
@@ -2271,7 +2261,6 @@ async def test_a_running_row_is_taken_over_with_a_fresh_token():
     row.state = ToolCallTaskState.RUNNING
     row.claim_token = "stale-token-from-crashed-holder"
     row.attempts = 1
-    row.started_at = _now()
     try:
         await pool.start()
         await _until(
