@@ -151,6 +151,22 @@ jobs:
             echo "release validation: the reserved pgvector provider row is missing or has type ${provider:-<absent>} - the active semantic backend is not the authoritative pgvector provider" >&2
             exit 1
           fi
+      # The package ships the console (hatch_build.py refuses a standard build
+      # without it). Node and pnpm as in the web-console job of ci.yml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enable pnpm
+        run: corepack enable
+      - name: Build the console
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      # publish-pypi runs after the tag exists. Building the same packages here,
+      # without uploading, stops a release that cannot be packaged before that.
+      - name: Build the package (no upload)
+        run: uv build --wheel --sdist -o dist_check .
       # A broken Dockerfile (the hatch_build.py miss this fixes was one) only
       # ever surfaced in publish-images, after the tag, the PyPI upload and a
       # GitHub Release already existed. Building the same slim recipe here,
@@ -252,6 +268,18 @@ jobs:
       - name: Fetch the platform wiki
         run: bash scripts/fetch_wiki.sh
       - uses: astral-sh/setup-uv@v7
+      # The package ships the console (hatch_build.py refuses a standard build
+      # without it). Node and pnpm as in the web-console job of ci.yml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enable pnpm
+        run: corepack enable
+      - name: Build the console
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
       - name: Build both packages
         run: |
           uv build --wheel --sdist -o dist_primer .

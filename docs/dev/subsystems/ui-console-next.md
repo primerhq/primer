@@ -40,7 +40,11 @@ The build output (`web/dist`) is force-included into the wheel as
 `primer/_ui_dist`; `_resolve_console_dist_dir()` in
 `primer/api/_app_middleware.py` prefers the packaged copy and falls back to
 the repo-root `web/dist` for an editable or source checkout, so a dev tree
-without the build simply skips the mount and boots cleanly. Old
+without the build simply skips the mount and boots cleanly. A standard wheel
+build is different: `hatch_build.py` refuses one without a built `web/dist`,
+as it does without the wiki, and the sdist carries both so that a wheel can
+be built from it. The release workflow builds the console before `uv build`,
+in its test job (before the tag) and in the job that uploads to PyPI. Old
 `/console-next` bookmarks get a 307 redirect to the matching `/console`
 route, so a stale bookmark lands on the console instead of a 404.
 
