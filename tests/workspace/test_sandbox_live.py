@@ -456,7 +456,7 @@ async def test_linux_timeout_kills_the_sandboxed_tree(live) -> None:
         pytest.skip("the tree-kill pin rides the bwrap line")
     env, policy = live
     if policy.level is not ExecIsolation.BWRAP:
-        pytest.skip("needs a working bwrap")
+        pytest.skip("cannot sandbox: needs a working bwrap")
     marker = "sbx-live-kill-marker"
     with pytest.raises(BadRequestError, match="timed out"):
         await _exec(
