@@ -1,10 +1,7 @@
-"""The runner's control connection to primer (spec 5.3).
+"""The runner's control connection: it dials out, proves who it is by signing primer's challenge, serves calls and says
+it is alive; primer ends it for good with one of four close codes.
 
-The runner connects out, proves who it is by signing primer's challenge, does what primer calls for, and says that
-it is alive. A lost connection is made again; primer ends it for good with one of four close codes.
-
-No token, ticket, key or environment value may reach a log line or an answer from here: an error that is not
-primer's own is named by its type, never by its message, which may repeat what the call carried.
+No token, ticket, key or env value reaches a log line or answer: an unknown error is named by type, never by message.
 """
 
 from __future__ import annotations
@@ -82,8 +79,7 @@ _PARAMS: dict[str, type[BaseModel]] = {
     "open_stream": OpenStreamParams,
 }
 
-#: ``carry(workspaces, params, *, streams_url, session, opened)`` runs one workspace stream to its end and calls
-#: ``opened()`` once both of its ends are connected.
+#: ``carry(...)`` runs one workspace stream to its end, calling ``opened()`` once both ends connect.
 Carry = Callable[..., Awaitable[None]]
 
 
@@ -188,8 +184,7 @@ class _Control:
         self._jitter = jitter
         self._clock = clock
         self._connected_at: float | None = None
-        # Calls and streams. They outlive the connection that asked for them: primer asks for a destroy if it
-        # needs one, so a dropped link does not cancel a running create.
+        # Calls and streams outlive their connection: a dropped link does not cancel a running create.
         self._tasks: set[asyncio.Task[Any]] = set()
 
     async def aclose(self) -> None:

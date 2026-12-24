@@ -1,12 +1,7 @@
-"""The machine's gate on a Kubernetes workspace template (spec 5.8).
+"""The machine's gate on a Kubernetes template (:func:`check_kubernetes_template`): kind enabled, room, image on
+``allowed_images``, ``allow_cluster_options`` for fields reaching past the pod, sizes capped.
 
-``check_kubernetes_template`` applies the owner's ``kubernetes`` policy to a create request: the kind must be enabled,
-the machine must have room for one more workspace, the image must be on ``allowed_images`` (``None`` means any image,
-an empty list means none), the template fields that reach the cluster beyond the workspace's own pod need
-``allow_cluster_options``, and the sizes are the smaller of what was asked and what the machine allows.
-
-The check returns a COPY of the template, never the one it got. Every refusal is a :class:`PolicyRefusal` whose
-message names the setting in brackets. The message never contains environment values.
+Returns a COPY; a refusal names the setting, never an env value.
 """
 
 from __future__ import annotations
@@ -22,8 +17,7 @@ from primer.model.workspace import (
 from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal, _smaller, check_room
 from primer.runner.settings import RunnerSettings
 
-#: The fields that reach the cluster beyond the workspace's own pod (its account, its reserved nodes, volumes of the
-#: cluster, the pod's own settings). ``gpu`` joins them when it names a resource other than the default one.
+#: Fields reaching the cluster past the workspace's own pod; ``gpu`` joins them for a non-default resource name.
 _CLUSTER_OPTIONS = (
     "service_account_name",
     "tolerations",
@@ -33,8 +27,7 @@ _CLUSTER_OPTIONS = (
     "container_security_context_overrides",
 )
 
-#: Every field of :class:`~primer.model.workspace.KubernetesTemplateConfig`, mapped to "checked" (the policy looks at
-#: it) or the reason it is free. A test compares the keys with ``KubernetesTemplateConfig.model_fields``.
+#: Every KubernetesTemplateConfig field: "checked", or why it is free (a test compares the keys).
 FIELD_RULES: dict[str, str] = {
     "kind": "checked",  # a template of another kind cannot run here
     "image": "checked",  # kubernetes.allowed_images
@@ -64,10 +57,9 @@ def check_kubernetes_template(
     *,
     existing: int,
 ) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-    """Apply the machine's Kubernetes policy to one create request.
+    """Apply the Kubernetes policy: a COPY of the template and the sizes.
 
-    Returns a COPY of ``params.template`` and the sizes to apply. Raises :class:`PolicyRefusal` for a policy breach
-    and :class:`KindUnavailable` (``NOT_SUPPORTED``) for a template that is not a Kubernetes template.
+    :class:`PolicyRefusal` for a breach, :class:`KindUnavailable` for a non-Kubernetes template.
     """
     template = params.template
     config = template.backend
@@ -105,9 +97,7 @@ def check_kubernetes_template(
     wanted_mem = params.resources.memory_bytes or template.resources.memory_bytes
     cap_mem = int(policy.max_memory_gb * _GIB) if policy.max_memory_gb is not None else None
     cap_disk = int(policy.max_disk_gb * _GIB) if policy.max_disk_gb is not None else None
-    # The disk a machine can cap is bytes: with a cap set, the wanted size is the create's or the template's
-    # ``pvc_size`` (a quantity; its default covers a machine that set no cap), and one it cannot read is a refusal,
-    # never a pass. Without a cap the size stays the backend's to read.
+    # With a disk cap, the wanted size is the create's or the template's ``pvc_size``; an unreadable one is refused.
     wanted_disk = params.resources.disk_bytes
     if cap_disk is not None and wanted_disk is None:
         amount = parse_k8s_quantity(config.pvc_size)

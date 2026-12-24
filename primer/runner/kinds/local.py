@@ -1,15 +1,8 @@
-"""Local workspaces: one confined ``primer_runtime.server`` per workspace, on a loopback port (spec 5.7).
+"""Local workspaces: one confined ``primer_runtime.server`` per workspace on a loopback port, folder ``<root>/<id>``.
 
-The workspace is the folder ``<root>/<id>``. ``local/<id>.json`` in the runner's folder keeps what the record does
-not hold: whether the template was privileged, and the subprocess deadline. A sandboxed workspace can neither read
-nor write it. Nothing secret is on disk: a token lives in this process and in its runtime's.
-
-A runtime starts at the first use and again after it ended. The sandbox hides the runner's own folder and the other
-workspaces, gives the runtime its own temp folder, one port and its own terminals, and closes the rest as for a
-local workspace on a server.
-
-Windows has no sandbox: it takes privileged templates only, its commands run in Git's ``sh``, and its folders are
-inside the user's own profile.
+``local/<id>.json`` in the runner's folder (unreadable to the sandbox) keeps privileged and the deadline; no secret is
+on disk. A runtime starts at first use and after it ends. Its sandbox hides the runner's folder and other workspaces and
+gives its own temp folder, port and terminals. Windows has no sandbox: privileged templates only, in the user's profile.
 """
 
 from __future__ import annotations
@@ -93,8 +86,9 @@ _IMPORTS = "import sys; sys.path.append(sys.argv[1]); import primer_runtime.serv
 
 
 def _python(*args: str) -> list[str]:
-    """This interpreter, isolated (``-I``): no ``PYTHON*`` settings, no working folder and no user site on the import
-    path. A runtime's HOME is inside its workspace, so its user site is the workspace's to write."""
+    """This interpreter with ``-I``: no ``PYTHON*``, working folder or user site (the workspace can write its
+    HOME's).
+    """
     return [sys.executable, "-I", *args]
 
 
@@ -107,8 +101,7 @@ def _no_sandbox() -> str:
 
 
 def _runtime_packages() -> str | None:
-    """Where ``primer_runtime`` is, for a runtime started without this process's ``PYTHONPATH``; None when it
-    cannot be imported (not installed, or something it needs is not)."""
+    """Where ``primer_runtime`` is for a runtime without our ``PYTHONPATH``; None when not importable."""
     try:
         server = importlib.import_module("primer_runtime.server")
     except ImportError:
@@ -158,8 +151,9 @@ def _shell_problem() -> str | None:
 
 
 def _machine_policy(settings: RunnerSettings, root: Path, folder: Path) -> ConfinePolicy:
-    """A local workspace's policy on a server, plus: the runner's folder and the other workspaces are hidden, the
-    temp folder is its own, and the only port it may not reach is primer's, when primer runs on this machine."""
+    """A server's local-workspace policy, plus the runner's and other folders hidden, own temp, and primer's port
+    closed.
+    """
     primer = urlsplit(settings.primer_url)
     own = (primer.port or _DEFAULT_PORTS[primer.scheme],) if _is_loopback_host(primer.hostname) else ()
     hidden = tuple(path for path in (root, folder) if path.is_dir())
@@ -225,8 +219,9 @@ def _remove(root: Path, workspace_id: str) -> None:
 
 
 def _remove_on_windows(folder: Path) -> None:
-    """Delete a workspace's folder on Windows. A link or a junction in its place goes itself, and none below it is
-    followed. A read-only mark is cleared (git marks its objects), and a file another program holds is waited for."""
+    """Delete a workspace folder on Windows: a link or junction goes itself, read-only is cleared, held files waited
+    for.
+    """
     deadline = time.monotonic() + _REMOVE_WAIT_S
     while True:
         try:
@@ -261,11 +256,11 @@ def _make_writable(function: Callable[[str], object], path: str, exc: BaseExcept
 
 
 def _allow_removal(top: Path) -> None:
-    """Give the owner back the right to change every folder below *top*: a command may have taken it (some package
-    caches are read-only), and such a folder cannot be emptied. Only the owner's own bits are added."""
-    # Not through a link: a process still writing the workspace can put one where a folder was just seen, and this
-    # runs outside the sandbox. Where chmod cannot be told that (Linux), no sandboxed process is left to do it
-    # (bubblewrap's process namespace ends with the runtime), and a privileged one has the user's rights anyway.
+    """Give the owner back the write bits on folders below *top* (read-only caches cannot be emptied); adds only owner
+    bits.
+    """
+    # Not through a link: this runs outside the sandbox. On Linux chmod cannot be told that, but the sandboxed processes
+    # are gone by then (the namespace ends) and a privileged one has the user's rights anyway.
     follow = os.chmod not in os.supports_follow_symlinks
     os.chmod(top, 0o700, follow_symlinks=follow)
     for _, folders, _, parent in os.fwalk(top):
@@ -410,8 +405,7 @@ class LocalKindDriver:
     # -- the runtime --------------------------------------------------------
 
     async def runtime(self, workspace_id: str, record: WorkspaceRecord, env: dict[str, str]) -> tuple[str, str]:
-        """The URL and token of the workspace's runtime, started when there is none. The caller holds the id's
-        lock, so there is one per workspace."""
+        """The runtime's URL and token, starting one if needed; the caller holds the id's lock."""
         folder = self._made_folder(workspace_id)
         if self._problem:
             raise PolicyRefusal("local", self._problem)
@@ -460,8 +454,9 @@ class LocalKindDriver:
         privileged: bool,
         deadline: float | None,
     ) -> tuple[list[str], dict[str, str]]:
-        """The arguments and environment of a runtime on *port*: what a local command gets, plus the template's
-        values, under the machine's own settings for the runtime."""
+        """Arguments and env of a runtime on *port*: a local command's env plus the template's, under machine
+        settings.
+        """
         values = {**_curated_subprocess_env(), **env}
         argv = self._program()
         if not privileged:

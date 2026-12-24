@@ -1,12 +1,7 @@
-"""The machine's own settings: ``runner.yaml``, read at start, in a file primer cannot change (spec 5.8).
+"""The machine's own settings, ``runner.yaml``: the owner's contract, in a file primer cannot change.
 
-The file is the machine owner's contract with primer. Everything in it is refused with ONE ``ValueError`` that
-names the file and the key in plain words, never a pydantic dump: a bad line must be findable by the owner, and the
-error text must not carry a validation tree or an input value (which may hold a secret) into the logs.
-
-``~`` expands in ``root``, ``ca_file``, ``kubernetes.kubeconfig`` and every ``allowed_mounts`` entry. ``primer_url``
-must be ``https://``, or ``http://`` only for a loopback host (localhost, 127.0.0.0/8, ::1), mirroring the control
-connection's own rule.
+Any problem is ONE ``ValueError`` naming the file and key, never a pydantic dump or an input value (may be a secret).
+``primer_url`` must be ``https://``, or ``http://`` for a loopback host only.
 """
 
 from __future__ import annotations
@@ -96,8 +91,7 @@ def _expand(value: str) -> str:
 
 
 def _is_loopback_host(host: str) -> bool:
-    """localhost, any 127.0.0.0/8 address, and ::1. urlsplit drops the brackets of an IPv6 literal, so the
-    bracketed form is restored before parsing; ipaddress parses dotted quads without them."""
+    """localhost, 127.0.0.0/8 and ::1 (urlsplit drops the IPv6 brackets)."""
     if host == "localhost":
         return True
     if ":" in host:
@@ -227,16 +221,16 @@ def load_settings(folder: Path) -> RunnerSettings:
 
 
 def _check_root(root: Path, folder: Path) -> None:
-    """A workspace is a folder ``root/<id>``. A root that is the runner's own folder, or holds it, would put
-    workspaces among the machine's key and records. Folders are compared as the disk knows them, not by spelling."""
+    """A root that is the runner's own folder, or holds it, would put workspaces among the key and records."""
     own = folder.resolve()
     if root.exists() and any(above.samefile(root) for above in (own, *own.parents)):
         raise ValueError(f"{_SETTINGS_FILE}: root must not be the runner's own folder or hold it")
 
 
 def _check_kubernetes(policy: KubernetesPolicy) -> None:
-    """What an enabled Kubernetes kind needs. The cluster is the one the owner names, or the one the runner runs in;
-    never the default kubeconfig or ``KUBECONFIG``, which may be somebody's production cluster."""
+    """An enabled Kubernetes kind needs a named or in-cluster cluster, never the default kubeconfig (maybe
+    production).
+    """
     if not policy.enabled:
         return
     if not policy.namespace:
@@ -248,8 +242,7 @@ def _check_kubernetes(policy: KubernetesPolicy) -> None:
 
 
 def _check_kubeconfig_place(settings: RunnerSettings, folder: Path) -> None:
-    """A local workspace's sandbox closes the owner's homes and the runner's folder, and reads the rest of the
-    machine. With local workspaces on, the kubeconfig must lie in one of these."""
+    """A local sandbox reads the machine but closes homes and the runner's folder; kubeconfig must be inside one."""
     kubeconfig = settings.kubernetes.kubeconfig
     if not (settings.local.enabled and settings.kubernetes.enabled) or kubeconfig is None:
         return

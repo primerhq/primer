@@ -1,12 +1,8 @@
-"""The protocol one kind of workspace answers to: what ``MachineWorkspaces`` calls on a kind, and the rules a
-driver must keep. The machine keeps the record, the per-id locks and the order of the steps.
+"""The protocol a kind of workspace answers to (``MachineWorkspaces`` keeps the record, locks and order of steps).
 
-- Policy first: ``check_policy`` runs before the first engine call and again right before the record write, with
-  no await between that check and the write.
-- ``resolve`` raises for a sandbox that exists but does not answer, and returns None only when it is really absent.
-- ``destroy`` returns only when the engine confirms the workspace is gone; it raises otherwise. ``confirm_gone``
-  answers the yes/no separately, for the failed-make path.
-- Failures translate: an unreachable engine is ``KindUnavailable``, an engine answer is ``ConfigError``.
+``check_policy`` runs before the first engine call and again right before the record write, with no await between.
+``resolve`` raises for a silent sandbox, None only when absent. ``destroy`` returns only once the engine confirms it
+gone. An unreachable engine is ``KindUnavailable``, an engine answer ``ConfigError``.
 """
 
 from __future__ import annotations
@@ -25,8 +21,9 @@ class MachineKindDriver(Protocol):
     def check_policy(
         self, params: CreateParams, *, existing: int
     ) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-        """The kind's policy applied to one create, returning a copy of the template and the sizes. ``existing``
-        counts the records that occupy a place, so a create of an id already held does not use up its own place."""
+        """The kind's policy for one create; ``existing`` excludes this id. Returns a copy of the template and the
+        sizes.
+        """
         ...
 
     def check_switch(self) -> None:
@@ -38,8 +35,7 @@ class MachineKindDriver(Protocol):
         ...
 
     async def place(self) -> str:
-        """Where this kind's workspaces are on this machine now, as the record keeps it: two places that differ hold
-        different workspaces. Empty for a kind with one place. Raises as the other calls do when it cannot tell."""
+        """Where this kind's workspaces are now, as the record keeps it (empty for one place); raises when unknown."""
         ...
 
     async def check_foreign(self, workspace_id: str) -> None:
@@ -47,8 +43,7 @@ class MachineKindDriver(Protocol):
         ...
 
     async def resolve(self, workspace_id: str, record: WorkspaceRecord) -> object | None:
-        """The live sandbox for a known id, or None when it is really absent. A sandbox that exists but does not
-        answer raises here, so a silent workspace is never read as "gone"."""
+        """The live sandbox of a known id, or None when really absent; a silent one raises, never reads as gone."""
         ...
 
     async def create(
@@ -59,8 +54,7 @@ class MachineKindDriver(Protocol):
         checked: WorkspaceTemplate,
         sizes: WorkspaceResourceOverrides,
     ) -> CreateResult:
-        """Make the workspace. *checked* and *sizes* are required: every path that makes one runs the policy check
-        first and passes its result."""
+        """Make the workspace; *checked* and *sizes* come from the policy check, which every path runs first."""
         ...
 
     async def confirm_gone(self, workspace_id: str) -> bool:

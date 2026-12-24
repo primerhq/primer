@@ -1,17 +1,8 @@
-"""Everything about Docker workspaces: the engine client, the name and volume rule, the policy call, and the calls
-that make, resolve, remove and reach a container.
+"""Docker workspaces: the engine client, names and volumes, the policy call, and make, resolve, remove and reach.
 
-The engine client (the adapter over aiodocker) is opened once, under one lock, and kept: aiodocker connects per
-request, so an engine that comes back works with the same client. Only a failed initialize (no Docker found) is
-tried again at the next call.
-
-Errors are decided by type, never by text: aiodocker's ``DockerError`` with status 900 (how it reports a
-connection failure), ``aiohttp.ClientConnectionError``, and the constructor's ``ValueError`` when no socket is
-found (caught only around initialize) are "the engine is not there" (``KindUnavailable``). Any other
-``DockerError`` is a real failure: ``ConfigError`` naming the engine's answer, cut to 500 characters.
-
-KNOWN LIMIT: a transport error that is neither of those types (an exotic one) surfaces as a failed answer rather
-than unavailable; the record-keeping does not depend on that answer.
+The client is opened once under a lock and only a failed initialize is retried. Errors are told by TYPE, never text:
+``DockerError`` 900, ``ClientConnectionError`` and the constructor's ``ValueError`` mean "no engine"
+(``KindUnavailable``); any other ``DockerError`` is a ``ConfigError`` with its answer (cut to 500 characters).
 """
 
 from __future__ import annotations
@@ -59,11 +50,7 @@ _DOCKER_CONNECT_STATUS = 900
 
 
 def _no_docker(exc: BaseException) -> bool:
-    """Whether *exc* is the engine being unreachable, decided by TYPE only. A daemon that answers with an error
-    IS up, so only the connection-failure shape counts: ``DockerError`` 900 (aiodocker's own wrapper of
-    ``aiohttp.ClientConnectionError``), the raw ``ClientConnectionError`` and its subclasses
-    (``ClientConnectorError``, ``ServerDisconnectedError``), and the constructor's ``ValueError`` when no socket
-    is found (checked by the caller around initialize only)."""
+    """Whether *exc* is the engine being unreachable, by TYPE only: a daemon that answers with an error IS up."""
     if type(exc).__name__ == "DockerError" and getattr(exc, "status", None) == _DOCKER_CONNECT_STATUS:
         return True
     import aiohttp
@@ -74,9 +61,9 @@ def _no_docker(exc: BaseException) -> bool:
 
 
 def _engine_answer(exc: BaseException) -> str | None:
-    """The engine's own answer as a ``ConfigError`` text, for a ``DockerError`` that is not a connection failure.
-    Cut to 500 characters: the control layer shows only the type name of unknown exceptions, so the answer has to
-    ride inside the message."""
+    """A ``DockerError``'s own answer as ``ConfigError`` text, cut to 500 characters (unknown exceptions show only a
+    type).
+    """
     if type(exc).__name__ == "DockerError":
         return f"Docker on this machine answered: {str(exc)[:_MAX_ANSWER_CHARS]}"
     return None
@@ -116,9 +103,7 @@ class DockerKindDriver:
         await self._get_backend()
 
     async def _get_backend(self) -> ContainerWorkspaceBackend:
-        """The backend over the one engine client. The client is opened once and kept: aiodocker connects per
-        request, so an engine that comes back works with the same client. Only a failed initialize (no Docker
-        found) is tried again at the next call."""
+        """The backend over the one client (aiodocker connects per request, so a returning engine works with it)."""
         if self._backend is not None:
             return self._backend
         async with self._engine_lock:
@@ -148,13 +133,11 @@ class DockerKindDriver:
         """Build the engine client (the one place a test swaps in a stand-in)."""
         from primer.workspace.runtime.docker import DockerRuntimeAdapter
 
-        # An empty socket path makes the adapter call aiodocker.Docker() without an address, which finds
-        # DOCKER_HOST, the usual sockets and the Windows pipe by itself.
+        # An empty socket path lets aiodocker find DOCKER_HOST, the usual sockets or the Windows pipe.
         return DockerRuntimeAdapter(_backend_config())
 
     async def _close_engine(self) -> None:
-        """Close the engine client (the runner shutting down). Never called because one operation failed: a
-        running create of another workspace uses the same client."""
+        """Close the client at shutdown only: another workspace's create uses the same one."""
         backend, self._backend = self._backend, None
         adapter, self._adapter = self._adapter, None
         if backend is not None:
@@ -172,8 +155,7 @@ class DockerKindDriver:
         await self._close_engine()
 
     def _raise_or_reraise(self, exc: BaseException) -> None:
-        """Turn one engine failure into the honest answer: unreachable -> ``KindUnavailable``, an answer from a
-        running engine -> ``ConfigError`` naming it, anything else re-raised untouched."""
+        """Unreachable -> ``KindUnavailable``, an engine answer -> ``ConfigError``, else re-raised."""
         if isinstance(exc, KindUnavailable):
             raise exc
         if _no_docker(exc):
@@ -184,11 +166,9 @@ class DockerKindDriver:
         raise exc
 
     async def _raise_if_silent(self, workspace_id: str) -> None:
-        """After ``get`` answered None, tell a silent container from a really absent one. A container that exists
-        but does not answer (paused, will not start, reconnect failed) is a failure of this one workspace (not of
-        Docker), never "gone"; a really absent one returns, so the caller can answer "not found". ``_get_backend``
-        ran just before, so the adapter is open; if the engine goes away between the two questions, the failure is
-        named honestly (the same translation as any other engine call), never left as a raw ``DockerError``."""
+        """After ``get`` answered None: a container that exists but does not answer is a failure of this workspace,
+        never "gone".
+        """
         name = f"{_NAME_PREFIX}{workspace_id}"
         try:
             exists = await self._adapter.container_exists(name)
@@ -201,8 +181,7 @@ class DockerKindDriver:
     # -- the kind's operations --------------------------------------------------
 
     def check_policy(self, params: CreateParams, *, existing: int) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-        """The machine's Docker policy applied to one create. ``existing`` counts the records that occupy a place,
-        so a create of an id already held does not use up its own place. Returns a COPY of the template."""
+        """The Docker policy for one create; ``existing`` excludes this id. Returns a COPY of the template."""
         return check_container_template(self._settings, params, existing=existing, folder=self._folder)
 
     def check_switch(self) -> None:
@@ -215,8 +194,7 @@ class DockerKindDriver:
         return ""
 
     async def check_foreign(self, workspace_id: str) -> None:
-        """Somebody else's container or volume under this name: refuse before writing or making anything. Today
-        the adapter would reuse such a volume, and a later destroy would delete it."""
+        """Refuse a container or volume of this name before writing: a reused volume would be deleted by a destroy."""
         name = f"{_NAME_PREFIX}{workspace_id}"
         volume = name + _VOLUME_SUFFIX
         try:
@@ -231,9 +209,9 @@ class DockerKindDriver:
             raise
 
     async def resolve(self, workspace_id: str, record: WorkspaceRecord) -> Sandbox | None:
-        """The live sandbox for a known id, or None when it is really absent. A container that exists but does not
-        answer (paused, will not start, reconnect failed) also answers None from ``get``; only a really absent one
-        returns None, so a silent container is raised here, never read as "gone"."""
+        """The live sandbox of a known id, or None when really absent (a silent container raises, never reads as
+        gone).
+        """
         backend = await self._get_backend()
         try:
             ws = await backend.get(workspace_id, template=self._record_template(record))
@@ -253,8 +231,9 @@ class DockerKindDriver:
         checked: WorkspaceTemplate,
         sizes: WorkspaceResourceOverrides,
     ) -> CreateResult:
-        """Make the container. *checked* and *sizes* are REQUIRED: every path that makes a container runs the
-        policy check first and passes its result, so a template the policy forbids can never reach the engine."""
+        """Make the container. *checked* and *sizes* are REQUIRED, so a forbidden template can never reach the
+        engine.
+        """
         backend = await self._get_backend()
         env = dict(params.env)
         # One backend serves every workspace, so the per-call subprocess deadline rides in the env.
@@ -271,8 +250,7 @@ class DockerKindDriver:
         return CreateResult(instance_id=workspace_id, workspace_root=checked.backend.workdir)
 
     async def confirm_gone(self, workspace_id: str) -> bool:
-        """Whether the engine confirms both the container and the volume are gone. Raises when the engine cannot
-        answer: the caller keeps the record, the leftover is listed."""
+        """Whether the engine confirms container and volume gone; raises when it cannot answer."""
         name = f"{_NAME_PREFIX}{workspace_id}"
         volume = name + _VOLUME_SUFFIX
         adapter = self._adapter
@@ -281,8 +259,9 @@ class DockerKindDriver:
         return not await adapter.container_exists(name) and not await adapter.volume_exists(volume)
 
     async def destroy(self, workspace_id: str) -> None:
-        """Remove the container and volume. Returns only when the engine CONFIRMS both are gone; a destroy that
-        cannot be confirmed RAISES (never a silent success) so the caller keeps the record and retries."""
+        """Remove container and volume; returns only when the engine confirms both gone, else raises and keeps the
+        record.
+        """
         backend = await self._get_backend()
         try:
             await backend.destroy(workspace_id)
@@ -308,8 +287,7 @@ class DockerKindDriver:
             self._raise_or_reraise(exc)
             raise
         if ws is None or ws.runtime_meta is None:
-            # ``get`` answered None: the container either does not answer (paused, will not start, reconnect
-            # failed) or is really absent. Only the latter is "not found"; a silent container is a failure.
+            # ``get`` answered None: a silent container is a failure, only an absent one is "not found".
             await self._raise_if_silent(workspace_id)
             raise NotFoundError(f"workspace {workspace_id!r} not found on this machine")
         meta: WorkspaceRuntimeMeta = ws.runtime_meta
@@ -335,8 +313,7 @@ class DockerKindDriver:
     # -- helpers ------------------------------------------------------------------
 
     def _record_template(self, record: WorkspaceRecord) -> WorkspaceTemplate:
-        """The container template built from a record, for ``backend.get``'s re-attach: every path the state repo
-        and the truncation cache live at, so a restart opens them in the folders the workspace was made with."""
+        """The template for re-attach, built from the record: the folders the workspace was made with."""
         return WorkspaceTemplate(
             id=f"record-{record.id}",
             provider_id="remote",

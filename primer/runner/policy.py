@@ -1,19 +1,9 @@
-"""The machine's gate on a Docker workspace template (spec 5.8).
+"""The machine's gate on a Docker workspace template (:func:`check_container_template`): kind enabled, room for one
+more, mounts resolved inside ``allowed_mounts`` and away from the runner's folders, image on ``allowed_images``
+(``None`` any, empty none), sizes capped.
 
-``check_container_template`` applies the owner's ``container`` policy to a create request: the kind must be enabled,
-the machine must have room for one more workspace, every host mount must resolve to a path inside one
-``allowed_mounts`` entry and must not reach the runner's folder or the workspaces folder, the image must be on
-``allowed_images`` (``None`` means any image, an empty list means none), and the sizes are the smaller of what was
-asked and what the machine allows.
-
-The check returns a COPY of the template, never the one it got, with each mount's host replaced by the resolved
-path, so Docker mounts exactly what was checked. Every refusal is a :class:`PolicyRefusal` whose message names the
-setting in brackets, for example ``"This machine does not allow mounting /etc (container.allowed_mounts)"``. The
-message never contains environment values.
-
-KNOWN LIMIT: a workspace that can write inside an allowed folder can still replace a subfolder with a symlink
-between this check and the moment Docker mounts it, so the mount could then follow the link outside. Stated, not
-solved here.
+It returns a COPY with each mount replaced by its resolved path, so Docker mounts exactly what was checked. A refusal
+names the setting, never an env value. KNOWN LIMIT: the mounts are checked before Docker makes them, not as one step.
 """
 
 from __future__ import annotations
@@ -37,10 +27,8 @@ WINDOWS = sys.platform == "win32"
 
 
 def outside_own_profile(folder: Path) -> bool:
-    """On Windows, whether *folder* is not below the user's own profile; False everywhere else.
-
-    The runner's folders must be there: a new one gets owner-only rights from ``mkdir(mode=0o700)``, but the rights of
-    a folder that is already there are not ours to change.
+    """On Windows, whether *folder* is outside the user's profile (``mkdir(0o700)`` cannot fix an existing folder's
+    rights).
     """
     if not WINDOWS:
         return False
@@ -61,8 +49,7 @@ class PolicyRefusal(Exception):
 
 
 class KindUnavailable(Exception):
-    """This kind cannot run right now (the Docker engine is down). The control layer turns it into an
-    ``unavailable`` answer; the machine may come back without a restart."""
+    """This kind cannot run now (engine down); answered as ``unavailable``, no restart needed."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -72,13 +59,11 @@ class KindUnavailable(Exception):
         return self.message
 
 
-#: The one text for "this machine cannot run that kind of workspace right now" (the control layer's
-#: ``unavailable`` answer; the machine may come back without a restart).
+#: The one text for that ``unavailable`` answer.
 NOT_SUPPORTED = "Not supported by this version of primer-runner"
 
 
-#: Every field of :class:`~primer.model.workspace.ContainerTemplateConfig`, mapped to "checked" (the policy looks at
-#: it) or the reason it is free. A test compares the keys with ``ContainerTemplateConfig.model_fields``.
+#: Every ContainerTemplateConfig field: "checked", or why it is free (a test compares the keys).
 FIELD_RULES: dict[str, str] = {
     "kind": "checked",  # a non-container template cannot run here (KindUnavailable, NOT_SUPPORTED)
     "image": "checked",  # container.allowed_images
@@ -95,9 +80,9 @@ _GIB = 1024**3
 
 
 def _resolve_host(path_text: str) -> Path:
-    """The host path of a mount, resolved with links and ``..`` followed (without strict, so the caller can tell
-    "outside" from "missing inside"). Refuses a relative path and any resolve failure: a link to itself, a NUL
-    character, a path too long. These all come from another machine, so they are all PolicyRefusals."""
+    """A mount's host path, links and ``..`` followed; a relative or unresolvable one (from another machine) is
+    refused.
+    """
     path = Path(path_text)
     if not path.is_absolute():
         raise PolicyRefusal(
@@ -127,9 +112,9 @@ def _own_user() -> str | None:
 
 
 def _check_user(config: ContainerTemplateConfig, has_mounts: bool) -> None:
-    """A template that mounts a folder and names a user other than the runner's own is refused: the container
-    would write into the allowed folder as that user (root on Linux), outside the runner's own permissions.
-    Without mounts any user is free; where os.getuid does not exist the rule is skipped."""
+    """With mounts, a user other than the runner's own is refused: it would write the folder as that user (root on
+    Linux).
+    """
     own = _own_user()
     if own is None or config.user is None or not has_mounts:
         return
@@ -166,11 +151,9 @@ def check_container_template(
     existing: int,
     folder: Path,
 ) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-    """Apply the machine's container policy to one create request.
+    """Apply the container policy: a COPY of the template with resolved mounts, and the sizes.
 
-    Returns a COPY of ``params.template`` (the input is never changed) with every mount host resolved, and the
-    sizes to apply. Raises :class:`PolicyRefusal` for a policy breach and :class:`KindUnavailable` (the one
-    ``NOT_SUPPORTED`` text) for a template that is not a container template: this runner cannot run that kind.
+    :class:`PolicyRefusal` for a breach, :class:`KindUnavailable` for a non-container template.
     """
     template = params.template
     config = template.backend
@@ -194,8 +177,7 @@ def check_container_template(
     for mount in checked.backend.extra_mounts:
         host = _resolve_host(mount.host)
         if not any(host.is_relative_to(entry) for entry in allowed) or any(_reaches(host, own) for own in closed):
-            # Outside every allowed folder, or reaching the runner's own: one text, whether the path exists or not,
-            # so the message never tells a template author what is on the machine.
+            # One text whether the path exists or not, so it never tells a template author what is on the machine.
             raise PolicyRefusal(
                 "container.allowed_mounts",
                 f"This machine does not allow mounting {mount.host} (container.allowed_mounts)",
@@ -224,8 +206,7 @@ def check_container_template(
             f"This machine does not allow the image {config.image} (container.allowed_images)",
         )
 
-    # Sizes: a create's size REPLACES the template's (it is never compared with it), then the smaller of that
-    # wanted value and the machine's cap. Memory works in bytes throughout.
+    # A create's size REPLACES the template's, then the machine's cap applies (memory in bytes).
     wanted_cpu = params.resources.cpu_cores if params.resources.cpu_cores is not None else config.cpu_cores
     wanted_mem = (
         params.resources.memory_bytes if params.resources.memory_bytes is not None else config.memory_bytes

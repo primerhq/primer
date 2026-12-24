@@ -1,8 +1,5 @@
-"""The runner's way to primer, and one workspace's stream over it (spec 5.4).
-
-A stream joins the runtime of a workspace on this machine to a connection the runner dials. Messages are whole
-towards the runtime and cut into pieces towards primer. The runtime token is added here and never leaves the
-machine; primer's ticket never reaches the runtime.
+"""The runner's way to primer and one workspace's stream over it: whole messages towards the runtime, pieces towards
+primer. The runtime token is added here and never leaves the machine; primer's ticket never reaches the runtime.
 """
 
 from __future__ import annotations
@@ -25,8 +22,7 @@ if TYPE_CHECKING:  # never at the top: it brings the Docker adapter with it
     from primer.runner.workspaces import MachineWorkspaces
 
 _MAX_MESSAGE_BYTES = 256 * 1024 * 1024  # the runtime's own limit
-# Long, so that a large message on a slow link is not cut while its pong waits behind it, and still there to
-# reclaim a stream whose link died without a word.
+# Long, so a large message on a slow link is not cut while its pong waits, yet a dead link is reclaimed.
 _PING_SECONDS = 120.0
 _CLOSE_SECONDS = 5.0
 _RUNTIME_SECONDS = 30.0
@@ -37,11 +33,7 @@ _SILENT = "The workspace's container does not answer on this machine"  # as work
 
 
 def proxy_for(url: str) -> str | None:
-    """HTTPS_PROXY for ``url``, unless NO_PROXY or a loopback address says to go direct.
-
-    aiohttp reads that variable for an https:// address but not for wss://. A plain ws:// address is always
-    loopback (``load_settings`` refuses any other), so it never needs a proxy.
-    """
+    """HTTPS_PROXY for ``url`` unless NO_PROXY or loopback (aiohttp ignores it for wss://; ws:// is always loopback)."""
     parts = urlsplit(url)
     if parts.scheme != "wss" or _is_loopback_host(parts.hostname or ""):
         return None
@@ -76,11 +68,10 @@ async def carry(
 async def _dial_runtime(
     session: aiohttp.ClientSession, url: str, token: str, workspace_id: str, seconds: float
 ) -> aiohttp.ClientWebSocketResponse:
-    """The runtime's end of a stream. What is wrong with it is said without its address or its token.
+    """The runtime's end of a stream; errors name neither its address nor its token.
 
-    ``runtime()`` has just found the workspace, so a runtime that cannot be reached is restarting or has moved. It
-    is coming back: never ``not_found``, which tells primer the workspace is gone for good. It is this one
-    workspace's failure, not Docker's: never ``unavailable``, which primer reads as the machine being away.
+    An unreachable runtime is restarting or moved: never ``not_found`` (gone for good) nor ``unavailable`` (machine
+    away).
     """
     try:
         async with asyncio.timeout(seconds):
@@ -122,10 +113,8 @@ async def _join(runtime: aiohttp.ClientWebSocketResponse, primer: aiohttp.Client
 
 
 async def _show_alive(runtime: aiohttp.ClientWebSocketResponse) -> None:
-    """Keep the runtime from dropping the runner while a message is slow on its way to primer.
-
-    The runtime pings its peer, aiohttp answers a ping only inside ``receive()``, and nothing is received from the
-    runtime until that message has gone. So say unasked that the runner is still there.
+    """Say unasked that the runner is there: nothing is received while a slow message goes to primer, so pings go
+    unanswered.
     """
     with contextlib.suppress(aiohttp.ClientError, ConnectionError):
         while True:

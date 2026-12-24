@@ -1,8 +1,5 @@
-"""The machine's gate on a local workspace template (spec 5.7, 5.8).
-
-``check_local_template`` applies the owner's ``local`` policy to a create request and returns a COPY of the
-template that also says where the workspace goes on this machine. Every refusal is a :class:`PolicyRefusal` whose
-message names the setting in brackets.
+"""The machine's gate on a local workspace template: the owner's ``local`` policy, returning a COPY that says where the
+workspace goes; a refusal names the setting.
 """
 
 from __future__ import annotations
@@ -15,8 +12,7 @@ from primer.runner import policy
 from primer.runner.policy import NOT_SUPPORTED, KindUnavailable, PolicyRefusal, check_room
 from primer.runner.settings import RunnerSettings
 
-#: Every field of :class:`~primer.model.workspace.LocalTemplateConfig`, mapped to "checked" or the reason it is free.
-#: A test compares the keys with the model's fields.
+#: Every LocalTemplateConfig field: "checked", or why it is free (a test compares the keys).
 FIELD_RULES: dict[str, str] = {
     "kind": "checked",  # a template of another kind is not served here
     "privileged": "checked",  # local.allow_privileged, and the only kind of template a machine without a sandbox takes
@@ -37,8 +33,7 @@ def check_local_template(
     existing: int,
     sandboxed: bool,
 ) -> tuple[WorkspaceTemplate, WorkspaceResourceOverrides]:
-    """Apply the machine's local policy to one create. ``root`` is the resolved workspaces folder, ``sandboxed``
-    whether this machine has a working sandbox."""
+    """Apply the local policy to one create: ``root`` is the resolved workspaces folder."""
     template = params.template
     config = template.backend
     if not isinstance(config, LocalTemplateConfig):
@@ -72,8 +67,9 @@ def check_local_template(
 
 
 def _check_inside(name: str, value: str) -> None:
-    """The template's paths are folders below the workspace, and here they are folders of this machine. The model
-    refuses an absolute path and ``..``; the workspace itself and what a sandbox rule cannot quote are refused here."""
+    """Template paths are folders of this machine: the workspace itself and what a sandbox rule cannot quote are
+    refused.
+    """
     if not PurePosixPath(value).parts or "\\" in value or '"' in value:
         raise PolicyRefusal(name, f"The template's {name} must be a folder inside the workspace ({name})")
 
