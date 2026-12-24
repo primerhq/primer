@@ -28,7 +28,7 @@ stateDiagram-v2
     end note
 ```
 
-The four `ClaimKind` values (`SESSION`, `TRIGGER`, `TOOL_CALL`, `COLLECTION_SYNC`) all ride this single machine; the only per-kind difference is the `eligibility_sql` fragment that decides when a row counts as Eligible and the `on_release` hook that advances entity state on the Running to Eligible / terminal edges. `TOOL_CALL` differs in two further ways: its Parked edge is per task rather than per session, and its `on_release` can return a `PostReleaseWake` (section 3). Its entity, `ToolCallTask`, has its own five-state lifecycle. The worker drives ordinary non-yielding calls from `queued` to `running`. S0 keeps every yielding or approval-gated call on the classic session path and disables the task approval REST branch; the reserved human-decision flag rejects true until responder ordering P3 lands:
+The four `ClaimKind` values (`SESSION`, `TRIGGER`, `TOOL_CALL`, `COLLECTION_SYNC`) all ride this single machine; the only per-kind difference is the `eligibility_sql` fragment that decides when a row counts as Eligible and the `on_release` hook that advances entity state on the Running to Eligible / terminal edges. `TOOL_CALL` differs in two further ways: its Parked edge is per task rather than per session, and its `on_release` can return a `PostReleaseWake` (section 3). Its entity, `ToolCallTask`, has its own five-state lifecycle. The worker drives ordinary non-yielding calls from `queued` to `running`. S0 keeps every yielding or approval-gated call on the classic session path (a `system__call_tool` that wraps one too) and disables the task approval REST branch; the reserved human-decision flag rejects true until responder ordering P3 lands:
 
 ```mermaid
 stateDiagram-v2
