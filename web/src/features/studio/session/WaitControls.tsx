@@ -35,7 +35,9 @@ interface WaitPark {
 // NV_waitParkOf): a non-gate yield earns the bar; a graph park's outer yield
 // is labelled _approval whatever the leaf is, so the leaf is read off the
 // checkpoint's pending agent yields.
-function waitParkOf(session: SessionRow): WaitPark | null {
+// Exported: SessionView's jobs-running bar hides itself whenever this finds a
+// machine wait, so the wait bar and the bar never stack.
+export function waitParkOf(session: SessionRow): WaitPark | null {
   if (session.status === "ended" || session.parked_status == null) return null;
   const ps = session.parked_state as
     | {

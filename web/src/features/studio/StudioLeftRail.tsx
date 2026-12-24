@@ -109,8 +109,14 @@ export function StudioLeftRail({
           <p className="text-[12px] text-text-muted">All caught up</p>
         ) : (
           <ul className="flex flex-col gap-1">
-            {items.map((item) => (
-              <li key={`${item.session_id}-${item.kind}`}>
+            {items.map((item, index) => (
+              // One row per SESSION (the global list collapses a session with
+              // several open gates into one), keyed on its primary gate's id
+              // when the row has one, so a row that changes gate keeps its
+              // slot instead of remounting under a new key.
+              <li
+                key={`${item.session_id}-${item.kind}-${item.gate_id ?? item.tool_call_id ?? index}`}
+              >
                 <button
                   type="button"
                   onClick={() =>

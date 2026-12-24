@@ -3,17 +3,27 @@
 // It seeds the session store from REST, retains the workspace tap, polls the
 // pending approval/question gates, and handles a 404 (a session that no longer
 // exists) with a clean empty state.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
-import { Banner, Button, EmptyState, Skeleton } from "@/components/ui";
-import { ApiError, apiGet } from "@/api/client";
+import { ArrowLeft, Square } from "lucide-react";
+import {
+  Banner,
+  Button,
+  EmptyState,
+  Skeleton,
+  useToastStore,
+} from "@/components/ui";
+import { ApiError, apiGet, apiPost } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useAuth } from "@/features/auth/useAuth";
 import { useDialogStore } from "@/lib/ui-stores";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
-import type { Access } from "@/api/types";
+import type {
+  Access,
+  SessionPendingYieldItem,
+  SessionPendingYieldsResp,
+} from "@/api/types";
 import {
   retainSessionStore,
   releaseSessionStore,
@@ -33,20 +43,37 @@ import { TraceDrawer } from "./TraceDrawer";
 import type { GateInfo } from "./GateCard";
 import { failureWords } from "./session-store";
 
-// The pending-gate shapes the server serves (404 = nothing pending).
-interface ApprovalPending {
-  tool_call_id: string;
-  tool_name: string;
-  arguments?: Record<string, unknown>;
-  gate_id?: string | null;
-}
-interface AskPending {
-  tool_call_id: string;
-  prompt: string;
-  gate_id?: string | null;
-  choices?: string[] | null;
-  multiple?: boolean;
-  allow_other?: boolean;
+// One list entry becomes one card. A tool-approval gate carries the literal
+// gated call in its resume metadata; a question carries the prompt and its
+// choices. Every other kind (a machine wait: sleep, watch_files, ...) is not
+// a request for a person and earns no card here.
+function gatesFromPendingItems(items: SessionPendingYieldItem[]): GateInfo[] {
+  const gates: GateInfo[] = [];
+  for (const item of items) {
+    if (item.kind === "approval") {
+      const original = item.resume_metadata?.original_call;
+      gates.push({
+        kind: "approval",
+        tool_call_id: item.tool_call_id ?? "",
+        gate_id: item.gate_id ?? null,
+        event_key: item.event_key ?? null,
+        tool_name: original?.name ?? item.prompt ?? "tool call",
+        arguments: original?.arguments,
+      });
+    } else if (item.kind === "ask_user") {
+      gates.push({
+        kind: "ask",
+        tool_call_id: item.tool_call_id ?? "",
+        gate_id: item.gate_id ?? null,
+        event_key: item.event_key ?? null,
+        prompt: item.prompt ?? "",
+        choices: item.resume_metadata?.choices ?? null,
+        multiple: item.resume_metadata?.multiple ?? false,
+        allow_other: item.resume_metadata?.allow_other ?? true,
+      });
+    }
+  }
+  return gates;
 }
 
 export interface SessionViewProps {
@@ -166,52 +193,49 @@ export function SessionView({
   }, [wid, sid]);
 
   // ---- pending gates (approval + question) --------------------------------
+  // ONE read of the session's own pending list: every undecided gate, one
+  // entry each (a graph fan-out can park on several at once, and a provider
+  // may repeat one tool_call_id across them). The two single-gate routes are
+  // no longer read here; they stay on the server for other callers.
   const gatesQuery = useQuery({
     queryKey: queryKeys.sessionGates(wid, sid),
     queryFn: async ({ signal }) => {
-      const gates: GateInfo[] = [];
-      const approval = await apiGet<ApprovalPending | null>(
-        `/sessions/${encodeURIComponent(sid)}/tool_approval/pending`,
+      const resp = await apiGet<SessionPendingYieldsResp>(
+        `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/yields/pending`,
         { signal },
-      ).catch((err: unknown) =>
-        err instanceof ApiError && err.status === 404
-          ? null
-          : Promise.reject(err),
       );
-      if (approval != null) {
-        gates.push({
-          kind: "approval",
-          tool_call_id: approval.tool_call_id,
-          gate_id: approval.gate_id ?? null,
-          tool_name: approval.tool_name,
-          arguments: approval.arguments,
-        });
-      }
-      const ask = await apiGet<AskPending | null>(
-        `/sessions/${encodeURIComponent(sid)}/ask_user/pending`,
-        { signal },
-      ).catch((err: unknown) =>
-        err instanceof ApiError && err.status === 404
-          ? null
-          : Promise.reject(err),
-      );
-      if (ask != null) {
-        gates.push({
-          kind: "ask",
-          tool_call_id: ask.tool_call_id,
-          gate_id: ask.gate_id ?? null,
-          prompt: ask.prompt,
-          choices: ask.choices ?? null,
-          multiple: ask.multiple ?? false,
-          allow_other: ask.allow_other ?? true,
-        });
-      }
-      return gates;
+      return gatesFromPendingItems(resp.items ?? []);
     },
     enabled: sid !== "" && !ended,
     refetchInterval: 15_000,
   });
   const gates = useMemo(() => gatesQuery.data ?? [], [gatesQuery.data]);
+
+  // A session that waits for nothing a person can answer, while its turn is
+  // still running, is waiting on its own tools: show that it is running, and
+  // offer Stop (spec section 7.2: it is not "waiting for a person"). A
+  // parked session with no open gate falls here; a session that parks on a
+  // machine wait (sleep, watch_files) has its own wait bar in WaitControls
+  // instead, so the two never stack.
+  const jobsRunningBar =
+    session != null &&
+    !ended &&
+    session.parked_status != null &&
+    sessionRunning &&
+    gates.length === 0 &&
+    WaitControls.waitParkOf(session) == null;
+
+  const pushToast = useToastStore((s) => s.push);
+  const onStopJobs = useCallback((): void => {
+    void apiPost(
+      `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
+      {},
+    )
+      .then(() => pushToast({ tone: "success", message: "Turn stopped" }))
+      .catch(() =>
+        pushToast({ tone: "error", message: "Could not stop the turn" }),
+      );
+  }, [wid, sid, pushToast]);
 
   const onGateResolved = (): void => {
     void queryClient.invalidateQueries({
@@ -285,6 +309,35 @@ export function SessionView({
             setTraceOpen(true);
           }}
         />
+
+        {jobsRunningBar ? (
+          <div
+            className="shrink-0 border-t border-border-subtle px-4 py-2"
+            data-testid="jobs-running-bar"
+          >
+            <div className="flex items-center gap-3 py-1">
+              <span className="text-[13px] text-text-secondary">
+                Tools are running
+              </span>
+              <span className="flex-1" />
+              {canWrite ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={onStopJobs}
+                  data-testid="stop-jobs"
+                >
+                  <Square aria-hidden="true" size={12} />
+                  Stop
+                </Button>
+              ) : (
+                <span className="text-[12px] text-text-muted">
+                  You need full access to this workspace to stop it.
+                </span>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         <WaitControls sid={sid} session={session} canDecide={canWrite} />
 

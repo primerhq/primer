@@ -19,6 +19,9 @@ export interface ApprovalGateInfo {
   kind: "approval";
   tool_call_id: string;
   gate_id?: string | null;
+  // The wake key of THIS gate: a stable per-gate identity for the row key,
+  // for the parks whose gate_id is still null (pre-gate-id parks).
+  event_key?: string | null;
   tool_name: string;
   arguments?: unknown;
 }
@@ -27,6 +30,9 @@ export interface AskGateInfo {
   kind: "ask";
   tool_call_id: string;
   gate_id?: string | null;
+  // The wake key of THIS gate: a stable per-gate identity for the row key,
+  // for the parks whose gate_id is still null (pre-gate-id parks).
+  event_key?: string | null;
   prompt: string;
   choices?: string[] | null;
   multiple?: boolean;

@@ -44,6 +44,37 @@ type Row =
   | { kind: "optimistic"; clientId: string }
   | { kind: "streaming" };
 
+// The identity of one gate: its own id when the park minted one, else its
+// wake key. A provider may repeat one tool_call_id across the gates of a
+// fan-out, so the call id is NOT an identity; two gates of one call id are
+// two rows, each keyed on its own gate.
+export function gateIdentity(gate: GateInfo): string {
+  return gate.gate_id ?? gate.event_key ?? `tcid:${gate.tool_call_id}`;
+}
+
+// The stable key of one non-gate row. The gate-row keys carry an occurrence
+// suffix computed once per list (two gates can share one identity when the
+// park minted no gate ids and the provider repeated a call id), so the
+// occurrence lives with the list builder, not here.
+export function rowKey(row: Row, index: number): string {
+  switch (row.kind) {
+    case "load-earlier":
+      return "row:load-earlier";
+    case "item":
+      if (row.item.kind === "tool") return `item:tool:${row.item.item.seq}`;
+      if ("seq" in row.item) return `item:${row.item.kind}:${row.item.seq}`;
+      return `item:legacy:${index}`;
+    case "gate":
+      return `gate:${gateIdentity(row.gate)}`;
+    case "optimistic":
+      return `optimistic:${row.clientId}`;
+    case "streaming":
+      return "row:streaming";
+    default:
+      return "row:unknown";
+  }
+}
+
 const FOLLOW_THRESHOLD_PX = 80;
 
 export interface TranscriptListProps {
@@ -71,34 +102,55 @@ export function TranscriptList({
   const contentRef = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
 
-  const rows = useMemo<Row[]>(() => {
+  // The virtualizer reads getItemKey during its own render, before the new
+  // keys memo below has committed; a ref holds the latest keys so the key of
+  // an index is always the key of the row that index names in the CURRENT
+  // list (a stale closure would key a row by the list it was built from).
+  const keysRef = useRef<string[]>([]);
+  const { rows, keys } = useMemo(() => {
     const out: Row[] = [];
     if (hasOlder) out.push({ kind: "load-earlier" });
+    // Anchoring is per GATE identity, not per tool_call_id: a provider may
+    // repeat one call id across the gates of a fan-out, and every gate must
+    // tether to its own call's tool row (or land unanchored at the tail).
+    // Every gate of one call id tethers under that call's tool row.
     const anchored = new Set<string>();
     for (const item of completedItems) {
       out.push({ kind: "item", item });
       if (item.kind === "tool") {
-        const gate = gates.find(
+        const here = gates.filter(
           (g) =>
             g.kind === "approval" &&
             g.tool_call_id === item.item.id &&
-            !anchored.has(g.tool_call_id),
+            !anchored.has(gateIdentity(g)),
         );
-        if (gate != null) {
+        for (const gate of here) {
           out.push({ kind: "gate", gate });
-          anchored.add(gate.tool_call_id);
+          anchored.add(gateIdentity(gate));
         }
       }
     }
     // Unanchored gates land at the end of the active turn (before optimistic
     // rows and the streaming turn).
     for (const gate of gates) {
-      if (!anchored.has(gate.tool_call_id)) out.push({ kind: "gate", gate });
+      if (!anchored.has(gateIdentity(gate))) out.push({ kind: "gate", gate });
     }
     for (const msg of optimisticMessages)
       out.push({ kind: "optimistic", clientId: msg.clientId });
     out.push({ kind: "streaming" });
-    return out;
+    // The row keys, computed once: a gate row's key carries its occurrence
+    // among the gates of one identity, so two identical identities stay two
+    // distinct rows (and answering one never remounts the other's slot).
+    const occurrence = new Map<string, number>();
+    const rowKeys = out.map((row, index) => {
+      if (row.kind !== "gate") return rowKey(row, index);
+      const identity = gateIdentity(row.gate);
+      const n = occurrence.get(identity) ?? 0;
+      occurrence.set(identity, n + 1);
+      return `gate:${identity}:${n}`;
+    });
+    keysRef.current = rowKeys;
+    return { rows: out, keys: rowKeys };
   }, [completedItems, gates, optimisticMessages, hasOlder]);
 
   const virtualizer = useVirtualizer({
@@ -106,6 +158,7 @@ export function TranscriptList({
     getScrollElement: () => parentRef.current,
     estimateSize: () => 110,
     overscan: 6,
+    getItemKey: (index) => keysRef.current[index] ?? "row:unknown",
   });
 
   const scrollToBottom = useCallback(() => {
@@ -220,7 +273,7 @@ export function TranscriptList({
             if (row == null) return null;
             return (
               <div
-                key={virtualRow.key}
+                key={keys[virtualRow.index] ?? rowKey(row, virtualRow.index)}
                 data-index={virtualRow.index}
                 ref={virtualizer.measureElement}
                 className="absolute top-0 left-0 w-full"
