@@ -491,7 +491,9 @@ jobs:
       - name: Bring up Postgres + server (auth disabled)
         # The UI journeys seed fixtures over plain httpx with no login, so the
         # server runs with auth.enabled=false (see scripts/e2e/bringup.sh).
-        run: PRIMER_E2E_AUTH_DISABLED=1 bash scripts/e2e/bringup.sh
+        # PRIMER_ENABLE_TEST_ENDPOINTS=1 mounts /v1/_test/* (the deterministic
+        # park injection the open-gates journey uses; it is off everywhere else).
+        run: PRIMER_E2E_AUTH_DISABLED=1 PRIMER_ENABLE_TEST_ENDPOINTS=1 bash scripts/e2e/bringup.sh
       - name: Run tests/ui_e2e shard
         # -n0 for the same exclusivity reason as the e2e shards: the UI
         # journeys drive one shared server + browser per shard serially.
