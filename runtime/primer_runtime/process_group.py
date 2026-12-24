@@ -16,6 +16,9 @@ The runtime's stop has always been SIGTERM, a grace period, then SIGKILL (a comm
 applied to the group. What it does NOT reach, on purpose: a process that left the group by starting a session of its own
 (``setsid``, or a daemon that double-forks and calls ``setsid``) was detached deliberately and survives; ``nohup`` alone does
 not detach. Nothing here runs when the command FINISHES: a job it left behind is left alone.
+
+On Windows there are no process groups and no signals: a command runs in a job object (:mod:`primer_runtime.winjob`),
+a stop ends the job at once, and nothing a command started can leave it.
 """
 
 from __future__ import annotations
@@ -24,6 +27,12 @@ import asyncio
 import logging
 import os
 import signal
+from typing import Any
+
+from primer_runtime.paths import WINDOWS
+
+if WINDOWS:
+    from primer_runtime import winjob
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +48,59 @@ KILL_WAIT_S = 2.0
 
 _POLL_S = 0.01
 
+# The job of each command running on Windows.
+_JOBS: dict[asyncio.subprocess.Process, "winjob.Job"] = {}
+
+
+async def start_group(cmd: list[str], env_extra: dict[str, str] | None, **options: Any) -> asyncio.subprocess.Process:
+    """Start *cmd* so that :func:`stop_process_group` stops everything it starts.
+
+    *env_extra* is laid over the runtime's environment; *options* go to ``create_subprocess_exec``.
+    """
+    if not WINDOWS:
+        env = {**os.environ, **env_extra} if env_extra else None
+        return await asyncio.create_subprocess_exec(*cmd, env=env, **options, **NEW_SESSION)
+    argv, env = winjob.shell_command(cmd, env_extra)
+    job = winjob.Job(kill_on_close=False)
+    try:
+        proc = await asyncio.create_subprocess_exec(*argv, env=env, creationflags=winjob.CREATION_FLAGS, **options)
+        try:
+            job.add(proc.pid)
+            winjob.resume(proc.pid)
+        except BaseException:
+            proc.kill()
+            raise
+    except BaseException:
+        job.close()
+        raise
+    _JOBS[proc] = job
+    return proc
+
+
+def release_group(proc: asyncio.subprocess.Process) -> None:
+    """Forget a command that is over. What it left running goes on."""
+    job = _JOBS.pop(proc, None)
+    if job is not None:
+        job.close()
+
+
+async def _stop_job(proc: asyncio.subprocess.Process) -> None:
+    """Windows has no signal a program could act on, so there is no grace: the job ends with every process in it."""
+    job = _JOBS[proc]
+    try:
+        job.terminate()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + KILL_WAIT_S
+        while (proc.returncode is None or job.active()) and loop.time() < deadline:
+            await asyncio.sleep(_POLL_S)
+    finally:
+        _close_the_pipes(proc)
+
 
 async def stop_process_group(proc: asyncio.subprocess.Process, *, grace_s: float | None = None) -> None:
     """SIGTERM the group ``proc`` leads, give it ``grace_s`` to go, SIGKILL what is left, wait for it, close the pipes.
 
+    On Windows ``proc`` comes from :func:`start_group` and its job is ended instead (:func:`_stop_job`). Elsewhere
     ``proc`` must have been started with :data:`NEW_SESSION`, so that its pid is its group id. The first signal is sent
     synchronously, and the SIGKILL is sent in a ``finally``, so a caller that is cancelled again while this is waiting
     still delivers it. The wait is on ``proc.returncode`` and the group, NOT ``proc.wait()``: ``wait()`` also waits for the
@@ -64,6 +122,9 @@ async def stop_process_group(proc: asyncio.subprocess.Process, *, grace_s: float
     An accepted edge: once the leader is gone and its group empty, its id is no longer reserved, so a signal could in
     theory reach an unrelated group if the pid was recycled in the meantime; it needs a pid wrap inside the exec's timeout.
     """
+    if WINDOWS:
+        await _stop_job(proc)
+        return
     grace = TERM_GRACE_S if grace_s is None else grace_s
     try:
         _signal_group(proc, signal.SIGTERM)

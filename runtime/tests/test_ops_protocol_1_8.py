@@ -334,11 +334,12 @@ async def test_search_skips_binary_files(tmp_path):
 @pytest.mark.asyncio
 async def test_search_time_cap(tmp_path):
     # A file too big to scan inside the deadline: the deadline checked
-    # between lines cuts the search short.
+    # between lines cuts the search short. Nothing matches, so the match cap
+    # cannot stop it first (Windows' clock moves in steps of 16 ms).
     (tmp_path / "big.log").write_bytes(b"line\n" * 200_000)
 
     result = await search(
-        {"path": to_wire(tmp_path), "pattern": "line", "timeout_s": 0.0001},
+        {"path": to_wire(tmp_path), "pattern": "absent", "timeout_s": 0.0001},
         str(tmp_path),
     )
     assert result["truncated"] is True
