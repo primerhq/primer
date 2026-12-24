@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.yields import leaf_key_for
+from tests.api.test_approver_routing import _login_user
 
 PARKED_AT = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
 DEADLINE = datetime(2031, 3, 1, 12, 0, tzinfo=UTC)
@@ -30,12 +31,12 @@ def _entry(session_id: str, n: int, kind: str) -> dict:
     }
 
 
-async def _round(app, session_id: str, *gates: dict) -> None:
+async def _round(app, session_id: str, *gates: dict, workspace_id: str = "ws-x") -> None:
     """A session parked on a round of jobs that wait on ``gates``."""
     round_key = f"tool_wait:{session_id}:0:x"
     started = datetime.now(UTC)
     await app.state.storage_provider.get_storage(WorkspaceSession).create(WorkspaceSession(
-        id=session_id, workspace_id="ws-x", binding=AgentSessionBinding(agent_id="ag-x"),
+        id=session_id, workspace_id=workspace_id, binding=AgentSessionBinding(agent_id="ag-x"),
         status=SessionStatus.RUNNING, created_at=started, parked_status="parked", parked_at=started,
         parked_event_key=round_key, parked_event_keys=[round_key, *[gate["event_key"] for gate in gates]],
         parked_state={
@@ -106,3 +107,48 @@ async def test_an_answer_for_a_gate_that_has_gone_is_not_pending(app, client):
     for resp in (ask, approval):
         assert resp.status_code == 404, resp.text
         assert "gate_not_pending" in resp.text
+
+
+async def _decide(client, session_id: str, gate_id: str, decision: str = "approved"):
+    return await client.post(
+        f"/v1/sessions/{session_id}/tool_approval/respond",
+        json={"tool_call_id": "c1", "gate_id": gate_id, "decision": decision},
+    )
+
+
+async def test_a_jobs_approval_refuses_a_person_who_may_not_decide_it_and_writes_nothing(app, client):
+    gate = _entry("r-who", 1, "_approval")
+    gate["resume_metadata"]["approvers"] = {"kind": "users", "users": ["alice"]}
+    await _round(app, "r-who", gate, workspace_id="ws")
+    await _login_user(client, app, "bob")
+
+    resp = await _decide(client, "r-who", _gate_id(1))
+
+    assert resp.status_code == 403, resp.text
+    assert "approver_mismatch" in resp.text
+    row = await app.state.storage_provider.get_storage(WorkspaceSession).get("r-who")
+    assert (row.parked_status, await _replies(app, "r-who")) == ("parked", {})
+
+
+async def test_a_jobs_approval_takes_one_decision(app, client):
+    await _round(app, "r-one", _entry("r-one", 1, "_approval"), _entry("r-one", 2, "_approval"))
+
+    first = await _decide(client, "r-one", _gate_id(1))
+    again = await _decide(client, "r-one", _gate_id(1))
+    other = await _decide(client, "r-one", _gate_id(1), "rejected")
+
+    assert (first.status_code, again.status_code) == (202, 202), (first.text, again.text)
+    assert other.status_code == 409, other.text
+    assert "already_decided" in other.text
+    ((_leaf, reply),) = (await _replies(app, "r-one")).items()
+    assert reply["payload"]["decision"] == "approved"
+
+
+async def test_a_decision_for_a_gate_a_newer_one_replaced_is_stale(app, client):
+    await _round(app, "r-stale", _entry("r-stale", 2, "_approval"))
+
+    resp = await _decide(client, "r-stale", _gate_id(1))
+
+    assert resp.status_code == 409, resp.text
+    assert "approval_stale" in resp.text
+    assert await _replies(app, "r-stale") == {}
