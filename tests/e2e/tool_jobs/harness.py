@@ -59,6 +59,75 @@ async def add_slow_toolset(client: httpx.AsyncClient, toolset_id: str) -> str:
     return toolset_id
 
 
+async def gate_tool(client: httpx.AsyncClient, toolset_id: str, *, timeout_seconds: float | None = None) -> None:
+    """Make ``toolset_id``'s ``slow_write`` wait for an approval."""
+    r = await client.post("/v1/tool_approval_policies", json={
+        "id": f"pol-{toolset_id}", "toolset_id": toolset_id, "tool_name": "slow_write", "enabled": True,
+        "approval": {"type": "required"},
+        **({"timeout_seconds": timeout_seconds} if timeout_seconds is not None else {}),
+    })
+    assert r.status_code in (200, 201), r.text
+    assert (await client.post("/v1/tool_approval_policies/invalidate")).status_code == 202
+
+
+async def session_path(client: httpx.AsyncClient, session_id: str) -> str:
+    """The route of the session under its workspace."""
+    r = await client.get(f"/v1/sessions/{session_id}")
+    assert r.status_code == 200, r.text
+    return f"/v1/workspaces/{r.json()['workspace_id']}/sessions/{session_id}"
+
+
+async def wait_for_requests(
+    client: httpx.AsyncClient, session_id: str, count: int, *, timeout_s: float = 90.0,
+) -> list[dict]:
+    """Wait until exactly ``count`` requests of the session are open, and give them."""
+    path = await session_path(client, session_id)
+    deadline = time.monotonic() + timeout_s
+    items: list[dict] = []
+    while time.monotonic() < deadline:
+        r = await client.get(f"{path}/yields/pending")
+        assert r.status_code == 200, r.text
+        items = r.json()["items"]
+        if len(items) == count:
+            return items
+        await asyncio.sleep(0.3)
+    pytest.fail(f"session {session_id} never had {count} open requests: {items}")
+
+
+def approval_of(requests: list[dict], toolset_id: str) -> dict:
+    """The open approval of the call to ``toolset_id``'s ``slow_write``."""
+    name = f"{toolset_id}__slow_write"
+    return next(r for r in requests if (r["resume_metadata"]["original_call"] or {}).get("name") == name)
+
+
+async def decide(client: httpx.AsyncClient, session_id: str, request: dict, decision: str) -> None:
+    r = await client.post(
+        f"/v1/sessions/{session_id}/tool_approval/respond",
+        json={"tool_call_id": request["tool_call_id"], "gate_id": request["gate_id"], "decision": decision},
+    )
+    assert r.status_code == 202, r.text
+
+
+async def wait_for_job_state(schema: str, session_id: str, name: str, state: str, *, timeout_s: float = 60.0) -> None:
+    """Wait until the job that runs the tool ``name`` is ``state``."""
+    deadline = time.monotonic() + timeout_s
+    seen = None
+    conn = await asyncpg.connect(postgres_url())
+    try:
+        while time.monotonic() < deadline:
+            seen = await conn.fetchval(
+                f"SELECT data->>'state' FROM \"{schema}\".toolcalltask "
+                "WHERE data->>'session_id' = $1 AND data->>'tool_name' = $2",
+                session_id, name,
+            )
+            if seen == state:
+                return
+            await asyncio.sleep(0.3)
+    finally:
+        await conn.close()
+    pytest.fail(f"the job of {name} is {seen!r}, not {state!r}")
+
+
 async def wait_for_text(client: httpx.AsyncClient, session_id: str, text: str, *, timeout_s: float = 90.0) -> None:
     deadline = time.monotonic() + timeout_s
     seen = ""
