@@ -11,8 +11,6 @@ from typing import Annotated, Generic, Literal, TypeVar, Union
 from pydantic import BaseModel, Field
 
 
-
-
 class Op(str, Enum):
     """Predicate operators.
 
@@ -209,8 +207,6 @@ class IdsOf(Value):
     where: Predicate | None = Field(default=None, description="The rows of that table whose ids match (None: every row).")
 
 
-
-
 class OrderBy(BaseModel):
     """Sort key for ``list`` / ``find`` results.
 
@@ -230,8 +226,6 @@ class OrderBy(BaseModel):
         default="asc",
         description="Sort direction. Defaults to ascending.",
     )
-
-
 
 
 # The largest offset a backend can bind: past a signed 64-bit integer the database driver raises, and the caller sees a 500.
@@ -303,8 +297,6 @@ PageRequest = Annotated[
 
 Discriminated by ``kind`` so requests parse cleanly from JSON.
 """
-
-
 
 
 _ItemT = TypeVar("_ItemT", bound=BaseModel)

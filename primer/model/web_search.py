@@ -26,8 +26,6 @@ RESERVED_WEB_SEARCH_IDS: frozenset[str] = frozenset({"DuckDuckGo"})
 ACTIVE_WEB_SEARCH_CONFIG_ID = "_active_web_search_config"
 
 
-
-
 class WebSearchProviderType(str, Enum):
     DUCKDUCKGO = "duckduckgo"
     TAVILY = "tavily"
@@ -152,8 +150,6 @@ class WebSearchProvider(Identifiable):
                 f"match provider_type {self.provider_type.value}"
             )
         return self
-
-
 
 
 class WebSearchMode(str, Enum):

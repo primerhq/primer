@@ -9,8 +9,6 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-
-
 # Plain floats cross the API; backends convert and enforce per-collection dimensionality at insert time.
 Vector = list[float]
 
@@ -74,8 +72,6 @@ class EmbeddingRecord(BaseModel):
     )
 
 
-
-
 class SearchResult(BaseModel):
     """One hit returned by :meth:`primer.int.VectorStore.search`.
 
@@ -98,8 +94,6 @@ class SearchResult(BaseModel):
             "do not compare scores across stores."
         ),
     )
-
-
 
 
 from typing import Literal  # noqa: E402
