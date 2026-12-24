@@ -293,19 +293,22 @@ class SessionClaimAdapter(ClaimAdapter):
         while the resume runs, into ``resume_event_payloads``. Writing the new ``parked_state`` whole erased it, and the dropped lease left
         nothing to run it. Every entry the resume did NOT read (``park.drained_reply_keys``) whose key the new park still waits on is
         carried onto it, and the row is ``resumable`` (the pool re-arms its lease after the release). An entry the resume read is never
-        carried, even when a node re-parks under the same key: that answer was given to the previous question.
+        carried, even when a node re-parks under the same key: that answer was given to the previous question. A round of jobs keeps
+        every unread entry: its new park names only the round's own keys, and the jobs' keys are listed after it is written.
 
         Fenced on the last reply the read saw (``parked_state.resume_event_key``): every reply that lands writes its own key there, and a
         multi-event park takes one reply per key, so a reply that lands between this read and the write fails the fence; the row is
         re-read and the write retried once. A second rejection raises, as ``_patch_owned`` does.
         """
         keys = set(park.parked_event_keys or [park.parked_event_key])
+        round_of_jobs = is_tool_wait_park(park.parked_state)
         for attempt in range(2):
             lifecycle = self._park_release_lifecycle_fence(entity_id, sess)
             state = sess.parked_state or {}
             kept = {
                 leaf: entry for leaf, entry in (state.get("resume_event_payloads") or {}).items()
-                if leaf not in park.drained_reply_keys and isinstance(entry, dict) and entry.get("event_key") in keys
+                if leaf not in park.drained_reply_keys and isinstance(entry, dict)
+                and (round_of_jobs or entry.get("event_key") in keys)
             }
             patch = dict(owned)
             if kept:

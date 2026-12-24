@@ -42,7 +42,13 @@ from primer.access.workspaces import require_session, scope_to_readable_workspac
 from primer.model.access import AccessLevel
 from primer.api.approver_guard import enforce_approvers
 from primer.api.gate_fence import ALREADY_DECIDED, GateNotPendingError, count_gate_token, decided_gate_error, stale_gate_error
-from primer.session.pending_gates import enumerate_pending_gates, resolve_pending_gate, undecided_pending_gates
+from primer.session.pending_gates import (
+    enumerate_pending_gates,
+    gate_parked_at,
+    resolve_pending_gate,
+    undecided_pending_gates,
+)
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.session.responder_attribution import classic_gate_responder_decision
 from primer.model.yield_ import GATE_ID_PATTERN, gate_id_of, with_wake_gate
 from primer.session.yields import durably_wake_session
@@ -258,7 +264,7 @@ def _approval_blob_or_404(sess: Any, id_str: str, *, not_pending: type[NotFoundE
     blob: dict = sess.parked_state or {}
     gates = enumerate_pending_gates(blob)
     if not any(gate["kind"] == "_approval" for gate in gates):
-        if not gates and not blob.get("graph_checkpoint"):
+        if not gates and not blob.get("graph_checkpoint") and not is_tool_wait_park(blob):
             # A non-graph park with no yielded tool: there is nothing to read, so this is not a gate that moved on. (A graph park can
             # wait on something that is not a human gate, a tool wait, so an empty enumeration there is "a different tool".)
             raise NotFoundError(f"{id_str!r} park names nothing it waits on")
@@ -285,8 +291,9 @@ def _build_pending_response(
     # park, same as before this fix.
     yielded: dict = blob.get("yielded") or {}
     timeout = yielded.get("timeout")
-    timeout_at_iso: str | None = None
-    if timeout is not None and sess.parked_at is not None:
+    # A job's gate carries its own deadline; a park's is its timeout from when it parked.
+    timeout_at_iso: str | None = gate.get("deadline")
+    if timeout_at_iso is None and timeout is not None and sess.parked_at is not None:
         timeout_at_iso = (
             sess.parked_at + timedelta(seconds=float(timeout))
         ).isoformat()
@@ -299,11 +306,7 @@ def _build_pending_response(
         gate_reason=metadata.get("gate_reason"),
         approvers=metadata.get("approvers"),
         gate_id=gate_id_of(metadata),
-        parked_at=(
-            sess.parked_at.isoformat()
-            if sess.parked_at is not None
-            else ""
-        ),
+        parked_at=gate_parked_at(sess, gate) or "",
         timeout_at=timeout_at_iso,
     )
 
@@ -501,7 +504,7 @@ async def _publish_decision(
             agent_id=getattr(sess.binding, "agent_id", None),
             session_id=id_str,
             workspace_id=sess.workspace_id,
-            requested_at=sess.parked_at,
+            requested_at=gate_parked_at(sess, gate),
             decided_by=decided_by,
             gate_event_key=event_key,
         )
