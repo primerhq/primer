@@ -48,6 +48,7 @@ def make_tool(
     tool_class: Literal["standard", "notifying"] = "standard",
     interruptible: bool = True,
     read_only: bool = False,
+    independent: bool = False,
     preview_args: Sequence[str] | None = None,
 ) -> Tool:
     """Build a Tool with validated examples and the standard description anatomy.
@@ -127,5 +128,6 @@ def make_tool(
         tool_class=tool_class,
         interruptible=interruptible,
         read_only=read_only,
+        independent=independent,
         preview_args=declared,
     )

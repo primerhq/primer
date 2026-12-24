@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, AsyncIterator, Callable
-from typing import Any
+from typing import Any, ClassVar
 
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallResult
@@ -118,6 +118,8 @@ class PythonToolsetProvider(ToolsetProvider):
     fails, because running the tool on the host instead of its container
     would be a downgrade of the isolation the deployment configured.
     """
+
+    outside: ClassVar[bool] = True
 
     def __init__(
         self,

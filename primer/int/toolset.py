@@ -57,6 +57,11 @@ class ToolsetProvider(ABC):
     #: by callers that are handed duck-typed fakes.
     lists_remotely: ClassVar[bool] = False
 
+    #: ``True`` for a toolset that comes from outside (an MCP server, python code). Its calls reach neither the workspace
+    #: nor the platform through this process's built-in tools, so inside a round of tool jobs each such toolset has a lane
+    #: of its own. Read with ``getattr(provider, "outside", False)`` for the same reason as ``lists_remotely``.
+    outside: ClassVar[bool] = False
+
     @abstractmethod
     def list_tools(
         self,

@@ -743,6 +743,14 @@ class Tool(Describeable):
             "is on (and the calls have no approval policy and do not yield). In-memory metadata only; excluded from serialization."
         ),
     )
+    independent: bool = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "True for a tool that touches neither the workspace nor the platform (web search, web fetch). When a round of calls runs as "
+            "separate jobs, such a call waits for nothing and nothing waits for it. In-memory metadata only; excluded from serialization."
+        ),
+    )
     interruptible: bool = Field(
         default=True,
         exclude=True,
