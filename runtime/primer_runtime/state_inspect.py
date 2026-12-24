@@ -39,16 +39,22 @@ def _repo(workspace_root: str) -> Path:
 
 
 async def _git(state: Path, *args: str) -> tuple[int, str, str]:
-    from primer_runtime.ops import OpError, _stop_git, _subprocess_timeout
+    from primer_runtime.ops import _git_process
 
     # No inherited git-dir, alternate object directory, or global config may
     # redirect this read. Explicit git-dir also prevents parent-repo discovery.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_LAZY_FETCH="1", LC_ALL="C")
-    proc = await asyncio.create_subprocess_exec(
-        "git", "--no-pager", f"--git-dir={state / '.git'}", f"--work-tree={state}",
-        *args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
+    async with _git_process(
+        "--no-pager", f"--git-dir={state / '.git'}", f"--work-tree={state}", *args, env=env
+    ) as proc:
+        return await _output(proc)
+
+
+async def _output(proc: asyncio.subprocess.Process) -> tuple[int, str, str]:
+    """Its exit code and what it wrote. A git that passes the size limit or the deadline is stopped."""
+    from primer_runtime.ops import OpError, _stop_git, _subprocess_timeout
+
     remaining = MAX_INSPECT_BYTES
 
     async def read(stream):

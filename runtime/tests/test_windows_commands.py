@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator
 import aiohttp
 import pytest
 
-from primer_runtime import winjob
+from primer_runtime import ops, winjob
 from primer_runtime.exec import run_exec
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.ops import OpError
@@ -369,3 +369,36 @@ async def test_a_git_lying_in_the_workspace_is_never_run(root: pathlib.Path) -> 
         )
         frame = await outcome(ws)
         assert frame["ok"], frame
+
+
+# --- git -------------------------------------------------------------------------------------------------------------
+
+
+async def test_a_slow_git_takes_the_git_it_started_with_it(root: pathlib.Path, monkeypatch) -> None:
+    """``git`` on the path only starts the real git and waits for it: ending the first alone leaves that one running."""
+    number = root / "number"
+    real_git = (
+        "import os, pathlib, sys, time; "
+        "pathlib.Path(sys.argv[1]).write_text(f'{os.getpid()}\\n'); time.sleep(40)"
+    )
+    starter = (
+        "import subprocess, sys; "
+        f"subprocess.run([sys.executable, '-c', {real_git!r}, sys.argv[1]], stdout=sys.stdout, stderr=sys.stderr)"
+    )
+    real = asyncio.create_subprocess_exec
+
+    async def start(*argv: str, **options: object) -> asyncio.subprocess.Process:
+        if argv[0] == "git" and "commit" in argv:
+            argv = (sys._base_executable, "-c", starter, str(number))
+        return await real(*argv, **options)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(ops, "_subprocess_timeout", lambda: 5.0)
+    before = time.monotonic()
+
+    with pytest.raises(OpError, match="timed out"):
+        await ops.state_commit({"files": {"a.txt": base64.b64encode(b"x").decode()}, "message": "one"}, str(root))
+
+    assert time.monotonic() - before < 20  # the request answers at its limit, not when the real git ends
+    await gone(int(await written(number)))
+

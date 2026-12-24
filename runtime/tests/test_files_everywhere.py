@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import pathlib
 
 import pytest
@@ -63,6 +64,22 @@ async def test_search_sees_the_line_ends_of_the_file(tmp_path: pathlib.Path) -> 
     )
 
     assert result["lines"] == ["a.txt:1"]
+
+
+@pytest.mark.parametrize("windows", [False, True], ids=["unix rules", "windows rules"])
+async def test_a_failed_write_leaves_no_temporary_file_where_modes_cannot_be_set(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    def refused(*args: object) -> None:  # as some network and FUSE mounts answer
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(ops, "WINDOWS", windows)
+    monkeypatch.setattr(os, "chmod", refused)
+
+    with pytest.raises(PermissionError):
+        ops._atomic_write_bytes(tmp_path / "a.txt", b"x", None)
+
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_a_link_swapped_in_after_the_check_is_not_followed(

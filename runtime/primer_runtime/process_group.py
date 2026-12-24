@@ -18,7 +18,8 @@ applied to the group. What it does NOT reach, on purpose: a process that left th
 not detach. Nothing here runs when the command FINISHES: a job it left behind is left alone.
 
 On Windows there are no process groups and no signals: a command runs in a job object (:mod:`primer_runtime.winjob`),
-a stop ends the job at once, and nothing a command started can leave it.
+and a stop ends the job at once, with the programs started in it. What Windows itself starts for a command (through
+WMI, the task scheduler or a service) is not in the job.
 """
 
 from __future__ import annotations
@@ -60,10 +61,17 @@ async def start_group(cmd: list[str], env_extra: dict[str, str] | None, **option
     if not WINDOWS:
         env = {**os.environ, **env_extra} if env_extra else None
         return await asyncio.create_subprocess_exec(*cmd, env=env, **options, **NEW_SESSION)
-    argv, env = winjob.shell_command(cmd, env_extra)
+    # Off the loop: finding Git's sh asks git, which can take seconds or not answer.
+    argv, env = await asyncio.to_thread(winjob.shell_command, cmd, env_extra)
+    return await start_in_job(argv, env=env, **options)
+
+
+async def start_in_job(argv: list[str], **options: Any) -> asyncio.subprocess.Process:
+    """Windows only: start *argv* as it is, with no shell, in a job of its own. :func:`stop_process_group` then ends it
+    with the programs it started; :func:`release_group` lets the job go once it is over."""
     job = winjob.Job(kill_on_close=False)
     try:
-        proc = await asyncio.create_subprocess_exec(*argv, env=env, creationflags=winjob.CREATION_FLAGS, **options)
+        proc = await asyncio.create_subprocess_exec(*argv, creationflags=winjob.CREATION_FLAGS, **options)
         try:
             job.add(proc.pid)
             winjob.resume(proc.pid)
