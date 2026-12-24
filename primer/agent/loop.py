@@ -1461,6 +1461,17 @@ def _partition_notifying(
     return notifying, claimable
 
 
+async def _may_become_jobs(calls: list[ToolCallPart], tool_manager: ToolExecutionManager) -> bool:
+    """No call is the caller's own to answer and, inside a graph node, none may wait."""
+    from primer.graph._node_identity import current_graph_node_id
+
+    if current_graph_node_id() is not None:
+        # shortcut: the job runner builds a session's agent only, so a graph node's job cannot wait yet; rounds with a
+        # call that may wait stay in the turn until it can build a node's agent.
+        return all([await tool_manager.is_task_claim_safe(call) for call in calls])
+    return not any([await tool_manager.is_client_side(call) for call in calls])
+
+
 async def _dispatch_tool_calls(
     calls: list[ToolCallPart],
     *,
@@ -1493,9 +1504,9 @@ async def _dispatch_tool_calls(
     call that was RUNNING when the Stop landed leaves through the exception: ``run_agent_turn`` ends it as a Stop
     (see its ``interrupt`` parameter).
 
-    When ``tool_calls_as_claims_enabled`` and the round's claimable calls (see :func:`_partition_notifying`) are all safe
-    to run as jobs and worth it (:func:`primer.agent.job_plan.plan_jobs`: two may overlap and one of them changes
-    something), routes to :func:`_dispatch_as_claims` instead, which never returns normally -- it raises
+    When ``tool_calls_as_claims_enabled``, the round's claimable calls (see :func:`_partition_notifying`) may run as
+    jobs (:func:`_may_become_jobs`) and it is worth it (:func:`primer.agent.job_plan.plan_jobs`: two may overlap and one
+    of them changes something), routes to :func:`_dispatch_as_claims` instead, which never returns normally -- it raises
     :class:`~primer.model.yield_.ToolWaitPark`. Otherwise the round runs in the turn; with the switch on, a round of only
     read-only calls runs side by side.
 
@@ -1506,9 +1517,7 @@ async def _dispatch_tool_calls(
     """
     if tool_calls_as_claims_enabled and resolve_scoped_call is not None:
         notifying_calls, claimable_calls = _partition_notifying(calls, tool_manager)
-        if claimable_calls and all(
-            [await tool_manager.is_task_claim_safe(call) for call in claimable_calls]
-        ):
+        if claimable_calls and await _may_become_jobs(claimable_calls, tool_manager):
             traits = [await tool_manager.call_traits(call) for call in claimable_calls]
             after = plan_jobs(traits)
             if after is not None:
