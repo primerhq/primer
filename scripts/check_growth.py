@@ -14,7 +14,7 @@ ROOTS = ("primer", "runtime/primer_runtime")
 LONG_FUNCTION = 200
 LONG_FILE = 800
 LIMITS = {
-    "comment lines that name a ticket, review, plan step or pull request": 1991,
+    "comment lines that name a ticket, review, plan step or pull request": 1983,
     f"functions over {LONG_FUNCTION} lines": 59,
     f"files over {LONG_FILE} lines": 84,
 }
@@ -22,7 +22,8 @@ LIMITS = {
 HISTORY = re.compile(
     r"\b01a[0-9a-f]{5}"
     r"|\breview (?:fix|finding|round|20\d\d)"
-    r"|\b(?:task|phase|wave|stage|slice) [A-Z]?\d"
+    r"|\b(?:task|wave|slice) [A-Z]?\d"
+    r"|\b(?:phase|stage) [A-Z]?\d(?![\d.]*:)"  # "Phase 2:" labels a step of the code below it
     r"|\bspec (?:section|\d)|§"
     r"|\b(?:PR|pull request) #?\d{3,}|\(#\d{3,}\)",
     re.IGNORECASE,

@@ -75,7 +75,7 @@ files a task touches (never `git add -A`).
   - `docs/dev/` - the authoritative developer reference (architecture +
     subsystems). `docs/wiki/` - the platform wiki, fetched from the
     `primerhq/primer-wiki` repository by `scripts/fetch_wiki.sh` (its `pages/`
-    tree copied in; the wiki no longer ships in this repo, task 3.2 step B). It
+    tree copied in; the wiki does not ship in this repo). It
     is the hand-written source the boot-time build writes into the `system`
     collection behind the version stamp, alongside generated reference pages for
     the full tool catalogue, and the single agent-facing documentation source.
@@ -266,17 +266,21 @@ reason rather than skipping it silently.
 - **Comments and docstrings** say why, a limit or a danger, in at most five
   lines. They do not retell the code, its history or an argument with a
   reviewer. A rule about locks, order or crash safety is stated in one or two
-  lines; if it needs more, the long form goes to its page in `docs/dev/`.
+  lines; if it needs more, the long form goes to its page in `docs/dev/`. Text
+  that users or models read (route, model and tool descriptions) is as long as
+  they need.
 - **No ticket, review, spec, plan or pull request numbers** in code, tests or
   docs. Git has them.
 - **Tests:** before you write one, look for a table it can join. Test a
-  behaviour once, at the lowest level that shows it.
+  behaviour once, at the lowest level that shows it. The end-to-end test covers
+  the user's flow and does not repeat the unit cases.
 - **Every change** says in its pull request what it removed or made unnecessary,
-  and removes it in the same pull request.
+  and removes it in the same pull request, or says that nothing became
+  unnecessary.
 - **Reuse** before you write: a helper, a fake or a fixture that exists is used,
   not copied.
 - **Unfinished work** is not merged switched off without a date by which it is
   finished or removed, written in the pull request.
-- `scripts/check_growth.py` (part of the CI lint job) holds three counts that
-  may only go down. When a change lowers one, lower its limit in the same pull
+- `scripts/check_growth.py` (part of the CI lint job) holds three counts over
+  `primer/` and `runtime/primer_runtime/` that may only go down. When a change lowers one, lower its limit in the same pull
   request. Raising a limit needs a reason in the pull request.
