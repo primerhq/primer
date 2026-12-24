@@ -1,11 +1,5 @@
-"""Abstract base class for the document content store.
-
-The content store holds document BODIES in the primary database
-(sqlite/postgres), keyed by the stable internal document id, with a
-UNIQUE(collection_id, path) constraint that makes it authoritative for
-path<->id resolution and path uniqueness. It is a sibling of
-``Storage`` (which holds JSONB entity metadata) and shares the same
-backend connection/pool. The vector store is a separate, optional index.
+"""Store of document bodies in the primary database, keyed by document id; UNIQUE(collection_id, path) is authoritative
+for path to id.
 """
 
 from __future__ import annotations
@@ -79,15 +73,11 @@ class DocumentContentStore(ABC):
         path_prefix: str | None = None, limit: int = 20,
         conn: Any | None = None,
     ) -> list[FulltextHit]:
-        """Ranked keyword search over the bodies in one collection.
+        """Ranked keyword search, best first; ``query`` is natural language, so neutralise operator characters so user
+        text cannot raise.
 
-        ``query`` is natural language, never engine syntax: implementations
-        must neutralise operator characters so user text cannot raise.
-        Results are ordered best-first; an implementation may rank within a
-        bounded candidate set of its matching rows (the Postgres store ranks
-        only up to ``_FULLTEXT_CANDIDATE_CAP`` matching documents picked by
-        the index scan - not a stable prefix - so a query matching more
-        documents is ordered best-first within that set)."""
+        An implementation may rank only a bounded candidate set of the matches (Postgres caps it).
+        """
 
     @abstractmethod
     async def delete(self, document_id: str, *, conn: Any | None = None) -> None:
@@ -114,9 +104,6 @@ class DocumentContentStore(ABC):
         limit: int | None = None,
         after_path: str | None = None,
     ) -> list[ContentListEntry]:
-        """List entries under an optional path prefix, in path order. NEVER selects the body.
-
-        ``limit`` (at least 1; the backends refuse a smaller) pages by keyset on
-        ``after_path`` (the last path of the previous page); with neither it
-        returns every entry, as callers such as grep rely on. ``size`` is the
-        body's UTF-8 byte length."""
+        """Entries under ``prefix`` in path order, never selecting the body; ``limit`` (at least 1) pages by keyset on
+        ``after_path``, neither returns all.
+        """

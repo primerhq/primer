@@ -1,12 +1,7 @@
-"""External tool call models (invoker-supplied tools).
+"""Invoker-supplied tools: ``ExternalToolDef`` is wire-only, ``ExternalToolCall`` the stored record for discovery and
+audit.
 
-``ExternalToolDef`` is wire-only: it rides invocation bodies (session
-create/steer, chat send) and is snapshotted onto the session/chat row
-for the turn it triggers - it is never a storage entity itself.
-``ExternalToolCall`` is the stored, API-facing record of one
-pending/resolved call; the park slot remains the execution source of
-truth while these rows serve discovery (pending endpoints, the global
-list) and audit.
+The park slot, not those rows, is the source of truth for execution.
 """
 
 from __future__ import annotations
@@ -78,11 +73,7 @@ class ExternalToolDef(BaseModel):
 
 
 def validate_external_tool_defs(defs: list[ExternalToolDef]) -> None:
-    """Message-level validation: dup names + count + serialized size caps.
-
-    Raises ``ValueError`` with an operator-readable message; API callers
-    translate that into a 422.
-    """
+    """Refuse duplicate names and cap overruns with a ``ValueError`` (API callers make it a 422)."""
     if len(defs) > MAX_EXTERNAL_TOOLS:
         raise ValueError(
             f"too many external tools ({len(defs)}); max is {MAX_EXTERNAL_TOOLS}"

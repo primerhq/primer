@@ -1,14 +1,7 @@
-"""Abstract base class for text-to-speech (TTS) providers.
+"""Text-to-speech providers: :meth:`TTS.stream` yields audio AS IT IS SYNTHESISED (never collect and join, which brings
+back the full wait).
 
-Mirrors :mod:`primer.int.llm`, including the streaming shape:
-:meth:`TTS.stream` is an async generator so audio reaches the caller AS
-IT IS SYNTHESISED. Collecting the chunks and returning the join is the
-mistake this interface exists to prevent -- it reintroduces the full
-synthesis wait while looking like streaming.
-
-Error contract: implementations MUST NOT raise on provider failure. They
-yield a terminal :class:`primer.model.speech.SpeechError` and stop, so a
-consumer can always drain the iterator to completion.
+Implementations MUST NOT raise on provider failure: they yield one terminal ``SpeechError`` and stop.
 """
 
 from abc import ABC, abstractmethod
@@ -29,33 +22,10 @@ class TTS(ABC):
         voice: str,
         response_format: str = "mp3",
     ) -> AsyncIterator[bytes | SpeechError]:
-        """Stream synthesised audio for ``text``.
+        """Stream audio chunks for ``text``; implementations are async generators.
 
-        Concrete implementations are async generators
-        (``async def stream(...): ... yield chunk``).
-
-        Parameters
-        ----------
-        model
-            Provider-side synthesis model identifier.
-        text
-            The text to speak.
-        voice
-            Provider-side voice name. Voice names are not portable
-            across providers, so the caller resolves this before the
-            call rather than the adapter defaulting it.
-        response_format
-            Container for the returned audio. ``mp3`` is the default
-            because it decodes as a chunked stream in every modern
-            ``<audio>`` element; ``pcm`` suits a local device or a
-            downstream model.
-
-        Yields
-        ------
-        bytes
-            Audio chunks, in order, as they arrive from the provider.
-        SpeechError
-            A single terminal error value; nothing follows it.
+        ``voice`` is provider-specific (the caller resolves it); ``mp3`` plays as a chunked stream in browsers, ``pcm``
+        suits local devices.
         """
 
     async def aclose(self) -> None:

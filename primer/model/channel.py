@@ -40,15 +40,9 @@ def _discord_bot_token_problem(tok: str) -> str | None:
 
 
 def _token_or_served_mask(v: SecretStr, problem: Callable[[str], str | None]) -> SecretStr:
-    """``v`` when it passes ``problem``'s rule, or when it is the mask a GET serves for a stored token (audit G2-01).
+    """``v`` if it passes ``problem``, is exactly one ``${secret:NAME}`` (judged once resolved), or is the served mask.
 
-    GET serves every token as :data:`~primer.common.url_userinfo.MASK`, and an edit that leaves a token alone sends that mask
-    back. The rule cannot judge the mask, so it lets the mask through for the update to restore the stored token
-    (:func:`~primer.model.common.preserve_masked_secrets`); the REST route and the system tool then run
-    :func:`channel_token_problem` on the RESTORED body, which refuses a mask that was not restored, so a mask is never stored.
-    A create refuses the mask outright (:func:`~primer.model.common.refuse_served_masks`). A value that is exactly one
-    ``${secret:NAME}`` placeholder (spec 2.4) passes too: its platform shape is judged on the RESOLVED value at provider
-    build (:func:`placeholder_token_violations`).
+    A mask is restored on update and checked again, so it is never stored.
     """
     plain = v.get_secret_value()
     if plain == MASK or is_placeholder(plain):
@@ -84,11 +78,7 @@ class SlackChannelProviderConfig(BaseModel):
         ),
     )
 
-    # Per-field validators so loc tuples carry the field name
-    # (loc=("body","config","app_token") etc.), letting the UI modal
-    # render an inline error under the offending field. A combined
-    # @model_validator would flatten the loc to ("body",) and the
-    # modal's per-field error lookup would miss it entirely.
+    # Per-field validators, so the error ``loc`` names the field and the console can show it inline.
     @field_validator("app_token")
     @classmethod
     def _validate_app_token(cls, v: SecretStr) -> SecretStr:
@@ -162,14 +152,9 @@ _TOKEN_RULES: dict[type[BaseModel], dict[str, Callable[[str], str | None]]] = {
 
 
 def channel_token_problem(config: BaseModel) -> tuple[str, str] | None:
-    """The first token of ``config`` that breaks its platform's rule, as ``(field, message)``, else ``None``.
+    """The first token breaking its platform rule, ``(field, message)``, else ``None``.
 
-    Run on a body AFTER its served masks were restored (audit G2-01): the field validators let the served mask through so the
-    update can restore the stored token, and this applies every token's platform rule to the value that will actually be
-    stored. A mask that was NOT restored never gets here: :func:`primer.channel.checks.check_channel_provider_secrets` refuses
-    it first, naming its field (and a bare mask breaks every platform's rule anyway). A token that is exactly one
-    ``${secret:NAME}`` placeholder (spec 2.4) is skipped: the rule applies to the RESOLVED value at provider build
-    (:func:`placeholder_token_violations`).
+    Run AFTER served masks are restored; a whole ``${secret:NAME}`` is judged once resolved.
     """
     for name, problem in _TOKEN_RULES.get(type(config), {}).items():
         value = getattr(config, name, None)
@@ -185,12 +170,8 @@ def channel_token_problem(config: BaseModel) -> tuple[str, str] | None:
 
 
 def placeholder_token_violations(raw_config: BaseModel, config: BaseModel) -> list[tuple[str, str]]:
-    """The ``(secret_name, message)`` of every token field that holds exactly one ``${secret:NAME}`` placeholder in
-    ``raw_config`` and whose RESOLVED value in ``config`` breaks the platform's rule (spec 2.4).
-
-    ``raw_config`` is the stored row's config (placeholder still in place), ``config`` the resolved one; a field the model
-    validators already judged (a literal token, or a placeholder embedded in a longer value the rule must not pass) is not
-    here - only the whole-placeholder fields the model let through are re-judged on their resolved value.
+    """``(secret_name, message)`` for each whole-``${secret:NAME}`` token of ``raw_config`` whose resolved value in
+    ``config`` breaks the platform rule.
     """
     violations: list[tuple[str, str]] = []
     for name, problem in _TOKEN_RULES.get(type(raw_config), {}).items():
@@ -227,12 +208,8 @@ class ChannelProvider(Grantable, Identifiable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_config_type(cls, values):
-        """When ``config`` is a plain dict, construct the right config type.
-
-        Pydantic union parsing always picks the first matching variant
-        (``SlackChannelProviderConfig`` for ``{}``) regardless of the
-        ``provider`` value. We intercept *before* field parsing so we
-        can inject the correct concrete type from the provider name.
+        """Pick the ``config`` class from ``provider``: the union would take the first variant that fits (``{}`` fits
+        Slack).
         """
         if not isinstance(values, dict):
             return values
@@ -340,14 +317,7 @@ class Channel(Owned, Identifiable):
     @model_validator(mode="before")
     @classmethod
     def _coerce_config_type(cls, values):
-        """When ``config`` is a plain dict (or absent), construct the correct concrete type.
-
-        Pydantic union parsing always picks the first matching variant
-        (``SlackChannelConfig`` for ``{}``) regardless of the ``provider`` value.
-        We intercept *before* field parsing so we can inject the correct concrete
-        type from the provider name. When ``config`` is absent (None or missing),
-        we default to ``{}`` and build the right empty config.
-        """
+        """As on the provider: pick the ``config`` class from ``provider``; an absent ``config`` is an empty one."""
         if not isinstance(values, dict):
             return values
         provider_val = values.get("provider")

@@ -1,18 +1,6 @@
-"""Speech subsystem models: interface value types + the active-speech row.
+"""Speech value types and the install-wide default-providers row (:class:`ActiveSpeechConfig`).
 
-:class:`ActiveSpeechConfig` is the install-wide "which speech providers
-are the defaults" state, mirroring
-:class:`primer.model.web_search.ActiveWebSearchConfig`: one reserved,
-underscore-prefixed row id that is not exposed through CRUD. Speech has
-no single/aggregated mode axis, so the three settings sit directly on the
-row instead of inside a discriminated ``config`` union.
-
-:class:`Transcription` and :class:`SpeechError` are the values the
-:class:`primer.int.asr.ASR` and :class:`primer.int.tts.TTS` ABCs exchange
-with their callers. They follow the LLM adapters' error contract: an
-adapter reports provider failure by RETURNING (or yielding) a
-:class:`SpeechError` rather than raising, so consumers can rely on the
-call always completing cleanly.
+ASR and TTS adapters report provider failure by returning (or yielding) a :class:`SpeechError`, never by raising.
 """
 
 from __future__ import annotations
@@ -22,15 +10,11 @@ from pydantic import BaseModel, Field
 from primer.model.common import Identifiable
 
 
-# Reserved row id of the singleton active-speech row. Underscore-prefixed
-# because it is a non-CRUD-exposed singleton (matches
-# ``_active_web_search_config``).
+# Reserved, non-CRUD singleton row id (underscore prefix).
 ACTIVE_SPEECH_CONFIG_ID = "_active_speech_config"
 
-# Error code for "the provider is up but its model is still loading".
-# ASR services return 503 for roughly the first ten seconds after start
-# and vLLM-class services can take minutes, so this is a retriable state
-# rather than a failure.
+# The provider is up but its model is still loading: retriable (ASR returns 503 for ~10 s, vLLM-class services for
+# minutes).
 WARMING_UP_CODE = "warming_up"
 
 

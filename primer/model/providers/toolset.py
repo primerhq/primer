@@ -1,10 +1,4 @@
-"""Toolset provider configuration (tool sources: internal registry or MCP server).
-
-Defines :class:`Toolset` and the MCP transport / OAuth configs it can
-carry. A toolset is conceptually a *set of tools* the application can
-offer to LLMs; the tools themselves are resolved at runtime from the
-provider.
-"""
+"""Toolset provider configuration: internal registry or MCP server, with its transport and OAuth configs."""
 
 from __future__ import annotations
 

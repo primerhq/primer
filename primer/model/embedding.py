@@ -1,43 +1,8 @@
-"""Provider-agnostic embedding input/output types.
+"""Provider-agnostic embedding input and output types, the counterpart of :mod:`primer.model.chat`.
 
-Embedding-side counterpart to :mod:`primer.model.chat`. Built from
-comparative SDK research in ``research/embedding_interface.md`` covering
-OpenAI embeddings, Google GenAI ``embed_content``, and HuggingFace
-``transformers``.
-
-The interface follows the same layered design as ``chat.py``:
-
-* **Universal types** — :class:`TextPart` and :class:`ImagePart` (re-exported
-  from :mod:`primer.model.chat`) — are the primary surface. Every adapter
-  must accept them, even if it has to reject some at runtime (e.g. the
-  OpenAI adapter rejects images because OpenAI embeddings are text-only).
-* **Extended types** — audio, video, document/PDF, and pre-tokenised input
-  — live behind a single :class:`ExtendedEmbeddingPart` wrapper reachable
-  via an ``extended`` property. The Embedding output likewise carries an
-  optional :class:`ExtendedEmbeddingMetadata` envelope for provider-specific
-  per-input metadata (token counts, aligned secondary vectors, per-token
-  vectors).
-
-Two top-level discriminated unions are exported:
-
-* :data:`EmbeddingPart` — one element of the ``inputs`` list passed to an
-  embedding adapter. Members: :class:`TextPart`, :class:`ImagePart`, and
-  :class:`ExtendedEmbeddingPart`.
-* :data:`ExtendedEmbeddingInput` — the inner union of part types only
-  reachable through the wrapper.
-
-Note on universal/extended split for embeddings vs chat:
-
-* :class:`DocumentPart` is *universal* in chat (every chat backend accepts
-  PDFs) but *extended* here (only Vertex ``gemini-embedding-2-*`` with
-  ``document_ocr=True`` ingests documents directly; everywhere else the
-  caller must pre-extract text).
-* :class:`ImagePart` stays universal here (Google ``gemini-embedding-2-*``
-  and Transformers CLIP/SigLIP/BLIP handle it; OpenAI must reject).
-
-Adapters MUST prefer the universal type whenever a clean mapping exists;
-use the extended wrapper only when no subset equivalent captures the
-signal without information loss.
+``TextPart`` and ``ImagePart`` are universal (every adapter takes them, even to reject one); audio, video, document and
+token input are wrapped in
+``ExtendedEmbeddingPart``. Adapters MUST use the universal type whenever it carries the signal without loss.
 """
 
 from typing import Annotated, Any, Literal
@@ -81,9 +46,7 @@ __all__ = [
 ]
 
 
-# ===========================================================================
-# Input parts
-# ===========================================================================
+# --- Input parts ---
 
 
 # ---- Extended input parts (wrapped via ExtendedEmbeddingPart) ---------------
@@ -174,9 +137,7 @@ silently dropping the input.
 """
 
 
-# ===========================================================================
-# Request-level configuration
-# ===========================================================================
+# --- Request-level configuration ---
 
 
 TaskType = Literal[
@@ -238,9 +199,7 @@ class ExtendedEmbeddingConfig(BaseModel):
     )
 
 
-# ===========================================================================
-# Output: per-input metadata payloads
-# ===========================================================================
+# --- Output: per-input metadata payloads ---
 
 
 class PerInputUsage(BaseModel):
@@ -348,9 +307,7 @@ class ExtendedEmbeddingMetadata(BaseModel):
     )
 
 
-# ===========================================================================
-# Output: per-input embedding and full response
-# ===========================================================================
+# --- Output: per-input embedding and full response ---
 
 
 class Embedding(BaseModel):
@@ -424,9 +381,7 @@ class EmbedResponse(BaseModel):
     )
 
 
-# ===========================================================================
-# Adapter signature helper
-# ===========================================================================
+# --- Adapter signature helper ---
 
 
 OutputDimensions = Annotated[

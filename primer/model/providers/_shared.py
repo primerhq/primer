@@ -1,10 +1,4 @@
-"""Shared building blocks reused across multiple provider families.
-
-These types are not tied to one provider family: ``Limits`` constrains
-every model-family provider (LLM, embedding, cross-encoder), and
-``_HttpApiKeyConfig`` is the common shape behind the OpenAI-compatible
-HTTP configs in both the LLM and embedding families.
-"""
+"""Shared provider pieces: ``Limits`` and the HTTP api-key config."""
 
 from __future__ import annotations
 
@@ -18,39 +12,19 @@ from primer.secret.placeholders import placeholder_name
 
 
 def _mask_with_tail(secret: SecretStr) -> str:
-    """Mask an API key but leave its last 4 characters visible.
-
-    Platform wave P2 addendum (B), signed off for api-key-class secrets
-    ONLY: standard practice (GitHub/Stripe-style masked token display)
-    - "this is the key I rotated in" is visible without the key itself
-    ever round-tripping over the wire. A key of 4 characters or fewer
-    stays fully masked (no tail) rather than exposing the whole thing;
-    real API keys are always far longer than 4 characters, so this only
-    ever protects a pathological/test value, never a real key's tail.
-
-    A whole-value ${secret:NAME} reference is a name, not a value, and
-    is served as itself, unmasked (spec 5.5).
+    """Mask an api key but show its last 4 characters (4 or fewer stay masked; a ``${secret:NAME}`` reference is a name,
+    served as is).
     """
     value = secret.get_secret_value()
     if placeholder_name(value) is not None:
         return value
-    if len(value) <= 4 or SERVING_NON_ADMIN.get():  # a non-admin's read of a global setting: no tail (security review of P4, 6)
+    if len(value) <= 4 or SERVING_NON_ADMIN.get():  # a non-admin reading a global setting sees no tail
         return "**********"
     return "**********" + value[-4:]
 
 
-# Applied ONLY to LLM/embedding provider api_key-style fields (this
-# module's own api_key, plus llm.py's per-vendor api_key fields and
-# embedding.py's HuggingFaceConfig.token) - NOT to passwords or DSN-
-# credential fields (primer/model/providers/storage.py's `password`,
-# primer/model/providers/artifact.py's access_key/secret_key pair,
-# primer/model/providers/toolset.py's client_secret/env/headers,
-# primer/model/providers/cross_encoder.py's `token`), which keep the
-# full, tail-less "**********" mask. `when_used="json"` only - a
-# mode="python" dump (e.g. providers.py's discover_saved_llm_models,
-# which needs the REAL secret to actually probe upstream) still yields
-# the plain SecretStr instance, unmasked, exactly as before this field
-# existed.
+# For LLM and embedding api-key fields only; passwords, DSNs and other secrets keep the full mask. JSON mode only:
+# probes need the real value in a python-mode dump.
 ApiKeySecret = Annotated[
     SecretStr,
     PlainSerializer(_mask_with_tail, return_type=str, when_used="json"),
@@ -195,12 +169,8 @@ class Limits(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _accept_connection_attempts_alias(cls, data: object) -> object:
-        # Optional write-path alias: an operator thinking in CONNECTION
-        # ATTEMPTS (initial attempt + retries) may send
-        # ``connection_attempts: N`` (N >= 1) instead of, or alongside,
-        # ``max_retries``. It is erased before field validation, so the
-        # serialized model keeps its exact seven fields (tests pin
-        # ``set(row["limits"])`` to the field set).
+        # ``connection_attempts: N`` is a write-only alias of ``max_retries``, erased before validation so the stored
+        # model keeps its fields.
         if not isinstance(data, dict):
             return data
         if "connection_attempts" not in data or data["connection_attempts"] is None:
@@ -221,9 +191,7 @@ class Limits(BaseModel):
 
     @model_validator(mode="after")
     def _a_generation_deadline_is_set(self, info: ValidationInfo) -> Limits:
-        # Read path tolerant, write path strict (reading_a_stored_row): a
-        # provider row stored before this rule with both generation
-        # deadlines off stays readable; the refusal applies to writes.
+        # Read tolerant, write strict: an older row with both deadlines off stays readable.
         if (
             not reading_a_stored_row(info)
             and self.request_timeout_seconds is None

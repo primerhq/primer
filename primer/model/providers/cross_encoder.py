@@ -1,9 +1,4 @@
-"""Cross-encoder reranker provider configuration.
-
-Mirrors :class:`primer.model.providers.llm.LLMProvider` and
-:class:`primer.model.providers.embedding.EmbeddingProvider` so the
-provider registry stays uniform across the three model families.
-"""
+"""Cross-encoder reranker provider configuration, mirroring the LLM and embedding providers."""
 
 from __future__ import annotations
 

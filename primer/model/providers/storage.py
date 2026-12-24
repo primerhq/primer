@@ -1,8 +1,5 @@
-"""Storage provider configuration (postgres / sqlite).
-
-Defines the generic CRUD + predicate-search Storage provider configs.
-``PoolConfig`` and ``_PostgresBaseConfig`` are defined here and reused by
-the vector (pgvector-family) provider configs.
+"""Storage provider configuration (postgres, sqlite); ``PoolConfig`` and ``_PostgresBaseConfig`` are reused by the
+vector configs.
 """
 
 from __future__ import annotations

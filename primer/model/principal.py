@@ -1,13 +1,6 @@
-"""Principal — the resolved actor behind a single request.
+"""Principal: the actor behind one request, put on ``scope.state.actor`` by the auth middleware and never persisted.
 
-A **value object**: built per-request by
-:class:`primer.api.middleware.auth.AuthMiddleware` from the winning auth
-path and stashed on ``scope.state.actor``. NEVER persisted (no
-:class:`~primer.model.common.Identifiable` base, no storage backend).
-
-Do not overload ``scope.state.principal`` (the bare username string kept
-for backwards compatibility) — RBAC consumers read the richer
-``scope.state.actor`` instead.
+``scope.state.principal`` stays the bare username; RBAC reads ``actor``.
 """
 
 from __future__ import annotations
@@ -103,8 +96,7 @@ class PrincipalRef(BaseModel):
 
     @classmethod
     def system(cls) -> "PrincipalRef":
-        """The reserved system principal — the fallback for missing/historical
-        ``initiated_by`` (§8.2, §13) and for auth-disabled / internal runs."""
+        """The system principal: the fallback for a missing ``initiated_by`` and for auth-disabled or internal runs."""
         return cls(
             type="system", id="system", display="system", role=None,
             source="internal",
@@ -112,13 +104,8 @@ class PrincipalRef(BaseModel):
 
     @classmethod
     def unattributed(cls) -> "PrincipalRef":
-        """The fail-closed stand-in for a run whose initiator is unknown.
-
-        Ranked as an ordinary ``user``: a run nobody can be named for must
-        never clear an admin floor the way :meth:`system` does (security
-        review A-20). Used where a user-reachable path has no identity to
-        thread: a session row saved before attribution landed, and a tool
-        called over the MCP endpoint, which hands handlers no context.
+        """A run nobody can be named for: ranked as ``user``, so it never clears an admin floor as :meth:`system`
+        does.
         """
         return cls(
             type="user", id="unattributed", display="unattributed",
@@ -139,13 +126,8 @@ class ActorRef(BaseModel):
 
 
 def person_ref(ref: PrincipalRef | None) -> PrincipalRef | None:
-    """The ref when it names a person a turn may run as (a user or an API token's owner).
-
-    None when it names nobody: a missing ref, the unattributed stand-in, a
-    legacy trigger-typed row, or the system principal. A turn started by a
-    message with no person behind it keeps the person it ran with before
-    (access-control spec §13 Q1), so callers write ``turn_person`` only from
-    a ref this returns.
+    """``ref`` if it names a person a turn may run as (user or token owner), else None, and callers keep the earlier
+    ``turn_person``.
     """
     if ref is None or ref.type not in ("user", "api_token"):
         return None

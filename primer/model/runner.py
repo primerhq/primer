@@ -1,17 +1,7 @@
-"""The wire contract between primer and ``primer-runner``, the machine-side agent for a remote workspace provider.
+"""The wire contract between primer and ``primer-runner``, the machine-side agent of a remote workspace provider.
 
-See ``docs/dev/architecture/remote-machine-link.md`` for how the link works.
-
-:data:`PROTOCOL` is the control connection's one version number (5.13): primer refuses a runner that answers with a
-different one, naming both. The control connection (5.3) carries one small JSON message per frame, each a model
-here chosen by its ``type``: :class:`ChallengeMessage`, :class:`HelloMessage` and :class:`WelcomeMessage` for the
-handshake, then any number of :class:`CallMessage` / :class:`ResultMessage` / :class:`ReportMessage` /
-:class:`AliveMessage`. A call's ``params`` and a result's ``value`` are shaped by the call's own ``method``
-(:class:`CreateParams` / :class:`CreateResult`, :class:`DestroyParams`, :class:`OpenStreamParams`), not by the
-envelope itself.
-
-Everything a runner sends is untrusted (the machine it runs on is someone else's): every model here forbids an
-unknown field, and every string and list a runner fills is capped.
+See ``docs/dev/architecture/remote-machine-link.md``. Everything a runner sends is untrusted: every model forbids an
+unknown field and every string and list a runner fills is capped.
 """
 
 from __future__ import annotations
@@ -24,25 +14,24 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from primer.model.common import Identifiable
 from primer.model.workspace import MachineKind, ResourceLimits, WorkspaceTemplate
 
-#: The control connection's one protocol version (spec 5.13). Primer refuses a runner that answers with any
-#: other number, naming both; the runner prints the upgrade command and exits without restarting.
+#: Primer refuses a runner answering with any other number, naming both; the runner prints the upgrade command and
+#: exits.
 PROTOCOL = 1
 
-#: WebSocket close codes the control connection uses (spec 5.3, 5.5).
+#: WebSocket close codes of the control connection.
 CLOSE_BAD_MESSAGE = 4400
 CLOSE_UNKNOWN_MACHINE = 4401
 CLOSE_SUPERSEDED = 4409
 CLOSE_KEY_REMOVED = 4410
 CLOSE_PROTOCOL_MISMATCH = 4426
-#: The internal stream route between primer processes (spec 5.5): the machine does not have the workspace; the machine
-#: cannot use that kind of workspace now (Docker stopped, or switched off by its owner); no stream to this one now.
+#: Internal stream route codes: the machine lacks the workspace; it cannot use that workspace kind now; no stream to
+#: this one now.
 CLOSE_WORKSPACE_GONE = 4404
 CLOSE_KIND_UNAVAILABLE = 4424
 CLOSE_WORKSPACE_UNAVAILABLE = 4503
 
-#: How long a connection may go without a frame before the owner stops treating it as alive (spec 5.3: the owner
-#: writes ``last_seen_at`` every 15 s; 45 s is three missed writes, shorter than the probe's three misses, so an
-#: offline machine never fails a workspace probe on its own).
+#: A connection silent this long is not alive (the owner writes ``last_seen_at`` every 15 s); shorter than the probe's
+#: three misses, so an offline machine never fails a probe by itself.
 ONLINE_WITHIN = timedelta(seconds=45)
 
 #: How long a caller waits for a machine whose link has just dropped before it gives up: a runner redials after 1, 2, 4
@@ -54,7 +43,6 @@ _MAX_REPORT_STRING = 200
 _MAX_WORKSPACE_IDS = 10_000
 _MAX_CALL_ID = 64
 
-#: A remote machine's status for the console (spec 5.12). The three words are the whole vocabulary.
 MachineStatus = Literal["never_joined", "online", "offline"]
 
 
@@ -108,7 +96,7 @@ class RunnerMachine(Identifiable):
     report: RunnerReport | None = Field(default=None, description="The runner's latest self-report.")
 
     def online(self, now: datetime) -> bool:
-        """Whether this machine counts as online at ``now`` (spec 5.9): a live connection seen recently."""
+        """Whether a live connection was seen recently at ``now``."""
         return (
             self.connection_id is not None
             and self.last_seen_at is not None
@@ -116,9 +104,7 @@ class RunnerMachine(Identifiable):
         )
 
     def status(self, now: datetime) -> MachineStatus:
-        """The machine's status for the console (spec 5.12): ``never_joined`` when it has no key and has never
-        been seen (a fresh row, or one whose join token was re-issued), ``online`` when a live connection was seen
-        recently, and ``offline`` otherwise (a machine that joined once and lost its key, or simply went quiet)."""
+        """``never_joined`` with no key and never seen, ``online`` if seen recently, else ``offline``."""
         if self.public_key is None and self.last_seen_at is None:
             return "never_joined"
         return "online" if self.online(now) else "offline"
@@ -246,8 +232,8 @@ ControlMessage = Annotated[
     Field(discriminator="type"),
 ]
 
-#: Parse an incoming frame with this, not a bare ``TypeAdapter``: only the outermost validator's setting keeps the
-#: input (a ticket, environment values) out of the error text; the member classes' setting does not reach it.
+#: Parse incoming frames with this, not a bare ``TypeAdapter``: only the outermost validator's setting keeps the input
+#: (a ticket, env values) out of errors.
 CONTROL_MESSAGES: TypeAdapter[ControlMessage] = TypeAdapter(ControlMessage, config=ConfigDict(hide_input_in_errors=True))
 
 

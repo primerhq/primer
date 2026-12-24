@@ -1,12 +1,7 @@
-"""One set of token estimates for media blocks, shared by every estimator.
+"""One flat token estimate per media block, shared by the heuristic and native counters so a native count never comes
+out below the estimate.
 
-A counter cannot see inside an image, a PDF or an audio clip, so each is a
-flat estimate. The character heuristic in ``CompactionStrategy`` and
-``char_fallback`` and the native OpenAI-family counter must agree on them: the
-native counter used to stand in an ``'x' * 4000`` filler that tokenises to
-roughly half the heuristic's figure, so a "native" count came out LOWER than
-the estimate it replaced. The module lives in the model layer so the agent
-layer can use it without importing the adapters.
+In the model layer so the agent layer need not import the adapters.
 """
 
 from __future__ import annotations
@@ -43,11 +38,8 @@ def media_tokens(part: Part) -> int | None:
 
 
 def split_media(messages: Sequence[Message]) -> tuple[list[Message], int]:
-    """``(messages without their media parts, flat estimate of what was removed)``.
-
-    A message left with no parts is dropped (a ``Message`` needs at least one).
-    Used by the vendor counters, which must not send media bytes they cannot
-    count, and report the estimate as an estimated component instead.
+    """``(messages without media parts, estimate of what was removed)``; an emptied message is dropped (it needs one
+    part).
     """
     kept: list[Message] = []
     estimate = 0

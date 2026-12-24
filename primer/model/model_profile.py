@@ -1,15 +1,5 @@
-"""A named (provider, model) pair plus its API-level configuration.
-
-One model may be registered many times under a single provider with
-different configuration, and the profile id is what an
-:class:`~primer.model.agent.Agent` references. That is the whole point of
-the entity: before it existed, ``LLMProvider.models[]`` was keyed by the
-provider-side wire name, so the same model could not be registered twice
-with, say, reasoning on and reasoning off.
-
-This entity replaces ``LLMProvider.models[]`` as the sole registry of what
-a provider can serve; ``context_length`` moved here from the former
-``LLMModel``.
+"""A named (provider, model) pair and its API settings: the only registry of what a provider serves, so one model can be
+registered twice.
 """
 
 from __future__ import annotations
@@ -210,11 +200,7 @@ class ModelProfile(Grantable, Describeable):
 
     @model_validator(mode="after")
     def _check_kind_shape(self) -> "ModelProfile":
-        """Required-fields-by-kind, mirroring LLMProvider's own
-        provider-to-config coercion validator, inverted: there the
-        discriminator picks which config class is valid; here it picks
-        which of two field groups must be populated on this one class.
-        """
+        """Require the fields of the chosen ``kind``."""
         if self.kind == "single":
             missing = [
                 name

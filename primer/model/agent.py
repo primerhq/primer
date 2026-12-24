@@ -1,30 +1,5 @@
-"""Agent definition model.
-
-An agent is the user-facing unit of "an LLM with a personality and a
-toolset." An owned row persisted through the per-model ``Storage[T]``
-handle (the ``description`` inherited from :class:`Describeable`
-doubles as embedding-text for vector search over agents in a future
-release).
-
-Carries:
-
-* identity + description (from :class:`Describeable`).
-* :attr:`Agent.model` -- which configured
-  :class:`primer.model.model_profile.ModelProfile` supplies the default
-  provider-side model and API-level tunables.
-* :attr:`Agent.temperature` -- sampling temperature for every call.
-* :attr:`Agent.tools` -- first-class tools registered with the agent
-  (referenced by id; resolved against the application's toolsets at
-  session start).
-* :attr:`Agent.system_prompt` -- multi-part system prompt; segments
-  are joined by the runtime when building the LLM call (matches
-  Anthropic's multi-part ``system`` shape; concatenated with
-  ``\\n\\n`` for OpenAI / Ollama).
-
-This is the *definition* model. The per-session snapshot taken at
-session start is :class:`primer.model.workspace_session.AgentBinding` -- two
-distinct types because session history is preserved even after the
-underlying agent definition has been edited or deleted.
+"""The agent definition. A session snapshots it as ``AgentBinding``, so history survives an edit or a delete of the
+definition.
 """
 
 from __future__ import annotations
@@ -37,25 +12,15 @@ from primer.model.access import Owned
 from primer.model.work_priority import WorkPriority
 from primer.model.common import Describeable
 
-# The runtime default of the hard compaction trigger (the fraction of the
-# model's usable context at which automatic compaction starts). It lives
-# here, not in primer.agent.compaction (where the strategy's default sits),
-# because primer.model must not import primer.agent and the Agent's
-# soft-compaction setting validates against it; primer.agent.compaction
-# binds its own DEFAULT_TRIGGER_RATIO to this value.
+# Fraction of usable context where compaction starts by default. Here because ``primer.model`` must not import
+# ``primer.agent``.
 DEFAULT_HARD_TRIGGER_RATIO: float = 0.90
 
 
 def _validate_response_format_schema(
     value: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """Validate ``value`` against the JSON Schema 2020-12 meta-schema.
-
-    Mirrors the graph-node ``response_format`` validator
-    (:func:`primer.model.graph._validate_json_schema`): malformed
-    schemas are rejected at save time rather than at runtime, and
-    ``None`` (the default, unconstrained) passes through unchanged.
-    """
+    """Reject a malformed JSON Schema (2020-12 meta-schema) at save time; ``None`` passes."""
     if value is None:
         return value
     import jsonschema as _js

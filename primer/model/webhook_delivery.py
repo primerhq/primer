@@ -1,35 +1,10 @@
-"""WebhookDelivery model - durable record of an inbound webhook fire.
+"""Durable record of an inbound webhook fire, written before the 202 so a crash cannot lose the delivery (senders do not
+retry a 202).
 
-A row is written by the public webhook endpoint (``POST /v1/webhooks/{token}``)
-BEFORE it returns 202 and BEFORE the in-process ``BackgroundTask`` dispatches
-the trigger. Without this durable marker a crash between the 202 and dispatch
-completion permanently loses the delivery (senders do not retry a 202).
-
-The row ``id`` is the endpoint's ``fire_id`` (``fire-{trigger_id}-{ms}``) plus a
-random per-request suffix, so every inbound request gets its own row. The bare
-fire_id is NOT usable as the id: it keys on (trigger, arrival millisecond) and
-correlates with neither the sender nor the payload, so two distinct events for
-one trigger in the same millisecond collided on the primary key and the second
-was dropped.
-
-Delivery is at-least-once and NOT idempotent for duplicate POSTs: a sender
-retrying seconds later gets a different fire_id and fires the trigger again.
-Deduping genuine duplicates would require a sender-supplied idempotency key,
-which is out of scope.
-
-Lifecycle:
-- ``pending``  - created; dispatch not yet confirmed complete.
-- ``done``     - the background dispatch finished (best-effort mark).
-- ``failed``   - the background dispatch raised (best-effort mark).
-
-Startup recovery re-dispatches ``pending`` rows older than a small grace
-window (their owning process died before marking them), giving inbound
-webhooks at-least-once delivery instead of fire-and-forget.
-
-A leader-elected retention task deletes only ``done`` and ``failed`` rows
-whose ``completed_at`` is older than the configured window. It never uses
-``created_at`` to expire ``pending`` work, so an in-flight dispatch, a long
-interactive hold, or a row eligible for startup recovery remains durable.
+The row id is the fire id plus a random suffix (two events of one trigger in one millisecond would otherwise collide).
+Delivery is at-least-once and not idempotent for repeated POSTs: startup recovery re-dispatches ``pending`` rows past a
+grace window.
+Retention deletes only ``done`` / ``failed`` rows by ``completed_at``, never ``pending`` work by age.
 """
 
 from __future__ import annotations

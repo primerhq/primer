@@ -1,14 +1,5 @@
-"""Sandbox ABC -- universal execution + filesystem interface for
-non-local workspace backends.
-
-Sibling of :class:`primer.int.workspace.Workspace`, but at a lower
-layer: a Workspace owns one Sandbox; the Sandbox owns the actual
-container / pod and presents a uniform interface to it. The
-:class:`SandboxWorkspace` impl wraps any Sandbox to satisfy the
-Workspace contract.
-
-See ``docs/superpowers/specs/2026-05-11-workspace-backends-design.md``
-§7 for the contract.
+"""Sandbox ABC: the execution and filesystem interface of non-local workspace backends; ``SandboxWorkspace`` wraps one
+as a ``Workspace``.
 """
 
 from __future__ import annotations
@@ -76,16 +67,11 @@ class Sandbox(ABC):
         access: str = "write",
         writes: list[str] | None = None,
     ) -> ExecResult:
-        """Run a command. Shell-string runs through ``sh -c``; list runs
-        directly. On timeout, kills the process and raises
-        :class:`TimeoutError`. ``abort`` is a cooperative cancel signal.
+        """Run a command (a string via ``sh -c``); on timeout kill it and raise ``TimeoutError``; ``abort`` cancels
+        cooperatively.
 
-        ``access`` declares filesystem intent: ``"write"`` (default)
-        serializes this command against other writers scoped to
-        ``workdir`` (or to ``writes``, if given); ``"read"`` skips the
-        write-lock so read-only commands stay fully parallel. ``writes``
-        optionally narrows the write lock to specific declared paths
-        instead of the whole ``workdir`` subtree.
+        ``access="write"`` (default) serialises against other writers of ``workdir`` (or only ``writes``); ``"read"``
+        stays parallel.
         """
 
     @abstractmethod
@@ -101,17 +87,9 @@ class Sandbox(ABC):
     ) -> None: ...
 
     async def append_file(self, path: str, content: bytes) -> None:
-        """Atomically append ``content`` to the file at ``path``.
+        """Append ``content``, creating the file and parents; each call must land as one contiguous chunk.
 
-        Creates the file (and parent directories) if they do not exist.
-        Implementations MUST NOT interleave partial writes from concurrent
-        callers — each :meth:`append_file` call must land as a single
-        contiguous chunk.
-
-        Default implementation performs a read-modify-write via
-        :meth:`read_file` + :meth:`write_file`.  This is correct but
-        race-prone under concurrent writers.  Override with a proper
-        atomic-append in runtimes where performance matters.
+        The default read-modify-write is not safe under concurrent writers: override it with an atomic append.
         """
         existing: bytes
         try:
@@ -121,20 +99,9 @@ class Sandbox(ABC):
         await self.write_file(path, existing + content)
 
     async def append_line(self, path: str, line: bytes) -> int:
-        """Atomically append a single line to the file at ``path``.
+        """Append ``line`` plus a newline and return its byte offset; concurrent calls must never interleave.
 
-        Returns the byte offset at which *line* was written (i.e. the
-        file length before the append).
-
-        This is the preferred append primitive for Cluster-4 session
-        streaming.  It MUST NOT interleave partial writes from concurrent
-        callers.  Backends that expose a native atomic-append op (e.g.
-        the WS runtime's ``append_line`` op) MUST override this method.
-
-        The default implementation delegates to :meth:`append_file`, which
-        performs a read-modify-write — correct but not race-safe under
-        concurrent writers.  A newline byte is appended after *line* to
-        keep line-oriented consumers happy.
+        Backends with a native atomic append MUST override; the default goes through :meth:`append_file`.
         """
         try:
             existing = await self.read_file(path)
@@ -145,12 +112,8 @@ class Sandbox(ABC):
         return offset
 
     async def make_dir(self, path: str) -> None:
-        """Create the directory at ``path`` (and parents), idempotently.
-
-        Default implementation shells out to ``mkdir -p`` via :meth:`exec`,
-        which every runtime supports. Backends with a native directory op
-        may override. Raises :class:`OSError` on non-zero exit so the
-        workspace layer can map it to a clean 4xx.
+        """``mkdir -p`` (via :meth:`exec` by default), raising ``OSError`` on failure so the workspace layer maps a
+        clean 4xx.
         """
         result = await self.exec(["mkdir", "-p", path])
         if result.exit_code != 0:
@@ -175,9 +138,7 @@ class Sandbox(ABC):
 
     @abstractmethod
     async def stop(self) -> None:
-        """Stop the underlying container/pod. The handle stays usable --
-        a subsequent ``exec`` raises a backend-specific error; the
-        ``WorkspaceBackend.get()`` call is what restarts the sandbox."""
+        """Stop the container or pod; the handle stays usable and ``WorkspaceBackend.get()`` restarts it."""
 
     @abstractmethod
     async def remove(self) -> None:

@@ -1,10 +1,5 @@
-"""Pydantic models for the self-repair subsystem.
-
-* :class:`SelfRepairPreference` - singleton row at id
-  :data:`SELF_REPAIR_PREFERENCE_ID`. Holds the remote action the operator
-  chose for the self-repair loop (spec 5.5), one of
-  :class:`RemoteAction`. Follows the :class:`ActiveWebSearchConfig`
-  singleton pattern.
+"""The self-repair preference singleton row (:data:`SELF_REPAIR_PREFERENCE_ID`): the remote action the operator
+chose.
 """
 
 from __future__ import annotations

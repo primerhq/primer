@@ -1,15 +1,8 @@
-"""Per-entity access: the Access value stored on owned rows, the levels, and the Owned mixin (access-control spec 6.1, 6.2).
+"""Per-entity access: the ``Access`` value on owned rows, the levels (``read`` < ``full`` < ``owner``) and the ``Owned``
+mixin.
 
-``Access`` is a JSONB field on an entity row (agents, graphs, toolsets,
-workspace templates and channels in Phase 1): who owns it, who it is
-shared with and at which level, and whether it is public. ``members`` is
-the derived list of membership tokens the list queries filter on
-(``u:<id>`` per owner and grantee, ``public`` when publicly visible); it
-is always recomputed from the other fields and never trusted from a
-request body, so a client cannot widen its own visibility. A grant for a
-user who is also an owner is dropped, since ownership already covers it.
-Levels are ``read`` < ``full`` < ``owner`` (spec 6.2); public always means
-read for every full user.
+``members`` (``u:<id>``, ``public``) is what list queries filter on: always recomputed, never taken from a request.
+Public means read for every full user.
 """
 
 from __future__ import annotations
@@ -67,9 +60,8 @@ class Access(BaseModel):
         self.grants = {user_id: level for user_id, level in self.grants.items() if user_id not in owners}
         tokens = {f"u:{user_id}" for user_id in owners | set(self.grants)}
         if self.public:
-            # Only the row-level flag makes the row listable to every full user.
-            # public_tools opens individual tools (Phase 4's tool_is_public) and
-            # must NOT leak the row itself into everyone's list.
+            # Only the row flag lists the row for every full user; ``public_tools`` opens tools and must NOT list the
+            # row.
             tokens.add("public")
         if self.public_tools:
             # A separate token: ``visible_predicate`` never matches it (the row stays unlisted and unreadable),

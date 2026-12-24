@@ -1,4 +1,4 @@
-"""Trigger + Subscription models — see docs/superpowers/specs/2026-06-01-triggers-and-subscriptions-design.md §3."""
+"""Trigger and Subscription models."""
 
 from __future__ import annotations
 
@@ -15,18 +15,11 @@ from primer.model.event_matcher import EventMatcher
 from primer.model.principal import PrincipalRef
 from primer.model.work_priority import WorkPriority
 
-# ---------------------------------------------------------------------------
-# Triggers
-# ---------------------------------------------------------------------------
 
 
 def _read_as_utc(value: datetime | None) -> datetime | None:
-    """A time given or stored without a zone is read as UTC (ticket 01a16e79).
-
-    A naive ``fire_at`` / ``next_fire_at`` used to be stored as given and armed on the claim lease, where comparing it with
-    the engine's aware clock raised: on the in-memory engine one such trigger stopped every claim of every kind. Postgres's
-    ``::timestamptz`` reads such a value in the session's zone, UTC on the default image. Applied on input and on the read of
-    a stored row, so a legacy naive row is read as UTC too. An aware value is kept as it is.
+    """Read a zoneless time as UTC, on input and on a stored row: comparing a naive ``fire_at`` with the aware clock
+    raises.
     """
     if value is not None and value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
@@ -41,9 +34,7 @@ class TriggerKind(str, Enum):
 
 
 class DelayedTriggerConfig(BaseModel):
-    # extra="forbid" is what makes the API reject ``interactive`` on the
-    # intrinsically non-interactive kinds (S6 section 3) with a 422 rather
-    # than silently dropping it.
+    # Forbid extras so ``interactive`` on a non-interactive kind is a 422, not silently dropped.
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["delayed"] = "delayed"
@@ -84,9 +75,7 @@ class WebhookTriggerConfig(BaseModel):
     """
 
     kind: Literal["webhook"] = "webhook"
-    # Empty string is the caller-facing "please mint me a token" sentinel.
-    # The service ALWAYS replaces this with a server-minted value before
-    # persisting. Stored tokens are always exactly 32 hex chars.
+    # Empty string asks for a minted token; the service always stores 32 hex chars.
     token: str = Field(default="", max_length=64)
     hmac_secret: ReferenceAwareSecret | None = None
     interactive: bool = Field(
@@ -146,8 +135,7 @@ TriggerConfig = Annotated[
 ]
 
 
-#: What a trigger slug must match. The tool and REST arguments check it too, so a bad slug is refused as an argument (``validation-error``,
-#: 422) before a ``Trigger`` is built (ticket 01a16ddb, ruling 5).
+#: What a trigger slug must match; tool and REST arguments check it too.
 SLUG_PATTERN = r"^[a-z][a-z0-9-]{1,63}$"
 _SLUG_RE = re.compile(SLUG_PATTERN)
 
@@ -205,9 +193,6 @@ class Trigger(Owned, Identifiable):
         return v
 
 
-# ---------------------------------------------------------------------------
-# Subscriptions
-# ---------------------------------------------------------------------------
 
 
 class SubscriptionKind(str, Enum):
@@ -286,14 +271,11 @@ SubscriptionConfig = Annotated[
 ]
 
 
-#: A subscription's ``parallelism``; every way in types its argument with it, on create and on update (ticket 01a16ddb, ruling 5).
+#: Typed this way on every door, create and update.
 Parallelism = Literal["skip", "queue"]
 PARALLELISM_VALUES: tuple[str, ...] = get_args(Parallelism)
 
 
-# ---------------------------------------------------------------------------
-# Reply targets (channel bindings)
-# ---------------------------------------------------------------------------
 
 
 class ExplicitReplyTarget(BaseModel):
@@ -314,9 +296,8 @@ class ExplicitReplyTarget(BaseModel):
     )
 
 
-#: ``dm_sender`` named a destination no channel adapter can post to (an adapter posts only into its own room, and none can open a
-#: direct message with a person), so it is refused on save (ticket 01a16e37-b98e, ruling 2). A stored row that has it still loads and
-#: acts as ``source_thread`` (``primer/channel/event_dispatch.py``).
+#: ``dm_sender`` (no adapter can post a direct message) is refused on save; a stored row still loads and acts as
+#: ``source_thread``.
 RETIRED_REPLY_TARGETS: frozenset[str] = frozenset({"dm_sender"})
 
 _REPLY_TARGET_DESCRIPTION = (
@@ -397,11 +378,8 @@ class Subscription(Identifiable):
     @field_validator("parallelism", mode="before")
     @classmethod
     def _stored_parallelism_reads(cls, value: Any, info: ValidationInfo) -> Any:
-        """A STORED row whose ``parallelism`` is neither ``skip`` nor ``queue`` reads as ``skip``, the default (ticket 01a16ddb, review of #915).
-
-        ``update_subscription`` stored whatever string it was given until the arguments were typed (ruling 5): the ``Literal`` then refused
-        such a row on every read, so the list, the get and every fire of its trigger failed. Read path tolerant, write path strict
-        (:func:`~primer.model.common.reading_a_stored_row`): a request with such a value is still refused.
+        """A stored row with an unknown ``parallelism`` reads as ``skip``, else every list, get and fire of its trigger
+        fails; a request with one is still refused.
         """
         if reading_a_stored_row(info) and value not in PARALLELISM_VALUES:
             return "skip"
@@ -410,26 +388,17 @@ class Subscription(Identifiable):
     @field_validator("reply_target", mode="after")
     @classmethod
     def _retired_reply_target_only_on_read(cls, value: Any, info: ValidationInfo) -> Any:
-        """``dm_sender`` reads back from a stored row and is refused on every write (ticket 01a16e37-b98e, ruling 2).
-
-        Read path tolerant, write path strict (:func:`~primer.model.common.reading_a_stored_row`): a row saved before it was retired
-        still lists, gets and fires (as ``source_thread``); a new subscription cannot be made with it.
-        """
+        """``dm_sender`` reads back from a stored row (acting as ``source_thread``) and is refused on every write."""
         if reading_a_stored_row(info):
             return value
         return refuse_retired_reply_target(value)
 
     @model_serializer(mode="wrap", when_used="json")
     def _seed_keys_only_when_set(self, handler):
-        # A subscription that never sets the seed must dump - and store - the
-        # pre-seed shape on every JSON path (the API read view, the storage
-        # JSONB and the events): the unset keys of _OPTIONAL_CONFIG_KEYS are absent, not null
-        # (primer#1124 e2e: the served config equals what was sent). The
-        # serializer sits on the row, not on AgentFreshSubConfig: a serializer
-        # on the nested config marks every config.* path as secret-holding for
-        # the storage query guard (secret_fields._is_masked), refusing the
-        # config.agent_id predicates the agent-reference scans run. Python-mode
-        # dumps keep the fields (None is the absent sentinel there).
+        # Unset keys of _OPTIONAL_CONFIG_KEYS are absent (not null) in every JSON dump, so the served config equals what
+        # was sent.
+        # On the row, not on AgentFreshSubConfig: a nested serializer would mark config.* as secret-holding and refuse
+        # the config.agent_id scans.
         data = handler(self)
         config = data.get("config") if isinstance(data, dict) else None
         if isinstance(config, dict) and config.get("kind") in _OPTIONAL_CONFIG_KEYS:

@@ -1,17 +1,5 @@
-"""Distributed session scheduler — ABC + supporting value types.
-
-The :class:`Scheduler` coordinates which worker process runs which
-session. The contract is intentionally narrow: worker membership,
-enqueue, and signalling. Claim / heartbeat / release plus the session
-turn lifecycle (complete / park / resume) for sessions and chats
-have been replaced by the polymorphic :class:`ClaimEngine`.
-
-Two impls ship: :class:`primer.scheduler.PostgresScheduler` for
-production; :class:`primer.scheduler.InMemoryScheduler` for tests and
-single-process dev.
-
-See ``docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md``
-for the full design.
+"""The distributed scheduler contract: worker membership, enqueue and signalling; claiming and the turn lifecycle belong
+to :class:`ClaimEngine`.
 """
 
 from __future__ import annotations
@@ -112,11 +100,8 @@ class Scheduler(ABC):
         del worker_id, label
 
     async def report_worker_load(self, worker_id: str, *, in_flight: int) -> None:
-        """Record how many items the worker is running, beside its heartbeat (Lead sweep M2).
-
-        Not abstract and a no-op by default, on purpose: it is a separate call from :meth:`heartbeat_worker` so the abstract
-        signature did not change under every existing scheduler. A scheduler that does not persist load simply leaves
-        ``WorkerInfo.in_flight`` as ``None``, which readers treat as unknown, never as idle.
+        """Record a worker's load; a no-op by default, leaving ``in_flight`` ``None``, which readers treat as unknown,
+        never idle.
         """
         del worker_id, in_flight
 
@@ -125,25 +110,14 @@ class Scheduler(ABC):
 
     @abstractmethod
     async def deregister_worker(self, worker_id: str, *, keep_registration: bool = False) -> None:
-        """Delete the worker row; optionally keep this process's registration of it.
-
-        With ``keep_registration`` (the admin DELETE path) the row is removed but the
-        ``register_worker`` arguments this process recorded are kept: a worker that is in
-        fact still running here (its row was only marked dead by a peer's boot sweep) is
-        re-registered by its next heartbeat. A tombstone of a truly gone worker is still
-        cleaned: its registration is not in this process's map, so nothing revives it.
-        Without it (the worker pool's own deregistration on shutdown) the registration is
-        forgotten too, so a stopped pool's row stays gone.
+        """Delete the worker row; ``keep_registration`` (admin DELETE) lets a worker still running here re-register at
+        its next heartbeat.
         """
 
     @abstractmethod
     async def purge_dead_workers(self) -> int:
-        """Remove every worker in the ``dead`` state; return how many went.
-
-        Bulk rather than a loop over :meth:`deregister_worker`: a registry
-        accumulates one tombstone per worker per restart, so this routinely
-        runs against hundreds of rows, and one statement beats N round
-        trips. Active and draining workers are never touched.
+        """Remove every ``dead`` worker in one statement and return the count; active and draining ones are never
+        touched.
         """
 
     @abstractmethod
@@ -174,14 +148,7 @@ class Scheduler(ABC):
     # ---- Metrics ---------------------------------------------------------
 
     def metrics_snapshot(self) -> dict[str, Any]:
-        """Return a snapshot of scheduler metrics. Default: empty dict.
-
-        Subclasses override to expose real counters/gauges. See spec §14.
-        Sync-only by design: callers may invoke this from any context
-        (HTTP handler, Prometheus scrape) without juggling event loops.
-        Implementations that need DB-side aggregates should expose those
-        via a separate ``async`` method (see
-        :meth:`PostgresScheduler.metrics_db_snapshot`)."""
+        """A snapshot of metrics, empty by default; sync only, so DB-side aggregates need a separate async method."""
         return {}
 
 

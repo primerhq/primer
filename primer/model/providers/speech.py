@@ -1,19 +1,7 @@
-"""Speech (ASR / TTS) provider configuration.
+"""Speech (ASR and TTS) provider configuration on the OpenAI audio API shape.
 
-Two provider families on the de-facto standard OpenAI audio API shape
-(``POST /v1/audio/transcriptions`` and ``POST /v1/audio/speech``):
-:class:`SpeechToTextProvider` and :class:`TextToSpeechProvider`, peers of
-the embedding and cross-encoder families. Both carry an
-OpenAI-compatible HTTP connection config (:class:`_HttpApiKeyConfig`) and
-the mandatory :class:`Limits` block.
-
-Speech deliberately has NO profile rows.
-:class:`primer.model.model_profile.ModelProfile` is LLM-only by design
-(the profiles router hardcodes an ``LLMProvider`` existence check), so
-``default_model`` -- and ``default_voice`` for TTS -- live inline on the
-provider row, the shape
-:class:`primer.model.providers.embedding.EmbeddingProvider` already uses
-for its model list.
+Speech has no model profiles (``ModelProfile`` is LLM-only), so ``default_model`` and ``default_voice`` live on the
+provider row.
 """
 
 from __future__ import annotations
@@ -62,14 +50,7 @@ class TextToSpeechConfig(_HttpApiKeyConfig):
 
 
 def _coerce(data: object, enum_cls: type[Enum], config_map: dict) -> object:
-    """Parse ``config`` with the concrete class named by ``provider``.
-
-    Same pre-validation pass as
-    :meth:`primer.model.providers.llm.LLMProvider._coerce_config_to_provider`:
-    the row's ``provider`` field names its config class, so a second
-    vendor is added by extending ``config_map`` rather than reshaping the
-    ``config`` annotation at every call site.
-    """
+    """Parse ``config`` with the class that ``provider`` names, as ``LLMProvider`` does."""
     if not isinstance(data, dict):
         return data
     config = data.get("config")

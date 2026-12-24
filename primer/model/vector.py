@@ -1,17 +1,5 @@
-"""Data types for the vector-store layer.
-
-A *vector store* holds embedding vectors generated from chunks of
-documents. Each :class:`EmbeddingRecord` is keyed by the composite
-``(collection_id, document_id, chunk_id)`` -- one collection has many
-documents; one document is split into many chunks; each chunk
-contributes one embedding row.
-
-Vector storage is intentionally separate from the
-:class:`primer.model.collection.Collection` /
-:class:`primer.model.collection.Document` configuration models: the
-collection / document tables describe *what* is being indexed; the
-vector table holds the *embeddings* derived from them. The two layers
-live in different stores and may use different backends.
+"""Vector-store data types: an ``EmbeddingRecord`` is keyed by ``(collection_id, document_id, chunk_id)``, stored apart
+from the collection rows.
 """
 
 from __future__ import annotations
@@ -21,16 +9,9 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-# ===========================================================================
-# Embedding record
-# ===========================================================================
 
 
-# Vectors are exchanged across the API as plain lists of floats. The
-# common-denominator type is the easiest to (de)serialise and lets every
-# backend convert to its native representation (NumPy, Arrow, etc.) on
-# the way in. List length is not bounded here -- backends typically
-# enforce a per-collection dimensionality at insert time.
+# Plain floats cross the API; backends convert and enforce per-collection dimensionality at insert time.
 Vector = list[float]
 
 
@@ -93,9 +74,6 @@ class EmbeddingRecord(BaseModel):
     )
 
 
-# ===========================================================================
-# Search result
-# ===========================================================================
 
 
 class SearchResult(BaseModel):
@@ -122,9 +100,6 @@ class SearchResult(BaseModel):
     )
 
 
-# ===========================================================================
-# Vector store config (single-row)
-# ===========================================================================
 
 
 from typing import Literal  # noqa: E402

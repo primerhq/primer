@@ -1,13 +1,5 @@
-"""Abstract base class for the platform event log store.
-
-The event store holds the durable, append-only platform event log and
-the per-subscription cursors that consume it. It is a sibling of
-``Storage`` (JSONB entity metadata) and ``DocumentContentStore``
-(document bodies) and shares the same backend connection/pool, which
-is what lets an event append commit atomically with the write it
-describes.
-
-Spec: ``docs/superpowers/specs/2026-08-22-event-bus-design.md``.
+"""The append-only platform event log and its cursors; it shares the storage connection, so an append commits with the
+write it describes.
 """
 
 from __future__ import annotations
@@ -41,13 +33,8 @@ class EventStore(ABC):
         occurred_at: datetime | None = None,
         conn: Any | None = None,
     ) -> int:
-        """Append one event; return its DB-assigned id.
-
-        ``conn`` follows the ``Storage`` convention: when provided the
-        insert rides the caller's open transaction so the event commits
-        (or rolls back) atomically with the action it describes.
-        Pool-less backends (SQLite) ignore it - the shared connection
-        plus the write guard give the same atomicity.
+        """Append one event and return its id; with ``conn`` the insert rides the caller's transaction (pool-less
+        backends ignore it).
         """
 
     @abstractmethod
@@ -63,19 +50,15 @@ class EventStore(ABC):
         session_id: str | None = None,
         since: datetime | None = None,
     ) -> list[Event]:
-        """Events with ``id > after_id`` in id order, up to ``limit``.
-
-        The keyword filters are conjunctive and applied in SQL;
-        richer matching (globs, field matchers, rego) belongs to the
-        dispatcher's filter evaluator, not the store.
+        """Events with ``id > after_id`` in id order; the filters are conjunctive and applied in SQL (richer matching is
+        the dispatcher's).
         """
 
     async def read_horizon(self) -> tuple[int, int] | None:
-        """``(oldest, next)`` transaction ids of the database right now, or ``None`` when ids are assigned in commit order.
+        """``(oldest, next)`` transaction ids, or ``None`` when ids are assigned in commit order (one writer).
 
-        Postgres assigns an event id at INSERT, not at COMMIT, so a reader can see id N+1 while the transaction that holds id N is still running. A
-        reader that finds a hole in the ids asks this: every transaction that was running when it first saw the hole has finished once ``oldest``
-        reaches the ``next`` it read then. A store with one writer (SQLite) never has such a hole and answers ``None``.
+        Postgres assigns ids at INSERT, so a reader that sees a hole waits until ``oldest`` reaches the ``next`` it read
+        when it first saw it.
         """
         return None
 
@@ -85,11 +68,8 @@ class EventStore(ABC):
 
     @abstractmethod
     async def prune(self, *, older_than: datetime, keep_after_id: int) -> int:
-        """Delete events older than ``older_than`` AND ``id <= keep_after_id``.
-
-        Returns the number of rows removed. ``keep_after_id`` is the
-        floor of every active subscription cursor, so retention never
-        eats rows a live subscriber has not consumed.
+        """Delete events older than ``older_than`` with ``id <= keep_after_id`` (the lowest active cursor), returning
+        the count.
         """
 
     # -- cursors ----------------------------------------------------------
@@ -123,7 +103,6 @@ class EventStore(ABC):
 
     @abstractmethod
     async def active_cursor_floor(self, *, stale_after: timedelta | None = None) -> int | None:
-        """The smallest stored cursor, or ``None`` when no cursors exist.
-
-        With ``stale_after``, a cursor not written for that long is ignored: a paused or orphaned one-shot subscriber must not hold retention back
-        for ever. A store that does not date its cursors ignores the argument."""
+        """The smallest cursor or ``None``; ``stale_after`` ignores cursors not written that long, so a paused
+        subscriber cannot hold retention back.
+        """

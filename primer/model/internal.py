@@ -1,19 +1,5 @@
-"""Persisted models for the internal collections subsystem.
-
-Two models live here:
-
-* :class:`InternalCollectionsConfig` — single-row activation config
-  (id reserved as :data:`INTERNAL_COLLECTIONS_CONFIG_ID`). Carries the
-  embedding provider / model and optional rerank / MMR config that
-  drives the four reserved internal collections (one per Describeable
-  entity type).
-* :class:`IngestFailure` — append-only audit table the CDC worker
-  writes to whenever a document upsert / delete fails. The future
-  global retry scheduler will read these rows; the worker itself just
-  logs and moves on.
-
-Both ride on the existing :class:`Storage[T]` interface; they have no
-special storage semantics.
+"""Persisted models of the internal collections: the single activation config row and the append-only ``IngestFailure``
+audit of failed document ops.
 """
 
 from __future__ import annotations
@@ -27,20 +13,13 @@ from primer.model.common import Identifiable
 from primer.model.search import CollectionCrossEncoder
 
 
-# Reserved row id for the singleton config row. Kept stable so the
-# activation API can consistently locate / upsert the row without the
-# caller having to know the convention.
+# Stable id of the single config row.
 INTERNAL_COLLECTIONS_CONFIG_ID = "_internal_collections_config"
 
-# Reserved row id for the singleton bootstrap-progress row.
-# A separate row from the config so progress writes during a long
-# ingest don't churn the config's updated_at / cause version conflicts
-# with config edits from the UI.
+# A separate row, so progress writes during a long ingest do not conflict with config edits.
 INTERNAL_COLLECTIONS_BOOTSTRAP_STATUS_ID = "_internal_collections_bootstrap_status"
 
-# Conventional internal collection ids (one per Describeable entity).
-# The bootstrap orchestrator materialises these as :class:`Collection`
-# rows with ``system=True``.
+# One internal collection per Describeable entity; bootstrap creates them with ``system=True``.
 INTERNAL_COLLECTION_IDS: dict[str, str] = {
     "agent": "_internal_agents",
     "graph": "_internal_graphs",
@@ -48,12 +27,8 @@ INTERNAL_COLLECTION_IDS: dict[str, str] = {
     "tool": "_internal_tools",
 }
 
-# The platform wiki lives in the reserved system collection. Its authored
-# sources and generated references are regenerated behind the WikiStamp;
-# the live install map is converged separately.
-#: The reserved id of the platform wiki's collection. The wiki layout is
-#: reserved for it (fix round 2): a sync of a wiki-layout source rebuilds
-#: the system collection, so no other collection may carry the layout.
+# The platform wiki's collection.
+#: The wiki layout is reserved for it: a sync of a wiki-layout source rebuilds this collection.
 SYSTEM_COLLECTION_ID = "system"
 
 

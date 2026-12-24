@@ -1,13 +1,7 @@
-"""The egress allowlist setting row: the stored half of the guard's allowlist.
+"""The stored half of the egress allowlist, unioned with ``PRIMER_EGRESS_ALLOW``: CIDRs, IPs or exact host names.
 
-The effective allowlist is the union of the env baseline (``AppConfig.egress_allow``,
-``PRIMER_EGRESS_ALLOW``) and this row's ``allow`` list. Each entry is what
-``primer.common.netguard.parse_egress_allow`` accepts: a CIDR, a single IP, or an exact
-host name. The metadata floor (no entry covering 169.254.0.0/16 or fe80::/10, their
-IPv4-mapped forms included, nor the metadata host names; loopback is not under the
-floor) is enforced on the write path by the ``allow`` field validator and skipped on the
-storage read path (``reading_a_stored_row``): a hand-edited row stays readable, and the
-guard's own check (``netguard.install_stored_allow``) decides what a stored list applies.
+No entry may cover cloud metadata or link-local addresses: refused on write, but a hand-edited row still reads and
+``netguard.install_stored_allow`` decides what applies.
 """
 
 from __future__ import annotations

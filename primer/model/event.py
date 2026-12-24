@@ -1,18 +1,7 @@
-"""Platform event bus models.
+"""Platform event log models. An ``Event`` is written in the same transaction as the action it records, so the log never
+claims what rolled back.
 
-Spec: ``docs/superpowers/specs/2026-08-22-event-bus-design.md``.
-
-An :class:`Event` is one durable row in the platform event log: every
-action performed on the platform (entity CRUD from the storage layer,
-non-CRUD actions from the pinned emission sites) appends one. The row
-is written in the same transaction as the action it describes, so the
-log never claims something happened that rolled back.
-
-An :class:`EventSubscription` is a durable consumer configuration: a
-three-tier :class:`EventFilter` selecting events plus a sink saying
-what to do with each match. The dispatcher tracks per-subscription
-cursors in the event store (runtime state lives beside the events, not
-on this config entity).
+An ``EventSubscription`` is configuration only (filter plus sink); its cursor lives in the event store.
 """
 
 from __future__ import annotations
@@ -56,9 +45,7 @@ class Event(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-# ===========================================================================
-# Filters
-# ===========================================================================
+# --- Filters ---
 
 
 class FieldMatcher(BaseModel):
@@ -95,9 +82,7 @@ class EventFilter(BaseModel):
     expr: str | None = None
 
 
-# ===========================================================================
-# Sinks
-# ===========================================================================
+# --- Sinks ---
 
 
 class ConvergeSink(BaseModel):

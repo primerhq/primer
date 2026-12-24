@@ -1,9 +1,5 @@
-"""Artifact-storage provider configuration (chat media bytes).
-
-Defines the operator-managed :class:`ArtifactStorageProvider` entity and
-the discriminated set of backend configs (DB / filesystem / S3) it can
-carry, and :class:`ActiveArtifactStorageConfig`, the singleton that names
-the provider NEW artifacts are written to.
+"""Artifact-storage provider config (chat media): DB, filesystem or S3, and the singleton naming where new artifacts
+go.
 """
 
 from __future__ import annotations
@@ -16,22 +12,18 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from primer.model.common import Identifiable, ReferenceAwareSecret
 from primer.model.masked_url import NonAdminStrippedUrlStr
 
-#: Reserved id of the auto-seeded default provider (the DB backend), so chat media works with zero operator configuration. It is the store
-#: new artifacts go to until another is selected, and the store that holds every artifact with no location record. It is defined here, in a
-#: leaf module, because ``primer.artifact`` must not import ``primer.api`` (``primer/artifact/checks.py`` reads it, ``primer.toolset.system``
-#: imports that check, and ``primer.api`` imports ``primer.toolset.system``). ``primer.artifact.factory`` and
-#: ``primer.api.registries.artifact_storage_registry`` re-export the same object.
+#: The seeded DB provider: new artifacts go here until another is selected, and it holds those with no location record.
+#: Defined here because ``primer.artifact`` must not import ``primer.api``.
 DEFAULT_ARTIFACT_PROVIDER_ID: str = "artifact-storage-default"
 
 #: Id of the singleton :class:`ActiveArtifactStorageConfig` row.
 ACTIVE_ARTIFACT_STORAGE_CONFIG_ID: str = "_active_artifact_storage_config"
 
-#: Why a row with exactly one of the two S3 keys is refused (``S3ArtifactConfig.missing_key``): ``primer/artifact/checks.py`` refuses the write
-#: with it and ``primer/artifact/s3.py`` refuses to build a store from such a row.
+#: Refusal text for a row with only one of the two S3 keys.
 S3_KEYS_INCOMPLETE_MESSAGE = "set both access_key and secret_key, or neither to use the server's own credentials"
 
-#: How an S3 request names its bucket: ``path`` puts it in the URL path, ``virtual`` in the host name, and ``auto`` lets primer choose
-#: (``path`` when ``endpoint_url`` is set, which is what MinIO and most S3-compatible servers need, and botocore's own default on AWS).
+#: ``path`` puts the bucket in the URL path, ``virtual`` in the host name; ``auto`` is ``path`` when ``endpoint_url`` is
+#: set.
 S3AddressingStyle = Literal["auto", "path", "virtual"]
 
 
@@ -78,11 +70,10 @@ class S3ArtifactConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: The values that say where the objects are: ONE definition, read by ``S3ArtifactStorage.serves`` and by the pre-write update check
-    #: (``primer.artifact.checks``). New keys or another addressing style reach the same objects and are not part of it.
+    #: The fields that say where the objects are, read by ``S3ArtifactStorage.serves`` and the pre-write update check.
     LOCATION_FIELDS: ClassVar[tuple[str, ...]] = ("bucket", "prefix", "endpoint_url", "region")
-    #: The location fields an edit may change when the new settings still reach the stored objects (a renamed host, a corrected region): the update
-    #: check verifies it by reading one held artifact. The others (bucket, prefix) name the objects themselves and are refused while any are held.
+    #: Editable if the new settings still reach the held objects (checked by reading one); bucket and prefix are refused
+    #: while any are held.
     VERIFIABLE_FIELDS: ClassVar[tuple[str, ...]] = ("endpoint_url", "region")
 
     bucket: str = Field(..., description="Target bucket name.")
@@ -118,12 +109,10 @@ class S3ArtifactConfig(BaseModel):
         return tuple(getattr(self, name) for name in self.LOCATION_FIELDS)
 
     def missing_key(self) -> Literal["access_key", "secret_key"] | None:
-        """The key a half pair lacks: ``secret_key`` when only the access key is set, ``access_key`` when only the secret key is, ``None`` for
-        both or neither.
+        """The key a half pair lacks, else ``None``; a half pair is refused, never completed from the server's ambient
+        credentials.
 
-        A half pair is refused, never completed from the server's ambient credentials (a pod role, an env pair): botocore would sign with an
-        identity the operator did not name. It is a check the writes and the S3 store run, not a validator, so a row stored before the rule
-        still loads (and is refused when it is built).
+        Run by the writes and the S3 store, not a validator, so a row stored before the rule still loads.
         """
         has_access, has_secret = _is_set(self.access_key), _is_set(self.secret_key)
         if has_access == has_secret:

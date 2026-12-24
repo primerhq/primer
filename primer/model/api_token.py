@@ -1,15 +1,4 @@
-"""ApiToken model — programmatic-access credential.
-
-See ``docs/superpowers/specs/2026-06-02-api-tokens-bearer-auth-design.md`` §3.
-
-A row per minted token. The plaintext is NEVER stored — only
-``token_hash`` (sha256 hex of the plaintext bytes) sits in the row.
-Plaintext is returned to the operator once at creation; loss of the
-plaintext requires minting a new token.
-
-Single-user platform today; ``user_id`` is always the lone user's id,
-but the schema is multi-user ready.
-"""
+"""An API token row: only ``token_hash`` (sha256 hex) is stored, and the plaintext is returned once, at creation."""
 
 from __future__ import annotations
 

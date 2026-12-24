@@ -1,19 +1,9 @@
-"""WebhookSignature - one entry of the shared (cross-replica) webhook replay cache.
+"""One entry of the cross-replica webhook replay cache (the in-memory dict is the first level).
 
-The public webhook endpoint's in-memory dict is the first-level replay check
-(per process, cheap). This row is the cross-replica arbiter (review 2026-11-23
-6.11 follow-up, X2.1): when an ACCEPTED timestamped signature is verified, the
-endpoint inserts its row conditionally. The row id is derived from the
-(trigger id, canonical expected signature hex) pair, so a second replica's
-insert of the same captured request conflicts on the primary key on every
-backend (as ``claim_thread``'s derived-id inserts do) and is refused
+The row id derives from (trigger id, signature hex), so a second replica's insert conflicts and is refused as
 ``replayed``.
-
-``expires_at`` is the signature's own timestamp plus the 5-minute window -
-the wall-clock moment the timestamp stops validating. An exact resubmission
-only re-computes the same hex while its timestamp still validates, so an
-unexpired row is always a live refusal; expired rows are pruned lazily on the
-next accept (best effort).
+``expires_at`` is the signature's timestamp plus 5 minutes, after which it no longer validates; expired rows are pruned
+lazily.
 """
 
 from __future__ import annotations

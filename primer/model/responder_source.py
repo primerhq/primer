@@ -1,7 +1,5 @@
-"""Canonical, bounded responder source identities and source keys.
-
-This is a model-layer codec so persisted responder contracts and session writers
-share one definition without making models import runtime session code.
+"""Canonical, bounded responder source identities and keys; in the model layer so models need not import session
+code.
 """
 
 from __future__ import annotations
@@ -112,12 +110,8 @@ def canonical_responder_payload(payload: Any) -> bytes:
 
 
 def validate_canonical_responder_identity(value: str) -> Any:
-    """Validate and decode one producer-created canonical JSON identity.
-
-    The 2048-byte bound is applied before JSON parsing. Numeric tokens are kept
-    as strings and checked against the producer's fixed-decimal grammar, so no
-    Decimal context, integer conversion, exponent expansion or float rounding
-    participates in validation.
+    """Decode one canonical JSON identity: the 2048-byte bound comes before parsing, and numbers stay strings so no
+    float or int conversion happens.
     """
     if not isinstance(value, str) or not value.startswith("json:"):
         raise ValueError("responder source identity must be canonical JSON")

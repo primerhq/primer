@@ -1,22 +1,6 @@
-"""Data types for the storage abstraction layer.
+"""Data types of the storage abstraction: predicate trees, offset and cursor pagination, ordering.
 
-Carries the request/response shapes and predicate trees that
-:class:`primer.int.Storage` consumes and produces. No storage logic ships
-in this module -- backend adapters live alongside the ABC and translate
-these types to their native query shape (SQL, MongoDB, in-memory dict,
-etc.).
-
-The three concept groups exported here:
-
-* **Predicate tree** -- :class:`Predicate`, :class:`FieldRef`,
-  :class:`Value`, :class:`Op`. A binary expression tree the search
-  layer evaluates against stored entities.
-* **Pagination** -- :class:`OffsetPage` and :class:`CursorPage` request
-  shapes, :class:`OffsetPageResponse` and :class:`CursorPageResponse`
-  response shapes. Discriminated on ``kind`` so requests and responses
-  serialise cleanly through JSON.
-* **Ordering** -- :class:`OrderBy`, used by ``list`` / ``find`` to
-  produce a stable order across pages.
+No storage logic here; backend adapters translate these types to their own query shape.
 """
 
 from __future__ import annotations
@@ -27,9 +11,6 @@ from typing import Annotated, Generic, Literal, TypeVar, Union
 from pydantic import BaseModel, Field
 
 
-# ===========================================================================
-# Predicate tree
-# ===========================================================================
 
 
 class Op(str, Enum):
@@ -103,10 +84,7 @@ class Op(str, Enum):
 # compatible primitives so the tree round-trips through any wire format.
 _ScalarValue = Union[str, int, float, bool, None]
 
-# Value operand contents: a single scalar OR a list of scalars (for
-# :attr:`Op.IN`). Backends evaluating IN expect the right operand to
-# be a :class:`Value` whose ``value`` is a list; non-IN operators
-# expect a scalar.
+# A scalar, or a list of scalars for :attr:`Op.IN`.
 _OperandValue = Union[_ScalarValue, list[_ScalarValue]]
 
 
@@ -231,9 +209,6 @@ class IdsOf(Value):
     where: Predicate | None = Field(default=None, description="The rows of that table whose ids match (None: every row).")
 
 
-# ===========================================================================
-# Ordering
-# ===========================================================================
 
 
 class OrderBy(BaseModel):
@@ -257,9 +232,6 @@ class OrderBy(BaseModel):
     )
 
 
-# ===========================================================================
-# Pagination -- requests
-# ===========================================================================
 
 
 # The largest offset a backend can bind: past a signed 64-bit integer the database driver raises, and the caller sees a 500.
@@ -333,9 +305,6 @@ Discriminated by ``kind`` so requests parse cleanly from JSON.
 """
 
 
-# ===========================================================================
-# Pagination -- responses
-# ===========================================================================
 
 
 _ItemT = TypeVar("_ItemT", bound=BaseModel)
@@ -399,11 +368,7 @@ class CursorPageResponse(BaseModel, Generic[_ItemT]):
     )
 
 
-# A ``PageResponse[T]`` would naturally be
-# ``OffsetPageResponse[T] | CursorPageResponse[T]``, but Python type
-# aliases parameterised by a TypeVar require the consumer (the storage
-# ABC) to write the union explicitly with its own bound. We export the
-# two response classes; consumers form the union at use site.
+# Consumers write the union of the two response classes themselves (a TypeVar alias would force their bound).
 
 
 __all__ = [
