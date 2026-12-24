@@ -55,6 +55,7 @@ from primer.agent.approval import (
 )
 from primer.agent.context_edits import ContextEditError
 from primer.agent.context_tools import CTX_DELETE, CTX_REPLACE, CTX_TOOL_NAMES
+from primer.agent.job_plan import MAIN_LANE, CallTraits
 from primer.authz import _role_allows
 from primer.common.log import redact_credentials
 from primer.common.preview_paths import closed_set_names
@@ -143,6 +144,9 @@ _SCOPE_SEPARATOR = "__"
 # ``system__call_tool`` forwards a call to ANOTHER toolset's tool, so whether a Stop may cancel it is decided by the
 # tool it wraps (:meth:`ToolExecutionManager.is_interruptible_call`). Kept as a local constant, like the ids above.
 _CALL_TOOL_ID = f"system{_SCOPE_SEPARATOR}call_tool"
+
+# The tools that start a child run. Neighbours of them in one round run together (:func:`primer.agent.job_plan.plan_jobs`).
+_STARTS_AGENT: frozenset[tuple[str, str]] = frozenset({("system", "invoke_agent"), ("workspace_ext", "invoke_graph")})
 
 # How many ``call_tool`` wrappers the look-through follows. A chain longer than this is not something a model writes on
 # purpose; it is treated as protected (when unsure, wait) rather than followed without bound.
@@ -757,6 +761,34 @@ class ToolExecutionManager:
                 return False
         return True
 
+    async def call_traits(self, call: ToolCallPart) -> CallTraits:
+        """What decides this call's place in a round of tool jobs. ``call_tool`` is looked through: the tool it wraps decides.
+
+        A tool nobody knows, and any built-in that can touch the workspace or the platform, is in the main lane.
+        """
+        if self._catalogue is None:
+            await self.list_tools(principal=None)
+        name, arguments = call.name, call.arguments
+        for _ in range(_CALL_TOOL_LOOKTHROUGH_DEPTH):
+            wrapped = _wrapped_call(arguments) if name == _CALL_TOOL_ID else None
+            if wrapped is None:
+                break
+            name, arguments = wrapped
+        descriptor = self._descriptors.get(name)
+        if descriptor is None:
+            return CallTraits(lane=MAIN_LANE, read_only=False, starts_agent=False)
+        toolset_id, bare_name = self._tool_to_toolset.get(name, (None, None))
+        lane: str | None = MAIN_LANE
+        if descriptor.independent:
+            lane = None
+        elif toolset_id is not None and getattr(self._toolsets.get(toolset_id), "outside", False) is True:
+            lane = canonical_toolset_id(toolset_id)
+        return CallTraits(
+            lane=lane,
+            read_only=name in self._read_only,
+            starts_agent=toolset_id is not None and (canonical_toolset_id(toolset_id), bare_name) in _STARTS_AGENT,
+        )
+
     async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
         """Whether a call may leave the classic session path as a task claim.
 
@@ -779,7 +811,7 @@ class ToolExecutionManager:
         if toolset_id is None:
             return False
         if toolset_id == _EXTERNAL_TOOLSET_ID:
-            return True
+            return False  # the caller answers its own tool: such a round stays inside the turn
         policy = await self._approval_resolver.find(
             toolset_id=canonical_toolset_id(toolset_id), tool_name=tool_id,
         )

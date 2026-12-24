@@ -186,6 +186,8 @@ def make_web_search_descriptor(toolset_id: str) -> Tool:
         toolset_id=toolset_id,
         args_schema=WebSearchArgs.model_json_schema(),
         required_role="user",
+        read_only=True,
+        independent=True,
     )
 
 
@@ -204,6 +206,8 @@ def make_web_fetch_descriptor(toolset_id: str) -> Tool:
         toolset_id=toolset_id,
         args_schema=WebFetchArgs.model_json_schema(),
         required_role="user",
+        read_only=True,
+        independent=True,
     )
 
 

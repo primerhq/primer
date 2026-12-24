@@ -127,6 +127,7 @@ class McpToolsetProvider(ToolsetProvider):
     # Listing means a round trip to another process or host that can be down, can need a sign-in, or can accept the
     # connection and never answer: a turn bounds it and leaves the toolset out when it cannot list (design 20 Q4).
     lists_remotely: ClassVar[bool] = True
+    outside: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -760,6 +761,8 @@ class McpToolsetProvider(ToolsetProvider):
             toolset_id=self._toolset_id,
             args_schema=t.input_schema or {"type": "object", "properties": {}},
             yields=is_mcp_task_tool(t),
+            # The server's own hint: such a call may run beside others, and is run again after a worker died inside it.
+            read_only=bool(t.annotations and t.annotations.read_only_hint),
         )
 
     def _mcp_call_result_to_primer(
