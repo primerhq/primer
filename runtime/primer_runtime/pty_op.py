@@ -59,6 +59,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 from primer_runtime.ops import OpError, _resolve_safe
+from primer_runtime.process_group import forget_dead_groups, remember_group
 from primer_runtime.protocol import ErrorCode, Event, serialize
 
 log = logging.getLogger(__name__)
@@ -425,6 +426,7 @@ async def _run_pty(
             env=proc_env,
             preexec_fn=_child_preexec,
         )
+        remember_group(proc.pid)
     except (OSError, ValueError) as exc:
         os.close(master_fd)
         os.close(slave_fd)
@@ -570,4 +572,5 @@ def start_pty(
         name=f"pty:{req_id}",
     )
     task.add_done_callback(lambda t: registry.remove(req_id))
+    task.add_done_callback(lambda t: forget_dead_groups())
     return task

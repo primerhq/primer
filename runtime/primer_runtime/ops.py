@@ -271,7 +271,11 @@ async def _git_process(*args: str, env: dict[str, str] | None) -> AsyncIterator[
 
     On Windows the ``git`` on the path only starts the real git, so each gets a job of its own and a stop ends both.
     """
-    pipes = {"stdout": asyncio.subprocess.PIPE, "stderr": asyncio.subprocess.PIPE}
+    pipes = {
+        "stdin": asyncio.subprocess.DEVNULL,
+        "stdout": asyncio.subprocess.PIPE,
+        "stderr": asyncio.subprocess.PIPE,
+    }
     if not WINDOWS:
         yield await asyncio.create_subprocess_exec("git", *args, env=env, **pipes)
         return

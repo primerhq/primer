@@ -7,30 +7,39 @@ Environment variables:
     WORKSPACE_ROOT        — path to write ``.runtime.ready``; default ``/workspace``.
     RUNTIME_HOST          — bind host; default ``0.0.0.0``.
     RUNTIME_PORT          — bind port; default ``5959``.
+    PRIMER_RUNTIME_PARENT_PIPE  set to ``1`` by a program that starts the runtime and holds its standard input: the
+                          token arrives as the first line there (never in the environment), and when standard input
+                          ends the process stops as on SIGTERM. Stopping in this mode also ends what finished
+                          commands left running. Unset (the default), standard input is never read.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import hmac
 import logging
 import os
 import pathlib
 import re
 import tempfile
+import threading
 
 from aiohttp import web
 from aiohttp import WSMsgType
+from aiohttp.web_runner import GracefulExit
 
 from primer_runtime.exec import ExecRegistry, start_exec
 from primer_runtime.locks import WorkspaceLockTable
+from primer_runtime.process_group import keep_command_groups, keep_forgetting_dead_groups, stop_command_groups
 from primer_runtime.ops import HANDLERS, start_mutating_op, MutatingOpRegistry
 from primer_runtime.events_sub import (
     EventBroadcaster,
     start_events_subscribe,
 )
 from primer_runtime.protocol import PROTOCOL_VERSION, ErrorCode, OpName, Response, serialize
-from primer_runtime.paths import WINDOWS, to_native
+from primer_runtime.paths import WINDOWS, to_native, to_wire
 from primer_runtime.watch import WatchRegistry, cancel_watch, start_watch
 
 if WINDOWS:
@@ -50,6 +59,8 @@ _KEY_LOCKS: web.AppKey[WorkspaceLockTable] = web.AppKey("workspace_locks", Works
 _KEY_BROADCASTER: web.AppKey["EventBroadcaster"] = web.AppKey(
     "event_broadcaster", object,  # type: ignore[arg-type]
 )
+# Every live WebSocket of the app, so a shutdown in parent-pipe mode can close them first (see main()).
+_KEY_LIVE_SOCKETS: web.AppKey[set] = web.AppKey("live_sockets", set)
 
 
 # ---------------------------------------------------------------------------
@@ -154,12 +165,17 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
         await ws.close(code=4400, message=b"protocol_major_mismatch")
         return ws
 
-    # Handshake OK
+    # Handshake OK. The hello names the app's workspace root, in the form every path is sent in, so that a client need
+    # not be told it a second time. No protocol version bump: a reader looks for the key when it wants it.
     req_id = data.get("req_id", 0)
     hello_resp = Response(
         req_id=req_id,
         ok=True,
-        result={"protocol": PROTOCOL_VERSION, "runtime": RUNTIME_VERSION},
+        result={
+            "protocol": PROTOCOL_VERSION,
+            "runtime": RUNTIME_VERSION,
+            "workspace_root": to_wire(request.app[_KEY_WORKSPACE_ROOT]),
+        },
     )
     await ws.send_str(serialize(hello_resp))
 
@@ -185,6 +201,8 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
 
     # The teardown runs however the loop ends (GI-8): a reply that cannot be sent because the client left, or any
     # other raise, would otherwise leave this connection's shells, execs and watches running for ever.
+    live_sockets: set = request.app[_KEY_LIVE_SOCKETS]
+    live_sockets.add(ws)  # only a connection that got this far: the ``finally`` below takes it out again
     try:
         async for msg in ws:
             if msg.type == WSMsgType.TEXT:
@@ -390,6 +408,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
     except ConnectionError:
         pass  # the client went away while a reply was being sent
     finally:
+        live_sockets.discard(ws)
         # Cancel any lingering watch subscriptions / PTY sessions / exec streams /
         # mutating-op tasks on disconnect.
         watch_registry.cancel_all()
@@ -433,6 +452,7 @@ def build_app(*, token: str | None = None, workspace_root: str | None = None) ->
     # to this workspace so concurrent writers to the same file/scope serialize.
     app[_KEY_LOCKS] = WorkspaceLockTable()
     app[_KEY_BROADCASTER] = EventBroadcaster()
+    app[_KEY_LIVE_SOCKETS] = set()
 
     # Write the ready marker on startup (inside the event loop).
     async def _on_startup(application: web.Application) -> None:
@@ -449,6 +469,106 @@ def build_app(*, token: str | None = None, workspace_root: str | None = None) ->
 # ---------------------------------------------------------------------------
 
 
+_PARENT_PIPE_VAR = "PRIMER_RUNTIME_PARENT_PIPE"
+_TOKEN_MAX_BYTES = 4096
+_TOKEN_READ_TIMEOUT_S = 10.0
+_PARENT_SHUTDOWN_TIMEOUT_S = 5.0
+
+
+def _parent_pipe_requested() -> bool:
+    """Whether ``PRIMER_RUNTIME_PARENT_PIPE`` asks for the parent-pipe mode: only ``1`` does."""
+    return os.environ.get(_PARENT_PIPE_VAR) == "1"
+
+
+def _read_stdin_line(fd: int = 0) -> bytes | None:
+    """Read the first line of *fd* on the calling thread. Returns the line, ``None`` on end of input.
+
+    A daemon thread runs this before the event loop starts: an ordinary pipe cannot be awaited with asyncio
+    (and cannot be waited on at all on Windows), so the thread blocks in ``os.read`` and
+    the caller bounds it with a join timeout, not with a select. At most :data:`_TOKEN_MAX_BYTES` bytes; a
+    parent that neither sends a line nor closes its end is refused by the caller's timeout, not by this loop.
+    A line that ends with the limit and no newline is refused rather than truncated; bytes after the first
+    line are left for the end-of-input watcher. *fd* is parameterised so tests can hand it a pipe.
+    """
+    data = b""
+    while True:
+        chunk = os.read(fd, 4096)
+        if not chunk:  # standard input ended before any line: the same error as a missing token.
+            return None
+        data += chunk
+        if b"\n" in data:
+            break
+        # The cap leaves room for the newline of a full-length token: 4 KiB of token plus the line ending is the
+        # longest line that is still "at most 4 KiB" of token.
+        if len(data) > _TOKEN_MAX_BYTES + 1:
+            raise RuntimeError(f"the token line on standard input exceeds {_TOKEN_MAX_BYTES} bytes")
+    line = data.split(b"\n", 1)[0].rstrip(b"\r")
+    if len(line) > _TOKEN_MAX_BYTES:
+        raise RuntimeError(f"the token line on standard input exceeds {_TOKEN_MAX_BYTES} bytes")
+    return line
+
+
+def _read_parent_token(fd: int = 0) -> str:
+    """Read the token as the first line of standard input, on a daemon thread.
+
+    The token never reaches a log and never the environment of any child: it is handed to :func:`build_app`
+    only, and the line that carried it is discarded once read. An EMPTY line comes back as ``""`` and
+    ``build_app`` raises the same error as for a missing token; so does standard input that ended before any
+    line. The thread is a daemon and finishes once the line is read, so it cannot hold the interpreter at
+    exit. *fd* defaults to standard input (0) and is parameterised so tests can hand it a pipe.
+    """
+    result: list[bytes | None] = []
+    error: list[BaseException] = []
+
+    def read() -> None:
+        try:
+            result.append(_read_stdin_line(fd))
+        except BaseException as exc:  # noqa: BLE001 - carried to the main thread to raise there
+            error.append(exc)
+
+    thread = threading.Thread(target=read, name="runtime-token-reader", daemon=True)
+    thread.start()
+    # The bound is the join, not a select in the thread: select does not work on a pipe on Windows.
+    thread.join(_TOKEN_READ_TIMEOUT_S)
+    if thread.is_alive():
+        raise RuntimeError(
+            f"no token line arrived on standard input within {_TOKEN_READ_TIMEOUT_S:g} seconds"
+        )
+    if error:
+        raise error[0]
+    line = result[0] if result else None
+    if line is None:
+        return ""  # standard input ended with no line: build_app raises the missing-token error.
+    return line.decode("utf-8", errors="strict")
+
+
+def _watch_stdin(loop: asyncio.AbstractEventLoop) -> None:
+    """Stop the process as on SIGTERM when standard input ends (the parent is gone).
+
+    A standard input that can no longer be read means the same.
+
+    A daemon thread blocked in ``os.read(0, ...)`` for the rest of the runtime's life: it cannot be awaited
+    (an ordinary pipe is not awaitable, and not on Windows) and must not run on the loop or on the main thread
+    (a blocking read there can abort the interpreter at exit). When the read returns empty, that is end of
+    input; the thread hands it to the loop with ``call_soon_threadsafe``, which raises the graceful exit, the
+    same path SIGTERM takes. The thread is a daemon, so it never keeps the process alive by itself.
+    """
+
+    def on_end_of_input() -> None:
+        raise GracefulExit()
+
+    def watch() -> None:
+        with contextlib.suppress(OSError):  # unreadable is the parent gone, like the end of input.
+            while os.read(0, 4096):
+                pass  # bytes after the first line are ignored; only the end of input matters.
+        try:
+            loop.call_soon_threadsafe(on_end_of_input)
+        except RuntimeError:
+            pass  # the loop is already closed: the process is going down anyway.
+
+    threading.Thread(target=watch, name="runtime-stdin-watch", daemon=True).start()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     if WINDOWS:
@@ -457,18 +577,69 @@ def main() -> None:
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     host = os.environ.get("RUNTIME_HOST", "0.0.0.0")
     port = int(os.environ.get("RUNTIME_PORT", "5959"))
-    # Take the shared secret OUT of the environment and hand it to the app only: every exec, terminal and git
-    # process the runtime starts inherits os.environ, and a variable left here would let any command read the
-    # secret with `env`. build_app raises the same error when the token is missing.
-    # KNOWN LIMIT: on Linux a process of the same user can still read this process's startup environment
-    # from /proc/<pid>/environ; the pop stops inheritance into children, not that path.
-    token = os.environ.pop("PRIMER_RUNTIME_TOKEN", "")
-    app = build_app(token=token)
     if WINDOWS:
         # Every command is started inside this job as well, so they all end when the runtime does, however it ends.
         job = winjob.Job(kill_on_close=True)
         job.add(os.getpid())
-    web.run_app(app, host=host, port=port)
+    parent_pipe = _parent_pipe_requested()
+    if parent_pipe:
+        # Both variables go: the parent-pipe flag, and any token left in the environment so it can never reach a
+        # child's environment from here on.
+        os.environ.pop(_PARENT_PIPE_VAR, None)
+        os.environ.pop("PRIMER_RUNTIME_TOKEN", None)
+        token = _read_parent_token()
+    else:
+        # Take the shared secret OUT of the environment and hand it to the app only: every exec, terminal and git
+        # process the runtime starts inherits os.environ, and a variable left here would let any command read the
+        # secret with `env`. build_app raises the same error when the token is missing.
+        # KNOWN LIMIT: on Linux a process of the same user can still read this process's startup environment
+        # from /proc/<pid>/environ; the pop stops inheritance into children, not that path.
+        token = os.environ.pop("PRIMER_RUNTIME_TOKEN", "")
+    app = build_app(token=token)
+    if parent_pipe:
+        # A parent that is gone ends standard input; the runtime must stop then, and quickly: a client left
+        # connected and a command still running are ended within a few seconds, not the 60 s default. The stdin
+        # reader is armed on the loop run_app creates, once the site is up.
+        async def _arm_stdin_on_startup(_application: web.Application) -> None:
+            _watch_stdin(asyncio.get_running_loop())
+
+        # A connection left open at shutdown would otherwise hold the stop for two shutdown_timeout waits (the
+        # in-progress request, then the handler task) before aiohttp force-cancels it, and the running command
+        # dies only when that cancellation reaches the handler's teardown. Closing the live sockets first lets
+        # every handler end through its own teardown (which stops the command's process group) at once; the
+        # server's shutdown then finds nothing left to wait for.
+        async def _close_live_sockets(_application: web.Application) -> None:
+            # All at once, each under its own 1 s limit: several dead clients cost one second together, not one each.
+            await asyncio.gather(
+                *(
+                    asyncio.wait_for(live.close(), timeout=1.0)
+                    for live in list(_application[_KEY_LIVE_SOCKETS])
+                ),
+                return_exceptions=True,
+            )
+
+        # A group that ends by itself is dropped on a timer, so that the stop does not signal a number the system has
+        # since given to somebody else.
+        forgetting: asyncio.Task[None] | None = None
+
+        async def _start_forgetting(_application: web.Application) -> None:
+            nonlocal forgetting
+            keep_command_groups()
+            forgetting = asyncio.create_task(keep_forgetting_dead_groups())
+
+        # Then what finished commands left running: with the sockets closed, no new command can arrive.
+        async def _end_command_groups(_application: web.Application) -> None:
+            if forgetting is not None:
+                forgetting.cancel()
+            await stop_command_groups()
+
+        app.on_startup.append(_arm_stdin_on_startup)
+        app.on_startup.append(_start_forgetting)
+        app.on_shutdown.append(_close_live_sockets)
+        app.on_shutdown.append(_end_command_groups)
+        web.run_app(app, host=host, port=port, shutdown_timeout=_PARENT_SHUTDOWN_TIMEOUT_S)
+    else:
+        web.run_app(app, host=host, port=port)
 
 
 if __name__ == "__main__":
