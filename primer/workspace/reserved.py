@@ -1,18 +1,8 @@
-"""Which workspace paths are the runtime's own reserved trees.
+"""The reserved trees of a workspace: ``.state`` (session logs, session.json, mounts.json) and ``.tmp`` (truncated
+output).
 
-``.state`` (the state repo: every session's message log (``messages.jsonl``
-and, once it has grown, its continuation files ``messages.0001.jsonl`` ...),
-session.json, mounts.json) and ``.tmp`` (truncated tool outputs) live inside the
-workspace root, so the raw file routes and tools could serve them like any
-user file. The backends refuse WRITES there but must keep reading them,
-because the runtime itself does; the user-facing raw readers call
-:func:`reserved_tree_for` and refuse non-admins (A-22).
-
-A path is classified the way the backend RESOLVES it: each backend's
-``reserved_tree_of`` runs its own resolver (the local backend follows
-absolute paths and symlinks; the sandbox backend turns ``\\`` into ``/``
-and anchors ``/x`` at the workspace root). :func:`reserved_tree` is the
-string-only fallback for a workspace object without that method.
+Backends refuse writes there but keep reading; the user-facing readers refuse non-admins (:func:`reserved_tree_for`). A
+path is classified the way the backend RESOLVES it; :func:`reserved_tree` is the string-only fallback.
 """
 
 from __future__ import annotations
@@ -25,10 +15,7 @@ _DEFAULT_TMP_PATH = ".tmp"
 
 
 def _normalise(path: str) -> str:
-    """Root-relative normal form: ``./x``, ``a/../x``, ``//x``, ``/x`` and
-    backslash spellings all become ``x``. A leading ``/`` is anchored before
-    ``normpath`` so ``..`` can never climb above the root and survive as a
-    prefix."""
+    """Root-relative normal form; a leading ``/`` is anchored first, so ``..`` cannot climb above the root."""
     return posixpath.normpath("/" + path.replace("\\", "/")).lstrip("/")
 
 
@@ -41,9 +28,7 @@ def reserved_trees(workspace: Any) -> tuple[str, str]:
 
 
 def reserved_tree(path: str, trees: tuple[str, ...]) -> str | None:
-    """The reserved tree ``path`` names or falls under, by string, else
-    ``None``. Used for backend-produced root-relative entry paths and as
-    the fallback classifier."""
+    """The reserved tree ``path`` names or falls under, by string, else ``None``."""
     norm = _normalise(path)
     for tree in trees:
         root = _normalise(tree)
@@ -53,12 +38,9 @@ def reserved_tree(path: str, trees: tuple[str, ...]) -> str | None:
 
 
 def reserved_tree_for(workspace: Any, path: str) -> str | None:
-    """The reserved tree ``path`` reaches when ``workspace`` resolves it.
+    """The tree ``path`` reaches through the backend's own resolver (so guard and read agree), else the string check.
 
-    Delegates to the backend's ``reserved_tree_of`` (same resolver as its
-    reads, so the guard and the read cannot disagree); raises what that
-    resolver raises on an escape (``BadRequestError``). Falls back to the
-    string classification for a workspace without the method.
+    Raises what that resolver raises on an escape.
     """
     classify = getattr(workspace, "reserved_tree_of", None)
     if callable(classify):
@@ -67,12 +49,7 @@ def reserved_tree_for(workspace: Any, path: str) -> str | None:
 
 
 async def reserved_tree_for_resolved(workspace: Any, path: str) -> str | None:
-    """:func:`reserved_tree_for`, and then, for a backend whose filesystem lives elsewhere (a sandbox), the tree the path reaches AFTER the runtime
-    resolves it: ``ln -s .state x`` makes ``x/...`` the state tree although the string says otherwise (review of workspaces, W55d).
-
-    The backend's own ``reserved_tree_of_resolved`` (async; the local backend needs none: its resolver already follows links) is asked only when the
-    string rule found nothing.
-    """
+    """:func:`reserved_tree_for`, and for a remote filesystem also after the runtime resolves it (links followed)."""
     tree = reserved_tree_for(workspace, path)
     if tree is not None:
         return tree

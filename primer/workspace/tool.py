@@ -1,22 +1,6 @@
-"""Tool envelope for workspace-scoped tools.
+"""The envelope of workspace tools: :class:`WorkspaceTool`, :class:`ToolCallContext` and :class:`ToolResult`.
 
-Three exports:
-
-* :class:`WorkspaceTool` -- ABC every workspace tool implements
-  (``ls``, ``read``, ``write``, ``edit``, ``glob``, ``grep``, ``exec``
-  in v1; concrete implementations land in
-  :mod:`primer.workspace.tools` under sub-project C).
-* :class:`ToolCallContext` -- per-call context the agent runtime hands
-  the tool's ``execute()``.
-* :class:`ToolResult` -- what a tool returns: the string the LLM sees
-  plus optional metadata and a truncation cache pointer.
-
-The runtime is responsible for wrapping every ``execute()`` with arg
-validation and outer truncation -- see the "Tool dispatch wrapping"
-section of the design spec.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` for the
-full design.
+The runtime validates the arguments and truncates the output around ``execute()``.
 """
 
 from __future__ import annotations
@@ -30,16 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 if TYPE_CHECKING:
-    # AgentSession is concrete and lives at primer/workspace/session.py,
-    # which lands in sub-project D. Until then, the forward reference
-    # below stays as a string so this module is importable without it.
     from primer.model.chat import ToolExample
     from primer.workspace.session import AgentSession
-
-
-# ===========================================================================
-# Tool result
-# ===========================================================================
 
 
 class ToolResult(BaseModel):
@@ -78,11 +54,6 @@ class ToolResult(BaseModel):
             "under ``.tmp/<session_id>/``. ``None`` when not truncated."
         ),
     )
-
-
-# ===========================================================================
-# Tool call context
-# ===========================================================================
 
 
 class ToolCallContext(BaseModel):
@@ -136,10 +107,7 @@ class ToolCallContext(BaseModel):
             "updates to the runtime / UI."
         ),
     )
-    # NOTE: the request / decision shapes for the approval protocol
-    # are TBD per spec rev 3 ("approvals are a future concern"). When
-    # that protocol lands, tighten the type from Any to the proper
-    # PermissionRequest / PermissionDecision pair.
+    # The approval request and decision shapes are not decided yet: tighten from Any when they are.
     ask_callback: Callable[[Any], Awaitable[Any]] | None = Field(
         default=None,
         exclude=True,
@@ -153,20 +121,8 @@ class ToolCallContext(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
-# ===========================================================================
-# Workspace tool ABC
-# ===========================================================================
-
-
 class WorkspaceTool(ABC):
-    """One tool that operates on a workspace's filesystem / shell.
-
-    Concrete subclasses (``Ls``, ``Read``, ``Write``, ``Edit``,
-    ``Glob``, ``Grep``, ``Exec``) ship in :mod:`primer.workspace.tools`
-    under sub-project C. Each defines a Pydantic ``parameters()`` model
-    for argument validation and an ``execute(args, ctx)`` body that
-    actually does the work.
-    """
+    """One tool on a workspace's filesystem or shell: a ``parameters()`` model and ``execute(args, ctx)``."""
 
     id: ClassVar[str]
     """Short, stable, LLM-facing tool name."""
@@ -213,23 +169,12 @@ class WorkspaceTool(ABC):
 
     @abstractmethod
     def parameters(self) -> type[BaseModel]:
-        """Return the Pydantic class describing this tool's arguments.
-
-        The runtime validates the model-supplied args against this
-        schema before calling :meth:`execute`; validation errors are
-        formatted back to the LLM for retry.
-        """
+        """The Pydantic model of the arguments; the runtime validates against it before :meth:`execute`."""
 
     @abstractmethod
     async def execute(self, args: BaseModel, ctx: ToolCallContext) -> ToolResult:
-        """Run the tool.
-
-        ``args`` is an already-validated instance of
-        ``self.parameters()``. The implementation is responsible for
-        honouring ``ctx.abort`` at convenient yield points; the
-        runtime applies outer truncation to the returned
-        :attr:`ToolResult.output` unless the tool sets
-        :attr:`ToolResult.truncated` itself.
+        """Run with validated ``args``, honouring ``ctx.abort``; the output is truncated unless the tool sets
+        ``truncated``.
         """
 
 

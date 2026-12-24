@@ -1,19 +1,8 @@
-"""The default-deny egress NetworkPolicy for Kubernetes workspaces.
+"""The default-deny egress NetworkPolicy of Kubernetes workspaces (``default_deny_egress``): one namespaced policy that
+selects the primer workspace pods by label and allows NO egress until the operator adds rules.
 
-With a provider's ``KubernetesWorkspaceConfig.default_deny_egress`` on, the
-k8s backend applies ONE namespace-scoped NetworkPolicy (idempotently, at
-backend start) that selects the primer workspace pods and allows NO egress
-(lane D, 2026-11-23, deferred to X3.2): the workspace pods cannot reach the
-internet, other namespaces or cluster services until the operator adds allow
-rules (DNS, package registries, ...). The platform's own reach to the pods is
-INBOUND (headless service, ingress or the per-workspace Gateway HTTPRoute)
-and is not affected.
-
-The policy is selected by label, not namespace-wide: only the pods that carry
-the label every workspace StatefulSet template writes are bound by it, so
-other workloads sharing the namespace are untouched. The backend never
-deletes it: removing it while a workspace pod still runs would open the hole
-the flag closes, so its lifecycle belongs to the operator.
+The platform's inbound reach is not affected. The backend never deletes it (removing it under running pods would open
+egress), so its lifecycle is the operator's.
 """
 
 from __future__ import annotations

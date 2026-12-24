@@ -1,15 +1,7 @@
-"""WSSandbox -- Sandbox ABC implementation backed by a RuntimeClient.
+"""WSSandbox: a Sandbox over a :class:`RuntimeClient` (relative paths go under *workspace_root*).
 
-Delegates every Sandbox method to the in-container runtime over a
-persistent WebSocket connection.  Path resolution is handled internally:
-relative paths are prepended with *workspace_root*; absolute paths are
-used as-is.
-
-``stop()`` and ``remove()`` are container-orchestration operations that
-belong to the backend adapter (Docker / Podman / Containerd), not the
-runtime protocol.  If a :class:`ContainerHandle` is provided at
-construction time, ``stop()`` and ``remove()`` delegate to it; otherwise
-they raise :class:`NotImplementedError`.
+``stop()`` and ``remove()`` are the backend's container operations: they use the :class:`ContainerHandle` if one was
+given, else raise ``NotImplementedError``.
 """
 
 from __future__ import annotations
@@ -29,32 +21,16 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class ContainerHandle(Protocol):
-    """Minimal protocol for container lifecycle operations.
-
-    Backend adapters (Docker / Podman / Containerd) wrap their native
-    container handle in an object implementing this protocol and pass it
-    to :class:`WSSandbox` so that ``stop()`` and ``remove()`` work
-    without any subclassing.
-    """
+    """Container lifecycle operations a backend adapter supplies so ``stop()`` and ``remove()`` work."""
 
     async def stop(self) -> None: ...
     async def remove(self) -> None: ...
 
 
 class WSSandbox(Sandbox):
-    """Sandbox backed by the workspace runtime WebSocket protocol.
+    """A Sandbox over the runtime WebSocket protocol.
 
-    Parameters
-    ----------
-    runtime_client:
-        A connected (or lazily-connecting) :class:`RuntimeClient` that
-        speaks to the in-container runtime server.
-    container_id:
-        Stable identifier for the underlying container / pod, returned
-        by :attr:`id`.
-    workspace_root:
-        Absolute path inside the container that acts as the root for
-        relative path arguments (default ``/workspace``).
+    ``container_id`` is returned by :attr:`id`; ``workspace_root`` (default ``/workspace``) roots relative paths.
     """
 
     def __init__(
@@ -72,9 +48,6 @@ class WSSandbox(Sandbox):
         self._container_handle = container_handle
         self._machine_isolation_level = machine_isolation_level
 
-    # ------------------------------------------------------------------
-    # Sandbox.id
-    # ------------------------------------------------------------------
 
     @property
     def id(self) -> str:
@@ -82,12 +55,10 @@ class WSSandbox(Sandbox):
 
     @property
     def machine_isolation_level(self) -> str | None:
-        """The confinement level this sandbox enforces, as the remote backend decided it (it knows the template):
-        for a LOCAL workspace the machine's reported ``report.sandbox``, or ``unavailable`` when the report names
-        no level primer can verify (including a privileged template, which runs unwrapped -- primer cannot name
-        an enforced confinement there); ``None`` for a container or k8s sandbox (the container is the boundary).
-        Readers (the python toolset's per-call runner) use it to label what a call actually enforces; a ``None``
-        keeps the ``container`` label."""
+        """The confinement this sandbox enforces, as the remote backend decided: the machine's ``report.sandbox``, or
+        ``unavailable`` when primer cannot verify one (also a privileged template); ``None`` for container and k8s
+        sandboxes.
+        """
         return self._machine_isolation_level
 
     @property
@@ -97,18 +68,9 @@ class WSSandbox(Sandbox):
 
     @property
     def gone(self) -> bool:
-        """``True`` once the underlying :class:`RuntimeClient` self-evicts.
-
-        The runtime client sets its ``gone`` flag when a reconnect attempt
-        is rejected with a 404 handshake (the backend reports the
-        workspace/pod no longer exists). A backend cache that holds this
-        sandbox MUST evict it rather than handing out the dead handle.
-        """
+        """True once the runtime client dropped on a 404 handshake; a cache must evict the dead handle."""
         return self._client.gone
 
-    # ------------------------------------------------------------------
-    # Execution
-    # ------------------------------------------------------------------
 
     async def exec(
         self,
@@ -142,12 +104,8 @@ class WSSandbox(Sandbox):
         workdir: str | None = None,
         env: dict[str, str] | None = None,
     ):
-        """Open an interactive PTY inside the container (Studio terminal).
-
-        Delegates to :meth:`RuntimeClient.open_pty`; the returned
-        :class:`~primer.workspace.runtime.runtime_client.RuntimePtyHandle`
-        is proxied by the API terminal WS endpoint. ``workdir`` defaults to
-        the sandbox workspace root when not given.
+        """Open an interactive PTY in the container (``workdir`` defaults to the root); see
+        :meth:`RuntimeClient.open_pty`.
         """
         return await self._client.open_pty(
             cmd=cmd,
@@ -157,30 +115,18 @@ class WSSandbox(Sandbox):
             env=env,
         )
 
-    # ------------------------------------------------------------------
-    # File operations
-    # ------------------------------------------------------------------
 
     async def read_file(self, path: str) -> bytes:
         return await self._client.read_file(self._resolve(path))
 
     @property
     def supports_range_read(self) -> bool:
-        """Whether :meth:`read_file_range` is bounded on the wire (a runtime at protocol 1.8 or later).
-
-        Below 1.8 the runtime ignores ``limit`` and sends the whole file (or everything from the offset), so paging
-        a big file through it would download it once per page; the sandbox ``read`` tool reads such a file whole,
-        once, instead. Known after the first successful hello.
-        """
+        """Whether :meth:`read_file_range` is bounded on the wire (protocol 1.8); known after the first hello."""
         return self._client._runtime_has((1, 8))
 
     async def read_file_range(self, path: str, offset: int, limit: int) -> bytes:
-        """The ``[offset, offset + limit)`` byte window of *path*.
-
-        The sandbox ``read`` tool uses this to serve any line window of any
-        file with bounded memory (the runtime's ``read_file(limit)`` keeps
-        each frame small, so a big file cannot drop the connection; review
-        2026-11-23, 5.12). A missing file is an ENOENT RuntimeError.
+        """The ``[offset, offset + limit)`` bytes of *path*, each frame small; a missing file is an ENOENT
+        RuntimeError.
         """
         return await self._client.read_file(self._resolve(path), offset=offset, limit=limit)
 
@@ -214,12 +160,8 @@ class WSSandbox(Sandbox):
         max_output_bytes: int | None = None,
         timeout_s: float = 30.0,
     ) -> dict:
-        """One recursive regex search in the runtime (protocol 1.8).
-
-        The runtime matches with the ``regex`` library under a per-line
-        timeout; output paths are relative to the workspace root and the
-        lines are bounded in the runtime by *head_limit* and
-        *max_output_bytes*.
+        """One regex search in the runtime (protocol 1.8) under a per-line timeout; lines bounded there, paths
+        workspace-relative.
         """
         return await self._client.search(
             self._resolve(path),
@@ -246,13 +188,7 @@ class WSSandbox(Sandbox):
         *,
         mode: int | None = None,
     ) -> bool:
-        """Compare-and-swap write in the runtime (protocol 1.8).
-
-        ``True`` when the file's current bytes equaled *expected* (and were
-        replaced by *content*); ``False`` when they did not (the file is
-        untouched). The sandbox ``edit`` tool uses this to make its
-        read-modify-write atomic (review 2026-11-23, 5.9).
-        """
+        """Compare-and-swap write (protocol 1.8): False when the bytes differ from *expected* (file untouched)."""
         return await self._client.write_file_cas(
             self._resolve(path), expected, content, mode=mode
         )
@@ -266,20 +202,9 @@ class WSSandbox(Sandbox):
         await self._client.write_file(self._resolve(path), content, mode=mode)
 
     async def append_file(self, path: str, content: bytes) -> None:
-        """Append arbitrary bytes via a read-modify-write.
+        """Append bytes by read-modify-write, for multi-line or binary content (a single line uses :meth:`append_line`).
 
-        There is no native atomic op for arbitrary (non-line) content —
-        :meth:`append_line` is the atomic primitive and should be used by
-        any caller whose content is a single line; this method is the
-        read-modify-write fallback for callers that genuinely have
-        multi-line or binary content.
-
-        A failed read only defaults to an empty ``existing`` when the
-        runtime confirms the file does not exist yet (``ErrorCode.ENOENT``).
-        Any other read failure — a dropped connection, a timeout, a
-        protocol error — MUST propagate rather than be treated as "empty",
-        or the write below would silently replace real, already-durable
-        content with just ``content``.
+        Only ENOENT reads as empty; any other read failure propagates, or the write would replace durable content.
         """
         existing: bytes
         try:
@@ -291,10 +216,7 @@ class WSSandbox(Sandbox):
         await self.write_file(path, existing + content)
 
     async def append_line(self, path: str, line: bytes) -> int:
-        """Atomically append *line* to *path* via the runtime's native op.
-
-        Returns the byte offset at which *line* was written.
-        """
+        """Atomically append *line* with the runtime's native op; returns its offset."""
         return await self._client.append_line(self._resolve(path), line)
 
     async def list_dir(self, path: str) -> list[FileStat]:
@@ -309,17 +231,10 @@ class WSSandbox(Sandbox):
     def archive(self, paths: list[str]) -> AsyncIterator[bytes]:
         return self._client.archive([self._resolve(p) for p in paths])
 
-    # ------------------------------------------------------------------
-    # State-repo operations (runtime protocol >= 1.1)
-    # ------------------------------------------------------------------
 
     @property
     def protocol_version(self) -> str:
-        """The server-negotiated protocol version for the connected runtime.
-
-        Delegates to :attr:`RuntimeClient.negotiated_version`.  Returns
-        ``"0.0"`` when the client has never successfully connected.
-        """
+        """The server's protocol version (``"0.0"`` until connected)."""
         return self._client.negotiated_version
 
     async def state_commit(
@@ -362,18 +277,9 @@ class WSSandbox(Sandbox):
         """Delegate bounded commit inspection to the runtime."""
         return await self._client.state_show_commit(sha)
 
-    # ------------------------------------------------------------------
-    # Inspection + lifecycle
-    # ------------------------------------------------------------------
 
     async def inspect(self) -> SandboxInspectInfo:
-        """Return a snapshot of the sandbox's runtime health.
-
-        Queries the runtime ``health`` op and maps the result to a
-        :class:`SandboxInspectInfo`.  If the health call fails (e.g. the
-        runtime is unreachable) a synthetic ``"failed"`` snapshot is
-        returned rather than propagating the error.
-        """
+        """Runtime health from the ``health`` op; a failed call gives a synthetic ``"failed"`` snapshot."""
         from datetime import datetime, timezone
 
         try:
@@ -383,7 +289,7 @@ class WSSandbox(Sandbox):
                     fromlist=["OpName"],
                 ).OpName.HEALTH,
                 {},
-                timeout=RuntimeClient._HEALTH_TIMEOUT_S,  # a runtime that cannot be reached must not hold the caller (review W1)
+                timeout=RuntimeClient._HEALTH_TIMEOUT_S,  # a runtime that cannot be reached must not hold the caller
             )
             return SandboxInspectInfo(
                 state="running",
@@ -407,12 +313,7 @@ class WSSandbox(Sandbox):
         await self._client.reconnect_now()
 
     async def ping(self) -> bool:
-        """Cheap liveness probe via the underlying :class:`RuntimeClient`.
-
-        Returns True if the runtime responds to a ``health`` request,
-        False on any error (disconnected, timeout, protocol error).
-        Used by :class:`SandboxWorkspace.ping` and the Phase-7 probe.
-        """
+        """True when a ``health`` request answers, False on any error."""
         try:
             await self._client.ping()
         except Exception:  # noqa: BLE001
@@ -420,12 +321,7 @@ class WSSandbox(Sandbox):
         return True
 
     async def stop(self) -> None:
-        """Stop the container.
-
-        Delegates to the :class:`ContainerHandle` supplied at construction
-        time if one was provided.  Otherwise raises :class:`NotImplementedError`;
-        backend adapters that do not supply a handle must subclass and override.
-        """
+        """Stop the container through the :class:`ContainerHandle`, else ``NotImplementedError``."""
         if self._container_handle is not None:
             await self._container_handle.stop()
         else:
@@ -434,11 +330,7 @@ class WSSandbox(Sandbox):
             )
 
     async def remove(self) -> None:
-        """Remove the container and its volumes.
-
-        Delegates to the :class:`ContainerHandle` supplied at construction
-        time if one was provided.  Otherwise raises :class:`NotImplementedError`.
-        """
+        """Remove the container and its volumes through the :class:`ContainerHandle`, else ``NotImplementedError``."""
         if self._container_handle is not None:
             await self._container_handle.remove()
         else:
@@ -447,27 +339,15 @@ class WSSandbox(Sandbox):
             )
 
     async def aclose(self) -> None:
-        """Close the underlying :class:`RuntimeClient`.
+        """Close the runtime client: ``stop()`` and ``remove()`` leave the WS and aiohttp session open.
 
-        Tears down the persistent WebSocket connection and the aiohttp
-        session it owns.  ``stop()`` / ``remove()`` only touch container
-        orchestration (the daemon-side container + volume); the in-process
-        WS + aiohttp session outlive them unless this is called.  Callers
-        rolling back a half-built workspace MUST ``aclose()`` so those
-        resources don't leak.
+        A rollback of a half-built workspace MUST call it.
         """
         await self._client.aclose()
 
-    # ------------------------------------------------------------------
-    # Path resolution
-    # ------------------------------------------------------------------
 
     def _resolve(self, path: str) -> str:
-        """Return an absolute path inside the container.
-
-        If *path* is already absolute (starts with ``/``) it is returned
-        unchanged.  Otherwise it is joined with :attr:`_workspace_root`.
-        """
+        """*path* as an absolute path in the container (absolute paths unchanged)."""
         if path.startswith("/"):
             return path
         return f"{self._workspace_root}/{path}"

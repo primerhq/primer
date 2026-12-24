@@ -1,22 +1,4 @@
-"""Workspace runtime + tool implementations.
-
-This package holds the concrete classes that implement the workspace
-contract defined under :mod:`primer.int.workspace`:
-
-* :class:`WorkspaceTool` -- ABC for one workspace-scoped tool
-  (``ls``, ``read``, ``write``, ``edit``, ``glob``, ``grep``, ``exec``).
-* :class:`ToolCallContext` -- per-call context handed to a tool's
-  ``execute()`` by the agent runtime.
-* :class:`ToolResult` -- what a workspace tool returns.
-* :class:`LocalStateRepo` -- git-backed per-workspace state (host-FS).
-* :class:`LocalTruncationStore` -- per-session ``.tmp/`` cache (host-FS).
-* :class:`AgentSession` -- per-execution state handle.
-* :class:`LocalWorkspace` / :class:`LocalWorkspaceBackend` -- the
-  host-FS workspace backend.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` and
-``docs/superpowers/specs/2026-05-11-workspace-backends-design.md``.
-"""
+"""The concrete workspace runtime and tools behind the contract in :mod:`primer.int.workspace`."""
 
 from typing import TYPE_CHECKING
 
@@ -31,10 +13,7 @@ if TYPE_CHECKING:
     from primer.workspace.local.state import LocalStateRepo
 
 
-# ToolCallContext carries ``session: "AgentSession"`` as a forward
-# reference (declared in tool.py before AgentSession exists). Now that
-# AgentSession is imported, finalise the model so callers can construct
-# ToolCallContext instances without seeing a PydanticUserError.
+# ToolCallContext refers to AgentSession by name; finalise the model now that it is imported.
 ToolCallContext.model_rebuild()
 
 
@@ -53,10 +32,8 @@ __all__ = [
 ]
 
 
-# The names below live under primer.workspace.local, or (the factory) import
-# it: a package the runner must not load, with fcntl-backed state and process
-# confinement. Importing any submodule of it runs its __init__.py first, so
-# they are resolved on first attribute access.
+# The names below live under primer.workspace.local (fcntl state, process confinement), which the runner must not load,
+# so they resolve on first access.
 def __getattr__(name: str):
     if name in ("LocalWorkspace", "LocalWorkspaceBackend"):
         from primer.workspace.local import LocalWorkspace, LocalWorkspaceBackend

@@ -1,19 +1,7 @@
-"""A session's reading of its own ``messages.jsonl``, parsed once and continued (Task 14, H2, stage 1).
+"""A session's ``messages.jsonl``, parsed once per session and continued with only the appended bytes.
 
-``messages.jsonl`` is append-only, and several readers in one turn want something from it: the history (marker folded), the newest compaction's state,
-the highest event-log seq, the messages since the last answer. Each used to read the whole file and parse every line again. A :class:`MessageLogCache`
-(one per session, held by the :class:`~primer.workspace.session.AgentSession`) keeps the folds of what it has read and continues them with only the
-bytes appended since:
-
-* the file is read at all only when its ``(size, mtime)`` changed, where the backend can say (a local state repo can; a sandbox cannot and is read
-  each time, which still skips the parse);
-* a read that no longer starts with the bytes the cache consumed (the file shrank, or anything before the offset moved: another writer, a rewrite)
-  discards the cache and parses everything, so a cache never serves what the file no longer says;
-* only whole lines are folded: a file that does not end in a newline is parsed in full for that call and the cache is left alone;
-* with ``verify`` on (tests, canary: ``WorkerConfig.session_log_verify_reads`` or ``PRIMER_SESSION_LOG_VERIFY_READS=1``) every cached answer is compared
-  with a full parse and a mismatch raises.
-
-Decoding and parsing run off the event loop.
+A file whose prefix changed (shrunk or rewritten) discards the cache, only whole lines are folded, parsing runs off the
+loop, and ``verify`` mode (``PRIMER_SESSION_LOG_VERIFY_READS``) checks every cached answer against a full parse.
 """
 
 from __future__ import annotations
@@ -64,14 +52,13 @@ _append_only_configured: bool | None = None
 
 
 def set_append_only_default(on: bool | None) -> None:
-    """``WorkerConfig.session_log_append_only``: write a session's log by appending the new lines (Task 14 stage 2). ``None`` forgets the configuration."""
+    """``WorkerConfig.session_log_append_only``: write a session's log by appending new lines; ``None`` forgets."""
     global _append_only_configured
     _append_only_configured = None if on is None else bool(on)
 
 
 def append_only_default() -> bool:
-    """Whether a session's log is written by appending: an explicit setting (``set_append_only_default``, or a configuration that is not the default)
-    over ``PRIMER_SESSION_LOG_APPEND_ONLY`` (``0``/``false`` turn it off) over ON."""
+    """An explicit setting, else ``PRIMER_SESSION_LOG_APPEND_ONLY``, else on."""
     if _append_only_configured is not None:
         return _append_only_configured
     env = os.environ.get("PRIMER_SESSION_LOG_APPEND_ONLY", "")
@@ -79,8 +66,9 @@ def append_only_default() -> bool:
 
 
 def apply_worker_config(config) -> None:
-    """Apply the session log settings of a ``WorkerConfig`` to this process: the pool does it, and so does an API process with no worker, whose
-    steers are committed in it. The three flags are process-wide because a session's log is written by whichever process holds the work."""
+    """Apply a ``WorkerConfig``'s session log settings to this process (worker or API-only): the flags are
+    process-wide.
+    """
     from primer.workspace.segments import DEFAULT_SEGMENT_BYTES, set_segment_bytes_default
 
     # A value that is the default is NOT recorded as a choice: the environment (how a suite is run append-only or segmented) still decides then.
@@ -124,11 +112,10 @@ class MessageLogCache:
             return await self._view(read, stat)
 
     async def view_log(self, log: SessionLog) -> LogView:
-        """The view of a segmented log (``concat`` of its segments), continued with only the bytes added since the last call.
+        """The segmented log's view, continued with only the new bytes.
 
-        A cold read starts at the segment that holds the newest compaction marker (everything before it is replaced by the marker's summary and
-        kept tail). A later read asks the log for the bytes from the logical offset it reached, one guard window earlier, and checks that the guard
-        is still what it folded (a rewrite or a vanished segment discards the cache). A rotation just continues into the new segment.
+        A cold read starts at the segment with the newest compaction marker; a later one re-reads a guard window to
+        check that what was folded is unchanged, else discards the cache.
         """
         async with self._lock:
             segments = await log.segments()

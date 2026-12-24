@@ -1,21 +1,8 @@
-"""Resolve every ``FileSource`` variant into uniform ``ResolvedFile`` entries.
+"""Resolve every ``FileSource`` variant into ``ResolvedFile`` entries in the platform process; the backends only write.
 
-Backends (container, k8s) historically silently ``log.warning``-and-skipped
-every non-inline ``FileSource`` variant (``url``, ``document``, ``secret``).
-This helper centralises resolution in the platform process so each backend
-just pushes the resulting bytes into its workspace (``RuntimeClient.write_file``
-or equivalent).
-
-Sources:
-
-* ``inline``   -- content used as-is (UTF-8 encoded).
-* ``url``      -- ``aiohttp`` GET; non-2xx raises. A private, loopback, link-local or metadata destination is
-  refused, on the first request and on every redirect hop (:mod:`primer.common.ssrf`).
-* ``document`` -- delegated to ``document_resolver`` (storage-backed).
-* ``secret``   -- delegated to ``secret_resolver``.
-
-The resolvers receive the entire :class:`FileMount` so they can read both the
-discriminated source fields and the destination ``path`` / ``mode``.
+``inline`` is used as is; ``url`` is fetched (a private, loopback, link-local or metadata destination is refused on
+every hop, :mod:`primer.common.ssrf`); ``document`` and ``secret`` go to the resolvers, which get the whole
+:class:`FileMount`.
 """
 
 from __future__ import annotations
@@ -55,29 +42,24 @@ class ResolvedFile:
 
 
 def _http_session() -> aiohttp.ClientSession:
-    """Hook for tests to patch out the aiohttp session.
-
-    The connector resolves through :class:`PublicOnlyResolver`, so a host name that resolves to a blocked address is
-    refused at connect time. ``trust_env`` stays off: no proxy from the environment sits between the check and the fetch.
+    """A test hook. The connector refuses a blocked address at connect time, and ``trust_env`` stays off (no env
+    proxy).
     """
     return aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=PublicOnlyResolver()))
 
 
 def _shown(url: str) -> str:
-    """``url`` as an error text may name it: the password of its userinfo masked. The fetch itself reads the real URL (aiohttp sends the userinfo as Basic auth); the message goes to the person
-    who created the workspace (a 422 or 500 body) and to the log, and the person who reads it is not the person who stored the credential."""
+    """``url`` with its password masked, for an error text (read by others) and the log."""
     return mask_userinfo(url)
 
 
 class UrlSourceRefusedError(SemanticValidationError, RuntimeError):
-    """A url file source points at a destination the guard refuses. It is the caller's input, so it is a 422
-    ``/errors/validation-error`` problem, not a 500; it stays a ``RuntimeError`` for callers that catch one."""
+    """A url source the guard refuses: a 422 (the caller's input), still a ``RuntimeError``."""
 
 
 _MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
-# The whole fetch (every redirect hop and the body) is bounded, so a slow url source cannot hold workspace
-# materialisation open (lead re-review of #473).
+# Bounds the whole fetch (every hop and the body), so a slow source cannot hold materialisation open.
 _FETCH_TIMEOUT_S = 60.0
 
 
@@ -118,13 +100,7 @@ _SecretResolver = Callable[["FileMount"], Awaitable[bytes]]
 
 @dataclass(frozen=True)
 class FileResolvers:
-    """Bundle of the optional resolvers passed into a backend's ``create``.
-
-    Built by the orchestration layer (``WorkspaceRegistry.materialise``)
-    and forwarded to :func:`resolve_file_sources`. ``None`` for either
-    field means that source kind is unsupported in this call and will
-    raise inside :func:`resolve_file_sources`.
-    """
+    """The optional resolvers a ``create`` passes on; ``None`` means that source kind raises."""
 
     document_resolver: _DocumentResolver | None = None
     secret_resolver: _SecretResolver | None = None
@@ -136,11 +112,7 @@ async def resolve_file_sources(
     document_resolver: _DocumentResolver | None = None,
     secret_resolver: _SecretResolver | None = None,
 ) -> list[ResolvedFile]:
-    """Resolve every variant on the given mounts into ``ResolvedFile`` entries.
-
-    Order is preserved; one input mount produces one output entry. An unknown
-    ``kind`` is logged and dropped (defensive against future enum drift).
-    """
+    """One ``ResolvedFile`` per mount, in order; an unknown ``kind`` is logged and dropped."""
     out: list[ResolvedFile] = []
     for fm in mounts:
         src = fm.source

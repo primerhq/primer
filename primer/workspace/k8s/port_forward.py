@@ -1,14 +1,8 @@
-"""``kubectl port-forward`` reach for a workspace pod.
+"""Reach a workspace pod through ``kubectl port-forward``: one :class:`PortForward` per workspace, restarted if it died.
 
-The platform reaches a pod through ``kubectl --kubeconfig PATH [-n NS] port-forward --address 127.0.0.1 pod/POD
-:5959``: one :class:`PortForward` per workspace, the process started on first use and restarted when it died, and the
-loopback address kubectl reports on its first line read back strictly. The number after the colon is the port IN THE
-POD (the runtime's port, ``RUNTIME_PORT``); kubectl picks the loopback port itself and reports it.
-
-The kubectl output is untrusted text: the port is read with a strict pattern from at most the first 4 KiB, stdout
-and stderr are drained in pieces from the start (never blocking the process, never shown whole), and only a bounded,
-cleaned single line may appear in an error or a log line. The process gets its own session, is killed in its own
-group, and is always awaited after the kill, on every path including a cancel, so no orphan holds a port.
+kubectl picks the loopback port and prints it. Its output is untrusted: the port is read by a strict pattern from the
+first 4 KiB, both streams are drained in pieces, and only a bounded cleaned line may be logged. The process has its own
+session, its group is killed and it is awaited on every path, a cancel included.
 """
 
 from __future__ import annotations
@@ -63,11 +57,8 @@ async def _kill_and_wait(proc: asyncio.subprocess.Process) -> None:
 
 
 class PortForward:
-    """One ``kubectl port-forward`` process for one pod, started on first use.
-
-    ``url()`` returns the loopback address to dial; a dead process is started again at the next call. ``aclose()``
-    ends the process and waits for it. Only one ``url()`` runs at a time (a lock), so a reconnect cannot start a
-    second process while one is being read.
+    """One ``kubectl port-forward`` for one pod, started on first use: ``url()`` gives the loopback address (one caller
+    at a time; a dead process is restarted), ``aclose()`` ends it.
     """
 
     def __init__(
@@ -91,8 +82,7 @@ class PortForward:
         self._lock = asyncio.Lock()
         # The drain tasks of the current process (stdout and stderr), cancelled and awaited on every stop or restart.
         self._drainers: list[asyncio.Task[None]] = []
-        # The first line of each stream: the port line comes from stdout, the error text (when the process ends without
-        # one) from stderr. Each is at most the first 4 KiB of its stream, cut at the first newline.
+        # The first line of each stream (at most 4 KiB): the port from stdout, the error text from stderr.
         self._stdout_first: bytes | None = None
         self._stderr_first: bytes | None = None
         # Set when stdout's first line arrives (the port read) or the process ends (the error read): the ready wait
@@ -176,8 +166,7 @@ class PortForward:
             self._url = f"ws://127.0.0.1:{port}/"
             logger.debug("port-forward for pod %s: listening on %s", self._pod_name, self._url)
         except BaseException:
-            # Nothing of this process survives a failure, and a cancel that lands mid-start must not leave the process
-            # (or its drain tasks) behind: kill and await both, shielded so the cleanup also finishes under a cancel.
+            # Kill and await the process and drains, shielded, so a failure or cancel mid-start leaves nothing behind.
             await _kill_and_wait(proc)
             await self._stop_drainers()
             if self._proc is proc:
@@ -193,12 +182,8 @@ class PortForward:
             self._url = None
 
     async def _await_port(self, proc: asyncio.subprocess.Process) -> tuple[str, bytes | None]:
-        """Wait for the port line, the process's end, or the deadline.
-
-        ``("line", first_line)`` when kubectl's stdout produces its first line, ``("exited", None)`` when the process
-        ends before printing one (so the first stderr line is why), ``("timeout", None)`` on the deadline.
-        Event-driven:
-        the stdout drain sets ``_first_line``, the reaper sets ``_proc_done``; the deadline is the bound.
+        """Wait for the port line, the process's end or the deadline: ``("line", line)``, ``("exited", None)`` or
+        ``("timeout", None)``.
         """
         try:
             async with asyncio.timeout(self._ready_timeout):
@@ -220,10 +205,9 @@ class PortForward:
             return "timeout", None
 
     async def _await_exit(self, proc: asyncio.subprocess.Process) -> None:
-        """When the process ends, let its drain tasks reach the end of output, then set ``_proc_done``, so a kubectl
-        that dies is noticed without a poll and its drainers do not outlive it.
+        """When the process ends, let the drains reach end of output, then set ``_proc_done``.
 
-        The reaper is NOT in the list it stops (it stops the two drains only), so it never cancels and awaits itself.
+        The reaper is not in the list it stops, so it never awaits itself.
         """
         try:
             await proc.wait()
@@ -251,13 +235,7 @@ class PortForward:
         return _clean(self._stderr_first.decode("utf-8", "replace"))
 
     async def _drain(self, stream: asyncio.StreamReader, which: str) -> None:
-        """Consume one of kubectl's streams in bounded pieces until it ends.
-
-        Each piece is thrown away after one debug log line (pod name and the cleaned line). The stream's first line
-        is COLLECTED across reads until a newline is there or 4 KiB is read (the line may arrive in pieces), and kept
-        (bounded) for the port read (stdout) or the error text (stderr). Nothing of the output is ever held whole or
-        shown whole.
-        """
+        """Consume a stream in bounded pieces, keeping only its first line (collected across reads, at most 4 KiB)."""
         collecting = True
         collected = bytearray()
         while True:
@@ -318,12 +296,7 @@ class PortForward:
         await self._stop_drainers()
 
     async def aclose(self) -> None:
-        """End the process and wait for it, without ever waiting behind an in-flight ``url()``.
-
-        The process is killed BEFORE the lock is taken: a ``url()`` that holds the lock for the whole ready deadline
-        (a kubectl that never answers) sees its process die and cleans itself up, so this returns at once instead of
-        queueing behind a start that can run for ``ready_timeout`` seconds.
-        """
+        """End the process and wait, without queueing behind an in-flight ``url()``: kill BEFORE taking the lock."""
         proc = self._proc
         if proc is not None and proc.returncode is None:
             await _kill_and_wait(proc)

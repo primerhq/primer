@@ -1,14 +1,7 @@
-"""The workspace providers a signed-in user may see: id, kind and label, never how to reach them (platform revamp 2026-10, plan 08 task 7).
+"""The workspace providers a signed-in user may see: id, kind, label and default image, never how to reach them.
 
-``GET /v1/workspace_providers`` is admin-only, because a provider row carries its connection: a kubeconfig path, a service-account
-token and cluster address, a remote runtime's TLS key, a local root folder. A non-admin still has to name a provider when they write a
-template (``provider_id``), and the console's template form shows a "Runs on" menu of them, so ``GET /v1/workspace_providers/_choices``
-and the ``workspaces::list_workspace_provider_choices`` tool answer from here with the least that needs: a
-:class:`~primer.model.workspace.WorkspaceProviderChoice` per provider, ``id``, ``kind``, ``label`` and ``default_image``, sorted by id.
-Both read the rows through :func:`list_provider_choices`, so the route and the tool cannot disagree on what a user sees.
-
-``default_image`` exists for the Docker form: a container provider runs :data:`~primer.model.workspace.DOCKER_RUNTIME_IMAGE` when a
-template names no image, and the form pre-fills it (design 20 Q6). Local and Kubernetes have no image to pre-fill, so theirs is ``None``.
+``GET /v1/workspace_providers`` is admin-only (a row holds kubeconfig paths, tokens, TLS keys and folders); the
+``_choices`` route and ``list_workspace_provider_choices`` both read through :func:`list_provider_choices`.
 """
 
 from __future__ import annotations
@@ -37,12 +30,7 @@ _CONTAINER_LABELS = {"docker": "Docker", "podman": "Podman", "containerd": "cont
 def provider_choice(
     row: WorkspaceProvider, machine: "RunnerMachine | None" = None, *, now: datetime | None = None,
 ) -> WorkspaceProviderChoice:
-    """The choice a provider row is listed as: its id, its backend kind, what a person calls it, and the image it pre-fills.
-
-    ``machine`` is the row's matching :class:`~primer.model.runner.RunnerMachine` (spec 5.1), read by whichever
-    caller loaded it; ``None`` (a remote machine that has never joined, or a caller that has not looked one up
-    yet) answers ``machine_kinds=None, online=False`` rather than raising. Ignored for every kind but ``remote``.
-    """
+    """The choice a provider row is listed as; ``machine`` (remote only) gives ``machine_kinds`` and ``online``."""
     kind = row.provider.value
     if kind == "container":
         runtime = row.config.runtime
@@ -63,16 +51,9 @@ def provider_choice(
 async def list_provider_choices(
     storage: Any, person: Person | None = None, *, machine_storage: Any = None,
 ) -> WorkspaceProviderChoices:
-    """Every provider in ``storage`` as a choice, sorted by id.
+    """Every provider as a choice, sorted by id (paged by cursor), only those ``person`` may use (admins all).
 
-    The rows are read a page at a time by cursor, so a provider deleted between two pages cannot move another across the boundary
-    (an offset walk would skip it), and sorted here as well, so the order does not depend on the backend's collation. A ``person`` is offered
-    the providers they may use (a use grant, or public; admins all), filtered in the storage query.
-
-    ``machine_storage`` is the ``Storage[RunnerMachine]`` handle (from the same ``StorageProvider``), read in ONE
-    query for all remote providers (not per provider), so a remote choice carries the machine's real online state
-    and kinds: a non-admin sees whether the machine they were granted is online and which kinds it offers before
-    they pick it. ``None`` (a caller that has not looked one up) answers ``machine_kinds=None, online=False``.
+    ``machine_storage`` is read in ONE query for all remote providers; without it a remote choice reads as offline.
     """
     visible = visible_predicate(person) if person is not None else None
     rows: list[WorkspaceProvider] = []

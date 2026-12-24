@@ -1,13 +1,8 @@
-"""Primer's side of the machines' connections (spec 2026-12-22-remote-workspace-provider-design, 5.3 to 5.5).
+"""Primer's side of the machines' connections: one :class:`MachineHub` per API process holds the control connections it
+was sent, makes calls over them and takes the workspace streams; the ``RunnerMachine`` row names the owner.
 
-One :class:`MachineHub` per API process holds the control connections that runners opened to this process, sends them
-calls, and takes the workspace streams they dial. The process that holds a machine's connection is its owner, and the
-``RunnerMachine`` row says which one that is.
-
-A stream is a connection of its own: it goes on when the control connection is lost or replaced. Removing the
-machine's key ends it, whether or not the machine's connection is here then.
-
-What a runner sends is untrusted, and no token, ticket, key or environment value goes into a log line or an error here.
+A stream outlives its control connection, and removing the machine's key ends it. What a runner sends is untrusted, and
+no token, ticket, key or env value goes into a log line or an error here.
 """
 
 from __future__ import annotations
@@ -65,10 +60,8 @@ _FAILED = 1011
 
 
 class MachineCallError(PrimerError):
-    """A call to a machine did not succeed.
-
-    ``code`` is the runner's own (``not_found``, ``refused``, ``unavailable``, ``failed``), or ``unreachable`` when no
-    answer came.
+    """A call to a machine failed: ``code`` is the runner's (``not_found``, ``refused``, ``unavailable``, ``failed``) or
+    ``unreachable``.
     """
 
     def __init__(self, code: str, message: str) -> None:
@@ -272,7 +265,7 @@ class MachineHub:
                 raise _Refused(CLOSE_BAD_MESSAGE, "not a message a runner sends now")
 
     async def _keep_row(self, connection: _Connection) -> None:
-        """Write ``last_seen_at`` while the machine is heard from, and end a connection the row no longer names."""
+        """Write ``last_seen_at`` while the machine is heard from; end a connection the row no longer names."""
         loop = asyncio.get_running_loop()
         while True:
             await asyncio.sleep(self._heartbeat_seconds)
@@ -426,9 +419,8 @@ class MachineHub:
     # ----- streams ----------------------------------------------------------
 
     async def open_stream(self, provider_id: str, workspace_id: str, env: dict[str, str]) -> WebSocket:
-        """The runner's end of a new stream to ``workspace_id``'s runtime. Give it back with :meth:`release`.
-
-        ``stream.state.revoked`` is set when the machine's key is removed: stop passing it on then.
+        """The runner's end of a new stream (give it back with :meth:`release`); ``stream.state.revoked`` is set on key
+        removal.
         """
         connection = self._connection(provider_id)
         stream_id = secrets.token_urlsafe(16)

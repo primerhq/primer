@@ -1,16 +1,5 @@
-"""Worker-side WebSocket client for the workspace runtime.
-
-Opens a persistent WS connection to the in-container runtime server,
-multiplexes concurrent requests via *req_id* correlation, handles
-streaming ops (exec / watch / archive), and provides automatic reconnect
-with exponential back-off and a 15-second heartbeat.
-
-Usage::
-
-    client = RuntimeClient(url="ws://127.0.0.1:32100/", token="secret")
-    await client.connect()
-    data = await client.read_file("/workspace/foo.txt")
-    await client.aclose()
+"""Worker-side WebSocket client for the workspace runtime: multiplexed requests and streaming ops, automatic reconnect
+with back-off and a 15-second heartbeat.
 """
 
 from __future__ import annotations
@@ -40,10 +29,6 @@ from primer.workspace.runtime.protocol import PROTOCOL_VERSION, ErrorCode, OpNam
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Public result types
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class ChangeEvent:
@@ -57,10 +42,8 @@ class ChangeEvent:
 
 @dataclass(frozen=True)
 class PtyOutput:
-    """One frame from a proxied PTY stream.
-
-    ``kind`` is ``"data"`` (``data`` carries raw pty output bytes) or
-    ``"exit"`` (``code`` carries the child return code, ``data`` is empty).
+    """One PTY frame: ``kind`` ``"data"`` (``data`` holds output bytes) or ``"exit"`` (``code`` holds the return
+    code).
     """
 
     kind: str  # "data" | "exit"
@@ -78,10 +61,10 @@ class RuntimeError(Exception):
 
 
 class ConnectionLost(RuntimeError, WorkspaceUnreachableError):
-    """The connection dropped under a command, a download or a request, so how it ended is not known.
+    """The connection dropped under a command, download or request, so how it ended is not known.
 
-    Also a :class:`~primer.model.except_.WorkspaceUnreachableError`, so a caller that does not handle it gives a tool error
-    or a 503 with this message, not a bare 500 or a result that reads as finished.
+    Also a :class:`~primer.model.except_.WorkspaceUnreachableError`: an unhandled one is a tool error or a 503, not a
+    bare 500 or a result that reads as finished.
     """
 
     __str__ = Exception.__str__
@@ -96,11 +79,6 @@ _CHANGES = frozenset({
 })
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-
 def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
     """Convert a protocol FileStat dict to the sandbox-level :class:`FileStat`."""
     is_dir: bool = bool(raw.get("is_dir", False))
@@ -113,40 +91,23 @@ def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
         path=raw["path"],
         kind="dir" if is_dir else "file",
         size_bytes=int(raw.get("size", 0)),
-        # The runtime always sends the full st_mode. Were it missing, the stand-in carries the type bits too: a mode without them
-        # reads as "not a regular file" to SandboxWorkspace.read_file, which refuses those (the review of #869, F5).
+        # The runtime always sends the full st_mode; a stand-in needs the type bits too, or SandboxWorkspace refuses the
+        # file.
         mode=int(raw.get("mode", (stat.S_IFDIR | 0o755) if is_dir else (stat.S_IFREG | 0o644))),
         modified_at=modified_at,
     )
 
 
-# ---------------------------------------------------------------------------
-# Sentinel objects used in stream queues
-# ---------------------------------------------------------------------------
-
 _STREAM_CLOSED = object()  # signals that the stream has ended normally
 
-# Workspace files (e.g. read_file on large PDFs) are read
-# over the runtime WebSocket in a single message; aiohttp's 4 MiB default cap
-# drops the socket for larger docs. Allow generously-large runtime messages.
-# NOTE: keep this a bounded cap (never 0/unlimited) so a runaway message
-# cannot exhaust memory.
+# Large file reads arrive as one message (aiohttp's 4 MiB default would drop the socket); keep a bound, never unlimited.
 _MAX_WS_MSG_SIZE = 256 * 1024 * 1024  # 256 MiB
 
 
 class _CappedStream:
-    """One exec stream's retention: at most ``_HEAD_BYTES`` head +
-    ``_TAIL_BYTES`` tail, the same per-stream budget the local exec tool
-    keeps (the shared constants and marker come from
-    ``primer.workspace.local.tools.exec_``).
+    """One exec stream's kept bytes: a head and tail like the local exec tool's, with an omitted-bytes marker.
 
-    Every chunk still flows THROUGH (the stream is drained to the end, so a
-    printing command never blocks on a full pipe); only the bytes RETAINED
-    are bounded, which is what used to grow without bound when a ``cat`` of
-    a multi-gigabyte log or a printing loop ran inside a container workspace
-    (review 2026-11-23, 5.3). ``data()`` carries the ``[... N bytes omitted
-    ...]`` marker exactly like the local tool's output when a middle was
-    dropped, which is how the truncation is reported to the agent.
+    Every chunk still drains, so a printing command never blocks; only what is retained is bounded.
     """
 
     def __init__(self) -> None:
@@ -162,9 +123,7 @@ class _CappedStream:
             self._head += chunk[:room]
             chunk = chunk[room:]
         if chunk:
-            # Count only the bytes actually discarded: the tail keeps its own
-            # last _TAIL_BYTES, and those are NOT dropped (same counting rule
-            # as the local tool's _drain).
+            # Count only bytes actually discarded: the tail keeps its last _TAIL_BYTES.
             troom = _TAIL_BYTES - len(self._tail)
             if troom < len(chunk):
                 self.dropped += len(chunk) - troom
@@ -175,33 +134,17 @@ class _CappedStream:
         return _assemble_stream(bytes(self._head), bytes(self._tail), self.dropped)
 
 
-# ---------------------------------------------------------------------------
-# RuntimeClient
-# ---------------------------------------------------------------------------
-
-
 class RuntimeClient:
-    """Worker-side WebSocket client that speaks the primer runtime protocol.
+    """A WebSocket client of the runtime protocol at ``url`` with bearer ``token``, or through ``dial``.
 
-    Parameters
-    ----------
-    url:
-        Full WebSocket URL of the runtime server,
-        e.g. ``"ws://127.0.0.1:32100/"``.
-    token:
-        Bearer token injected as ``PRIMER_RUNTIME_TOKEN`` inside the container.
-    protocol_version:
-        Protocol major.minor to advertise during the ``hello`` handshake.
-    dial:
-        Opens the connection instead of ``url`` and ``token`` (a workspace on a remote machine): called before the
-        first connect and before every reconnect. The socket it returns does what an aiohttp WebSocket does.
-        :class:`NotFoundError` from it means the workspace is gone; any other error is tried again.
+    ``dial`` (a remote machine) is called before the first connect and every reconnect; ``NotFoundError`` from it means
+    the workspace is gone, any other error is retried.
     """
 
     _HEARTBEAT_INTERVAL_S: float = 15.0
     _HEARTBEAT_MAX_MISSED: int = 3
-    # How long a HEALTH request (``ping``, ``inspect``, the heartbeat) waits for its answer, connection included: a client
-    # whose reconnects keep failing, or a runtime that went silent, must not hold the caller for ever (review W1, W22).
+    # How long a health request (ping, inspect, heartbeat) waits, connect included, so a silent runtime cannot hold a
+    # caller.
     _HEALTH_TIMEOUT_S: float = 10.0
     _RECONNECT_DELAYS: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0)
 
@@ -241,21 +184,13 @@ class RuntimeClient:
         self._background_tasks: set[asyncio.Task[None]] = set()
 
         self._closed = False
-        # Set when the runtime server reports the workspace no longer exists
-        # (a 404 on the WS handshake). Once gone, reconnecting can never
-        # succeed, so the reconnect loop gives up and the client tears itself
-        # down. Callers (e.g. a per-workspace client cache) can read
-        # :attr:`gone` to evict the dead client.
+        # Set on a 404 handshake (the workspace is gone): reconnecting cannot succeed, and a client cache evicts it on
+        # ``gone``.
         self._gone = False
         self._connected = asyncio.Event()
-        # Set whenever the WS is down (a drop in ``_on_disconnect`` or an
-        # ``aclose``), cleared when a connection is up (``_do_connect``). The
-        # reconnect loop waits on THIS event instead of polling
-        # ``_connected`` at 10 Hz while idle: zero idle wakeups, and a real
-        # disconnect wakes it at once (review 2026-11-23, 5.13).
+        # Set while the WS is down; the reconnect loop waits on it, so an idle client has no wakeups.
         self._disconnected = asyncio.Event()
-        # Set by ``aclose``: wakes the requests waiting for a connection that can no longer come back (``_connected`` stays
-        # "connected", so a closed client still reads as not connected).
+        # Set by ``aclose``: wakes requests waiting for a connection that cannot come back.
         self._closed_event = asyncio.Event()
         self._lock = asyncio.Lock()
         # The reconnect loop's next or running attempt, as those who asked for one see it (``reconnect_now``), and
@@ -263,24 +198,14 @@ class RuntimeClient:
         self._attempt: asyncio.Future[None] | None = None
         self._retry_now = asyncio.Event()
 
-        # The protocol version the server confirmed during the hello
-        # handshake.  Starts at "0.0" (unknown) and is updated to the
-        # server-reported value once the first successful hello completes.
+        # The version the server confirmed at hello; "0.0" until then.
         self._negotiated_version: str = "0.0"
-        # The workspace root the server named in its hello answer:
-        # ``None`` until a hello that carries the key completes, and ``None`` for a
-        # runtime that does not send it.
+        # The workspace root the hello named; None until then and for a runtime that does not send it.
         self._hello_workspace_root: str | None = None
 
-    # ------------------------------------------------------------------
-    # Public lifecycle
-    # ------------------------------------------------------------------
 
     async def connect(self) -> None:
-        """Open the WS, run the handshake, and start background tasks.
-
-        Idempotent — safe to call when already connected.
-        """
+        """Open the WS, handshake and start the background tasks (idempotent)."""
         if self._closed:
             raise RuntimeError(ErrorCode.EPROTOCOL, "Client is closed")
         if self._connected.is_set():
@@ -312,41 +237,24 @@ class RuntimeClient:
 
         self._fail_all_pending("Client closed")
 
-    # ------------------------------------------------------------------
-    # Version info
-    # ------------------------------------------------------------------
 
     @property
     def negotiated_version(self) -> str:
-        """Protocol version confirmed by the server during the hello handshake.
-
-        Returns ``"0.0"`` until the first successful connection completes.
-        The value reflects the last successful handshake; use this (not the
-        advertised ``protocol_version`` constructor argument) when making
-        capability checks against the connected runtime.
+        """The server's protocol version from the last hello (``"0.0"`` until one); use it, not ours, for capability
+        checks.
         """
         return self._negotiated_version
 
     @property
     def workspace_root(self) -> str | None:
-        """The workspace root the runtime named in its hello answer.
-
-        ``None`` until a successful hello that carries the ``workspace_root`` key
-        completes, and ``None`` for a runtime that does not send it (a reader
-        looks for the key; there is no protocol version bump). The value reflects
-        the last successful handshake.
+        """The workspace root the runtime named at hello, or ``None`` (not connected, or a runtime that does not send
+        it).
         """
         return self._hello_workspace_root
 
     @property
     def gone(self) -> bool:
-        """``True`` once the runtime confirmed the workspace is destroyed.
-
-        The reconnect loop sets this when a connect attempt is rejected with
-        a 404 handshake (the backend says the workspace/pod no longer
-        exists). A gone client has stopped its reconnect loop and closed
-        itself; a per-workspace client cache should evict it.
-        """
+        """``True`` once a 404 handshake confirmed the workspace is destroyed; a gone client has closed itself."""
         return self._gone
 
     @property
@@ -355,10 +263,9 @@ class RuntimeClient:
         return self._connected.is_set()
 
     async def reconnect_now(self) -> None:
-        """Connect again now, without waiting out the back-off: returns once connected, raises what the attempt raised.
+        """Connect now, skipping the back-off: the reconnect loop's own attempt (never a second), shared by all who ask.
 
-        The attempt is the reconnect loop's own, so there is never a second one beside it, and everyone who asks while
-        one is due or running shares it. A caller that gives up (a timeout) leaves it running.
+        A caller that gives up leaves it running.
         """
         if self._connected.is_set():
             return
@@ -376,32 +283,20 @@ class RuntimeClient:
         attempt.add_done_callback(lambda done: done.cancelled() or done.exception())
         return attempt
 
-    # ------------------------------------------------------------------
-    # Per-op public methods
-    # ------------------------------------------------------------------
 
     async def ping(self) -> None:
-        """Cheap liveness probe over the live WS connection.
-
-        Sends a ``health`` request and discards the result.  Raises if
-        the connection is down or the runtime responds with ``ok=false``.
-        Used by :meth:`primer.workspace.runtime.ws_sandbox.WSSandbox.ping`
-        and the Phase-7 workspace probe task; callers wrap the
-        :class:`Exception` into a ``False`` return value. Bounded by
-        ``_HEALTH_TIMEOUT_S`` (``TimeoutError`` past it).
+        """A ``health`` request bounded by ``_HEALTH_TIMEOUT_S`` (``TimeoutError`` past it); raises when down or
+        ``ok=false``.
         """
         await self._send_request(OpName.HEALTH, {}, timeout=self._HEALTH_TIMEOUT_S)
 
     async def read_file(
         self, path: str, *, offset: int | None = None, limit: int | None = None
     ) -> bytes:
-        """The file's bytes, or from byte ``offset`` (at most ``limit`` bytes from there).
+        """The file's bytes, or ``limit`` bytes from ``offset``.
 
-        The offset goes on the wire only to a runtime that reported protocol 1.5, and ``limit`` only to one
-        that reported 1.8; an older runtime would ignore the key and return the whole file, so for it the
-        whole file (from ``offset``) is read and sliced here: the same bytes either way. With a 1.8 runtime
-        the frame is bounded by ``limit``, so any window of a big file can be read without a multi-gigabyte
-        single frame dropping the connection (review 2026-11-23, 5.12).
+        ``offset`` goes on the wire only from protocol 1.5 and ``limit`` from 1.8; an older runtime gets the whole file,
+        sliced here (same bytes). With 1.8 the frame is bounded, so a big file cannot drop the connection.
         """
         send_offset = bool(offset) and self._runtime_has((1, 5))
         send_limit = limit is not None and self._runtime_has((1, 8))
@@ -450,10 +345,8 @@ class RuntimeClient:
         await self._send_request(OpName.DELETE, {"path": path})
 
     async def _require_1_8(self, op: str) -> None:
-        """Refuse *op* locally, as an older runtime would (EUNSUPPORTED), when the runtime reported a protocol below 1.8.
-
-        Saves the round trip of an op the runtime would not know; the sandbox tools already fall back to their legacy
-        path on EUNSUPPORTED. Waits for the connection first: the version is only known after the hello.
+        """Refuse *op* locally (EUNSUPPORTED) on a runtime below 1.8, after waiting for the connection to learn its
+        version.
         """
         await self._wait_until_connected()
         if not self._runtime_has((1, 8)):
@@ -469,13 +362,8 @@ class RuntimeClient:
         max_entries: int = 25000,
         timeout_s: float = 30.0,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """One recursive walk of a directory in the runtime (protocol 1.8).
-
-        Returns ``(entries, truncated)``: each entry is ``{"path" (relative
-        to the walked root), "is_dir", "size", "mtime"}``, and ``truncated``
-        is true when the runtime stopped at its entry cap or its deadline.
-        Replaces the one-``list_dir``-round-trip-per-directory walk the
-        sandbox ``glob`` used to make (review 2026-11-23, 5.11).
+        """One recursive walk (protocol 1.8): ``(entries, truncated)``, entries ``{path, is_dir, size, mtime}`` relative
+        to it.
         """
         await self._require_1_8("walk")
         result = await self._send_request(
@@ -503,15 +391,11 @@ class RuntimeClient:
         max_output_bytes: int | None = None,
         timeout_s: float = 30.0,
     ) -> dict[str, Any]:
-        """One recursive regex search in the runtime (protocol 1.8).
+        """One recursive regex search in the runtime (protocol 1.8), lines shaped like ``grep_text`` with workspace
+        paths.
 
-        Returns ``{"lines", "match_count", "file_count", "truncated",
-        "stop_reason", "stop_reasons", "skipped_large"}``; *lines* are shaped
-        exactly like the local backend's ``grep_text`` output, with paths
-        relative to the WORKSPACE root, and are bounded in the runtime by
-        *head_limit* and *max_output_bytes* before they are sent. The runtime
-        matches with the ``regex`` library under a per-line timeout (a
-        non-compilable pattern is answered ``EPROTOCOL``).
+        Lines are bounded before they are sent; the runtime uses ``regex`` under a per-line timeout (a bad pattern:
+        EPROTOCOL).
         """
         await self._require_1_8("search")
         args: dict[str, Any] = {
@@ -545,14 +429,10 @@ class RuntimeClient:
         *,
         mode: int | None = None,
     ) -> bool:
-        """Compare-and-swap write in the runtime (protocol 1.8).
+        """Compare-and-swap write (protocol 1.8): False when the bytes differ from *expected*, ENOENT for a missing
+        file.
 
-        Returns ``True`` when the file's current bytes equaled *expected*
-        (and were replaced by *content*), ``False`` when they did not (the
-        file is left untouched). A missing file is an ENOENT
-        :class:`RuntimeError`. Makes the sandbox ``edit`` tool's
-        read-modify-write atomic (review 2026-11-23, 5.9). Only the SHA-256 of
-        *expected* goes on the wire, not the whole old file.
+        Only the SHA-256 of *expected* goes on the wire.
         """
         await self._require_1_8("write_file_cas")
         args: dict[str, Any] = {
@@ -573,10 +453,7 @@ class RuntimeClient:
         message: str,
         allow_empty: bool = False,
     ) -> str:
-        """Commit a set of file changes to the workspace state repo.
-
-        Returns the 40-hex SHA of the new commit.
-        """
+        """Commit file changes to the state repo; returns the SHA."""
         args: dict[str, Any] = {
             "files": {p: base64.b64encode(b).decode() for p, b in files.items()},
             "deletes": list(deletes),
@@ -587,10 +464,7 @@ class RuntimeClient:
         return result["sha"]
 
     async def state_read(self, paths: list[str]) -> dict[str, bytes | None]:
-        """Read one or more files from the workspace state repo HEAD.
-
-        Returns a mapping of path -> bytes (or None if the path does not exist).
-        """
+        """Files at the state repo's HEAD as path -> bytes (``None`` when missing)."""
         result = await self._send_request(OpName.STATE_READ, {"paths": list(paths)})
         out: dict[str, bytes | None] = {}
         for p, v in result["files"].items():
@@ -605,11 +479,7 @@ class RuntimeClient:
         limit: int = 50,
         with_files: bool = False,
     ) -> list[dict]:
-        """Return recent commits from the workspace state repo.
-
-        Results can be filtered by session_id or agent_id (matched via git log
-        --grep on the commit trailer).
-        """
+        """Recent state repo commits, filtered by session or agent trailer."""
         args: dict[str, Any] = {
             "limit": limit,
             "session_id": session_id,
@@ -667,24 +537,13 @@ class RuntimeClient:
         access: str = "write",
         writes: list[str] | None = None,
     ) -> ExecResult:
-        """Run *cmd* inside the container and return the aggregated result.
+        """Run *cmd* in the container; stdout and stderr are kept capped per stream while every chunk still drains.
 
-        stdout and stderr are RETAINED capped, per stream at ``_HEAD_BYTES``
-        head + ``_TAIL_BYTES`` tail (the local exec tool's budget; the marker
-        names the omitted middle), while every chunk is still drained, so a
-        multi-gigabyte log cannot be buffered into the API/worker process
-        (review 2026-11-23, 5.3). A timed-out exec (the runtime kills the
-        process and sends the exit event with ``timed_out: true``) raises
-        :class:`TimeoutError`, as the :class:`~primer.int.sandbox.Sandbox`
-        contract and every caller of :meth:`Sandbox.exec` expect
-        (review 2026-11-23, 5.5). A connection that drops before the command's exit event raises :class:`ConnectionLost`;
-        an ``abort`` returns what had arrived, with exit code -1.
+        A timeout raises :class:`TimeoutError` (the Sandbox contract); a drop before the exit event raises
+        :class:`ConnectionLost`; an ``abort`` returns what arrived, with exit code -1.
         """
-        # The runtime spawns the command via ``create_subprocess_exec(*cmd)``,
-        # i.e. it expects an argv LIST. A bare string would be iterated into
-        # one-character argv entries (``"pwd"`` -> ``['p','w','d']``), so wrap
-        # a string command in a shell. Callers passing a list (e.g. the state
-        # repo's ``["git","init"]``) are sent through unchanged.
+        # The runtime wants an argv LIST (a bare string would be split per character), so a string command goes to a
+        # shell.
         argv: list[str] = ["/bin/sh", "-c", cmd] if isinstance(cmd, str) else list(cmd)
         args: dict[str, Any] = {"cmd": argv}
         if workdir is not None:
@@ -710,20 +569,18 @@ class RuntimeClient:
         stderr_cap = _CappedStream()
         exit_code = -1
         t_start = time.monotonic()
-        # The connection the request went out on, and whether the runtime has had its say (the exit event, or a refusal of
-        # the request itself): leaving the wait before that (a cancel of this task, an ``abort``, the stream closing)
-        # leaves the command running in the container, holding the workspace write lock, so it is told to stop.
+        # Leaving the wait before the runtime has had its say (cancel, abort, close) leaves the command running and
+        # holding the write lock, so it is told to stop on the connection it went out on.
         sent_on: aiohttp.ClientWebSocketResponse | None = None
         finished = False
 
         def record_the_connection(ws: aiohttp.ClientWebSocketResponse) -> None:
-            """Called by ``_send_raw`` with the socket the request is about to be written to, in the same synchronous
-            segment as the write. Recorded BEFORE the send is awaited: ``send_str`` waits for the socket to drain, a cancel
-            can land while it does, and by then the request is on the wire and the command may be running."""
+            """Called with the socket in the same synchronous segment as the write, before the send is awaited: a cancel
+            during the send must still know the command may be running.
+            """
             nonlocal sent_on
-            # A disconnect while this exec waited for the connection closed every stream, this one included. Sent after
-            # the reconnect, the command would run in the runtime with nobody listening (its frames are dropped) and the
-            # caller would get exit code -1 with no output: fail with the connection loss, send nothing, record nothing.
+            # A disconnect while waiting for the connection closed this stream too: sent now, the command would run
+            # unheard.
             if self._streams.get(req_id) is not q:
                 raise ConnectionLost("Connection lost before the command was sent; it did not run")
             sent_on = ws
@@ -733,9 +590,7 @@ class RuntimeClient:
             async for item in self._iter_stream(req_id, q, abort=abort):
                 if not isinstance(item, dict):
                     continue
-                # A single-shot {"ok": false} error frame routed into the
-                # stream (runtime rejected the exec request, e.g. bad argv):
-                # surface it instead of waiting forever for an exit event.
+                # An {"ok": false} frame (request rejected) must surface, not wait for an exit event.
                 if "ok" in item and not item["ok"]:
                     finished = True
                     err = item.get("error") or {}
@@ -744,11 +599,7 @@ class RuntimeClient:
                         err.get("message", "exec failed"),
                     )
                 event = item.get("event")
-                # The runtime serialises streaming events as the protocol
-                # Event envelope: {"event": ..., "data": {...}}. The exec
-                # payload (data_b64 / code) lives under the nested ``data``
-                # key, NOT at the top level. Fall back to the top level so a
-                # flatter future shape still works.
+                # Event envelope: the payload is under the nested "data" key (top level as a fallback).
                 payload = item.get("data") if isinstance(item.get("data"), dict) else item
                 if event == "stdout":
                     stdout_cap.add(base64.b64decode(payload.get("data_b64", "")))
@@ -758,12 +609,8 @@ class RuntimeClient:
                     finished = True
                     exit_code = int(payload.get("code", -1))
                     if payload.get("timed_out"):
-                        # The runtime already killed the process group: raise
-                        # the TimeoutError the Sandbox contract promises
-                        # (every caller of Sandbox.exec catches it) instead of
-                        # returning a silent rc=-1 (review 2026-11-23, 5.5).
-                        # ``finished`` is True, so the finally does not send a
-                        # spurious exec_cancel for a process that is dead.
+                        # The runtime already killed the group: raise TimeoutError as the contract promises (no
+                        # exec_cancel is sent).
                         raise TimeoutError(
                             "exec timed out"
                             + (
@@ -796,11 +643,7 @@ class RuntimeClient:
         paths: list[str],
         events: list[str],
     ) -> AsyncIterator[ChangeEvent]:  # type: ignore[override]
-        """Subscribe to filesystem change events.
-
-        Yields :class:`ChangeEvent` objects until the caller closes the
-        iterator or the connection drops.
-        """
+        """Yield filesystem change events until the iterator is closed or the connection drops."""
         req_id = self._alloc_req_id()
         q: asyncio.Queue[Any] = asyncio.Queue()
         self._streams[req_id] = q
@@ -821,9 +664,7 @@ class RuntimeClient:
                 if event == "watch_closed":
                     return
                 if event == "change":
-                    # Change details live under the Event envelope's nested
-                    # ``data`` key (same shape as exec events); fall back to
-                    # the top level for a flatter future shape.
+                    # Details are under the envelope's "data" (top level as a fallback).
                     payload = item.get("data") if isinstance(item.get("data"), dict) else item
                     yield ChangeEvent(
                         path=payload.get("path", ""),
@@ -840,16 +681,8 @@ class RuntimeClient:
         kinds: list[str] | None = None,
         path_prefixes: list[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """Subscribe to workspace lifecycle events (EVENTS_SUBSCRIBE).
-
-        Yields normalized dicts until the caller closes the iterator or
-        the connection drops:
-
-        * ``{"kind": "file_changed", "path": ..., "mtime": ..., "size": ...}``
-          (the runtime serves these through its watch machinery, so the
-          wire frames are ``watch_open`` / ``change`` / ``watch_closed``);
-        * ``{"kind": "exec_started" | "exec_exited", ...}`` from
-          ``ws_event`` frames.
+        """Lifecycle events until closed or dropped: ``file_changed`` dicts (the watch machinery) and ``exec_started``
+        and ``exec_exited`` from ``ws_event`` frames.
         """
         req_id = self._alloc_req_id()
         q: asyncio.Queue[Any] = asyncio.Queue()
@@ -898,13 +731,8 @@ class RuntimeClient:
         workdir: str | None = None,
         env: dict[str, str] | None = None,
     ) -> "RuntimePtyHandle":
-        """Open an interactive PTY on the runtime and return a live handle.
-
-        Sends ``pty_open`` (a long-lived streaming op consumed via the
-        existing ``_streams`` queue) and returns a :class:`RuntimePtyHandle`
-        whose :meth:`~RuntimePtyHandle.events` iterator yields output/exit
-        frames; ``stdin`` / ``resize`` / ``close`` are sent as ordinary
-        single-shot requests referencing the open op's ``req_id``.
+        """Open a PTY and return its handle; ``stdin``, ``resize`` and ``close`` are requests naming the open op's
+        ``req_id``.
         """
         req_id = self._alloc_req_id()
         q: asyncio.Queue[Any] = asyncio.Queue()
@@ -921,13 +749,10 @@ class RuntimeClient:
         try:
             await self._send_raw(Request(req_id=req_id, op=OpName.PTY_OPEN, args=args))
         except BaseException:
-            self._streams.pop(req_id, None)     # nobody will read this stream: the open never went out (review W55k)
+            self._streams.pop(req_id, None)     # nobody will read this stream: the open never went out
             raise
         return RuntimePtyHandle(self, req_id, q)
 
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
 
     def _alloc_req_id(self) -> int:
         rid = self._next_req_id
@@ -935,12 +760,8 @@ class RuntimeClient:
         return rid
 
     async def _send_request(self, op: OpName, args: dict[str, Any], *, timeout: float | None = None) -> dict[str, Any]:
-        """Send a single-shot request and wait for the response.
-
-        Raises :class:`RuntimeError` if the server responds with ok=false.
-        Raises :class:`ConnectionLost` if the connection drops while the
-        request is in-flight. With *timeout*, raises ``TimeoutError`` when the
-        answer (the wait for a connection included) takes longer.
+        """Send one request and wait: ``RuntimeError`` on ok=false, ``ConnectionLost`` on a drop, ``TimeoutError`` past
+        *timeout*.
         """
         req_id = self._alloc_req_id()
         loop = asyncio.get_running_loop()
@@ -957,16 +778,15 @@ class RuntimeClient:
         finally:
             self._pending.pop(req_id, None)
             if fut.done() and not fut.cancelled():
-                # When the send itself failed, the future may already hold the error a lost connection or an ``aclose``
-                # gave every pending request; nobody awaits it any more, so mark it retrieved (no "never retrieved" log).
+                # A lost connection may have set the future's error already and nobody awaits it, so mark it retrieved.
                 fut.exception()
 
     async def _wait_until_connected(self) -> None:
-        """Wait for the connection, or fail if the client is closed (``aclose``, or ``gone``: the reconnect loop gave up
-        and closed it), which will never get one back. A client that is merely disconnected waits for its reconnect.
+        """Wait for the connection; fail when the client is closed or gone, which never gets one back.
 
-        With ``connect_wait_s``, one outage is waited for once: the first request that has to wait starts the clock, and
-        once it has run out every request fails at once until the client is connected again. The request is not sent."""
+        With ``connect_wait_s`` one outage is waited for once, then every request fails at once until connected; none is
+        sent.
+        """
         if self._closed:
             raise ConnectionLost("Client closed")
         if self._connected.is_set():
@@ -998,11 +818,8 @@ class RuntimeClient:
         *,
         before_send: Callable[[aiohttp.ClientWebSocketResponse], None] | None = None,
     ) -> None:
-        """Serialize *msg* and send it over the active WebSocket.
-
-        *before_send*, when given, is called with the connection the message is about to be written to, in the same
-        synchronous segment as the write (after the connection wait and the liveness check, nothing suspends in
-        between), so what it records is the connection the message really goes out on. It may raise to refuse the send.
+        """Send *msg*; *before_send* gets the connection in the same synchronous segment as the write, and may refuse
+        the send.
         """
         await self._wait_until_connected()
         ws = self._ws
@@ -1026,11 +843,8 @@ class RuntimeClient:
             raise ConnectionLost("Connection lost: the connection to the workspace dropped while the request was being sent") from exc
 
     def _runtime_has(self, minimum: tuple[int, int]) -> bool:
-        """Whether the runtime reported a protocol of at least *minimum* (major, minor) in its hello.
-
-        Compared as numbers ("1.10" is above "1.4") and read from what the SERVER reported, never from the version this
-        client advertised: an older runtime answers an op it does not know with EUNSUPPORTED. ``"0.0"`` (never connected)
-        and anything that is not ``major.minor`` count as "no".
+        """Whether the SERVER reported at least *minimum*, compared as numbers ("1.10" > "1.4"); "0.0" or garbage is
+        no.
         """
         try:
             major, minor = (int(part) for part in self._negotiated_version.split(".")[:2])
@@ -1039,14 +853,9 @@ class RuntimeClient:
         return (major, minor) >= minimum
 
     def _cancel_exec_in_background(self, req_id: int, sent_on: aiohttp.ClientWebSocketResponse) -> None:
-        """Tell the runtime to stop the exec requested as *req_id*, without making the caller wait for the send.
+        """Tell the runtime to stop an exec without awaiting the send (a stalled socket must not hold up a cancel).
 
-        Called from the ``finally`` of an ``exec`` that is being left early, usually by a cancel: that task must not await
-        a send (a second cancel would interrupt it, and a socket that has stalled would hold the cancel up), so a separate
-        task sends it, held in ``_background_tasks``. Not sent to a runtime that did not report protocol 1.4 (the command
-        then runs on until its own timeout or until the connection closes, as before), and not on any connection but the
-        one the exec went out on: after a reconnect that exec is gone with its connection, and req_ids mean nothing to the
-        new one.
+        Only on protocol 1.4 or later, and only on the connection the exec went out on.
         """
         ws = self._ws
         if self._closed or ws is None or ws is not sent_on or ws.closed or not self._runtime_has((1, 4)):
@@ -1056,9 +865,7 @@ class RuntimeClient:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _send_exec_cancel(self, target_req_id: int, ws: aiohttp.ClientWebSocketResponse) -> None:
-        """Send one ``exec_cancel``; best effort. The runtime's answer is not awaited (a frame for a req_id nobody waits on
-        is dropped by the receive loop), and a failed send is not an error: the runtime stops the command when the
-        connection closes anyway."""
+        """Send one ``exec_cancel``, best effort: a closing connection stops the command anyway."""
         from primer.workspace.runtime.protocol import serialize
 
         request = Request(req_id=self._alloc_req_id(), op=OpName.EXEC_CANCEL, args={"target_req_id": target_req_id})
@@ -1067,9 +874,6 @@ class RuntimeClient:
         except Exception as exc:  # noqa: BLE001 - best effort
             logger.debug("exec_cancel for req_id=%s was not sent: %s", target_req_id, exc)
 
-    # ------------------------------------------------------------------
-    # Receive loop
-    # ------------------------------------------------------------------
 
     async def _receive_loop(self) -> None:
         """Dispatch incoming WS frames to waiting futures / stream queues."""
@@ -1111,11 +915,8 @@ class RuntimeClient:
         if "ok" in raw:
             fut = self._pending.get(req_id)
             if fut is None and req_id in self._streams:
-                # An error frame for a STREAMING op (exec/watch/archive): the
-                # runtime answers a failed streaming request with a single-shot
-                # {"ok": false} instead of an event stream. Route it into the
-                # stream queue so the consumer surfaces the error instead of
-                # blocking forever waiting for an exit/close event.
+                # A failed streaming op is answered {"ok": false}: route it into the stream queue, or the consumer waits
+                # for ever.
                 self._streams[req_id].put_nowait(raw)
                 return
             if fut and not fut.done():
@@ -1141,12 +942,8 @@ class RuntimeClient:
         logger.debug("Unrecognised frame for req_id=%s: %s", req_id, text[:120])
 
     def _dispatch_binary(self, data: bytes) -> None:
-        """Route a binary frame.
-
-        Binary frames carry bulk payload (e.g. archive chunks).  The first
-        8 bytes encode ``(req_id: uint32_be, seq: uint16_be, total: uint16_be)``
-        per the protocol spec.  For simplicity we pass the raw bytes to the
-        matching stream queue so :meth:`archive` can yield them.
+        """Binary frames (bulk payload) begin with ``(req_id: uint32_be, seq: uint16_be, total: uint16_be)``; queue them
+        raw.
         """
         import struct
 
@@ -1157,34 +954,18 @@ class RuntimeClient:
         if q is not None:
             q.put_nowait(data[8:])
 
-    # ------------------------------------------------------------------
-    # Heartbeat
-    # ------------------------------------------------------------------
 
     def _on_pong(self) -> None:
-        """Called when a PONG frame is received from the server.
-
-        Note: aiohttp's client-side ``async for`` loop does not surface PONG
-        frames directly.  Liveness detection is instead implemented via the
-        manual ping loop in :meth:`_heartbeat_loop`, which closes the WS after
-        ``_HEARTBEAT_MAX_MISSED`` cycles without a successful response.
-        aiohttp's own ``heartbeat`` kwarg on ``ws_connect`` is *not* used here
-        so that our explicit ping/pong counting remains the single authority.
+        """Unused by aiohttp's client loop: liveness is the manual ping in :meth:`_heartbeat_loop` (no
+        ``heartbeat=``).
         """
         self._pong_received = True
 
     async def _heartbeat_loop(self) -> None:
-        """Check the runtime answers, every ``_HEARTBEAT_INTERVAL_S`` seconds.
+        """Send ``health`` every ``_HEARTBEAT_INTERVAL_S`` (a WS PING is accepted by a half-open connection).
 
-        Sends a ``health`` request (it travels the normal response path, so
-        an answer proves the runtime is there; a WS PING only proves the
-        frame was written, which a half-open connection accepts, review W22)
-        and waits ``_HEALTH_TIMEOUT_S`` for the answer. Any answer, an error
-        one included, counts as alive, and so does a socket whose
-        ``last_activity`` moved meanwhile (a machine link: the answer waits
-        behind a large message). After ``_HEARTBEAT_MAX_MISSED``
-        consecutive unanswered ones the connection is force-closed and the
-        reconnect loop takes over.
+        Any answer, or a moved ``last_activity`` (a big message ahead of it), counts as alive; after
+        ``_HEARTBEAT_MAX_MISSED`` silent ones the connection is force-closed and the reconnect loop takes over.
         """
         missed = 0
         try:
@@ -1223,14 +1004,11 @@ class RuntimeClient:
         except Exception:  # noqa: BLE001
             pass
 
-    # ------------------------------------------------------------------
-    # Reconnect
-    # ------------------------------------------------------------------
 
     def _on_disconnect(self) -> None:
         """Called when the WS closes unexpectedly."""
         self._connected.clear()
-        self._disconnected.set()  # the reconnect loop is parked on it (review 2026-11-23, 5.13)
+        self._disconnected.set()  # the reconnect loop is parked on it
         if not self._closed:
             logger.info("WS disconnected; reconnect loop will retry")
         self._fail_all_pending("Client closed" if self._closed else "Connection lost")
@@ -1250,37 +1028,20 @@ class RuntimeClient:
 
     @staticmethod
     def _is_workspace_gone(exc: BaseException) -> bool:
-        """True if *exc* means the workspace/runtime no longer exists.
-
-        A WS handshake rejected with HTTP 404 is unambiguous: the backend
-        (or the gateway routing to its pod) reports the workspace endpoint
-        is gone. Reconnecting can never succeed in that case, so the
-        reconnect loop must give up rather than retry forever. A ``dial``
-        says the same with :class:`NotFoundError`.
-        """
+        """True when the workspace no longer exists (a 404 handshake, or ``dial`` raising :class:`NotFoundError`)."""
         return isinstance(exc, NotFoundError) or (
             isinstance(exc, aiohttp.WSServerHandshakeError)
             and exc.status == 404
         )
 
     async def _reconnect_loop(self) -> None:
-        """Reconnect with exponential back-off whenever the WS closes.
-
-        Retries transient failures forever, but gives up permanently if the
-        runtime reports the workspace is gone (a 404 handshake): the loop
-        marks the client closed/gone and tears down so it can be evicted
-        from any per-workspace cache instead of spinning forever.
-        """
+        """Reconnect with back-off after each drop, for ever, except that a gone workspace (404) closes the client."""
         delays = list(self._RECONNECT_DELAYS)
         attempt = 0
         try:
             while not self._closed:
-                # Wait for a disconnect signal. Event-driven (review 2026-11-23, 5.13): a
-                # connected client waits on ``_disconnected`` with ZERO idle wakeups (it
-                # used to poll ``_connected`` every 0.1 s), and a real drop wakes the
-                # wait at once, so reconnection is never delayed by the poll. A client
-                # that is ALREADY down (a failed reconnect attempt) skips the wait and
-                # straight to the next backoff, exactly as the old loop did.
+                # Event-driven: a connected client waits on the disconnect; one already down goes straight to the next
+                # back-off.
                 if self._connected.is_set():
                     await self._disconnected.wait()
                 if self._closed:
@@ -1309,10 +1070,7 @@ class RuntimeClient:
                             self._url,
                         )
                         self._gone = True
-                        # Tear ourselves down so the cache can drop us and the
-                        # session/streams release. Spawn it as a task: aclose()
-                        # cancels this very task, so awaiting it here would
-                        # cancel us mid-await.
+                        # Close in a new task: aclose() cancels this one, so awaiting it here would cancel us mid-await.
                         asyncio.create_task(  # noqa: RUF006
                             self.aclose(), name="runtime-evict-gone"
                         )
@@ -1323,9 +1081,6 @@ class RuntimeClient:
             if self._attempt is not None and not self._attempt.done():
                 self._attempt.set_exception(RuntimeError(ErrorCode.EPROTOCOL, "Client closed"))
 
-    # ------------------------------------------------------------------
-    # Core connect / handshake
-    # ------------------------------------------------------------------
 
     async def _do_connect(self) -> None:
         """Open a new WS connection and run the hello handshake."""
@@ -1357,9 +1112,7 @@ class RuntimeClient:
         root = server_result.get("workspace_root")
         self._hello_workspace_root = root if isinstance(root, str) and root else None
 
-        # Cancel old background tasks before spawning new ones. ``asyncio.wait`` waits for the cancelled task without raising what
-        # it ended with, so a cancel aimed at THIS task (``aclose`` sends one to the reconnect task) is not mistaken for the old
-        # task's own CancelledError and swallowed, as ``except (CancelledError, Exception)`` around ``await task`` did.
+        # asyncio.wait waits for the cancelled task without raising, so a cancel aimed at THIS task is not swallowed.
         for task in (self._receive_task, self._heartbeat_task):
             if task and not task.done():
                 task.cancel()
@@ -1416,9 +1169,6 @@ class RuntimeClient:
             )
         return resp.get("result") or {}
 
-    # ------------------------------------------------------------------
-    # Stream iteration helper
-    # ------------------------------------------------------------------
 
     async def _iter_stream(
         self,
@@ -1427,10 +1177,7 @@ class RuntimeClient:
         *,
         abort: asyncio.Event | None = None,
     ) -> AsyncIterator[Any]:
-        """Yield items from *q* until _STREAM_CLOSED or *abort* fires.
-
-        Waits on the queue and the abort together, so an idle stream sleeps until one of them moves (review W55j).
-        """
+        """Items of *q* until it closes or *abort* fires, sleeping on both together."""
         while True:
             if abort is not None and abort.is_set():
                 break
@@ -1454,16 +1201,7 @@ class RuntimeClient:
 
 
 class RuntimePtyHandle:
-    """A live proxied PTY on the runtime (spec §6.5 container terminals).
-
-    Returned by :meth:`RuntimeClient.open_pty`.  The API terminal endpoint
-    forwards browser frames through this handle: browser stdin →
-    :meth:`stdin`, resize control → :meth:`resize`, and the runtime's pty
-    output/exit stream → :meth:`events` → the browser.  Follows the client's
-    existing idioms — the open op is consumed via the shared ``_streams``
-    queue, and the control ops are single-shot requests referencing the open
-    op's ``req_id``.
-    """
+    """A live PTY proxied from the runtime: ``events`` streams it; ``stdin``, ``resize`` and ``close`` are requests."""
 
     def __init__(
         self,
@@ -1476,13 +1214,7 @@ class RuntimePtyHandle:
         self._queue = queue
 
     async def events(self) -> AsyncIterator[PtyOutput]:
-        """Yield :class:`PtyOutput` frames until the child exits.
-
-        Emits ``kind="data"`` for each output chunk and a final
-        ``kind="exit"`` frame, then returns.  Raises :class:`RuntimeError`
-        if the runtime rejected the ``pty_open`` (surfaced as an ``ok=false``
-        frame routed into the stream queue).
-        """
+        """Yield data frames, then one exit frame; ``RuntimeError`` when the runtime refused ``pty_open``."""
         try:
             async for item in self._client._iter_stream(self._req_id, self._queue):
                 if not isinstance(item, dict):
@@ -1494,9 +1226,7 @@ class RuntimePtyHandle:
                         err.get("message", "pty_open failed"),
                     )
                 event = item.get("event")
-                # Streaming events wrap their payload under the Event
-                # envelope's nested ``data`` key (same shape as exec/watch);
-                # fall back to the top level for a flatter future shape.
+                # Payload under the envelope's "data" (top level as a fallback).
                 payload = item.get("data") if isinstance(item.get("data"), dict) else item
                 if event == "pty_open":
                     continue

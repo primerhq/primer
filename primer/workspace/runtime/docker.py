@@ -1,23 +1,9 @@
-"""DockerRuntimeAdapter -- talks to the Docker Engine API via aiodocker.
+"""DockerRuntimeAdapter: the Docker Engine API via aiodocker; ``create_sandbox`` and ``get_sandbox`` return a
+:class:`WSSandbox` over a :class:`RuntimeClient`.
 
-``create_sandbox`` and ``get_sandbox`` provision the image the template names and
-return a :class:`WSSandbox` backed by a :class:`RuntimeClient`.  The old
-``DockerSandbox`` class has been removed.
-
-The template's image is the image that RUNS (platform revamp 2026-10, design 14.2
-and 20 Q6; until then the adapter ran one fixed image and only recorded the typed
-one in a label, so the form's Image field did nothing). It must contain the primer
-workspace runtime: the adapter sets no ``Cmd``, so the image's own entrypoint is
-the runtime server, and a custom image is built ``FROM`` the default.  A template
-that names no image runs :data:`DOCKER_RUNTIME_IMAGE`, the runtime image this
-release publishes.  :data:`OLD_DOCKER_RUNTIME_IMAGE`, the default of earlier
-releases, runs where the host already has it and otherwise is replaced by the
-default; it is never pulled.  A container whose runtime never answers fails with
-an error that names the image (:func:`_silent_runtime_message`), and the create's
-rollback still removes it.
-
-Container lifecycle (stop / remove) is delegated to a lightweight
-:class:`_DockerContainerHandle` that wraps the aiodocker container object.
+The template's image is the image that RUNS and must hold the primer workspace runtime (its entrypoint; no ``Cmd`` is
+set), so a custom image is built FROM the default. No image means :data:`DOCKER_RUNTIME_IMAGE`;
+:data:`OLD_DOCKER_RUNTIME_IMAGE` runs only where the host already has it, never pulled.
 """
 
 from __future__ import annotations
@@ -67,8 +53,7 @@ _READINESS_LOG_MAX_CHARS = 4096
 
 
 def _silent_runtime_message(image: str) -> str:
-    """What a person reads when a container started but its runtime never answered (design 20 Q6): it names the image, because
-    the likeliest cause is an image that does not contain the primer workspace runtime."""
+    """Said when a container started but its runtime never answered: names the image, the likeliest cause."""
     return (
         f"the workspace runtime did not answer within {_READY_TIMEOUT_S:g}s in a container of image {image!r}. "
         f"A custom image must contain the primer workspace runtime (build it FROM {DOCKER_RUNTIME_IMAGE})."
@@ -212,11 +197,6 @@ class _DockerContainerHandle:
             logger.warning("_DockerContainerHandle.remove failed: %s", exc)
 
 
-# Verify _DockerContainerHandle satisfies the ContainerHandle protocol at import
-# time by using isinstance check once an instance is created; protocol
-# conformance is structural so the assert is best placed in tests.
-
-
 def _is_not_found(exc: BaseException) -> bool:
     """A ``DockerError`` 404 (or anything whose text says so, as the rest of this module tests it)."""
     return getattr(exc, "status", None) == 404 or "404" in str(exc)
@@ -237,9 +217,7 @@ def _daemon_message(exc: BaseException) -> str:
     return str(message) if message else str(exc)
 
 
-#: The daemon's own words for refusing a size, as moby's ``verifyPlatformContainerResources`` writes them (compared lowercased). A
-#: refusal is read as a size's only when its message carries one of these: a word such as "cpu" or "memory" alone also appears in an
-#: image name, a bind source under ``/sys/fs/cgroup/cpu`` or a container name, and those are not size refusals (the review of #869, F3).
+#: The daemon's own size-refusal wording (lowercased): a bare "cpu" or "memory" also appears in image names and paths.
 _SIZE_REFUSAL_PHRASES: dict[str, tuple[str, ...]] = {
     "cpu_cores": (
         "range of cpus is from",                    # Range of CPUs is from 0.01 to 16.00, as there are only 16 CPUs available
@@ -254,14 +232,9 @@ _SIZE_REFUSAL_PHRASES: dict[str, tuple[str, ...]] = {
 
 
 def _refused_size(exc: BaseException, resources: ResourceLimits) -> ProviderSizeRefused | None:
-    """The 422 for a container create the daemon refused over a size it was given, else ``None``.
+    """A 422 for a create the daemon refused over a size (CPUs, memory), else ``None`` (other failures pass through).
 
-    Inside the caps, Docker refuses sizes of its own: more CPUs than the host has (``Range of CPUs is from 0.01 to 16.00, as there
-    are only 16 CPUs available``), memory under its minimum (``Minimum memory limit allowed is 6MB``). The raw ``DockerError`` is no
-    ``PrimerError``, so it used to answer the generic 500 after the rollback (the G5 audit, G5-07). A 400 (the daemon's "invalid
-    parameter") whose message carries one of the daemon's own size phrases (:data:`_SIZE_REFUSAL_PHRASES`), for a size this create
-    set, is that size's: a 422 naming the field (the backend says where the size came from). Any other failure, a 404 for an image,
-    a 409 for a name, a 400 about a mount, passes on as it was.
+    Only a 400 whose message carries a phrase of :data:`_SIZE_REFUSAL_PHRASES` for a size this create set.
     """
     if getattr(exc, "status", None) != 400:
         return None
@@ -281,11 +254,7 @@ async def _wait_for_ready(
     workspace_root: str = DEFAULT_WORKSPACE_ROOT,
     timeout_s: float = _READY_TIMEOUT_S,
 ) -> None:
-    """Poll the runtime ready marker inside the container via docker exec.
-
-    Retries every ``_READY_POLL_INTERVAL_S`` seconds.  Raises
-    :class:`TimeoutError` if the file does not appear within *timeout_s*.
-    """
+    """Poll the runtime ready marker by docker exec until *timeout_s*, then ``TimeoutError``."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while True:
         try:
@@ -333,13 +302,8 @@ def _env_from_inspect(info: dict) -> dict[str, str]:
 
 
 def _token_from_inspect(info: dict) -> str | None:
-    """Recover the runtime bearer token from a ``docker inspect`` payload.
-
-    ``create_sandbox`` injects the token into the container env as
-    ``PRIMER_RUNTIME_TOKEN`` (canonical, read by the runtime server) and
-    ``RUNTIME_TOKEN`` (operator-facing alias). The inspect payload exposes
-    the env as a list of ``"KEY=VALUE"`` strings under ``Config.Env``.
-    Returns the first key that is present, or ``None`` if neither is.
+    """The runtime token from a ``docker inspect`` payload's env (``PRIMER_RUNTIME_TOKEN`` or ``RUNTIME_TOKEN``), or
+    None.
     """
     found = _env_from_inspect(info)
     # Prefer the canonical key the runtime reads.
@@ -422,18 +386,8 @@ async def _make_ws_sandbox(
     reachability: ContainerReachabilityConfig,
     workspace_root: str,
 ) -> WSSandbox:
-    """Wait for runtime, connect RuntimeClient, wrap in WSSandbox.
-
-    The RuntimeClient URL depends on ``reachability``:
-
-    * ``host_port`` -- discover the host port docker mapped 5959 to and
-      use it together with the configured ``bind_host`` over loopback /
-      LAN. The discovered port is also stashed on the returned
-      :class:`WSSandbox` as ``mapped_host_port`` so the backend can
-      record it on the workspace.
-    * ``bridge_network`` -- reach the runtime through docker's bridge
-      DNS at ``workspace-<id>:5959``. The container name is the docker
-      hostname, so we use it verbatim.
+    """Wait for the runtime, connect and wrap: ``host_port`` dials the mapped port on ``bind_host`` (kept as
+    ``mapped_host_port``), ``bridge_network`` the container name over docker's DNS.
     """
     await _wait_for_ready(container, workspace_root=workspace_root)
     mapped_host_port: int | None = None
@@ -459,14 +413,10 @@ async def _make_ws_sandbox(
             container_handle=handle,
         )
     except BaseException:
-        # A failure, a cancel or a caller's timeout between connect() and the return leaves an aiohttp session and a
-        # WebSocket open with nothing holding them (``get_sandbox`` turns an Exception into None, a cancel just
-        # propagates): it is ours to release.
+        # A failure or cancel between connect() and the return leaves a session open that nothing holds: release it.
         await close_shielded(runtime_client, what="docker runtime client")
         raise
-    # Stash the mapped host port on the sandbox so the backend can pass
-    # it back into ``build_runtime_url`` (only meaningful in host_port
-    # mode; remains None for bridge_network).
+    # The mapped port (host_port mode only) is kept for build_runtime_url.
     sandbox.mapped_host_port = mapped_host_port  # type: ignore[attr-defined]
     return sandbox
 
@@ -480,11 +430,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
 
     async def initialize(self) -> None:
         import aiodocker
-        # ``self._config`` is either the legacy DockerRuntimeConfig (which
-        # exposes ``.socket``) or a :class:`ContainerWorkspaceConfig` with a
-        # ``.connection`` block. Handle both so the adapter is usable from
-        # the redesigned backend without forcing every existing caller to
-        # migrate at once.
+        # The config is the legacy DockerRuntimeConfig (``.socket``) or a ContainerWorkspaceConfig (``.connection``).
         url = self._extract_docker_url()
         self._docker = aiodocker.Docker(url=url) if url else aiodocker.Docker()
 
@@ -537,28 +483,19 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                 "network, so the workspace would be unreachable. Use 'full'."
             )
 
-        # The backend passes the template's validated workdir as the volume target. Re-validate at the runtime boundary because
-        # direct adapter callers exist in tests and integrations, and the root helper below executes this value as an argv item.
+        # Re-validated here: direct adapter callers exist, and the root helper below passes this value as an argv item.
         volume_target = validate_workspace_root(volume_target)
 
-        # The template's image is the image that runs; it must contain the primer workspace runtime, which is its own
-        # entrypoint (no ``Cmd`` is set below). An empty image runs the built-in runtime image. This is what is inspected,
-        # pulled, run and recorded in the label.
+        # The template's image is what is inspected, pulled, run and labelled; empty runs the built-in runtime image.
         runtime_image = image or _RUNTIME_IMAGE
 
-        # Backwards-compat: legacy callers (the live docker integration
-        # tests) don't pass reachability/token. Default to host_port on
-        # loopback and a fresh token so they keep working.
+        # Legacy callers pass no reachability or token: host_port on loopback and a fresh token.
         if reachability is None:
             reachability = ContainerReachabilityHostPort()
         if token is None:
             token = secrets.token_urlsafe(32)
 
-        # Pull runtime image per policy. A pull failure - the image is absent
-        # from every registry (e.g. a local-only name that was never built) -
-        # is a provisioning/config problem, not an internal error. Surface it
-        # as a ConfigError (503 service-unavailable) instead of letting the raw
-        # aiodocker DockerError escape the request as an unhandled 500.
+        # A pull failure (an image in no registry) is a configuration problem: ConfigError (503), not a 500.
         from aiodocker import DockerError
         try:
             if runtime_image == OLD_DOCKER_RUNTIME_IMAGE:
@@ -602,9 +539,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
 
         # Merge caller env with runtime-required vars.
         merged_env = dict(env)
-        # Runtime container reads ``PRIMER_RUNTIME_TOKEN``; ``RUNTIME_TOKEN``
-        # is the operator-facing name used by the K8s Secret. Inject both
-        # so both startup paths work without operator-side adjustment.
+        # Both names: the runtime reads PRIMER_RUNTIME_TOKEN, the K8s Secret uses RUNTIME_TOKEN.
         merged_env["PRIMER_RUNTIME_TOKEN"] = token
         merged_env["RUNTIME_TOKEN"] = token
         merged_env[WORKSPACE_ROOT_ENV_NAME] = workdir
@@ -634,9 +569,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
             raise ValueError(
                 f"Unknown container reachability kind: {reachability.kind!r}"
             )
-        # Capability isolation (2026-11-14 item): the runtime needs no capabilities - it binds port 5959 (above 1024, so
-        # no CAP_NET_BIND_SERVICE) and does no chown/setuid/mount/ptrace - so everything is dropped and nothing added
-        # back; no-new-privileges keeps setuid binaries in the image from gaining privileges.
+        # The runtime needs no capabilities (it binds 5959), so all are dropped; no-new-privileges stops setuid gains.
         host_config["CapDrop"] = ["ALL"]
         host_config["SecurityOpt"] = ["no-new-privileges"]
         if resources.cpu_cores is not None:
@@ -663,10 +596,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         if user is not None:
             container_config["User"] = user
 
-        # A random label proves this call created the named volume. Docker's named-volume create is idempotent: when the name
-        # already exists it returns that object and ignores the requested labels, so only a post-create inspect can distinguish
-        # a fresh volume from pre-existing workspace data. The token is kept only in this frame and the volume label. A retry
-        # mints another token, sees the mismatch, and neither initializes nor removes nor relabels that volume.
+        # Docker's named-volume create is idempotent and ignores new labels, so only an inspect of a random label proves
+        # this call made the volume; a volume it did not make is never initialized, removed or relabelled.
         volume_create_token = secrets.token_urlsafe(32)
         helper_name: str | None = None
         helper_may_exist = owns_container = owns_volume = helper_ran = False
@@ -675,9 +606,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                 volume_name, volume_create_token,
             )
 
-            # The shipped runtime image bakes mode 0777 into /workspace, and Docker copies that mode into a fresh volume mounted
-            # there. A custom target has no image directory to copy from, so initialize ONLY a volume this call proved it made.
-            # The one-shot helper has no runtime token, environment, ports, network, resource limits or template bind mounts.
+            # Only a volume this call proved it made gets its root mode set, for a custom target. The one-shot helper
+            # has no token, env, ports, network, resource limits or template bind mounts.
             if owns_volume and volume_target != DEFAULT_WORKSPACE_ROOT:
                 helper_name = f"primer-workdir-init-{secrets.token_hex(16)}"
                 helper_config: dict[str, Any] = {
@@ -701,8 +631,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                     },
                     "Tty": False,
                 }
-                # Set before the request: a cancellation or transport failure can happen after dockerd created the helper but
-                # before it returned the handle. A 4xx proves the request was refused and withdraws the cleanup claim.
+                # Set before the request: a failure may come after dockerd made the helper; a 4xx withdraws the claim.
                 helper_may_exist = True
                 try:
                     helper = await self._docker.containers.create_or_replace(
@@ -756,10 +685,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                     workspace_root=workdir,
                 )
             except TimeoutError as exc:
-                # The container started and its runtime never answered (the ready marker did not appear in time, or the
-                # hello did not come): say which image, since an image without the runtime is the likeliest cause. Inside
-                # the ``try`` so the rollback below still removes the container and the volume. A cancel, or a caller's
-                # ``asyncio.timeout`` (which reaches this frame as a cancel), is not a TimeoutError here and passes through.
+                # Said with the image, inside the try so the rollback still removes; a cancel is not a TimeoutError
+                # here.
                 await _log_readiness_timeout(
                     container,
                     name=name,
@@ -769,10 +696,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                 )
                 raise ConfigError(_silent_runtime_message(runtime_image)) from exc
         except BaseException:
-            # Nothing has been handed back yet, so the backend (whose own rollback works on the returned sandbox) cannot
-            # clean up: a readiness timeout, a failed start or connect, a cancel or a caller's timeout anywhere from the
-            # volume's creation on left the container and the volume behind with nothing pointing at them. Remove them, on
-            # their own task and bounded like the backend's rollback (``roll_back_shielded``).
+            # Nothing is handed back yet, so remove the container and volume here, on their own task with a bounded
+            # wait.
             await roll_back_shielded(
                 self._roll_back_create_sandbox(
                     helper_name=helper_name,
@@ -789,10 +714,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
     async def _inspect_volume_create_token(
         self, volume_name: str, token: str,
     ) -> tuple[Any | None, bool]:
-        """Return ``(volume, token_matches)`` after a real volume inspect.
-
-        ``volume is None`` means the name is absent. Any other inspect failure
-        propagates: inability to prove ownership must never become ownership.
+        """``(volume, token_matches)`` from a real inspect (volume None: absent); any other failure propagates, never
+        ownership.
         """
         assert self._docker is not None
         try:
@@ -809,12 +732,7 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         )
 
     async def _create_volume_with_token(self, volume_name: str, token: str) -> bool:
-        """Create or reuse ``volume_name`` and prove whether this call made it.
-
-        Docker returns an existing named volume without applying the requested
-        labels. A private per-call token plus the mandatory post-create inspect
-        therefore distinguishes a fresh volume from existing workspace data.
-        """
+        """Create or reuse the volume and prove whether this call made it (Docker ignores labels on an existing one)."""
         assert self._docker is not None
         create_error: Exception | None = None
         try:
@@ -887,11 +805,9 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         helper_may_exist: bool,
         owns_container: bool,
     ) -> None:
-        """Remove helper, final container, then the label-proven volume.
+        """Remove the helper, the container, then the label-proven volume, by name; each independent, a 404 fine.
 
-        Containers go by name because either create request may have been
-        cancelled before it returned a handle. Each step is independent, a 404
-        is fine, and an existing volume whose token does not match is untouched.
+        A volume whose token does not match is untouched.
         """
         assert self._docker is not None
         if helper_may_exist and helper_name is not None:
@@ -916,30 +832,10 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
             logger.warning("create_sandbox rollback: removing owned volume %r failed: %s", volume_name, exc)
 
     async def get_sandbox(self, name: str) -> Sandbox | None:
-        """Re-attach to a running workspace container by name.
+        """Re-attach to a workspace container by name (another process, or after a restart); token from its env.
 
-        Rehydrates the live :class:`WSSandbox` for a container that this
-        process did not start (the API/worker split) or that survived a
-        platform restart. The bearer token is NOT held in process memory
-        across the split, but it *is* persisted: ``create_sandbox`` injects
-        it into the container's environment as ``PRIMER_RUNTIME_TOKEN``
-        (and the ``RUNTIME_TOKEN`` alias), so we recover it from
-        ``docker inspect`` (``Config.Env``) and reconnect the
-        :class:`RuntimeClient` against the same URL the create path built.
-
-        A stopped container (``exited``, or ``created`` and never started:
-        after a dockerd restart or a host reboot, as no restart policy is
-        set) is started first, then reconnected (review W21).
-
-        Returns ``None`` when:
-
-        * the container does not exist (``404``);
-        * the container is in a state a start cannot fix (``paused``,
-          ``dead``, ``removing``, ``restarting``), or will not start;
-        * the token cannot be recovered from the container env.
-
-        This mirrors how :class:`KubernetesWorkspaceBackend` recovers the
-        token from the per-workspace Secret on re-attach.
+        A stopped or never-started container is started first. ``None`` when it is absent, in a state a start cannot fix
+        (paused, dead, removing, restarting), will not start, or has no token.
         """
         assert self._docker is not None
         try:
@@ -986,22 +882,16 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                 "get_sandbox(%s): runtime reconnect failed: %s", name, exc,
             )
             return None
-        # Stash the recovered token so the backend can populate the
-        # workspace ``runtime_meta`` on re-attach (mirrors how the K8s
-        # backend recovers it from the Secret). Parallels the
-        # ``mapped_host_port`` stash in ``_make_ws_sandbox``.
+        # The recovered token is kept so the backend can set ``runtime_meta`` on re-attach.
         sandbox.recovered_token = token  # type: ignore[attr-defined]
         return sandbox
 
     async def container_state(self, name: str) -> str | None:
-        """The daemon's ``State.Status`` for container *name* (``running``, ``exited``, ``created``, ...),
-        ``"absent"`` when the daemon 404s it (X3.3: a 404 is a concrete answer, and the backend evicts on any
-        concrete non-running state), or ``None`` when it cannot be determined (an inspect or transport failure,
-        review 5.6). The backend uses it to evict a cached handle whose container has stopped, so the next
-        ``get`` runs :meth:`get_sandbox`, which starts the container and reconnects; ``None`` means "keep the
-        handle": a transient daemon failure must not evict a live one. (A 404 used to mean "keep" too, relying
-        on the runtime client's ``gone`` flag to catch up, which it does not when the connection dies with the
-        container.)"""
+        """The daemon's ``State.Status``, ``"absent"`` on a 404 (the backend evicts any non-running state), else
+        ``None``.
+
+        ``None`` (an inspect or transport failure) keeps the handle: a transient daemon error must not evict a live one.
+        """
         assert self._docker is not None
         try:
             container = await self._docker.containers.get(name)
@@ -1012,13 +902,9 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         return state if isinstance(state, str) else None
 
     def _reachability_for_reattach(self) -> ContainerReachabilityConfig:
-        """Resolve the reachability config the running container was
-        started with so :func:`_make_ws_sandbox` rebuilds the same URL.
-
-        The provider config carries it on ``.reachability``; legacy
-        configs (the live docker integration tests) omit it, in which case
-        we default to ``host_port`` on loopback -- the same fallback
-        :meth:`create_sandbox` uses."""
+        """The provider's ``reachability``, or ``host_port`` on loopback for legacy configs, so re-attach builds the
+        same URL.
+        """
         reachability = getattr(self._config, "reachability", None)
         if reachability is None:
             return ContainerReachabilityHostPort()
@@ -1036,8 +922,9 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         return names
 
     async def remove_by_name(self, name: str, volume_name: str) -> bool:
-        """Remove the container and the volume by name (the container in any state). True when either existed; a failure
-        other than a 404 raises, so a destroy that could not remove them fails instead of dropping the row over them."""
+        """Remove the container and volume by name; True when either existed. A non-404 failure raises, so destroy
+        fails.
+        """
         assert self._docker is not None
         container_existed = True
         try:
