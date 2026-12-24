@@ -87,8 +87,8 @@ class _Manager:
     def is_interruptible_call(self, call):
         return True
 
-    async def is_task_claim_safe(self, call):
-        return True
+    async def is_client_side(self, call):
+        return False
 
     async def list_tools(self, *, principal=None):
         return [TOOL]

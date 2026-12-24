@@ -22,6 +22,7 @@ import pytest
 from primer.agent.job_plan import CallTraits
 from primer.agent.loop import _dispatch_as_claims, _dispatch_tool_calls
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
 from primer.model.chat import Tool, ToolCallPart, ToolResultPart
 from primer.model.yield_ import ToolWaitPark
 
@@ -38,10 +39,11 @@ _TRAITS = {
 class _FakeToolManager:
     def __init__(
         self, *, notifying_names: frozenset = frozenset(),
-        task_claim_unsafe_names: frozenset = frozenset(),
+        task_claim_unsafe_names: frozenset = frozenset(), client_side_names: frozenset = frozenset(),
     ) -> None:
         self._notifying_names = notifying_names
         self._task_claim_unsafe_names = task_claim_unsafe_names
+        self._client_side_names = client_side_names
         self.executed: list[str] = []
         self.delivered: list[str] = []
 
@@ -50,6 +52,9 @@ class _FakeToolManager:
 
     async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
         return call.name not in self._task_claim_unsafe_names
+
+    async def is_client_side(self, call: ToolCallPart) -> bool:
+        return call.name in self._client_side_names
 
     async def call_traits(self, call: ToolCallPart) -> CallTraits:
         return _TRAITS.get(call.name, _AGENT)
@@ -94,6 +99,16 @@ async def test_real_manager_classifies_yielding_and_ordinary_calls() -> None:
 
     assert not await manager.is_task_claim_safe(_call("ask", "system__ask_user"))
     assert await manager.is_task_claim_safe(_call("read", "system__read"))
+
+
+@pytest.mark.asyncio
+async def test_real_manager_knows_the_calls_the_caller_answers() -> None:
+    manager = object.__new__(ToolExecutionManager)
+    wrapped = ToolCallPart(id="w", name="system__call_tool", arguments={"tool": "external__pick", "arguments": {}})
+
+    assert await manager.is_client_side(_call("e", "external__pick"))
+    assert await manager.is_client_side(wrapped), "looked through call_tool"
+    assert not await manager.is_client_side(_call("ask", "system__ask_user"))
 
 
 @pytest.mark.asyncio
@@ -231,15 +246,40 @@ async def test_the_park_carries_the_order_and_the_calls_that_may_run_again() -> 
     assert excinfo.value.repeatable == {"s:f"}
 
 
-@pytest.mark.asyncio
-async def test_human_gated_batch_stays_on_classic_path() -> None:
-    tm = _FakeToolManager(task_claim_unsafe_names=frozenset({"ask_user"}))
-    result = await _dispatch_tool_calls(
-        [_call("c1", name="ask_user")], tool_manager=tm, principal=None,
+async def _two_questions(tm: _FakeToolManager, name: str = "ask_user"):
+    """A round of two calls that would run together."""
+    return await _dispatch_tool_calls(
+        [_call("c1", name=name), _call("c2", name=name)], tool_manager=tm, principal=None,
         actions_out=[], tool_calls_as_claims_enabled=True,
-        resolve_scoped_call=_resolver({"c1": ("x:tool:0:1", 1)}),
+        resolve_scoped_call=_resolver({"c1": ("x:tool:0:1", 1), "c2": ("x:tool:0:2", 2)}),
     )
-    assert tm.executed == ["c1"]
+
+
+@pytest.mark.asyncio
+async def test_a_round_with_calls_that_may_wait_becomes_jobs() -> None:
+    tm = _FakeToolManager(task_claim_unsafe_names=frozenset({"ask_user"}))
+    with pytest.raises(ToolWaitPark):
+        await _two_questions(tm)
+    assert tm.executed == []
+
+
+@pytest.mark.asyncio
+async def test_inside_a_graph_node_a_round_with_calls_that_may_wait_stays_in_the_turn() -> None:
+    """A graph node's job cannot wait yet: the runner builds a session's agent only."""
+    tm = _FakeToolManager(task_claim_unsafe_names=frozenset({"ask_user"}))
+    entered = set_current_graph_node_id("node-1")
+    try:
+        await _two_questions(tm)
+    finally:
+        reset_current_graph_node_id(entered)
+    assert tm.executed == ["c1", "c2"]
+
+
+@pytest.mark.asyncio
+async def test_a_round_with_a_call_the_caller_answers_stays_in_the_turn() -> None:
+    tm = _FakeToolManager(client_side_names=frozenset({"external__pick"}))
+    result = await _two_questions(tm, name="external__pick")
+    assert tm.executed == ["c1", "c2"]
     assert result and result[0].role == "tool"
 
 
