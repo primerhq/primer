@@ -13,7 +13,9 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import posixpath
 import uuid
+from typing import Any
 
 from pydantic import BaseModel, SecretStr
 
@@ -23,6 +25,7 @@ from primer.model.runner import CreateParams, DestroyParams, RECONNECT_WAIT_SECO
 from primer.model.workspace import (
     DOCKER_RUNTIME_IMAGE,
     ContainerTemplateConfig,
+    LocalTemplateConfig,
     ResourceLimits,
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
@@ -88,7 +91,8 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
         workspace_id: str | None = None,
         resolvers: FileResolvers | None = None,
     ) -> Workspace:
-        root = self._root_on(await self._link.machine(), template)
+        machine = await self._link.machine()
+        self._require_kind_offered(machine, template)
         merged = self.merge_overrides(template, overrides)
         env = _environment(template, merged.env_unwrapped())
         workspace_id = workspace_id or f"ws-{uuid.uuid4().hex[:16]}"
@@ -104,7 +108,14 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             await self._call("create", params, workspace_id=workspace_id, timeout=CREATE_TIMEOUT_S)
             client = self._client(workspace_id, env)
             await client.connect()
-            sandbox = WSSandbox(runtime_client=client, container_id=workspace_id, workspace_root=root)
+            # The folder is known only once the runtime is connected: a local workspace's is the one the runtime
+            # named in its hello answer (the machine's word, checked below); every other kind's is the
+            # template's ``workdir``, which the machine ran inside.
+            root = _root_after_connect(self._link.machine_name, template, client)
+            sandbox = WSSandbox(
+                runtime_client=client, container_id=workspace_id, workspace_root=root,
+                machine_isolation_level=_level_for(machine, template),
+            )
             await self._seed(sandbox, merged, root=root, env=env, resolvers=resolvers)
             ws = await self._handle(workspace_id, template, sandbox, root)
             async with self._lock:
@@ -131,7 +142,6 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
     async def _reattach(self, workspace_id: str, template: WorkspaceTemplate | None) -> Workspace | None:
         if template is None:
             return None
-        root = _workdir(template)
         env = _environment(template, {name: value.get_secret_value() for name, value in template.env.items()})
         client = self._client(workspace_id, env)
         cached = False
@@ -140,7 +150,12 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
                 await client.connect()
             except NotFoundError:  # the machine says it does not have it
                 return None
-            sandbox = WSSandbox(runtime_client=client, container_id=workspace_id, workspace_root=root)
+            root = _root_after_connect(self._link.machine_name, template, client)
+            machine = await self._link.machine()  # the level the sandbox carries: read once, from the report
+            sandbox = WSSandbox(
+                runtime_client=client, container_id=workspace_id, workspace_root=root,
+                machine_isolation_level=_level_for(machine, template),
+            )
             ws = await self._handle(workspace_id, template, sandbox, root)
             async with self._lock:
                 existing = self._workspaces.get(workspace_id)
@@ -168,8 +183,8 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
 
     # ----- helpers ----------------------------------------------------------
 
-    def _root_on(self, machine: RunnerMachine, template: WorkspaceTemplate) -> str:
-        """The template's workspace root, once the machine offers its kind."""
+    def _require_kind_offered(self, machine: RunnerMachine, template: WorkspaceTemplate) -> None:
+        """Refuse the create before any call when the machine does not offer the template's kind."""
         kind = template.backend.kind
         offered = {k.kind: k for k in machine.report.kinds} if machine.report is not None else {}
         found = offered.get(kind)
@@ -179,11 +194,12 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
                 f"machine {self._link.machine_name!r} cannot run {kind} workspaces: "
                 f"{reason or 'the machine does not offer them'}"
             )
-        return _workdir(template)
 
-    async def _call(self, method: str, params: BaseModel, *, workspace_id: str, timeout: float) -> None:
+    async def _call(
+        self, method: str, params: BaseModel, *, workspace_id: str, timeout: float,
+    ) -> dict[str, Any]:
         try:
-            await self._link.call(method, params, workspace_id=workspace_id, timeout=timeout)
+            return await self._link.call(method, params, workspace_id=workspace_id, timeout=timeout)
         except MachineCallError as exc:
             if exc.code == "not_found":
                 raise NotFoundError(
@@ -273,11 +289,57 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             )
 
 
-def _workdir(template: WorkspaceTemplate) -> str:
-    root = getattr(template.backend, "workdir", None)
-    if root is None:
-        raise ConfigError(f"{template.backend.kind} workspaces on a remote machine are not supported yet")
-    return root
+#: The machine's report may name these, and primer can name them back: every ``ExecIsolation`` word but
+#: ``privileged`` (a privileged template runs unwrapped, so the machine's confinement does not apply to it).
+_NAMED_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
+
+
+def _level_for(machine: RunnerMachine, template: WorkspaceTemplate) -> str | None:
+    """The confinement word this workspace's sandbox carries, decided here because only this side knows the
+    template. ``None`` for a container or k8s workspace: its sandbox IS the boundary, so the machine's
+    ``report.sandbox`` (which speaks only about its LOCAL kind) never rides onto it. A LOCAL workspace runs on
+    the machine's own confinement: the reported word when primer can name it back, ``unavailable`` otherwise -
+    no report, an unknown word, or a privileged template (unwrapped, so no confinement is enforced). The label
+    must never claim more than is true, and ``container`` is the word a container workspace claims."""
+    if not isinstance(template.backend, LocalTemplateConfig):
+        return None
+    if template.backend.privileged:
+        return "unavailable"
+    level = machine.report.sandbox if machine.report is not None else None
+    return level if level in _NAMED_LEVELS else "unavailable"
+
+
+#: The longest folder path taken from a runtime's hello answer.
+_MAX_ROOT_LENGTH = 4096
+
+
+def _root_after_connect(machine_name: str, template: WorkspaceTemplate, client: RuntimeClient) -> str:
+    """Where this workspace's folder is, once the runtime is connected.
+
+    A container or k8s workspace's root is the TEMPLATE's ``workdir`` (the machine ran inside it) - never the
+    machine's word for these. A LOCAL workspace's folder is the machine's own: the one the runtime named in its
+    hello answer, checked here because everything a machine sends is untrusted - a plain absolute POSIX
+    path of at most ``_MAX_ROOT_LENGTH`` characters, with no control character and no ``..`` part. The machine's own drivers place
+    every workspace under their own folder root, so an answer outside that shape is a broken or lying runtime."""
+    if not isinstance(template.backend, LocalTemplateConfig):
+        root = getattr(template.backend, "workdir", None)
+        if root is None:
+            raise ConfigError(f"{template.backend.kind} workspaces on a remote machine are not supported yet")
+        return root
+    said = client.workspace_root
+    if (
+        not isinstance(said, str)
+        or not 1 <= len(said) <= _MAX_ROOT_LENGTH
+        or not said.startswith("/")
+        or said.startswith("//")
+        or any(ord(char) < 32 or char == "\x7f" for char in said)
+        or any(part == ".." for part in said.split("/"))
+        or posixpath.normpath(said) != said
+    ):
+        raise ConfigError(
+            f"machine {machine_name!r} did not say where it keeps this workspace: update primer-runner there"
+        )
+    return said
 
 
 def _environment(template: WorkspaceTemplate, env: dict[str, str]) -> dict[str, str]:
@@ -295,11 +357,13 @@ def _bare(template: WorkspaceTemplate) -> WorkspaceTemplate:
 
 
 def _sizes(overrides: WorkspaceTemplateOverrides | None) -> ResourceLimits:
-    """This workspace's own CPU and memory; the machine takes the template's where one is not set."""
+    """This workspace's own CPU, memory and disk; the machine takes the template's where one is not set."""
     size = overrides.resources if overrides is not None else None
     if size is None:
         return ResourceLimits()
-    return ResourceLimits(cpu_cores=size.cpu_cores, memory_bytes=size.memory_bytes)
+    return ResourceLimits(
+        cpu_cores=size.cpu_cores, memory_bytes=size.memory_bytes, disk_bytes=size.disk_bytes
+    )
 
 
 __all__ = ["CREATE_TIMEOUT_S", "DESTROY_TIMEOUT_S", "RemoteWorkspaceBackend"]

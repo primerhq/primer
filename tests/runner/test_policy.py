@@ -14,6 +14,7 @@ import pytest
 
 from primer.model.runner import CreateParams
 from primer.model.workspace import (
+    DOCKER_RUNTIME_IMAGE,
     ContainerMount,
     ContainerTemplateConfig,
     ResourceLimits,
@@ -54,7 +55,7 @@ def _allowed(tmp_path: Path, name: str = "data") -> Path:
 
 def _check(tmp_path: Path, template: WorkspaceTemplate, *, container=None, existing: int = 0):
     settings = _settings(tmp_path, container=container or ContainerPolicy())
-    return check_container_template(settings, _params(template), existing=existing)
+    return check_container_template(settings, _params(template), existing=existing, folder=tmp_path / "runner")
 
 
 # ---------------------------------------------------------------------------
@@ -92,10 +93,10 @@ def test_the_twentieth_workspace_is_allowed_and_the_twenty_first_refused(tmp_pat
     template = _template(tmp_path)
     settings = _settings(tmp_path, max_workspaces=20)
 
-    check_container_template(settings, _params(template), existing=19)
+    check_container_template(settings, _params(template), existing=19, folder=tmp_path / "runner")
 
     with pytest.raises(PolicyRefusal) as excinfo:
-        check_container_template(settings, _params(template), existing=20)
+        check_container_template(settings, _params(template), existing=20, folder=tmp_path / "runner")
     assert excinfo.value.setting == "max_workspaces"
 
 
@@ -130,6 +131,40 @@ def test_a_mount_outside_every_allowed_folder_is_refused(tmp_path: Path) -> None
     with pytest.raises(PolicyRefusal) as excinfo:
         _check(tmp_path, template, container=ContainerPolicy(allowed_mounts=[str(_allowed(tmp_path, "data"))]))
     assert excinfo.value.setting == "container.allowed_mounts"
+
+
+@pytest.mark.parametrize("own", ["runner", "ws"])  # the runner's folder, the workspaces folder
+@pytest.mark.parametrize("shape", ["itself", "inside", "missing inside", "above", "in capitals", "not made yet"])
+def test_a_mount_never_reaches_the_runners_own_folders(tmp_path: Path, own: str, shape: str) -> None:
+    """Inside an allowed folder and still refused, with the one text of any mount that is not allowed."""
+    allowed = _allowed(tmp_path, "data")
+    closed = allowed / "home" / own
+    (closed.parent / "beside").mkdir(parents=True)
+    if shape != "not made yet":  # the workspaces folder of a machine that only ran containers
+        (closed / "sub").mkdir(parents=True)
+    host = {
+        "itself": closed,
+        "inside": closed / "sub",
+        "missing inside": closed / "nope",
+        "above": closed.parent,
+        "in capitals": closed.with_name(own.upper()),
+        "not made yet": closed,
+    }[shape]
+    if shape == "in capitals" and not host.exists():
+        pytest.skip("this file system tells capitals apart")
+    elsewhere = tmp_path / "elsewhere"
+    folder, root = (closed, elsewhere) if own == "runner" else (elsewhere, closed)
+    settings = _settings(tmp_path, root=root, container=ContainerPolicy(allowed_mounts=[str(allowed)]))
+
+    def check(path: Path):
+        template = _template(tmp_path, extra_mounts=[ContainerMount(host=str(path), container="/data")])
+        return check_container_template(settings, _params(template), existing=0, folder=folder)
+
+    check(closed.parent / "beside")  # the control: the allowed folder itself works
+    with pytest.raises(PolicyRefusal) as excinfo:
+        check(host)
+
+    assert str(excinfo.value) == f"This machine does not allow mounting {host} (container.allowed_mounts)"
 
 
 def test_a_sibling_sharing_a_prefix_is_not_inside(tmp_path: Path) -> None:
@@ -247,10 +282,20 @@ def test_a_refusal_message_never_contains_environment_values(tmp_path: Path) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_a_null_or_empty_image_list_allows_any_image(tmp_path: Path) -> None:
+def test_a_null_image_list_allows_any_image(tmp_path: Path) -> None:
     template = _template(tmp_path, image="anything:latest")
     _check(tmp_path, template, container=ContainerPolicy(allowed_images=None))
-    _check(tmp_path, template, container=ContainerPolicy(allowed_images=[]))
+
+
+def test_an_empty_image_list_allows_no_image_and_names_the_default(tmp_path: Path) -> None:
+    """An empty list is a refusal of every image, not a pass: the template that names none runs the default
+    image, and the refusal names that image."""
+    template = _template(tmp_path)  # no image: ContainerTemplateConfig fills in the default
+    assert template.backend.image == DOCKER_RUNTIME_IMAGE
+    with pytest.raises(PolicyRefusal) as excinfo:
+        _check(tmp_path, template, container=ContainerPolicy(allowed_images=[]))
+    assert excinfo.value.setting == "container.allowed_images"
+    assert DOCKER_RUNTIME_IMAGE in str(excinfo.value)
 
 
 def test_an_image_outside_the_list_is_refused_exactly(tmp_path: Path) -> None:
@@ -289,7 +334,7 @@ def test_cpu_and_memory_caps_apply_when_the_template_sets_no_limit(tmp_path: Pat
     template = _template(tmp_path)
     params = _params(template)
     settings = _settings(tmp_path, container=ContainerPolicy(max_cpu_cores=4, max_memory_gb=8))
-    _, sizes = check_container_template(settings, params, existing=0)
+    _, sizes = check_container_template(settings, params, existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores == 4
     assert sizes.memory_bytes == 8 * 1024**3
 
@@ -298,7 +343,7 @@ def test_a_requested_size_is_capped_like_any_other(tmp_path: Path) -> None:
     template = _template(tmp_path)
     params = _params(template, cpu_cores=2, memory_bytes=1024**3)
     settings = _settings(tmp_path, container=ContainerPolicy(max_cpu_cores=4, max_memory_gb=8))
-    _, sizes = check_container_template(settings, params, existing=0)
+    _, sizes = check_container_template(settings, params, existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores == 2
     assert sizes.memory_bytes == 1024**3
 
@@ -308,7 +353,7 @@ def test_the_cap_wins_when_the_size_is_bigger_than_it(tmp_path: Path) -> None:
     template = _template(tmp_path, cpu_cores=8, memory_bytes=16 * 1024**3)
     params = _params(template)
     settings = _settings(tmp_path, container=ContainerPolicy(max_cpu_cores=4, max_memory_gb=8))
-    _, sizes = check_container_template(settings, params, existing=0)
+    _, sizes = check_container_template(settings, params, existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores == 4
     assert sizes.memory_bytes == 8 * 1024**3
 
@@ -319,7 +364,7 @@ def test_a_requested_size_replaces_the_template_size_before_the_cap_applies(tmp_
     template = _template(tmp_path, cpu_cores=1, memory_bytes=1024**3)
     params = _params(template, cpu_cores=64, memory_bytes=64 * 1024**3)
     settings = _settings(tmp_path, container=ContainerPolicy(max_cpu_cores=4, max_memory_gb=8))
-    _, sizes = check_container_template(settings, params, existing=0)
+    _, sizes = check_container_template(settings, params, existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores == 4
     assert sizes.memory_bytes == 8 * 1024**3
 
@@ -328,7 +373,7 @@ def test_a_requested_size_below_the_cap_wins_over_the_template_size(tmp_path: Pa
     template = _template(tmp_path, cpu_cores=8)
     params = _params(template, cpu_cores=2)
     settings = _settings(tmp_path, container=ContainerPolicy(max_cpu_cores=4))
-    _, sizes = check_container_template(settings, params, existing=0)
+    _, sizes = check_container_template(settings, params, existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores == 2
 
 
@@ -415,7 +460,7 @@ def test_a_missing_path_inside_an_allowed_folder_says_it_does_not_exist(tmp_path
 def test_no_cap_and_no_wanted_means_no_size(tmp_path: Path) -> None:
     template = _template(tmp_path)
     settings = _settings(tmp_path, container=ContainerPolicy())
-    _, sizes = check_container_template(settings, _params(template), existing=0)
+    _, sizes = check_container_template(settings, _params(template), existing=0, folder=tmp_path / "runner")
     assert sizes.cpu_cores is None
     assert sizes.memory_bytes is None
 

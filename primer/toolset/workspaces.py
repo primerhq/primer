@@ -1685,9 +1685,11 @@ def build_workspaces_toolset(
         "list_workspace_provider_choices",
         (
             "List the workspace providers you may use (a use grant, or public; an admin all of them) by id, kind and label, sorted by id: ``items`` of ``{id, kind, label, default_image}``. "
-            "``kind`` is ``local``, ``container`` or ``kubernetes``; ``label`` is Local, Docker, Podman, containerd or Kubernetes; "
+            "``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``; ``label`` is Local, Docker, Podman, containerd, Kubernetes or Remote machine; "
             "``default_image`` is the image a container provider runs when a template names none (``primer/workspace-runtime:1.1``), "
-            "null for the other kinds. Never returns a provider's configuration. Takes no arguments."
+            "null for the other kinds. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
+            "(its runner's report: which kinds the machine offers right now, and why it would not offer one that is off); "
+            "a machine that never joined reads ``machine_kinds=null, online=false``. Never returns a provider's configuration. Takes no arguments."
         ),
         (
             "Use when you are not an admin and need the id to put in a template's ``provider_id`` "
@@ -1917,28 +1919,44 @@ def build_workspaces_toolset(
 
         return await resolve_default_workspace_id(storage_provider, person_for_tool(ctx))
 
-    def _with_is_default(row: WorkspaceRow, default_id: str | None) -> dict[str, Any]:
+    def _with_is_default(
+        row: WorkspaceRow, default_id: str | None, machine: "RunnerMachine | None" = None,
+    ) -> dict[str, Any]:
         """A served workspace row: the stored row plus ``is_default``, ``env_uses_secret`` and ``exec_isolation``, the
         response-only flags the REST rows carry (G7-09, lead ruling 5; fix round 1, item 2): an agent finds the default
         workspace (prime) by the first, never by its name, which is a label anyone may give any workspace; the second says
         the env names a ``${secret:NAME}`` placeholder, the boundary note the console's share dialog reads; the third is the
         same value the REST detail computes (``_workspace_exec_isolation``), so the tool answer and the route's body agree
-        (M5 parity)."""
+        (M5 parity). ``machine`` is the row's ``RunnerMachine`` when the workspace lives on a remote machine: its
+        exec_isolation is the level that machine reported, never this host's (the routes read the machine rows the same
+        way, in one query for the whole page)."""
         from primer.api.routers.workspaces import _workspace_exec_isolation
 
         return {
             **row.model_dump(mode="json"),
             "is_default": row.id == default_id,
             "env_uses_secret": env_uses_secret(row),
-            "exec_isolation": _workspace_exec_isolation(row),
+            "exec_isolation": _workspace_exec_isolation(row, machine),
         }
+
+    async def _machines_for(rows: list[WorkspaceRow]) -> dict[str, "RunnerMachine"]:
+        """The ``RunnerMachine`` rows of the remote rows' providers, in ONE query for the whole page (never one per row);
+        the same read the routes make (``_machines_for_remote_rows``)."""
+        from primer.api.routers.workspaces import _machines_for_remote_rows
+
+        return await _machines_for_remote_rows(rows, storage_provider)
 
     async def _workspace_page_served(page: Any, ctx: ToolContext | None) -> dict[str, Any]:
         default_id = await _default_workspace_id(ctx)
-        return {**page.model_dump(mode="json"), "items": [_with_is_default(row, default_id) for row in page.items]}
+        machines = await _machines_for(list(page.items))
+        return {
+            **page.model_dump(mode="json"),
+            "items": [_with_is_default(row, default_id, machines.get(row.provider_id)) for row in page.items],
+        }
 
     async def _workspace_row_served(row: WorkspaceRow, ctx: ToolContext | None) -> dict[str, Any]:
-        return _with_is_default(row, await _default_workspace_id(ctx))
+        machines = await _machines_for([row])
+        return _with_is_default(row, await _default_workspace_id(ctx), machines.get(row.provider_id))
 
     async def _access_guard(ctx: ToolContext | None, workspace_id: str, need: AccessLevel) -> ToolCallResult | None:
         """What the caller's person holds on ``workspace_id`` (access-control P2 T6), asked at the point a tool would look the workspace up.

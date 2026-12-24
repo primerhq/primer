@@ -482,3 +482,112 @@ async def test_a_real_sandbox_runner_over_fake_sandbox_serves_a_python_tool(tmp_
     )
     assert result.is_error is False
     assert result.output == "hello ada"
+
+
+@pytest.mark.asyncio
+async def test_a_call_from_a_machine_local_workspace_is_labelled_with_the_machines_level() -> None:
+    """The resolver builds the runner from the workspace's own sandbox, which carries the word the backend
+    decided for this workspace: a local workspace on a remote machine is labelled with the machine's
+    reported level, never ``container``. The template is a LOCAL one: the machine's ``report.sandbox``
+    speaks only about its local kind."""
+    from primer.toolset.python_runner.runners import SandboxRunner
+    from primer.workspace.sandbox.workspace import SandboxWorkspace
+
+    workspace = await SandboxWorkspace.materialise(
+        workspace_id="ws-1",
+        template=_MachineTemplate(backend_kind="local"),
+        sandbox=_MachineSandbox("sandbox-exec"),
+        backend_kind="local",
+        runtime_meta=_MachineRuntimeMeta(),
+    )
+
+    async def resolve(workspace_id: str):
+        # What the production resolver does: the workspace's sandbox, a runner over it.
+        sandbox = getattr(workspace, "sandbox", None)
+        if sandbox is None:
+            return None
+        return SandboxRunner(sandbox, env={})
+
+    provider = _provider(sandbox_runner_for=resolve)
+    runner = await provider._runner_for(None, "ws-1")
+    assert runner.isolation_level is IsolationLevel.SANDBOX_EXEC
+
+
+@pytest.mark.asyncio
+async def test_a_container_workspace_with_no_machine_level_still_claims_container() -> None:
+    """The control: a sandbox that reports no machine level (a container/k8s workspace) keeps the ``container``
+    label."""
+    from primer.toolset.python_runner.runners import SandboxRunner
+    from primer.workspace.sandbox.workspace import SandboxWorkspace
+
+    workspace = await SandboxWorkspace.materialise(
+        workspace_id="ws-2",
+        template=_MachineTemplate(),
+        sandbox=_MachineSandbox(None),
+        backend_kind="container",
+        runtime_meta=_MachineRuntimeMeta(),
+    )
+
+    async def resolve(workspace_id: str):
+        sandbox = getattr(workspace, "sandbox", None)
+        return SandboxRunner(sandbox, env={}) if sandbox is not None else None
+
+    provider = _provider(sandbox_runner_for=resolve)
+    runner = await provider._runner_for(None, "ws-2")
+    assert runner.isolation_level is IsolationLevel.CONTAINER
+
+
+@pytest.mark.asyncio
+async def test_a_machine_local_workspace_whatever_the_machine_reported_is_never_container() -> None:
+    """The backend decides the word for a local workspace (it knows the template): a machine that reported
+    nothing, or a word primer does not know, lands ``unavailable`` on the sandbox, and the runner names it.
+    ``container`` stays for real container sandboxes only - the label must never claim more than is true."""
+    from primer.toolset.python_runner.runners import SandboxRunner
+    from primer.workspace.sandbox.workspace import SandboxWorkspace
+
+    for carried, expected in (("unavailable", IsolationLevel.UNAVAILABLE), ("firejail", IsolationLevel.UNAVAILABLE)):
+        workspace = await SandboxWorkspace.materialise(
+            workspace_id=f"ws-{carried}",
+            template=_MachineTemplate(backend_kind="local"),
+            sandbox=_MachineSandbox(carried),
+            backend_kind="local",
+            runtime_meta=_MachineRuntimeMeta(),
+        )
+
+        async def resolve(workspace_id: str):
+            sandbox = getattr(workspace, "sandbox", None)
+            return SandboxRunner(sandbox, env={}) if sandbox is not None else None
+
+        provider = _provider(sandbox_runner_for=resolve)
+        runner = await provider._runner_for(None, f"ws-{carried}")
+        assert runner.isolation_level is expected, carried
+
+
+def _MachineTemplate(*, backend_kind: str = "container"):
+    from primer.model.workspace import ContainerTemplateConfig, LocalTemplateConfig, WorkspaceTemplate
+
+    backend = (
+        LocalTemplateConfig() if backend_kind == "local" else ContainerTemplateConfig(image="python:3.13")
+    )
+    return WorkspaceTemplate(
+        id="t-machine", provider_id="remote-1", description="", backend=backend,
+    )
+
+
+def _MachineRuntimeMeta():
+    from pydantic import SecretStr
+
+    from primer.model.workspace import WorkspaceRuntimeMeta
+
+    return WorkspaceRuntimeMeta(url="remote://remote-1/ws-1", token=SecretStr(""))
+
+
+class _MachineSandbox:
+    """A sandbox stand-in that reports the machine's level the way a remote workspace's does."""
+
+    def __init__(self, level: str | None) -> None:
+        self._level = level
+
+    @property
+    def machine_isolation_level(self) -> str | None:
+        return self._level

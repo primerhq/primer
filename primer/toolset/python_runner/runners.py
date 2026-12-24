@@ -81,13 +81,22 @@ def _macos_sandbox_profile(scratch: str) -> str:
 
 
 class IsolationLevel(str, Enum):
-    """What the runner can actually enforce, not what it aspires to."""
+    """What the runner can actually enforce, not what it aspires to.
+
+    ``container`` names a sandbox that is the boundary (a container or pod).
+    ``bwrap`` and ``unavailable`` are the levels a machine's own runner reports
+    for its host confinement (the ``ExecIsolation`` words): a workspace on a
+    remote machine runs its tools in the machine's own confinement, so a
+    sandbox carrying the machine's reported level is labelled with it.
+    """
 
     CONTAINER = "container"
     LANDLOCK = "landlock"
     SECCOMP = "seccomp"
     SANDBOX_EXEC = "sandbox-exec"
     RLIMIT_ONLY = "rlimit-only"
+    BWRAP = "bwrap"
+    UNAVAILABLE = "unavailable"
 
 
 def detect_landlock_abi() -> int:
@@ -339,14 +348,35 @@ class SandboxRunner(Runner):
 
     Sandbox.exec already kills on timeout and raises TimeoutError, so the
     wall-clock guarantee is the sandbox's rather than ours.
+
+    ``level`` names what the sandbox actually enforces when it is not a
+    container: a workspace on a remote machine whose runner reported its
+    confinement level (the machine's ``report.sandbox``), or the word the
+    backend put there for a local workspace it cannot name (``unavailable``).
+    A container or k8s sandbox carries none and keeps claiming ``container``;
+    a level primer does not know is not a level it can claim, and the label
+    must never claim more than is true, so it answers ``unavailable``.
     """
 
-    def __init__(self, sandbox: Any, env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, sandbox: Any, env: dict[str, str] | None = None, *, level: str | None = None,
+    ) -> None:
         self._sandbox = sandbox
         self._env = dict(env or {})
+        self._level = level if level is not None else getattr(sandbox, "machine_isolation_level", None)
 
     @property
     def isolation_level(self) -> IsolationLevel:
+        """What the sandbox actually enforces: the level the sandbox carries
+        when it is one the machine's confinement (a remote workspace's local
+        sandbox does), a level primer knows; a level primer does not know is
+        ``unavailable`` (it cannot claim what it cannot verify); a container
+        or k8s sandbox (no level) claims ``container``."""
+        if self._level is not None:
+            try:
+                return IsolationLevel(self._level)
+            except ValueError:
+                return IsolationLevel.UNAVAILABLE
         return IsolationLevel.CONTAINER
 
     @property

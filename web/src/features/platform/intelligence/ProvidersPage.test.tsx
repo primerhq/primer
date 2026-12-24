@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -615,6 +615,443 @@ describe("remote machine provider", () => {
       "/workspace_providers/wp-1",
       { ...row, config: { ...config, machine_name: "lab-pc" } },
     ]);
+  });
+});
+
+const K8S_ROW = {
+  id: "k8s-1",
+  provider: "kubernetes",
+  config: {
+    kind: "kubernetes",
+    variant: "system",
+    connection: {
+      kind: "kubeconfig",
+      path: "/home/op/.kube/config",
+      context: "lab",
+    },
+    namespace: "workspaces",
+    reachability: { kind: "in_cluster" },
+    image_pull_secrets: ["regcred"],
+    default_deny_egress: true,
+  },
+  access: { owners: [], grants: {}, public: false, rev: 1 },
+  secret_referrer: null,
+};
+
+function listK8s(rows: Array<Record<string, unknown>>) {
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path.startsWith("/capabilities")) {
+      return { version: "1", extras: {}, speech: {} };
+    }
+    if (path.startsWith("/workspace_providers")) {
+      return {
+        kind: "offset",
+        offset: 0,
+        length: rows.length,
+        total: rows.length,
+        items: rows,
+      };
+    }
+    return { items: [], total: 0 };
+  });
+}
+
+async function openEdit(row: Record<string, unknown> = K8S_ROW) {
+  listK8s([row]);
+  renderPage();
+  await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+  await userEvent.click(await screen.findByLabelText("Edit k8s-1"));
+}
+
+async function openCreateK8s() {
+  renderPage();
+  await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+  const buttons = await screen.findAllByRole("button", {
+    name: /new workspace/i,
+  });
+  await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
+  await userEvent.click(
+    screen.getByRole("combobox", { name: "Provider backend" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("option", { name: "kubernetes" }),
+  );
+}
+
+const reachabilitySelect = () =>
+  screen.getByRole("combobox", { name: "Reachability" });
+
+describe("Kubernetes provider reachability", () => {
+  // A new Kubernetes provider defaults to a kubeconfig connection, so the
+  // fourth reachability choice is visible and pickable right away.
+  it("offers port_forward as a fourth reachability choice", async () => {
+    await openCreateK8s();
+    await userEvent.click(reachabilitySelect());
+
+    const option = await screen.findByRole("option", { name: /port_forward/ });
+    expect(option).not.toHaveAttribute("aria-disabled", "true");
+    expect(option).toHaveTextContent(
+      "kubectl must be installed where primer runs",
+    );
+  });
+
+  it("disables port_forward when the connection is not a kubeconfig, and says so", async () => {
+    await openCreateK8s();
+    // Switch the connection to in-cluster: port_forward is then refused, with
+    // the reason in words (kubectl would need the token in a file).
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "in_cluster" }),
+    );
+    await userEvent.click(reachabilitySelect());
+
+    const option = await screen.findByRole("option", { name: /port_forward/ });
+    expect(option).toHaveAttribute("aria-disabled", "true");
+    expect(option).toHaveTextContent(/kubeconfig/);
+  });
+
+  it("picks port_forward once the connection is a kubeconfig", async () => {
+    await openCreateK8s();
+    // Leave it in-cluster, then switch back to kubeconfig; port_forward is
+    // pickable again.
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "in_cluster" }),
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "kubeconfig" }),
+    );
+
+    await userEvent.click(reachabilitySelect());
+    const option = await screen.findByRole("option", { name: /port_forward/ });
+    expect(option).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(option);
+
+    expect(reachabilitySelect()).toHaveTextContent(/port_forward/i);
+  });
+
+  it("sends the chosen reachability with the rest of the config", async () => {
+    await openCreateK8s();
+    await userEvent.type(
+      screen.getByLabelText("Kubeconfig path"),
+      "/home/op/.kube/config",
+    );
+    await userEvent.type(screen.getByLabelText("Namespace"), "workspaces");
+    await userEvent.click(reachabilitySelect());
+    await userEvent.click(
+      await screen.findByRole("option", { name: /port_forward/ }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    const [, body] = mockedPost.mock.calls[0] as [
+      string,
+      { provider: string; config: Record<string, unknown> },
+    ];
+    expect(body.provider).toBe("kubernetes");
+    expect(body.config.reachability).toEqual({
+      kind: "port_forward",
+      kubectl: "kubectl",
+    });
+    expect(body.config.connection).toEqual({
+      kind: "kubeconfig",
+      path: "/home/op/.kube/config",
+      context: null,
+    });
+  });
+
+  it("keeps every stored field when only the namespace changes", async () => {
+    await openEdit();
+    const namespace = await screen.findByLabelText("Namespace");
+    expect(namespace).toHaveValue("workspaces");
+    await userEvent.clear(namespace);
+    await userEvent.type(namespace, "staging");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    const [, body] = mockedPut.mock.calls[0] as [
+      string,
+      { config: Record<string, unknown> },
+    ];
+    // Every stored field comes back unchanged: connection, reachability,
+    // variant, image_pull_secrets and default_deny_egress; only the namespace
+    // changed.
+    expect(body.config).toEqual({ ...K8S_ROW.config, namespace: "staging" });
+    expect(body.config.reachability).toEqual({ kind: "in_cluster" });
+    expect(body.config.connection).toEqual({
+      kind: "kubeconfig",
+      path: "/home/op/.kube/config",
+      context: "lab",
+    });
+  });
+});
+
+describe("Kubernetes provider advanced options pane", () => {
+  const GATEWAY_ROW = {
+    id: "k8s-gw",
+    provider: "kubernetes",
+    config: {
+      kind: "kubernetes",
+      variant: "system",
+      connection: { kind: "in_cluster" },
+      namespace: "workspaces",
+      reachability: {
+        kind: "gateway_httproute",
+        gateway: { name: "primer-gw", namespace: null },
+        routing: {
+          kind: "hostname",
+          hostname_template: "ws.example.test",
+        },
+        scheme: "ws",
+        external_port: 8080,
+        backend_port: 5959,
+      },
+      image_pull_secrets: [],
+      default_deny_egress: false,
+    },
+    access: { owners: [], grants: {}, public: false, rev: 1 },
+    secret_referrer: null,
+  };
+
+  async function openPane() {
+    const toggle = screen.getByRole("button", { name: /advanced options/i });
+    // A gateway row auto-opens the pane on hydrate; only click when closed.
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(toggle);
+    }
+    return await screen.findByLabelText("Backend-specific options (JSON)");
+  }
+
+  it("carries a key the pane holds that no typed field owns", async () => {
+    await openEdit();
+    const pane = await openPane();
+    // A key no typed field owns rides back under the typed fields. (The
+    // pane text goes through fireEvent: userEvent parses "{" as a key.)
+    fireEvent.change(pane, { target: { value: '{"future_setting": "kept"}' } });
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    const [, body] = mockedPut.mock.calls[0] as [
+      string,
+      { config: Record<string, unknown> },
+    ];
+    expect(body.config.future_setting).toBe("kept");
+    // The typed fields still win over the pane for their own keys.
+    expect(body.config.namespace).toBe("workspaces");
+  });
+
+  it("drops a key the person deletes from the pane", async () => {
+    listK8s([
+      {
+        ...GATEWAY_ROW,
+        config: {
+          ...GATEWAY_ROW.config,
+          future_setting: "kept",
+        },
+      },
+    ]);
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    await userEvent.click(await screen.findByLabelText("Edit k8s-gw"));
+    const pane = await openPane();
+    // The row carried future_setting; the pane is the source of truth now.
+    const parsed = JSON.parse((pane as HTMLTextAreaElement).value) as Record<
+      string,
+      unknown
+    >;
+    expect(parsed).toHaveProperty("future_setting");
+    delete parsed.future_setting;
+    fireEvent.change(pane, {
+      target: { value: JSON.stringify(parsed, null, 2) },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    const [, body] = mockedPut.mock.calls[0] as [
+      string,
+      { config: Record<string, unknown> },
+    ];
+    expect(body.config).not.toHaveProperty("future_setting");
+  });
+
+  it("refuses text that is not a JSON object and blocks the save", async () => {
+    await openEdit();
+    const pane = await openPane();
+    await userEvent.clear(pane);
+    await userEvent.type(pane, "not json at all");
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/JSON/i);
+    expect(mockedPut).not.toHaveBeenCalled();
+  });
+
+  it("opens a closed pane when the save is refused for bad JSON", async () => {
+    await openEdit();
+    const pane = await openPane();
+    await userEvent.clear(pane);
+    await userEvent.type(pane, "not json at all");
+    await userEvent.click(
+      screen.getByRole("button", { name: /advanced options/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    expect(
+      await screen.findByLabelText("Backend-specific options (JSON)"),
+    ).toHaveValue("not json at all");
+    expect(screen.getByRole("alert")).toHaveTextContent(/JSON/i);
+    expect(mockedPut).not.toHaveBeenCalled();
+  });
+
+  it("refuses a gateway reachability with no reachability object and blocks the save", async () => {
+    await openEdit();
+    // Switch the row to gateway reachability with the pane emptied: the
+    // gateway object has nowhere to come from.
+    const pane = await openPane();
+    fireEvent.change(pane, { target: { value: "{}" } });
+    await userEvent.click(reachabilitySelect());
+    await userEvent.click(
+      await screen.findByRole("option", { name: /gateway_httproute/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+
+    expect(
+      await screen.findByText(/set it in the advanced options/i),
+    ).toBeInTheDocument();
+    expect(mockedPut).not.toHaveBeenCalled();
+  });
+});
+
+describe("Kubernetes port_forward needs a kubeconfig", () => {
+  it("blocks the save and says why when the connection leaves kubeconfig", async () => {
+    await openCreateK8s();
+    await userEvent.type(
+      screen.getByLabelText("Kubeconfig path"),
+      "/home/op/.kube/config",
+    );
+    await userEvent.type(screen.getByLabelText("Namespace"), "workspaces");
+    await userEvent.click(reachabilitySelect());
+    await userEvent.click(
+      await screen.findByRole("option", { name: /port_forward/ }),
+    );
+    // Now move the connection away from kubeconfig while port_forward is
+    // chosen: the choice stays, but the save is blocked with the reason.
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "in_cluster" }),
+    );
+
+    expect(
+      await screen.findByText(/port_forward reachability needs a kubeconfig/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
+
+  it("lets the save through once the connection is back to kubeconfig", async () => {
+    await openCreateK8s();
+    await userEvent.type(
+      screen.getByLabelText("Kubeconfig path"),
+      "/home/op/.kube/config",
+    );
+    await userEvent.type(screen.getByLabelText("Namespace"), "workspaces");
+    await userEvent.click(reachabilitySelect());
+    await userEvent.click(
+      await screen.findByRole("option", { name: /port_forward/ }),
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "in_cluster" }),
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Connection" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "kubeconfig" }),
+    );
+
+    expect(
+      screen.queryByText(/port_forward reachability needs a kubeconfig/),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+  });
+});
+
+describe("Kubernetes provider stored values", () => {
+  async function saveUnchanged(): Promise<unknown> {
+    await userEvent.click(
+      screen.getByRole("button", { name: /save changes/i }),
+    );
+    await waitFor(() => expect(mockedPut).toHaveBeenCalled());
+    const body = mockedPut.mock.calls[0]?.[1] as { config: unknown };
+    return body.config;
+  }
+
+  it("sends a service account connection back whole, the masked token included", async () => {
+    const config = {
+      ...K8S_ROW.config,
+      connection: {
+        kind: "service_account_token",
+        apiserver_url: "https://apiserver.example.test:6443",
+        ca_data:
+          "-----BEGIN CERTIFICATE-----\nmade-up\n-----END CERTIFICATE-----\n",
+        token: "**********",
+        namespace: "workspaces",
+      },
+    };
+    await openEdit({ ...K8S_ROW, config });
+
+    expect(await saveUnchanged()).toEqual(config);
+  });
+
+  it("offers agent_sandbox disabled, as not built yet", async () => {
+    await openCreateK8s();
+    await userEvent.click(screen.getByRole("combobox", { name: "Variant" }));
+
+    const option = await screen.findByRole("option", { name: /agent_sandbox/ });
+    expect(option).toHaveAttribute("aria-disabled", "true");
+    expect(option).toHaveTextContent("Not built yet.");
+  });
+
+  it("keeps a stored agent_sandbox selected and sends it back", async () => {
+    const config = { ...K8S_ROW.config, variant: "agent_sandbox" };
+    await openEdit({ ...K8S_ROW, config });
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: "Variant" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: /agent_sandbox/ }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    expect(await saveUnchanged()).toEqual(config);
+  });
+
+  it("says what default deny egress does and where the kubeconfig path is", async () => {
+    await openCreateK8s();
+
+    expect(
+      screen.getByRole("switch", { name: "Default deny egress" }),
+    ).toHaveAccessibleDescription(
+      "Cuts the workspace pods off from everything outbound, DNS included, until rules allow it.",
+    );
+    expect(
+      screen.getByLabelText("Kubeconfig path"),
+    ).toHaveAccessibleDescription(
+      "A path on the computer primer runs on. ~ is that user's home folder.",
+    );
   });
 });
 

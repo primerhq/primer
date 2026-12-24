@@ -1569,8 +1569,30 @@ class K8sReachabilityGateway(BaseModel):
     )
 
 
+class K8sReachabilityPortForward(BaseModel):
+    """Platform OUT of cluster -- reach a pod through ``kubectl port-forward``.
+
+    The platform runs ``kubectl --kubeconfig PATH [-n NS] port-forward pod/POD :5959`` on the machine it runs on and
+    dials the loopback port kubectl reports. Needs a ``kubeconfig`` connection: with an in-cluster or
+    service-account-token connection kubectl would need the token in a file or an argument, so the backend refuses
+    this form with a sentence naming the setting. If the platform process is killed outright (SIGKILL) its kubectl
+    processes keep running until their pod goes away or someone ends them, but they give nobody access, because the
+    runtime still asks for the token.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["port_forward"] = Field(
+        default="port_forward",
+        description="Discriminator tag identifying this as kubectl port-forward reachability.",
+    )
+    kubectl: str = Field(
+        default="kubectl",
+        description="The kubectl executable the platform runs (name on PATH or a path).",
+    )
+
+
 K8sReachabilityConfig = Annotated[
-    K8sReachabilityInCluster | K8sReachabilityIngress | K8sReachabilityGateway,
+    K8sReachabilityInCluster | K8sReachabilityIngress | K8sReachabilityGateway | K8sReachabilityPortForward,
     Field(discriminator="kind"),
 ]
 
@@ -1667,7 +1689,7 @@ class MachineKind(BaseModel):
     reason: str | None = Field(
         default=None,
         max_length=300,
-        description="Why this kind is unavailable, shown to a person choosing a template; null when available.",
+        description="Why this kind is unavailable, or what an available one is limited to; null otherwise.",
     )
 
 
@@ -2060,6 +2082,7 @@ __all__ = [
     "K8sReachabilityGateway",
     "K8sReachabilityIngress",
     "K8sReachabilityInCluster",
+    "K8sReachabilityPortForward",
     "K8sToleration",
     "K8sVolume",
     "K8sVolumeMount",

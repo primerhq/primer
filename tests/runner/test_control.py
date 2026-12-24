@@ -69,9 +69,22 @@ async def test_a_machine_signs_the_challenge_and_says_what_it_can_do() -> None:
         assert verify_challenge(public, "remote-1", "the-nonce", hello.signature)
         assert not verify_challenge(public, "remote-1", "another-nonce", hello.signature)
         assert hello.report.kinds == workspaces.machine_kinds
+        assert hello.report.sandbox == "sandbox-exec"  # the workspaces' own answer
         assert hello.report.workspace_ids == ["ws-old"]
         assert hello.report.recent_workspace_ids == [], "the fake's workspaces are never recent"
         assert hello.report.runner_version and hello.report.os and hello.report.arch
+
+
+async def test_the_hello_carries_the_confinement_the_workspaces_answer() -> None:
+    """What ``MachineWorkspaces.sandbox()`` answers
+    rides out on the hello's report, whatever it answers - a level, ``unavailable``, or ``None`` when the machine
+    has no confinement to report. The backend reads exactly this word for a local workspace's sandbox label."""
+    for answered in ("bwrap", "unavailable", None):
+        workspaces = FakeWorkspaces()
+        workspaces.sandbox_level = answered
+        async with FakePrimer() as primer, _running(primer.url, workspaces, identity=_identity()):
+            link = await primer.joined()
+            assert link.hello.report.sandbox == answered
 
 
 # ---------------------------------------------------------------------------

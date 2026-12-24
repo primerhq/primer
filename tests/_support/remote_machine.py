@@ -19,6 +19,7 @@ import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestServer
 
 from primer.int.sandbox import Sandbox
@@ -72,17 +73,71 @@ class MachineStandIn(FakeWorkspaces):
         return await super().runtime(workspace_id, env)
 
 
+class _UnsetType:
+    pass
+
+
+_UNSET = _UnsetType()
+
+
 @contextlib.asynccontextmanager
-async def runtime_server(root: Path) -> AsyncIterator[str]:
-    """The workspace runtime over ``root`` on a loopback port; its WebSocket address."""
+async def runtime_server(root: Path, *, hello_root: str | None | _UnsetType = _UNSET) -> AsyncIterator[str]:
+    """The workspace runtime over ``root`` on a loopback port; its WebSocket address.
+
+    ``hello_root`` (tests only): what the hello answer says its workspace root is. ``None`` stands in for a
+    runtime that does not send the key; a string stands in for one that says something else. The default is the
+    REAL runtime (``primer_runtime.server``), which says the folder it was built with; an override runs a small
+    stand-in that speaks the same handshake and nothing else, because only the hello answer is under test."""
     from primer_runtime.server import build_app  # type: ignore[import-untyped]
 
-    server = TestServer(build_app(token=RUNTIME_TOKEN, workspace_root=str(root)))
-    await server.start_server()
+    if hello_root is _UNSET:
+        server = TestServer(build_app(token=RUNTIME_TOKEN, workspace_root=str(root)))
+        await server.start_server()
+        try:
+            yield str(server.make_url("/")).replace("http://", "ws://")
+        finally:
+            await server.close()
+        return
+
+    async with _hello_stand_in(hello_root) as url:
+        yield url
+
+
+@contextlib.asynccontextmanager
+async def _hello_stand_in(hello_root: str | None) -> AsyncIterator[str]:
+    """A runtime-shaped server that answers only the hello, with the root the test wants (or no key)."""
+    app = web.Application()
+    app[_HELLO_ROOT_KEY] = hello_root
+    app.router.add_get("/", _hello_only)
+    runner = web.AppRunner(app, shutdown_timeout=1.0)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
     try:
-        yield str(server.make_url("/")).replace("http://", "ws://")
+        yield f"ws://127.0.0.1:{runner.addresses[0][1]}/"
     finally:
-        await server.close()
+        await runner.cleanup()
+
+
+#: The stand-in's app key for the root its hello answer says (``None``: no key, a runtime that sends none).
+_HELLO_ROOT_KEY: web.AppKey[str | None] = web.AppKey("hello_root", str | None)
+
+
+async def _hello_only(request: web.Request) -> web.WebSocketResponse:
+    """The handshake and nothing else: one hello in, one answer out."""
+    ws = web.WebSocketResponse(max_msg_size=1024 * 1024)
+    await ws.prepare(request)
+    frame = await ws.receive()
+    if frame.type == WSMsgType.TEXT:
+        data = json.loads(frame.data)
+        result: dict[str, object] = {"protocol": "1.8", "runtime": "test-stand-in"}
+        if data.get("op") == "hello":
+            root = request.app[_HELLO_ROOT_KEY]
+            if root is not None:
+                result["workspace_root"] = root
+            await ws.send_str(json.dumps({"req_id": data.get("req_id", 0), "ok": True, "result": result}))
+    await ws.close()
+    return ws
 
 
 def free_port() -> int:

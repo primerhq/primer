@@ -19,6 +19,7 @@ from primer.runner.settings import (
     RunnerSettings,
     load_settings,
 )
+from primer.workspace.local import confine
 
 #: The start of an absolute path on this system: "/", or a drive such as "C:/" on Windows.
 _TOP = Path(Path.cwd().anchor).as_posix()
@@ -242,21 +243,215 @@ def test_the_settings_model_refuses_unknown_keys() -> None:
         )
 
 
+#: A fresh interpreter's run: asyncio is loaded already (it needs fcntl on Unix), and so is what primer depends on,
+#: by importing the modules once as they are. Then primer is forgotten, what Windows lacks is taken away, and the
+#: machine program's modules are imported again.
+_IMPORTS_AS_ON_WINDOWS = """
+import asyncio, importlib, os, signal, sys
+
+MODULES = [f"primer.runner.{name}" for name in ("settings", "policy", "workspaces", "kinds.local", "cli", "control")]
+for name in MODULES:
+    importlib.import_module(name)
+for name in [name for name in sys.modules if name.split(".")[0] in ("primer", "primer_runtime")]:
+    del sys.modules[name]
+for name in ("fcntl", "pty", "termios", "tty", "resource", "pwd", "grp"):
+    sys.modules[name] = None
+for module, names in (
+    (os, "O_NOFOLLOW O_DIRECTORY O_NOCTTY getuid geteuid getgid setsid killpg getpgid"),
+    (signal, "SIGKILL SIGHUP SIGALRM"),
+):
+    for name in names.split():
+        if hasattr(module, name):
+            delattr(module, name)
+for name in MODULES:
+    importlib.import_module(name)
+assert "primer.api.app" not in sys.modules, "the machine program loads the server"
+print("ok")
+"""
+
+
 def test_a_fresh_interpreter_imports_the_package_without_unix_only_modules() -> None:
-    """The runner may run where fcntl, pty and termios do not exist (Windows); importing the package must not
-    pull them in. A fresh interpreter, with those modules blocked, imports both modules (asyncio already imported,
-    as the check demands)."""
-    script = (
-        "import sys, asyncio\n"
-        "for name in ('fcntl', 'pty', 'termios'):\n"
-        "    sys.modules[name] = None\n"
-        "import primer.runner.settings  # noqa: F401\n"
-        "import primer.runner.policy  # noqa: F401\n"
-        "print('ok')\n"
-    )
+    """The machine program runs where Unix-only modules and names do not exist (Windows), so importing it must not
+    need them. It must not load the server either."""
     repo_root = Path(__file__).resolve().parents[2]
     result = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, cwd=str(repo_root),
+        [sys.executable, "-c", _IMPORTS_AS_ON_WINDOWS], capture_output=True, text=True, cwd=str(repo_root),
     )
     assert result.returncode == 0, result.stderr
     assert "ok" in result.stdout
+
+_K8S_BASE = f"primer_url: https://x.example.com\nroot: {_TOP}srv/ws\n"
+
+
+def test_a_kubernetes_section_loads_with_its_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))  # the home on Windows
+    _write(
+        tmp_path,
+        _K8S_BASE
+        + "kubernetes: {enabled: true, kubeconfig: ~/kc, context: kind-x, namespace: ws, image_pull_secrets: [reg],"
+        " default_deny_egress: true, allowed_images: [a:1], max_cpu_cores: 2, max_memory_gb: 4,"
+        " max_disk_gb: 20, allow_cluster_options: true}\n",
+    )
+    assert load_settings(tmp_path).kubernetes == KubernetesPolicy(
+        enabled=True, kubeconfig=str(fake_home / "kc"), context="kind-x", namespace="ws", image_pull_secrets=["reg"],
+        default_deny_egress=True, allowed_images=["a:1"], max_cpu_cores=2, max_memory_gb=4,
+        max_disk_gb=20, allow_cluster_options=True,
+    )
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "'abc'", "true", "1e400"], ids=["zero", "negative", "text", "bool", "inf"])
+def test_a_max_disk_gb_that_is_not_a_positive_number_is_refused(tmp_path: Path, value: str) -> None:
+    _write(tmp_path, _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, max_disk_gb: {value}}}\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "'abc'", "true", "1e400"], ids=["zero", "negative", "text", "bool", "inf"])
+def test_a_max_disk_gb_that_is_not_a_positive_number_is_refused(tmp_path: Path, value: str) -> None:
+    _write(tmp_path, _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, max_disk_gb: {value}}}\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("value", ["kc", "./kc", "''", "5"], ids=["name", "dot", "empty", "number"])
+def test_a_kubeconfig_that_is_not_an_absolute_path_is_refused(tmp_path: Path, value: str) -> None:
+    _write(tmp_path, _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {value}}}\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes.kubeconfig" in str(excinfo.value)
+
+
+def test_without_a_kubeconfig_the_default_one_is_never_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outside a cluster the owner must name the file: ``KUBECONFIG`` and ``~/.kube/config`` are not a fall back."""
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.setenv("KUBECONFIG", str(tmp_path / "ambient"))
+    _write(tmp_path, _K8S_BASE + "kubernetes: {enabled: true, namespace: ws}\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes.kubeconfig" in str(excinfo.value)
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")  # inside a cluster: the pod's own account
+    assert load_settings(tmp_path).kubernetes.kubeconfig is None
+
+
+@pytest.mark.parametrize("namespace", ["", "namespace: '', "], ids=["missing", "empty"])
+def test_an_enabled_kind_needs_a_namespace(tmp_path: Path, namespace: str) -> None:
+    _write(tmp_path, _K8S_BASE + f"kubernetes: {{enabled: true, {namespace}kubeconfig: {_TOP}k}}\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes.namespace" in str(excinfo.value)
+
+
+def test_a_switched_off_kind_needs_neither(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    _write(tmp_path, _K8S_BASE + "kubernetes: {enabled: false}\n")
+    assert load_settings(tmp_path).kubernetes == KubernetesPolicy()
+
+
+def test_a_kubernetes_section_that_is_not_a_mapping_is_refused(tmp_path: Path) -> None:
+    _write(tmp_path, _K8S_BASE + "kubernetes: true\n")
+    with pytest.raises(ValueError) as excinfo:
+        load_settings(tmp_path)
+    assert "kubernetes must be a mapping" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("root", ["{folder}", "{above}", "{link}", "{above}/../{above_name}/runner"])
+def test_a_root_that_is_the_runners_folder_or_holds_it_is_refused(tmp_path: Path, root: str) -> None:
+    above = tmp_path / "home"
+    folder = above / "runner"
+    folder.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(folder)
+    root = root.format(folder=folder, above=above, above_name=above.name, link=tmp_path / "link")
+    _write(folder, f"primer_url: https://primer.example.com\nroot: {root}\n")
+
+    with pytest.raises(ValueError, match=r"^runner\.yaml: root must not be the runner's own folder"):
+        load_settings(folder)
+
+
+def test_a_root_spelled_in_another_case_is_the_same_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "runner"
+    folder.mkdir()
+    other = tmp_path / "RUNNER"
+    if not other.exists():
+        pytest.skip("this file system tells the two spellings apart")
+    _write(folder, f"primer_url: https://primer.example.com\nroot: {other}\n")
+
+    with pytest.raises(ValueError, match=r"^runner\.yaml: root must not be"):
+        load_settings(folder)
+
+
+@pytest.mark.parametrize("root", ["{folder}/workspaces", "{above}/workspaces", "{above}/runner-workspaces"])
+def test_a_root_inside_the_runners_folder_or_beside_it_is_taken(tmp_path: Path, root: str) -> None:
+    folder = tmp_path / "home" / "runner"
+    folder.mkdir(parents=True)
+    root = root.format(folder=folder, above=folder.parent)
+    _write(folder, f"primer_url: https://primer.example.com\nroot: {root}\n")
+
+    assert load_settings(folder).root == Path(root)
+
+
+@pytest.mark.parametrize("where", ["outside the home", "a link in the home that leads out"])
+def test_a_kubeconfig_local_workspaces_could_read_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    home, outside = tmp_path / "home", tmp_path / "etc"
+    home.mkdir()
+    outside.mkdir()
+    (outside / "kc").write_text("made-up")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # the home on Windows
+    kubeconfig = outside / "kc"
+    if where != "outside the home":
+        kubeconfig = home / "kc"
+        kubeconfig.symlink_to(outside / "kc")
+    _write(tmp_path / "runner", _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {kubeconfig}}}\n")
+
+    with pytest.raises(ValueError, match=r"^runner\.yaml: kubernetes\.kubeconfig .*local\.enabled"):
+        load_settings(tmp_path / "runner")
+
+
+@pytest.mark.parametrize("unclosable", ["", "usr"], ids=["the top", "a system folder"])
+def test_a_home_the_sandbox_leaves_open_holds_no_kubeconfig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unclosable: str
+) -> None:
+    monkeypatch.setattr(confine, "_account_home", lambda: None)
+    for name in ("HOME", "USERPROFILE"):  # Windows reads the second
+        monkeypatch.setenv(name, f"{_TOP}{unclosable}")
+    kubeconfig = f"{_TOP}usr/kc" if unclosable else (tmp_path / "etc" / "kc").as_posix()
+    _write(tmp_path / "runner", _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {kubeconfig}}}\n")
+
+    with pytest.raises(ValueError, match=r"^runner\.yaml: kubernetes\.kubeconfig .*local\.enabled"):
+        load_settings(tmp_path / "runner")
+
+
+def test_the_accounts_home_holds_a_kubeconfig_when_home_is_another_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = tmp_path.resolve() / "account"
+    monkeypatch.setattr(confine, "_account_home", lambda: account)
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "own"))
+    kubeconfig = (account / "kc").as_posix()
+    _write(tmp_path / "runner", _K8S_BASE + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {kubeconfig}}}\n")
+
+    assert load_settings(tmp_path / "runner").kubernetes.kubeconfig == kubeconfig
+
+
+@pytest.mark.parametrize("where, local_on", [("home", True), ("runner", True), ("etc", False)])
+def test_where_a_kubeconfig_may_be(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str, local_on: bool) -> None:
+    for name in ("HOME", "USERPROFILE"):  # Windows reads the second
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    (tmp_path / where).mkdir()
+    local = "" if local_on else "local: {enabled: false}\n"
+    kubeconfig = tmp_path / where / "kc"
+    _write(
+        tmp_path / "runner",
+        _K8S_BASE + local + f"kubernetes: {{enabled: true, namespace: ws, kubeconfig: {kubeconfig}}}\n",
+    )
+
+    assert load_settings(tmp_path / "runner").kubernetes.kubeconfig == str(kubeconfig)

@@ -267,6 +267,10 @@ class RuntimeClient:
         # handshake.  Starts at "0.0" (unknown) and is updated to the
         # server-reported value once the first successful hello completes.
         self._negotiated_version: str = "0.0"
+        # The workspace root the server named in its hello answer:
+        # ``None`` until a hello that carries the key completes, and ``None`` for a
+        # runtime that does not send it.
+        self._hello_workspace_root: str | None = None
 
     # ------------------------------------------------------------------
     # Public lifecycle
@@ -322,6 +326,17 @@ class RuntimeClient:
         capability checks against the connected runtime.
         """
         return self._negotiated_version
+
+    @property
+    def workspace_root(self) -> str | None:
+        """The workspace root the runtime named in its hello answer.
+
+        ``None`` until a successful hello that carries the ``workspace_root`` key
+        completes, and ``None`` for a runtime that does not send it (a reader
+        looks for the key; there is no protocol version bump). The value reflects
+        the last successful handshake.
+        """
+        return self._hello_workspace_root
 
     @property
     def gone(self) -> bool:
@@ -1337,6 +1352,10 @@ class RuntimeClient:
         server_proto = server_result.get("protocol", "")
         if server_proto:
             self._negotiated_version = server_proto
+        # And the workspace root it named: ``None`` keeps the
+        # "unknown" state when the key is absent, an empty string is not a root.
+        root = server_result.get("workspace_root")
+        self._hello_workspace_root = root if isinstance(root, str) and root else None
 
         # Cancel old background tasks before spawning new ones. ``asyncio.wait`` waits for the cancelled task without raising what
         # it ended with, so a cancel aimed at THIS task (``aclose`` sends one to the reconnect task) is not mistaken for the old

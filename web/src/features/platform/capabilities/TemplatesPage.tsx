@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiPost, apiPut, readRefusal } from "@/api/client";
 import {
@@ -49,6 +49,27 @@ function unavailableReason(
   const offered = provider.machine_kinds.find((k) => k.kind === kind);
   if (offered?.available) return null;
   return offered?.reason ?? "This machine does not offer it.";
+}
+
+// What to say about the chosen kind on a remote machine: where the offer came
+// from, and what an available kind is limited to.
+function kindNote(
+  provider: ProviderChoice | undefined,
+  kind: string,
+): string | undefined {
+  if (provider?.kind !== "remote") return undefined;
+  if (provider.machine_kinds == null)
+    return "This machine has not reported what it can run.";
+  const offered = provider.machine_kinds.find((k) => k.kind === kind);
+  const notes = [
+    provider.online === false
+      ? "This machine is offline. This is its last report."
+      : null,
+    offered?.available && offered.reason
+      ? `On this machine: ${offered.reason}.`
+      : null,
+  ].filter(Boolean);
+  return notes.join(" ") || undefined;
 }
 
 function isReserved(row: WorkspaceTemplate) {
@@ -243,6 +264,9 @@ function TemplateForm({
   const [initCommands, setInitCommands] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const privilegedHelpId = useId();
+  // A stored command may span several lines; the textarea cannot show that.
+  const storedCommands = row?.init_commands ?? [];
 
   const providers = useProviderChoices(open);
   const provider = providers.data?.items.find((p) => p.id === providerId);
@@ -301,10 +325,15 @@ function TemplateForm({
         provider_id: providerId,
         backend,
         env,
-        init_commands: initCommands
-          .split("\n")
-          .map((c) => c.trim())
-          .filter(Boolean),
+        // Unchanged text keeps the stored commands as they are: splitting it
+        // would break a command of several lines apart.
+        init_commands:
+          initCommands === storedCommands.join("\n")
+            ? storedCommands
+            : initCommands
+                .split("\n")
+                .map((c) => c.trim())
+                .filter(Boolean),
       });
       onOpenChange(false);
     } catch (err) {
@@ -352,11 +381,7 @@ function TemplateForm({
         <FormField
           label="Backend"
           required
-          help={
-            provider?.kind === "remote" && provider.machine_kinds == null
-              ? "This machine has not reported what it can run."
-              : undefined
-          }
+          help={kindNote(provider, backendKind)}
           error={
             kindProblem != null
               ? `This machine cannot run ${backendKind}: ${kindProblem}`
@@ -379,13 +404,21 @@ function TemplateForm({
           />
         </FormField>
         {backendKind === "local" ? (
-          <div className="flex items-center gap-2 text-[13px] text-text">
-            <Switch
-              checked={privileged}
-              onCheckedChange={setPrivileged}
-              aria-label="Privileged"
-            />
-            <span aria-hidden="true">Privileged</span>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2 text-[13px] text-text">
+              <Switch
+                checked={privileged}
+                onCheckedChange={setPrivileged}
+                aria-label="Privileged"
+                aria-describedby={privilegedHelpId}
+              />
+              <span aria-hidden="true">Privileged</span>
+            </div>
+            <p id={privilegedHelpId} className="text-[12px] text-text-muted">
+              {provider?.kind === "remote"
+                ? "A privileged template runs without the sandbox, with all the rights of the user the machine program runs as. The machine's owner must also allow it (local.allow_privileged)."
+                : "A privileged template runs without the sandbox, with all the rights of the user primer runs as."}
+            </p>
           </div>
         ) : (
           <FormField label="Image" required>
@@ -397,7 +430,11 @@ function TemplateForm({
         </FormField>
         <FormField
           label="Init commands"
-          help="One command per line, run after files land."
+          help={
+            storedCommands.some((c) => c.includes("\n"))
+              ? "One command per line, run after files land. A stored command spans several lines: changing this field splits it."
+              : "One command per line, run after files land."
+          }
         >
           <Textarea
             rows={4}

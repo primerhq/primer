@@ -511,3 +511,63 @@ async def test_a_user_cannot_mount_a_secret_through_workspace_overrides(app, adm
     _assert_forbidden_role(r, "overrides.files")
     page = await app.state.storage_provider.get_storage(Workspace).list(OffsetPage(offset=0, length=10))
     assert [w.id for w in page.items] == []
+
+
+# ---------------------------------------------------------------------------
+# Remote providers:
+# the admin-only fields stay admin-only on a remote machine's templates, and a
+# size on a local template under a remote provider is refused as it is on a
+# local provider.
+# ---------------------------------------------------------------------------
+
+
+def _remote() -> dict:
+    return {"id": "m-1", "provider": "remote", "config": {"kind": "remote", "machine_name": "office-pc"}}
+
+
+def _remote_local(**backend) -> dict:
+    return {"id": "tpl-remote", "provider_id": "m-1", "description": "on the machine",
+            "backend": {"kind": "local", **backend}}
+
+
+@pytest.mark.asyncio
+async def test_a_user_cannot_set_privileged_on_a_remote_template(app, admin, user) -> None:  # noqa: F811
+    """The machine's templates carry the same admin-only fields: a non-admin cannot mark a template on a
+    remote machine privileged (its commands would run unwrapped on someone else's machine)."""
+    assert (await admin.post("/v1/workspace_providers", json=_remote())).status_code == 201
+
+    r = await user.post("/v1/workspace_templates", json=_remote_local(privileged=True))
+
+    _assert_forbidden_role(r, "privileged")
+    assert await app.state.storage_provider.get_storage(WorkspaceTemplate).get("tpl-remote") is None
+
+
+@pytest.mark.asyncio
+async def test_an_admin_can_set_privileged_on_a_remote_template(app, admin) -> None:  # noqa: F811
+    assert (await admin.post("/v1/workspace_providers", json=_remote())).status_code == 201
+
+    r = await admin.post("/v1/workspace_templates", json=_remote_local(privileged=True))
+
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "size",
+    [{"cpu_cores": 2}, {"memory_bytes": 1024**3}, {"disk_bytes": 1024**3}],
+    ids=["cpu", "memory", "disk"],
+)
+async def test_a_size_on_a_local_template_under_a_remote_provider_is_refused(app, admin, size) -> None:  # noqa: F811
+    """A local template is sized by neither the template nor the workspace, on any provider: the rule that
+    applies to a remote provider is the TEMPLATE's kind (local), which takes no size."""
+    assert (await admin.post("/v1/workspace_providers", json=_remote())).status_code == 201
+    assert (await admin.post("/v1/workspace_templates", json=_remote_local())).status_code == 201
+
+    r = await admin.post("/v1/workspaces", json={"template_id": "tpl-remote", "overrides": {"resources": size}})
+
+    assert r.status_code == 422, r.text
+    ext = r.json()["extensions"]
+    field = next(iter(size))
+    assert any(field in err["loc"][-1] and err["type"] == "unsupported_by_provider" for err in ext["errors"]), r.text
+    page = await app.state.storage_provider.get_storage(Workspace).list(OffsetPage(offset=0, length=10))
+    assert page.items == [], "a refused create writes no workspace row"

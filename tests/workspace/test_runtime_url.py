@@ -9,6 +9,7 @@ from primer.model.workspace import (
     K8sConnectionInCluster,
     K8sReachabilityInCluster,
     K8sReachabilityIngress,
+    K8sReachabilityPortForward,
 )
 
 
@@ -128,3 +129,17 @@ def test_k8s_gateway_wss_scheme():
     )
     url = build_runtime_url(provider_config=cfg, workspace_id="ws-1")
     assert url == "wss://ws-1.ws.local:443/"
+
+
+def test_k8s_port_forward_is_not_a_static_url():
+    """``port_forward`` has no static URL: the kubectl process picks the port, so the backend dials through a
+    ``PortForward`` instead of ``build_runtime_url``. The URL builder refuses the form (the backend never calls it
+    for this reachability)."""
+    from primer.model.workspace import K8sConnectionKubeconfig
+    cfg = KubernetesWorkspaceConfig(
+        connection=K8sConnectionKubeconfig(path="/tmp/kubeconfig"),
+        namespace="primer",
+        reachability=K8sReachabilityPortForward(),
+    )
+    with pytest.raises(ValueError, match="Unknown k8s reachability kind"):
+        build_runtime_url(provider_config=cfg, workspace_id="ws-1")

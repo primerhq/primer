@@ -294,6 +294,7 @@ class TestWorkspaceProvider:
         assert WorkspaceProviderType.LOCAL.value == "local"
         assert WorkspaceProviderType.CONTAINER.value == "container"
         assert WorkspaceProviderType.KUBERNETES.value == "kubernetes"
+        assert WorkspaceProviderType.REMOTE.value == "remote"
         assert {t.value for t in WorkspaceProviderType} == {
             "local", "container", "kubernetes", "remote",
         }

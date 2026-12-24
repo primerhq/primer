@@ -6,6 +6,7 @@ import asyncio
 import errno
 import os
 import shutil
+import types
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -56,6 +57,41 @@ async def test_status_ready(tmp_path: Path) -> None:
     assert isinstance(s, WorkspaceStatus)
     assert s.state == "ready"
     assert s.backend == "container"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [".STATE", ".State", ".\u017ftate"])
+async def test_a_reserved_tree_is_the_same_tree_in_any_letter_case(tmp_path: Path, monkeypatch, name: str) -> None:
+    """The disk of a joined Mac or Windows machine opens ``.state`` under each of these names."""
+    sb = FakeSandbox(root=tmp_path)
+    ws = await SandboxWorkspace.materialise(
+        workspace_id="ws-case", template=_template(), sandbox=sb, backend_kind="local", runtime_meta=_runtime_meta(),
+    )
+    assert ws.reserved_tree_of(f"{name}/x") == ".state"
+    assert ws.reserved_tree_of(f"{name}-of-mine/x") is None
+    with pytest.raises(BadRequestError, match="reserved tree"):
+        await ws.write_file(f"{name}/x", b"made-up")
+
+    # A link to it: the runtime answers with the spelling the link was made with.
+    linked = AsyncMock(return_value=types.SimpleNamespace(path=f"{ws._workspace_root}/{name}/x"))
+    monkeypatch.setattr(sb, "stat", linked)
+    assert await ws.reserved_tree_of_resolved("link/x") == ".state"
+
+
+@pytest.mark.asyncio
+async def test_a_local_workspace_on_a_machine_reports_its_backend(tmp_path: Path) -> None:
+    """A template of kind ``local`` materialised on a remote machine (the
+    remote backend passes the template's kind): the workspace accepts the
+    kind and its status names it, not a container."""
+    sb = FakeSandbox(root=tmp_path)
+    ws = await SandboxWorkspace.materialise(
+        workspace_id="ws-local-1", template=_template(),
+        sandbox=sb, backend_kind="local",
+        runtime_meta=_runtime_meta(),
+    )
+    s = await ws.status()
+    assert isinstance(s, WorkspaceStatus)
+    assert s.backend == "local"
 
 
 @pytest.mark.asyncio

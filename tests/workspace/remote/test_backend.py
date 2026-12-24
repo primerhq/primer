@@ -24,6 +24,7 @@ from primer.model.workspace import (
     ContainerTemplateConfig,
     FileMount,
     LocalTemplateConfig,
+    MachineKind,
     RemoteWorkspaceConfig,
     WorkspaceProvider,
     WorkspaceProviderType,
@@ -51,15 +52,32 @@ async def storage(tmp_path):
 
 
 @contextlib.asynccontextmanager
-async def _joined(storage, tmp_path: Path, *, owner_url: Callable[[str], str] | None = None) -> AsyncIterator[Any]:
-    """A primer API with one machine connected to it: ``(api, the machine's workspaces, their folder)``."""
+async def _joined(
+    storage, tmp_path: Path, *, owner_url: Callable[[str], str] | None = None, kinds: list[MachineKind] | None = None,
+    hello_root: Any = ...,
+) -> AsyncIterator[Any]:
+    """A primer API with one machine connected to it: ``(api, the machine's workspaces, their folder)``.
+
+    ``hello_root`` passes through to ``runtime_server``: the one word the machine's runtime says its workspace
+    root is in its hello answer (the default: the real runtime, which says its own folder)."""
     root = tmp_path / "ws"
-    root.mkdir()
-    async with runtime_server(root) as runtime_url, primer(storage, owner_url=owner_url) as api:
+    root.mkdir(exist_ok=True)
+    server_kwargs = {} if hello_root is ... else {"hello_root": hello_root}
+    async with runtime_server(root, **server_kwargs) as runtime_url, primer(storage, owner_url=owner_url) as api:
         key = await machine(storage)
         workspaces = MachineStandIn(runtime_url)
+        if kinds is not None:
+            workspaces.machine_kinds = kinds
         async with running(api, key, tmp_path, workspaces):
             yield api, workspaces, root
+
+
+async def _report_sandbox(storage, level: str | None) -> None:
+    """The machine's row reports its confinement level (what the runner sends as ``report.sandbox``)."""
+    row = await storage.get_storage(RunnerMachine).get("remote-1")
+    assert row is not None
+    report = row.report.model_copy(update={"sandbox": level}) if row.report is not None else None
+    await storage.get_storage(RunnerMachine).update(row.model_copy(update={"report": report}))
 
 
 def _deps(api, *, own_url: str = "http://this-process.invalid", local: str | None = NOWHERE) -> RemoteDeps:
@@ -126,12 +144,158 @@ async def test_create_sends_a_bare_template_and_does_the_rest_over_the_link(stor
         assert await made.ping() is False, "a destroyed handle's connection is closed"
 
 
+async def test_a_create_size_reaches_the_machine_including_the_disk(storage, tmp_path) -> None:
+    """A disk chosen at create is part of the size on the wire: ``overrides.resources`` reaches the machine's
+    ``CreateParams.resources`` (the machine's policy caps it there; see tests/runner/test_kubernetes_workspaces.py
+    for the claim it lands in)."""
+    async with _joined(storage, tmp_path) as (api, workspaces, root), _backend(api) as backend:
+        template = _template(root)
+        overrides = WorkspaceTemplateOverrides(
+            resources=WorkspaceResourceOverrides(cpu_cores=2, memory_bytes=2 * 1024**3, disk_bytes=20 * 1024**3)
+        )
+        await backend.create(template, overrides=overrides, workspace_id="ws-1")
+        sent = workspaces.created[0]
+        assert (sent.resources.cpu_cores, sent.resources.memory_bytes, sent.resources.disk_bytes) == (
+            2, 2 * 1024**3, 20 * 1024**3,
+        )
+
+
 async def test_a_kind_the_machine_does_not_offer_is_refused_without_a_call(storage, tmp_path) -> None:
+    """The kind gate still stands: a machine whose report does not offer ``local`` refuses the create before any
+    call is made."""
     async with _joined(storage, tmp_path) as (api, workspaces, root), _backend(api) as backend:
         template = _template(root, backend=LocalTemplateConfig())
         with pytest.raises(ConfigError, match="mac-mini.*Not supported by this version"):
             await backend.create(template, workspace_id="ws-1")
         assert workspaces.created == []
+
+
+async def test_a_container_workspace_stays_container_whatever_the_machine_reports(storage, tmp_path) -> None:
+    """A container or k8s sandbox IS the boundary: the machine's ``report.sandbox`` speaks only about the
+    machine's LOCAL kind, so it never rides onto a container-kind workspace's sandbox. The field stays None (the
+    python toolset then labels it ``container``, the true word) through the create AND the re-attach."""
+    async with _joined(storage, tmp_path) as (api, _workspaces, root), _backend(api) as backend:
+        await _report_sandbox(storage, "bwrap")
+        made = await backend.create(_template(root), workspace_id="ws-1")
+        assert made.sandbox.machine_isolation_level is None
+
+        async with _backend(api) as second:
+            again = await second.get("ws-1", template=_template(root))
+            assert again is not None
+            assert again.sandbox.machine_isolation_level is None
+
+
+_KINDS_LOCAL = [MachineKind(kind="local", available=True), MachineKind(kind="container", available=True)]
+
+
+async def test_a_local_workspace_lives_where_the_runtime_says(storage, tmp_path) -> None:
+    """A LOCAL workspace's folder is the machine runtime's own: the runtime names it in its hello answer, and the
+    backend never asks the machine where it put things. The template's file lands under that root and the init
+    command runs in it, both over the stream, exactly as for a container."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
+        template = _template(
+            root,
+            backend=LocalTemplateConfig(),
+            files=[FileMount(path="seed.txt", source={"kind": "inline", "content": "seed"})],
+            init_commands=['printf %s "$SECRET_VALUE" > init.txt'],
+        )
+        made = await backend.create(template, workspace_id="ws-1")
+        assert made.sandbox.workspace_root == str(root)  # what the runtime said, not a default
+        assert (root / "seed.txt").read_text() == "seed"
+        assert (root / "init.txt").read_text() == ENV_VALUE
+        assert (await made.status()).backend == "local"
+
+
+async def test_a_second_process_reattaches_a_local_workspace_to_the_same_folder(storage, tmp_path) -> None:
+    """A restarted primer (a SECOND backend object, nothing cached) re-attaches the same local workspace and
+    lands on the same folder: the runtime's hello answer is the one source, and the row stores no root."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
+        await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
+        async with _backend(api) as second:
+            again = await second.get("ws-1", template=_template(root, backend=LocalTemplateConfig()))
+            assert again is not None
+            assert again.sandbox.workspace_root == str(root)
+            assert (await again.ping()) is True
+
+
+async def test_a_local_workspace_carries_the_level_its_machine_reported(storage, tmp_path) -> None:
+    """A LOCAL workspace runs on the machine's own confinement, so the backend (the one who knows the template)
+    passes the machine's reported level onto its sandbox. The re-attach carries the SAME word: the level comes
+    from the machine's report, not from the create."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
+        await _report_sandbox(storage, "bwrap")
+        made = await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
+        assert made.sandbox.machine_isolation_level == "bwrap"
+        assert (await made.status()).backend == "local"
+
+        async with _backend(api) as second:
+            again = await second.get("ws-1", template=_template(root, backend=LocalTemplateConfig()))
+            assert again is not None
+            assert again.sandbox.machine_isolation_level == "bwrap"
+
+
+@pytest.mark.parametrize("reported", ["firejail", None], ids=["unknown-word", "no-report"])
+async def test_a_local_workspace_on_a_machine_that_never_reported_a_level_carries_unavailable(
+    storage, tmp_path, reported: str | None
+) -> None:
+    """The label must never claim more than is true: a LOCAL workspace on a machine whose report names no level,
+    or a level primer does not know, carries ``unavailable``, never ``container`` -- its commands run under the
+    machine's own confinement, which primer cannot name."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
+        await _report_sandbox(storage, reported)  # the row's report: None when the machine never reported a level
+        made = await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
+        assert made.sandbox.machine_isolation_level == "unavailable"
+
+
+async def test_a_privileged_local_workspace_does_not_carry_the_machines_level(storage, tmp_path) -> None:
+    """A privileged local template runs unwrapped: the machine's confinement does not apply to it, so its sandbox
+    never claims the machine's level. The row's exec-isolation answers ``privileged``; the sandbox label names
+    ``unavailable``, the least-false word: primer cannot name an enforced confinement here."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
+        await _report_sandbox(storage, "bwrap")
+        made = await backend.create(
+            _template(root, backend=LocalTemplateConfig(privileged=True)), workspace_id="ws-1"
+        )
+        assert made.sandbox.machine_isolation_level == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["relative/path", "/workspace/../../etc", "/workspace/\nelsewhere", "/" + "x" * 4096, ""],
+    ids=["relative", "traversal", "control", "too-long", "empty"],
+)
+async def test_a_runtime_that_does_not_name_a_sane_root_is_refused_and_rolled_back(
+    storage, tmp_path, said: str
+) -> None:
+    """The runtime's hello word for its folder is untrusted (a machine is another process on someone else's
+    host): a relative path, one that escapes with ``..``, one with a control character, an over-long one, or an
+    empty one is refused in plain words naming the machine, and the create path runs the rollback -- the machine
+    has already made the workspace when the hello comes."""
+    kinds = _KINDS_LOCAL
+    async with _joined(
+        storage, tmp_path, kinds=kinds, hello_root=said
+    ) as (api, workspaces, root), _backend(api) as backend:
+        with pytest.raises(ConfigError) as refused:
+            await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
+        assert "mac-mini" in refused.value.message and "update primer-runner" in refused.value.message
+        await eventually(lambda: _seen(workspaces, "destroyed ws-1"))
+
+
+@pytest.mark.parametrize("said", ["/machine/says/other", None], ids=["runtime-says-other", "runtime-says-none"])
+async def test_a_container_workspace_keeps_its_own_workdir_what_the_runtime_says(
+    storage, tmp_path, said: str | None
+) -> None:
+    """A container or k8s workspace's root is the TEMPLATE's ``workdir`` (the machine ran inside it), never the
+    machine runtime's hello word: the template decides, whatever the machine says."""
+    kinds = _KINDS_LOCAL
+    async with _joined(storage, tmp_path, kinds=kinds, hello_root=said) as (api, _workspaces, root), _backend(api) as backend:
+        made = await backend.create(_template(root), workspace_id="ws-1")
+        assert made.sandbox.workspace_root == str(root), "the template's own"
 
 
 @pytest.mark.parametrize(

@@ -1,18 +1,15 @@
 """FastAPI REST API for the primer framework.
 
-Public surface:
+Public surface, each imported from its own module:
 
-* :func:`create_app` — production factory.
-* :func:`create_test_app` — test factory.
-* :class:`AppConfig` — env-var-driven configuration (DB params only;
+* :func:`primer.api.app.create_app`: production factory.
+* :func:`primer.api.app.create_test_app`: test factory.
+* :class:`primer.api.config.AppConfig`: env-var-driven configuration (DB params only;
   everything else lives in storage).
+
+Nothing is imported here: the machine program (``primer.runner``) reads the configuration model and must not load the
+server with it.
 
 See ``docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md``
 for the surrounding design.
 """
-
-from primer.api.app import create_app, create_test_app
-from primer.api.config import AppConfig
-
-
-__all__ = ["AppConfig", "create_app", "create_test_app"]

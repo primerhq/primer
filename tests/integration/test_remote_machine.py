@@ -256,8 +256,13 @@ async def _delete(site: Site) -> None:
     assert not list((site.runner.folder / "workspaces").glob("*")), "something is left in the runner's folder"
 
 
-def _check_secrets(site: Site) -> None:
-    """Neither process's log or command line holds a secret of the run. Only names are ever printed."""
+def _check_secrets(site: Site, *, invisible: set[str] | None = None) -> None:
+    """Neither process's log or command line holds a secret of the run. Only names are ever printed.
+
+    ``invisible`` names the secrets this kind carries somewhere no test can read (a local runtime's token goes
+    over standard input to the runtime process), so they are left out of the missing-value check. The container
+    test passes none and keeps checking every name.
+    """
     key = (site.runner.folder / "key.pem").read_text().splitlines()
     secrets = {
         "join token": site.join_tokens,
@@ -265,7 +270,8 @@ def _check_secrets(site: Site) -> None:
         "runtime token": site.runtime_tokens,
         "stream ticket": site.proxy.tokens - site.runtime_tokens,
     }
-    missing = sorted(name for name, values in secrets.items() if not values)
+    invisible = invisible or set()
+    missing = sorted(name for name, values in secrets.items() if not values and name not in invisible)
     assert missing == [], f"the test saw no value to look for: {missing}"
     logs = [site.primer.process.text(), site.runner.process.text(), site.runner.join_output]
     shown = [*site.primer.process.shown, *site.runner.process.shown]

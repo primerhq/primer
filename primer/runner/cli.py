@@ -39,6 +39,22 @@ if TYPE_CHECKING:  # never at the top: it brings the Docker adapter with it
 _SETTINGS_FILE = "runner.yaml"
 _KEY_FILE = "key.pem"
 _MACHINE_FILE = "machine.json"
+#: A new runner.yaml's kubernetes section, written as text so that it keeps its comments (yaml.safe_dump drops them).
+_KUBERNETES_SECTION = """\
+# Off by default: turning it on lends primer this user's cluster credentials.
+kubernetes:
+  enabled: false
+  # kubeconfig: ~/.kube/config  # required unless the runner runs inside the cluster
+  # context: my-context
+  # namespace: primer-workspaces  # required when enabled
+  # image_pull_secrets: []
+  # default_deny_egress: false
+  # allowed_images: null
+  # max_cpu_cores: 2
+  # max_memory_gb: 4
+  # max_disk_gb: 20
+  # allow_cluster_options: false
+"""
 
 app = typer.Typer(
     name="primer-runner",
@@ -137,8 +153,9 @@ def status(folder: Path = _FOLDER) -> None:
     typer.echo(f"Primer:  {settings.primer_url}")
     typer.echo("Offers:")
     for kind in asyncio.run(_kinds(settings, folder)):
-        reason = f": {kind.reason}" if kind.reason else ""
-        typer.echo(f"  {kind.kind:<11} {'available' if kind.available else 'not available' + reason}")
+        state = "available" if kind.available else "not available"
+        said = f": {kind.reason}" if kind.reason else ""
+        typer.echo(f"  {kind.kind:<11} {state}{said}")
 
 
 def _workspaces(settings: RunnerSettings, folder: Path) -> MachineWorkspaces:
@@ -155,6 +172,9 @@ async def _run(settings: RunnerSettings, identity: Identity, folder: Path) -> St
             loop.add_signal_handler(signum, stop.set)
     workspaces = _workspaces(settings, folder)
     try:
+        # The local kind tries the sandbox when it is first asked for. That runs a program, so it is done in a
+        # thread, and before there is a connection that has to be kept up.
+        await asyncio.to_thread(workspaces.sandbox)
         return await run_control(settings, identity, workspaces, stop=stop)
     finally:
         await workspaces.aclose()
@@ -224,7 +244,10 @@ def _settings_for(folder: Path, url: str, ca_file: Path | None) -> tuple[str | N
         if ca_file is not None:
             changes["ca_file"] = str(ca_file.expanduser().absolute())
         new = {**changes, **data, **changes}  # primer_url first in a new file
-        text = None if old is not None and new == data else yaml.safe_dump(new, sort_keys=False)
+        if old is None:
+            text = yaml.safe_dump(new, sort_keys=False) + _KUBERNETES_SECTION
+        else:
+            text = None if new == data else yaml.safe_dump(new, sort_keys=False)
         with tempfile.TemporaryDirectory() as staging:
             Path(staging, _SETTINGS_FILE).write_text(old if text is None else text)
             return text, load_settings(Path(staging))
@@ -242,7 +265,6 @@ def _default_settings(folder: Path) -> dict[str, Any]:
         "max_workspaces": 20,
         "local": {"enabled": True, "allow_privileged": False},
         "container": container,
-        "kubernetes": {"enabled": False},
     }
 
 

@@ -3,8 +3,8 @@
 ## 1. Purpose
 
 A person installs `primer-runner` on another machine, joins it to primer with a
-one-time token, and primer creates Docker workspaces on it that behave like
-today's Docker workspaces. This page states who dials whom, the one control
+one-time token, and primer creates local, Docker and Kubernetes workspaces on it
+that behave like the ones primer makes itself. This page states who dials whom, the one control
 connection and the per-workspace streams, what the machine's own settings allow,
 what happens when the machine is away, and what is logged.
 
@@ -23,7 +23,7 @@ flowchart LR
     end
     subgraph machine["the joined machine (primer-runner)"]
         control["control loop\n(run_control)"]
-        ws["MachineWorkspaces\n(Docker)"]
+        ws["MachineWorkspaces\n(local, Docker, Kubernetes)"]
     end
     control -- "1. dials, keeps one control connection" --> owner
     owner -- "challenge / hello / welcome / call / alive" --> control
@@ -98,7 +98,8 @@ to this one now).
 | The backend | `primer/workspace/remote/backend.py` | `RemoteWorkspaceBackend`, a plain `WorkspaceBackend` |
 | Coming back | `primer/workspace/remote/resume.py` | sessions that resume when a machine returns |
 | The runner's shell | `primer/runner/cli.py`, `control.py`, `settings.py`, `policy.py` | join, start, status; the control loop; the machine's settings; the policy |
-| The runner's workspaces | `primer/runner/workspaces.py`, `streams.py` | the durable record and the Docker workspaces; carrying a stream |
+| The runner's workspaces | `primer/runner/workspaces.py`, `streams.py` | the durable record and the order of the steps; carrying a stream |
+| The three kinds | `primer/runner/kinds/` (`base.py` is the contract), `policy*.py`, `local_runtime.py` | one driver and one policy check per kind: Docker, local, Kubernetes |
 
 ## 6. Wiring
 
@@ -119,7 +120,10 @@ One connection per open workspace. A call to `open_stream` asks the runner to
 dial a stream back to primer; the runner carries the workspace's runtime over
 it, whole on the runtime side and in pieces on primer's side. A stream is a
 connection of its own: it goes on when the control connection is lost or
-replaced. The owner adopts it with a stream ticket; another primer process
+replaced. The runtime's hello answer names its folder. Primer uses it for a local
+workspace, whose folder only the machine knows, so a restarted primer finds it again
+with nothing stored; it checks the path first, and for the other kinds the template's
+`workdir` counts. The owner adopts it with a stream ticket; another primer process
 reaches it over `owner_url` with an internal ticket.
 
 The owner and the other processes. The process that holds a machine's connection
@@ -151,7 +155,11 @@ works is the one the machine makes. Primer answers on it.
 The machine's policy wins. `runner.yaml` is the machine owner's contract with
 primer, in a file primer cannot change. Everything in it is refused with one
 `ValueError` naming the file and the key, never a validation dump. The machine
-reports which kinds it can run and why; primer offers only those.
+reports which kinds it can run and why; primer offers only those. A size chosen
+at create travels with the request, and the machine takes the smaller of it and
+its own cap. A `pvc_size` it cannot read while `kubernetes.max_disk_gb` is set
+is refused, never let through. `allowed_images` allows any image when the key is
+absent, and none when the list is empty.
 
 A refused or interrupted delete leaves the workspace as it was. `check_reachable`
 runs before the row is marked, so an offline machine never costs a session: the
@@ -202,6 +210,18 @@ counts this refusal as a miss: `WorkspaceRefusedError` (the base of
 it are forgotten, so the row stays as it is and misses from before and after an
 outage never add up. The workspace fails only after three ordinary misses
 (`_FAILS_BEFORE_FAILED`).
+
+Known limit on macOS: a program that detaches itself from the command that started
+it outlives the workspace. macOS has no process namespace, so stopping a local
+workspace ends the runtime's process group and the groups of its commands, and a
+program in a session of its own is in neither. It stays in the sandbox, but it keeps
+the network and can make the deleted folder again. Searching for such programs was
+rejected, because a process number can belong to somebody else by then. On Linux the
+sandbox's own process namespace ends everything.
+
+A kubeconfig stays where local workspaces cannot read it. The sandbox closes the home
+folder and the runner's folder, not the rest of the disk, so with both kinds switched on
+the runner refuses a `kubernetes.kubeconfig` that lies outside those two.
 
 What is logged and what never is. No join token, private key, stream ticket,
 internal ticket, runtime token or template environment value reaches a log line

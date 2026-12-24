@@ -9361,6 +9361,30 @@ export interface components {
             url_template: string;
         };
         /**
+         * K8sReachabilityPortForward
+         * @description Platform OUT of cluster -- reach a pod through ``kubectl port-forward``.
+         *
+         *     The platform runs ``kubectl --kubeconfig PATH [-n NS] port-forward pod/POD :5959`` on the machine it runs on and
+         *     dials the loopback port kubectl reports. Needs a ``kubeconfig`` connection: with an in-cluster or
+         *     service-account-token connection kubectl would need the token in a file or an argument, so the backend refuses
+         *     this form with a sentence naming the setting. If the platform process is killed outright (SIGKILL) its kubectl
+         *     processes keep running until their pod goes away or someone ends them, but they give nobody access, because the
+         *     runtime still asks for the token.
+         */
+        K8sReachabilityPortForward: {
+            /**
+             * @description Discriminator tag identifying this as kubectl port-forward reachability. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            kind: "port_forward";
+            /**
+             * Kubectl
+             * @description The kubectl executable the platform runs (name on PATH or a path).
+             * @default kubectl
+             */
+            kubectl: string;
+        };
+        /**
          * K8sToleration
          * @description One pod toleration (platform revamp 2026-10), written to ``spec.tolerations`` by the manifest builder.
          *
@@ -9586,7 +9610,7 @@ export interface components {
              * Reachability
              * @description How the platform reaches primer-runtime inside workspace pods.
              */
-            reachability: components["schemas"]["K8sReachabilityInCluster"] | components["schemas"]["K8sReachabilityIngress"] | components["schemas"]["K8sReachabilityGateway"];
+            reachability: components["schemas"]["K8sReachabilityInCluster"] | components["schemas"]["K8sReachabilityIngress"] | components["schemas"]["K8sReachabilityGateway"] | components["schemas"]["K8sReachabilityPortForward"];
             /**
              * Image Pull Secrets
              * @description Names of pre-created imagePullSecrets in the namespace.
@@ -9927,7 +9951,7 @@ export interface components {
             available: boolean;
             /**
              * Reason
-             * @description Why this kind is unavailable, shown to a person choosing a template; null when available.
+             * @description Why this kind is unavailable, or what an available one is limited to; null otherwise.
              */
             reason?: string | null;
         };

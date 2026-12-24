@@ -74,7 +74,13 @@ def _config():
 async def test_list_queries_live_cluster() -> None:
     """list() returns the set of workspace ids derived from the live
     primer-managed StatefulSets in the namespace -- a plain list[str]."""
+    from kubernetes_asyncio import client, config as kconfig
+
     from primer.workspace.k8s.backend import KubernetesWorkspaceBackend
+
+    # The kubeconfig path comes only from the setting; pass it to the loader explicitly.
+    await kconfig.load_kube_config(config_file=_kubeconfig_path())
+    api = client.CoreV1Api(client.ApiClient())
 
     backend = KubernetesWorkspaceBackend(_config())
     await backend.initialize()
@@ -87,3 +93,4 @@ async def test_list_queries_live_cluster() -> None:
         assert sorted(ids) == sorted(ids2)
     finally:
         await backend.aclose()
+        await api.api_client.close()
