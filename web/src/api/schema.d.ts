@@ -1183,12 +1183,12 @@ export interface paths {
          * Restore the default definitions of the seeded agents
          * @description Re-apply the DEFAULT prompt, grants, description and soft compaction of every seeded agent.
          *
-         *     The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed and
-         *     migrations 11, 15, 30, 34, 38 and 40 iterate too. Explicitly overwrites exactly those
+         *     The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed
+         *     iterates too. Explicitly overwrites exactly those
          *     rows and nothing else. The model profile each row runs under is
          *     PRESERVED: repointing the primer agent at a better model is a
          *     configuration choice, not a drift. The soft compaction setting is
-         *     restored the same way migration 40 gates it: only when the row's
+         *     restored only when the row's
          *     effective hard trigger is above the shipped 0.8 threshold, else the
          *     stored value stays (one INFO line names the agent and both values).
          */

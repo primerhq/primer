@@ -456,7 +456,7 @@ class LLMProvider(Grantable, Identifiable):
     # ModelProfile became the sole registry of what a provider can serve.
     # A provider row now carries connection config only; which models are
     # reachable through it is expressed by the ModelProfile rows pointing at
-    # it. See primer/model/model_profile.py and migration m002.
+    # it. See primer/model/model_profile.py.
     config: (
         OpenResponsesConfig
         | OpenChatConfig

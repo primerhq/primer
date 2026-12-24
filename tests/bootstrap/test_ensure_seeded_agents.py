@@ -6,11 +6,19 @@ else, and a deleted primer row is the only one the next pass repairs.
 """
 from __future__ import annotations
 
-from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
+import hashlib
+import json
+
+from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT, RESERVED_WORKSPACE_TEMPLATES
 from primer.bootstrap.primer_defaults import PRIMER_TOOLS, SEEDED_AGENT_FACTORIES
 from primer.bootstrap.seed import ensure_seeded_agents
 from primer.model.agent import Agent, SoftCompaction
 from primer.model.model_profile import ModelProfile
+from primer.model.workspace import WorkspaceTemplate
+
+#: sha256 of the description, the system prompt and the sorted tools of the
+#: definition the factory builds now.
+CURRENT_DIGEST = "a234b2d2df9a6083c0dc6b960a8f5a950df7866abeb39fde56b1e7f583f37aa7"
 
 #: The retired specialist ids: a fresh install must not seed them.
 RETIRED_SPECIALISTS = ("builder", "planner", "explorer", "tool-runner")
@@ -139,3 +147,43 @@ async def test_the_seed_iterates_the_factory_mapping(fake_storage_provider, monk
     assert await ensure_seeded_agents(fake_storage_provider) == list(SEEDED_AGENT_FACTORIES)
     probe_row = await fake_storage_provider.get_storage(Agent).get("probe-agent")
     assert probe_row.system_prompt == ["probe"]
+
+
+def test_the_current_definition_is_pinned():
+    """The ensure pass never overwrites a stored row, so a change to the
+    definition reaches fresh installs only unless a data migration moves the
+    rows that are still unedited."""
+    agent = SEEDED_AGENT_FACTORIES[RESERVED_PRIMER_AGENT]("p")
+    canonical = json.dumps(
+        [agent.description, list(agent.system_prompt), sorted(agent.tools)],
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == CURRENT_DIGEST, (
+        "The primer agent's shipped definition changed. Stored rows keep the old one: "
+        "add migration 50 or later that moves unedited rows, and freeze the previous "
+        "definition. Then update CURRENT_DIGEST."
+    )
+
+
+def test_the_factory_turns_end_at_a_finish_check_with_no_round_cap():
+    agent = SEEDED_AGENT_FACTORIES[RESERVED_PRIMER_AGENT]("p")
+    assert agent.turn_continuation_steps == 1
+    assert agent.max_tool_turns is None
+
+
+def test_seeded_agents_and_the_default_template_are_public_with_no_owner():
+    for factory in SEEDED_AGENT_FACTORIES.values():
+        access = factory("profile-1").access
+        assert access.public is True and access.owners == []
+    for spec in RESERVED_WORKSPACE_TEMPLATES.values():
+        access = WorkspaceTemplate(**spec).access
+        assert access.public is True and access.owners == []
+
+
+def test_the_current_definitions_carry_no_how_to():
+    """A fresh seed (and the reset) carries no /how-to: the definition points at the wiki."""
+    for agent_id, factory in SEEDED_AGENT_FACTORIES.items():
+        definition = factory("custom")
+        assert "/how-to" not in definition.description, agent_id
+        assert not any("/how-to" in line for line in definition.system_prompt), agent_id

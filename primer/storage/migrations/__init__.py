@@ -11,20 +11,20 @@ Three properties make this safe without a heavyweight migration framework:
   never raw SQL, so Postgres and SQLite behave identically with no
   duplicated statements. The cost is paged reads plus per-row updates,
   which is irrelevant at the scale of providers, agents, and collections.
-* **Idempotent.** Every migration is get-then-create, so a process death
-  mid-run re-runs harmlessly on the next boot.
+* **Idempotent.** A boot can be interrupted between the rows being rewritten
+  and the version being stamped, and the next boot runs the step again.
 * **Forward-only.** ``schema_version`` is stamped after each migration
   commits, so a crash resumes from the last completed version. Downgrades
   are not attempted; see :func:`run_migrations`.
 
-``SystemState.schema_version = N`` means migrations 1..N have been applied.
-The field defaults to ``1``, which correctly describes every install that
-predates this module (see :mod:`~primer.storage.migrations.m001_document_content`).
+The chain starts at :data:`BASELINE`, the version every 1.0 release ends at,
+and carries no steps below it. A database from before 1.0 is refused
+(:class:`DatabaseTooOldError`); primer 1.0.x upgrades it.
 
 To add a migration: create ``mNNN_<slug>.py`` exposing a class satisfying
-:class:`Migration`, then append an instance to :data:`MIGRATIONS`. The
-contract test in ``tests/storage/test_migrations.py`` pins that versions
-stay contiguous and unique.
+:class:`Migration`, numbered ``LATEST_VERSION + 1`` (the first one is 50),
+then append an instance to :data:`MIGRATIONS`. Rows are read with
+:mod:`primer.storage.migrations._rows`.
 """
 
 from __future__ import annotations
@@ -34,117 +34,22 @@ from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
 from primer.int.storage_provider import StorageProvider
-from primer.storage.migrations.m001_document_content import M001DocumentContent
-from primer.storage.migrations.m002_model_profiles import M002ModelProfiles
-from primer.storage.migrations.m003_session_cutover import M003SessionCutover
-from primer.storage.migrations.m004_document_slugs import M004DocumentSlugs
-from primer.storage.migrations.m005_document_directories import (
-    M005DocumentDirectories,
-)
-from primer.storage.migrations.m006_unified_search_grants import (
-    M006UnifiedSearchGrants,
-)
-from primer.storage.migrations.m007_aggregated_model_profiles import (
-    M007AggregatedModelProfiles,
-)
-from primer.storage.migrations.m008_embedding_provider_repair import (
-    M008EmbeddingProviderRepair,
-)
-from primer.storage.migrations.m009_docker_template_runtime_image import (
-    M009DockerTemplateRuntimeImage,
-)
-from primer.storage.migrations.m010_default_workspace import M010DefaultWorkspace
-from primer.storage.migrations.m011_seeded_agents_core_kit import (
-    M011SeededAgentsCoreKit,
-)
-from primer.storage.migrations.m012_workspace_template_snapshots import (
-    M012WorkspaceTemplateSnapshots,
-)
-from primer.storage.migrations.m013_hnsw_ef_search_default import (
-    M013HnswEfSearchDefault,
-)
-from primer.storage.migrations.m014_approval_twin_policies import (
-    M014ApprovalTwinPolicies,
-)
-from primer.storage.migrations.m015_seeded_agents_v3 import M015SeededAgentsV3
-from primer.storage.migrations.m016_admin_run_gates import M016AdminRunGates
-from primer.storage.migrations.m017_orphan_mcp_oauth_rows import (
-    M017OrphanMcpOAuthRows,
-)
-from primer.storage.migrations.m018_ungate_list_python_tools import (
-    M018UngateListPythonTools,
-)
-from primer.storage.migrations.m019_drop_chat_relay_mode import M019DropChatRelayMode
-from primer.storage.migrations.m020_harness_policy_rekey import (
-    M020HarnessPolicyRekey,
-)
-from primer.storage.migrations.m021_entity_ownership import M021EntityOwnership
-from primer.storage.migrations.m022_workspace_ownership import (
-    M022WorkspaceOwnership,
-)
-from primer.storage.migrations.m023_admin_default_workspace import (
-    M023AdminDefaultWorkspace,
-)
-from primer.storage.migrations.m024_cross_workspace_list_field import (
-    M024CrossWorkspaceListField,
-)
-from primer.storage.migrations.m025_collection_ownership import (
-    M025CollectionOwnership,
-)
-from primer.storage.migrations.m026_trigger_ownership import M026TriggerOwnership
-from primer.storage.migrations.m027_harness_ownership import (
-    M027HarnessOwnership,
-)
-from primer.storage.migrations.m028_infrastructure_public import (
-    M028InfrastructurePublic,
-)
-from primer.storage.migrations.m029_mcp_oauth_per_user import M029McpOAuthPerUser
-from primer.storage.migrations.m030_seeded_agents_v4 import M030SeededAgentsV4
-from primer.storage.migrations.m031_webhook_delivery_timestamps import (
-    M031WebhookDeliveryTimestamps,
-)
-from primer.storage.migrations.m032_mcp_exposure_mode import M032McpExposureMode
-from primer.storage.migrations.m033_internal_collections_admin_gates import (
-    M033InternalCollectionsAdminGates,
-)
-from primer.storage.migrations.m034_seeded_agents_v5 import M034SeededAgentsV5
-from primer.storage.migrations.m035_workspace_publish_gate import M035WorkspacePublishGate
-from primer.storage.migrations.m036_default_gates_disabled import M036DefaultGatesDisabled
-from primer.storage.migrations.m037_drop_read_doc_content import M037DropReadDocContent
-from primer.storage.migrations.m038_rename_operator_to_primer import M038RenameOperatorToPrimer
-from primer.storage.migrations.m039_primer_carry_forward import M039PrimerCarryForward
-from primer.storage.migrations.m040_seeded_agents_soft_compaction import (
-    M040SeededAgentsSoftCompaction,
-)
-from primer.storage.migrations.m041_primer_diagnose_and_repair import (
-    M041PrimerDiagnoseAndRepair,
-)
-from primer.storage.migrations.m042_retire_specialist_agents import (
-    M042RetireSpecialistAgents,
-)
-from primer.storage.migrations.m043_primer_long_horizon import (
-    M043PrimerLongHorizon,
-)
-from primer.storage.migrations.m044_primer_prompt_rewrite import (
-    M044PrimerPromptRewrite,
-)
-from primer.storage.migrations.m045_primer_report_back import (
-    M045PrimerReportBack,
-)
-from primer.storage.migrations.m046_primer_concise import (
-    M046PrimerConcise,
-)
-from primer.storage.migrations.m047_primer_waits import (
-    M047PrimerWaits,
-)
-from primer.storage.migrations.m048_primer_principles import (
-    M048PrimerPrinciples,
-)
-from primer.storage.migrations.m049_primer_kept_workspaces import (
-    M049PrimerKeptWorkspaces,
-)
+from primer.model.except_ import ConfigError
 
 logger = logging.getLogger(__name__)
+
+#: The schema version every 1.0 release ends at. There are no steps below it.
+BASELINE = 49
+
+
+class DatabaseTooOldError(ConfigError):
+    """The database never reached :data:`BASELINE`, so this build cannot upgrade it."""
+
+    def __init__(self, version: int) -> None:
+        super().__init__(
+            f"This database is older than primer 1.0 (schema version {version or 'none'}). "
+            "Start it once with primer 1.0.x, which upgrades it, then start this version. No data was changed."
+        )
 
 
 @runtime_checkable
@@ -159,61 +64,11 @@ class Migration(Protocol):
         ...
 
 
-#: Ordered registry. Index position is not significant; ``version`` is.
-MIGRATIONS: tuple[Migration, ...] = (
-    M001DocumentContent(),
-    M002ModelProfiles(),
-    M003SessionCutover(),
-    M004DocumentSlugs(),
-    M005DocumentDirectories(),
-    M006UnifiedSearchGrants(),
-    M007AggregatedModelProfiles(),
-    M008EmbeddingProviderRepair(),
-    M009DockerTemplateRuntimeImage(),
-    M010DefaultWorkspace(),
-    M011SeededAgentsCoreKit(),
-    M012WorkspaceTemplateSnapshots(),
-    M013HnswEfSearchDefault(),
-    M014ApprovalTwinPolicies(),
-    M015SeededAgentsV3(),
-    M016AdminRunGates(),
-    M017OrphanMcpOAuthRows(),
-    M018UngateListPythonTools(),
-    M019DropChatRelayMode(),
-    M020HarnessPolicyRekey(),
-    M021EntityOwnership(),
-    M022WorkspaceOwnership(),
-    M023AdminDefaultWorkspace(),
-    M024CrossWorkspaceListField(),
-    M025CollectionOwnership(),
-    M026TriggerOwnership(),
-    M027HarnessOwnership(),
-    M028InfrastructurePublic(),
-    M029McpOAuthPerUser(),
-    M030SeededAgentsV4(),
-    M031WebhookDeliveryTimestamps(),
-    M032McpExposureMode(),
-    M033InternalCollectionsAdminGates(),
-    M034SeededAgentsV5(),
-    M035WorkspacePublishGate(),
-    M036DefaultGatesDisabled(),
-    M037DropReadDocContent(),
-    M038RenameOperatorToPrimer(),
-    M039PrimerCarryForward(),
-    M040SeededAgentsSoftCompaction(),
-    M041PrimerDiagnoseAndRepair(),
-    M042RetireSpecialistAgents(),
-    M043PrimerLongHorizon(),
-    M044PrimerPromptRewrite(),
-    M045PrimerReportBack(),
-    M046PrimerConcise(),
-    M047PrimerWaits(),
-    M048PrimerPrinciples(),
-    M049PrimerKeptWorkspaces(),
-)
+#: Ordered registry, from ``BASELINE + 1`` on. Index position is not significant; ``version`` is.
+MIGRATIONS: tuple[Migration, ...] = ()
 
-#: Highest version this build knows how to apply.
-LATEST_VERSION: int = len(MIGRATIONS)
+#: Highest version this build knows how to apply: the last migration's, or the baseline when there is none (never ``len``).
+LATEST_VERSION: int = max((m.version for m in MIGRATIONS), default=BASELINE)
 
 
 async def is_fresh_install(sp: StorageProvider) -> bool:
@@ -261,6 +116,22 @@ async def is_fresh_install(sp: StorageProvider) -> bool:
     return True
 
 
+def _require_baseline(version: int) -> None:
+    if version < BASELINE:
+        raise DatabaseTooOldError(version)
+
+
+async def check_database(sp: StorageProvider) -> bool:
+    """Whether the database is a new install; raises :class:`DatabaseTooOldError` for one older than :data:`BASELINE`.
+
+    Changes no data, so a caller can refuse before it writes anything.
+    """
+    fresh = await is_fresh_install(sp)
+    if not fresh:
+        _require_baseline((await sp.get_system_state()).schema_version or 0)
+    return fresh
+
+
 async def run_migrations(
     sp: StorageProvider, *, is_fresh_install: bool,
 ) -> int:
@@ -270,6 +141,9 @@ async def run_migrations(
     :data:`LATEST_VERSION` rather than running the chain against an empty
     database. ``is_fresh_install`` is decided by the caller with
     :func:`is_fresh_install` (from the data, not the bootstrap marker alone).
+
+    A database older than :data:`BASELINE` raises :class:`DatabaseTooOldError`
+    and nothing is applied.
 
     When the database reports a version NEWER than this build understands,
     the runner logs a warning and returns without touching anything. Primer
@@ -298,6 +172,8 @@ async def _run_locked(sp: StorageProvider, *, is_fresh_install: bool) -> int:
             extra={"schema_version": LATEST_VERSION},
         )
         return LATEST_VERSION
+
+    _require_baseline(current)
 
     if current > LATEST_VERSION:
         logger.warning(
@@ -329,13 +205,25 @@ async def _run_locked(sp: StorageProvider, *, is_fresh_install: bool) -> int:
 async def prepare_storage(sp: StorageProvider) -> int:
     """The storage preamble of every boot, ``primer api`` and ``primer init`` alike (GR-8).
 
-    Ensures the content and event stores' schemas, then applies the pending
-    migrations, or baselines a fresh install to :data:`LATEST_VERSION`.
-    Returns the resulting schema version.
+    Refuses a database older than :data:`BASELINE` first, then ensures the
+    content and event stores' schemas and applies the pending migrations, or
+    baselines a fresh install to :data:`LATEST_VERSION`. Returns the resulting
+    schema version.
     """
+    fresh = await check_database(sp)
     await sp.get_content_store().ensure_schema()
     await sp.get_event_store().ensure_schema()
-    return await run_migrations(sp, is_fresh_install=await is_fresh_install(sp))
+    return await run_migrations(sp, is_fresh_install=fresh)
 
 
-__all__ = ["LATEST_VERSION", "MIGRATIONS", "Migration", "is_fresh_install", "prepare_storage", "run_migrations"]
+__all__ = [
+    "BASELINE",
+    "LATEST_VERSION",
+    "MIGRATIONS",
+    "DatabaseTooOldError",
+    "Migration",
+    "check_database",
+    "is_fresh_install",
+    "prepare_storage",
+    "run_migrations",
+]

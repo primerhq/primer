@@ -89,11 +89,6 @@ toolset never wait on or write each other's row.
   and the catalogue card's sign-in pill (`TS_cardAuthStatus`).
 - `primer/model/mcp_oauth.py` defines the stored rows and the typed
   sign-in-required error.
-- `primer/storage/migrations/m017_orphan_mcp_oauth_rows.py` removes the sign-ins
-  that toolsets deleted before #852 left behind.
-- The per-user OAuth migration (currently
-  `primer/storage/migrations/m029_mcp_oauth_per_user.py`) turns the shared browser
-  token sets of an upgraded install into per-person ones.
 
 ## 5. Data model
 
@@ -178,30 +173,10 @@ pending sign-ins): the REST delete and the
 system `delete_toolset` tool through `ToolsetOAuthService.forget` (the tool forgets
 before it deletes the row, and a forget that fails answers `storage-error` and
 leaves the toolset in place), built on the store's keyless `forget_sign_in`. A toolset created
-again under the same id is never connected on the deleted one's sign-in. The
-system tool and the harness paths kept the sign-in before #852, so migration 17
-(`primer/storage/migrations/m017_orphan_mcp_oauth_rows.py`, ticket 01a16a36)
-deletes, on an upgraded install, every token row, registered client and pending
-sign-in whose toolset no longer exists. It never touches a row whose toolset
-exists (read through its own frozen view, so a stored toolset of an older shape
-still counts) or a pending sign-in that names no toolset, and a second run
-deletes nothing more. The keyless `forget_user_sign_ins(storage_provider, user_id)`
+again under the same id is never connected on the deleted one's sign-in.
+The keyless `forget_user_sign_ins(storage_provider, user_id)`
 removes one person's token rows and pending sign-ins on every toolset (the shared
 rows and registered clients stay), for removing a user.
-
-The per-user OAuth migration (`M029McpOAuthPerUser` in
-`primer/storage/migrations/m029_mcp_oauth_per_user.py` at the time of writing) makes
-an upgraded install's sign-ins per person. A browser token set stored under the bare
-toolset id moves, with its sealed tokens as stored, to the user whose id its
-`connected_by` is, else to the enabled admin whose username it is, else to the
-first enabled admin (the oldest); with no enabled admin (the auth-disabled shape
-has no users at all) it stays under the bare id. Not the
-toolset's owner: the token is an upstream account, and handing it to someone who
-never held it would be an escalation through a credential. Client-credentials rows
-stay the shared row. Every token row is stamped with `toolset_id` and `user_id`,
-every pending sign-in is dropped (ten-minute TTL), registered clients are left
-alone, every row is read before any is written, and a second run changes nothing.
-Every other user's runs then ask that user to sign in.
 
 Changing an OAuth toolset's URL or any OAuth setting requires an admin. An accepted
 change signs the toolset out, even when the typed secret makes the change safe from
@@ -382,8 +357,7 @@ does not apply `HTTP(S)_PROXY` to these calls.
 refresh races, bearer retry, provider preflight, and retired-library imports;
 `tests/toolset/oauth/test_per_user_tokens.py` covers per-person token sets (whose
 token a call or listing sends, no person no token, the shared rows, per-row lease
-and lock, forget rules), and `tests/storage/test_m029_mcp_oauth_per_user.py` the
-migration.
+and lock, forget rules).
 `tests/api/test_mcp_oauth_routes.py` covers browser and JSON callbacks, state
 failures, status, and disconnect; `tests/api/test_mcp_oauth_per_user_routes.py` who
 may start, read and end a sign-in (a grantee, a public-tool user, a stranger's 404,

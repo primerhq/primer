@@ -40,8 +40,7 @@ seeding retains the normal full-API behavior and stamp/degraded-build guards.
 One ensure-pass rule is worth stating here, because it differs between a new and an old install. The default workspace is
 named by `SystemState.default_workspace_id`: a fresh install creates `prime` and records it (before the row exists, so a delete
 can never slip through a gap), while an existing install keeps its own workspace id (`primer`) and has it adopted, recorded
-and renamed `prime` for display, once, by migration 10 or, on a database whose migrations were baselined (`auto_bootstrap:
-false`), by the pass itself. `POST /v1/setup/seed` runs the same pass with the configured `default_workspace_template`.
+and renamed `prime` for display, once, by the pass itself. `POST /v1/setup/seed` runs the same pass with the configured `default_workspace_template`.
 
 Two design constraints shape the whole subsystem:
 

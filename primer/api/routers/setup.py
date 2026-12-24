@@ -100,12 +100,12 @@ async def seed_now(request: Request) -> dict:
 async def reset_agents(request: Request) -> dict:
     """Re-apply the DEFAULT prompt, grants, description and soft compaction of every seeded agent.
 
-    The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed and
-    migrations 11, 15, 30, 34, 38 and 40 iterate too. Explicitly overwrites exactly those
+    The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the seed
+    iterates too. Explicitly overwrites exactly those
     rows and nothing else. The model profile each row runs under is
     PRESERVED: repointing the primer agent at a better model is a
     configuration choice, not a drift. The soft compaction setting is
-    restored the same way migration 40 gates it: only when the row's
+    restored only when the row's
     effective hard trigger is above the shipped 0.8 threshold, else the
     stored value stays (one INFO line names the agent and both values).
     """
@@ -137,7 +137,7 @@ async def _patch_reset_fields(agents, existing: Agent, default_row: Agent) -> No
     """Write the reset fields, fenced on ``access.rev`` so a share landing since the read is not overwritten (GS-22).
 
     The three definition fields always ride; the soft compaction setting
-    rides too, gated exactly like migration 40's skip: it is written when
+    rides too, but gated: it is written when
     the row's effective hard trigger (``compaction_trigger_ratio``, or
     0.90 when unset) is above the shipped 0.8 threshold, and a row it
     withholds is left as stored (below the threshold the setting would be

@@ -10,10 +10,9 @@ operator's main session usually runs at its creator's) walked around the approva
 
 The table below is every such tool (the completeness test reads the live listings of every built-in toolset). Each is called by an admin-role run
 through every door a model has to it, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass): directly
-through the tool manager and through ``system__call_tool``, each also under the retired ``_system`` spelling. Two worlds: a FRESH install (the
-ensure pass seeds every gate) and an UPGRADED one (it holds only the 18 policies #851 seeded; the boot runs the migrations, then the ensure
-pass). Every call must park on the seeded policy of its own key before anything is written. Over MCP, which has no park, every one of them is
-refused as ``approval_required``. The shipped rows seed disabled (no tool is approval-gated by default), so the tests that park or are refused
+through the tool manager and through ``system__call_tool``, each also under the retired ``_system`` spelling, on a fresh install (the ensure
+pass seeds every gate). Every call must park on the seeded policy of its own key before anything is written. Over MCP, which has no park, every
+one of them is refused as ``approval_required``. The shipped rows seed disabled (no tool is approval-gated by default), so the tests that park or are refused
 over MCP put their own row back on first, and every call must then park on the enabled policy of its own key before anything is written.
 
 The toolset writes are gated on the BODY: an http or sse MCP toolset still runs ungated, a body that turns an http toolset into a stdio or python
@@ -38,12 +37,11 @@ from primer.model.chat import ToolCallPart
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.providers.toolset import Toolset
-from primer.model.tool_approval import RequiredApprovalConfig, ToolApprovalPolicy
+from primer.model.tool_approval import ToolApprovalPolicy
 from primer.model.yield_ import YieldToWorker
 from primer.session.approvers import ADMIN_ONLY_SPEC
-from primer.storage.migrations import LATEST_VERSION, run_migrations
 from primer.storage.sqlite import SqliteStorageProvider
-from primer.toolset.crud import CRUD_TOOL_NAMES, CRUD_TWINS, DEFAULT_GATED_TOOLS, build_crud_toolset
+from primer.toolset.crud import DEFAULT_GATED_TOOLS, build_crud_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.toolset_checks import launches_a_command, runs_python
 from primer.toolset.trigger import build_trigger_toolset_provider
@@ -98,10 +96,6 @@ _DOORS = {
 # The tools the table must cover, by name, in every built-in toolset: a policy write, a toolset write.
 _GATED_NAME = re.compile(r"^((create|update|delete)_tool_approval_polic(y|ies)|(create|update)_toolset)$")
 
-# What #851 seeded, the whole gate set of an install at schema version 15, the last before these gates.
-_GATES_OF_851 = (*(("crud", name) for name in CRUD_TOOL_NAMES), *CRUD_TWINS)
-
-
 class _Session:
     session_id = "sess-1"
     workspace_id = "ws-1"
@@ -109,24 +103,12 @@ class _Session:
     workspace_tools: list = []
 
 
-async def _world(tmp_path: Path, kind: str):
-    """The storage, registry, toolsets and resolver of an install that is ``fresh`` or ``upgraded`` (see the module docstring), with the rows the
-    table's calls would change: an http toolset."""
-    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / f"{kind}.sqlite"))
+async def _world(tmp_path: Path):
+    """The storage, registry, toolsets and resolver of a fresh install, with the row the table's calls would change: an http toolset."""
+    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "gates.sqlite"))
     await sp.initialize()
     await sp.get_content_store().ensure_schema()
-    if kind == "fresh":
-        await ensure_crud_approval_policies(sp)
-    else:
-        store = sp.get_storage(ToolApprovalPolicy)
-        for toolset_id, tool_name in _GATES_OF_851:
-            await store.create(
-                ToolApprovalPolicy(id=default_policy_id(toolset_id, tool_name), toolset_id=toolset_id, tool_name=tool_name, approval=RequiredApprovalConfig()),
-            )
-        await sp.set_bootstrap_completed(datetime.now(UTC))
-        await sp.set_schema_version(15)
-        assert await run_migrations(sp, is_fresh_install=False) == LATEST_VERSION
-        await ensure_crud_approval_policies(sp)
+    await ensure_crud_approval_policies(sp)
     await sp.get_storage(Toolset).create(Toolset.model_validate(HTTP))
     registry = ProviderRegistry(
         sp, llm_factory=lambda p: object(), embedder_factory=lambda p: object(),
@@ -181,9 +163,8 @@ def _cases():
 
 
 @pytest.mark.parametrize("toolset_id, tool_name, arguments, gate, door", list(_cases()))
-@pytest.mark.parametrize("kind", ["fresh", "upgraded"])
-async def test_an_admin_run_parks_on_the_seeded_gate_before_anything_is_written(tmp_path, kind, toolset_id, tool_name, arguments, gate, door):
-    sp, registry, toolsets, resolver = await _world(tmp_path, kind)
+async def test_an_admin_run_parks_on_the_seeded_gate_before_anything_is_written(tmp_path, toolset_id, tool_name, arguments, gate, door):
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         expected_id = default_policy_id(toolset_id, tool_name)
         # No tool is approval-gated by default; the park this test proves is put on first.
@@ -222,7 +203,7 @@ async def test_only_an_admin_may_decide_an_admin_tier_gate(tmp_path, toolset_id,
     from primer.session.approvers import ApproverRefusedError, may_decide
     from tests.conftest import _FakeStorageProvider
 
-    sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
         with pytest.raises(YieldToWorker) as parked:
@@ -270,7 +251,7 @@ async def test_only_an_admin_may_decide_an_admin_tier_gate(tmp_path, toolset_id,
 @pytest.mark.parametrize("tool_name, arguments", [(n, a) for _, n, a in UNGATED_TOOLSET_WRITES], ids=[c for c, _, _ in UNGATED_TOOLSET_WRITES])
 async def test_a_toolset_write_that_runs_no_code_on_the_host_is_not_gated(tmp_path, tool_name, arguments, door):
     """The gate is on the body: an admin-role run writes an http or sse MCP toolset, or moves one to another URL, without an approval card."""
-    sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         result = await _manager(toolsets, resolver, registry).execute(_call(door, "system", tool_name, arguments))
 
@@ -286,7 +267,7 @@ async def test_a_toolset_write_that_runs_no_code_on_the_host_is_not_gated(tmp_pa
 async def test_a_body_that_stops_or_runs_no_code_runs_ungated_end_to_end(tmp_path, case, door):
     """Review of #860, R860-9: the gate reads the body, so an update that turns a stdio toolset into an http one (it starts nothing) and an
     internal toolset run without an approval card, through every door, and are stored."""
-    sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         if case == "stdio-to-http-update":
             await sp.get_storage(Toolset).create(Toolset.model_validate(STDIO))
@@ -312,7 +293,7 @@ async def test_a_body_that_stops_or_runs_no_code_runs_ungated_end_to_end(tmp_pat
 async def test_a_disabled_shipped_gate_lets_the_call_run(tmp_path, toolset_id, tool_name, arguments):
     """R860-9: the shipped gates are ordinary rows; an operator who disables one lets an admin-role run make the write without a card (a delete
     is written again by the next boot, so disabling is the way to turn one off; docs/agents/tool-approval.md)."""
-    sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         store = sp.get_storage(ToolApprovalPolicy)
         gate = await store.get(default_policy_id(toolset_id, tool_name))
@@ -341,33 +322,14 @@ async def test_the_table_is_every_policy_and_toolset_write_in_every_built_in_too
     assert found <= set(DEFAULT_GATED_TOOLS)
 
 
-async def test_both_worlds_end_with_the_same_admin_run_gates(tmp_path):
-    """An upgraded install that never touched its policies holds exactly the gates a fresh install is seeded with.
-    Frozen migrations 16 and 20 leave the harness lifecycle rows on an upgraded install (the feature no longer seeds
-    them fresh); those orphans are history, not part of the same-gates contract, so both sides drop them here."""
-    shapes: dict[str, list] = {}
-    ids: dict[str, set] = {}
-    for kind in ("fresh", "upgraded"):
-        sp, *_ = await _world(tmp_path, kind)
-        try:
-            rows = await all_storage_rows(sp.get_storage(ToolApprovalPolicy))
-            # The frozen migration m035 still seeds the removed system::publish_service policy on upgraded
-            # installs; the row is inert (no tool or startup check reads it), so it stays out of the pin.
-            rows = [p for p in rows if (p.toolset_id, p.tool_name) != ("system", "publish_service")]
-            # The frozen migration m016 still seeds the three removed harness lifecycle policies on upgraded
-            # installs; the rows are inert (no tool or startup check reads them), so they stay out of the pin.
-            rows = [p for p in rows if p.toolset_id != "harness"]
-            shapes[kind] = sorted(
-                (p.toolset_id, p.tool_name, p.enabled, repr(p.approval.model_dump(mode="json")), repr(p.approvers and p.approvers.model_dump()))
-                for p in rows
-            )
-            ids[kind] = {p.id for p in rows}
-        finally:
-            await sp.aclose()
-    assert shapes["fresh"] == shapes["upgraded"]
-    assert {(t, n) for _, t, n, _, _ in GATED} <= {(t, n) for t, n, *_ in shapes["fresh"]}
-    assert ids["fresh"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
-    assert ids["upgraded"] == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
+async def test_a_fresh_install_seeds_every_admin_run_gate_at_its_own_id(tmp_path):
+    sp, *_ = await _world(tmp_path)
+    try:
+        rows = await all_storage_rows(sp.get_storage(ToolApprovalPolicy))
+    finally:
+        await sp.aclose()
+    assert {(t, n) for _, t, n, _, _ in GATED} <= {(p.toolset_id, p.tool_name) for p in rows}
+    assert {p.id for p in rows} == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
 
 
 # ---- the toolset gate cannot be walked around by spelling the body differently ---------------------------------------------------------------------
@@ -451,7 +413,7 @@ async def test_no_spelling_of_a_body_that_runs_code_gets_past_the_shipped_gate(t
 async def test_over_mcp_every_gated_write_is_refused_as_approval_required(tmp_path, toolset_id, tool_name, arguments):
     from primer.mcp.dispatch import NotExposed, _enforce_approval_gate
 
-    sp, registry, _toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, _toolsets, resolver = await _world(tmp_path)
     try:
         await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
         deps = SimpleNamespace(approval_resolver=resolver, provider_registry=registry)
@@ -494,7 +456,7 @@ async def _card(tmp_path, toolset_id: str, tool_name: str, arguments: dict, put_
     """
     from primer.api.routers.workspaces import _approval_preview, _preview_stamp
 
-    sp, registry, toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
         # No tool is approval-gated by default; the card this test draws needs the park the gate under test provides.
         await _enable(sp, toolset_id, tool_name, default_policy_id(toolset_id, tool_name))
@@ -607,7 +569,7 @@ async def test_call_tool_with_no_context_evaluates_the_gate_like_the_direct_door
 
     from primer.agent.tool_manager import invoke_one
 
-    sp, _registry, toolsets, _resolver = await _world(tmp_path, "fresh")
+    sp, _registry, toolsets, _resolver = await _world(tmp_path)
     try:
         await _enable(sp, "system", "create_toolset", default_policy_id("system", "create_toolset"))
         result = await invoke_one(
@@ -632,7 +594,7 @@ async def test_over_the_mcp_endpoint_an_admin_caller_is_refused_every_gated_writ
     from primer.mcp.exposure import ExposureDeps, update_exposure
     from primer.model.principal import Principal
 
-    sp, registry, _toolsets, resolver = await _world(tmp_path, "fresh")
+    sp, registry, _toolsets, resolver = await _world(tmp_path)
     try:
         for ts, tn in {(t, n) for _c, t, n, _a, _g in GATED}:
             await _enable(sp, ts, tn, default_policy_id(ts, tn))

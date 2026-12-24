@@ -132,7 +132,7 @@ To make another entity kind owned:
 4. Give its tools the same rules: `_crud_tools_for(..., owned=True)` for generated CRUD tools, `person_for_tool(ctx)`
    plus `require` / `visible_predicate` for hand-written ones, and add the kind to `_KINDS` in
    `primer/toolset/_system_access.py`.
-5. Add a forward-only migration that gives existing rows an owner, the way migrations 21 and 22 do.
+5. Add a forward-only migration (see [storage](storage.md#data-migrations)) that gives existing rows an owner.
 
 To add a route or tool that acts on something inside a workspace, give it no access of its own: call
 `require_session(sp, person, session_id, level)` or `require_workspace(sp, person, workspace_id, level)` before
@@ -180,11 +180,7 @@ person per request; tools read it from the `ToolContext` or, over MCP, from `pri
 filter compiles to `data->'access'->'members' ? $n` on Postgres, served by the GIN index; SQLite installs scan. A
 workspace create (REST and the `create_workspace` tool, through `WorkspaceRegistry.create`) stamps
 `Access.owned_by(<creator>)`; an id-less admin or system caller writes an unowned row. Access in a create or update body
-is ignored. Migration 21 (`primer/storage/migrations/m021_entity_ownership.py`) stamps the first admin as owner of rows created
-before access control, and makes the seeded agents and template public. Migration 28
-(`primer/storage/migrations/m028_infrastructure_public.py`) makes every existing model profile and provider with no
-sharing public, on the seven grantable tables (a row that already carries grants or `public` is left alone, so a re-run
-never undoes an admin's choice). A delete refused because another row references the entity (409 `in_use_by`, REST and
+is ignored. The seeded agents and the default template are created public and owned by no one. A delete refused because another row references the entity (409 `in_use_by`, REST and
 the system delete tools alike) names that row and its kind only when the caller can read it (a session through its
 workspace, a subscription through its trigger and reach, any other row through its own access); otherwise it says
 `in_use_by: 1 other entity references '<id>'` (`referenced_by_text` in `primer/storage/references.py`).
@@ -310,31 +306,11 @@ policy; a human REST click uses the same route without a tool approval ceremony.
 scenarios on SQLite and gated PostgreSQL. Its PostgreSQL parameters belong to the existing mandatory storage CI suite;
 the gate and skip-as-failure guard ensure they execute there.
 
-### 6.6 Migrations
+### 6.6 Rows from before access control
 
-- Migration 21 (`m021_entity_ownership.py`) stamps the first admin as owner of agents, graphs, toolsets, templates and
-  channels created before access control, and makes the seeded agents and template public.
-- Migration 22 (`m022_workspace_ownership.py`) gives every workspace with no owners, grants or `public` the first admin
-  as sole owner, private, the prime or legacy default included; with no admin the rows stay as they are.
-- Migration 23 (`m023_admin_default_workspace.py`) records the install-wide default workspace as the first admin's
-  `default_workspace_id`, unless that admin already has one or another user owns or records it.
-- Migration 24 (`m024_cross_workspace_list_field.py`) stamps `workspace_id` on external tool calls and tool approval
-  records from their session, so the cross-workspace lists can filter in storage (6.7).
-- Migration 25 (`m025_collection_ownership.py`) gives an ownerless collection to the first enabled admin, makes `system`
-  public and leaves `_internal_*` unset (6.13).
-- Migration 26 (`m026_trigger_ownership.py`) gives an ownerless trigger to the user behind its run-as owner (else the
-  first enabled admin), and an ownerless subscription its trigger's run-as owner, disabled (6.13).
-- Migration 27 (`m027_harness_ownership.py`) gives an ownerless harness to the first enabled admin, and every installed
-  row a copy of its harness's access (6.13).
-- Migration 28 (`m028_infrastructure_public.py`) makes every existing model profile and provider with no sharing public,
-  on the seven grantable tables; a row that already carries grants or `public` is left alone, so a re-run never undoes an
-  admin's choice (6.16).
-- Migration 29 (`m029_mcp_oauth_per_user.py`) makes a browser MCP sign-in per person: each token row that names no user
-  moves to the user who connected it (`connected_by`), else the enabled admin whose username it is, else the first
-  enabled admin (never the toolset's owner: the token is an upstream account); a client-credentials sign-in stays the
-  shared row under the bare toolset id (6.21).
-- "The first admin" of migrations 21 to 23 is the oldest ENABLED admin, as in migrations 25 to 27: a disabled admin is
-  skipped. An install that ran them before this rule keeps what they wrote (there is no re-run).
+Rows created before access control got their owners, and the model profiles and providers that existed became public,
+when the database was upgraded to 1.0. A database older than 1.0 is refused at boot, and primer 1.0.x upgrades it (see
+[storage](storage.md#data-migrations)).
 
 ### 6.7 Cross-workspace lists and open connections
 
@@ -342,7 +318,7 @@ The cross-workspace lists (`GET /v1/sessions`, `POST /v1/sessions/find`, `GET /v
 /v1/yields/pending`, `GET /v1/external_tool_calls`, `GET /v1/tool_approval/records`) are scoped: for a non-admin,
 `scope_to_readable_workspaces` (`primer/access/workspaces.py`) ANDs `workspace_id IN <readable workspaces>` into the query,
 so pages, totals and the recent window count only what the caller reads; external tool calls and approval records carry
-`workspace_id` (migration 24 backfills it from their session; a row whose session was gone stays `None`, visible to admins
+`workspace_id` (taken from their session; a row whose session was gone at the 1.0 upgrade stays `None`, visible to admins
 only). A live tap or terminal connection is checked when it opens and again while it lives (`WorkspaceAccessWatch` in
 `primer/access/workspaces.py`, a primary-key read of the workspace row, the level re-judged only when its `access.rev`
 moved): the tap before every batch and keepalive and at most once a second between deltas, the terminal before every
@@ -351,7 +327,7 @@ input. Once the person no longer holds the level the connect needed, the tap sen
 without passing that input on. A turn already running when a grant is revoked runs to its end, its
 in-session file tools included; the next turn or resume is refused (6.3).
 
-Subsections 6.8 to 6.13 describe Phase 3 (collections, triggers and channel triggers), numbered after the Phase 2
+Subsections 6.8 to 6.12 describe Phase 3 (collections, triggers and channel triggers), numbered after the Phase 2
 subsections (workspaces and what inherits from them, the turn person, events, the per-user default workspace); 6.14 to 6.19
 describe Phase 4 (run identity, the tool list, grantable infrastructure, use checks, global settings and the console).
 
@@ -409,7 +385,7 @@ the lower of their current roles (`principal_for_fire`, `primer/trigger/owner.py
 run-as owner and acts as themselves; a save that changes the run-as owner of a webhook trigger mints a new token.
 `view_for` still masks the webhook token and reduces the owner to `display` and `role` for anyone but the run-as owner
 or an admin. A subscription with no owner is refused at fire time (`refuse_fire_out_of_reach`, error code
-`target_out_of_reach`; fail closed: the migration gave every legacy row an owner and disabled it until that owner
+`target_out_of_reach`; fail closed: the 1.0 upgrade gave every legacy subscription an owner and disabled it until that owner
 re-enables it), and an admin or system owner passes that check without a workspace lookup.
 
 ### 6.11 Channel triggers
@@ -431,20 +407,6 @@ an owner's sharing change made in between is never undone:
 | The search lifecycle (`_write_search`), internal-collection materialisation, the system wiki's title | `write_collection_fields` |
 | The system wiki's `public` | a rev-guarded `patch_if` of `access` |
 | A fire's bookkeeping (`last_fired_*`), the trigger claim release (`enabled`, `next_fire_at`) | `write_trigger_fields` |
-
-### 6.13 Phase 3 migrations
-
-Phase 2 owns migrations 22 to 24 (6.6), so Phase 3's follow them.
-
-- `m025_collection_ownership` (migration 25): an unset collection is owned by the first enabled admin, `system` becomes public,
-  `_internal_*` stays unset (admin-only).
-- `m026_trigger_ownership` (migration 26): an unset trigger is owned by the user behind its run-as owner (a token resolves to its user),
-  else the first enabled admin. An ownerless subscription gets its trigger's run-as owner (the first admin when the
-  trigger has none) so that owner can see it, and is DISABLED: nobody recorded who saved it, and any adopted identity
-  would give a possibly planted row the owner's role and reach (their private workspaces and sessions). The trigger's
-  owner re-enables it with an ordinary update, which needs full and makes the re-enabler its owner.
-- `m027_harness_ownership` (migration 27): an unset harness is owned by the first enabled admin; every installed row takes a copy of
-  its harness's access.
 
 ### 6.14 Run identity
 
@@ -519,7 +481,7 @@ fetch, speech and artifact storage providers stay global settings (below), not g
   `/setup/seed`) calls it ONLY while it writes the seeded roster for the first time (a fresh install, the wizard's seed; a `SeedMarker` row `agent-roster`, written by the first pass, records it, so an admin who deletes the roster to start over publishes nothing),
   for the profile those agents are written with (a re-created seeded agent takes the profile the `primer` agent already runs on, else another seeded agent's, and the first profile only when none exists); a later boot or seed re-run publishes nothing, so a private profile an
   admin adds stays private, and pointing the seeded agents at one is the admin's call (users get
-  `model_profile_unusable`). Existing rows become public in migration 28.
+  `model_profile_unusable`).
 - The choices lists (`GET /v1/model_profiles/choices`, `system__list_model_profile_choices`,
   `GET /v1/workspace_providers/_choices`, `list_workspace_provider_choices`) take the person's `visible_predicate`.
 
@@ -608,9 +570,7 @@ read. A toolset the caller may not use answers like a missing one on every route
 writes the starter's row only if that user still exists, is enabled and full, may still use the toolset, and no other
 person is signed in on the callback request. Changing the toolset's OAuth settings or deleting it forgets every
 person's sign-in; `forget_user_sign_ins(storage_provider, user_id)` removes one person's on every toolset (Phase 6
-calls it when a user is removed). The per-user OAuth migration hands each existing browser sign-in to the user who
-connected it (`connected_by`), else the first admin; never the toolset's owner, who may never have held that upstream
-account. Details: [mcp-oauth](../subsystems/mcp-oauth.md).
+calls it when a user is removed). Details: [mcp-oauth](../subsystems/mcp-oauth.md).
 
 ### 6.22 The MCP server catalogue
 
@@ -702,9 +662,8 @@ workspace's access changes, and a parked turn is re-checked by its own door (6.3
 - `tests/toolset/test_system_access_tools.py` and `tests/toolset/test_workspace_tools_access.py`: tool refusals and the
   MCP path (set and reset `current_actor`), including `test_default_workspace_no_longer_reaches_everything`.
 - `tests/events/test_event_access.py`: the event feed and `test_wait_for_event_is_scoped_to_readable_workspaces`.
-- `tests/bootstrap/test_user_default_workspace.py`: the default workspace lifecycle and migration 23.
-- `tests/storage/test_access_index.py`, `tests/storage/test_m021_entity_ownership.py` and
-  `tests/storage/test_m022_workspace_ownership.py`: the GIN index (Postgres lane) and the migration rules.
+- `tests/bootstrap/test_user_default_workspace.py`: the default workspace lifecycle.
+- `tests/storage/test_access_index.py`: the GIN index (Postgres lane).
 - `tests/ui/test_share_dialog.py` and `tests/ui/test_workspace_sharing_ui.py`: the share dialog, the rail's Mine /
   Shared with me / Public groups and the read-only affordances; `tests/ui/test_decide_ui_controls.py`: the decide
   controls follow the workspace level (`SH_mayDecideFor`, `SH_workspaceLevel`).
@@ -714,10 +673,8 @@ workspace's access changes, and a parked turn is re-checked by its own door (6.3
   `tests/toolset/test_collection_tools_access.py`, `tests/knowledge/test_collection_access_special.py` (special
   collections, the live map, revokes racing the platform writers), `tests/trigger/test_trigger_access.py`,
   `tests/toolset/test_trigger_tools_access.py` (including the channel-binding tools),
-  `tests/trigger/test_service_calls_name_the_person.py` (the static guard), `tests/trigger/test_channel_trigger_access.py`,
-  and `tests/storage/test_m025_collection_ownership.py`,
-  `test_m026_trigger_ownership.py`, `test_m028_infrastructure_public.py`. The two-user journey is
-  `tests/e2e/test_access_p3_journey.py`.
+  `tests/trigger/test_service_calls_name_the_person.py` (the static guard) and `tests/trigger/test_channel_trigger_access.py`.
+  The two-user journey is `tests/e2e/test_access_p3_journey.py`.
 - Phase 4: `tests/access/test_tool_use.py` and `tests/agent/test_tool_list_access.py` (the filtered list),
   `tests/access/test_use_grants.py`, `tests/api/test_infra_use_routes.py` and `tests/toolset/test_system_access_infra_kinds.py`
   (grantable infrastructure), `tests/model_profile/test_profile_use.py` and `tests/session/test_unusable_profile_turn.py`
@@ -728,9 +685,8 @@ workspace's access changes, and a parked turn is re-checked by its own door (6.3
   bearer owner, auth disabled, reset after the request, `person_for_tool` order) and the event actor (REST, bearer, a
   run's tool write, a run overriding an inherited request person, MCP, worker internals, an explicit actor); the
   Postgres twin is `tests/storage/test_crud_event_actor_live.py`.
-- `tests/toolset/oauth/test_per_user_tokens.py`, `tests/api/test_mcp_oauth_per_user_routes.py` and
-  `tests/storage/test_m029_mcp_oauth_per_user.py`: MCP OAuth per person, its routes and its migration;
-  `tests/e2e/test_access_p5_journey.py` drives the whole flow against the mock OAuth MCP server.
+- `tests/toolset/oauth/test_per_user_tokens.py` and `tests/api/test_mcp_oauth_per_user_routes.py`: MCP OAuth per
+  person and its routes; `tests/e2e/test_access_p5_journey.py` drives the whole flow against the mock OAuth MCP server.
 - Phase 6: `tests/access/test_user_deletion.py` (the hand-over, every kind, the race and the idempotent re-run) and
   `tests/access/test_owner_lifecycle.py` (demoted and disabled owners); `tests/ui/test_p6_ownership_markers.py` for the
   console markers and the lifecycle copy; the cross-kind matrix and the lifecycle over the live API in

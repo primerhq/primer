@@ -56,6 +56,7 @@ from primer.common.log import configure_logging
 from primer.diagnostics.restart import install_restart_signal_handler
 from primer.model.scheduler import RuntimeMode
 
+logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     add_completion=False,
@@ -203,6 +204,26 @@ def _preflight_server(config: AppConfig, config_path: Path | None) -> None:
             ) from exc
 
 
+def _refuse_older_database(config: AppConfig) -> None:
+    """Fail fast on a database from before 1.0, with the runner's message and no traceback."""
+    from primer.storage.migrations import DatabaseTooOldError, check_database
+
+    async def _check() -> None:
+        storage_provider = _build_storage_provider(config)
+        await storage_provider.initialize()
+        try:
+            await check_database(storage_provider)
+        finally:
+            await storage_provider.aclose()
+
+    try:
+        asyncio.run(_check())
+    except DatabaseTooOldError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except Exception:  # anything else (credentials, a locked file) is the server start's to report, as before
+        logger.debug("the database version was not checked before the server start", exc_info=True)
+
+
 def _run_uvicorn(config: AppConfig) -> None:  # pragma: no cover
     """Build the FastAPI app and hand it to uvicorn."""
     app_obj = create_app(config)
@@ -244,6 +265,7 @@ def run_api(
     cfg = _load_config(config, mode)
     _apply_logging(cfg)
     _preflight_server(cfg, config)
+    _refuse_older_database(cfg)
     _run_uvicorn(cfg)
 
 
@@ -263,6 +285,7 @@ def run_worker(
     cfg = _load_config(config, RuntimeMode.WORKER)
     _apply_logging(cfg)
     _preflight_server(cfg, config)
+    _refuse_older_database(cfg)
     _run_uvicorn(cfg)
 
 
@@ -300,13 +323,17 @@ def run_init(
         )
         from primer.model.workspace import WorkspaceProvider, WorkspaceTemplate
 
-        from primer.storage.migrations import prepare_storage
+        from primer.storage.migrations import DatabaseTooOldError, prepare_storage
 
         storage_provider = _build_storage_provider(cfg)
         await storage_provider.initialize()
         try:
             # Baseline (or migrate) exactly as the API's first boot does, so that boot has nothing to replay (GR-8).
-            await prepare_storage(storage_provider)
+            try:
+                await prepare_storage(storage_provider)
+            except DatabaseTooOldError as exc:
+                typer.echo(f"Error: {exc}", err=True)
+                raise typer.Exit(code=1) from exc
             root_dir = Path(cfg.home_dir).expanduser()
             runner = BootstrapRunner(
                 storage=storage_provider,

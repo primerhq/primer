@@ -155,8 +155,8 @@ class EmbeddingProvider(Grantable, Identifiable):
         missing url failed ``OpenAIConfig`` and was left with another member (``GoogleConfig``, the url dropped), so a row with no endpoint could be saved; a
         ``huggingface`` row with only a url validated as an ``OpenAIConfig``. Keyed by the provider, a dict is parsed by the config class's own validation and the error is that
         class's own, at the field (``url``: the ``loc`` of an error raised in a before-validator is the config class's, as ``LLMProvider``'s is). A config OBJECT of
-        another class is refused by name: it used to pass through the union as it was. Rows main stored with the wrong shape are repaired by migration 8
-        (``primer/storage/migrations/m008_embedding_provider_repair.py``). ``LLMProvider`` has the same validator for the same reason. An unknown provider is left to the
+        another class is refused by name: it used to pass through the union as it was. Rows stored with the wrong shape before this rule were repaired on the way to 1.0.
+        ``LLMProvider`` has the same validator for the same reason. An unknown provider is left to the
         ``provider`` field's own error.
         """
         if not isinstance(data, dict):

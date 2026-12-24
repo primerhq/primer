@@ -10,7 +10,6 @@ import pytest
 from primer.model.agent import Agent, AgentModel
 from primer.model.provider import SqliteConfig
 from primer.storage.migrations._rows import iter_rows, read_all
-from primer.storage.migrations.m021_entity_ownership import M021EntityOwnership
 from primer.storage.sqlite import SqliteStorageProvider
 
 N = 450
@@ -56,9 +55,3 @@ async def test_rows_updated_while_iterating_are_neither_skipped_nor_repeated(sp)
         await store.update(row.model_copy(update={"description": "changed"}))
     assert seen == [f"a{i:04d}" for i in range(N)]
     assert all(r.description == "changed" for r in await read_all(store))
-
-
-async def test_a_real_migration_over_450_rows_issues_no_counts(sp):
-    statements = await _trace(sp)
-    await M021EntityOwnership().apply(sp)
-    assert not [s for s in _selects(statements) if "count(" in s.lower()]
