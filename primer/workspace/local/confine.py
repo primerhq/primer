@@ -629,11 +629,14 @@ def _macos_profile(root: Path, policy: ConfinePolicy, state_path: str) -> str:
     rules.append(f"(allow file-write* (subpath {_quoted(root)}))")
     rules.append(f"(allow file-read* (subpath {_quoted(workspace_home)}))")
     rules.append(f"(allow file-write* (subpath {_quoted(workspace_home)}))")
-    # A lookup has to see each folder above the workspace, or ``cd`` and ``git init`` fail: seen, not listed.
-    rules += [f"(allow file-read-metadata (literal {_quoted(above)}))" for above in root.parents
-              if _below(above, _homes(policy))]
-    for toolchain in policy.toolchain_dirs:
-        rules.append(f"(allow file-read* (subpath {_quoted(toolchain.resolve())}))")
+    toolchains = [toolchain.resolve() for toolchain in policy.toolchain_dirs]
+    rules += [f"(allow file-read* (subpath {_quoted(toolchain)}))" for toolchain in toolchains]
+    # A lookup has to see each folder above the workspace and above an opened tool folder, or ``cd``, ``git init`` and
+    # the start of a framework Python (python.org's, Homebrew's) fail: seen, not listed.
+    homes = _homes(policy)
+    opened = (root, *policy.toolchain_roots, *toolchains)
+    above = dict.fromkeys(folder for path in opened for folder in path.parents if _below(folder, homes))
+    rules += [f"(allow file-read-metadata (literal {_quoted(folder)}))" for folder in above]
     # -- what is in the shared temp folder stays there; the workspace's own moves freely --
     in_tmp = f"(subpath {_quoted(tmpdir)})"
     rules.append(f"(deny file-write-unlink (require-all {in_tmp} (vnode-type SOCKET)))")
