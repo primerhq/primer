@@ -57,7 +57,7 @@ async def test_commit_replaces_files_atomically(tmp_path, monkeypatch):
     repo = await _repo(tmp_path)
     replaced: list[str] = []
     real = os.replace
-    monkeypatch.setattr(state_mod.os, "replace", lambda a, b: (replaced.append(os.path.basename(b)), real(a, b))[1])
+    monkeypatch.setattr(state_mod.os, "replace", lambda a, b, **kw: (replaced.append(os.path.basename(b)), real(a, b, **kw))[1])
     repo._agent_by_session["s-1"] = "ag"
     await repo.commit("s-1", summary="x", op="message", files={"session.json": "{}"})
     assert replaced == ["session.json"]

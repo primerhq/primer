@@ -41,6 +41,7 @@ from primer.model.workspace_session import (
 from primer.model.yield_ import ToolWaitPark, YieldToWorker
 from primer.session.persistence import WorkspaceWriteTimeout
 from primer.workspace.instructions import workspace_instructions_parts
+from primer.workspace.local import rooted
 
 
 class _EventLog(Protocol):
@@ -903,11 +904,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         root = self._session.workspace_root
         if root is None:
             return
-        artifact_dir = root / "artifacts" / self._session.session_id
         try:
-            await asyncio.to_thread(
-                artifact_dir.mkdir, parents=True, exist_ok=True
-            )
+            await asyncio.to_thread(rooted.make_user_folder, root, f"artifacts/{self._session.session_id}")
         except OSError as exc:  # noqa: BLE001 -- best-effort, never fatal
             logger.warning(
                 "session %s: best-effort artifact dir create failed: %s",

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import ClassVar
@@ -11,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import resolve_workspace_path
 
 
@@ -71,27 +74,35 @@ class Ls(WorkspaceTool):
         del ctx
         assert isinstance(args, LsArgs)
         target = resolve_workspace_path(self._root, args.path)
-        if not target.exists():
+        try:
+            found = await asyncio.to_thread(rooted.lstat, self._root, target)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{args.path!r} goes through a link") from exc
+        if found is None:
             raise NotFoundError(f"{args.path!r} not found")
-        if not target.is_dir():
+        if not stat.S_ISDIR(found.st_mode):
             raise BadRequestError(f"{args.path!r} is not a directory")
 
         # Over-fetch by one so a truncated walk is detected precisely
         # (len(entries) > _MAX_ENTRIES) rather than guessed from
         # len(entries) == _MAX_ENTRIES, which would also misfire when a
         # tree's true entry count happens to equal the cap exactly.
-        entries = await asyncio.to_thread(
-            _walk,
-            target,
-            show_hidden=args.show_hidden,
-            recursive=args.recursive,
-            max_depth=args.max_depth,
-            max_entries=_MAX_ENTRIES + 1,
-        )
+        try:
+            entries = await asyncio.to_thread(
+                _walk,
+                self._root,
+                target,
+                show_hidden=args.show_hidden,
+                recursive=args.recursive,
+                max_depth=args.max_depth,
+                max_entries=_MAX_ENTRIES + 1,
+            )
+        except PermissionError as exc:
+            raise BadRequestError(f"cannot list {args.path!r}: Permission denied") from exc
         truncated = len(entries) > _MAX_ENTRIES
         if truncated:
             entries = entries[:_MAX_ENTRIES]
-        lines = [_format_entry(e, target) for e in entries]
+        lines = [_format_entry(entry, info, target) for entry, info in entries]
         if truncated:
             lines.append(
                 f"... truncated at {_MAX_ENTRIES} entries (of unknown more)"
@@ -100,14 +111,16 @@ class Ls(WorkspaceTool):
 
 
 def _walk(
+    workspace_root: Path,
     root: Path,
     *,
     show_hidden: bool,
     recursive: bool,
     max_depth: int | None,
     max_entries: int,
-) -> list[Path]:
-    out: list[Path] = []
+) -> list[tuple[Path, os.stat_result]]:
+    """The entries under ``root`` with their own stat: a link is listed, never entered."""
+    out: list[tuple[Path, os.stat_result]] = []
 
     def _visit(directory: Path, depth: int) -> bool:
         """Returns False once max_entries is reached, so a caller mid-
@@ -115,16 +128,21 @@ def _walk(
         appending AND descending into further subdirectories, not just
         the top-level walk."""
         try:
-            children = sorted(directory.iterdir(), key=lambda p: p.name.lower())
+            children = sorted(rooted.listdir(workspace_root, directory), key=lambda c: c[0].lower())
         except PermissionError:
+            if depth == 0:
+                raise  # the folder that was asked for: execute says so
             return True
-        for child in children:
-            if not show_hidden and child.name.startswith("."):
+        except OSError:   # gone, or swapped for a link: it lists nothing
+            return True
+        for name, info in children:
+            if not show_hidden and name.startswith("."):
                 continue
             if len(out) >= max_entries:
                 return False
-            out.append(child)
-            if recursive and child.is_dir() and not child.is_symlink():
+            child = directory / name
+            out.append((child, info))
+            if recursive and stat.S_ISDIR(info.st_mode):
                 if max_depth is None or depth + 1 < max_depth:
                     if not _visit(child, depth + 1):
                         return False
@@ -134,27 +152,15 @@ def _walk(
     return out
 
 
-def _format_entry(entry: Path, base: Path) -> str:
-    # lstat for symlinks so a broken link still formats instead of raising.
-    try:
-        st = entry.lstat() if entry.is_symlink() else entry.stat()
-    except OSError:
-        st = None
-    if entry.is_symlink():
-        kind = "l"
-        size = 0
-    elif entry.is_dir():
-        kind = "d"
-        size = 0
-    else:
-        kind = "f"
-        size = st.st_size if st is not None else 0
-    if st is not None:
-        mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
-    else:
-        mtime = "?"
+def _format_entry(entry: Path, info: os.stat_result, base: Path) -> str:
+    kind, size = "f", info.st_size
+    if stat.S_ISLNK(info.st_mode):
+        kind, size = "l", 0
+    elif stat.S_ISDIR(info.st_mode):
+        kind, size = "d", 0
+    mtime = datetime.fromtimestamp(info.st_mtime, tz=timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
     rel = entry.relative_to(base).as_posix()
     return f"{kind} {size:>10} {mtime} {rel}"
 

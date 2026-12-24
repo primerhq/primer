@@ -47,6 +47,7 @@ def _writer_main(state_dir: str, workspace_id: str, session_id: str, count: int,
         await repo.initialize()
         workspace = object.__new__(LocalWorkspace)
         workspace._root = Path(state_dir).parent  # noqa: SLF001
+        workspace._real_root = workspace._root.resolve()  # noqa: SLF001
         workspace._template = SimpleNamespace(state_path=Path(state_dir).name)  # noqa: SLF001
         workspace._state = repo  # noqa: SLF001
         ready.set()

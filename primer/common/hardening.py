@@ -10,6 +10,9 @@ logger = logging.getLogger(__name__)
 
 _PR_SET_DUMPABLE = 4
 
+#: macOS's sandbox program, by its full path: it is never looked up along a PATH.
+MACOS_SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+
 # macOS only. Closes two unrelated read paths to another process's argv and
 # environment (``KERN_PROCARGS2``/``KERN_PROCARGS`` and process-info-pidinfo);
 # either rule alone leaves the other path open, so both are needed together.
@@ -25,6 +28,10 @@ MACOS_PROCESS_INFO_RULES = (
     "(allow process-info-pidinfo (target same-sandbox))",
     '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
 )
+
+# A confined program keeps to its own terminal: no other terminal or serial device is read. Its own controlling
+# terminal, ``/dev/tty``, does not match. Spliced in after any broad ``file-read*`` allow.
+MACOS_OWN_TERMINAL_RULE = r'(deny file-read-data (regex #"^/dev/(tty|pty|cu\.)."))'
 
 # macOS only. A sandboxed process may stop what it started, and nothing outside its own sandbox.
 MACOS_OWN_SIGNALS_RULE = "(allow signal (target same-sandbox))"

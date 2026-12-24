@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -228,6 +228,13 @@ class AppConfig(BaseSettings):
         env_nested_delimiter="__",
         extra="ignore",
     )
+
+    #: The config files this process read, resolved when read: the workspace sandbox closes them to commands.
+    _config_files: tuple[Path, ...] = PrivateAttr(default=())
+
+    def model_post_init(self, context: Any) -> None:
+        if toml := os.environ.get("PRIMER_CONFIG_PATH"):
+            self._config_files = (Path(toml).expanduser().resolve(),)
 
     # --- Home ------------------------------------------------------------
     home_dir: str = Field(

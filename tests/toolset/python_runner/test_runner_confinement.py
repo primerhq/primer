@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -113,6 +114,7 @@ def test_the_profile_closes_the_process_info_read_right_after_sysctl_read():
     anchor = "(allow sysctl-read)"
     expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     assert expected in profile
+    assert "(allow file-read*)" + hardening.MACOS_OWN_TERMINAL_RULE in profile
 
 
 @SANDBOX_EXEC
@@ -191,6 +193,34 @@ async def test_a_python_tool_cannot_read_another_programs_environment(kern_id):
     finally:
         target.terminate()
         target.wait(timeout=5)
+
+
+@SANDBOX_EXEC
+@pytest.mark.parametrize("allow_network", [False, True], ids=["network-off", "network-on"])
+async def test_a_python_tool_cannot_reach_a_local_socket(allow_network):
+    """A socket this test made, answered unsandboxed first (the control), then tried from inside a confined tool."""
+    module = (
+        "import socket\n"
+        "def run(path):\n"
+        "    try:\n"
+        "        socket.socket(socket.AF_UNIX).connect(path)\n"
+        "        return 'connected'\n"
+        "    except PermissionError:\n"
+        "        return 'blocked'\n"
+    )
+    with tempfile.TemporaryDirectory(prefix="psk-") as folder:
+        path = os.path.join(folder, "s")
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(path)
+            server.listen(4)
+            control_ns: dict = {}
+            exec(compile(module, "<control>", "exec"), control_ns)
+            assert control_ns["run"](path) == "connected", "the control connection itself failed"
+
+            req = _req(module, {"path": path}) | {"allow_network": allow_network}
+            resp = await LocalHardenedRunner(env={}).run(req, timeout_seconds=30)
+    assert resp.ok, resp.error
+    assert resp.value == "blocked"
 
 
 @SANDBOX_EXEC

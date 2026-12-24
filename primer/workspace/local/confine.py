@@ -16,15 +16,33 @@ system allows, the home deny, and only then the allows for the workspace
 root, its per-workspace home, the ``PATH`` toolchains and the temp dir.
 A workspace root under the denied home is unreadable if the allows come
 before the deny.
+
+The workspace folder and the state repo's ``.git`` stay the server's: it
+runs git there, so a confined command may not change that repo, nor rename or
+remove the folder or the state folder. A folder reached through a link, or
+one that holds a closed home, is not sandboxed at all.
+
+The sandbox program is named by its full path, and loader settings from the
+command's env reach the command only, never the sandbox program.
+
+A confined command reaches the Unix sockets in its own workspace and the
+system's name lookup, no others (spec
+docs/superpowers/specs/2026-12-23-local-sandbox-sockets-design.md). Its
+TMPDIR is its own folder.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -33,6 +51,7 @@ from typing import TYPE_CHECKING
 from primer.common import hardening
 from primer.model.providers.storage import StorageProviderType
 from primer.model.workspace import LocalTemplateConfig
+from primer.workspace.local import rooted
 
 if TYPE_CHECKING:
     from primer.api.config import AppConfig
@@ -41,17 +60,28 @@ if TYPE_CHECKING:
 #: The default config file location, mirroring ``primer.cli._DEFAULT_HOME_YAML``:
 #: the CLI auto-loads ``~/.primer/config.yaml`` whatever ``home_dir`` is, so
 #: that is the file the server reads by default and the one to deny; a config
-#: under the home is denied by the home rule either way. An explicit
-#: ``--config`` lives outside AppConfig's knowledge.
+#: under the home is denied by the home rule either way. A file named with
+#: ``--config`` or ``PRIMER_CONFIG_PATH`` is recorded on the AppConfig.
 _DEFAULT_CONFIG_YAML = Path("~/.primer/config.yaml")
 
 #: The default embedded SQLite database file (``AppConfig.db`` unset).
 _DEFAULT_DB_FILE = "db/data.sqlite"
+#: What SQLite keeps beside the database: recent pages live there.
+_DB_JOURNALS = ("-wal", "-shm", "-journal")
+
+#: The folders programs run and load from. A home that is one of these, or holds one ("/" holds them all), cannot
+#: be closed without breaking every command, so it is left open: service accounts often have such a home.
+_SYSTEM_FOLDERS = ("/bin", "/sbin", "/lib", "/lib64", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/local",
+                   "/opt/homebrew", "/etc", "/dev", "/proc", "/sys", "/var/empty", "/System", "/Library")
 
 #: A non-privileged command may not write /dev/null (a shell redirect
 #: like ``cmd > /dev/null`` otherwise dies with EPERM, probed
 #: 2026-12-09); reads are covered by the broad system read.
 _DEV_NULL = "/dev/null"
+
+#: Env names the dynamic loader and the C library read as a program starts. The sandbox program
+#: starts without them; bwrap sets them for the command inside.
+_LOADER_PREFIXES = ("LD_", "DYLD_", "GCONV_PATH", "LOCPATH", "GLIBC_TUNABLES")
 
 #: The refusal message a host that cannot sandbox answers with (spec
 #: 5.4): it names both fixes, so the exec tool, the create path and the
@@ -63,6 +93,21 @@ EXEC_UNAVAILABLE_FIX = (
 )
 
 _BWRAP_CANARY_TIMEOUT_SECONDS = 5
+
+#: The one socket outside its workspace a command may use: name lookup on macOS.
+_MACOS_RESOLVER_SOCKET = "/private/var/run/mDNSResponder"
+
+#: Where the short link to a workspace's temp folder lives on macOS.
+_MACOS_LINK_BASE = Path("/private/tmp")
+
+#: A socket path holds 103 bytes on macOS, and programs put theirs below
+#: TMPDIR; multiprocessing's is the longest we know.
+_SOCKET_PATH_MAX = 103
+_SOCKET_NAME_ROOM = len("/pymp-12345678/listener-12345678")
+
+#: The host's service sockets and, on Linux, often the resolver's file.
+_RUN_DIR = "/run"
+_RESOLV_CONF = "/etc/resolv.conf"
 
 
 class ExecIsolation(StrEnum):
@@ -102,6 +147,12 @@ class ConfinePolicy:
     #: primer home and the config are never roots.
     toolchain_roots: tuple[Path, ...]
     level: ExecIsolation
+    #: ``bwrap``'s full path, found along the server's own PATH at boot.
+    bwrap: str = "/usr/bin/bwrap"
+    #: Closed like ``user_home``: the account's home and primer's, resolved.
+    other_homes: tuple[Path, ...] = ()
+    #: The config files the server read, besides the default one: closed like ``config_path``.
+    config_files: tuple[Path, ...] = ()
 
 
 _POLICY: ConfinePolicy | None = None
@@ -194,50 +245,116 @@ def _detect_level() -> ExecIsolation:
     return ExecIsolation.UNAVAILABLE
 
 
-def _local_bin_symlink_roots(user_home: Path) -> list[Path]:
-    """The install directories a ``~/.local/bin`` symlink exposes.
+def _account_home() -> Path | None:
+    """The home the password database gives the server's user, if it gives one."""
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    except (ImportError, KeyError, OSError, RuntimeError):
+        return None
+
+
+def _closable(folders: tuple[Path, ...]) -> list[Path]:
+    """``folders``, each once, without any that holds a system folder."""
+    system = [Path(name).resolve() for name in _SYSTEM_FOLDERS]
+    return [f for f in dict.fromkeys(folders) if not any(kept.is_relative_to(f) for kept in system)]
+
+
+def _homes(policy: ConfinePolicy) -> list[Path]:
+    """The homes a command may not open: $HOME, the account's and primer's."""
+    return _closable((policy.user_home, *policy.other_homes))
+
+
+def holds(folder: Path, path: Path) -> bool:
+    """Is ``path`` the folder, or inside it? The disk is asked too: it may take a name in any letter case."""
+    if path.is_relative_to(folder):
+        return True
+    try:
+        wanted = folder.stat()
+    except OSError:
+        return False
+    for above in (path, *path.parents):
+        with contextlib.suppress(OSError):
+            if os.path.samestat(above.stat(), wanted):
+                return True
+    return False
+
+
+def _below(path: Path, folders: list[Path]) -> bool:
+    return any(holds(folder, path) for folder in folders)
+
+
+def _outermost(folders: list[Path]) -> list[Path]:
+    # By name on purpose: two names for one folder are both kept, so neither is left out of the rules.
+    return [f for f in folders if not any(f != other and f.is_relative_to(other) for other in folders)]
+
+
+def _denied_files(policy: ConfinePolicy) -> list[Path]:
+    """The server's own files: its config files, and its database with what SQLite keeps beside it."""
+    database = [] if policy.db_file is None else [
+        policy.db_file, *(Path(f"{policy.db_file}{end}") for end in _DB_JOURNALS)
+    ]
+    return [path for path in (policy.config_path, *policy.config_files, *database) if path is not None]
+
+
+def _local_bin_symlink_roots(user_home: Path, homes: list[Path]) -> list[Path]:
+    """What the ``~/.local/bin`` symlinks of ``user_home`` expose.
 
     A PATH lookup resolves a symlink before the sandbox check, so a
-    ``~/.local/bin`` entry pointing into the denied home is invisible
+    ``~/.local/bin`` entry pointing into a closed home is invisible
     (rc 127, "command not found") without this. pipx keeps every tool
     under ``~/.local/pipx/venvs/<name>`` and uv tools under
     ``~/.local/share/uv/tools/<name>`` (the ``~/.local/share/uv`` root
-    already covers the latter); anything else under the home exposes the
-    directory holding the executable. Targets outside the home are
-    already readable under the broad allow.
+    already covers the latter). Of anything else under a home only a program
+    (a file this user may execute) is exposed: with its folder where folders
+    hold programs, which may start the files beside them (a folder named
+    ``bin``, or a tool's own folder below ``~/.local``, such as
+    ``~/.local/share/<tool>``) and do not hold a home, and alone anywhere
+    else. Targets outside every home are already readable under the broad
+    allow.
     """
     local_bin = user_home / ".local" / "bin"
-    if not local_bin.is_dir():
+    try:
+        entries = sorted(local_bin.iterdir())
+    except OSError:
         return []
     roots: list[Path] = []
-    for entry in sorted(local_bin.iterdir()):
+    for entry in entries:
         if not entry.is_symlink():
             continue
         try:
             target = entry.resolve()
-        except OSError:
+        except (OSError, RuntimeError):  # a link loop: nothing can run from it
             continue
-        try:
-            rel = target.relative_to(user_home)
-        except ValueError:
+        owner = max((h for h in homes if target.is_relative_to(h)), key=lambda h: len(h.parts), default=None)
+        if owner is None:
             continue
-        parts = rel.parts
+        parts = target.relative_to(owner).parts
         if len(parts) >= 4 and parts[:3] == (".local", "pipx", "venvs"):
             roots.append(
-                (user_home / ".local" / "pipx" / "venvs" / parts[3]).resolve()
+                (owner / ".local" / "pipx" / "venvs" / parts[3]).resolve()
             )
         elif len(parts) >= 4 and parts[:3] == (".local", "share", "uv"):
             continue
-        else:
+        elif not (target.is_file() and os.access(target, os.X_OK)):
+            continue  # not a program
+        elif (target.parent.name == "bin" or (len(parts) >= 4 and parts[0] == ".local")) and not any(
+            h.is_relative_to(target.parent) for h in homes
+        ):
             roots.append(target.parent)
+        else:
+            roots.append(target)
     return roots
 
 
 def build_policy(config: AppConfig) -> ConfinePolicy:
     """The boot-time policy from the config and the platform (spec 5.2)."""
-    user_home = Path.home()
+    # Resolved: the sandbox matches a rule against the real path, so a rule naming a
+    # link to a file or folder would close nothing.
+    user_home = Path.home().resolve()
     primer_home = Path(config.home_dir).expanduser()
-    config_path = _DEFAULT_CONFIG_YAML.expanduser()
+    config_path = _DEFAULT_CONFIG_YAML.expanduser().resolve()
     db_file: Path | None = primer_home / _DEFAULT_DB_FILE
     db_port: int | None = None
     if config.db is not None:
@@ -257,7 +374,10 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
         entry = entry.strip()
         if not entry or not os.path.isabs(entry):
             continue
-        resolved = Path(entry).expanduser().resolve()
+        try:
+            resolved = Path(entry).expanduser().resolve()
+        except RuntimeError:  # a link loop: nothing can run from it
+            continue
         if resolved.is_dir() and resolved not in toolchains:
             toolchains.append(resolved)
     # The home-installed toolchains a command reaches at RUNTIME, past
@@ -266,16 +386,22 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
     # lib-dynload modules the interpreter loads at startup), pyenv
     # builds, and rustup toolchains (the ~/.cargo/bin shims exec into
     # them; ~/.cargo itself is never a root - it can carry credentials).
+    account = _account_home()
+    others = tuple(path for path in (account, primer_home.resolve()) if path is not None)
+    homes = _closable((user_home, *others))
+    # The user's own tools are under $HOME, or under the account's home when HOME is another folder.
+    owners = dict.fromkeys(path for path in (user_home, account) if path is not None)
     toolchain_roots: list[Path] = []
-    for candidate in (
-        user_home / ".local" / "share" / "uv",
-        user_home / ".pyenv" / "versions",
-        user_home / ".rustup",
-    ):
-        if candidate.is_dir():
-            resolved = candidate.resolve()
-            if resolved not in toolchain_roots:
-                toolchain_roots.append(resolved)
+    for owner in owners:
+        for candidate in (
+            owner / ".local" / "share" / "uv",
+            owner / ".pyenv" / "versions",
+            owner / ".rustup",
+        ):
+            if os.path.isdir(candidate):
+                resolved = candidate.resolve()
+                if resolved not in toolchain_roots:
+                    toolchain_roots.append(resolved)
     # The interpreter running this process: base_prefix is the install
     # every venv here symlinks into, wherever it lives.
     base_prefix = Path(sys.base_prefix).resolve()
@@ -287,22 +413,149 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
     # invisible to a PATH lookup (the kernel resolves it into the denied
     # home); the tool's own install directory is re-allowed read-only,
     # never the tree around it.
-    for root in _local_bin_symlink_roots(user_home):
-        if not any(root.is_relative_to(seen) for seen in toolchain_roots):
-            toolchain_roots.append(root)
+    for owner in owners:
+        for root in _local_bin_symlink_roots(owner, homes):
+            if not any(root.is_relative_to(seen) for seen in toolchain_roots):
+                toolchain_roots.append(root)
+    # A home and what lies above it are never a toolchain, whatever PATH
+    # names: allowing one would open the home again.
+    toolchains = [folder for folder in toolchains if not any(holds(folder, h) for h in homes)]
+    toolchain_roots = [root for root in toolchain_roots if not any(holds(root, h) for h in homes)]
     return ConfinePolicy(
         user_home=user_home,
         primer_home=primer_home,
         config_path=config_path if config_path.is_file() else None,
-        db_file=db_file.resolve() if db_file is not None else None,
+        db_file=db_file.expanduser().resolve() if db_file is not None else None,
         loopback_ports=tuple(ports),
         toolchain_dirs=tuple(toolchains),
         toolchain_roots=tuple(toolchain_roots),
         level=_detect_level(),
+        bwrap=os.path.abspath(shutil.which("bwrap") or "/usr/bin/bwrap"),
+        other_homes=others,
+        config_files=config._config_files,
     )
 
 
-def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
+def _quoted(path: Path | str) -> str:
+    """``path`` as a seatbelt string. A quote or a backslash would end the string
+    early, so such a path is refused."""
+    text = str(path)
+    if '"' in text or "\\" in text:
+        raise ExecUnavailable(
+            "this workspace cannot be sandboxed: a path it needs holds a quote or a backslash"
+        )
+    return f'"{text}"'
+
+
+def _user_folder(base: Path) -> Path:
+    return base / f"primer-{os.getuid()}"
+
+
+def state_folders(root: Path, state_path: str) -> list[Path]:
+    """The folders from ``root`` down to the state folder, outermost first."""
+    parts = Path(state_path.replace("\\", "/")).parts
+    return [root.joinpath(*parts[: depth + 1]) for depth in range(len(parts))]
+
+
+def _state_git_dir(root: Path, state_path: str) -> Path:
+    return root.joinpath(state_path.replace("\\", "/"), ".git")
+
+
+def _refuse_unsafe_root(root: Path, policy: ConfinePolicy, state_path: str) -> None:
+    """``root`` must be the workspace's real folder, as the server made or found it.
+
+    It is taken as it is and never resolved again.
+    """
+    absolute = Path(os.path.abspath(root))
+    refused = "this workspace cannot be sandboxed: "
+    if os.path.realpath(root) != str(absolute):
+        raise ExecUnavailable(refused + "its folder is reached through a link")
+    if any(holds(absolute, kept.resolve()) for kept in (*_homes(policy), policy.primer_home)):
+        raise ExecUnavailable(refused + "its folder holds the server user's home or primer's own folder")
+    for folder in (*state_folders(absolute, state_path), _state_git_dir(absolute, state_path)):
+        if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir()):
+            raise ExecUnavailable(refused + "its state folder is not a real folder")
+
+
+def _slot(root: Path) -> str:
+    return hashlib.sha256(os.fsencode(root.resolve())).hexdigest()[:12]
+
+
+def _temp_outside(root: Path) -> Path:
+    """The part of a workspace's temp folder that lives outside its root: on
+    Linux the folder mounted as ``/tmp`` (a command cannot replace it), on macOS
+    the short link to ``.tmp/tmp``."""
+    base = _MACOS_LINK_BASE if sys.platform == "darwin" else Path(tempfile.gettempdir()).resolve()
+    return _user_folder(base) / _slot(root)
+
+
+def _own_folder(folder: Path) -> Path:
+    """``folder``, made for this user alone. Anything else found there is refused."""
+    with contextlib.suppress(FileExistsError):
+        folder.mkdir(mode=0o700)
+    info = folder.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ExecUnavailable(
+            f"this workspace cannot be sandboxed: {folder} is not a private folder of the server's user"
+        )
+    return folder
+
+
+def _fits(folder: Path) -> bool:
+    return len(os.fsencode(folder)) + _SOCKET_NAME_ROOM <= _SOCKET_PATH_MAX
+
+
+def _sandbox_tmpdir(root: Path, policy: ConfinePolicy) -> str:
+    """TMPDIR as a confined command sees it."""
+    if policy.level is ExecIsolation.BWRAP:
+        return "/tmp"
+    own = root.resolve() / ".tmp" / "tmp"
+    return str(own if _fits(own) else _temp_outside(root))
+
+
+def _make_own(root: Path, folder: str) -> None:
+    """A folder of the server's own below the root: a link left in its place is removed, never followed."""
+    rooted.drop_link(root, folder)
+    rooted.makedirs(root, folder)
+
+
+def prepare_workspace(root: Path, policy: ConfinePolicy) -> None:
+    """Make what a confined command expects to exist: its HOME and its temp folder."""
+    _make_own(root, ".tmp")
+    _make_own(root, ".tmp/home")
+    outside = _temp_outside(root)
+    if policy.level is ExecIsolation.BWRAP:
+        _own_folder(outside.parent)
+        _own_folder(outside)
+        return
+    own = root.resolve() / ".tmp" / "tmp"
+    _make_own(root, ".tmp/tmp")
+    if _fits(own):
+        return
+    _own_folder(outside.parent)
+    # Made beside it and renamed over it: a link pointing elsewhere is replaced,
+    # never followed, and two commands starting at once do not collide.
+    fresh = outside.with_name(f"{outside.name}.{os.getpid()}.{threading.get_ident()}")
+    fresh.unlink(missing_ok=True)
+    fresh.symlink_to(own)
+    os.replace(fresh, outside)
+
+
+def workspace_temp_paths(root: Path) -> list[Path]:
+    """What a workspace's temp folder may have outside its root."""
+    return [_temp_outside(root)] if hasattr(os, "getuid") else []
+
+
+def discard_workspace_temp(root: Path) -> None:
+    """Remove what :func:`workspace_temp_paths` names; call it with the workspace."""
+    for path in workspace_temp_paths(root):
+        if path.is_symlink():
+            path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _macos_profile(root: Path, policy: ConfinePolicy, state_path: str) -> str:
     """A seatbelt profile for one workspace root.
 
     Ordered for seatbelt's last-match-wins: the home deny precedes the
@@ -314,6 +567,14 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
     its sibling lib/, a shim's toolchain, a pipx venv - would otherwise
     die under the deny. The config and DB file denies ride last so
     nothing re-allows them.
+
+    Unix sockets: outbound is refused except in the workspace and name lookup,
+    and binding is allowed in the workspace only. The server's temp folder
+    stays writable for files, but what other programs keep in it stays there:
+    no socket, folder or link in it is renamed, moved or removed (the link a
+    moved workspace is known by may be there). A command's own
+    temporary files go to its TMPDIR (``mktemp`` too: the system's temp folder
+    lookup is refused in here, so it falls back to TMPDIR).
     """
     root = root.resolve()
     workspace_home = root / ".tmp" / "home"
@@ -331,6 +592,7 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
         # libraries and the command aborts at start (the python runner's
         # profile carries the same rule).
         "(allow file-read*)",
+        hardening.MACOS_OWN_TERMINAL_RULE,
         f'(allow file-write* (literal "{_DEV_NULL}"))',
         "(allow network-outbound)",
     ]
@@ -340,9 +602,19 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
         rules.append(
             f'(deny network-outbound (remote tcp "localhost:{port}"))'
         )
+    # -- Unix sockets: the workspace's own, and name lookup --
+    own_sockets = f"(subpath {_quoted(root)})"
+    rules.append("(deny network-outbound (remote unix-socket))")
+    rules.append(f"(allow network-outbound (remote unix-socket {own_sockets}))")
+    rules.append(f'(allow network-outbound (remote unix-socket (path-literal "{_MACOS_RESOLVER_SOCKET}")))')
+    rules.append(f"(allow network-bind (local unix-socket {own_sockets}))")
+    # -- the server's temp folder, before the home deny: a closed home inside it stays closed --
+    rules.append(f"(allow file-read* (subpath {_quoted(tmpdir)}))")
+    rules.append(f"(allow file-write* (subpath {_quoted(tmpdir)}))")
     # -- the home deny --
-    rules.append(f'(deny file-read* (subpath "{policy.user_home}"))')
-    rules.append(f'(deny file-write* (subpath "{policy.user_home}"))')
+    for home in _outermost(_homes(policy)):
+        rules.append(f"(deny file-read* (subpath {_quoted(home)}))")
+        rules.append(f"(deny file-write* (subpath {_quoted(home)}))")
     # -- the home-installed toolchains, read-only, over the deny --
     # A toolchain resolves past its PATH dir at runtime (an interpreter's
     # symlink target, its sibling lib/ with libpython and the lib-dynload
@@ -350,42 +622,58 @@ def _macos_profile(root: Path, policy: ConfinePolicy) -> str:
     # dies there (EPERM on exec, SIGABRT in the loader). Read-only: the
     # writes stay in the workspace and its HOME.
     for toolchain_root in policy.toolchain_roots:
-        rules.append(f'(allow file-read* (subpath "{toolchain_root}"))')
-        rules.append(f'(allow process-exec (subpath "{toolchain_root}"))')
+        rules.append(f"(allow file-read* (subpath {_quoted(toolchain_root)}))")
+        rules.append(f"(allow process-exec (subpath {_quoted(toolchain_root)}))")
     # -- the workspace allows, after the deny --
-    rules.append(f'(allow file-read* (subpath "{root}"))')
-    rules.append(f'(allow file-write* (subpath "{root}"))')
-    rules.append(f'(allow file-read* (subpath "{workspace_home}"))')
-    rules.append(f'(allow file-write* (subpath "{workspace_home}"))')
+    rules.append(f"(allow file-read* (subpath {_quoted(root)}))")
+    rules.append(f"(allow file-write* (subpath {_quoted(root)}))")
+    rules.append(f"(allow file-read* (subpath {_quoted(workspace_home)}))")
+    rules.append(f"(allow file-write* (subpath {_quoted(workspace_home)}))")
+    # A lookup has to see each folder above the workspace, or ``cd`` and ``git init`` fail: seen, not listed.
+    rules += [f"(allow file-read-metadata (literal {_quoted(above)}))" for above in root.parents
+              if _below(above, _homes(policy))]
     for toolchain in policy.toolchain_dirs:
-        rules.append(f'(allow file-read* (subpath "{toolchain.resolve()}"))')
-    rules.append(f'(allow file-read* (subpath "{tmpdir}"))')
-    rules.append(f'(allow file-write* (subpath "{tmpdir}"))')
+        rules.append(f"(allow file-read* (subpath {_quoted(toolchain.resolve())}))")
+    # -- what is in the shared temp folder stays there; the workspace's own moves freely --
+    in_tmp = f"(subpath {_quoted(tmpdir)})"
+    rules.append(f"(deny file-write-unlink (require-all {in_tmp} (vnode-type SOCKET)))")
+    rules.append(f"(deny file-write-unlink (require-all {in_tmp} (vnode-type DIRECTORY)))")
+    rules.append(f"(deny file-write-unlink (require-all {in_tmp} (vnode-type SYMLINK)))")
+    rules.append(f"(allow file-write-unlink (subpath {_quoted(root)}))")
+    # The links to the workspaces' temp folders are the server's.
+    if sys.platform == "darwin":
+        rules.append(f"(deny file-write* (subpath {_quoted(_user_folder(_MACOS_LINK_BASE))}))")
+    # -- the folder and the state repo the server runs git in --
+    for folder in (root, *state_folders(root, state_path)):
+        rules.append(f"(deny file-write-unlink (literal {_quoted(folder)}))")
+    # Removing and renaming named on its own: the allow above for this root names it, and a named rule beats ``file-write*``.
+    git_dir = f"(subpath {_quoted(_state_git_dir(root, state_path))})"
+    rules.append(f"(deny file-write* {git_dir})")
+    rules.append(f"(deny file-write-unlink {git_dir})")
     # -- the denied files, wherever they live --
-    for denied in (policy.config_path, policy.db_file):
-        if denied is not None:
-            rules.append(f'(deny file-read* (literal "{denied}"))')
-            rules.append(f'(deny file-write* (literal "{denied}"))')
+    for denied in _denied_files(policy):
+        rules.append(f"(deny file-read* (literal {_quoted(denied)}))")
+        rules.append(f"(deny file-write* (literal {_quoted(denied)}))")
     return "".join(rules)
 
 
-def _bwrap_argv(root: Path, policy: ConfinePolicy) -> list[str]:
+def _bwrap_argv(root: Path, policy: ConfinePolicy, state_path: str) -> list[str]:
     """A bwrap command line for one workspace root.
 
-    Allow-by-mount: the host root is read-only, the user's home is
-    covered by a tmpfs, and only the toolchains and the home-installed
-    toolchain roots (read-only), the workspace root and the temp dir
-    (read-write) are bound back on top. Mounts layer in listed order, so
-    the tmpfs precedes the re-binds. The network stays shared (decision
-    4): bwrap cannot filter by port. A config_path or db_file outside
-    the user's home stays read-only: bwrap cannot hide a single file
-    without a parent-level mount, so the macOS literal denies have no
-    Linux counterpart.
+    Allow-by-mount: the host root is read-only, ``/run`` and the user's home
+    are covered by a tmpfs, the workspace gets its own folder as ``/tmp``, and
+    only the toolchains and the home-installed toolchain roots (read-only) and
+    the workspace root (read-write) are bound back on top. Mounts layer in
+    listed order, so a tmpfs precedes the re-binds. A socket elsewhere on the
+    host can still be reached: bwrap hides folders, it cannot refuse a
+    connection. The network stays shared (decision
+    4): bwrap cannot filter by port. A config or database file outside the
+    closed homes gets /dev/null mounted over it. Only a file that is there
+    when the command starts can be covered: one made later is not.
     """
     root = root.resolve()
-    tmpdir = Path(tempfile.gettempdir()).resolve()
     argv = [
-        "bwrap",
+        policy.bwrap,
         # Unprivileged hosts need the user namespace for the rest.
         "--unshare-user",
         # ps sees only the command's own tree; --die-with-parent kills
@@ -402,8 +690,18 @@ def _bwrap_argv(root: Path, policy: ConfinePolicy) -> list[str]:
         "--dev",
         "/dev",
         "--tmpfs",
-        str(policy.user_home),
+        _RUN_DIR,
     ]
+    # Without the resolver's file no name can be looked up.
+    resolver = os.path.realpath(_RESOLV_CONF)
+    if resolver.startswith(_RUN_DIR + "/") and os.path.isfile(resolver):
+        argv += ["--ro-bind", resolver, resolver]
+    # Before the binds below: the home or the root may lie under /tmp.
+    argv += ["--bind", str(_temp_outside(root)), "/tmp"]
+    closed = _outermost(_homes(policy))
+    for home in closed:
+        if os.path.isdir(home):  # else there is nothing to mount over
+            argv += ["--tmpfs", str(home)]
     for toolchain in policy.toolchain_dirs:
         toolchain = toolchain.resolve()
         argv += ["--ro-bind", str(toolchain), str(toolchain)]
@@ -414,7 +712,19 @@ def _bwrap_argv(root: Path, policy: ConfinePolicy) -> list[str]:
         toolchain_root = toolchain_root.resolve()
         argv += ["--ro-bind", str(toolchain_root), str(toolchain_root)]
     argv += ["--bind", str(root), str(root)]
-    argv += ["--bind", str(tmpdir), str(tmpdir)]
+    # A mount point cannot be renamed or removed: the state folder, and those above it, stay put.
+    for folder in state_folders(root, state_path):
+        argv += ["--bind-try", str(folder), str(folder)]
+    git_dir = str(_state_git_dir(root, state_path))
+    argv += ["--ro-bind-try", git_dir, git_dir]
+    # A single file is hidden by mounting /dev/null over it. Under a closed home it is gone already, unless a
+    # toolchain or the workspace opens that place again.
+    opened = [root, *policy.toolchain_dirs, *policy.toolchain_roots]
+    # Below /tmp, /run or a closed home it is out of sight already, and a mount there would leave an empty file.
+    gone = [Path("/tmp"), Path(_RUN_DIR), *closed]
+    for denied in _denied_files(policy):
+        if os.path.isfile(denied) and (not _below(denied, gone) or _below(denied, opened)):
+            argv += ["--ro-bind", "/dev/null", str(denied)]
     return argv
 
 
@@ -424,13 +734,19 @@ def confine(
     workspace_root: Path,
     policy: ConfinePolicy,
     shell: bool,
+    state_path: str = ".state",
+    env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Wrap a workspace command in the platform sandbox (spec 5.2).
 
     ``shell`` must match the shape of ``command``: True for a shell
     string (the exec tool and init commands), False for an argv (the
-    terminal). Raises :class:`ExecUnavailable` when the host has no
-    sandbox; a PRIVILEGED policy returns the command unwrapped.
+    terminal). ``workspace_root`` is the workspace's real folder,
+    ``state_path`` its template's, and ``env`` the command's env before
+    :func:`confined_env`, whose loader settings bwrap sets inside the sandbox.
+    Raises :class:`ExecUnavailable` when the
+    host has no sandbox or the folder cannot be sandboxed safely; a
+    PRIVILEGED policy returns the command unwrapped.
     """
     if isinstance(command, str) != shell:
         shape = "a shell string" if isinstance(command, str) else "an argv"
@@ -438,21 +754,27 @@ def confine(
     if policy.level is ExecIsolation.UNAVAILABLE:
         raise ExecUnavailable(EXEC_UNAVAILABLE_FIX)
     argv = ["/bin/sh", "-c", command] if shell else list(command)
+    if policy.level is ExecIsolation.PRIVILEGED:
+        return argv
+    _refuse_unsafe_root(workspace_root, policy, state_path)
     if policy.level is ExecIsolation.SANDBOX_EXEC:
-        return ["sandbox-exec", "-p", _macos_profile(workspace_root, policy)] + argv
+        return [hardening.MACOS_SANDBOX_EXEC, "-p", _macos_profile(workspace_root, policy, state_path)] + argv
     if policy.level is ExecIsolation.BWRAP:
-        return _bwrap_argv(workspace_root, policy) + argv
+        inside = [word for name, value in (env or {}).items() if name.startswith(_LOADER_PREFIXES)
+                  for word in ("--setenv", name, value)]
+        return _bwrap_argv(workspace_root, policy, state_path) + inside + argv
     return argv
 
 
 def confined_env(
     env: dict[str, str], *, workspace_root: Path, policy: ConfinePolicy,
 ) -> dict[str, str]:
-    """The command env with HOME pointed at the per-workspace home.
+    """The command env with HOME and TMPDIR pointed at the workspace's own.
 
     Applied after the template env merges (all three spawn points merge
     it last today), so a template env cannot bring the real HOME back
-    (spec 5.2). The rest of the env is unchanged.
+    (spec 5.2). ``TMP`` and ``TEMP`` follow TMPDIR where they are set. The
+    rest of the env is unchanged.
 
     A shim resolves its toolchain under its own root variable, defaulting
     to HOME - which is now the per-workspace home, holding neither tree:
@@ -463,12 +785,16 @@ def confined_env(
     which is all running needs. CARGO_HOME is never set: it names
     ~/.cargo, which stays denied for its credentials.
     """
-    out = dict(env)
+    # The env the sandbox program itself starts with, so without the loader settings.
+    out = {name: value for name, value in env.items() if not name.startswith(_LOADER_PREFIXES)}
     out["HOME"] = str(workspace_root / ".tmp" / "home")
-    rustup = policy.user_home / ".rustup"
-    if rustup in policy.toolchain_roots:
-        out["RUSTUP_HOME"] = str(rustup)
-    pyenv_versions = policy.user_home / ".pyenv" / "versions"
-    if pyenv_versions in policy.toolchain_roots:
-        out["PYENV_ROOT"] = str(policy.user_home / ".pyenv")
+    out["TMPDIR"] = _sandbox_tmpdir(workspace_root, policy)
+    for name in ("TMP", "TEMP"):
+        if name in out:
+            out[name] = out["TMPDIR"]
+    for home in (*policy.other_homes, policy.user_home):  # $HOME's own wins
+        if home / ".rustup" in policy.toolchain_roots:
+            out["RUSTUP_HOME"] = str(home / ".rustup")
+        if home / ".pyenv" / "versions" in policy.toolchain_roots:
+            out["PYENV_ROOT"] = str(home / ".pyenv")
     return out

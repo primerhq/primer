@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import difflib
+import stat
 from pathlib import Path
 from typing import ClassVar
 
@@ -13,8 +14,9 @@ from pydantic import BaseModel, Field
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace._locks import WorkspaceLockTable
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import (
-    inside_git_dir,
+    inside_tree,
     resolve_workspace_path,
 )
 
@@ -93,20 +95,20 @@ class Edit(WorkspaceTool):
         # parsed by the API process on a later commit. Only THIS directory
         # is refused -- the rest of the .state tree and .tmp are
         # agent-writable by design.
-        if inside_git_dir(self._root, self._git_dir, target):
+        if inside_tree(self._root, self._git_dir, target):
             raise BadRequestError(
                 f"refusing to edit inside the git directory "
                 f"{self._git_dir!r}: {args.path!r}"
             )
 
-        if not target.exists():
+        try:
+            found = await asyncio.to_thread(rooted.lstat, self._root, target)
+        except rooted.Refused as exc:
+            raise BadRequestError(f"{args.path!r} goes through a link") from exc
+        if found is None:
             raise NotFoundError(f"{args.path!r} not found")
-        if not target.is_file():
+        if not stat.S_ISREG(found.st_mode):
             raise BadRequestError(f"{args.path!r} is not a file")
-
-        # Reuse the backend's atomic write primitive; imported lazily to
-        # avoid a circular import (workspace.py imports this module).
-        from primer.workspace.local.workspace import _atomic_write_bytes
 
         if self._locks is not None:
             lock_ctx = self._locks.hold_write(self._scope_key(target), str(target))
@@ -115,7 +117,10 @@ class Edit(WorkspaceTool):
         # Hold the lock across the ENTIRE read-modify-write so the file the
         # diff is computed from is the same one written back.
         async with lock_ctx:
-            raw = await asyncio.to_thread(target.read_bytes)
+            try:
+                raw = await asyncio.to_thread(rooted.read_bytes, self._root, target)
+            except rooted.Refused as exc:
+                raise BadRequestError(f"{args.path!r} goes through a link") from exc
             try:
                 # Universal newlines, as read_text gave: old_string matches on "\n" whatever the file uses.
                 original = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -141,9 +146,10 @@ class Edit(WorkspaceTool):
 
             # A CRLF file stays CRLF (a new_string already holding "\r\n" is not doubled).
             written = updated.replace("\r\n", "\n").replace("\n", "\r\n") if b"\r\n" in raw else updated
-            await asyncio.to_thread(
-                _atomic_write_bytes, target, written.encode("utf-8")
-            )
+            try:
+                await asyncio.to_thread(rooted.write, self._root, target, written.encode("utf-8"), fsync=True)
+            except rooted.Refused as exc:
+                raise BadRequestError(f"{args.path!r} goes through a link") from exc
 
         diff_lines = list(
             difflib.unified_diff(

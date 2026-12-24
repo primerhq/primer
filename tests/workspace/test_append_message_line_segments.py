@@ -111,9 +111,9 @@ async def test_flock_is_taken_by_both_paths(world, monkeypatch):
     taken: list[tuple[str, Path]] = []
     real = state_mod.log_slot_lock
 
-    def spy(slot):
+    def spy(root, slot):
         taken.append((spy.who, Path(slot)))
-        return real(slot)
+        return real(root, slot)
 
     monkeypatch.setattr(state_mod, "log_slot_lock", spy)
     spy.who = "append"
@@ -124,7 +124,7 @@ async def test_flock_is_taken_by_both_paths(world, monkeypatch):
 
 
 async def test_a_commit_that_does_not_touch_the_log_takes_no_lock(world, monkeypatch):
-    monkeypatch.setattr(state_mod, "log_slot_lock", lambda slot: pytest.fail("a commit of another file needs no log lock"))
+    monkeypatch.setattr(state_mod, "log_slot_lock", lambda root, slot: pytest.fail("a commit of another file needs no log lock"))
     await world.state.commit(world.sid, summary="notes", op="message", files={"notes.md": "hi"})
 
 

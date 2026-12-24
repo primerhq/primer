@@ -122,7 +122,7 @@ NAMED_BYPASSES = ("sendmmsg", "recvmmsg", "io_uring_setup", "io_uring_enter", "i
 AF_UNIX, AF_INET, AF_INET6 = 1, 2, 10
 AF_NETLINK, AF_PACKET, AF_VSOCK = 16, 17, 40
 
-SCMP_CMP_EQ, SCMP_CMP_NE, SCMP_CMP_MASKED_EQ = 0, 1, 7
+SCMP_CMP_EQ, SCMP_CMP_NE, SCMP_CMP_MASKED_EQ = 4, 1, 7
 
 
 def _socket_family_refused(calls: list, family: int) -> bool:
@@ -212,13 +212,38 @@ def test_allow_network_omits_the_network_rules(tmp_path) -> None:
     out, calls = _run_fake(_req(allow_network=True), tmp_path)
     assert out == {"ok": True, "value": "hello ada"}
     plain = {e[1] for e in calls if e[0] == "rule_add"}
-    for name in NAMED_BYPASSES:
+    for name in ("connect", "sendto", "sendmsg", "sendmmsg", "recvmmsg"):
         assert _nr(name) not in plain, name
     # The filter is still built (the process denies are there)...
     assert _nr("execve") in plain
-    # ...but no rule on socket's family argument at all.
-    assert not [e for e in calls
-                if e[0] == "rule_add_array" and e[1] == _nr("socket") and e[3] == 0]
+    # ...and no network family is refused.
+    for family in (AF_INET, AF_INET6, AF_NETLINK, AF_PACKET, AF_VSOCK):
+        assert not _socket_family_refused(calls, family), family
+
+
+def _socketpair_refused(calls: list, kind: int) -> bool:
+    nr = _nr("socketpair")
+    return any(
+        e[0] == "rule_add_array" and e[1] == nr and e[3] == 1 and e[4] == SCMP_CMP_MASKED_EQ and (kind & e[5]) == e[6]
+        for e in calls
+    )
+
+
+def test_network_allowed_still_refuses_local_sockets(tmp_path) -> None:
+    # "Network allowed" is the network, not the programs of this host that listen on a local socket.
+    out, calls = _run_fake(_req(allow_network=True), tmp_path)
+    assert out == {"ok": True, "value": "hello ada"}
+    assert _socket_family_refused(calls, AF_UNIX)
+    assert _socket_family_refused(calls, AF_UNIX | (1 << 32))
+    # Stream and seqpacket pairs only. SOCK_NONBLOCK and SOCK_CLOEXEC change neither answer.
+    flags = 0o4000 | 0o2000000
+    for kind in (2, 3):
+        assert _socketpair_refused(calls, kind) and _socketpair_refused(calls, kind | flags), kind
+    for kind in (1, 5):
+        assert not _socketpair_refused(calls, kind) and not _socketpair_refused(calls, kind | flags), kind
+    plain = {e[1] for e in calls if e[0] == "rule_add"}
+    for name in ("io_uring_setup", "io_uring_enter", "io_uring_register"):
+        assert _nr(name) in plain, name
 
 
 @pytest.mark.parametrize("fail", ["init", "rule", "load"])

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import resolve_workspace_path, workspace_relative
 
 
@@ -80,22 +81,25 @@ class Glob(WorkspaceTool):
             else len(matches)
         )
         page = matches[args.offset : end]
-        rels = [workspace_relative(self._root, p) for _, p in page]
+        rels = [rel for _, _, rel in page]
 
         truncated = args.offset > 0 or end < len(matches)
         return ToolResult(output="\n".join(rels), truncated=truncated)
 
 
-def _glob_with_mtime(root: Path, pattern: str, workspace_root: Path) -> list[tuple[float, Path]]:
-    out: list[tuple[float, Path]] = []
-    for p in root.glob(pattern):
-        if workspace_relative(workspace_root, p) is None:
-            continue   # a symlink or '..' leading out of the workspace
-        try:
-            out.append((p.stat().st_mtime, p))
-        except OSError:
-            # Symlink to nowhere, race with concurrent delete, etc.
-            continue
+def _glob_with_mtime(root: Path, pattern: str, workspace_root: Path) -> list[tuple[float, Path, str]]:
+    out: list[tuple[float, Path, str]] = []
+    with rooted.LastFolder(workspace_root.resolve()) as folders:
+        for p in root.glob(pattern):
+            rel = workspace_relative(workspace_root, p)
+            if rel is None:
+                continue   # a symlink or '..' leading out of the workspace
+            try:
+                found = folders.lstat(rel)
+            except OSError:
+                continue   # swapped for a link meanwhile
+            if found is not None:   # else: a symlink to nowhere, a concurrent delete, etc.
+                out.append((found.st_mtime, p, rel))
     return out
 
 
