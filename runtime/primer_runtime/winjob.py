@@ -172,8 +172,14 @@ def _sh_of(git: str) -> str | None:
     # The answer goes into a file: git.exe may only start the real git, which would hold a pipe open past the limit.
     with tempfile.TemporaryFile() as answer:
         try:
+            # Never the runtime's own input: while its parent pipe is being read, a child that got it may not start.
             subprocess.run(
-                [git, "--exec-path"], stdout=answer, stderr=subprocess.DEVNULL, timeout=_GIT_ANSWERS_S, check=False
+                [git, "--exec-path"],
+                stdin=subprocess.DEVNULL,
+                stdout=answer,
+                stderr=subprocess.DEVNULL,
+                timeout=_GIT_ANSWERS_S,
+                check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise OpError(ErrorCode.ETIMEDOUT, _GIT_SILENT) from exc  # a raise is not cached: asked again next time

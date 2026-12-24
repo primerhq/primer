@@ -5,13 +5,16 @@ The rules are pure, so they are tested on every system by passing ``windows=``.
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import pathlib
 
 import pytest
+from aiohttp.test_utils import TestClient, TestServer
 
-from primer_runtime import paths
+from primer_runtime import paths, server
 from primer_runtime.ops import OpError
-from primer_runtime.protocol import ErrorCode
+from primer_runtime.protocol import PROTOCOL_VERSION, ErrorCode
 
 
 @pytest.mark.parametrize(
@@ -114,3 +117,19 @@ def test_check_name_refuses_what_windows_cannot_store(path: str) -> None:
 )
 def test_check_name_allows_ordinary_names(path: str) -> None:
     paths.check_name(path, windows=True)
+
+
+async def test_the_hello_names_the_workspace_folder_as_paths_are_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The folder is named in the form every path is sent in, on Windows too.
+    monkeypatch.setattr(server, "to_wire", functools.partial(paths.to_wire, windows=True), raising=False)
+    monkeypatch.setattr(server, "_write_ready_marker", lambda root: None)  # nothing on disk: the folder is made up
+    app = server.build_app(token="hello-token", workspace_root="C:\\Users\\Jane Do\u00e9\\ws-a")
+
+    async with TestClient(TestServer(app)) as client:
+        ws = await client.ws_connect("/", headers={"Authorization": "Bearer hello-token"})
+        hello = {"req_id": 0, "op": "hello", "args": {"protocol": PROTOCOL_VERSION, "client": "test/0"}}
+        await ws.send_json(hello)
+        answer = await asyncio.wait_for(ws.receive_json(), timeout=5)
+        await ws.close()
+
+    assert answer["result"]["workspace_root"] == "/c/Users/Jane Do\u00e9/ws-a"

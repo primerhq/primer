@@ -45,6 +45,7 @@ from watchfiles import Change
 
 from primer_runtime.ops import OpError, _resolve_safe
 from primer_runtime.paths import to_native, to_wire
+from primer_runtime.poll import PollWatcher, polling_requested
 from primer_runtime.protocol import ErrorCode, Event, serialize
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,16 @@ _ALL_CHANGES: frozenset[Change] = frozenset(Change)
 
 
 def _build_watcher(watch_dirs: list[str]) -> Any:
-    """The recursive watcher ``awatch`` builds, with awatch's defaults (its ``WATCHFILES_*`` variables included)."""
+    """The recursive watcher ``awatch`` builds, with awatch's defaults (its ``WATCHFILES_*`` variables included).
+
+    When ``WATCHFILES_FORCE_POLLING`` is set, a poller that walks with ``os.scandir`` and never follows a link is
+    used instead of watchfiles' own: its poller follows directory links, and one link to a folder it may not read
+    ends the whole watch (the ignore setting does not help). Set it for folders on file systems that give no change
+    events. With this poller a change seen only through a link is not reported, and ``WATCHFILES_POLL_DELAY_MS`` is
+    not read.
+    """
+    if polling_requested():
+        return PollWatcher(watch_dirs)
     # shortcut: watchfiles internals (what awatch itself calls), so the build can run off the loop; re-check them on a
     # watchfiles upgrade.
     return _wf.RustNotify(

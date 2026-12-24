@@ -15,16 +15,20 @@ group whose id is its pid) and :func:`stop_process_group` stops that whole group
 The runtime's stop has always been SIGTERM, a grace period, then SIGKILL (a command may clean up on SIGTERM); that is kept,
 applied to the group. What it does NOT reach, on purpose: a process that left the group by starting a session of its own
 (``setsid``, or a daemon that double-forks and calls ``setsid``) was detached deliberately and survives; ``nohup`` alone does
-not detach. Nothing here runs when the command FINISHES: a job it left behind is left alone.
+not detach. Nothing here runs when the command FINISHES: a job it left behind is left alone for as long as the runtime
+runs. A runtime with a parent pipe (see :mod:`primer_runtime.server`) ends those too as it stops
+(:func:`stop_command_groups`); in a container everything ends with the container.
 
 On Windows there are no process groups and no signals: a command runs in a job object (:mod:`primer_runtime.winjob`),
 and a stop ends the job at once, with the programs started in it. What Windows itself starts for a command (through
-WMI, the task scheduler or a service) is not in the job.
+WMI, the task scheduler or a service) is not in the job. What finished commands left running ends with
+the runtime, which is in a job of its own.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import signal
@@ -48,6 +52,67 @@ TERM_GRACE_S = 5.0
 KILL_WAIT_S = 2.0
 
 _POLL_S = 0.01
+
+#: How long what commands left running has on SIGTERM as the runtime stops. Short, so that a parent that gives the
+#: runtime a few seconds to stop sees it gone well within them.
+STOP_GRACE_S = 1.0
+
+#: How often a runtime that ends its groups as it stops drops the ones that have ended by themselves.
+FORGET_EVERY_S = 10.0
+
+#: The groups of commands started here that may still have a live member, kept only after :func:`keep_command_groups`.
+_COMMAND_GROUPS: set[int] = set()
+_KEEP_GROUPS = False
+
+
+def keep_command_groups() -> None:
+    """Remember each command's group from now on, for a runtime that ends them as it stops
+    (:func:`stop_command_groups`). Any other runtime keeps none and never looks for them."""
+    global _KEEP_GROUPS
+    _KEEP_GROUPS = True
+
+
+def remember_group(pid: int) -> None:
+    """A command started in its own session: its pid is its group id. Not on Windows, where job objects do this work."""
+    if _KEEP_GROUPS and not WINDOWS:
+        _COMMAND_GROUPS.add(pid)
+
+
+def forget_dead_groups() -> None:
+    """Called as a command ends, and on a timer. Only a group with a live member stays, so that a number the system may
+    give to somebody else is not kept."""
+    _COMMAND_GROUPS.difference_update([pgid for pgid in _COMMAND_GROUPS if not _group_has_a_live_member(pgid)])
+
+
+async def keep_forgetting_dead_groups() -> None:
+    """:func:`forget_dead_groups` every :data:`FORGET_EVERY_S`, until cancelled: a program a command left behind can end
+    in a workspace where no other command ever runs."""
+    while True:
+        await asyncio.sleep(FORGET_EVERY_S)
+        forget_dead_groups()
+
+
+async def stop_command_groups() -> None:
+    """SIGTERM every command group that still has a live member, wait at most :data:`STOP_GRACE_S`, SIGKILL what is
+    left. A process that left its group (``setsid``, a job of an interactive shell that has since exited) is not
+    reached. Nothing to do on Windows, where the runtime's job ends them."""
+    if WINDOWS:
+        return
+    forget_dead_groups()
+    _signal_command_groups(signal.SIGTERM)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + STOP_GRACE_S
+    while _COMMAND_GROUPS and loop.time() < deadline:
+        await asyncio.sleep(_POLL_S)
+        forget_dead_groups()
+    _signal_command_groups(signal.SIGKILL)
+
+
+def _signal_command_groups(sig: int) -> None:
+    for pgid in _COMMAND_GROUPS:
+        with contextlib.suppress(OSError):  # gone since it was looked at, or not ours to signal
+            os.killpg(pgid, sig)
+
 
 # The job of each command running on Windows.
 _JOBS: dict[asyncio.subprocess.Process, "winjob.Job"] = {}

@@ -29,7 +29,13 @@ from typing import Any
 
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.ops import OpError, _resolve_safe, _strict_write_locking, _subprocess_timeout
-from primer_runtime.process_group import release_group, start_group, stop_process_group
+from primer_runtime.process_group import (
+    forget_dead_groups,
+    release_group,
+    remember_group,
+    start_group,
+    stop_process_group,
+)
 from primer_runtime.protocol import ErrorCode, Event, Response, serialize
 
 log = logging.getLogger(__name__)
@@ -132,6 +138,7 @@ async def run_exec(
             stderr=asyncio.subprocess.PIPE,
             cwd=workdir,
         )
+        remember_group(proc.pid)
 
         # Collect events in an async queue so stdout/stderr can be read concurrently. Bounded like the PTY's (GI-7): a
         # full queue stops the readers, the pipe fills and the command blocks on its output while the client is slow,
@@ -224,6 +231,7 @@ async def run_exec(
                     await asyncio.gather(*helper_tasks, return_exceptions=True)
                 except Exception:
                     pass
+                forget_dead_groups()
 
         if timed_out:
             yield Event(
