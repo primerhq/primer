@@ -45,6 +45,7 @@ from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 from primer.worker.turn import _CancelScope
 from primer.worker.drivers import _GraphTurnDriver, _TurnDriver  # noqa: F401  re-export
 from primer.worker.io_shim import _WorkspaceIOShim
+from primer.worker.job_hints import hint_freed_jobs
 from primer.worker.identity import stable_worker_label
 from primer.worker._toolset_ids import _toolset_ids_from_scoped  # noqa: F401  re-export
 
@@ -1793,6 +1794,7 @@ class WorkerPool:
             if isinstance(in_flight, asyncio.CancelledError):
                 raise in_flight   # the cancel goes on: a TimeoutError would replace it, and its task metric label
             raise
+        await hint_freed_jobs(self, lease, outcome)
 
     async def _rearm_carried_reply(self, session_id: str) -> None:
         """Re-arm the lease of a re-park that left the row ``resumable`` (GR-3).
