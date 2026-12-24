@@ -1,7 +1,7 @@
 """One workspace's runtime process on this machine: start it, hear that it listens, stop it.
 
 The token is made here, handed over on standard input and kept in memory. Standard input stays open for the life of
-the process: when this runner dies it closes, and the runtime stops by itself (``PRIMER_RUNTIME_PARENT_PIPE``).
+the process: when this runner closes it, or dies, the runtime stops by itself (``PRIMER_RUNTIME_PARENT_PIPE``).
 """
 
 from __future__ import annotations
@@ -13,18 +13,25 @@ import os
 import secrets
 import signal
 import socket
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+from primer.runner import policy
 
 log = logging.getLogger(__name__)
 
 #: How long a new runtime has to say that it listens.
 START_WAIT_S = 15.0
-#: How long its process group has after each signal.
+#: How long a runtime has to stop by itself, and then to be gone once it is killed.
 STOP_WAIT_S = 5.0
 _ATTEMPTS = 2
 _KEPT_OUTPUT = 2000
+#: A runtime is a process group of its own: a Ctrl+C at the runner's console must not reach it past the runner.
+#: 0x200 is CREATE_NEW_PROCESS_GROUP.
+_OWN_GROUP: dict[str, Any] = {"creationflags": 0x200} if sys.platform == "win32" else {"start_new_session": True}
 
 
 @dataclass(frozen=True)
@@ -58,7 +65,7 @@ async def start_runtime(
         port = free_port()
         argv, env = command(port)
         process = await asyncio.create_subprocess_exec(
-            *argv, cwd=cwd, env=env, start_new_session=True,
+            *argv, cwd=cwd, env=env, **_OWN_GROUP,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
         token = secrets.token_urlsafe(32)
@@ -94,13 +101,23 @@ async def stop_runtime(running: RunningRuntime) -> None:
 
 
 async def _stop_group(process: asyncio.subprocess.Process) -> None:
-    """TERM to the process group, wait, KILL, wait: what the runtime left in its group goes too."""
-    for signum in (signal.SIGTERM, signal.SIGKILL):
+    """Close the runtime's input, which stops it, and kill after the wait: on Unix its process group, with what it left
+    there; on Windows the runtime, whose job then ends everything it started."""
+    process.stdin.close()
+    await _wait(process)
+    if not policy.WINDOWS:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signum)
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(STOP_WAIT_S):
-                await process.wait()
+            os.killpg(process.pid, signal.SIGKILL)
+    elif process.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+    await _wait(process)
+
+
+async def _wait(process: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(STOP_WAIT_S):
+            await process.wait()
 
 
 async def _hears(stream: asyncio.StreamReader, line: bytes, seen: bytearray) -> bool:
@@ -115,12 +132,13 @@ async def _hears(stream: asyncio.StreamReader, line: bytes, seen: bytearray) -> 
 
 async def _drain(process: asyncio.subprocess.Process) -> None:
     """Read the runtime's output: unread, it would stop the runtime when the pipe is full. The output ends when the
-    runtime does, and what it left in its group is killed at that moment."""
+    runtime does, and what it left in its group is killed at that moment (on Windows its job already has)."""
     while await process.stdout.read(65536):
         pass
     await process.wait()
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(process.pid, signal.SIGKILL)
+    if not policy.WINDOWS:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 __all__ = ["START_WAIT_S", "STOP_WAIT_S", "RunningRuntime", "free_port", "start_runtime", "stop_runtime"]
