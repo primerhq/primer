@@ -37,11 +37,8 @@ class EditArgs(BaseModel):
 
 
 class Edit(WorkspaceTool):
-    """Workhorse string-replace edit.
-
-    Errors clearly when ``old_string`` is not found, or is non-unique
-    without ``replace_all``. Output is a unified diff of the change
-    (no leading/trailing line terminators).
+    """String-replace edit; errors when ``old_string`` is missing or, without ``replace_all``, not unique. Output: a
+    diff.
     """
 
     id: ClassVar[str] = "edit"
@@ -55,17 +52,10 @@ class Edit(WorkspaceTool):
         strict: bool = False,
         git_dir: str = ".state/.git",
     ) -> None:
-        """Construct.
+        """With ``locks``, read-modify-write runs under the write lock and the write is atomic (temp file,
+        ``os.replace``).
 
-        ``locks`` -- the shared per-workspace lock table. When supplied,
-        the whole read-modify-write runs under the Tier-A write lock and the
-        final write is atomic (temp file + os.replace), so a concurrent
-        reader never sees a torn buffer and a same-dir writer / exec
-        serializes. ``strict`` collapses the scope key to the workspace root.
-        ``git_dir`` -- the workspace's git-internals directory
-        (root-relative) whose files this tool refuses to edit; defaults to
-        ``.state/.git``, the platform default. :meth:`LocalWorkspace
-        .materialise` passes the materialised template's own state path.
+        ``git_dir`` is the template's state path plus ``.git``, which this tool refuses to edit.
         """
         self._root = Path(workspace_root)
         self._locks = locks
@@ -90,11 +80,7 @@ class Edit(WorkspaceTool):
             raise BadRequestError("old_string must not be empty")
         target = resolve_workspace_path(self._root, args.path)
 
-        # The git-internals directory holds primer's own git repo: a file
-        # planted there (a git hook, a clobbered config) is executed or
-        # parsed by the API process on a later commit. Only THIS directory
-        # is refused -- the rest of the .state tree and .tmp are
-        # agent-writable by design.
+        # primer's git folder: a later commit by the API process runs or parses what is in it. Only it is refused.
         if inside_tree(self._root, self._git_dir, target):
             raise BadRequestError(
                 f"refusing to edit inside the git directory "

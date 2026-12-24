@@ -1,24 +1,5 @@
-"""Per-session output caching for the workspace's ``.tmp/`` directory (local-FS).
-
-Direct port of opencode's truncation pattern, extended with per-session
-scoping. When a workspace tool produces output that exceeds the
-configured size limits, the dispatch layer writes the full output to a
-file under ``<workspace>/.tmp/<session_id>/`` and replaces the LLM-
-visible result with a short preview plus a path the agent can read back
-via the ``read`` tool.
-
-Two exports:
-
-* :class:`LocalTruncationStore` -- workspace-scoped store with
-  per-session subdirectories. One instance per
-  :class:`primer.int.Workspace`;
-  :class:`primer.workspace.session.AgentSession` is a thin wrapper that
-  forwards its session id.
-* :class:`TruncatedOutput` -- the model returned from
-  :meth:`LocalTruncationStore.output`.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` (the
-"truncation cache" section) for the full design.
+"""Per-session cache of oversized tool output under the workspace's ``.tmp/``: the full text goes to a file and the
+model gets a preview and the path to read back.
 """
 
 from __future__ import annotations
@@ -40,11 +21,6 @@ from primer.workspace.local import rooted
 logger = logging.getLogger(__name__)
 
 
-# ===========================================================================
-# Constants
-# ===========================================================================
-
-
 _DEFAULT_MAX_LINES = 2000
 _DEFAULT_MAX_BYTES = 50 * 1024
 _DEFAULT_RETENTION = timedelta(days=7)
@@ -53,11 +29,6 @@ _BACKGROUND_INTERVAL_SECONDS = 60 * 60  # one hour
 # Filename shape: tool_<nanos>_<counter>.txt. Sortable, monotonic within a
 # process, and decodable for retention sweeps.
 _FILENAME_PATTERN = re.compile(r"^tool_(\d+)_(\d+)\.txt$")
-
-
-# ===========================================================================
-# Result model
-# ===========================================================================
 
 
 class TruncatedOutput(BaseModel):
@@ -84,24 +55,10 @@ class TruncatedOutput(BaseModel):
     )
 
 
-# ===========================================================================
-# LocalTruncationStore
-# ===========================================================================
-
-
 class LocalTruncationStore:
-    """Per-workspace store for oversized tool outputs, host-FS backed.
+    """The workspace's ``.tmp/`` store, one folder per session.
 
-    Owns the ``<workspace>/.tmp/`` directory. Each session writes into
-    its own subdirectory ``<root>/<session_id>/`` so cleanup on session
-    end is one ``rm -rf`` and listings stay tidy.
-
-    Filenames within a session are ``tool_<nanos>_<counter>.txt`` where
-    ``nanos`` is ``time.time_ns()`` at write time and ``counter`` is a
-    monotonically-increasing per-process integer that disambiguates
-    writes in the same nanosecond. The leading nanos is what the
-    retention sweep reads to decide whether to delete a file -- there is
-    no need to consult ``stat()``.
+    Files are ``tool_<nanos>_<counter>.txt``; the retention sweep reads the age from the name, not from ``stat()``.
     """
 
     def __init__(
@@ -146,17 +103,10 @@ class LocalTruncationStore:
         max_bytes: int | None = None,
         direction: Literal["head", "tail"] = "head",
     ) -> TruncatedOutput:
-        """Apply the truncation policy to ``text``.
+        """``text`` unchanged when under both limits; else write it all to the session's folder and return a preview and
+        path.
 
-        Returns ``text`` unchanged (with ``truncated=False``) when the
-        text is under both the line and byte limits. Otherwise writes
-        the full text to ``<root>/<session_id>/tool_<id>.txt``, builds a
-        head- or tail-anchored preview, and returns the preview plus the
-        cache path.
-
-        ``max_lines`` and ``max_bytes`` override this store's defaults
-        for one call (used by tools whose appropriate limit differs from
-        the workspace default).
+        ``max_lines`` and ``max_bytes`` override the store's defaults for this call.
         """
         _validate_session_id(session_id)
         line_limit = max_lines if max_lines is not None else self._max_lines
@@ -186,13 +136,7 @@ class LocalTruncationStore:
         )
 
     async def write(self, text: str, *, session_id: str) -> Path:
-        """Write ``text`` to a fresh file in this session's subdirectory.
-
-        Always writes regardless of the configured size limits. The
-        caller -- typically :meth:`output` -- decides the truncation
-        policy; this method is the unconditional store. Returns the
-        absolute path of the file just written.
-        """
+        """Write ``text`` to a fresh file in the session's folder, whatever its size; returns the absolute path."""
         _validate_session_id(session_id)
         session_dir = self._root / session_id
         filename = await self._next_filename()
@@ -215,12 +159,7 @@ class LocalTruncationStore:
         return path
 
     async def cleanup(self) -> int:
-        """Walk every session subdirectory; delete files past retention.
-
-        Returns the total number of files removed. Empty session
-        subdirectories are NOT removed -- a session that has writes
-        coming again would just have to re-create the directory.
-        """
+        """Delete files past retention and return how many; empty session folders stay."""
         cutoff_nanos = time.time_ns() - int(self._retention.total_seconds() * 1_000_000_000)
         removed = await asyncio.to_thread(self._sweep, cutoff_nanos)
         if removed:
@@ -231,13 +170,7 @@ class LocalTruncationStore:
         return removed
 
     async def cleanup_session(self, session_id: str) -> int:
-        """Remove this session's entire cache subdirectory.
-
-        Called when a session moves to ENDED so its disk footprint is
-        released immediately rather than waiting for the retention sweep.
-        Returns the number of cache files removed (0 if the directory
-        didn't exist).
-        """
+        """Remove an ENDED session's cache folder at once; returns the number of files removed."""
         _validate_session_id(session_id)
         session_dir = self._root / session_id
         if await asyncio.to_thread(rooted.lstat, self._workspace_root, session_dir) is None:
@@ -255,12 +188,8 @@ class LocalTruncationStore:
         *,
         interval_seconds: float = _BACKGROUND_INTERVAL_SECONDS,
     ) -> asyncio.Task[None]:
-        """Schedule periodic :meth:`cleanup`.
-
-        Returns an :class:`asyncio.Task` the caller is responsible for
-        cancelling on workspace shutdown. The task swallows individual
-        cleanup errors (logging at WARNING) so a single sweep failure
-        doesn't kill the loop.
+        """Run :meth:`cleanup` periodically; the caller cancels the returned task. One failed sweep is logged, not
+        fatal.
         """
         if interval_seconds <= 0:
             raise ValueError("interval_seconds must be positive")
@@ -324,11 +253,6 @@ class LocalTruncationStore:
                 )
 
 
-# ===========================================================================
-# Helpers
-# ===========================================================================
-
-
 def _validate_session_id(session_id: str) -> None:
     """Reject session ids that would let writes escape ``<root>/<session_id>/``."""
     if not session_id:
@@ -347,12 +271,7 @@ def _build_preview(
     direction: Literal["head", "tail"],
     path: Path,
 ) -> str:
-    """Build the LLM-visible preview string.
-
-    Honours both the line cap and the byte cap; whichever is hit first
-    bounds the preview. ``direction`` selects head- vs tail-anchored
-    extraction.
-    """
+    """A head- or tail-anchored preview bounded by whichever of the line and byte caps hits first."""
     lines = text.splitlines(keepends=True)
     if direction == "head":
         slice_lines = lines[:line_limit]

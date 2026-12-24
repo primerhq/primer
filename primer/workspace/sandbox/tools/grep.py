@@ -1,21 +1,8 @@
-"""``grep`` for the sandbox backend.
+"""``grep`` for the sandbox backend: a directory target is ONE recursive ``search`` op in the sandbox (protocol 1.8).
 
-For a directory target the search runs as ONE recursive ``search`` op in the
-sandbox (protocol 1.8): one round-trip instead of one walk plus one
-``read_file`` per file, matched in the runtime with the ``regex`` library
-under a per-line timeout, under a file cap, a per-file size cap, a match cap,
-an output byte cap and a deadline (review 2026-11-23, 5.11). Unlike the local
-grep these caps exist, so a result that hit one says so in its text (the
-agent must know what was not searched). A single-file target, a sandbox
-without ``search``, or a runtime that answers EUNSUPPORTED (older than 1.8)
-falls back to the legacy per-file walk, which walks via
-:class:`Sandbox.list_dir`, reads files via :class:`Sandbox.read_file` and
-applies the bounded ``regex`` pattern in Python.
-
-The pattern is bounded exactly as on the local backend (G6-4): the same
-compile, the same per-call budget and per-search bound (the legacy path
-matches each file on the user-regex bulk executor with the GIL released,
-never inside the coroutine).
+The op runs under file, size, match, output and time caps, and a result that hit one says so. A single file, a sandbox
+without ``search`` or an older runtime (EUNSUPPORTED) use the per-file walk. The pattern is bounded as on the local
+backend, and matched off the event loop.
 """
 
 from __future__ import annotations
@@ -127,12 +114,8 @@ class SandboxGrep(WorkspaceTool):
         if info.kind == "dir":
             search = getattr(self._sandbox, "search", None)
             if search is not None:
-                # One recursive search in the sandbox (protocol 1.8) with a
-                # file/size/match/output/time cap (review 2026-11-23, 5.11).
-                # The reserved trees are skipped unless the search starts
-                # inside one, as the legacy walk does. A runtime that answers
-                # EUNSUPPORTED (an older image) falls back to the legacy
-                # walk below.
+                # One capped recursive search; reserved trees are skipped unless the search starts inside one. An older
+                # runtime (EUNSUPPORTED) falls back to the walk below.
                 inside = reserved_tree(
                     workspace_relative(self._root, target_abs), self._reserved
                 )
@@ -163,10 +146,7 @@ class SandboxGrep(WorkspaceTool):
             if args.head_limit is not None and len(out_lines) > args.head_limit:
                 out_lines = out_lines[: args.head_limit]
                 truncated = True
-            # Same match_count/file_count/truncated metadata as the local
-            # backend's grep.py, so a "searched N files" chip reads
-            # identically regardless of which workspace backend ran the
-            # call (truncated also covers the sandbox caps).
+            # Same metadata as the local grep, so the UI reads either alike (truncated also covers the sandbox caps).
             notes = _stop_notes(result, args.glob)
             output = "\n".join(out_lines + [f"[note: {n}]" for n in notes])
             return ToolResult(
@@ -230,10 +210,7 @@ class SandboxGrep(WorkspaceTool):
         if args.head_limit is not None and len(out_lines) > args.head_limit:
             out_lines = out_lines[:args.head_limit]
             truncated = True
-        # UX reconcile wave 5: same match_count/file_count/truncated
-        # metadata as the local backend's grep.py, so a "searched N
-        # files" chip reads identically regardless of which workspace
-        # backend ran the call.
+        # Same metadata as the local grep.
         return ToolResult(
             output="\n".join(out_lines),
             truncated=truncated,

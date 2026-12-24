@@ -1,19 +1,6 @@
-"""Concrete :class:`primer.workspace.tool.WorkspaceTool` implementations.
+"""The seven workspace tools (``ls``, ``read``, ``write``, ``edit``, ``glob``, ``grep``, ``exec``), one module each.
 
-Seven tools, each in its own module:
-
-* :class:`Ls` -- ``ls``: list directory contents.
-* :class:`Read` -- ``read``: read a file with offset/limit pagination.
-* :class:`Write` -- ``write``: create / replace a file (read-before-write rule).
-* :class:`Edit` -- ``edit``: string-replace edit producing a unified diff.
-* :class:`Glob` -- ``glob``: find files by glob, sorted by mtime.
-* :class:`Grep` -- ``grep``: regex search across files.
-* :class:`Exec` -- ``exec``: run a shell command (foreground only in v1).
-
-The seven tools together comprise the workspace's tool surface; the
-agent runtime composes them onto an agent's other tools at session
-start. Per the spec, they are NOT registered in the global tools
-collection.
+The runtime adds them to an agent's tools at session start; they are NOT in the global tools collection.
 """
 
 from primer.workspace.local.tools.edit import Edit, EditArgs

@@ -6,13 +6,7 @@ from primer.model.except_ import BadRequestError
 
 
 def resolve_sandbox_path(workspace_root: str, path: str) -> str:
-    """Translate a workspace-relative path into a sandbox-absolute path.
-
-    ``workspace_root`` is the sandbox-absolute path the agent sees as
-    its CWD (typically ``/workspace``). The supplied ``path`` may be
-    absolute (already includes ``workspace_root``) or relative. Rejects
-    null bytes and ``..`` parent-escape attempts.
-    """
+    """A workspace path as a sandbox-absolute one; null bytes and ``..`` escapes are rejected."""
     if not path:
         raise BadRequestError("path must be non-empty")
     if "\x00" in path:
@@ -23,11 +17,7 @@ def resolve_sandbox_path(workspace_root: str, path: str) -> str:
     # honour it. If it's absolute and outside the root, reject.
     if path.startswith("/"):
         normalised = _normalise_components(path)
-        # Re-check containment on the NORMALISED path: an absolute path with
-        # ``..`` (``/workspace/../etc/passwd``) normalises OUT of the root and
-        # must be refused here, not returned as the normalised outside path
-        # (the runtime would then answer an EACCES runtime error instead of a
-        # clean 400; review 2026-11-23, 5.14).
+        # Check containment again on the NORMALISED path.
         if root != "/" and not (
             normalised == root or normalised.startswith(root + "/")
         ):

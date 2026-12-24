@@ -1,9 +1,4 @@
-"""``exec`` -- run a shell command inside the workspace.
-
-Module name is ``exec_`` (with a trailing underscore) because ``exec``
-is a Python builtin function. The tool's ``id`` is still ``"exec"``,
-which is what the LLM sees.
-"""
+"""``exec``: run a shell command inside the workspace (module ``exec_`` because ``exec`` is a builtin)."""
 
 from __future__ import annotations
 
@@ -99,17 +94,8 @@ class ExecArgs(BaseModel):
 class Exec(WorkspaceTool):
     """Run a shell command.
 
-    Foreground output: ``<exit code>\\n<stdout>\\n<stderr>``. Each stream
-    is capped at its head (``_HEAD_BYTES``) plus its tail (``_TAIL_BYTES``)
-    with a ``[... N bytes omitted ...]`` marker between, and the tool sets
-    :attr:`ToolResult.truncated` whenever bytes were omitted so the
-    runtime skips its outer truncation instead of double-cutting.
-
-    On timeout: kills the process group, raises :class:`BadRequestError`.
-
-    Background mode is not yet implemented (per spec: "a separate
-    ``exec_status(pid)`` companion -- TBD in implementation"). Today
-    it raises :class:`BadRequestError`.
+    Output is ``<exit code>\\n<stdout>\\n<stderr>``, each stream capped head plus tail with an omitted-bytes marker and
+    ``truncated`` set. A timeout kills the process group (``BadRequestError``); background mode is not implemented yet.
     """
 
     self_bounded: ClassVar[bool] = True
@@ -124,26 +110,11 @@ class Exec(WorkspaceTool):
         strict: bool = False,
         template: WorkspaceTemplate | None = None,
     ) -> None:
-        """Construct.
+        """``env`` merges over the curated subprocess env; ``locks`` is the workspace's lock table (``strict``: one root
+        scope).
 
-        ``env`` -- if provided, these variables are merged on top of
-        the current process environment for every spawned shell. Pass
-        ``None`` (the default) to inherit the current environment
-        unchanged. Used by :class:`LocalWorkspace` to inject the
-        ``WorkspaceTemplate.env`` overrides.
-
-        ``locks`` -- the shared per-workspace lock table. When supplied,
-        a writing exec acquires the Tier-B lock around the subprocess (the
-        workdir scope, or the sorted declared ``writes`` paths); a
-        ``access="read"`` exec takes nothing so read-only commands stay
-        fully parallel. ``strict`` collapses the workdir scope key to the
-        workspace root instead of the per-workdir subtree.
-
-        ``template`` -- the workspace's stored template. Its admin-only
-        ``privileged`` flag decides at spawn time whether the command
-        runs in the platform sandbox (spec 2026-12-09-sandboxed-workspace-exec
-        5.2-5.4); a template that cannot be named is confined once a
-        boot-time policy is installed.
+        ``template``'s admin-only ``privileged`` flag decides at spawn whether the command is sandboxed (no template:
+        confined).
         """
         self._root = Path(workspace_root)
         self._env = env
@@ -155,13 +126,10 @@ class Exec(WorkspaceTool):
         return ExecArgs
 
     def _exec_lock_ctx(self, args: "ExecArgs", cwd: Path):
-        """Choose the Tier-B lock context for one exec call.
+        """The Tier-B lock for one call: none for ``access="read"``, sorted path locks for declared ``writes``, else the
+        workdir scope.
 
-        - ``access="read"`` (or no lock table): no lock -- fully parallel.
-        - declared ``writes``: sorted per-path locks (``hold_paths``).
-        - otherwise: the workdir scope lock (``hold_scope``), whose key is
-          derived IDENTICALLY to the write / edit tool's Tier-A scope key so
-          a same-directory write and exec serialize on the shared scope lock.
+        The scope key is derived like the write and edit tools', so a same-folder write and exec serialize.
         """
         if self._locks is None or args.access == "read":
             return contextlib.nullcontext()
@@ -187,19 +155,13 @@ class Exec(WorkspaceTool):
         if not cwd.is_dir():
             raise BadRequestError(f"workdir {args.workdir!r} is not a directory")
 
-        # Build a minimal, explicit environment for the subprocess.
-        # Inheriting the API server's full environment via env=None would
-        # leak provider API keys and database credentials to whatever
-        # command an LLM-driven agent decides to run. We allow only a
-        # short list of variables required for shells / tools to function,
-        # plus whatever the workspace template supplied.
+        # A minimal explicit environment, never the server's (provider keys, database credentials): a short list plus
+        # the template's.
         proc_env: dict[str, str] = _curated_subprocess_env()
         if self._env is not None:
             proc_env.update(self._env)
-        # The sandbox (spec 2026-12-09-sandboxed-workspace-exec 5.2-5.4):
-        # a non-privileged template's command runs wrapped against the
-        # boot-time policy, with HOME moved to the per-workspace home.
-        # The flag is read from the stored template at spawn time.
+        # A non-privileged template's command is sandboxed with HOME moved, the flag read from the stored template at
+        # spawn.
         confined = confinement_applies(self._template)
         argv: list[str] | None = None
         if confined:
@@ -217,17 +179,13 @@ class Exec(WorkspaceTool):
                 # command runs: confined_env is pure by design.
                 await asyncio.to_thread(prepare_workspace, self._root, policy)
             except ExecUnavailable as exc:
-                # A host that cannot sandbox never runs the command
-                # unconfined. The refusal names the fix (spec 5.4).
+                # A host that cannot sandbox never runs the command unconfined; the refusal names the fix.
                 raise BadRequestError(str(exc)) from exc
             proc_env = confined_env(proc_env, workspace_root=self._root, policy=policy)
         # Tier-B: hold the write lock for the whole subprocess lifetime so a
         # writing command serializes against same-scope tool writes / execs.
         async with self._exec_lock_ctx(args, cwd):
-            # Its own session, so a timeout or a cancel can kill the WHOLE process group (see
-            # primer.common.process_group): the shell forks, and killing only the shell left its children running
-            # (and the timeout waiting for them, since they hold the pipes). The lock is released only after the
-            # kill, so a stopped command no longer runs on without it.
+            # Its own session, so a timeout or cancel kills the whole group; the lock is released only after the kill.
             if confined:
                 proc = await start_to_the_end(asyncio.create_subprocess_exec(
                     *argv,
@@ -258,9 +216,8 @@ class Exec(WorkspaceTool):
                     f"command timed out after {args.timeout_ms}ms: {args.command!r}"
                 ) from exc
             finally:
-                # Any way out of the wait that is not the command finishing: the timeout, a cancel, or anything else
-                # (a failure inside the wait). Not keyed on ``proc.returncode``: the shell may already be gone while a
-                # job it left behind holds the pipes, and that job is still in the group.
+                # Any exit from the wait but the command finishing kills the group, even with the shell gone (a job may
+                # hold the pipes).
                 if not finished:
                     await kill_process_group(proc)
 
@@ -288,18 +245,9 @@ class Exec(WorkspaceTool):
         )
 
 
-# ===========================================================================
-# Helpers
-# ===========================================================================
-
-
 _CHUNK = 64 * 1024
 
-#: Per-stream retention for the exec cap: the first ``_HEAD_BYTES`` and
-#: the last ``_TAIL_BYTES`` of EACH stream (head + tail =
-#: ``TOOL_RESULT_CAP_BYTES``), so one stream's full budget cannot starve
-#: the other: the tail of a failing build's stderr survives whatever
-#: stdout printed.
+#: Per stream the first ``_HEAD_BYTES`` and last ``_TAIL_BYTES``, so one stream cannot starve the other's tail.
 _HEAD_BYTES = 40 * 1024
 _TAIL_BYTES = TOOL_RESULT_CAP_BYTES - _HEAD_BYTES
 
@@ -308,9 +256,7 @@ def _assemble_stream(head: bytes, tail: bytes, dropped: int) -> bytes:
     """Head + omitted-marker + tail for one stream; the plain stream when
     nothing was dropped."""
     if dropped == 0:
-        # The whole stream fit its head + tail budgets: head holds the
-        # first bytes, tail the rest (empty for a head-sized stream), so
-        # both are part of the kept output.
+        # The whole stream fit its head and tail budgets.
         return head + tail
     return (
         head
@@ -324,19 +270,11 @@ def _assemble_stream(head: bytes, tail: bytes, dropped: int) -> bytes:
 async def _communicate_capped(
     proc: asyncio.subprocess.Process,
 ) -> tuple[bytes, bytes, int]:
-    """Drain both pipes to EOF, keeping per stream at most ``_HEAD_BYTES``
-    (its head) and ``_TAIL_BYTES`` (its tail).
+    """Drain both pipes to EOF, keeping per stream at most its head and tail; returns ``(stdout, stderr,
+    dropped_bytes)``.
 
-    An unbounded ``proc.communicate()`` would hold a printing command's
-    WHOLE output (a ``cat`` of a multi-gigabyte log, a printing loop) in
-    the API/worker process. A pipe has no RLIMIT_FSIZE, so both streams
-    must still be drained to EOF after their budgets are spent -- or the
-    child blocks on a full pipe and only the timeout ends it -- and the
-    excess middle is counted and discarded. A SHARED combined budget
-    would let one stream starve the other (50 KiB of stdout erasing a
-    failing stderr), so each stream keeps its own head + tail. Returns
-    ``(stdout, stderr, dropped_bytes)``; each stream already carries the
-    ``[... N bytes omitted ...]`` marker when its middle was dropped.
+    Both are drained past the budgets, or the child blocks on a full pipe; the middle is counted and dropped, not
+    buffered.
     """
 
     async def _drain(stream) -> tuple[bytes, bytes, int]:
@@ -352,10 +290,7 @@ async def _communicate_capped(
                 head += chunk[:room]
                 chunk = chunk[room:]
             if chunk:
-                # Count only the bytes actually discarded: the tail keeps
-                # its own last _TAIL_BYTES, and those are NOT dropped
-                # (counting them overstated the omission by up to the tail
-                # budget and marked a head-sized stream as truncated).
+                # Count only bytes actually discarded: the tail keeps its last _TAIL_BYTES.
                 troom = _TAIL_BYTES - len(tail)
                 if troom < len(chunk):
                     dropped += len(chunk) - troom
@@ -381,12 +316,7 @@ async def _communicate_capped(
 
 
 def nonzero_exit_message(command: str, rc: int, stdout: str, stderr: str) -> str:
-    """A failure message carrying the tail of the output, not just the code.
-
-    The exit code alone sends the reader back to the raw output to find out what
-    happened; including the tail means the node's error field says it directly.
-    stderr first because that is where a traceback lands.
-    """
+    """A failure message with the tail of the output (stderr first, where a traceback lands), not just the exit code."""
     tail = (stderr.strip() or stdout.strip())[-800:]
     suffix = f"\n{tail}" if tail else ""
     return f"command exited {rc}: {command!r}{suffix}"

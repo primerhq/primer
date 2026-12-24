@@ -17,12 +17,7 @@ from primer.workspace.local import rooted
 from primer.workspace.local.tools._common import resolve_workspace_path
 
 
-# 01a0645c: bounds a recursive=True walk's own entry count - max_depth
-# alone does not (a wide-but-shallow tree, e.g. one huge flat directory,
-# is uncapped by depth). Smaller than the paginated list_workspace_files
-# tool's 10_000 (primer/toolset/workspaces.py) on purpose: this tool has
-# no offset/limit at all, so the cap also bounds how much plain-text
-# output lands in the model's context in one shot, not just walk cost.
+# Caps a recursive walk (max_depth does not bound a wide tree); with no offset or limit, it also bounds the output.
 _MAX_ENTRIES = 1_000
 
 
@@ -49,13 +44,9 @@ class LsArgs(BaseModel):
 
 
 class Ls(WorkspaceTool):
-    """List entries in a workspace directory.
+    """List a folder, one ``<type> <size> <mtime> <name>`` line per entry (``f``/``d``/``l``), sorted by name.
 
-    Output: one line per entry, ``<type> <size> <mtime> <name>`` where
-    type is ``f`` / ``d`` / ``l`` (file / dir / symlink). Sorted
-    alphabetically. Sizes are in bytes; directories and symlinks report
-    0. mtime is UTC ISO-8601 (``YYYY-MM-DDTHH:MM:SSZ``), matching the
-    sandbox backend's rendering.
+    Folders and links report size 0; mtime is UTC ISO-8601, as the sandbox backend renders it.
     """
 
     read_only: ClassVar[bool] = True
@@ -83,10 +74,7 @@ class Ls(WorkspaceTool):
         if not stat.S_ISDIR(found.st_mode):
             raise BadRequestError(f"{args.path!r} is not a directory")
 
-        # Over-fetch by one so a truncated walk is detected precisely
-        # (len(entries) > _MAX_ENTRIES) rather than guessed from
-        # len(entries) == _MAX_ENTRIES, which would also misfire when a
-        # tree's true entry count happens to equal the cap exactly.
+        # Over-fetch by one, so a truncated walk is told from a tree of exactly the cap's size.
         try:
             entries = await asyncio.to_thread(
                 _walk,
@@ -123,10 +111,7 @@ def _walk(
     out: list[tuple[Path, os.stat_result]] = []
 
     def _visit(directory: Path, depth: int) -> bool:
-        """Returns False once max_entries is reached, so a caller mid-
-        sibling-loop or mid-recursion stops immediately - both
-        appending AND descending into further subdirectories, not just
-        the top-level walk."""
+        """False once max_entries is reached: the caller stops appending and descending."""
         try:
             children = sorted(rooted.listdir(workspace_root, directory), key=lambda c: c[0].lower())
         except PermissionError:

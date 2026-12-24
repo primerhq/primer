@@ -1,10 +1,5 @@
-"""``glob`` for the sandbox backend.
-
-Walks the sandbox in ONE recursive, capped ``walk`` op (protocol 1.8) and
-matches with :mod:`fnmatch`, instead of one ``list_dir`` round-trip per
-directory (review 2026-11-23, 5.11). A sandbox without ``walk`` (an older
-impl) falls back to the legacy per-directory walk. Slower than ``find``
-shelled into the container, but portable across any Sandbox impl.
+"""``glob`` for the sandbox backend: ONE recursive, capped ``walk`` op (protocol 1.8) matched with :mod:`fnmatch`; a
+sandbox without it uses the per-folder walk.
 """
 
 from __future__ import annotations
@@ -56,10 +51,7 @@ class SandboxGlob(WorkspaceTool):
         entries: list[dict] | None = None
         walk_truncated = False
         if walk is not None:
-            # One recursive walk in the sandbox (protocol 1.8) with an entry
-            # and time cap, instead of one list_dir round-trip per directory
-            # (review 2026-11-23, 5.11). A runtime that answers EUNSUPPORTED
-            # (an older image) falls back to the legacy walk below.
+            # One capped recursive walk; an older runtime (EUNSUPPORTED) falls back to the walk below.
             try:
                 entries, walk_truncated = await walk(root_abs)
             except RuntimeOpError as exc:

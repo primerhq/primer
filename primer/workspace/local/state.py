@@ -1,25 +1,8 @@
-"""Git-backed per-workspace state store, session-scoped (local-FS backend).
+"""Git-backed state store of a local workspace: one repo, each session owning ``sessions/<session_id>/``, one commit per
+turn per session.
 
-One repo per workspace, shared by every :class:`AgentSession` running on
-that workspace. Each session owns the subdirectory
-``sessions/<session_id>/`` inside the repo. One commit per assistant
-turn per session captures every change to that session's slot in the
-turn (transcript appends, todo writes, memory updates, status changes,
-``waiting.json`` create / delete).
-
-Commit messages carry trailers identifying workspace, session, agent,
-op, and (when applicable) tool and call id, so the history is greppable
-via standard git tooling::
-
-    git log --grep='X-Primer-Session: sess-abc'
-    git log --grep='X-Primer-Agent: agent-foo'
-    git log --grep='X-Primer-Op: user_instruction'
-
-Concurrency: a workspace-wide :class:`asyncio.Lock` serialises commits
-so concurrent sessions don't fight over ``.git/index.lock``.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` (the
-"state layer" section) for the full design.
+Commit trailers (``X-Primer-Session``, ``-Agent``, ``-Op``, ...) make the history greppable. A workspace-wide lock
+serialises commits, so sessions do not fight over ``.git/index.lock``.
 """
 
 from __future__ import annotations
@@ -83,11 +66,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ===========================================================================
-# Constants
-# ===========================================================================
-
-
 _AUTHOR_NAME = "primer"
 _AUTHOR_EMAIL = "primer@local"
 
@@ -97,30 +75,16 @@ _KEPT_FORMATS = re.compile(r"(?im)^\s*(objectformat|refstorage)\s*=\s*(sha256|re
 #: Files in a repo that bring in settings or objects from outside its config.
 _SETTING_FILES = ("config.worktree", "commondir", "info/attributes", "objects/info/alternates")
 
-# Trailer keys, the valid-op set, the commit-message builder, and the
-# path / session-id validators are shared with SandboxStateRepo via
-# :mod:`primer.workspace.state_helpers` (imported above under the same
-# private names so call sites stay unchanged).
-
-
-# ===========================================================================
-# LocalStateRepo
-# ===========================================================================
-
 
 _waiting_state_adapter: TypeAdapter[WaitingState] = TypeAdapter(WaitingState)
 
 
 class LocalStateRepo:
-    """Git-backed per-workspace state store, session-scoped, host-FS backed.
-
-    Concurrency: every commit acquires the workspace's commit lock so
-    parallel sessions don't fight over ``.git/index.lock``. Reads are
-    not locked -- ``git log`` and ``git show`` operate on read-only
-    snapshots.
+    """The git-backed state store on the host filesystem. Every commit takes the workspace's commit lock; reads take
+    none.
     """
 
-    #: ``commit(appends=...)`` extends a file by appending (Task 14 stage 2); a repo without this attribute is committed whole-file.
+    #: ``commit(appends=...)`` appends to a file; a repo without this attribute is committed whole-file.
     supports_append = True
 
     def __init__(
@@ -139,39 +103,16 @@ class LocalStateRepo:
         self._workspace_id = workspace_id
         self._subprocess_timeout_seconds = subprocess_timeout_seconds
         self._commit_lock = asyncio.Lock()
-        # Serialises the messages.jsonl read->rewrite window (session
-        # instruction appends, the executor's turn persist) against O_APPEND
-        # event-row writes (``Workspace.append_message_line``). Every writer
-        # acquires this so a row can never land in a read->rewrite gap and be
-        # truncated by the full-file rewrite. Distinct from ``_commit_lock``
-        # (which the rewrite still takes internally) to avoid re-entrancy.
-        #
-        # Keyed by session id: messages.jsonl is per-session
-        # (``sessions/<id>/messages.jsonl``), so two sessions never write the
-        # same file and must not contend. A single per-repo lock would make
-        # one session's event-row flush wait on another session's git commit,
-        # stalling an unrelated turn (the flush runs inline in the worker's
-        # turn task).
+        # Serialises a session's messages.jsonl read-and-rewrite against O_APPEND event rows, so no row lands in the gap
+        # and is cut off. Not _commit_lock (the rewrite takes that inside), and per session so one session's flush never
+        # waits on another's commit.
         self._messages_locks = KeyedLock()
-        # session_id -> agent_id, populated on create_session and on
-        # init scan. The commit-trailer assembler uses this so callers
-        # don't have to thread agent_id through every commit call.
+        # session_id -> agent_id for the commit trailers, filled by create_session and the init scan.
         self._agent_by_session: dict[str, str] = {}
-        # Steer-deferral state, keyed by session id (same sharing model as
-        # ``_messages_locks``): while a session is compacting, a steer arriving
-        # via ``AgentSession.append_instruction`` is recorded PENDING here
-        # instead of committed to messages.jsonl, then drained (FIFO) AFTER the
-        # compaction marker once the window closes. These plain dicts are
-        # ALWAYS mutated under the session's ``messages_lock`` by the caller
-        # (append_instruction already holds it; the executor's window hooks
-        # acquire it), so the flag-check + window open/close stay atomic; the
-        # accessors below take no lock of their own (the non-reentrant
-        # messages_lock must not be re-taken).
-        #
-        # The flag is OWNED: ``begin_compaction`` returns a token and records it as the window that is open for the session;
-        # ``end_compaction(token)`` closes only that window. A close whose window is no longer the open one (a cancelled
-        # turn's deferred close, running after a later turn on the same session opened its own window) is a no-op, so it can
-        # neither clear the later turn's flag nor drain the steers deferred inside it.
+        # While a session is compacting, a new steer is held here and written after the compaction marker (FIFO). These
+        # dicts change only under the session's messages_lock, which is not reentrant. begin_compaction returns a token
+        # and end_compaction closes only that window, so a late close from a cancelled turn cannot clear a later turn's
+        # window.
         self._compaction_owner: dict[str, int] = {}
         self._compaction_tokens = 0
         self._pending_steers: dict[str, list["Message"]] = {}
@@ -185,12 +126,10 @@ class LocalStateRepo:
         return self._compaction_tokens
 
     def end_compaction(self, session_id: str, token: int) -> bool:
-        """Close the window ``token`` opened. Caller MUST hold messages_lock.
+        """Close the window ``token`` opened (caller holds messages_lock).
 
-        Returns whether the caller may go on to drain the deferred steers: ``True`` when ``token`` is the open window (the
-        flag is cleared) or when no window is open (nothing to clear; a close whose steers failed to persist retries them).
-        ``False`` when ANOTHER window is open: ``token`` is stale, the flag stays set, and the steers belong to the window
-        that is still open.
+        True: go on to drain the deferred steers. False: another window is open, so the flag and the steers stay with
+        it.
         """
         owner = self._compaction_owner.get(session_id)
         if owner is not None and owner != token:
@@ -207,12 +146,8 @@ class LocalStateRepo:
         self._pending_steers.setdefault(session_id, []).append(message)
 
     def peek_pending_steers(self, session_id: str) -> list["Message"]:
-        """Return the pending steers WITHOUT clearing them (FIFO).
-
-        Caller holds messages_lock. Used to drain-after-commit: read the
-        queued steers, persist them durably, and only then call
-        :meth:`drain_pending_steers`, so a failed write leaves them queued
-        instead of dropping them.
+        """The pending steers, FIFO, left in place (caller holds messages_lock): persist them, then drain, so a failed
+        write loses none.
         """
         return list(self._pending_steers.get(session_id, []))
 
@@ -238,29 +173,16 @@ class LocalStateRepo:
         return self._workspace_id
 
     def messages_lock(self, session_id: str) -> AbstractAsyncContextManager[None]:
-        """Mutual exclusion for one session's messages.jsonl writers.
-
-        Acquired by :meth:`Workspace.append_message_line` (the O_APPEND
-        event-row writer) and by every full-file rewriter across its
-        read->rewrite window (the session's instruction append, the
-        workspace executor's turn persist / compaction rewrite), so the
-        two never interleave.
-
-        Keyed by ``session_id`` so only writers to the SAME
-        ``sessions/<id>/messages.jsonl`` contend; unrelated sessions
-        proceed in parallel. Use as ``async with repo.messages_lock(sid):``.
+        """Mutual exclusion for one session's messages.jsonl writers: the event-row appender and every full rewrite over
+        its read and write.
         """
         return self._messages_locks.acquire(session_id)
 
     async def initialize(self) -> None:
-        """Open / initialise the repo. Idempotent.
+        """Open or initialise the repo (idempotent) and rebuild the session to agent cache.
 
-        Creates the directory if missing, gives a repo found there settings
-        of its own again (:func:`_reset_repo`) before git reads it, runs
-        ``git init`` if there is none, and rebuilds the in-memory
-        ``session_id -> agent_id`` cache by scanning every existing
-        ``sessions/<session_id>/agent.json``. Refuses a state folder or a
-        ``.git`` that is not a real folder.
+        A repo found there gets the server's settings (:func:`_reset_repo`) before git reads it. Refuses a state folder
+        or ``.git`` that is not a real folder.
         """
         await asyncio.to_thread(_open_state_folder, self._path)
         if not (self._path / ".git" / "HEAD").is_file():
@@ -273,12 +195,8 @@ class LocalStateRepo:
         session_info: SessionInfo,
         agent_binding: AgentBinding,
     ) -> str:
-        """Allocate the session slot, write session.json + agent.json, commit.
-
-        Returns the SHA of the ``attach`` commit. The session id is
-        taken from ``session_info.session_id`` and must be free of path
-        separators (validated). Subsequent commits for this session can
-        omit the agent_id -- it's cached from the binding.
+        """Make the session's slot, write session.json and agent.json, commit; returns the SHA. The id must hold no path
+        separators.
         """
         session_id = session_info.session_id
         _validate_session_id(session_id)
@@ -317,24 +235,12 @@ class LocalStateRepo:
         appends: dict[str, bytes] | None = None,
         log_rewrite: LogRewrite | None = None,
     ) -> str:
-        """Stage files under sessions/<session_id>/, commit with trailers.
+        """Write under ``sessions/<session_id>/`` and commit with trailers; returns the SHA. ``files``, ``appends`` and
+        ``delete_files`` are slot-relative.
 
-        The key ``"messages.jsonl"`` in ``appends`` (and a ``log_rewrite``) names the session LOG: it goes to the active segment, or, when that segment
-        already holds ``session_log_segment_bytes`` (``segment_bytes_default()``, 0 = never), to the next one, created and staged in this same commit
-        together with the end of the previous one (design S4). Rotation happens here and nowhere else.
-
-        ``appends`` adds bytes to the end of a file instead of replacing it (Task 14 stage 2): the file is extended by an O_APPEND write (a
-        missing final newline is supplied first, as the whole-file writers do) and staged, so a commit that only adds lines to
-        ``messages.jsonl`` rewrites none of it. The caller holds the file's lock (the session's messages lock) across the append.
-
-        ``files`` keys are paths relative to the session slot
-        (e.g. ``"messages.jsonl"`` or ``"memory/note.md"``); values are
-        the file contents. ``delete_files`` lists paths (also relative
-        to the session slot) to ``git rm`` in the same commit -- used
-        for removing ``waiting.json`` when transitioning out of WAITING.
-
-        Returns the new commit's full SHA. Acquires the commit lock for
-        the duration so concurrent commits serialise.
+        ``"messages.jsonl"`` in ``appends`` (and a ``log_rewrite``) names the session LOG: it goes to the active
+        segment, rotated only here. ``appends`` extends a file with O_APPEND, and the caller holds the session's
+        messages lock across it.
         """
         _validate_session_id(session_id)
         if op not in _VALID_OPS:
@@ -342,13 +248,8 @@ class LocalStateRepo:
 
         agent_id = self._agent_by_session.get(session_id)
         if agent_id is None:
-            # The cache is PER-PROCESS but the repo lives on a shared
-            # filesystem: on a multi-pod deployment the api pod runs
-            # create_session and a worker pod runs the turn commits, so
-            # a session can be on disk yet absent from this process's
-            # cache. Re-scan before declaring it unknown - without this
-            # a turn that landed on the other worker ended the session
-            # as failed (k3s live finding 2026-08-26).
+            # The cache is per process and the repo is shared (another pod may have created the session): re-scan before
+            # calling it unknown.
             await self._scan_existing_sessions()
             agent_id = self._agent_by_session.get(session_id)
         if agent_id is None:
@@ -363,8 +264,8 @@ class LocalStateRepo:
             staged_paths: list[str] = []
             files, appends = dict(files or {}), dict(appends or {})
             touches_log = LOG_NAME in files or LOG_NAME in appends or log_rewrite is not None
-            # The log is resolved, rotated and written under the session's cross-process lock: an event-row writer in another process lists the slot either
-            # before this (and appends to the old segment, which the glob below stages) or after (and appends to the new one).
+            # Resolve, rotate and write the log under the session's cross-process lock: another process's event row
+            # lands in the old segment before the glob below stages it, or in the new one.
             async with AsyncExitStack() as guard:
                 if touches_log:
                     await guard.enter_async_context(alog_slot_lock(self._root, slot))
@@ -395,16 +296,14 @@ class LocalStateRepo:
                     await asyncio.to_thread(rooted.append, self._root, target, data, end_previous_line=True)
                     staged_paths.append(self._repo_relative(target))
 
-            # Stage them. A commit that touches the log stages every segment of the slot: the end of the segment it just closed (event rows appended
-            # since the last commit), and anything a crashed rotation left unstaged.
+            # A commit that touches the log stages every segment: rows appended to the closed one, and what a crashed
+            # rotation left.
             if touches_log:
                 staged_paths.append(self._repo_relative(slot) + "/messages*.jsonl")
             if staged_paths:
                 await self._run_git("add", "--", *staged_paths)
 
-            # Delete files if requested. ``--ignore-unmatch`` keeps the
-            # call idempotent: callers can request a delete without
-            # checking whether the file is currently present.
+            # --ignore-unmatch: deleting a file that is not there is fine.
             if delete_files:
                 rm_paths: list[str] = []
                 for rel in delete_files:
@@ -462,20 +361,8 @@ class LocalStateRepo:
         delete_files: list[str] | None = None,
         trailers: dict[str, str] | None = None,
     ) -> str:
-        """Commit arbitrary files relative to the ``.state/`` repo root.
-
-        Used by callers (like the graph executor) that don't fit the
-        session-scoped :meth:`commit` shape. File paths in ``files``
-        and ``delete_files`` are relative to ``.state/`` (e.g.
-        ``"graphs/gs-1/state.json"``).
-
-        ``trailers`` is a free-form ``key -> value`` mapping appended
-        to the commit message; the standard
-        ``X-Primer-Workspace: <id>`` trailer is added automatically.
-
-        Acquires the same commit lock as :meth:`commit` so concurrent
-        graph + agent commits serialise safely on ``.git/index.lock``.
-        Returns the new commit's full SHA.
+        """Commit files given relative to ``.state/`` (the graph executor's shape), with free-form trailers; same lock
+        as :meth:`commit`.
         """
         async with self._commit_lock:
             staged_paths: list[str] = []
@@ -529,34 +416,16 @@ class LocalStateRepo:
         limit: int = 100,
         with_files: bool = False,
     ) -> list[CommitInfo]:
-        """Return commits, optionally filtered. Newest first.
+        """Commits, newest first, filtered (AND) by session and agent inside git.
 
-        Filters are AND-ed when both supplied. Implemented by passing
-        ``--grep=<trailer-pattern>`` to ``git log`` so the filter
-        happens inside git rather than after the fact.
-
-        ``with_files=True`` populates ``CommitInfo.files`` with per-file line
-        deltas. This costs NO extra subprocess: ``--numstat`` rides along on
-        the same ``git log``, appended to each record after a trailing field
-        separator. The alternative -- one ``show_commit`` per commit -- is 3
-        git invocations per row, so ~150 processes for a 50-commit page.
-
-        ``--no-renames`` is deliberate: with rename detection on, numstat
-        writes paths as ``old => new`` (or ``dir/{old => new}/f``), which is
-        not a path any other endpoint accepts. A rename surfaces as one
-        deletion plus one addition instead -- unambiguous, and the right shape
-        for a per-file changes list.
+        ``with_files`` adds line deltas from ``--numstat`` on the same log. ``--no-renames``: a rename would print as
+        ``old => new``, a path no endpoint takes.
         """
         if limit < 1:
             raise ValueError("limit must be >= 1")
 
-        # The record separator LEADS the format, and a field separator TRAILS
-        # it. git prints --numstat after the formatted line, so a trailing
-        # %x1e would put each commit's numstat at the head of the NEXT record;
-        # leading it keeps every record self-contained, and the trailing %x1f
-        # gives the numstat block its own field instead of concatenating it
-        # onto the trailer text. Splitting on %x1e now yields an empty first
-        # chunk, which _parse_log_records already skips.
+        # The record separator LEADS the format because git prints --numstat after the formatted line; the trailing %x1f
+        # gives it its own field.
         args = [
             "log",
             f"--max-count={limit}",
@@ -568,9 +437,7 @@ class LocalStateRepo:
             args += ["--grep", f"^{_TRAILER_SESSION}: {_grep_literal(session_id)}$"]
         if agent_id is not None:
             args += ["--grep", f"^{_TRAILER_AGENT}: {_grep_literal(agent_id)}$"]
-        # AND-match only matters when both --grep flags are present;
-        # git treats single --grep without --all-match as a single
-        # pattern, which is what we want.
+        # --all-match ANDs the two --grep flags.
         if session_id is not None and agent_id is not None:
             args.append("--all-match")
 
@@ -578,13 +445,8 @@ class LocalStateRepo:
         return _parse_log_records(stdout)
 
     async def show_commit(self, sha: str) -> dict:
-        """Return ``{subject, body, parent, files: [{path, status, patch}]}``
-        for a single commit, ready to render as a diff view.
-
-        ``status`` is git's name-status code (``A``/``M``/``D``/``R``…).
-        ``patch`` is the unified diff payload for that file (text only —
-        binary files are surfaced with a ``<binary>`` placeholder so the
-        endpoint doesn't 500 on non-text blobs).
+        """``{subject, body, parent, files: [{path, status, patch}]}`` of one commit; a binary patch reads
+        ``<binary>``.
         """
         _validate_sha(sha)
         # 1) Header: subject + parent.
@@ -675,12 +537,8 @@ class LocalStateRepo:
         }
 
     async def read_at(self, sha: str, path: str) -> bytes:
-        """Read a file from a historical commit.
-
-        ``path`` is relative to the repo root (e.g.
-        ``"sessions/sess-1/messages.jsonl"``). Returns the raw bytes.
-        Raises :class:`FileNotFoundError` if the path doesn't exist at
-        that commit.
+        """The bytes of ``path`` (relative to the repo root) at commit ``sha``; ``FileNotFoundError`` when it is not
+        there.
         """
         _validate_sha(sha)
         # ``git show`` writes the blob to stdout. We capture as bytes
@@ -707,25 +565,15 @@ class LocalStateRepo:
         return None if raw is None else AgentBinding.model_validate_json(raw)
 
     async def load_waiting_state(self, session_id: str) -> WaitingState | None:
-        """Read ``sessions/<session_id>/waiting.json`` if present.
-
-        Returns ``None`` when the file is missing -- this is the normal
-        case for sessions not in WAITING. The caller (typically
-        :meth:`AgentSession.waiting_state`) decides what to do when the
-        file is absent vs. when it's present but ill-formed (the
-        latter raises a Pydantic ``ValidationError``).
+        """The session's ``waiting.json``, or ``None`` when there is none (the normal case); an ill-formed file raises
+        ``ValidationError``.
         """
         _validate_session_id(session_id)
         raw = await self._read(self._path / "sessions" / session_id / "waiting.json")
         return None if raw is None else _waiting_state_adapter.validate_json(raw)
 
     async def read_state_file(self, path: str) -> bytes | None:
-        """Read a file by path relative to the ``.state/`` repo root.
-
-        Returns the file bytes, or ``None`` if the file is absent.
-        ``path`` must be a relative forward-slash path (e.g.
-        ``"sessions/sess-1/messages.jsonl"``).
-        """
+        """The bytes of a file at a forward-slash path under ``.state/``, or ``None``."""
         _validate_relative_path(path)
         return await self._read(self._path / path)
 
@@ -809,10 +657,8 @@ class LocalStateRepo:
         *args: str,
         allow_empty_repo: bool = False,
     ) -> tuple[bytes, bytes]:
-        """Run ``git -C <path> <args...>`` and return raw bytes for stdout.
-
-        Kills the subprocess and raises :class:`SubprocessTimeoutError` if it
-        does not complete within ``self._subprocess_timeout_seconds``.
+        """Run git in the repo, stdout as bytes; killed with :class:`SubprocessTimeoutError` after the configured
+        timeout.
         """
         try:
             return await self._run_git_once(args, allow_empty_repo=allow_empty_repo)
@@ -855,9 +701,8 @@ class LocalStateRepo:
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            # Never the API process's environment: its DSN passwords and
-            # provider keys must not reach a git subprocess.
-            # And the repo's settings only: not the server user's or the system's.
+            # Never the API process's environment (it holds passwords and keys), and only the repo's own settings, not
+            # the user's or the system's.
             env={**_curated_subprocess_env(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
         )
         try:
@@ -897,11 +742,6 @@ class LocalStateRepo:
         return stdout, stderr
 
 
-# ===========================================================================
-# Helpers
-# ===========================================================================
-
-
 def _log_target(root: Path, slot: Path, threshold: int) -> tuple[str, str | None]:
     """``(active segment name, next segment name or None)`` for a commit to the session log: the next one when rotation is on and the active
     segment (not empty) has reached ``threshold`` bytes."""
@@ -930,10 +770,10 @@ def active_log_name(root: Path, slot: Path) -> str:
 
 @contextmanager
 def log_slot_lock(root: Path, slot: Path):
-    """An exclusive ``flock`` on the session's ``.log.lock``, held around "resolve the active segment + rotate + append" by ``commit`` and around
-    "resolve + append" by the event-row writer, so a writer in ANOTHER process cannot append to a segment a commit has just closed (design 4.4).
+    """Exclusive ``flock`` on the session's ``.log.lock`` around "resolve the active segment, rotate, append", across
+    processes.
 
-    Blocking: call it from a thread, never the event loop (:func:`alog_slot_lock` does). Where ``fcntl`` is unavailable this is a no-op with one warning.
+    Blocking: call it from a thread (:func:`alog_slot_lock` does). Without ``fcntl`` it is a no-op with one warning.
     """
     global _warned_no_flock
     if fcntl is None:
@@ -1075,9 +915,7 @@ def _parse_log_records(stdout: str) -> list[CommitInfo]:
             continue
         sha, subject, committed_at_iso, trailer_block = parts[0], parts[1], parts[2], parts[3]
         trailers = _parse_trailers(trailer_block)
-        # parts[4] is the --numstat block when history() asked for it. Absent
-        # (or empty) means it was not requested, which must stay `None` rather
-        # than becoming `[]` -- an empty list is a commit that touched nothing.
+        # parts[4] is the --numstat block; absent means not requested (None), not an empty commit ([]).
         files = _parse_numstat(parts[4]) if len(parts) > 4 and parts[4].strip() else None
         out.append(
             CommitInfo(
@@ -1097,11 +935,8 @@ def _parse_log_records(stdout: str) -> list[CommitInfo]:
 
 
 def _parse_numstat(block: str) -> list[CommitFile]:
-    """Parse a ``git log --numstat`` block into CommitFile rows.
-
-    Each line is ``<additions>\\t<deletions>\\t<path>``, where a binary file
-    reports ``-`` for both counts. A path may itself contain a tab, so the
-    split is bounded to 2 -- everything after the second tab is the path.
+    """Parse ``--numstat`` lines (added, deleted, path); ``-`` marks a binary file, and a path may hold a tab (split at
+    most twice).
     """
     files: list[CommitFile] = []
     for line in block.splitlines():

@@ -1,10 +1,5 @@
-"""SandboxTruncationStore -- truncation cache inside a Sandbox.
-
-Same contract as :class:`primer.workspace.local.cache.LocalTruncationStore`
-(``output`` / ``write`` / ``cleanup`` / ``cleanup_session``) but writes
-+ reads go through the sandbox via argv-form file ops. The filename
-pattern ``tool_<nanos>_<counter>.txt`` is identical so callers can read
-paths back via the read tool unchanged.
+"""The truncation cache inside a sandbox: the contract and ``tool_<nanos>_<counter>.txt`` names of
+:class:`primer.workspace.local.cache.LocalTruncationStore`.
 """
 
 from __future__ import annotations

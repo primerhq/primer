@@ -1,12 +1,5 @@
-"""LocalWorkspace — one materialised workspace backed by a host directory.
-
-Constructed by :meth:`primer.workspace.local.backend.LocalWorkspaceBackend.create`
-and held by the in-process workspace registry. Owns one
-:class:`StateRepo`, one :class:`TruncationStore`, the seven concrete
-workspace tools, and an in-memory session registry.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` and
-``docs/superpowers/specs/2026-05-11-workspace-backends-design.md`` §12.
+"""A materialised workspace backed by a host directory: state repo, tmp store, the workspace tools and the session
+handles.
 """
 
 from __future__ import annotations
@@ -68,9 +61,7 @@ _TAR_CHUNK_BYTES = 64 * 1024
 
 _T = TypeVar("_T")
 
-# Emit a debug trace when a writer parks longer than this on a busy lock
-# (mirrors the runtime's ops.py:_LOCK_WAIT_TRACE_S). Kept at debug level so
-# it never adds user-facing noise.
+# A wait on a busy lock longer than this is logged at debug level (the runtime's ops.py has the same).
 _LOCK_WAIT_TRACE_S = 0.25
 
 logger = logging.getLogger(__name__)
@@ -113,15 +104,11 @@ class LocalWorkspace(Workspace):
         self._lock = asyncio.Lock()
         # The hourly retention sweep of the tool-output store (started by ``materialise``, cancelled by ``aclose``; W41).
         self._cleanup_task: asyncio.Task[None] | None = None
-        # ONE shared advisory write-lock table per workspace. The tools built
-        # in ``materialise`` are handed the SAME table so an API-side
-        # ``write_file``/``move_file`` and a tool ``write``/``exec`` to the
-        # same directory serialize. When constructed directly (tests / restore
-        # paths) a fresh table is created.
+        # One advisory write-lock table per workspace, shared with the tools built in ``materialise``, so an API write
+        # or move and a tool write or exec in the same folder serialize.
         self._locks = locks if locks is not None else WorkspaceLockTable()
-        # No _lock_dir: hold_flock is deliberately not wired into the local
-        # write path. See the cross-process LOCAL residual in
-        # docs/dev/subsystems/workspaces.md section 11.
+        # hold_flock is not wired into the local write path (cross-process residual: docs/dev/subsystems/workspaces.md
+        # §11).
 
     @classmethod
     async def materialise(
@@ -133,14 +120,8 @@ class LocalWorkspace(Workspace):
         env: dict[str, str],
         subprocess_timeout_seconds: float = 120.0,
     ) -> "LocalWorkspace":
-        """Build the on-disk pieces (state repo, tmp store, tools).
-
-        ``root`` must already exist. Files / init_commands are NOT run
-        here -- the provider does that before calling this constructor
-        so it can decide ordering and surface init failures cleanly.
-
-        ``subprocess_timeout_seconds`` is forwarded to
-        :class:`LocalStateRepo` so git subprocesses are bounded.
+        """Build the state repo, tmp store and tools. ``root`` must exist; files and init commands are the caller's, run
+        before.
         """
         # The folder as it is now is the one the tools and the sandbox work in from here on; ``root``,
         # which may be a link an operator left, stays the handle's own (see ``real_root``).
@@ -157,17 +138,11 @@ class LocalWorkspace(Workspace):
         )
         cache = LocalTruncationStore(real / template.tmp_path, workspace_root=real)
 
-        # One shared lock table for the whole workspace: the mutating tools
-        # (write/edit/exec) and the workspace's own file mutations
-        # (write_file/move_file/...) all take Tier-A/Tier-B locks from it, so
-        # a tool write and a same-dir exec / API write serialize.
+        # The mutating tools and the workspace's own file mutations take their locks from this one table.
         locks = WorkspaceLockTable()
         strict = template.strict_write_locking
-        # The git-internals directory the agent's write / edit tools must
-        # refuse: a file planted there (a git hook, a clobbered config)
-        # is executed or parsed by primer's own per-turn commit later.
-        # The rest of the state tree (.state/shared/ notes,
-        # .state/sessions/<sid>/ state) stays agent-writable.
+        # The write and edit tools must refuse the git internals: primer's own per-turn commit later runs or parses what
+        # is there. The rest of the state tree stays writable by the agent.
         git_dir = f"{template.state_path}/.git"
         tools: list[WorkspaceTool] = [
             Ls(real),
@@ -208,12 +183,8 @@ class LocalWorkspace(Workspace):
             subprocess_timeout_seconds=subprocess_timeout_seconds,
             root=root,
         )
-        # Catch _GitCommandError + OSError so a malformed state_path
-        # (deep nesting overflowing MAX_PATH, invalid filename chars,
-        # permission denials, etc.) maps to a clean 4xx envelope
-        # instead of leaking /errors/internal. The git layer's own
-        # stderr (e.g. "Filename too long") is surfaced as the
-        # detail so operators can correlate.
+        # A bad state_path (too long, bad characters, no permission) is a 4xx carrying git's stderr, not an internal
+        # error.
         try:
             await repo.initialize()
         except (OSError, _GitCommandError) as exc:
@@ -238,14 +209,8 @@ class LocalWorkspace(Workspace):
 
     @property
     def runtime_meta(self) -> WorkspaceRuntimeMeta:
-        """Sentinel runtime meta for the local backend.
-
-        The local backend has no real WebSocket runtime — file/exec ops
-        happen in-process against the host filesystem. We return a
-        sentinel ``local://<workspace_id>`` URL plus an empty
-        :class:`SecretStr` so the workspace row schema (which requires
-        ``runtime_meta`` for every backend) stays satisfied while making
-        it obvious to readers that no actual transport is wired up.
+        """A sentinel ``local://<id>`` URL and an empty secret: there is no transport, and the workspace row requires
+        one.
         """
         return WorkspaceRuntimeMeta(
             url=f"local://{self._workspace_id}",
@@ -264,11 +229,7 @@ class LocalWorkspace(Workspace):
 
     @property
     def state_repo(self) -> LocalStateRepo:
-        """Override the ABC default (``None``) — local workspaces expose
-        their git-backed state repo so the graph executor can commit
-        per-graph state via the workspace's ``.state/`` repo. The same
-        repo also persists agent-session messages, so graph state and
-        agent state share one git history per workspace."""
+        """The git-backed state repo, shared by graph state and agent session messages (the ABC default is ``None``)."""
         return self._state
 
     def get_tools(self) -> list[WorkspaceTool]:
@@ -311,11 +272,7 @@ class LocalWorkspace(Workspace):
     ) -> list[SessionInfo]:
         out: list[SessionInfo] = []
         for session in list(self._sessions.values()):
-            # Heal cross-process / cross-instance status staleness before
-            # filtering / returning (see ``get_session``): a session ended by
-            # a worker writes ``session.json`` on disk but leaves this cached
-            # handle at RUNNING, so an unrefreshed list would mis-report it. A slot that cannot be read keeps its cached
-            # view: it does not stop the listing.
+            # Another process may have ended the session on disk; a slot that cannot be read keeps its cached view.
             await self._refresh_cached_session(session, session.session_id)
             info = await session.info()
             if agent_id is not None and info.agent_id != agent_id:
@@ -329,12 +286,7 @@ class LocalWorkspace(Workspace):
     async def _refresh_cached_session(
         self, session: AgentSession, session_id: str,
     ) -> None:
-        """Best-effort re-sync of a cached handle's status from disk.
-
-        Delegates to :meth:`AgentSession.refresh_from_disk`; swallows any
-        I/O error so a transient read failure degrades to the (stale but
-        present) cached view rather than raising out of ``get_session``.
-        """
+        """Re-sync a cached handle's status from disk; an I/O error keeps the cached view."""
         try:
             await session.refresh_from_disk()
         except Exception:  # noqa: BLE001 -- advisory freshness, never fatal
@@ -346,24 +298,12 @@ class LocalWorkspace(Workspace):
     async def get_session(self, session_id: str) -> AgentSession | None:
         cached = self._sessions.get(session_id)
         if cached is not None:
-            # Cross-process / cross-instance freshness: a cached handle holds
-            # an in-memory ``SessionInfo`` snapshot that goes stale when the
-            # turn ran through a DIFFERENT workspace instance (e.g. a worker
-            # process, or a worker-mode workspace cache distinct from the API
-            # process's). The authoritative status is committed to
-            # ``session.json`` on shared disk by the dispatch terminal
-            # transition; re-read it and refresh the cached handle when the
-            # cached view is still non-terminal but disk has moved on. Skip
-            # the disk read entirely once the cached view is already ENDED
-            # (terminal is immutable, so it can never go stale).
+            # A turn run by another process leaves this cached status stale, so a non-ended handle is re-read from
+            # session.json (an ended status never changes).
             await self._refresh_cached_session(cached, session_id)
             return cached
-        # Cross-process rehydration: the session may have been created on a
-        # different process (e.g. the API process allocated the slot via
-        # start_session; a worker process now needs to build its executor and
-        # run the turn). The slot is persisted on shared disk under
-        # ``.state/sessions/<sid>/`` (session.json + agent.json), so rebuild
-        # the in-memory handle from disk. Returns None when no slot exists.
+        # Another process may have created the session: rebuild the handle from its slot on disk (None when there is
+        # none).
         async with self._lock:
             # Re-check under the lock in case a concurrent caller rehydrated it.
             cached = self._sessions.get(session_id)
@@ -384,19 +324,13 @@ class LocalWorkspace(Workspace):
             return session
 
     async def remove_session(self, session_id: str) -> bool:
-        """Drop the in-memory handle for ``session_id`` and reap its slot.
+        """Drop the cached handle and remove the persisted slot, so a later rehydrate cannot bring the session back.
 
-        Pops the cached handle and best-effort removes the persisted slot
-        under ``.state/sessions/<sid>/`` so a rehydrating ``get_session`` /
-        ``list_sessions`` no longer resurrects the deleted session. The reap
-        lives here (not in the API handler) so each backend removes its OWN
-        persisted slot. Returns ``True`` when a cached entry was removed.
+        True when a cached entry was removed.
         """
         async with self._lock:
             removed = self._sessions.pop(session_id, None) is not None
-            # Best-effort, held under the lock so the pop + reap are atomic
-            # w.r.t. a concurrent rehydrate. ignore_errors keeps a slow /
-            # failed rmtree from wedging the delete.
+            # Under the lock, so the pop and the removal are atomic against a concurrent rehydrate.
             slot = self._state.path / "sessions" / session_id
             await asyncio.to_thread(rooted.rmtree, self._real_root, slot, ignore_errors=True)
             return removed
@@ -446,10 +380,7 @@ class LocalWorkspace(Workspace):
         self,
         paths: list[str] | None = None,
     ) -> AsyncIterator[bytes]:
-        """Stream a tar archive of the requested paths.
-
-        Async generator -- callers iterate with ``async for`` directly.
-        """
+        """Stream a tar archive of the requested paths (an async generator)."""
         if paths is None:
             members = await asyncio.to_thread(self._collect_default_members)
         else:
@@ -460,10 +391,7 @@ class LocalWorkspace(Workspace):
                 members.append(resolved)
 
         buf = io.BytesIO()
-        # Use a non-streaming tar to keep the implementation simple;
-        # the buffer is yielded in chunks afterwards. Acceptable for v1
-        # because workspaces are bounded in size; a streaming writer can
-        # come later if/when archives grow large.
+        # Built in memory and then chunked: workspaces are bounded in size.
         await asyncio.to_thread(_build_tar, buf, members, self._real_root)
         buf.seek(0)
         while True:
@@ -479,9 +407,7 @@ class LocalWorkspace(Workspace):
 
     async def write_file(self, path: str, content: bytes) -> None:
         target = self._resolve_path(path)
-        # Refuse writes inside the reserved state / tmp paths so the
-        # API can't corrupt the backend's bookkeeping. Before the is_dir
-        # check, so the error does not reveal what exists there (A-22).
+        # Refuse the reserved state and tmp trees first, so the error cannot reveal what exists there.
         self._refuse_reserved(target, path)
         _t0 = time.monotonic()
         try:
@@ -496,18 +422,13 @@ class LocalWorkspace(Workspace):
         except IsADirectoryError as exc:
             raise BadRequestError(f"{path!r} is a directory; cannot overwrite with file content") from exc
         except FileNotFoundError as exc:
-            # The workspace tree was removed underneath us (e.g. a concurrent
-            # destroy removed the root dir mid-write). Surface as 404
-            # (workspace gone) rather than a generic 400, so a caller racing a
-            # destroy sees a clean "not found" instead of a bad-request.
+            # The workspace tree went away under us (a concurrent destroy): 404, not a bad request.
             raise NotFoundError(
                 f"cannot write {path!r}: workspace path is unavailable "
                 "(the workspace may have been destroyed)"
             ) from exc
         except OSError as exc:
-            # Map filesystem-rejection errors (invalid filename chars on
-            # Windows, MAX_PATH overflow, etc.) to a clean 4xx instead
-            # of letting the OSError leak as 500 /errors/internal.
+            # A filesystem rejection (invalid name, path too long) is a 4xx, not an internal error.
             raise BadRequestError(
                 f"cannot write {path!r}: {exc.strerror or exc}"
             ) from exc
@@ -527,8 +448,7 @@ class LocalWorkspace(Workspace):
             ) from exc
 
     async def delete_file(self, path: str, *, recursive: bool = False) -> None:
-        # An entry that is itself a symlink is deleted AS A LINK: its target (a directory ``rmtree``'d, a file outside the root) is not touched
-        # (review of workspaces, W15). Containment is still judged on where the entry lives.
+        # A symlink is deleted as a link, its target untouched; containment is judged on where the entry lives.
         target = self._resolve_entry(path)
         # Refuse a reserved path BEFORE the existence check: 404-vs-400
         # would tell a caller whether a .state / .tmp file exists (A-22).
@@ -564,20 +484,12 @@ class LocalWorkspace(Workspace):
                 raise
 
     async def move_file(self, src: str, dst: str) -> None:
-        """Move / rename ``src`` to ``dst`` within the workspace.
-
-        Mirrors :meth:`delete_file`'s safety envelope (root-relative,
-        no reserved-tree escapes, no clobber, no dir-into-itself) — see the
-        ABC docstring. A rename, so a rename and a cross-directory move share
-        one primitive.
-        """
-        # A symlink endpoint is the link, not its target (review of workspaces, W15): a link moves as a link, and a link at ``dst`` is a taken name.
+        """Move or rename ``src`` to ``dst`` inside the workspace, with the same safety rules as :meth:`delete_file`."""
+        # A symlink endpoint is the link, not its target.
         src_target = self._resolve_entry(src)
         dst_target = self._resolve_entry(dst)
-        # Both endpoints must stay outside the reserved .state / .tmp trees so
-        # the API can't shuffle the backend's bookkeeping around. Refused
-        # BEFORE the existence check, or 404-vs-400 tells a caller whether a
-        # reserved file exists (A-22).
+        # Both endpoints stay outside the reserved trees, refused before the existence check so the status cannot reveal
+        # one.
         self._refuse_reserved(src_target, src)
         self._refuse_reserved(dst_target, dst)
         self._refuse_holding_reserved(src_target, src)
@@ -595,21 +507,14 @@ class LocalWorkspace(Workspace):
             raise ConflictError(
                 f"{dst!r} already exists; refusing to overwrite it"
             )
-        # A directory may not be moved onto itself or into one of its own
-        # descendants (that would orphan the subtree). dst_target need not
-        # exist for this pure-path check.
+        # No move of a directory onto or into itself (it would orphan the subtree).
         if stat.S_ISDIR(kind) and dst_target.is_relative_to(src_target):
             raise BadRequestError(
                 f"cannot move directory {src!r} into itself or a "
                 f"descendant ({dst!r})"
             )
-        # A move is a Tier-A writer across TWO directories, so it takes the
-        # scope locks for BOTH endpoints (via hold_multi), not just path
-        # locks -- otherwise a move into dir D would fail to serialize with a
-        # same-dir exec / write. hold_multi acquires sorted scope locks THEN
-        # sorted path locks (same global order as hold_write), so it is
-        # deadlock-free against every other holder. In strict mode both scope
-        # keys collapse to the root and the set de-dupes to one lock.
+        # A move writes two directories, so hold_multi takes both scope locks, then the path locks, both sorted
+        # (hold_write's order, so no deadlock). In strict mode both scopes are the root and de-dupe.
         scopes = [self._scope_key(src_target), self._scope_key(dst_target)]
         _t0 = time.monotonic()
         try:
@@ -632,10 +537,7 @@ class LocalWorkspace(Workspace):
         try:
             return await self._state.history(limit=limit, with_files=with_files)
         except (OSError, _GitCommandError) as exc:
-            # Either the workspace .state directory disappeared
-            # mid-read (race with destroy) or git refused to read a
-            # partial state. Map to NotFound so the API returns a
-            # clean 404 instead of leaking 500 /errors/internal.
+            # The state repo vanished or is partial (a concurrent destroy): 404, not an internal error.
             raise NotFoundError(
                 f"workspace log unavailable (state repo missing): {exc}"
             ) from exc
@@ -646,11 +548,7 @@ class LocalWorkspace(Workspace):
         return WorkspaceStatus(state="destroyed", backend="local")
 
     async def ping(self) -> bool:
-        """In-proc liveness probe: True iff the workspace root still exists.
-
-        No transport involved — the local backend keeps the workspace
-        on disk, so root existence is the only meaningful health signal.
-        """
+        """True when the workspace root still exists (there is no transport to probe)."""
         return await asyncio.to_thread(self._root.exists)
 
     async def diagnostic_exec(
@@ -659,13 +557,12 @@ class LocalWorkspace(Workspace):
         *,
         timeout_seconds: float = 5.0,
     ) -> WorkspaceDiagnosticResult:
-        """Run ``command`` as a plain program (``asyncio.create_subprocess_exec``, NO shell) rooted at the workspace path.
+        """Run ``command`` as a plain program (no shell) rooted at the workspace path; shell syntax is refused with
+        ``ValueError``.
 
-        A string is split with ``shlex`` into an argv list; anything a shell would act on (``; & | < > ` $ ( ) \\``, a
-        line break) is refused with a ``ValueError`` (:class:`primer.workspace.diagnostic.DiagnosticCommandError`) instead
-        of being passed on. The program sees PATH and the workspace's own env only, never the primer process's
-        environment. The route restricts WHICH program may run; this method refuses shell syntax whatever the caller
-        allows. On timeout the process is killed and the result is returned with ``exit_code=-1``.
+        The program sees PATH and the workspace's env only, never the server's. The route restricts which program may
+        run; this method refuses shell syntax whatever the caller allows. A timeout kills it and returns
+        ``exit_code=-1``.
         """
         import os
         import signal
@@ -680,8 +577,8 @@ class LocalWorkspace(Workspace):
         kwargs: dict = {}
         if os.name == "posix":
             kwargs["start_new_session"] = True
-        # The workspace's template env (``self._env`` is already secret-resolved, a plain ``dict[str, str]``) over a
-        # minimal base: PATH only. Merging ``os.environ`` here let a diagnostic command read the primer process's secrets.
+        # PATH plus the workspace's env (already secret-resolved): never the server's environment, which holds its
+        # secrets.
         proc_env = {"PATH": os.environ.get("PATH") or os.defpath, **self._env}
         # A non-privileged workspace's diagnostic runs in the same sandbox as its commands.
         if confinement_applies(self._template):
@@ -742,9 +639,7 @@ class LocalWorkspace(Workspace):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-            # Best-effort drain of whatever was already in the pipes so
-            # the asyncio transport can be cleaned up. Cap at 1s so we
-            # don't block on a misbehaving child.
+            # Drain what is left in the pipes, at most 1s, so the transport can be cleaned up.
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(
                     proc.communicate(), timeout=1.0,
@@ -765,16 +660,7 @@ class LocalWorkspace(Workspace):
         )
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
-        """Append ``line`` to the session's log, to its ACTIVE segment (``messages.jsonl`` until the log has rotated).
-
-        Directory: ``<root>/<template.state_path>/sessions/<session_id>/``
-
-        Uses ``open(path, 'ab')`` for an O_APPEND write, which is atomically
-        safe at the OS level for all callers within this process (different
-        sessions write to different files) and for single-session sequential
-        writers. The trailing newline is enforced here so callers don't need
-        to track it.
-        """
+        """Append ``line`` (newline added) with O_APPEND to the session log's active segment."""
         if not line:
             return
         if not line.endswith(b"\n"):
@@ -783,32 +669,22 @@ class LocalWorkspace(Workspace):
         slot = self._real_root / self._template.state_path / "sessions" / session_id
 
         def _append() -> None:
-            # The active segment is resolved afresh at every append, under the session's cross-process lock (the one ``LocalStateRepo.commit`` holds
-            # around resolve + rotate + append), so a row never lands in a segment a commit has just closed. An event row never rotates the log.
+            # The active segment is resolved at every append under the lock commit holds, so no row lands in a closed
+            # segment.
             from primer.workspace.local import state as log_state
 
             with log_state.log_slot_lock(self._real_root, slot):
                 rooted.append(self._real_root, slot / log_state.active_log_name(self._real_root, slot), line)
 
-        # Serialise against this session's messages.jsonl read->rewrite
-        # windows (AgentSession.append_instruction, the executor's turn
-        # persist) so this O_APPEND event row cannot land in one of those
-        # gaps and be truncated by the rewrite. The lock is keyed by
-        # session id, so a flush for one session never waits on another
-        # session's commit.
-        # (locked_for_write tells the message writer when the lock was taken: its write bound starts there, not while a
-        # turn persist holds the lock.)
+        # The session's messages lock keeps this append out of a read-and-rewrite gap; per session, so no session waits
+        # on another. locked_for_write starts the writer's time bound when the lock is taken, not while a turn persist
+        # holds it.
         async with locked_for_write(self._state.messages_lock(session_id)):
             await asyncio.to_thread(_append)
 
     async def append_state_line(self, relative_path: str, line: bytes) -> None:
-        """Append ``line`` to ``<root>/<relative_path>``.
-
-        Path is constrained to live under the workspace root and no link on
-        it is followed (:meth:`_own_path`). An O_APPEND write, which is
-        atomic at the OS level for distinct files; concurrent callers writing
-        to the SAME path are not expected (the turn-log writer is per-session
-        / per-node) but the append would still interleave at the line level.
+        """Append ``line`` to ``<root>/<relative_path>``: under the workspace root, no link followed
+        (:meth:`_own_path`).
         """
         if not line:
             return
@@ -836,13 +712,8 @@ class LocalWorkspace(Workspace):
             await asyncio.to_thread(_append)
 
     async def write_state_file(self, relative_path: str, content: bytes) -> None:
-        """Overwrite ``<root>/<relative_path>`` (root-contained).
-
-        The privileged, guard-free sibling of :meth:`append_state_line`: mount
-        bookkeeping (``.state/mounts.json``) lives inside the reserved ``.state``
-        tree that the public :meth:`write_file` refuses to mutate, so it needs
-        an overwrite that bypasses ``_refuse_reserved`` while still staying
-        within the workspace root.
+        """Overwrite ``<root>/<relative_path>``, root-contained but without the reserved-tree refusal: mount bookkeeping
+        lives in ``.state``.
         """
         candidate = self._own_path(relative_path)
         try:
@@ -851,12 +722,10 @@ class LocalWorkspace(Workspace):
             raise BadRequestError(exc.strerror) from exc
 
     async def aclose(self) -> None:
-        """Release this handle: forget the cached session handles. Ends NO session.
+        """Forget the cached handles; ends no session.
 
-        Closing a handle is a PROCESS event (API or worker shutdown, a workspace-provider invalidate), not a statement about the sessions
-        on it: the durable row is untouched by it, so ending their slots here left a parked or running session with a dead
-        ``session.json`` (a wake raised ``ConflictError``, a reclaimed turn refused to run). A fresh handle reads each slot as it was.
-        :meth:`end_all_sessions` is the call for a workspace that is going away (architecture review A-24).
+        A close is a process event (shutdown, provider invalidate) and must not touch the slots;
+        :meth:`end_all_sessions` is for a workspace that is going away.
         """
         task, self._cleanup_task = self._cleanup_task, None
         if task is not None:
@@ -866,10 +735,8 @@ class LocalWorkspace(Workspace):
             self._sessions.clear()
 
     async def end_all_sessions(self) -> None:
-        """End every cached session that is not already ENDED (as ``completed``). For a workspace that is being destroyed.
-
-        One session that cannot be ended (its state repo is already broken) is logged and does not stop the rest, as the sandbox
-        variant does.
+        """End every cached session not already ENDED, for a workspace being destroyed; one failure is logged and the
+        rest go on.
         """
         async with self._lock:
             for session in list(self._sessions.values()):
@@ -892,11 +759,11 @@ class LocalWorkspace(Workspace):
         )
 
     def reserved_tree_of(self, path: str) -> str | None:
-        """The reserved tree (``state_path`` / ``tmp_path``) ``path`` lands in
-        when :meth:`read_file` resolves it (absolute paths inside the root,
-        ``..`` and symlinks included), else ``None``. Raises
-        ``BadRequestError`` on an escape, like the readers. Used by the raw
-        file routes and tools to refuse non-admins (A-22)."""
+        """The reserved tree ``path`` lands in when :meth:`read_file` resolves it, else ``None``; non-admins are refused
+        it.
+
+        Raises ``BadRequestError`` on an escape, like the readers.
+        """
         return self._reserved_tree_of_resolved(self._resolve_path(path))
 
     def _refuse_reserved(self, resolved: Path, original: str) -> None:
@@ -924,14 +791,10 @@ class LocalWorkspace(Workspace):
     # ---- internals ------------------------------------------------------
 
     def _scope_key(self, target: Path) -> str:
-        """Tier-A/Tier-B scope key for a (resolved) target path.
+        """Scope-lock key of a resolved path: its parent, or the root under strict write-locking.
 
-        The file's parent directory, or the workspace root when the template
-        opts into strict write-locking. MUST be derived IDENTICALLY here and
-        in the write / edit / exec tools (which use ``str(target.parent)`` /
-        ``str(cwd)`` resp.) so a tool write to ``<D>/x`` and an exec with
-        workdir ``<D>`` share the SAME scope-lock string and serialize.
-        ``target`` is expected to be an already-``resolve()``d path.
+        The write, edit and exec tools must derive it IDENTICALLY, or a tool write and an exec in that folder do not
+        serialize.
         """
         if self._template.strict_write_locking:
             return str(self._real_root)
@@ -1005,10 +868,9 @@ class LocalWorkspace(Workspace):
         return candidate
 
     def _resolve_entry(self, path: str) -> Path:
-        """The filesystem entry ``path`` names, for an operation on the entry itself (delete, move).
+        """The entry ``path`` names (delete, move): like :meth:`_resolve_path`, but a final symlink stays the LINK.
 
-        Like :meth:`_resolve_path` (root-relative, no escaping the root), except that when the final component is a symlink the entry is the LINK:
-        the directory it lives in is resolved and contained, the link's own target is neither followed nor judged.
+        Its directory is resolved and contained; the link's target is neither followed nor judged.
         """
         if not path:
             raise BadRequestError("path must be non-empty")
@@ -1034,11 +896,6 @@ class LocalWorkspace(Workspace):
         return [root / name for name, _ in sorted(rooted.listdir(root, root)) if name not in skip]
 
 
-# ===========================================================================
-# File-entry helpers
-# ===========================================================================
-
-
 def _make_file_entry(target: Path, info: os.stat_result, root: Path) -> FileEntry:
     """One :class:`FileEntry` for ``target`` (below the resolved ``root``) from its own stat."""
     kind, size = "file", info.st_size
@@ -1057,14 +914,9 @@ def _make_file_entry(target: Path, info: os.stat_result, root: Path) -> FileEntr
 def reserved_tree_of_resolved(
     root: Path, reserved_names, resolved: Path
 ) -> str | None:
-    """The reserved tree ``resolved`` lands in, or ``None``.
+    """The reserved tree (``state_path`` or ``tmp_path``, relative to the root) that ``resolved`` lands in, or ``None``.
 
-    ONE membership check for the reserved trees (the template's
-    ``state_path`` / ``tmp_path``): a path is reserved when it resolves
-    inside one of them. ``reserved_names`` are root-relative paths. Used
-    by the workspace's own mutations (``_refuse_reserved``) AND by the
-    agent-facing write / edit tools, which resolve the agent's path the
-    same way before asking this.
+    The one membership check, for the workspace's mutations and the write and edit tools alike.
     """
     root_resolved = root.resolve()
     # A link handed in is an entry to delete or move (``_resolve_entry``): where it lives counts, not where it leads.
@@ -1090,9 +942,11 @@ def _reserved_rel_paths(template) -> tuple[str, ...]:
 def _walk_entries(
     root: Path, target: Path, *, recursive: bool, reserved: tuple[str, ...],
 ) -> Iterator[tuple[Path, os.stat_result]]:
-    """The entries under ``target`` with their own stat, lazily (a cap stops the walk): a link is listed, never entered,
-    and the ``reserved`` trees (root-relative) are neither yielded nor entered. A folder that is gone lists nothing and one
-    below ``target`` that may not be read shows by name only; ``target`` itself raises PermissionError."""
+    """Entries under ``target`` with their own stat, lazily: a link is listed, never entered; ``reserved`` trees are
+    skipped.
+
+    A vanished folder lists nothing, an unreadable one below ``target`` shows by name only, ``target`` itself raises.
+    """
     stack = [target]
     while stack:
         directory = stack.pop()
@@ -1121,9 +975,8 @@ def _walk_for_user(
     max_entries: int | None = None,
     reserved: tuple[str, ...] = (),
 ) -> list[FileEntry]:
-    # A directory that disappears between the check and this walk lists as empty (concurrent PUT/DELETE): callers can
-    # re-check existence with /files/info if they need to tell "empty" from "gone". The cap stops the walk itself, not
-    # only the result, so a workspace with a large tree costs no more than the caller asked for.
+    # A directory removed under the walk lists as empty (/files/info tells empty from gone); the cap stops the walk
+    # itself.
     walk = _walk_entries(root, target, recursive=recursive, reserved=reserved if recursive else ())
     if recursive and max_entries is not None:
         walk = itertools.islice(walk, max_entries)
