@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Composer } from "./Composer";
 import { useDrafts } from "../drafts";
@@ -164,5 +164,31 @@ describe("Composer drafts", () => {
     expect(chip()).toBeNull();
     rerender(box("sess-1"));
     expect(chip()).not.toBeNull();
+  });
+
+  it("keeps what was typed and attached while a send was under way", async () => {
+    let finish = () => {};
+    mockedPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ dropped_attachments: null });
+        }),
+    );
+    mockedPut.mockResolvedValue(null);
+    const { container } = render(box("sess-3"));
+    const input = screen.getByLabelText("Message");
+    await userEvent.type(input, "first");
+    await userEvent.click(screen.getByTestId("composer-primary"));
+    await userEvent.type(input, " second");
+    await userEvent.upload(
+      container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(["x"], "late.txt", { type: "text/plain" }),
+    );
+    await act(async () => finish());
+
+    await waitFor(() => expect(input).toHaveValue(" second"));
+    expect(
+      screen.getByRole("button", { name: "Remove late.txt" }),
+    ).toBeInTheDocument();
   });
 });

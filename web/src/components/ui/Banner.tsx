@@ -25,6 +25,8 @@ export interface BannerProps {
   children?: ReactNode;
   /** Called when the retry button is clicked. */
   onRetry?: () => void;
+  /** What that button says, when retrying is not what it does. */
+  retryLabel?: string;
   /** When present, a one-click copy-request-ID button appears. */
   requestId?: string | null;
   className?: string;
@@ -35,6 +37,7 @@ export function Banner({
   title,
   children,
   onRetry,
+  retryLabel = "Retry",
   requestId,
   className,
 }: BannerProps) {
@@ -57,7 +60,7 @@ export function Banner({
       <div className="flex shrink-0 items-center gap-2">
         {onRetry ? (
           <Button size="sm" variant="ghost" onClick={onRetry}>
-            Retry
+            {retryLabel}
           </Button>
         ) : null}
         {requestId ? (
