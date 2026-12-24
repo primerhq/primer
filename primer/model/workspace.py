@@ -111,8 +111,8 @@ WORKSPACE_ID_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 # The image a Docker template runs when it names none (platform revamp 2026-10, design 14.2): the runtime image this release
 # publishes. The release tool moves the tag in every release (``version_variables`` in pyproject.toml).
 DOCKER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime:1.0.1"
-# The default before the image was published. Nobody publishes this name: the Docker adapter runs it only where the host
-# already has it, and never pulls it.
+# The default of earlier releases, a name for an image built by hand: the Docker adapter runs it only where the host already
+# has it, and never pulls it.
 OLD_DOCKER_RUNTIME_IMAGE = "primer/workspace-runtime:1.1"
 
 # The extended resource a Kubernetes template's ``gpu`` requests when it names none (NVIDIA's device plugin). It is the only GPU
