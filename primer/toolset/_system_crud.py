@@ -68,7 +68,7 @@ from primer.model.storage import (
     Op,
     Predicate,
 )
-from primer.model.yield_ import ToolContext, Yielded, YieldToWorker
+from primer.model.yield_ import ToolContext, Yielded, YieldToWorker, wait_key
 from primer.storage.secret_fields import refuse_secret_fields
 from primer.toolset._system_common import (
     SYSTEM_TOOLSET_ID,
@@ -1498,14 +1498,7 @@ def _call_tool_tool(
                     # 01a0518f: fold in the ambient graph node instance id
                     # the same way tool_manager.py's approval gate does -
                     # see that call site's comment for the full rationale.
-                    node_scope = current_graph_node_id()
-                    event_key = (
-                        f"tool_approval:{session_or_chat}:{node_scope}:"
-                        f"{ctx.tool_call_id}"
-                        if node_scope is not None
-                        else f"tool_approval:{session_or_chat}:"
-                        f"{ctx.tool_call_id}"
-                    )
+                    event_key = wait_key("tool_approval", session_or_chat, current_graph_node_id(), ctx.tool_call_id)
                     raise YieldToWorker(
                         Yielded(
                             tool_name="_approval",
