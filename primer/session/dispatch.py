@@ -1030,42 +1030,24 @@ async def run_one_session_turn(
         # dispatcher error is logged at ERROR and the park carries on; see
         # its docstring) and no-ops when no dispatcher is wired. Function-local import mirrors the ParkedState import
         # above to avoid the worker->dispatch circular import.
-        from primer.worker.yield_runtime import (
-            _dispatch_to_channels,
-            _dispatch_to_channels_multi,
-            merge_pending_dispatch,
-        )
+        from primer.worker.yield_runtime import dispatch_park_prompts
 
         graph_checkpoint = getattr(park, "graph_checkpoint", None)
-        multi_keys = getattr(yielded, "event_keys", None)
         # Resolve workspace attribution fields for the channel prompt header.
         ws_name, sess_label = await _resolve_attribution(
             deps.storage_provider, session,
         )
-        if multi_keys and graph_checkpoint:
-            # Multi-event graph park: one prompt per pending node. The
-            # re-park path (after a reply) never re-dispatches, so each
-            # node is prompted exactly once.
-            await _dispatch_to_channels_multi(
-                dispatcher=deps.channel_dispatcher,
-                workspace_id=session.workspace_id,
-                session_id=session.id,
-                pending=merge_pending_dispatch(graph_checkpoint),
-                already_sent=set(),
-                workspace_name=ws_name,
-                session_label=sess_label,
-                session=session,
-            )
-        else:
-            await _dispatch_to_channels(
-                dispatcher=deps.channel_dispatcher,
-                session=session,
-                yielded=yielded_stamped,
-                workspace_registry=deps.workspace_registry,
-                artifact_registry=deps.artifact_registry,
-                workspace_name=ws_name,
-                session_label=sess_label,
-            )
+        # A multi-event graph park asks once per pending node; the re-park path (after a reply) never re-dispatches.
+        await dispatch_park_prompts(
+            dispatcher=deps.channel_dispatcher,
+            session=session,
+            yielded=yielded_stamped,
+            graph_checkpoint=graph_checkpoint,
+            workspace_registry=deps.workspace_registry,
+            artifact_registry=deps.artifact_registry,
+            workspace_name=ws_name,
+            session_label=sess_label,
+        )
 
         # A yield raised inside a NESTED invoke_agent invocation arrives with
         # ``park.frames`` already populated (run_subagent/resume_subagent

@@ -1151,6 +1151,44 @@ async def _dispatch_to_channels(
         )
 
 
+async def dispatch_park_prompts(
+    *,
+    dispatcher,
+    session,
+    yielded: Yielded,
+    graph_checkpoint: dict[str, Any] | None,
+    workspace_registry=None,
+    artifact_registry=None,
+    workspace_name: str | None = None,
+    session_label: str | None = None,
+) -> None:
+    """The channel prompts of a new wait: one for the call, or one per pending node of a graph that waits on several keys.
+
+    Sent by the turn that parks a session and by the job that keeps its own gate, once each. Never raises.
+    """
+    if getattr(yielded, "event_keys", None) and graph_checkpoint:
+        await _dispatch_to_channels_multi(
+            dispatcher=dispatcher,
+            workspace_id=session.workspace_id,
+            session_id=session.id,
+            pending=merge_pending_dispatch(graph_checkpoint),
+            already_sent=set(),
+            workspace_name=workspace_name,
+            session_label=session_label,
+            session=session,
+        )
+        return
+    await _dispatch_to_channels(
+        dispatcher=dispatcher,
+        session=session,
+        yielded=yielded,
+        workspace_registry=workspace_registry,
+        artifact_registry=artifact_registry,
+        workspace_name=workspace_name,
+        session_label=session_label,
+    )
+
+
 def merge_pending_dispatch(checkpoint: dict[str, Any]) -> list[dict[str, Any]]:
     """Build the full per-node channel-dispatch list for a parked graph.
 

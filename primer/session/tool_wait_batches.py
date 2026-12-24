@@ -40,6 +40,11 @@ from typing import Any, Literal
 _TOOL_WAIT_KIND = "tool_wait"
 
 
+def is_tool_wait_park(blob: Any) -> bool:
+    """Whether ``blob`` is the park of a round of tool jobs."""
+    return isinstance(blob, Mapping) and blob.get("kind") == _TOOL_WAIT_KIND
+
+
 @dataclass(frozen=True)
 class BatchRef:
     """One batch a park references.
@@ -338,6 +343,7 @@ __all__ = [
     "BatchRef",
     "StrictBatchRef",
     "batches_referenced_by_park",
+    "is_tool_wait_park",
     "strict_batches_referenced_by_park",
     "task_is_live_for_session",
 ]

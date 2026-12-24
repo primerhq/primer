@@ -21,7 +21,8 @@ from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.int.claim import ParkRequest
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.yield_ import Yielded
-from primer.worker.task_gate_runtime import TaskGateState
+from primer.session.task_gates import job_gate_blob
+from primer.worker.yield_runtime import ParkedState
 
 
 # ---------------------------------------------------------------------------
@@ -155,37 +156,18 @@ def _make_tool_call_task(id: str = "worker:tool:1:1") -> ToolCallTask:
     )
 
 
-def _task_gate_park(
-    task: ToolCallTask,
-    *,
-    event_key: str,
-    gate_seq: int,
-    until: datetime | None,
-) -> ParkRequest:
-    parked_at = (until - timedelta(seconds=1)) if until is not None else datetime.now(UTC)
-    gate = TaskGateState(
-        occurrence_token=f"{gate_seq:032x}",
-        gate_seq=gate_seq,
-        event_key=event_key,
+def _task_gate_park(task: ToolCallTask, *, event_key: str, until: datetime) -> ParkRequest:
+    parked_at = until - timedelta(seconds=1)
+    parked = ParkedState(
         yielded=Yielded(
             tool_name="_approval",
             event_key=event_key,
-            resume_metadata={
-                "original_call": {
-                    "id": task.wire_call_id,
-                    "name": task.tool_name,
-                    "arguments": {},
-                },
-            },
+            resume_metadata={"original_call": {"id": task.wire_call_id, "name": task.tool_name, "arguments": {}}},
         ),
-        tool_call_id=task.wire_call_id,
-        tool_arguments={},
-        parked_at=parked_at,
-        deadline=until,
-        binding_epoch=0,
+        llm_messages=[], turn_no=task.turn_no, started_at=parked_at, tool_call_id=task.wire_call_id, binding_epoch=0,
     )
     return ParkRequest(
-        parked_state=gate.to_jsonable(),
+        parked_state=job_gate_blob(parked, parked_at=parked_at, deadline=until),
         parked_event_key=event_key,
         parked_until=until,
         parked_at=parked_at,
@@ -221,24 +203,22 @@ async def test_tool_call_on_release_gate_sets_gated(sqlite_provider):
     await storage.create(task)
 
     adapter = ToolCallClaimAdapter(task_storage=storage)
-    outcome = ReleaseOutcome(
-        success=False, drop_lease=True, claim_token=_TOKEN,
-        park=_task_gate_park(
-            task,
-            event_key="tool_approval:sess-1:worker:tool:1:1",
-            gate_seq=1,
-            until=datetime(2026, 10, 5, 12, 30, 15, 123456, tzinfo=UTC),
-        ),
+    park = _task_gate_park(
+        task,
+        event_key="tool_approval:sess-1:worker:tool:1:1",
+        until=datetime(2026, 10, 5, 12, 30, 15, 123456, tzinfo=UTC),
     )
-    await adapter.on_release(conn=None, entity_id=task.id, outcome=outcome)
+    await adapter.on_release(
+        conn=None, entity_id=task.id,
+        outcome=ReleaseOutcome(success=True, drop_lease=False, claim_token=_TOKEN, park=park),
+    )
 
     updated = await storage.get(task.id)
     assert updated is not None
     assert updated.state == ToolCallTaskState.GATED
-    assert updated.gate_event_key == "tool_approval:sess-1:worker:tool:1:1"
-    assert updated.gate_state["tool_call_id"] == task.wire_call_id
-    assert updated.gate_until == datetime(2026, 10, 5, 12, 30, 15, 123456, tzinfo=UTC)
-    assert updated.gate_seq == 1
+    assert updated.gate["yielded"]["event_key"] == "tool_approval:sess-1:worker:tool:1:1"
+    assert updated.gate["tool_call_id"] == task.wire_call_id
+    assert updated.gate["deadline"] == "2026-10-05T12:30:15.123456+00:00"
     assert updated.claim_token is None
 
 
@@ -256,79 +236,3 @@ async def test_tool_call_on_release_none_storage_raises(sqlite_provider):
     outcome = ReleaseOutcome(success=True)
     with pytest.raises(RuntimeError, match="task_storage"):
         await adapter.on_release(conn=None, entity_id="worker:tool:1:1", outcome=outcome)
-
-
-@pytest.mark.asyncio
-async def test_tool_call_gate_release_lands_on_a_row_stored_without_gate_seq(sqlite_provider):
-    """Rows the park handlers wrote before gate_seq existed have no such key in the stored JSON. The fence names
-    the value the model reads (0), and patch_if lets that match the absent key; otherwise the gate write was a
-    silent no-op (the lease already dropped, the row left RUNNING with its token)."""
-    storage = sqlite_provider.get_storage(ToolCallTask)
-    task = _make_tool_call_task()
-    await storage.create(task)
-    conn = sqlite_provider.connection
-    await conn.execute(
-        f'UPDATE "{storage._table}" SET data = json_remove(data, \'$.gate_seq\', \'$.attempts\') WHERE id = ?',
-        (task.id,),
-    )
-    await conn.commit()
-
-    adapter = ToolCallClaimAdapter(task_storage=storage)
-    await adapter.on_release(
-        conn=None, entity_id=task.id,
-        outcome=ReleaseOutcome(
-            success=False, drop_lease=True, claim_token=_TOKEN,
-            park=_task_gate_park(task, event_key="k", gate_seq=1, until=None),
-        ),
-    )
-    updated = await storage.get(task.id)
-    assert updated is not None
-    assert (updated.state, updated.gate_seq, updated.claim_token) == (ToolCallTaskState.GATED, 1, None)
-
-
-@pytest.mark.asyncio
-async def test_tool_call_gate_release_is_rejected_by_the_database_when_gate_seq_moves_between_the_read_and_the_write(
-    sqlite_provider,
-):
-    """The gate branch reads ``gate_seq`` and writes ``old + 1`` with ``gate_seq in [old]`` in the fence. The fake-storage
-    test proves the adapter builds that fence; this proves the REAL backend honours it: another writer moves the counter
-    after the adapter's read, so the guarded UPDATE matches no row, the stale gate write is lost loudly (a log, no
-    state change) instead of silently overwriting the counter, and a SECOND row of the same table is untouched."""
-    inner = sqlite_provider.get_storage(ToolCallTask)
-    task = _make_tool_call_task()
-    bystander = _make_tool_call_task("worker:tool:1:2")
-    await inner.create(task)
-    await inner.create(bystander)
-
-    class _MovesUnderneath:
-        """Delegates to the real storage; right after the adapter's single read, another writer bumps the counter."""
-
-        def __init__(self) -> None:
-            self.interposed = False
-
-        def __getattr__(self, name):
-            return getattr(inner, name)
-
-        async def get(self, id, *, conn=None):
-            row = await inner.get(id, conn=conn)
-            if row is not None and id == task.id and not self.interposed:
-                self.interposed = True
-                moved = await inner.patch_if(id, {"gate_seq": 7}, where={"state": ["running"]})
-                assert moved is not None and moved.gate_seq == 7
-            return row
-
-    wrapper = _MovesUnderneath()
-    adapter = ToolCallClaimAdapter(task_storage=wrapper)
-    gate = ReleaseOutcome(
-        success=False, drop_lease=True, claim_token=_TOKEN,
-        park=_task_gate_park(task, event_key="k", gate_seq=1, until=None),
-    )
-
-    assert await adapter.on_release(conn=None, entity_id=task.id, outcome=gate) is None
-
-    assert wrapper.interposed
-    row = await inner.get(task.id)
-    assert (row.state, row.gate_seq, row.claim_token) == (ToolCallTaskState.RUNNING, 7, _TOKEN), (
-        "the stale gate write landed over the concurrent counter bump"
-    )
-    assert await inner.get(bystander.id) == bystander

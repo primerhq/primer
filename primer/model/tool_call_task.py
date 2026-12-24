@@ -199,6 +199,11 @@ class ToolCallTask(Identifiable):
     # NOT stored here for exactly that reason.
     batch_task_ids: list[str] = Field(default_factory=list)
 
+    # Set while the job waits (state == GATED) and kept until it answers: the
+    # blob a classic park stores (primer.session.task_gates.job_gate_blob).
+    # The session row lists the gates of its jobs from these rows.
+    gate: dict[str, Any] | None = None
+
     # Set only while state == GATED (approval-required or a yielding tool
     # mid-execution) — the gate's own event_key, so the resume path knows
     # which wake event to wait for. Mirrors WorkspaceSession.parked_event_key
