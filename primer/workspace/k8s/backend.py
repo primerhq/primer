@@ -32,6 +32,7 @@ from primer.model.workspace import (
     K8sReachabilityGateway,
     K8sReachabilityPortForward,
     KubernetesWorkspaceConfig,
+    OLD_DOCKER_RUNTIME_IMAGE,
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
@@ -455,7 +456,10 @@ def _build_statefulset_manifest(
         base_container["command"] = ["python", "-m", "primer_runtime.server"]
     if tcfg.args is not None:
         base_container["args"] = list(tcfg.args)
-    if tcfg.image_pull_policy is not None:
+    if tcfg.image == OLD_DOCKER_RUNTIME_IMAGE:
+        # A name for an image built by hand: it runs where a node has it, whatever the template's own policy says.
+        base_container["imagePullPolicy"] = "Never"
+    elif tcfg.image_pull_policy is not None:
         base_container["imagePullPolicy"] = tcfg.image_pull_policy
     # Requests = limits. A per-workspace size wins over the template's, field by field.
     cpu_cores = size.cpu_cores if size is not None and size.cpu_cores is not None else template.resources.cpu_cores
