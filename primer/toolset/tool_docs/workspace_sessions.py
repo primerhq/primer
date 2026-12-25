@@ -178,7 +178,9 @@ DOCS: dict[str, ToolDoc] = {
             "for sending it a message. An idle session switches at once; a busy "
             "one queues the switch for the checkpoint before the next turn (the "
             "running turn finishes under its own binding); a parked one has its "
-            "gate closed, then switches. profile_id optionally changes the model "
+            "gate closed, then switches. One waiting on tool calls that run as "
+            "jobs queues the switch, and is also stopped if it waits for an "
+            "approval or an answer. profile_id optionally changes the model "
             "in the same gesture. The target must exist and be readable by the "
             "caller: an unreadable target answers not-found, as a missing one "
             "does." + _FULL
