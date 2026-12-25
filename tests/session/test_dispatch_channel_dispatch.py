@@ -10,14 +10,11 @@ invoking it, so channels never received any prompt.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
 from typing import Any
 
 import pytest
 
-from primer.bus.in_memory import InMemoryEventBus
 from primer.channel.adapter import PromptEnvelope
-from primer.int.claim import ClaimKind, Lease
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionStatus,
@@ -25,18 +22,8 @@ from primer.model.workspace_session import (
 )
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _make_lease(session_id: str = "s1") -> Lease:
-    now = _now()
-    return Lease(
-        kind=ClaimKind.SESSION, entity_id=session_id, claimed_by="worker-1",
-        claimed_at=now, expires_at=now, attempt_count=1, last_error=None,
-    )
+from tests._support.clock import utc_now as _now
+from tests._support.leases import make_lease as _make_lease
 
 
 class FakeWorkspaceIO:
@@ -64,20 +51,6 @@ async def _seed_session(storage_provider, session_id: str = "s1") -> WorkspaceSe
     )
     await storage_provider.get_storage(WorkspaceSession).create(sess)
     return sess
-
-
-@pytest.fixture
-def fake_storage_provider():
-    from tests.conftest import _FakeStorageProvider
-    return _FakeStorageProvider()
-
-
-@pytest.fixture
-async def fake_event_bus():
-    bus = InMemoryEventBus()
-    await bus.initialize()
-    yield bus
-    await bus.aclose()
 
 
 def _yielding_deps(storage, bus, dispatcher, exc):

@@ -32,14 +32,10 @@ from primer.worker.frames import AgentFrame, AgentResumeContext, GraphFrame
 from primer.worker.session_resume_coordinator import resume_engine_session
 from primer.worker.yield_runtime import ParkedState
 from tests.conftest import _FakeStorageProvider
+from tests._support.fake_bus import TypedSilentBus as _Bus
 
 SID = "sess-agent"
 NODE_TCID = "tc-node"
-
-
-class _Bus:
-    async def publish(self, key: str, payload: dict) -> None:
-        return None
 
 
 class _Pool:

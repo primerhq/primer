@@ -52,6 +52,9 @@ from tests.toolset.test_call_tool_door import _Registry
 # Re-export so pytest resolves the in-memory storage and the real provider registry the system toolset needs (the ask_user cases).
 from tests.toolset.test_system import pr, sp  # noqa: F401
 from tests._support.toolset_rows import seed_public_toolset_rows
+from tests._support.fake_bus import TypedSilentBus as _Bus
+from tests._support.fake_engines import TypedSilentScheduler as _Scheduler
+from tests._support.tool_contexts import ran_call_ids as _ran
 
 
 @pytest.fixture(autouse=True)
@@ -97,16 +100,6 @@ def _the_round(gate_at: int) -> list[tuple[str, str, dict[str, Any]]]:
     order = [("call-a", "rec__user_a"), ("call-b", "rec__user_b")]
     order.insert(gate_at, ("call-g", GATED))
     return [(call_id, name, {"n": i}) for i, (call_id, name) in enumerate(order)]
-
-
-class _Bus:
-    async def publish(self, key: str, payload: dict) -> None:
-        return None
-
-
-class _Scheduler:
-    async def enqueue(self, session_id: str) -> None:
-        return None
 
 
 class _Engine:
@@ -201,10 +194,6 @@ class _Session:
     def rows(self) -> dict[str, str]:
         """Tool name -> the scoped id of its TOOL_CALL record."""
         return {r["payload"]["name"]: r["payload"]["id"] for r in self.logged("tool_call")}
-
-
-def _ran(rec: _Recorder) -> list[str]:
-    return [call[3].tool_call_id for call in rec.calls]
 
 
 async def _session(tmp_path: Path, monkeypatch: Any) -> tuple[_Session, _Recorder]:

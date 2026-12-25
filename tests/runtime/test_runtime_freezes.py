@@ -20,6 +20,7 @@ import pytest
 import pytest_asyncio
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestServer
+from tests._support.process_probes import kill_if_running as _kill, read_pid as _pid
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="PTY ops need a Linux pseudo-terminal")
 
@@ -46,23 +47,6 @@ async def _gone(pid: int, within: float = 10.0) -> bool:
             return True
         await asyncio.sleep(0.05)
     return not _alive(pid)
-
-
-async def _pid(path: Path, within: float = 10.0) -> int:
-    deadline = time.monotonic() + within
-    while time.monotonic() < deadline:
-        if path.exists() and path.read_text().strip():
-            return int(path.read_text().strip())
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"{path.name} was never written")
-
-
-def _kill(pid: int | None) -> None:
-    if pid:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
 
 
 class Conn:

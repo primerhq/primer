@@ -21,7 +21,7 @@ import pytest
 from httpx import ASGITransport
 
 from primer.api.app import create_test_app
-from primer.api.registries import ProviderRegistry, WorkspaceRegistry
+from primer.api.registries import WorkspaceRegistry
 from primer.channel.media import MediaError, media_from_workspace_files
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import DocumentPart, ImagePart
@@ -36,17 +36,6 @@ from tests.api.test_workspaces import _FakeBackend, _SP, _provider, _template
 @pytest.fixture
 def sp() -> _SP:
     return _SP()
-
-
-@pytest.fixture
-def pr(sp) -> ProviderRegistry:
-    return ProviderRegistry(
-        sp,  # type: ignore[arg-type]
-        llm_factory=lambda p: object(),
-        embedder_factory=lambda p: object(),
-        cross_encoder_factory=lambda p: object(),
-        toolset_factory=lambda t: object(),
-    )
 
 
 @pytest.fixture

@@ -26,6 +26,12 @@ from primer.model.channel import (
     ChannelProviderType,
     TelegramChannelProviderConfig,
 )
+from tests._support.channel_rows import OneEntryRegistry as _FakeRegistry
+from tests._support.fake_bus import ListBus as _FakeBus
+from tests._support.fake_engines import (
+    RecordingClaimEngine as _FakeClaimEngine,
+    RecordingScheduler as _FakeScheduler,
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -55,14 +61,6 @@ def _channel(cid: str = "ch-1", ext: str = "100") -> Channel:
 class _FakeEntry:
     def __init__(self, adapters: dict | None = None) -> None:
         self.adapters_by_chat_id = adapters or {}
-
-
-class _FakeRegistry:
-    def __init__(self, entry) -> None:
-        self._entry = entry
-
-    def entry(self, provider_id):
-        return self._entry
 
 
 class _FakeApp:
@@ -291,30 +289,6 @@ async def test_route_channel_event_without_bot_identity_defaults_false():
 # session_append steer fixture of tests/trigger/test_dispatch_event_matcher.py
 # (a queued steer behind an open turn, whose observable is the
 # PendingSessionMessage row) says whether the binding matched.
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
-
-
-class _FakeClaimEngine:
-    def __init__(self) -> None:
-        self.upserts: list = []
-
-    async def upsert(self, kind, entity_id, *, priority=100, next_attempt_at=None):
-        self.upserts.append((kind, entity_id, priority))
-
-
-class _FakeBus:
-    def __init__(self) -> None:
-        self.published: list = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
-
-
 @pytest.mark.asyncio
 async def test_a_telegram_binding_on_mentions_bot_fires_only_for_the_mentioning_message(
     fake_storage_provider,

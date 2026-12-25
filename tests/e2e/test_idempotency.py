@@ -17,16 +17,7 @@ import asyncio
 import httpx
 import pytest
 from tests._support.model_profiles import seed_llm_provider
-
-
-def _llm_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "anthropic",
-        "models": [{"name": "claude-sonnet-4-6", "context_length": 200_000}],
-        "config": {"api_key": "sk-test-placeholder"},
-        "limits": {"max_concurrency": 1},
-    }
+from tests._support.e2e_bodies import anthropic_provider_body as _llm_body
 
 
 @pytest.mark.asyncio

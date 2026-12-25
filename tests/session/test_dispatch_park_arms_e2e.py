@@ -19,8 +19,6 @@ batch's claim.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.model.chat import Message, TextPart, ToolCallEnd, ToolCallStart
@@ -34,10 +32,8 @@ from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 
 from tests.conftest import _FakeStorageProvider
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
+from tests._support.fake_bus import FakeEventBus as _FakeEventBus
 
 
 class _FakeWorkspaceIO:
@@ -47,14 +43,6 @@ class _FakeWorkspaceIO:
     async def append_message_line(self, session_id: str, line: bytes) -> None:
         key = (session_id, "messages.jsonl")
         self._data[key] = self._data.get(key, b"") + line
-
-
-class _FakeEventBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, key: str, payload: dict) -> None:
-        self.published.append((key, payload))
 
 
 class _RecordingClaimEngine:

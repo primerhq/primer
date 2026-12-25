@@ -28,6 +28,7 @@ from primer.model.chat import (
     ToolCallStart,
     ToolResultPart,
 )
+from tests._support.off_golden import assistant_message as _a, user_message as _u
 
 
 # --- fakes + helpers --------------------------------------------------------
@@ -44,14 +45,6 @@ def _agent(**kw: Any) -> Agent:
 
 def _model(context_length: int = 1000) -> ResolvedModel:
     return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="gpt-4o-mini", context_length=context_length, config=ModelProfileConfig())
-
-
-def _u(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
-
-
-def _a(text: str) -> Message:
-    return Message(role="assistant", parts=[TextPart(text=text)])
 
 
 # 6 turns; with tail_turns=1 the head is non-empty so tier-2 summarisation runs.

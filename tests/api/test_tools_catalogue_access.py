@@ -15,11 +15,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from primer.api.registries import ProviderRegistry
 from primer.model.providers.toolset import ToolsetProviderType
 from tests.api.conftest import _FakeStorageProvider, app, client  # noqa: F401
+from tests._support.api_rows import python_toolset_body as _py_toolset_body
+from tests._support.api_users import second_user as _second_user
 
 
 @pytest.fixture
@@ -51,31 +53,6 @@ def fake_provider_registry(
     )
 
 
-_PW = {
-    "alice": "alicepassword",
-    "bob": "bobpassword",
-    "ada": "adapassword",
-}
-
-
-async def _second_user(
-    admin: AsyncClient, app, username: str, role: str = "user"
-) -> tuple[AsyncClient, str]:
-    """Create a user (and log in a client as it) and return (client, user id)."""
-    r = await admin.post(
-        "/v1/admin/users",
-        json={"username": username, "password": _PW[username], "role": role},
-    )
-    assert r.status_code == 201, r.text
-    uid = r.json()["id"]
-    c = AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
-    login = await c.post(
-        "/v1/auth/login", json={"username": username, "password": _PW[username]}
-    )
-    assert login.status_code == 200, login.text
-    return c, uid
-
-
 @pytest.fixture
 async def actors(client, app) -> AsyncIterator[tuple[AsyncClient, str, AsyncClient, str]]:
     a, a_uid = await _second_user(client, app, "alice")
@@ -85,23 +62,6 @@ async def actors(client, app) -> AsyncIterator[tuple[AsyncClient, str, AsyncClie
     finally:
         await a.aclose()
         await b.aclose()
-
-
-def _py_toolset_body(row_id: str) -> dict:
-    return {
-        "id": row_id,
-        "provider": "python",
-        "config": {
-            "source": (
-                "@primer_tool()\n"
-                "def greet(name: str) -> str:\n"
-                '    """Greet a person.\n\n    Use when greeting.\n\n'
-                "    Args:\n        name: Who.\n    \"\"\"\n"
-                "    return 'hi ' + name\n"
-            ),
-            "source_version": 1,
-        },
-    }
 
 
 async def _owner_and_toolset(

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.model.channel import ChannelProviderType
@@ -22,15 +20,13 @@ from primer.model.trigger import (
 )
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.subscribers import DispatchDeps
+from tests._support.clock import utc_now as _now
 
 
 
 # A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
 # access-control P3 Task 4), so these tests keep testing dispatch rather than ownership.
 _PLATFORM = PrincipalRef.system()
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 @pytest.mark.asyncio

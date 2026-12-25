@@ -12,7 +12,7 @@ import pytest
 
 from primer.channel.session_relay import _lines_from_the_end, _parse_tail, derive_session_final_text
 from tests.session.graph_turn_paths import FAIL, OK, SID, TurnLogs, fanout, one_worker, open_turn, records, run_graph
-from tests.session.test_dispatch import fake_event_bus, fake_storage_provider, fake_workspace_io  # noqa: F401  (fixtures)
+from tests.session.test_dispatch import fake_workspace_io  # noqa: F401  (fixtures)
 
 
 async def _relay(tmp_path, io, bus, sp, *, scripts, graph):

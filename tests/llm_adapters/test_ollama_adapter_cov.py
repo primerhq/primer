@@ -79,6 +79,7 @@ from primer.model.provider import (
     LLMProviderType,
     OllamaConfig,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 def _make_provider(
@@ -104,11 +105,6 @@ def _make_provider(
             total_timeout_seconds=total_timeout_seconds,
         ),
     )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _patched_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:

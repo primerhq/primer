@@ -29,6 +29,7 @@ from primer.model.channel import (
     ChannelProviderType,
     DiscordChannelProviderConfig,
 )
+from tests._support.channel_rows import OneEntryRegistry as _FakeRegistry
 
 
 # --------------------------------------------------------------------------- #
@@ -53,14 +54,6 @@ def _channel(cid: str = "ch-1", ext: str = "500") -> Channel:
 class _FakeEntry:
     def __init__(self, adapters: dict | None = None) -> None:
         self.adapters_by_channel_id = adapters or {}
-
-
-class _FakeRegistry:
-    def __init__(self, entry) -> None:
-        self._entry = entry
-
-    def entry(self, provider_id):
-        return self._entry
 
 
 _UID = [0]

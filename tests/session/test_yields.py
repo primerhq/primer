@@ -22,14 +22,7 @@ from primer.session.yields import (
     respond_to_yield,
     tool_wait_event_key,
 )
-
-
-class _FakeEventBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, key: str, payload: dict) -> None:
-        self.published.append((key, payload))
+from tests._support.fake_bus import FakeEventBus as _FakeEventBus
 
 
 def _parked_session(

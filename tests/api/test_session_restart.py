@@ -11,14 +11,9 @@ for reset + wake) and ``append_message_line``/``read_file``/``state_path``
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-
 import pytest
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
+from tests._support.clock import june_instant as _now
+from tests._support.fake_engines import SessionIds as _Ctx
 
 
 class _FakeSlot:
@@ -51,12 +46,6 @@ class _FakeWorkspace:
 
     async def read_file(self, path: str) -> bytes:
         return self._files.get(path, b"")
-
-
-@dataclass
-class _Ctx:
-    workspace_id: str
-    session_id: str
 
 
 async def _seed_session(

@@ -26,9 +26,7 @@ from primer.session.timeline import build_turn_timeline, turn_windows
 from primer.session.turns import has_open_turn
 from primer.session.usage import session_usage
 from tests.graph.test_workspace_executor import _agent, _build_executor, _FakeLLM, _make_state_repo
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures)
-    FakeWorkspaceIO, _make_lease, _now, fake_event_bus, fake_storage_provider, fake_workspace_io,
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease, _now, fake_workspace_io  # noqa: F401  (fixtures)
 from tests.session.test_dispatch_interrupt import _deps
 
 SID = "gs-real"

@@ -23,9 +23,8 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from primer.channel.adapter import PromptEnvelope, ResponseEnvelope
+from primer.channel.adapter import PromptEnvelope
 from primer.channel.correlation import CorrelationStore
-from primer.channel.inbox import ChannelInbox
 from primer.model.channel import (
     Channel, ChannelProvider, ChannelProviderType,
     DiscordChannelProviderConfig,
@@ -35,14 +34,7 @@ from primer.model.channel import (
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
 from tests._support.channel_offline import stub_connection
-
-
-class _CapturingInbox(ChannelInbox):
-    def __init__(self) -> None:
-        self.received: list[ResponseEnvelope] = []
-
-    async def handle_response(self, env: ResponseEnvelope) -> None:
-        self.received.append(env)
+from tests._support.channel_rows import CapturingInbox as _CapturingInbox
 
 
 async def _sp(tmp_path: Path, async_closers) -> SqliteStorageProvider:

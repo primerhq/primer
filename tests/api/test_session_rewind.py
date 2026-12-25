@@ -11,38 +11,10 @@ malformed target is a 422.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import httpx
 import pytest
-
-
-def _now() -> datetime:
-    return datetime(2026, 8, 16, 10, 0, 0, tzinfo=UTC)
-
-
-class _FakeWorkspace:
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    def read(self, path: str) -> str:
-        return self._files.get(path, b"").decode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        path = f"{self.state_path}/sessions/{session_id}/messages.jsonl"
-        self._files[path] = self._files.get(path, b"") + line
+from tests._support.clock import august_instant as _now
+from tests._support.fake_workspaces import AppendingFilesWorkspace as _FakeWorkspace
 
 
 def _rec(seq, kind, **payload):

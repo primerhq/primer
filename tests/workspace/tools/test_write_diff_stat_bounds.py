@@ -5,17 +5,11 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import primer.workspace as _workspace_pkg  # noqa: F401  (ToolCallContext.model_rebuild)
 from primer.workspace.local.tools import write as write_mod
 from primer.workspace.local.tools.write import Write, WriteArgs, _diff_stat
-
-
-async def _was_read_true(path: str) -> bool:
-    return True
-def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
+from tests._support.tool_contexts import read_session_context as _ctx
 
 
 def _config_like(n: int) -> list[str]:

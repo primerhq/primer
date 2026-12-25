@@ -16,9 +16,6 @@ actually received in its prompt.
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -26,7 +23,7 @@ from typing import Any
 import pytest
 
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import Done, Message, StreamEvent, TextDelta, TextPart
 from primer.model.graph import (
     Graph,
@@ -35,7 +32,9 @@ from primer.model.graph import (
     _EndNode,
     _StaticEdge,
 )
-from primer.workspace.local.state import LocalStateRepo as StateRepo
+from tests._support.async_waits import drain as _drain
+from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
+from tests._support.resolved_models import resolved_model as _model
 
 
 class _CapturingFakeLLM:
@@ -55,28 +54,6 @@ class _CapturingFakeLLM:
     async def _stream_impl(self) -> AsyncIterator[StreamEvent]:
         yield TextDelta(text="ack", index=0)
         yield Done(stop_reason="stop", raw_reason="stop")
-
-
-async def _make_state_repo(tmp_path: Path) -> StateRepo:
-    repo = StateRepo(tmp_path / ".state", workspace_id="ws-test")
-    await repo.initialize()
-    return repo
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-    )
-
-
-async def _drain(it):
-    return [ev async for ev in it]
 
 
 def _begin_agent_end_graph(

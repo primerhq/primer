@@ -23,6 +23,7 @@ from primer.model.collection import Document
 # Re-export so pytest can resolve the sqlite-backed app, client and search-enabled collection fixtures.
 from tests.api.test_knowledge_documents_by_path import app, client, collection_id, provider  # noqa: F401
 from tests.knowledge.test_indexing import _Emb
+from tests._support.api_rows import documents_url as _docs_url
 
 
 class _Vectors(VectorStore):
@@ -72,10 +73,6 @@ def vectors(app) -> _Vectors:
     app.state.provider_registry.get_embedder = AsyncMock(return_value=_Emb(dim=4))
     app.state.semantic_search_registry.get_store = AsyncMock(return_value=store)
     return store
-
-
-def _docs_url(cid: str) -> str:
-    return f"/v1/collections/{cid}/documents"
 
 
 async def _put(client, cid: str, path: str) -> str:

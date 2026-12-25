@@ -3,19 +3,16 @@ graph with ``ended_detail='routing_failed'`` and a :class:`_GraphErrorEvent`."""
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 from collections.abc import AsyncIterator
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 import pytest
 
 from primer.graph.base import _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
-from primer.model.agent import Agent, AgentModel
-from primer.model.chat import Done, Message, StreamEvent, TextDelta, TextPart
+from primer.model.agent import Agent
+from primer.model.chat import Done, TextDelta, TextPart
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.graph import (
@@ -43,6 +40,10 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from tests._support.async_waits import drain as _drain
+from tests._support.fake_llms import RecordingScriptedLLM as _FakeLLM
+from tests._support.graph_builders import unprompted_graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 _T = TypeVar("_T", bound=Identifiable)
@@ -128,45 +129,6 @@ class _InMemoryStorage(Generic[_T]):
         raise NotImplementedError(f"op {p.op!r} not supported")
 
 
-class _FakeLLM:
-    def __init__(self, *, scripts: list[list[StreamEvent]]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, *, model: str, messages: list[Message], **kwargs: Any):
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._stream_impl(self._scripts[idx])
-
-    async def _stream_impl(self, events):
-        for ev in events:
-            yield ev
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
 async def _build_executor(*, graph: Graph, llm: _FakeLLM, agents: dict[str, Agent]):
     async def agent_resolver(agent_id: str):
         return agents[agent_id]
@@ -192,10 +154,6 @@ async def _build_executor(*, graph: Graph, llm: _FakeLLM, agents: dict[str, Agen
         graph_thread_id=thread.id,
     )
     return executor, thread, thread_storage
-
-
-async def _drain(it):
-    return [ev async for ev in it]
 
 
 @pytest.mark.asyncio

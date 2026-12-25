@@ -17,8 +17,6 @@ coverage of their own:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.int.claim import ReleaseOutcome
@@ -41,10 +39,7 @@ from tests.graph.test_tool_wait_graph_park import (
     _patch_run_agent_turn,
     _tool_wait_park,
 )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 def _make_parked_batch(scoped_id: str, *, state: ToolCallTaskState, output: str) -> ToolCallTask:

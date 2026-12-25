@@ -47,6 +47,7 @@ import httpx
 import pytest
 from tests._support.model_profiles import agent_model, seed_llm_provider
 from tests.llm.claude_code.fake_claude import write_fake_wrapper
+from tests._support.e2e_sessions import poll_session as _poll_session
 
 
 # The scratch dir the bring-up env above points at (gitignored: tests/.e2e/).
@@ -167,22 +168,6 @@ def _write_fixtures() -> str:
         if stale.exists():
             stale.unlink()
     return step2_text
-
-
-async def _poll_session(
-    client: httpx.AsyncClient, session_id: str, *, timeout_s: float, until
-) -> dict:
-    """Poll the session row until ``until(row)`` is true; the last row on timeout."""
-    iters = max(1, int(timeout_s / 0.5))
-    last: dict = {}
-    for _ in range(iters):
-        r = await client.get(f"/v1/sessions/{session_id}")
-        if r.status_code == 200:
-            last = r.json()
-            if until(last):
-                return last
-        await asyncio.sleep(0.5)
-    return last
 
 
 async def _wait_record(

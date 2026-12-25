@@ -18,6 +18,11 @@ from primer.channel.discord.factory import _install_handlers, _route_channel_eve
 from primer.model.channel import (
     Channel, ChannelProviderType, DiscordChannelProviderConfig,  # noqa: F401
 )
+from tests._support.fake_bus import ListBus as _FakeBus
+from tests._support.fake_engines import (
+    RecordingClaimEngine as _FakeClaimEngine,
+    RecordingScheduler as _FakeScheduler,
+)
 
 
 
@@ -200,30 +205,6 @@ async def test_a_dm_sender_carries_no_roles():
 # tests/channel/test_event_dispatch.py, with the session_append steer
 # fixture of tests/trigger/test_dispatch_event_matcher.py (a queued steer
 # behind an open turn, whose observable is the PendingSessionMessage row).
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
-
-
-class _FakeClaimEngine:
-    def __init__(self) -> None:
-        self.upserts: list = []
-
-    async def upsert(self, kind, entity_id, *, priority=100, next_attempt_at=None):
-        self.upserts.append((kind, entity_id, priority))
-
-
-class _FakeBus:
-    def __init__(self) -> None:
-        self.published: list = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
 
 
 @pytest.mark.asyncio

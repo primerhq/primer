@@ -19,10 +19,7 @@ from primer.model.trigger import (
     ScheduledTriggerConfig,
     Trigger,
 )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 def test_trigger_adapter_kind():

@@ -42,8 +42,10 @@ from primer.model.chat import (
     ToolResultPart,
 )
 from primer.model.principal import PrincipalRef
-from primer.model.yield_ import Yielded, YieldToWorker
+from primer.model.yield_ import YieldToWorker
 from primer.worker.frames import AgentResumeContext
+from tests._support.fake_engines import OneObjectStore as _Store
+from tests._support.fake_toolsets import YieldingToolsetProvider as _YieldingToolsetProvider
 
 
 # ===========================================================================
@@ -111,52 +113,8 @@ class _PlainToolsetProvider:
         return ToolCallResult(output="done", is_error=False)
 
 
-class _YieldingToolsetProvider:
-    """Fake toolset 't1' exposing a yielding tool 'wait' (ask_user-style)."""
-
-    async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
-        yield Tool(
-            id="wait",
-            description="waits for the human",
-            toolset_id="t1",
-            args_schema={
-                "type": "object",
-                "properties": {},
-                "additionalProperties": True,
-            },
-        )
-
-    def is_yielding(self, tool_name: str) -> bool:
-        return tool_name == "wait"
-
-    def required_role(self, tool_name: str) -> str:
-        del tool_name
-        return "admin"
-
-    async def call(
-        self, *, tool_name, arguments, principal=None, ctx=None
-    ) -> ToolCallResult:  # noqa: ANN001
-        assert ctx is not None, "yielding tool must receive a ToolContext"
-        raise YieldToWorker(
-            Yielded(
-                tool_name="wait",
-                event_key=f"ask_user:{ctx.session_id}:{ctx.tool_call_id}",
-                resume_metadata={},
-            ),
-            tool_call_id=ctx.tool_call_id,
-        )
-
-
 class _ProviderRow:
     """Lightweight LLMProvider stand-in; the row carries no models."""
-
-
-class _Store:
-    def __init__(self, obj: Any) -> None:
-        self._obj = obj
-
-    async def get(self, _id: str) -> Any:
-        return self._obj
 
 
 class _StorageProvider:

@@ -27,6 +27,7 @@ from primer.session.binding_switch import (
     build_switched_binding,
 )
 from primer.session.responder_attribution import responder_source
+from tests._support.fake_workspaces import LineRecordingIO as _IO
 
 
 def _row(**kw):
@@ -86,14 +87,6 @@ async def _stored(row):
 
 
 _GUARD = {"parked_status": [None]}
-
-
-class _IO:
-    def __init__(self):
-        self.lines: list[bytes] = []
-
-    async def append_message_line(self, session_id, line):
-        self.lines.append(line)
 
 
 class _MutatingIO(_IO):

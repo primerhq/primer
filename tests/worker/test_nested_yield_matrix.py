@@ -87,6 +87,8 @@ from tests.conftest import _FakeStorageProvider
 # Register the ask_user + sleep resume hooks (module-import side effects).
 import primer.toolset.system  # noqa: F401,E402  (register_resume_hook("ask_user"))
 import primer.toolset.misc  # noqa: F401,E402  (register_resume_hook("sleep"))
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_engines import NoopPersist as _NoopPersist, OneObjectStore as _Store
 
 
 # ===========================================================================
@@ -253,14 +255,6 @@ class _ProviderRow:
     """Lightweight LLMProvider stand-in; the row carries no models."""
 
 
-class _Store:
-    def __init__(self, obj: Any) -> None:
-        self._obj = obj
-
-    async def get(self, _id: str) -> Any:
-        return self._obj
-
-
 class _Users:
     """The accounts behind the two run principals below, each still holding the role it was recorded with: a run is ranked by its creator's
     CURRENT role (lead ruling 2 of the G7 fixes, G6-6), so the creator must exist (``resolve_run_principal`` refuses a run of a deleted one)."""
@@ -375,17 +369,9 @@ class _RecordingExecutor:
         self.injected.append(list(messages))
 
 
-class _NoopPersist:
-    pass
-
-
 # ===========================================================================
 # Builders
 # ===========================================================================
-
-
-async def _async_return(value):
-    return value
 
 
 def _provider_row() -> _ProviderRow:

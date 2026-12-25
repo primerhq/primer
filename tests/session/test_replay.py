@@ -13,11 +13,7 @@ nests correctly, and compactions inside a rewound span stay hidden.
 import json
 
 from primer.session.replay import visible_records
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
+from tests._support.log_rows import record_line as _rec
 
 
 def _seqs(lines):

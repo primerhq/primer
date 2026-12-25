@@ -543,3 +543,13 @@ async def test_cluster_stop_clean(postgres_container: str) -> None:
     await cluster.start()
     await cluster.stop()
     assert cluster.apis[0].popen.returncode is not None
+
+
+def asyncpg_dsn(pg_url: str) -> str:
+    p = urlparse(pg_url)
+    host = p.hostname or "localhost"
+    port = p.port or 5432
+    user = p.username or "postgres"
+    password = p.password or ""
+    db = (p.path or "/postgres").lstrip("/") or "postgres"
+    return f"postgresql://{user}:{password}@{host}:{port}/{db}"

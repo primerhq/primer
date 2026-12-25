@@ -37,8 +37,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from primer.claim.adapters.sessions import SessionClaimAdapter
-from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
 from primer.model.scheduler import WorkerConfig
 from primer.model.workspace_session import (
@@ -49,14 +47,7 @@ from primer.model.workspace_session import (
 from primer.worker.pool import WorkerPool
 
 from tests.conftest import _FakeStorageProvider
-
-
-def _build_engine(session_storage) -> InMemoryClaimEngine:
-    return InMemoryClaimEngine(
-        adapters={
-            ClaimKind.SESSION: SessionClaimAdapter(session_storage=session_storage),
-        },
-    )
+from tests._support.fake_engines import build_session_engine as _build_engine
 
 
 def _build_pool(storage, engine) -> WorkerPool:

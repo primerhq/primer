@@ -47,6 +47,7 @@ from primer.model.model_profile import ModelProfile, ModelProfileConfig
 from primer.model_profile import ResolvedModel
 from primer.session.delegation import DelegationRecorder, reset_delegation_sink, set_delegation_sink
 from tests._support.provider_history import assert_anthropic_valid, assert_openai_valid
+from tests._support.fake_bus import SilentBus as _Bus
 
 PARENT_MODEL = ResolvedModel(
     profile_id="p", provider_id="prov", model_name="m", context_length=4096, config=ModelProfileConfig(),
@@ -255,11 +256,6 @@ class _Writer:
     async def append(self, rec) -> int:
         self.records.append(rec)
         return len(self.records)
-
-
-class _Bus:
-    async def publish(self, key, payload) -> None:
-        return None
 
 
 def _world(*, nested: bool):

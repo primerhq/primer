@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -50,6 +50,8 @@ from primer.trigger.dispatch import fire_trigger
 from primer.trigger.subscribers import DispatchDeps
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ParkedState, stamp_parked_at
+from tests._support.clock import utc_now as _now
+from tests._support.fake_engines import NoopPersist as _NoopPersist
 
 SID, CALL, WS = "sess-sub", "call-sub-1", "ws-1"
 TRIGGER, CHANNEL_TRIGGER = "tr-sub", "tr-chan"
@@ -58,10 +60,6 @@ TOOLS = {
     "subscribe_to_trigger": ({"trigger_id": TRIGGER}, TRIGGER),
     "subscribe_to_channel_event": ({"trigger_id": CHANNEL_TRIGGER, "event_matcher": {"event_type": "message.posted"}}, CHANNEL_TRIGGER),
 }
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _async(value):
@@ -78,10 +76,6 @@ class _RecordingExecutor:
 
     async def inject_resume_messages(self, messages) -> None:
         self.injected.append(list(messages))
-
-
-class _NoopPersist:
-    pass
 
 
 @dataclass

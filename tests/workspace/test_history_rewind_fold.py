@@ -15,18 +15,8 @@ after the records the turn's writer numbered (the persist flushes the writer
 first), so they are tagged past the turn's user_input seq.
 """
 
-import json
-
 from primer.workspace.session import reconstruct_compacted_history
-
-
-def _msg(role, text):
-    return json.dumps({"role": role, "parts": [{"type": "text", "text": text}]})
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
+from tests._support.log_rows import message_line as _msg, record_line as _rec
 
 
 def _texts(lines):

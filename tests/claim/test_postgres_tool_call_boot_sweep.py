@@ -14,8 +14,6 @@ default port.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 import pytest_asyncio
@@ -29,7 +27,6 @@ from primer.claim.postgres import PostgresClaimEngine
 from primer.claim.tool_wait_reconcile import reconcile_terminal_tool_wait_parks, verify_and_mark_batch_resumable
 from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimKind, PostReleaseWake
 from primer.model.agent import Agent, AgentModel
-from primer.model.provider import PoolConfig, PostgresConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import (
     AgentSessionBinding,
@@ -39,28 +36,13 @@ from primer.model.workspace_session import (
 from primer.session.yields import tool_wait_event_key
 from primer.storage.postgres import PostgresStorageProvider
 from primer.worker.yield_runtime import ToolWaitParkedState
-from tests.pg_gate import explicit_port, needs_postgres, require_postgres_url
+from tests.pg_gate import needs_postgres, require_postgres_url
+from tests._support.clock import utc_now as _now
+from tests._support.pg_config import pg_config as _config
 
 _needs_pg = needs_postgres("tool-call boot sweep tests")
 
 _SESSION_ID = "sweep-pg"
-
-
-def _config(url: str) -> PostgresConfig:
-    p = urlparse(url)
-    return PostgresConfig(
-        hostname=p.hostname or "localhost",
-        port=explicit_port(p),
-        username=p.username or "postgres",
-        password=p.password or "",  # type: ignore[arg-type]
-        database=(p.path or "/postgres").lstrip("/") or "postgres",
-        db_schema=parse_qs(p.query).get("schema", ["public"])[0],
-        pool=PoolConfig(min_size=1, max_size=4),
-    )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 @pytest_asyncio.fixture

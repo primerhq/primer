@@ -57,6 +57,7 @@ from tests._support.runs import (
 from tests._support.smk import smk
 from tests._support.testconfig import load_config, requires
 from tests.e2e.conftest import pgvector_ssp_config as _pgvector_dsn_cfg
+from tests._support.e2e_bodies import embedder_cfg as _embedder_cfg
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -65,10 +66,6 @@ pytestmark = [
 
 
 # --- Real-provider config --------------------------------------------------
-def _embedder_cfg() -> dict:
-    return load_config()["embedder"]
-
-
 def _cross_encoder_cfg() -> dict:
     return load_config()["cross_encoder"]
 

@@ -4,17 +4,12 @@
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
-from collections.abc import AsyncIterator
 from typing import Any, Generic, TypeVar
 
 import pytest
 
 from primer.graph.executor import GraphExecutor
-from primer.model.agent import Agent, AgentModel
-from primer.model.chat import Done, Message, StreamEvent, TextDelta
+from primer.model.chat import Done, Message, TextDelta
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NetworkError, NotFoundError
 from primer.model.graph import (
@@ -35,6 +30,10 @@ from primer.model.storage import (
     Predicate,
 )
 from primer.model.turn_log import TurnLogKind, TurnLogRecord
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.fake_llms import ScriptedTurnsLLM as _FakeLLM
+from tests._support.graph_builders import graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 _T = TypeVar("_T", bound=Identifiable)
@@ -97,42 +96,6 @@ class _InMemoryStorage(Generic[_T]):
         return CursorPageResponse(next_cursor=None, items=items)
 
 
-class _FakeLLM:
-    def __init__(self, *, scripts: list[list[StreamEvent]]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, *, model, messages, **kwargs):
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._impl(self._scripts[idx])
-
-    async def _impl(self, events):
-        for ev in events:
-            yield ev
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
 async def _build(
     *,
     graph: Graph,
@@ -165,10 +128,6 @@ async def _build(
         turn_log_storage=turn_log_storage,  # type: ignore[arg-type]
     )
     return executor, thread
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 @pytest.mark.asyncio

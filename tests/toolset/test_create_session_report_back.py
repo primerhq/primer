@@ -52,11 +52,6 @@ def _actor():
 
 
 @pytest.fixture
-def sp(fake_storage_provider):
-    return fake_storage_provider
-
-
-@pytest.fixture
 def workspace_registry(sp):
     from primer.api.registries import WorkspaceRegistry
 

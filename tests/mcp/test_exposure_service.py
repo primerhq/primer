@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from primer.mcp.exposure import (
-    ExposureDeps,
     ToolNotExposable,
     ToolUnknown,
     get_exposure,
@@ -13,10 +12,7 @@ from primer.mcp.exposure import (
     update_exposure,
 )
 from primer.model.mcp_exposure import McpExposure
-
-
-def _deps(storage, registry) -> ExposureDeps:
-    return ExposureDeps(storage_provider=storage, provider_registry=registry)
+from tests._support.tool_contexts import exposure_deps as _deps
 
 
 @pytest.mark.asyncio

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -52,12 +52,9 @@ from tests._resume_hook_fakes import (
 )
 from tests.graph.test_tool_wait_graph_park import _UnusedLLM, _model, _parallel_graph, _patch_run_agent_turn
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._support.clock import utc_now as _now
 
 _SID = "gs-1"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 # ---------------------------------------------------------------------------

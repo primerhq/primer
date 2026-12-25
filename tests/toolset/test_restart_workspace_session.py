@@ -10,7 +10,6 @@ directly instead of the REST route.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 import pytest
 
@@ -20,14 +19,12 @@ from primer.model.except_ import NotFoundError
 from primer.model.principal import Principal
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.toolset.workspaces import build_workspaces_toolset
+from tests._support.clock import june_instant as _now
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
 
 #: The user the tool's no-ctx call acts as (access-control P2 T6): the workspace's owner, so the tool's full ask passes.
 OWNER_USER = "u-user"
 OWNER_TOKEN = Principal(type="user", id=OWNER_USER, display=OWNER_USER, role="user", source="local", user_id=OWNER_USER)
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
 
 
 class _FakeSlot:
@@ -122,14 +119,6 @@ class _SP:
 
     def get_storage(self, cls):
         return self._s
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
 
 
 class _FakeClaimEngine:

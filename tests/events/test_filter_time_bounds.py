@@ -17,6 +17,7 @@ import pytest
 import primer.events.filters as filters_module
 from primer.events.filters import evaluate_filter_expr, matches
 from primer.model.event import Event, EventFilter, FieldMatcher
+from tests._support.async_waits import watch_loop_gaps as _watch
 
 HOSTILE_FIELD = r"(a|aa)+$"  # about 5 s under stdlib re on the value below
 HOSTILE_VALUE = "a" * 36 + "!"
@@ -40,30 +41,6 @@ async def _until_no_evaluation_runs_past_the_bound() -> None:
             return
         await asyncio.sleep(0.1)
     raise AssertionError("a timed-out evaluation is still running after 60 s")
-
-
-async def _watch(body):
-    gaps = [0.0]
-    state = {"stop": False}
-
-    async def ticker() -> None:
-        last = time.perf_counter()
-        while not state["stop"]:
-            await asyncio.sleep(0.005)
-            now = time.perf_counter()
-            gaps.append(now - last)
-            last = now
-
-    task = asyncio.create_task(ticker())
-    await asyncio.sleep(0.02)
-    started = time.perf_counter()
-    try:
-        result = await body()
-    finally:
-        elapsed = time.perf_counter() - started
-        state["stop"] = True
-        await task
-    return max(gaps), result, elapsed
 
 
 # ---- regex fields -------------------------------------------------------------------------------------------------------

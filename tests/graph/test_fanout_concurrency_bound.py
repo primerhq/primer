@@ -24,7 +24,7 @@ import pytest
 
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import Done, Message, StreamEvent, TextDelta
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
@@ -49,6 +49,7 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from tests._support.graph_builders import unprompted_graph_agent as _agent
 
 _T = TypeVar("_T", bound=Identifiable)
 
@@ -179,15 +180,6 @@ class _ConcurrencyProbeLLM:
             self.active -= 1
         yield TextDelta(text="ack", index=0)
         yield Done(stop_reason="stop", raw_reason="stop")
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
 
 
 async def _build_executor(*, graph: Graph, llm: _ConcurrencyProbeLLM, cap: int):

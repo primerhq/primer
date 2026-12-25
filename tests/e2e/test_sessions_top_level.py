@@ -22,6 +22,7 @@ import pytest
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import agent_model, seed_llm_provider
 from tests.e2e.conftest import pgvector_ssp_body
+from tests._support.e2e_bodies import local_workspace_provider_body as _workspace_provider_body
 
 
 # The lifecycle tests below need a real agent turn to converge to a terminal
@@ -66,14 +67,6 @@ def _agent_body(entity_id: str, *, provider_id: str) -> dict:
         "description": "test agent",
         "model": agent_model(provider_id, _llm_model_name()),
         "tools": [],
-    }
-
-
-def _workspace_provider_body(entity_id: str, root: Path) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "local",
-        "config": {"kind": "local", "root_path": str(root)},
     }
 
 

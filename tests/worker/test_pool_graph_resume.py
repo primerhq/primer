@@ -22,14 +22,12 @@ turn loop while still pinning the load-bearing contract:
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 
 import pytest
 
 from primer.graph.base import _GraphEndOutputEvent, _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
-from primer.model.agent import Agent
 from primer.model.chat import StreamEvent, ToolResultPart
 from primer.model.graph import (
     Graph,
@@ -60,22 +58,11 @@ from tests._resume_hook_fakes import (
     RecordingWorkspaceIO as _FakeWorkspaceIO,
 )
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
-
-
-async def _drain_until_yield(
-    it: AsyncIterator[StreamEvent],
-) -> tuple[list[StreamEvent], YieldToWorker | None]:
-    events: list[StreamEvent] = []
-    try:
-        async for ev in it:
-            events.append(ev)
-    except YieldToWorker as exc:
-        return events, exc
-    return events, None
+from tests._resume_hook_fakes import (
+    _agent_resolver,
+    _llm_resolver,
+    drain_until_yield as _drain_until_yield,
+)
 
 
 def _make_simple_graph(graph_id: str) -> Graph:
@@ -96,14 +83,6 @@ def _make_simple_graph(graph_id: str) -> Graph:
             _StaticEdge(from_node="t", to_node="exit"),
         ],
     )
-
-
-async def _agent_resolver(agent_id: str) -> Agent:
-    raise KeyError(agent_id)
-
-
-async def _llm_resolver(agent):
-    raise NotImplementedError
 
 
 # ===========================================================================

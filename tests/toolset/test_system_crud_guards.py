@@ -17,7 +17,6 @@ agents still use. This pins the same behaviour as REST for each:
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -39,9 +38,9 @@ from primer.model.tool_approval import ToolApprovalPolicy
 from primer.toolset.misc import build_misc_toolset
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.system import build_system_toolset
-from tests._support.caller import ADMIN_CALLER
 from tests.api.test_semantic_search_registry import _make_row as _ssp_row
 from tests.toolset.test_system import _agent, _ce, _collection, _emb, _llm, _required_policy, _toolset_body
+from tests._support.tool_contexts import call_tool as _call
 
 
 @pytest.fixture
@@ -72,17 +71,6 @@ async def world(tmp_path: Path):
     registry._misc_toolset_provider = build_misc_toolset()  # noqa: SLF001
     yield sp, toolset, invalidated
     await sp.aclose()
-
-
-async def _call(toolset, name: str, **args):
-    # As an admin: the guards under test are what stands between an ALLOWED writer and a row, and a stdio toolset body (the
-    # fixture for ``toolset``) is refused to every other caller before any guard runs (tests/toolset/test_system_toolset_stdio_admin.py).
-    result = await toolset.call(tool_name=name, arguments=args, ctx=ADMIN_CALLER)
-    try:
-        body = json.loads(result.output)
-    except ValueError:
-        body = result.output
-    return result.is_error, body
 
 
 def _profile(profile_id: str = "mp-1", **fields) -> ModelProfile:

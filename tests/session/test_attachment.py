@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from primer.model.client_attachment import ClientAttachment
 from primer.session.attachment import (
@@ -12,14 +12,11 @@ from primer.session.attachment import (
     live_attachments,
 )
 from tests.conftest import _InMemoryStorage
+from tests._support.clock import august_instant as _now
 
 
 def _storage() -> _InMemoryStorage:
     return _InMemoryStorage(ClientAttachment)
-
-
-def _now() -> datetime:
-    return datetime(2026, 8, 16, 10, 0, 0, tzinfo=UTC)
 
 
 async def test_attach_captures_the_high_water_mark_and_ttl() -> None:

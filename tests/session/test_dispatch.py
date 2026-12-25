@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from primer.bus.in_memory import InMemoryEventBus
-from primer.int.claim import ClaimKind, Lease, ReleaseOutcome
+from primer.int.claim import ReleaseOutcome
 from primer.model.chat import (
     Done,
     Error,
@@ -41,28 +41,13 @@ from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.worker.io_shim import _WorkspaceIOShim
 from primer.workspace.runtime.runtime_client import ConnectionLost
 from tests._support.segmented_io import ListsFiles
+from tests._support.clock import utc_now as _now
+from tests._support.leases import make_lease as _make_lease
 
 
 # ---------------------------------------------------------------------------
 # Helpers / stubs
 # ---------------------------------------------------------------------------
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _make_lease(session_id: str = "s1") -> Lease:
-    now = _now()
-    return Lease(
-        kind=ClaimKind.SESSION,
-        entity_id=session_id,
-        claimed_by="worker-1",
-        claimed_at=now,
-        expires_at=now,
-        attempt_count=1,
-        last_error=None,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -154,20 +139,6 @@ async def _seed_session(
 @pytest.fixture
 def fake_workspace_io() -> FakeWorkspaceIO:
     return FakeWorkspaceIO()
-
-
-@pytest.fixture
-async def fake_event_bus():
-    bus = InMemoryEventBus()
-    await bus.initialize()
-    yield bus
-    await bus.aclose()
-
-
-@pytest.fixture
-def fake_storage_provider():
-    from tests.conftest import _FakeStorageProvider
-    return _FakeStorageProvider()
 
 
 @pytest.fixture

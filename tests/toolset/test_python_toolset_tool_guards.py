@@ -11,14 +11,12 @@ answer keep their existing untyped ``{"ok": false, ...}`` shape (the lead's ruli
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from primer.model.provider import Toolset, ToolsetProviderType
 from primer.model.providers.toolset import PythonConfig
 from primer.toolset.crud import build_crud_toolset
-from tests._support.caller import ADMIN_CALLER
+from tests._support.tool_contexts import call_tool as _call
 
 SRC_V1 = '''
 @primer_tool()
@@ -34,15 +32,6 @@ def greet(name: str) -> str:
 '''
 SRC_V2 = SRC_V1.replace("def greet(", "def salute(")
 NO_DOCSTRING = "@primer_tool()\ndef nodoc(x: str) -> str:\n    return x\n"
-
-
-async def _call(toolset, name: str, **args):
-    result = await toolset.call(tool_name=name, arguments=args, ctx=ADMIN_CALLER)
-    try:
-        body = json.loads(result.output)
-    except ValueError:
-        body = result.output
-    return result.is_error, body
 
 
 def _row(toolset_id: str, source: str = SRC_V1, **fields) -> Toolset:

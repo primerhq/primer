@@ -10,17 +10,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
-
-def _toolset_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "mcp",
-        "config": {
-            "transport": "stdio",
-            "config": {"command": ["echo"]},
-        },
-    }
+from tests._support.e2e_bodies import toolset_body as _toolset_body
 
 
 @pytest.mark.asyncio

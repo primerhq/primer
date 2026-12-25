@@ -25,9 +25,7 @@ from primer.llm.antigravity import AntigravityLLM
 from primer.llm.antigravity.process import TEMP_PREFIX, build_step_hooks
 from primer.model.chat import (
     Done,
-    Message,
     TextDelta,
-    TextPart,
     Tool,
     ToolCallDelta,
     ToolCallEnd,
@@ -43,6 +41,8 @@ from primer.model.model_profile import ModelProfileConfig, ReasoningLevel
 from primer.model.provider import AntigravityConfig, Limits, LLMProvider, LLMProviderType
 
 from tests.llm.antigravity.fake_agy import fake_agy  # noqa: F401  (fixture)
+from tests._support.off_golden import user_message as _user
+from tests._support.process_probes import alive as _alive
 
 PASS_ENV = [
     "FAKE_AGY_FIXTURE",
@@ -53,14 +53,6 @@ PASS_ENV = [
     "FAKE_AGY_NOT_LOGGED_IN",
     "FAKE_AGY_MODELS",
 ]
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _provider(binary: str, home: Path) -> LLMProvider:
@@ -85,10 +77,6 @@ def _records(record: Path) -> list[dict]:
         for line in record.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 def _no_leftovers() -> None:

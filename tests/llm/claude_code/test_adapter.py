@@ -49,6 +49,7 @@ from primer.model.model_profile import ModelProfileConfig, ReasoningLevel
 from primer.model.provider import ClaudeCodeConfig, Limits, LLMProvider, LLMProviderType
 
 from tests.llm.claude_code.fake_claude import fake_claude  # noqa: F401  (fixture)
+from tests._support.off_golden import user_message as _user
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "claude_code"
 
@@ -68,10 +69,6 @@ def _provider(binary: str, *, max_concurrency: int = 2, request_timeout: float |
         config=ClaudeCodeConfig(binary_path=binary, pass_env=PASS_ENV),
         limits=Limits(**limits),
     )
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 def _weather_tool() -> Tool:

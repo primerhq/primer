@@ -33,22 +33,10 @@ from primer.session.delegation import DelegationRecorder, reset_delegation_sink,
 from primer.session.timeline import build_turn_timeline
 from primer.worker.frames import AgentResumeContext
 from tests.agent.test_run_subagent_yield import _agent, _provider_row, _ProviderRegistry, _StorageProvider
+from tests._support.fake_bus import SilentBus as _Bus
+from tests._support.fake_workspaces import RecordingWriter as _Writer
 
 T0 = "2026-10-06T12:00:00+00:00"
-
-
-class _Writer:
-    def __init__(self) -> None:
-        self.records: list = []
-
-    async def append(self, rec) -> int:
-        self.records.append(rec)
-        return len(self.records)
-
-
-class _Bus:
-    async def publish(self, key, payload) -> None:
-        return None
 
 
 class _ScriptedLLM:

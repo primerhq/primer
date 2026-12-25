@@ -23,7 +23,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel, HttpUrl, SecretStr
+from pydantic import HttpUrl, SecretStr
 
 from primer.llm.openresponses import (
     OpenResponsesLLM,
@@ -85,6 +85,8 @@ from primer.model.provider import (
     OpenResponsesConfig,
     OpenResponsesFlavor,
 )
+from tests._support.async_waits import aiter_items as _aiter
+from tests._support.fake_llms import _Schema, slow_forever as _slow_forever
 
 
 def _make_provider(
@@ -108,11 +110,6 @@ def _make_provider(
         ),
         limits=Limits(max_concurrency=max_concurrency),
     )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 # --------------------------------------------------------------------------- #
@@ -280,10 +277,6 @@ class TestMessagesToInputItems:
             _messages_to_input_items(
                 [Message(role="user", parts=[ToolResultPart(id="c", output="o")])]
             )
-
-
-class _Schema(BaseModel):
-    answer: str
 
 
 class TestToolAndFormatTranslation:
@@ -823,12 +816,6 @@ class _StallStream:
 
     async def aclose(self) -> None:
         return None
-
-
-async def _slow_forever(event: Any) -> AsyncIterator:
-    while True:
-        await asyncio.sleep(0.005)
-        yield event
 
 
 class TestTimeouts:

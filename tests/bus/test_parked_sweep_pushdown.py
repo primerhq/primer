@@ -30,26 +30,10 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.clock import utc_now as _now
+from tests._support.fake_storage import CountingStorage as _CountingStorage
 
 pytestmark = pytest.mark.asyncio
-
-
-class _CountingStorage:
-    """Delegates everything, counts what ``find`` returns."""
-
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
-        self.find_calls = 0
-        self.rows_read = 0
-
-    async def find(self, predicate: Any, page: Any, **kwargs: Any) -> Any:
-        self.find_calls += 1
-        result = await self._inner.find(predicate, page, **kwargs)
-        self.rows_read += len(result.items)
-        return result
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
 
 
 class _SpyProvider:
@@ -63,10 +47,6 @@ class _SpyProvider:
         if model not in self._spies:
             self._spies[model] = _CountingStorage(self._real.get_storage(model))
         return self._spies[model]
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _parked(session_id: str, event_key: str, parked_until: datetime | None) -> WorkspaceSession:

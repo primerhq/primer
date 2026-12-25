@@ -13,7 +13,6 @@ Every test runs two sessions: ``hung`` (whose release times out) and ``steady`` 
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import datetime, timezone
 
 import pytest
@@ -31,6 +30,7 @@ from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 
 from tests.conftest import _FakeStorageProvider
+from tests._support.async_waits import wait_until as _until
 
 WORKER = "wrk-outcome"
 
@@ -44,13 +44,6 @@ def _session(sid: str) -> WorkspaceSession:
         created_at=datetime.now(timezone.utc),
         turn_no=0,
     )
-
-
-async def _until(predicate, message: str, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, message
-        await asyncio.sleep(0.02)
 
 
 class _World:

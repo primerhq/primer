@@ -10,22 +10,7 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
-
-
-class _FakeWorkspace:
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
+from tests._support.fake_workspaces import FilesWorkspace as _FakeWorkspace
 
 
 @pytest.fixture

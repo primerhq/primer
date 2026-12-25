@@ -26,8 +26,7 @@ from primer.model.chat import (
     TextPart,
     TurnStreamFailure,
 )
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
+from tests._support.resolved_models import small_window_model as _model
 
 
 def _agent() -> Agent:
@@ -36,13 +35,6 @@ def _agent() -> Agent:
     return Agent(
         id="ag", description="x", model=AgentModel(profile_id="p--m"),
         reasoning_only_retries=0,
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider",
-        model_name="m", context_length=4096, config=ModelProfileConfig(),
     )
 
 

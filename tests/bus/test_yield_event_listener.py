@@ -9,7 +9,6 @@ then calls engine.mark_resumable so the claim loop picks them up.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -25,6 +24,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.clock import utc_now as _now
 
 pytestmark = pytest.mark.asyncio
 
@@ -42,9 +42,6 @@ class _Event:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _make_parked_session(session_id: str, event_key: str) -> WorkspaceSession:

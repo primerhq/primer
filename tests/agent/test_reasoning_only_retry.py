@@ -31,21 +31,14 @@ from primer.model.chat import (
     TurnStreamOverflow,
     _LlmCall,
 )
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
+from tests._support.fake_llms import reasoning_only_turn as _reasoning_only
+from tests._support.resolved_models import small_window_model as _model
 
 
 def _agent(retries: int) -> Agent:
     return Agent(
         id="ag", description="x", model=AgentModel(profile_id="p--m"),
         reasoning_only_retries=retries,
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider",
-        model_name="m", context_length=4096, config=ModelProfileConfig(),
     )
 
 
@@ -83,13 +76,6 @@ class _ScriptedLLM:
 
     async def aclose(self):
         return None
-
-
-def _reasoning_only() -> list[StreamEvent]:
-    return [
-        ReasoningDelta(text="let me think about it", index=0),
-        Done(stop_reason="stop", raw_reason="stop"),
-    ]
 
 
 def _final_answer() -> list[StreamEvent]:

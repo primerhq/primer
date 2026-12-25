@@ -24,7 +24,6 @@ import copy
 import asyncio
 import dataclasses
 import json
-from datetime import datetime, timezone
 
 import pytest
 
@@ -50,14 +49,11 @@ from tests.session.test_dispatch_park_arms_e2e import (
     _RecordingClaimEngine,
     _session,
 )
+from tests._support.clock import utc_now as _now
 
 
 def _ref(node_id, outstanding, notifying) -> BatchRef:
     return BatchRef(node_id=node_id, outstanding_ids=tuple(outstanding), notifying_ids=tuple(notifying))
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _as_stored(blob: dict) -> dict:

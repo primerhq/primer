@@ -16,14 +16,7 @@ from primer.model.workspace_session import AgentSessionBinding, SessionStatus, W
 from primer.workspace.remote.resume import resume_after_outage
 
 from tests.conftest import _FakeStorageProvider  # noqa: F401  (shared fake storage)
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
 
 
 class _FakeClaimEngine:

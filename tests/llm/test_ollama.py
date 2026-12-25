@@ -74,6 +74,7 @@ from primer.model.provider import (
     LLMProviderType,
     OllamaConfig,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 # ============================================================================
@@ -102,11 +103,6 @@ def _make_provider(
         config=config,
         limits=Limits(max_concurrency=max_concurrency),
     )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _patched_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:

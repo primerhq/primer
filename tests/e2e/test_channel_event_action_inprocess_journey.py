@@ -66,14 +66,9 @@ from primer.model.workspace_session import WorkspaceSession
 from primer.storage.q import Q
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.trigger.subscribers import DispatchDeps
-
-
-class _RecordingBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
+from tests._support.fake_bus import RecordingBus as _RecordingBus
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
+from tests._support.fake_workspaces import NoopWorkspace as _NoopWorkspace
 
 
 class _FakeClaimEngine:
@@ -84,40 +79,6 @@ class _FakeClaimEngine:
         self, kind, entity_id, *, priority=100, next_attempt_at=None,
     ) -> None:
         self.upserts.append((kind, entity_id, priority))
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
-
-
-class _NoopWorkspace:
-    """Live-workspace stub: start_session is a no-op (the channel flow only
-    needs the on-disk slot allocation call to succeed, not to persist).
-
-    Also satisfies primer.session.persistence.WorkspaceIO (5e4f8c39):
-    start_workspace_session now writes the initial USER_INPUT record via
-    a WorkspaceMessageWriter against this same live_workspace object at
-    session-CREATE time (not just first-turn time), so append_message_line
-    must exist too - a no-op, matching start_session's own "not to
-    persist" contract."""
-
-    async def start_session(
-        self, binding: Any, *, id: str,
-        instructions: Any = None, parent_session_id: Any = None, name: Any = None,
-    ) -> None:
-        return None
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        return None
-
-    async def append_state_line(
-        self, workspace_id: str, relative_path: str, line: bytes,
-    ) -> None:
-        return None
 
 
 class _NoopWorkspaceRegistry:

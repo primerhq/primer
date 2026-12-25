@@ -29,6 +29,7 @@ from primer.model.chat import Done, Error, ExtendedEvent, TextDelta, ToolCallEnd
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.session.delegation import DelegationRecorder
 from primer.session.persistence import _CoalesceState, translate_stream_event
+from tests._support.fake_bus import TypedSilentBus as _Bus
 
 USER_TEXT = "please delegate this to the helper"
 CHILD_BEFORE = "child run: looking into it"
@@ -78,11 +79,6 @@ class _Writer:
 
     async def append(self, rec: SessionMessageRecord) -> int:
         return self.add(rec)
-
-
-class _Bus:
-    async def publish(self, key: str, payload: dict) -> None:
-        return None
 
 
 def _as_list(result) -> list[SessionMessageRecord]:

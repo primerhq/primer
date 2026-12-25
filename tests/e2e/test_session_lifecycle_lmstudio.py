@@ -30,7 +30,6 @@ worker isn't controllable from the harness.
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -38,14 +37,12 @@ from urllib.request import Request, urlopen
 import httpx
 import pytest
 from tests._support.model_profiles import agent_model, seed_llm_provider
-
-
-# Host the user runs LM Studio on; sourced from the environment so no
-# machine-specific address is baked into the repo (default: local instance).
-_LM_STUDIO_URL = os.environ.get(
-    "PRIMER_E2E_LMSTUDIO_URL", "http://localhost:8080"
-).rstrip("/")
-_LM_STUDIO_API_KEY = os.environ.get("PRIMER_E2E_LMSTUDIO_TOKEN", "")
+from tests._support.e2e_bodies import (
+    _LM_STUDIO_API_KEY,
+    _LM_STUDIO_URL,
+    lmstudio_provider_body as _llm_provider_body,
+    local_workspace_provider_body as _workspace_provider_body,
+)
 
 
 def _discover_chat_model() -> str | None:
@@ -94,34 +91,12 @@ pytestmark = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 
 
-def _llm_provider_body(entity_id: str, model_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "openresponses",
-        "models": [{"name": model_id, "context_length": 8192}],
-        "config": {
-            "url": f"{_LM_STUDIO_URL}/v1",
-            "api_key": _LM_STUDIO_API_KEY,
-            "flavor": "lmstudio",
-        },
-        "limits": {"max_concurrency": 1},
-    }
-
-
 def _agent_body(entity_id: str, *, provider_id: str, model_id: str) -> dict:
     return {
         "id": entity_id,
         "description": "lmstudio session lifecycle test",
         "model": agent_model(provider_id, model_id),
         "tools": [],
-    }
-
-
-def _workspace_provider_body(entity_id: str, root: Path) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "local",
-        "config": {"kind": "local", "root_path": str(root)},
     }
 
 

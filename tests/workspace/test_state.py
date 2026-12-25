@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,15 +16,12 @@ from primer.model.workspace_session import (
 )
 from primer.model.workspace import CommitInfo
 from primer.workspace.local.state import LocalStateRepo as StateRepo
+from tests._support.git_repos import git_available as _git_available
 
 
 # ===========================================================================
 # Helpers / fixtures
 # ===========================================================================
-
-
-def _git_available() -> bool:
-    return shutil.which("git") is not None
 
 
 pytestmark = pytest.mark.skipif(

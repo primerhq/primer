@@ -39,6 +39,8 @@ from primer.model.workspace_session import (
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
 from tests.conftest import _FakeStorageProvider
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_workspaces import RacingWorkspace as _RacingWorkspace
 
 T0 = datetime(2026, 10, 5, 12, 0, 0, tzinfo=timezone.utc)
 A, B, C, N = "x:tool:0:1", "x:tool:0:2", "x:tool:0:3", "x:tool:0:4"
@@ -256,28 +258,6 @@ async def test_every_synthesised_part_pairs_with_a_tool_use_in_the_parks_own_mes
     tool_use_ids = {p.id for m in messages if m.role == "assistant" for p in m.parts if isinstance(p, ToolCallPart)}
     result_ids = {p.id for p in messages[-1].parts}
     assert result_ids <= tool_use_ids, f"results {result_ids} do not pair with tool_use {tool_use_ids}"
-
-
-async def _async_return(value):
-    return value
-
-
-class _RacingWorkspace:
-    """Workspace IO whose first append lets a concurrent Cancel + steer commit
-    (as another API process would): the record writer reads the row before the
-    append and must not write those fields back to their old values (GR-5)."""
-
-    def __init__(self, sessions, sid):
-        self._sessions, self._sid, self.raced = sessions, sid, False
-
-    async def append_message_line(self, session_id, line):
-        if not self.raced:
-            self.raced = True
-            await self._sessions.patch_if(
-                self._sid,
-                {"cancel_requested": True, "turn_status": "claimable", "last_seq": 50},
-                where={"workspace_id": ["ws-1"]},
-            )
 
 
 @pytest.mark.asyncio

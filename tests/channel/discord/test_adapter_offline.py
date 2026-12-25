@@ -9,8 +9,7 @@ from pydantic import SecretStr
 
 discord = pytest.importorskip("discord")
 
-from primer.channel.adapter import PromptEnvelope, ResponseEnvelope
-from primer.channel.inbox import ChannelInbox
+from primer.channel.adapter import PromptEnvelope
 from primer.channel.discord.adapter import DiscordChannelAdapter
 from primer.channel.discord.connection import DISCORD_CONNECTIONS
 from primer.model.channel import (
@@ -18,13 +17,7 @@ from primer.model.channel import (
     DiscordChannelProviderConfig,
 )
 from tests._support.channel_offline import stub_connection
-
-
-class _CapturingInbox(ChannelInbox):
-    def __init__(self) -> None:
-        self.received: list[ResponseEnvelope] = []
-    async def handle_response(self, env: ResponseEnvelope) -> None:
-        self.received.append(env)
+from tests._support.channel_rows import CapturingInbox as _CapturingInbox
 
 
 class _StubThread:

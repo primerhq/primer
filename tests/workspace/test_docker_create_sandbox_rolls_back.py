@@ -35,6 +35,7 @@ from primer.model.workspace import (  # noqa: E402
 from primer.workspace import base_backend  # noqa: E402
 from primer.workspace.runtime.docker import DockerRuntimeAdapter  # noqa: E402
 from primer.workspace.size_overrides import ProviderSizeRefused  # noqa: E402
+from tests._support.async_waits import until_happened as _until
 
 NAME = "workspace-ws-1"
 VOLUME = "workspace-ws-1-data"
@@ -162,14 +163,6 @@ def _ws_sandbox(monkeypatch, behaviour):
 
 async def _readiness_times_out(*args, **kwargs):
     raise TimeoutError("Runtime did not become ready within 30.0s")
-
-
-async def _until(condition, what: str) -> None:
-    for _ in range(500):
-        if condition():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError(f"never happened: {what}")
 
 
 def _nothing_left(docker: _FakeDocker) -> bool:

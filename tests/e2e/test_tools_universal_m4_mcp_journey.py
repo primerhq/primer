@@ -24,6 +24,7 @@ import pytest
 import pytest_asyncio
 
 from primer.bootstrap.seed import default_policy_id
+from tests._support.message_text import result_text as _text
 
 
 pytestmark = pytest.mark.asyncio
@@ -51,10 +52,6 @@ _IC_CONFIG = {
 }
 # This is the SDK transport timeout. The generated REST dispatch has its own 30s deadline.
 _MCP_TIMEOUT = httpx2.Timeout(120.0, connect=10.0)
-
-
-def _text(result) -> str:
-    return "".join(getattr(part, "text", "") for part in result.content)
 
 
 def _call_output(result) -> dict:

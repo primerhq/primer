@@ -17,6 +17,7 @@ import pytest
 
 from tests._support.compute_rows import AGENT_BLOCKERS, GRAPH_BLOCKERS, agent_row, graph_row
 from tests.api.conftest import app, client, fake_provider_registry  # noqa: F401
+from tests._support.api_rows import seed_row as _seed
 
 GOLDEN: dict[str, tuple[int, str, str]] = {
     "agent_graph node": (
@@ -62,10 +63,6 @@ def _check(name: str, response) -> None:
     actual = (response.status_code, response.headers["content-type"], _normalise(response.text))
     assert name in GOLDEN, f"no golden for {name!r}; the actual response is {actual!r}"
     assert actual == GOLDEN[name]
-
-
-async def _seed(app, row) -> None:
-    await app.state.storage_provider.get_storage(type(row)).create(row)
 
 
 def test_every_blocker_has_a_golden_body() -> None:

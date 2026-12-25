@@ -18,7 +18,6 @@ Covers the load-bearing contracts that the spec pins:
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 
 import pytest
 
@@ -45,6 +44,7 @@ from primer.tap.delta import (
     scoped_tool_call_id,
 )
 from primer.tap.router import WorkspaceTapRouter
+from tests._support.clock import utc_now as _now
 
 
 _TIMEOUT = 2.0
@@ -53,10 +53,6 @@ _TIMEOUT = 2.0
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class _RecordingPublish:

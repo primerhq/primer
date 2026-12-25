@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -26,6 +25,7 @@ from primer.workspace.segments import SessionLog, StateRepoSource, set_segment_b
 from primer.workspace.session import AgentSession
 from primer.workspace.tool import ToolCallContext
 from primer.workspace.local.tools import Write, WriteArgs
+from tests._support.clock import utc_now as _now
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None,
@@ -36,10 +36,6 @@ pytestmark = pytest.mark.skipif(
 #: ``tool_call`` record's ``name`` (``primer.session.persistence`` tool_names).
 READ_NAME = "workspace__read"
 CALL_TOOL_NAME = "system__call_tool"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _record(seq: int, kind: SessionMessageKind, payload: dict) -> SessionMessageRecord:

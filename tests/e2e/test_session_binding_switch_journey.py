@@ -33,32 +33,10 @@ from primer.model.workspace_session import (
 )
 from tests.api.conftest import fake_provider_registry  # noqa: F401
 from tests.conftest import _FakeStorageProvider  # noqa: F401
+from tests._support.api_rows import session_row as _row
+from tests._support.fake_workspaces import AppendingFilesWorkspace as _FakeWorkspace
 
 WID = "ws-switch"
-
-
-class _FakeWorkspace:
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    def read(self, path: str) -> str:
-        return self._files.get(path, b"").decode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        path = f"{self.state_path}/sessions/{session_id}/messages.jsonl"
-        self._files[path] = self._files.get(path, b"") + line
 
 
 @pytest.fixture
@@ -124,12 +102,6 @@ async def _seed(app: FastAPI, sid: str, **over) -> _FakeWorkspace:
 
     app.state.workspace_registry.get_workspace = _get  # type: ignore[assignment]
     return ws
-
-
-async def _row(app: FastAPI, sid: str) -> WorkspaceSession:
-    return await app.state.storage_provider.get_storage(
-        WorkspaceSession
-    ).get(sid)
 
 
 def _records(ws: _FakeWorkspace, sid: str) -> list[dict]:

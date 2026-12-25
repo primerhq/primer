@@ -7,16 +7,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import httpx
 import pytest
 
 from primer.model.turn_log import TurnLogKind, TurnLogRecord
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
+from tests._support.clock import june_instant as _now
 
 
 class _FakeWorkspace:

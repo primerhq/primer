@@ -19,7 +19,7 @@ import pytest
 import primer.channel.event_dispatch as ed
 from primer.channel.correlation import CorrelationStore
 from primer.channel.event_dispatch import ChannelEventRouter
-from primer.model.channel import Channel, ChannelProviderType, TelegramChannelConfig
+from primer.model.channel import ChannelProviderType
 from primer.model.channel_event import (
     ChannelEvent,
     EventSender,
@@ -41,6 +41,8 @@ from primer.worker.executor_builders import RunRefused, resolve_run_principal, s
 from primer.workspace.session_factory import resume_session
 from tests.conftest import _FakeStorageProvider
 from tests.session._peer_fakes import make_world, seed_session
+from tests._support.channel_rows import telegram_channel as _channel
+from tests._support.fake_bus import RecordingBus as _RecordingBus
 
 NOW = datetime.now(UTC)
 CREATOR = PrincipalRef(type="user", id="u-creator", display="creator", role="admin", source="local")
@@ -96,14 +98,6 @@ async def test_a_resume_after_an_approval_keeps_the_parked_person():
     assert current.turn_person == CREATOR, "a resume must keep the parked turn's person"
 
 
-class _RecordingBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
-
-
 class _ResumableEngine:
     """A claim engine that only records the lease re-arm: the durable flip's sole engine call."""
 
@@ -112,13 +106,6 @@ class _ResumableEngine:
 
     async def mark_resumable(self, kind: Any, entity_id: str, *, priority: int = 50) -> None:
         self.resumables.append((kind, entity_id))
-
-
-def _channel() -> Channel:
-    return Channel(
-        id="ch-1", provider_id="cp-1", provider=ChannelProviderType.TELEGRAM, external_id="777",
-        config=TelegramChannelConfig(),
-    )
 
 
 def _channel_event(text: str = "hello") -> ChannelEvent:

@@ -16,16 +16,10 @@ from pathlib import Path
 import httpx
 import pytest
 from tests._support.model_profiles import agent_model, profile_id_for, seed_llm_provider
-
-
-def _llm_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "anthropic",
-        "models": [{"name": "claude-sonnet-4-6", "context_length": 200_000}],
-        "config": {"api_key": "sk-test-placeholder"},
-        "limits": {"max_concurrency": 1},
-    }
+from tests._support.e2e_bodies import (
+    anthropic_provider_body as _llm_body,
+    toolset_body as _toolset_body,
+)
 
 
 def _agent_body(entity_id: str, *, provider_id: str, tools: list[str]) -> dict:
@@ -54,17 +48,6 @@ def _graph_body(entity_id: str, *, agent_id: str) -> dict:
             {"kind": "static", "from_node": "n1", "to_node": "done"},
         ],
         "entry_node_id": "start",
-    }
-
-
-def _toolset_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "mcp",
-        "config": {
-            "transport": "stdio",
-            "config": {"command": ["echo"]},
-        },
     }
 
 

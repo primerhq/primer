@@ -22,7 +22,7 @@ from httpx import ASGITransport
 from pydantic import SecretStr
 
 from primer.api.app import create_test_app
-from primer.api.registries import ProviderRegistry, WorkspaceRegistry
+from primer.api.registries import WorkspaceRegistry
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage, OffsetPageResponse
@@ -287,17 +287,6 @@ def _template() -> WorkspaceTemplate:
 @pytest.fixture
 def sp() -> _SP:
     return _SP()
-
-
-@pytest.fixture
-def pr(sp) -> ProviderRegistry:
-    return ProviderRegistry(
-        sp,  # type: ignore[arg-type]
-        llm_factory=lambda p: object(),
-        embedder_factory=lambda p: object(),
-        cross_encoder_factory=lambda p: object(),
-        toolset_factory=lambda t: object(),
-    )
 
 
 @pytest.fixture

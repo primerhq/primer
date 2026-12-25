@@ -25,6 +25,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.system import build_system_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests._support.caller import ADMIN_CALLER
+from tests._support.api_rows import forge_cursor as _forge_cursor
 
 
 def _llm_body(i: int, pw: str) -> dict:
@@ -35,15 +36,6 @@ def _llm_body(i: int, pw: str) -> dict:
         "config": {"url": f"http://svc:{pw}@px.lan/v1", "api_key": f"sk-{pw}-1234", "flavor": "other"},
         "limits": {"max_concurrency": 1},
     }
-
-
-def _forge_cursor(field: str, value) -> str:
-    keys = [
-        {"field": field, "value": value, "direction": "asc", "is_null": value is None},
-        {"field": "id", "value": "", "direction": "asc", "is_null": False},
-    ]
-    payload = json.dumps({"keys": keys}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(payload.encode()).rstrip(b"=").decode()
 
 
 def _typ(result) -> str:

@@ -27,49 +27,21 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import os
-
 import asyncpg
 import httpx
 import pytest
 from pydantic_core import to_jsonable_python
 
 from tests._support.smk import smk
-from tests._support.model_profiles import agent_model, seed_llm_provider
-
-
-def _pg_port() -> int:
-    """Host port of the e2e Postgres.
-
-    docker-compose.yml publishes it on ``PRIMER_DB_PORT`` (default 5432);
-    these tests reach past the API to the same database, so they have to
-    agree with it or they fail on any machine where 5432 is taken.
-    """
-    return int(os.environ.get("PRIMER_DB_PORT", "5432"))
-
+from tests._support.model_profiles import agent_model
+from tests._support.e2e_bodies import seed_ollama_provider as _seed_llm_provider
+from tests._support.e2e_sessions import delete_urls as _cleanup
+from tests.e2e._postgres import pg_connect as _pg
 
 
 # ---------------------------------------------------------------------------
 # Postgres + seed helpers (mirrors test_yields_with_injected_park.py)
 # ---------------------------------------------------------------------------
-
-
-async def _pg() -> asyncpg.Connection:
-    return await asyncpg.connect(
-        host="localhost", port=_pg_port(),
-        user="primer", password="primer", database="primer_e2e",
-    )
-
-
-async def _seed_llm_provider(client: httpx.AsyncClient, pid: str) -> None:
-    r = await seed_llm_provider(client, {
-            "id": pid, "provider": "ollama",
-            "config": {"url": "http://127.0.0.1:9999"},
-            "models": [{"name": "fake-model", "context_length": 4096}],
-            "limits": {"max_concurrency": 1},
-        },
-    )
-    assert r.status_code == 201, f"seed LLM failed: {r.text}"
 
 
 async def _seed_agent(
@@ -281,14 +253,6 @@ async def _poll_for_resumable(
         if last["parked_status"] == "resumable":
             return last
     return last
-
-
-async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
-    for url in urls:
-        try:
-            await client.delete(url)
-        except Exception:  # noqa: BLE001
-            pass
 
 
 async def _seed_ladder(

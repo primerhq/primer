@@ -12,7 +12,6 @@ implementation must satisfy.
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,15 +24,12 @@ from primer.model.workspace_session import (
     SessionStatus,
 )
 from tests._support.testconfig import caps
+from tests._support.git_repos import git_available as _git_available
 
 
 # ===========================================================================
 # Skip guard
 # ===========================================================================
-
-
-def _git_available() -> bool:
-    return shutil.which("git") is not None
 
 
 pytestmark = pytest.mark.skipif(

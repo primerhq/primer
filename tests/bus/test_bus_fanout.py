@@ -16,6 +16,7 @@ import pytest
 import primer.bus.postgres as pg_module
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.postgres import YIELD_EVENTS_CHANNEL, PostgresEventBus
+from tests._support.fake_storage import PoolHolder as _Storage
 
 pytestmark = pytest.mark.asyncio
 
@@ -51,11 +52,6 @@ class _Pool:
 
     async def release(self, conn):
         conn.released = True
-
-
-class _Storage:
-    def __init__(self, pool) -> None:
-        self.pool = pool
 
 
 class _Harness:

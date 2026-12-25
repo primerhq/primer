@@ -12,29 +12,11 @@ The tests skip when the server does not serve ``/console/``.
 from __future__ import annotations
 
 import httpx
-import pytest
 from playwright.sync_api import Page, expect
 
 from tests._support.model_profiles import agent_model, seed_llm_provider_with
 
 _TIMEOUT_MS = 30_000
-
-
-@pytest.fixture(scope="module")
-def console_root_url(base_url: str) -> str:
-    """The SPA root, or a clean skip when the server has no build to serve."""
-    url = f"{base_url}/console/"
-    try:
-        with httpx.Client(timeout=10.0) as c:
-            resp = c.get(url)
-    except httpx.HTTPError as exc:
-        pytest.skip(f"server at {base_url} not reachable: {exc}")
-    if resp.status_code != 200:
-        pytest.skip(
-            f"{url} answered {resp.status_code}: the server has no "
-            "console build (run pnpm build inside web/)"
-        )
-    return url.rstrip("/")
 
 
 def _save(page: Page, path: str) -> None:

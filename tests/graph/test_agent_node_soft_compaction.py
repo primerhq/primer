@@ -56,6 +56,7 @@ from primer.model.yield_ import Yielded, YieldToWorker
 from primer.model_profile import ResolvedModel
 
 from tests.graph.test_workspace_executor import _make_state_repo
+from tests._support.async_waits import run_until_yield as _drain_until_yield
 
 
 def _agent(soft: bool) -> Agent:
@@ -205,15 +206,6 @@ def _anchor_of(messages: list[Message], needle: str) -> int:
                 assert match, f"the message for {needle!r} carries no anchor: {part.text[:40]!r}"
                 return int(match.group(1))
     raise AssertionError(f"no message containing {needle!r}")
-
-
-async def _drain_until_yield(it):
-    try:
-        async for _ev in it:
-            pass
-    except YieldToWorker as exc:
-        return exc
-    return None
 
 
 @pytest.mark.asyncio

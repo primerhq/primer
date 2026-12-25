@@ -13,14 +13,12 @@ executor:
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-
 import pytest
 
 from primer.graph.base import _GraphEndOutputEvent
 from primer.graph.executor import GraphExecutor
 from primer.model.agent import Agent
-from primer.model.chat import Message, StreamEvent, ToolResultPart
+from primer.model.chat import Message, ToolResultPart
 from primer.model.graph import (
     Graph,
     GraphNodeMessage,
@@ -33,22 +31,7 @@ from primer.model.graph import (
 from primer.model.yield_ import Yielded, YieldToWorker
 
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
-
-
-async def _drain_until_yield(
-    it: AsyncIterator[StreamEvent],
-) -> tuple[list[StreamEvent], YieldToWorker | None]:
-    events: list[StreamEvent] = []
-    try:
-        async for ev in it:
-            events.append(ev)
-    except YieldToWorker as exc:
-        return events, exc
-    return events, None
+from tests._resume_hook_fakes import drain as _drain, drain_until_yield as _drain_until_yield
 
 
 @pytest.mark.asyncio

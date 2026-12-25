@@ -18,11 +18,11 @@ import primer.trigger.subscribers.session_append as sa
 from primer.model.principal import PrincipalRef
 from primer.model.trigger import SessionAppendSubConfig, Subscription, Trigger
 from primer.model.user import User
-from primer.model.storage import OffsetPage
-from primer.model.workspace_session import MACHINE_ATTRIBUTION_KEY, PendingSessionMessage, SessionStatus
+from primer.model.workspace_session import MACHINE_ATTRIBUTION_KEY, SessionStatus
 from primer.session.reset import OnlyAPersonReopens, SessionResetDeps, reset_session, restart_session
 from primer.trigger.subscribers import DispatchDeps
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
+from tests._support.peer_rows import pending_messages as _pending
 
 NOW = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
 OWNER = PrincipalRef(type="user", id="u-admin", display="u-admin", role="admin", source="local")
@@ -112,10 +112,6 @@ async def test_a_restart_no_person_makes_leaves_a_cancelled_session_as_it_was():
         )
     assert (await world.sessions.get("ses-b")).model_dump(mode="json") == target.model_dump(mode="json")
     assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
-
-
-async def _pending(world) -> list[PendingSessionMessage]:
-    return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=50))).items)
 
 
 async def _cancel_and_drain(world) -> None:

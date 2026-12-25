@@ -67,6 +67,7 @@ from primer.session.mid_turn_steer import MidTurnSteers, row_qualifies
 from primer.session.peer_messages import MAX_PEER_HOPS, PeerMessageRefused, next_peer_hops
 from primer.session.pending_messages import store_pending_steer, text_of_pending
 from primer.session.persistence import WorkspaceMessageWriter
+from tests._resume_hook_fakes import drain as _drain
 
 ALICE = PrincipalRef(type="user", id="u-alice", display="Alice", source="local")
 BOB = PrincipalRef(type="user", id="u-bob", display="Bob", source="local")
@@ -413,10 +414,6 @@ def _text(msg: Message) -> str:
 
 def _user_texts(messages: list[Message]) -> list[str]:
     return [_text(m) for m in messages if m.role == "user"]
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 # ---------------------------------------------------------------------------

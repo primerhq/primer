@@ -20,6 +20,7 @@ import pytest
 
 import primer_runtime.process_group as pg
 from primer_runtime.process_group import NEW_SESSION, stop_process_group
+from tests._support.process_probes import kill_if_running as _kill
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="process groups are needed")
 
@@ -31,14 +32,6 @@ async def _child_pid(path: Path) -> int:
             return int(path.read_text().strip())
         await asyncio.sleep(0.05)
     raise AssertionError("the child never reported its pid")
-
-
-def _kill(pid: int | None) -> None:
-    if pid:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
 
 
 def _script_the_probe(monkeypatch, *, probes_present: int | None) -> tuple[list[int], list[int]]:

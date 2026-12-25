@@ -62,6 +62,7 @@ from tests._support.smk import smk
 from tests._support.testconfig import requires
 from tests._support.model_profiles import agent_model, seed_llm_provider
 from tests.e2e.conftest import pgvector_ssp_config
+from tests._support.e2e_sessions import dispatched_session_id as _dispatched_session_id
 
 pytestmark = [pytest.mark.asyncio]
 
@@ -83,13 +84,6 @@ _DOC_BODY = (
     "Today's headlines: the platform shipped generic collections; "
     "the channel media pipeline went live; the release pipeline is staged."
 )
-
-
-def _dispatched_session_id(fire_result: dict) -> str | None:
-    for res in fire_result.get("results", []):
-        if res.get("ok") and res.get("artefact_id"):
-            return res["artefact_id"]
-    return None
 
 
 def _builder_tool_calls(transcript: str) -> list[str]:

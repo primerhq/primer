@@ -30,6 +30,7 @@ from primer.tap.cursor import TapCursor
 from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector
 from tests._support.segmented_io import ListsFiles
+from tests._support.log_rows import messages_path as _msg_path
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 T0 = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
@@ -62,10 +63,6 @@ class _FakeWorkspaceIO(ListsFiles):
 
             raise NotFoundError(f"{path!r} not found")
         return self._files[path]
-
-
-def _msg_path(session_id: str) -> str:
-    return f".state/sessions/{session_id}/messages.jsonl"
 
 
 def _line(seq: int, kind: str = "done", at: datetime | None = None) -> bytes:

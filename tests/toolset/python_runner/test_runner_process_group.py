@@ -18,8 +18,6 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +27,7 @@ import pytest
 from primer.toolset.python_runner import runners as runners_mod
 from primer.toolset.python_runner.protocol import build_request
 from primer.toolset.python_runner.runners import LocalHardenedRunner
+from tests._support.process_probes import gone as _gone, kill_all as _kill, running as _running
 
 pytestmark = pytest.mark.skipif(
     sys.platform not in ("linux", "darwin") or shutil.which("setsid") is None,
@@ -58,20 +57,6 @@ def _req(fn: str, report: Path) -> dict:
     )
 
 
-def _running(pid: int) -> bool:
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    return bool(state) and not state.startswith("Z")
-
-
-async def _gone(pid: int, within: float = 5.0) -> bool:
-    deadline = time.monotonic() + within
-    while time.monotonic() < deadline:
-        if not _running(pid):
-            return True
-        await asyncio.sleep(0.05)
-    return not _running(pid)
-
-
 async def _pid(path: Path, within: float = 8.0) -> int:
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
@@ -79,15 +64,6 @@ async def _pid(path: Path, within: float = 8.0) -> int:
             return int(path.read_text().strip())
         await asyncio.sleep(0.05)
     raise AssertionError(f"{path.name} was never written")
-
-
-def _kill(*pids: int | None) -> None:
-    for pid in pids:
-        if pid:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def _shell_as_the_shim(monkeypatch, script: str) -> None:

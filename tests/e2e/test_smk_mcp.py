@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import os
 import signal
-import socket
 import subprocess
 import time
 
@@ -35,6 +34,7 @@ from tests._support.runs import (
 )
 from tests._support.smk import smk
 from tests._support.testconfig import load_config, requires
+from tests._support.ports import free_port as _free_port
 
 pytestmark = pytest.mark.asyncio
 
@@ -70,14 +70,6 @@ def ows_stdio_mount() -> dict:
     if cfg.get("env"):
         stdio["env"] = dict(cfg["env"])
     return {"transport": "stdio", "config": stdio}
-
-
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 @pytest.fixture

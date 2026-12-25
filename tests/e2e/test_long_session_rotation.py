@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 
 import httpx
 import pytest
@@ -27,6 +26,7 @@ from primer.workspace.segments import ordered
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_completed
 from tests._support.session_records import assistant_answers, record_seqs, user_inputs
+from tests._support.e2e_sessions import follow_tap as _follow_tap
 
 TURNS = 10  # ten messages (turn-00..turn-09), ten answers, NINE turns: the back-to-back pair shares turn 8
 _FILLER = " ".join(["segment"] * 4000)          # ~28 KB: with the log's own records a turn is ~60 KB, past a 64 KiB threshold every turn or two
@@ -38,15 +38,6 @@ _SLOW_TOOL_S = 8
 
 def _answer(n: int) -> str:
     return f"ANSWER-{n:02d} {_FILLER}"
-
-
-async def _follow_tap(client: httpx.AsyncClient, workspace_id: str, frames: list[dict]) -> None:
-    async with client.stream("GET", f"/v1/workspaces/{workspace_id}/tap", timeout=None) as response:
-        assert response.status_code == 200, response.status_code
-        async for line in response.aiter_lines():
-            if line.startswith("data: "):
-                with contextlib.suppress(ValueError):
-                    frames.append(json.loads(line[6:]))
 
 
 async def _records(client: httpx.AsyncClient, session_id: str) -> list[dict]:

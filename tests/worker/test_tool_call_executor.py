@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -52,16 +52,13 @@ from primer.worker import engine_handlers
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
 from tests.conftest import _InMemoryStorage
+from tests._support.clock import utc_now as _now
 
 TOOLSET_ID = "testtools"
 SESSION_ID = "sess-exec"
 SCOPED = "x:tool:0:1"
 TASK_ID = f"{SESSION_ID}/{SCOPED}"
 CALL_ID = "call-raw-1"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class _NeverClaimedSessionAdapter(ClaimAdapter):

@@ -32,8 +32,6 @@ import pytest
 
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.api.registries import ProviderRegistry
-from primer.claim.adapters.sessions import SessionClaimAdapter
-from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Message, Tool, ToolCallPart, ToolResultPart
@@ -56,10 +54,11 @@ from tests.agent.test_inner_dispatch import USER, _Session
 from tests.conftest import _FakeStorageProvider
 from tests.toolset.test_call_tool_door import _Registry as _DoorRegistry
 from tests.toolset.test_system import _required_policy
-
-
-async def _async_return(value):
-    return value
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_engines import (
+    NoopPersist as _NoopPersist,
+    build_session_engine as _build_engine,
+)
 
 
 class _RecordingExecutor:
@@ -84,18 +83,6 @@ class _YieldingToolManager:
         self.calls.append(call)
         # The approved tool runs and yields for its OWN real event.
         raise YieldToWorker(self._yielded, tool_call_id=self._tool_call_id)
-
-
-class _NoopPersist:
-    pass
-
-
-def _build_engine(session_storage) -> InMemoryClaimEngine:
-    return InMemoryClaimEngine(
-        adapters={
-            ClaimKind.SESSION: SessionClaimAdapter(session_storage=session_storage),
-        },
-    )
 
 
 def _build_pool(storage, engine) -> WorkerPool:

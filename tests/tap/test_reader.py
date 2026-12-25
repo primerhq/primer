@@ -35,6 +35,7 @@ from primer.tap.event import TapEventClass
 from primer.tap.reader import read_batch, read_record_by_seq, read_session_since
 from primer.tap.selector import TapSelector
 from tests._support.segmented_io import ListsFiles
+from tests._support.log_rows import messages_path as _msg_path
 
 _NOW = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
 _LATER = _NOW + timedelta(minutes=1)
@@ -75,10 +76,6 @@ class _FakeWorkspaceIO(ListsFiles):
         data = self._files[path]
         self.bytes_read += len(data)
         return data
-
-
-def _msg_path(session_id: str) -> str:
-    return f".state/sessions/{session_id}/messages.jsonl"
 
 
 def _line(seq: int, kind: str, **payload) -> bytes:

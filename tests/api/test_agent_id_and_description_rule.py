@@ -30,6 +30,7 @@ from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent, AgentModel
 from tests._support.agent_check_rows import AGENT_DESCRIPTION_MESSAGE, agent_body, agent_id_message, profile_row
 from tests.api.conftest import app, client, fake_provider_registry  # noqa: F401
+from tests._support.api_rows import seed_row as _seed
 
 # The rule, spelled out here on purpose: a test that imported it would pass whatever the pattern became.
 AGENT_ID_PATTERN = r"^(?!.*__)[a-z0-9][a-z0-9_-]{0,62}$"
@@ -41,10 +42,6 @@ BAD_IDS = [
 ]
 GOOD_IDS = ["refund-triage", "my_agent_1", "a", "0day", "agent-3f9a1c8d", "a_b_c", "a--b", "a-_-b", "a" * 63]
 BLANK_DESCRIPTIONS = ["", " ", "   ", "\n\t "]
-
-
-async def _seed(app, row) -> None:
-    await app.state.storage_provider.get_storage(type(row)).create(row)
 
 
 def _errors(response) -> list[dict]:

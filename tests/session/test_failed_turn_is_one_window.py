@@ -22,12 +22,7 @@ from primer.session.terminals import TurnWindowScanner
 from primer.session.timeline import build_turn_timeline, turn_windows
 from primer.session.turns import count_turn_state, has_open_turn
 from primer.session.usage import session_usage
-from tests.session.test_trace_envelopes_after_a_failed_turn import (  # noqa: F401  (fixtures are used by name)
-    _play,
-    _times,
-    fake_event_bus,
-    fake_storage_provider,
-)
+from tests.session.test_trace_envelopes_after_a_failed_turn import _play, _times  # noqa: F401  (fixtures are used by name)
 
 M = "The upstream answered 500"
 URL_MESSAGE = "connect to http://user:hunter2@lmstudio.local:1234/v1 failed"

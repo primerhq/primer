@@ -32,6 +32,7 @@ from primer.int.claim import ClaimAdapter, ClaimKind, Lease as ClaimLease, Relea
 from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
+from tests._support.async_waits import wait_until as _until
 
 KIND = ClaimKind.TRIGGER
 
@@ -63,13 +64,6 @@ def _lease(entity_id: str, worker: str = "wrk-test") -> ClaimLease:
         kind=KIND, entity_id=entity_id, claimed_by=worker, claimed_at=now,
         expires_at=now + timedelta(seconds=30), attempt_count=0, last_error=None,
     )
-
-
-async def _until(predicate, message: str, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, message
-        await asyncio.sleep(0.02)
 
 
 async def _pool(engine: InMemoryClaimEngine, scheduler: InMemoryScheduler, handler) -> WorkerPool:

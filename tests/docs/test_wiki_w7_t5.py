@@ -7,6 +7,7 @@ import jsonschema
 import pytest
 
 from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 PAGE = "runbooks/wire-a-trigger"
 TOOLS = tuple("trigger__" + n for n in (
@@ -18,11 +19,6 @@ TOOLS = tuple("trigger__" + n for n in (
 
 def calls():
     return [json.loads(b) for b in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[PAGE].body, re.S)]
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 def test_trigger_runbook_has_current_citations_structure_and_both_index_rows():

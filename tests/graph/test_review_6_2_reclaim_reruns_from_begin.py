@@ -12,21 +12,13 @@ node 3 ran once after the resume.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from primer.graph.base import _GraphTransitionEvent
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
-from primer.model.agent import Agent, AgentModel
-from primer.model.chat import (
-    Done,
-    Message,
-    StreamEvent,
-    TextDelta,
-)
+from primer.model.agent import Agent
 from primer.model.graph import (
     Graph,
     _AgentNodeRef,
@@ -34,52 +26,11 @@ from primer.model.graph import (
     _EndNode,
     _StaticEdge,
 )
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
 from primer.workspace.local.state import LocalStateRepo as StateRepo
-
-
-class _RecordingLLM:
-    """One fake LLM per node: every execution of its node appends one call."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        **kwargs: Any,
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        return self._stream_impl()
-
-    async def _stream_impl(self) -> AsyncIterator[StreamEvent]:
-        yield TextDelta(text="done", index=0)
-        yield Done(stop_reason="stop", raw_reason="stop")
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.fake_llms import RecordingLLM as _RecordingLLM
+from tests._support.graph_builders import unprompted_graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 def _graph() -> Graph:
@@ -118,10 +69,6 @@ async def _build(
         state_repo=state_repo,
         graph_session_id=graph_session_id,
     )
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 @pytest.mark.asyncio

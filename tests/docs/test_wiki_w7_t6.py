@@ -7,6 +7,7 @@ import jsonschema
 import pytest
 
 from tests.docs._wiki import repo_wiki, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 PAGES = ("runbooks/configure-artifact-storage",)
 ARTIFACT = tuple("system__" + n for n in ("create_artifact_storage_provider", "test_artifact_storage_provider", "set_active_artifact_store",
@@ -16,11 +17,6 @@ TOOLS = {PAGES[0]: (*ARTIFACT, "system__describe_tool")}
 
 def calls(page):
     return [json.loads(b) for b in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[page].body, re.S)]
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 @pytest.mark.parametrize("page", PAGES)

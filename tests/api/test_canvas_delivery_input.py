@@ -57,6 +57,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.canvas import build_canvas_toolset, canvas_wait_resume
 from primer.worker.yield_resume_registry import ResumeContext
 from tests.canvas._fakes import FakeBus, FakeRegistry
+from tests._support.fake_engines import TypedSilentScheduler as _Scheduler
 
 BODY_TIMEOUT_S = 60
 
@@ -76,11 +77,6 @@ SECRET_NOTE = "the owner's private note 7f3a"
 CHOSEN = "Classical"
 EMIT = {"element": "viz", "kind": "emit", "name": "submit", "data": {"note": SECRET_NOTE}}
 CHANGE = {"element": "genre", "kind": "change", "value": CHOSEN}
-
-
-class _Scheduler:
-    async def enqueue(self, session_id: str) -> None:
-        return None
 
 
 class _Engine:

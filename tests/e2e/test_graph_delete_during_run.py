@@ -27,24 +27,14 @@ import time
 
 import httpx
 import pytest
-from tests._support.model_profiles import agent_model, seed_llm_provider
+from tests._support.model_profiles import agent_model
+from tests._support.e2e_bodies import seed_ollama_provider as _seed_llm_provider
+from tests._support.e2e_sessions import delete_urls as _cleanup
 
 
 # ---------------------------------------------------------------------------
 # Seed helpers (mirror the patterns in test_more_yields_and_graph.py)
 # ---------------------------------------------------------------------------
-
-
-async def _seed_llm_provider(client: httpx.AsyncClient, pid: str) -> None:
-    r = await seed_llm_provider(client, {
-            "id": pid,
-            "provider": "ollama",
-            "config": {"url": "http://127.0.0.1:9999"},
-            "models": [{"name": "fake-model", "context_length": 4096}],
-            "limits": {"max_concurrency": 1},
-        },
-    )
-    assert r.status_code == 201, f"seed LLM failed: {r.text}"
 
 
 async def _seed_agent(
@@ -61,14 +51,6 @@ async def _seed_agent(
         },
     )
     assert r.status_code == 201, f"seed agent failed: {r.text}"
-
-
-async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
-    for url in urls:
-        try:
-            await client.delete(url)
-        except Exception:  # noqa: BLE001
-            pass
 
 
 # ===========================================================================

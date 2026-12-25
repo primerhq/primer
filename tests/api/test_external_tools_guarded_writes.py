@@ -39,7 +39,6 @@ from tests.api.test_external_tools_steer import (  # noqa: F401
     _setup_ws,
     app,
     client,
-    pr,
     wsr,
 )
 

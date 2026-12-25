@@ -20,15 +20,10 @@ from primer.bus.scheduler_tasks import StuckSessionSweeper
 from primer.int.claim import ClaimKind
 from primer.model.workspace_session import AgentSessionBinding, LastTurnError, SessionStatus, WorkspaceSession
 from primer.session.enqueue import SessionWakeDeps, wake_session
-from tests.session.test_dispatch import fake_event_bus, fake_storage_provider  # noqa: F401  (fixtures are used by name)
+from tests._support.fake_engines import SilentScheduler as _Scheduler
+from tests._support.slot_workspace import Slot as _Slot
 
 SID = "s-rested"
-
-
-class _Slot:
-    async def reopen(self) -> None: ...
-
-    async def append_instruction(self, content, *, extra_parts=None) -> None: ...
 
 
 class _Workspace:
@@ -42,10 +37,6 @@ class _Registry:
 
     async def get_workspace_row(self, workspace_id):
         return None
-
-
-class _Scheduler:
-    async def enqueue(self, session_id) -> None: ...
 
 
 class _Engine:

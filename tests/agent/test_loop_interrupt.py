@@ -48,6 +48,7 @@ from primer.model.model_profile import ModelProfileConfig
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.model_profile import ResolvedModel
 from tests._support.provider_history import assert_anthropic_valid, assert_openai_valid
+from tests._support.fake_llms import tool_round as _tool_round
 
 MODEL = ResolvedModel(
     profile_id="p", provider_id="prov", model_name="m", context_length=4096,
@@ -67,14 +68,6 @@ def _reset_metrics():
 
 async def _block() -> None:
     await asyncio.Event().wait()
-
-
-def _tool_round(n: int) -> list[StreamEvent]:
-    return [
-        ToolCallStart(id=f"tc{n}", name="loop_tool", index=0),
-        ToolCallEnd(id=f"tc{n}", arguments={}, index=0),
-        Done(stop_reason="tool_use", raw_reason="tool_use"),
-    ]
 
 
 class _ScriptedLLM:

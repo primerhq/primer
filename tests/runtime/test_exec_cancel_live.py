@@ -8,10 +8,7 @@ checked as one thing: the command's process group is stopped and the workspace w
 from __future__ import annotations
 
 import asyncio
-import os
 import shutil
-import signal
-import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -22,16 +19,16 @@ import pytest_asyncio
 from aiohttp.test_utils import TestServer
 
 from primer.workspace.runtime.runtime_client import RuntimeClient
+from tests._support.process_probes import (
+    kill_if_running as _kill,
+    read_pid as _pid,
+    running as _running,
+)
 
 pytestmark = pytest.mark.skipif(
     sys.platform not in ("linux", "darwin") or shutil.which("setsid") is None,
     reason="process groups and ps are needed",
 )
-
-
-def _running(pid: int) -> bool:
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    return bool(state) and not state.startswith("Z")
 
 
 async def _gone(pid: int, within: float = 10.0) -> bool:
@@ -41,23 +38,6 @@ async def _gone(pid: int, within: float = 10.0) -> bool:
             return True
         await asyncio.sleep(0.05)
     return not _running(pid)
-
-
-async def _pid(path: Path, within: float = 10.0) -> int:
-    deadline = time.monotonic() + within
-    while time.monotonic() < deadline:
-        if path.exists() and path.read_text().strip():
-            return int(path.read_text().strip())
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"{path.name} was never written")
-
-
-def _kill(pid: int | None) -> None:
-    if pid:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
 
 
 @pytest_asyncio.fixture

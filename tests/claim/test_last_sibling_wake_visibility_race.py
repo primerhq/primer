@@ -11,7 +11,6 @@ the sibling that committed first.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -21,10 +20,7 @@ from primer.int.claim import ReleaseOutcome
 from primer.model.except_ import NotFoundError
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from tests.storage._patch_reference import patch_model
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 def _task(task_id: str, batch: list[str]) -> ToolCallTask:

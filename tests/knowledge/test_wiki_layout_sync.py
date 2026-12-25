@@ -14,9 +14,7 @@ Local bare repositories, no network (``PRIMER_GIT_ALLOW_LOCAL_URLS=1``).
 """
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -42,6 +40,7 @@ from primer.model.provider import (
 )
 from primer.storage.factory import StorageProviderFactory
 from primer.toolset.misc import build_misc_toolset
+from tests._support.git_repos import git as _git
 
 MISC = {"misc": build_misc_toolset()}
 
@@ -87,25 +86,6 @@ _WIKI_FILES: dict[str, str] = {
         "Take backups.\n"
     ),
 }
-
-_GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": os.devnull,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "tester",
-    "GIT_AUTHOR_EMAIL": "t@example.com",
-    "GIT_COMMITTER_NAME": "tester",
-    "GIT_COMMITTER_EMAIL": "t@example.com",
-}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True, capture_output=True, text=True, env=_GIT_ENV,
-    )
-    return proc.stdout.strip()
 
 
 class _Repo:

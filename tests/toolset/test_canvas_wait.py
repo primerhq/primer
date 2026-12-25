@@ -62,11 +62,6 @@ def provider(world: World):
     return build_canvas_toolset(storage_provider=world.sp, event_bus=world.bus, workspace_registry=world.registry)
 
 
-@pytest.fixture
-def ctx() -> ToolContext:
-    return ToolContext(tool_call_id="call-1", session_id="s1", workspace_id="ws-1")
-
-
 def resume_context(provider, session_id: str | None = "s1", *, resolve=True) -> ResumeContext:
     async def resolve_provider(toolset_id: str):
         assert toolset_id == "canvas"

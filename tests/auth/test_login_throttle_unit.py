@@ -17,14 +17,7 @@ from primer.auth.throttle import LoginThrottle
 
 # Re-export so pytest can resolve the fixtures used by the route tests below.
 from tests.api.conftest import raw_client as client, app, fake_provider_registry  # noqa: F401
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from tests._support.clock import SteppedClock as _Clock
 
 
 @pytest.fixture

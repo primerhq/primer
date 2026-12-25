@@ -31,6 +31,7 @@ from primer.model.workspace import (
 )
 from primer.model.yield_ import ToolContext
 from primer.toolset.workspaces import build_workspaces_toolset
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
 
 
 # ===========================================================================
@@ -88,14 +89,6 @@ class _StubBackend:
         return self._workspaces.get(workspace_id)
 
 
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
-
-
 class _FakeClaimEngine:
     async def upsert(self, kind, entity_id, *, priority=100, next_attempt_at=None):
         return
@@ -136,11 +129,6 @@ def _actor():
         yield
     finally:
         current_actor.reset(token)
-
-
-@pytest.fixture
-def sp(fake_storage_provider):
-    return fake_storage_provider
 
 
 @pytest.fixture

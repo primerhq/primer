@@ -19,14 +19,10 @@ from primer.model.workspace_session import WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.enqueue import SessionWakeDeps, wake_session
 from primer.session.turns import count_turn_state, has_open_turn
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeExecutor,
-    FakeWorkspaceIO,
-    _make_lease,
-    _seed_session,
-    fake_event_bus,
-    fake_storage_provider,
-)
+from tests.session.test_dispatch import FakeExecutor, _make_lease, _seed_session  # noqa: F401  (fixtures are used by name)
+from tests._support.fake_engines import SilentEngine as _Engine, SilentScheduler as _Scheduler
+from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
+from tests._support.slot_workspace import SlotWorkspace as _Workspace
 
 
 def _rec(seq, kind, **payload):
@@ -61,36 +57,6 @@ def test_the_totals_are_still_reported_as_totals():
 
 
 # ---- the production writers -------------------------------------------------------------------------------------------------------------------
-
-
-class _Slot:
-    async def reopen(self) -> None: ...
-
-    async def append_instruction(self, content, *, extra_parts=None) -> None: ...
-
-
-class _Workspace(FakeWorkspaceIO):
-    async def get_session(self, session_id):
-        return _Slot()
-
-
-class _Registry:
-    def __init__(self, workspace) -> None:
-        self._workspace = workspace
-
-    async def get_workspace(self, workspace_id):
-        return self._workspace
-
-    async def get_workspace_row(self, workspace_id):
-        return None
-
-
-class _Scheduler:
-    async def enqueue(self, session_id) -> None: ...
-
-
-class _Engine:
-    async def upsert(self, *args, **kwargs) -> None: ...
 
 
 @pytest.mark.asyncio

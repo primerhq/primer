@@ -26,7 +26,7 @@ import httpx
 import pytest
 import respx
 from google.genai import types as gtypes
-from pydantic import BaseModel, HttpUrl, SecretStr
+from pydantic import HttpUrl, SecretStr
 
 from primer.llm.gemini import (
     GEMINI_BASE_URL,
@@ -87,6 +87,8 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
 )
+from tests._support.async_waits import aiter_items as _aiter
+from tests._support.fake_llms import _Schema, slow_forever as _slow_forever
 
 
 def _make_provider(
@@ -105,11 +107,6 @@ def _make_provider(
         config=GoogleConfig(api_key=SecretStr(api_key)),
         limits=Limits(max_concurrency=max_concurrency),
     )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 # --------------------------------------------------------------------------- #
@@ -276,10 +273,6 @@ class TestToolTranslation:
         cfg = _tool_choice_to_gemini("search")
         assert cfg.function_calling_config.mode == gtypes.FunctionCallingConfigMode.ANY
         assert cfg.function_calling_config.allowed_function_names == ["search"]
-
-
-class _Schema(BaseModel):
-    answer: str
 
 
 class TestResponseFormatAndSampling:
@@ -670,12 +663,6 @@ class _StallStream:
 
     async def __anext__(self) -> Any:
         await asyncio.sleep(3600)
-
-
-async def _slow_forever(event: Any) -> AsyncIterator:
-    while True:
-        await asyncio.sleep(0.005)
-        yield event
 
 
 def _benign_chunk() -> Any:

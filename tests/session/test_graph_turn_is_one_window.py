@@ -32,6 +32,7 @@ from tests.graph import test_fanout_delegation_order as scene
 from tests.graph.test_fanout_delegation_order import _WorkerLLM
 from tests.session.graph_turn_shapes import FailingWorkerLLM, _fanout_graph, cancelled, graph_turn, play, release_marker, with_park
 from tests.session._peer_fakes import make_world, records
+from tests._support.log_rows import record_lines as _lines
 
 # name -> (the arguments of graph_turn as a factory, the status the turn ends in)
 SHAPES = {
@@ -49,10 +50,6 @@ SHAPES = {
 async def shape(request, monkeypatch):
     make, status = SHAPES[request.param]
     return request.param, await graph_turn(monkeypatch=monkeypatch, **make()), status
-
-
-def _lines(records: list[dict]) -> list[str]:
-    return [json.dumps(r) for r in records]
 
 
 def _own_end(records: list[dict]) -> int:

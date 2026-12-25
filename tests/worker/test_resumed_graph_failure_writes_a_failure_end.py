@@ -26,8 +26,9 @@ from tests.graph.test_resume_failure_exits_expose_the_outcome import _fail_when_
 from tests.graph.test_tool_wait_graph_park import _mk_parallel_executor, _tool_wait_park
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
 from tests.session.graph_turn_paths import FAIL, SID, TurnLogs, open_turn, park, records
-from tests.session.test_dispatch import fake_event_bus, fake_storage_provider, fake_workspace_io  # noqa: F401  (fixtures)
+from tests.session.test_dispatch import fake_workspace_io  # noqa: F401  (fixtures)
 from tests.worker.test_graph_resume_writes_the_graph_end import _records, _world
+from tests.session.conftest import fake_event_bus
 
 pytestmark = pytest.mark.asyncio
 

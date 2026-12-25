@@ -9,8 +9,6 @@ collection id.
 """
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,27 +24,9 @@ from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
 )
 from primer.storage.factory import StorageProviderFactory
+from tests._support.git_repos import git as _git
 
 RESERVED = ["reference", "this-install"]
-
-_GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": os.devnull,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "tester",
-    "GIT_AUTHOR_EMAIL": "t@example.com",
-    "GIT_COMMITTER_NAME": "tester",
-    "GIT_COMMITTER_EMAIL": "t@example.com",
-}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True, capture_output=True, text=True, env=_GIT_ENV,
-    )
-    return proc.stdout.strip()
 
 
 def _make_bare(tmp_path: Path) -> tuple[Path, Path]:

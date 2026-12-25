@@ -10,7 +10,7 @@ default; read path tolerant, :func:`primer.model.common.reading_a_stored_row`), 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -23,10 +23,7 @@ from primer.toolset.trigger import build_trigger_toolset_provider
 from primer.trigger import service
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.subscribers import DispatchDeps, SubscriptionDispatchResult
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 @pytest.fixture(autouse=True)

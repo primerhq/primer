@@ -10,7 +10,6 @@ Skipped unless ``PRIMER_TEST_POSTGRES_URL`` is set (see ``tests/pg_gate.py``).
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 import pytest_asyncio
@@ -19,25 +18,11 @@ import primer.observability.metrics as m
 import primer.api._app_lifespan_phases as phases
 from primer.claim.postgres import PostgresClaimEngine
 from primer.int.claim import ClaimAdapter, ClaimKind, ReleaseOutcome
-from primer.model.provider import PoolConfig, PostgresConfig
 from primer.storage.postgres import PostgresStorageProvider
-from tests.claim._entity_seed import EntitySeeder
-from tests.pg_gate import explicit_port, needs_postgres, require_postgres_url
+from tests.pg_gate import needs_postgres, require_postgres_url
+from tests._support.pg_config import pg_config as _config
 
 _needs_pg = needs_postgres("claim gauge sampler tests")
-
-
-def _config(url: str) -> PostgresConfig:
-    p = urlparse(url)
-    return PostgresConfig(
-        hostname=p.hostname or "localhost",
-        port=explicit_port(p),
-        username=p.username or "postgres",
-        password=p.password or "",  # type: ignore[arg-type]
-        database=(p.path or "/postgres").lstrip("/") or "postgres",
-        db_schema=parse_qs(p.query).get("schema", ["public"])[0],
-        pool=PoolConfig(min_size=1, max_size=4),
-    )
 
 
 class _NoJoinAdapter(ClaimAdapter):
@@ -71,15 +56,6 @@ async def pg_storage() -> AsyncIterator[PostgresStorageProvider]:
         async with sp.pool.acquire() as conn:
             await conn.execute(f"DELETE FROM {sp.leases_table}")
         await sp.aclose()
-
-
-@pytest_asyncio.fixture
-async def seeder(pg_storage: PostgresStorageProvider) -> AsyncIterator[EntitySeeder]:
-    seeder = EntitySeeder(pg_storage)
-    try:
-        yield seeder
-    finally:
-        await seeder.cleanup()
 
 
 async def _armed_engine(pg_storage, seeder, ids: list[str]) -> PostgresClaimEngine:

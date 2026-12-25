@@ -22,15 +22,9 @@ from primer.toolset.workspaces import build_workspaces_toolset
 from primer.workspace import provider_choices
 from tests.toolset._desc_conformance import assert_tool_conforms
 from tests.toolset.test_workspaces import _StubBackend
+from tests._support.api_rows import public as _pub
 
 _TOKEN = "sa-token-that-must-never-be-served"
-
-def _pub(row):
-    """The row a user may use: these suites check the shape of a user's choices, so every row is public."""
-    from primer.model.access import Access
-
-    return row.model_copy(update={"access": Access(public=True)})
-
 
 
 @pytest.fixture

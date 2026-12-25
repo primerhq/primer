@@ -8,41 +8,21 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 import pytest_asyncio
 
 from primer.int.storage_provider import StorageProvider
-from primer.model.except_ import ConfigError
-from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
+from primer.model.provider import SqliteConfig
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
-from tests.pg_gate import CANONICAL_ENV, explicit_port, require_postgres_url
+from tests.pg_gate import require_postgres_url
+from tests._support.pg_config import parse_postgres_url as _parse_postgres_url
 
 
 # ---------------------------------------------------------------------------
 # Helpers / fixtures
 # ---------------------------------------------------------------------------
-
-_POSTGRES_URL_ENV = CANONICAL_ENV
-
-
-def _parse_postgres_url(url: str) -> PostgresConfig:
-    p = urlparse(url)
-    if p.scheme not in {"postgres", "postgresql"}:
-        raise ConfigError(f"unexpected scheme {p.scheme!r} in {_POSTGRES_URL_ENV}")
-    query = parse_qs(p.query)
-    schema = query.get("schema", ["public"])[0]
-    return PostgresConfig(
-        hostname=p.hostname or "localhost",
-        port=explicit_port(p),
-        username=p.username or "postgres",
-        password=p.password or "",  # type: ignore[arg-type]
-        database=(p.path or "/postgres").lstrip("/") or "postgres",
-        db_schema=schema,
-        pool=PoolConfig(min_size=1, max_size=4),
-    )
 
 
 @pytest_asyncio.fixture

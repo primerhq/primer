@@ -10,8 +10,6 @@ without the adapter's release running at all.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.bus.in_memory import InMemoryEventBus
@@ -21,15 +19,12 @@ from primer.model.workspace_refusal import WorkspaceRefusedError
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
+from tests._support.clock import utc_now as _now
 
 REFUSAL = WorkspaceRefusedError(
     "workspace 'w1': provider 'local' is a local workspace provider, which this deployment does not allow",
     provider_id="local", workspace_id="w1", signals=("runtime_mode is 'worker'",),
 )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _lease(session_id: str) -> Lease:

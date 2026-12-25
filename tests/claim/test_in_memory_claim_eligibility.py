@@ -41,9 +41,7 @@ from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ScheduledTriggerConfig, Trigger
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.storage.sqlite import SqliteStorageProvider
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 @pytest.fixture

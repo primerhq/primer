@@ -8,6 +8,7 @@ import pytest
 
 from primer.trigger.payload import render_payload
 from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 PAGE = "runbooks/onboard-a-channel"
 TOOLS = (
@@ -23,11 +24,6 @@ TOOLS = (
 
 def calls():
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[PAGE].body, re.S)]
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 def test_channel_runbook_cites_current_tools_and_follows_the_authoring_contract():

@@ -357,6 +357,11 @@ STRICT = True
 Every required spec page is present; link checks have no planned-path allowance."""
 
 
+def call_name(call: dict) -> str:
+    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
+    return call["tool"].rsplit("__", 1)[1]
+
+
 if __name__ == "__main__":
     import sys
 

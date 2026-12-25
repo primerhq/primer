@@ -100,13 +100,6 @@ def _row(session_id: str, status: SessionStatus, workspace_id: str = "w-gone", *
 
 
 @pytest.fixture
-def fake_storage_provider():
-    from tests.conftest import _FakeStorageProvider
-
-    return _FakeStorageProvider()
-
-
-@pytest.fixture
 def windowed(fake_storage_provider):
     inner = fake_storage_provider.get_storage(WorkspaceSession)
     sessions = _WindowedSessionStorage(inner)

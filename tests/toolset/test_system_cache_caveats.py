@@ -5,13 +5,9 @@ from __future__ import annotations
 import pytest
 
 from tests.toolset.test_system_crud_guards import world  # noqa: F401  (world is a fixture)
+from tests._support.tool_contexts import tool_description as _description
 
 AFFECTED = ["channel_provider", "channel"]
-
-
-async def _description(toolset, tool_id: str) -> str:
-    descriptions = {tool.id: tool.description async for tool in toolset.list_tools()}
-    return descriptions[tool_id]
 
 
 @pytest.mark.parametrize("verb", ["create", "update", "delete"])

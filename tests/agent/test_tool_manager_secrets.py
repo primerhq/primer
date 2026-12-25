@@ -13,7 +13,6 @@ from primer.agent.inner_dispatch import FORBIDDEN_ERROR_TYPE
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.common.log import _URL_SECRET_FILTER
-from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
 from primer.model.access import Access
 from primer.model.chat import (
@@ -34,6 +33,7 @@ from primer.model.providers.toolset import (
 )
 from primer.secret.placeholders import resolve_row
 from primer.toolset._system_crud import _call_tool_tool
+from tests._support.fake_secrets import DenyingSecretProvider as _FakeSecretProvider
 
 VALUE = "s3cr3t-value-42"
 
@@ -41,28 +41,6 @@ VALUE = "s3cr3t-value-42"
 #: or a provider credential at build), never by the call's own arguments
 #: (fix round 1, C-1).
 ENV_VALUE = "env-secret-99"
-
-
-class _FakeSecretProvider(SecretProvider):
-    def __init__(
-        self, secrets: dict[str, str], *, denied: frozenset[str] = frozenset()
-    ) -> None:
-        self._secrets = secrets
-        self._denied = denied
-        self.calls: list[tuple[str, object]] = []
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
-        self.calls.append((name, identity))
-        if name in self._denied:
-            return None
-        value = self._secrets.get(name)
-        return SecretStr(value) if value is not None else None
 
 
 class _EchoProvider(ToolsetProvider):

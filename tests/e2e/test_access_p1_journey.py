@@ -2,27 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
 import httpx
 import pytest
-
-_PASSWORD = "access-journey-password-123"
-
-
-@asynccontextmanager
-async def _user(client: httpx.AsyncClient, base_url: str, username: str) -> AsyncIterator[tuple[str, httpx.AsyncClient]]:
-    made = await client.post("/v1/admin/users", json={"username": username, "password": _PASSWORD, "role": "user"})
-    assert made.status_code == 201, made.text
-    user_id = made.json()["id"]
-    try:
-        async with httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(30.0, connect=10.0)) as c:
-            login = await c.post("/v1/auth/login", json={"username": username, "password": _PASSWORD})
-            assert login.status_code == 200, login.text
-            yield user_id, c
-    finally:
-        await client.delete(f"/v1/admin/users/{user_id}")
+from tests._support.e2e_sessions import logged_in_user as _user
 
 
 async def _profile_id(client: httpx.AsyncClient) -> str:

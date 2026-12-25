@@ -21,43 +21,16 @@ from primer.mcp.exposure import (
     authorized_catalogue,
     update_exposure,
 )
-from primer.model.chat import Tool, ToolCallResult
+from primer.model.chat import Tool
 from primer.model.principal import Principal
 from primer.model.tool_approval import (
     LlmApprovalConfig,
     RequiredApprovalConfig,
     ToolApprovalPolicy,
 )
+from tests._support.fake_toolsets import SysProvider as _SysProvider
 
 ADMIN = Principal(type="user", id="u", display="u", role="admin", source="local")
-
-
-class _SysProvider:
-    """Minimal ToolsetProvider stand-in for the reserved ``system`` id."""
-
-    toolset_id = "system"
-
-    def __init__(self, tools: list[Tool], roles: dict[str, str]) -> None:
-        self._tools = tools
-        self._roles = roles
-        self.calls: list[str] = []
-
-    async def list_tools(self, *, principal=None):
-        del principal
-        for tool in self._tools:
-            yield tool
-
-    async def call(self, *, tool_name, arguments, principal=None, ctx=None):
-        del arguments, principal, ctx
-        self.calls.append(tool_name)
-        return ToolCallResult(output="ok", is_error=False)
-
-    def is_yielding(self, tool_name: str) -> bool:
-        del tool_name
-        return False
-
-    def required_role(self, tool_name: str) -> str:
-        return self._roles.get(tool_name, "admin")
 
 
 class _Registry:

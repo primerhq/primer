@@ -24,6 +24,7 @@ from primer.model.provider import (
     OpenResponsesConfig,
     OpenResponsesFlavor,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 # ------------------------------------------------------------------------- #
@@ -1099,11 +1100,6 @@ class TestStreamMapping:
 from collections.abc import AsyncIterator
 
 from primer.model.except_ import ModelNotFoundError
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _patched_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:

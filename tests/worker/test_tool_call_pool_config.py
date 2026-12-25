@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 
 import pytest
 
@@ -27,6 +26,7 @@ from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 from primer.worker.turn import _CancelScope
+from tests._support.async_waits import wait_until as _until
 
 
 class _SpyAdapter(ClaimAdapter):
@@ -40,13 +40,6 @@ class _SpyAdapter(ClaimAdapter):
 
     async def on_release(self, conn, entity_id, *, outcome):
         return None
-
-
-async def _until(predicate, message: str, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, message
-        await asyncio.sleep(0.02)
 
 
 # ---- config pins ----------------------------------------------------------------------------------

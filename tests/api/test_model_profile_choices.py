@@ -22,15 +22,9 @@ from primer.model.storage import CursorPage, OffsetPage
 from primer.model.user import User
 from tests._support.agent_check_rows import agent_body
 from tests.api.conftest import app, fake_provider_registry  # noqa: F401
+from tests._support.api_rows import public as _pub
 
 _FIELDS = {"id", "description", "kind", "context_length"}
-
-def _pub(row):
-    """The row a user may use: these suites check the shape of a user's choices, so every row is public."""
-    from primer.model.access import Access
-
-    return row.model_copy(update={"access": Access(public=True)})
-
 
 
 @pytest.fixture

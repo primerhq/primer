@@ -28,7 +28,6 @@ from __future__ import annotations
 import asyncio
 import signal
 import time
-from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
@@ -36,21 +35,12 @@ import pytest_asyncio
 from tests.distributed.cluster import TestCluster
 from tests._support.smk import smk
 from primer.int.coordinator import ROLE_TIMER_SCHEDULER
+from tests.distributed.cluster import asyncpg_dsn as _asyncpg_dsn
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _asyncpg_dsn(pg_url: str) -> str:
-    p = urlparse(pg_url)
-    host = p.hostname or "localhost"
-    port = p.port or 5432
-    user = p.username or "postgres"
-    password = p.password or ""
-    db = (p.path or "/postgres").lstrip("/") or "postgres"
-    return f"postgresql://{user}:{password}@{host}:{port}/{db}"
 
 
 async def _count_holders(conn, schema: str, role: str) -> int:

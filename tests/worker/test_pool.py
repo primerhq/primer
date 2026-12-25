@@ -22,6 +22,7 @@ from primer.int.claim import ClaimKind, Lease as ClaimLease, ReleaseOutcome
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 from tests.claim._platform import platform_adapters
+from tests._support.async_waits import async_return as _async_return
 
 
 @pytest.fixture
@@ -112,11 +113,6 @@ async def test_pool_worker_id_is_unique(scheduler, engine):
     finally:
         await p1.drain_and_stop()
         await p2.drain_and_stop()
-
-
-
-async def _async_return(value):
-    return value
 
 
 # ---------------------------------------------------------------------------

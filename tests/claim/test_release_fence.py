@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.int.claim import ClaimAdapter, ClaimKind, PostReleaseWake, ReleaseOutcome
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _RecordingStorage:

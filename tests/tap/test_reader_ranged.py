@@ -17,10 +17,7 @@ from datetime import UTC, datetime
 
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from tests._support.segmented_io import ListsFiles
-
-
-def _msg_path(session_id: str) -> str:
-    return f".state/sessions/{session_id}/messages.jsonl"
+from tests._support.log_rows import messages_path as _msg_path
 
 
 def _session(sid: str) -> WorkspaceSession:

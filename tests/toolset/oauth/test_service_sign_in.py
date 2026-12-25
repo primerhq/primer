@@ -44,7 +44,6 @@ from tests.toolset.oauth._service_helpers import (
     NOW,
     OTHER_KEY,
     REDIRECT,
-    Clock,
     authorize,
     connect,
     make_toolset,
@@ -54,11 +53,6 @@ from tests.toolset.oauth._service_helpers import (
 )
 
 OTHER_REDIRECT = "http://127.0.0.1:9/v1/toolsets/kb/oauth/callback-moved"
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
 
 
 @pytest.fixture

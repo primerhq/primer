@@ -27,7 +27,7 @@ from primer.session.responder_wake_intent import (
 )
 from primer.storage import raw_generation
 from tests.conftest import _FakeStorageProvider
-from tests.session.test_dispatch import _make_lease, fake_event_bus, fake_workspace_io  # noqa: F401
+from tests.session.test_dispatch import _make_lease, fake_workspace_io  # noqa: F401
 
 
 NOW = datetime(2026, 11, 7, 10, 0, tzinfo=UTC)

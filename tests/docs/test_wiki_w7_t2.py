@@ -9,6 +9,7 @@ import pytest
 from primer.model.agent import Agent
 from primer.model.graph import Graph
 from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 AGENT_TOOLS = tuple("system__" + name for name in (
     "create_agent", "update_agent", "delete_agent", "get_agent", "find_agents", "list_agents",
@@ -36,11 +37,6 @@ GATED = {
 
 def calls(path):
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[path].body, re.S)]
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 @pytest.mark.parametrize("path", FLOWS)

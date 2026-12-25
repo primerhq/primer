@@ -24,15 +24,9 @@ import pytest
 from primer.model.chat import TextDelta
 from primer.model.workspace_session import SessionMessageKind, SessionStatus, WorkspaceSession
 from primer.session.dispatch import run_one_session_turn
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import _make_lease, fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _deps
+from tests._support.log_rows import read_records as _records
 
 
 class _BlocksInTheModelCall:
@@ -46,10 +40,6 @@ class _BlocksInTheModelCall:
         yield TextDelta(text="working on it", index=0)
         self.reached.set()
         await asyncio.Event().wait()
-
-
-def _records(io: FakeWorkspaceIO, session_id: str) -> list[dict]:
-    return [json.loads(line) for line in io.read_lines(session_id)]
 
 
 async def _flag_cancel(storage, sid: str, **changes) -> None:

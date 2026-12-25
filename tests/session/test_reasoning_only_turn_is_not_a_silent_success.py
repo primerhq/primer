@@ -20,12 +20,7 @@ import pytest
 
 from primer.model.chat import Done, Message, ReasoningDelta, TextPart
 from primer.model.workspace_session import SessionMessageKind, WorkspaceSession
-from tests.session.test_dispatch import (  # noqa: F401 (fixtures are used by name)
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import fake_workspace_io, seeded_session  # noqa: F401 (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _run
 
 

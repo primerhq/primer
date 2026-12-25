@@ -6,14 +6,7 @@ import pytest
 
 from primer.agent.tail import tail_split
 from primer.model.chat import Message, TextPart
-
-
-def _u(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
-
-
-def _a(text: str) -> Message:
-    return Message(role="assistant", parts=[TextPart(text=text)])
+from tests._support.off_golden import assistant_message as _a, user_message as _u
 
 
 def _t(text: str) -> Message:

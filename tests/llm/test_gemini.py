@@ -21,6 +21,7 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 # ------------------------------------------------------------------------- #
@@ -800,11 +801,6 @@ from primer.model.except_ import (
     ModelNotFoundError,
     RateLimitError,
 )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _patched_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:

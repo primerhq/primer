@@ -10,8 +10,6 @@ is gone and never reached its own cleanup).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.model.workspace_session import (
@@ -20,16 +18,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.workspace.session_reconcile import reconcile_sessions_to_workspace_lost
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-@pytest.fixture
-def fake_storage_provider():
-    from tests.conftest import _FakeStorageProvider
-    return _FakeStorageProvider()
+from tests._support.clock import utc_now as _now
 
 
 @pytest.mark.asyncio

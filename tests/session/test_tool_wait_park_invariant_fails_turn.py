@@ -18,7 +18,6 @@ again, as it was (the turn-log assertion of that arm); make dispatch's notifying
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 import pytest
 
@@ -37,12 +36,9 @@ from primer.observability.turn_log_writer import WorkspaceTurnLogWriter
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 
 from tests.conftest import _FakeStorageProvider
+from tests._support.clock import utc_now as _now
 
 _ARMS = ["tool_wait_agent", "tool_wait_graph", "yield_mixed"]
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class _FakeWorkspaceIO:

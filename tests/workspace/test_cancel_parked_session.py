@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -60,10 +60,7 @@ from tests.workspace.test_session_factory import (
     _cancel_deps,
 )
 from primer.worker import pool as pool_module
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _RecordingClaimEngine:

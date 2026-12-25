@@ -34,6 +34,7 @@ from primer.model.chat import (
 )
 from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
+from tests._support.off_golden import user_message as _user
 
 MODEL = ResolvedModel(
     profile_id="p", provider_id="prov", model_name="m", context_length=4096,
@@ -48,10 +49,6 @@ SOFT_AGENT = Agent(
 TOOL = Tool(id="loop_tool", description="d", toolset_id="t",
             args_schema={"type": "object", "properties": {}})
 SYSTEM = Message(role="system", parts=[TextPart(text="you are the test system")])
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 def _text(msg: Message) -> str:

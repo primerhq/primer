@@ -12,6 +12,7 @@ import pytest
 from primer.api.routers.knowledge import _SearchEnableBody
 from primer.model.collection import Collection
 from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 SEARCH = (
     "system__get_collection", "system__list_embedding_providers", "system__list_semantic_search_providers", "system__describe_tool",
@@ -31,11 +32,6 @@ GATED = {
 
 def calls(path):
     return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", repo_wiki().pages[path].body, re.S)]
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 @pytest.mark.parametrize("path", FLOWS)

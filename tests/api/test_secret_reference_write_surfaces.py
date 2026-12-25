@@ -47,6 +47,7 @@ from primer.model.workspace import WorkspaceProvider, WorkspaceTemplate
 from primer.model.user import User
 from primer.secret.store import StoreSecretProvider
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_users import as_user as _as
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 REF = "${secret:OTHER_KEY}"
@@ -121,10 +122,6 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
             yield c
     finally:
         await provider.aclose()
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 def _refused(resp: httpx.Response, *, field: str, name: str) -> None:

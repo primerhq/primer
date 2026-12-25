@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shutil
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,7 +17,6 @@ import pytest
 import pytest_asyncio
 from pydantic import SecretStr, ValidationError
 
-from primer.int.secret_provider import SecretProvider
 from primer.knowledge.git_source import GitCollectionSyncer
 from primer.knowledge.tree import DocumentTreeService
 from primer.model.access import Access
@@ -29,6 +26,8 @@ from primer.model.provider import (
     SqliteConfig, StorageProviderConfig, StorageProviderType,
 )
 from primer.storage.factory import StorageProviderFactory
+from tests._support.fake_secrets import MappedSecrets as _FakeSecrets
+from tests._support.git_repos import git as _git, make_bare as _make_bare
 
 TOKEN = "ghp_supersecret123"
 KEY = (
@@ -37,63 +36,11 @@ KEY = (
     "-----END OPENSSH PRIVATE KEY-----\n"
 )
 
-_GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": os.devnull,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "tester",
-    "GIT_AUTHOR_EMAIL": "t@example.com",
-    "GIT_COMMITTER_NAME": "tester",
-    "GIT_COMMITTER_EMAIL": "t@example.com",
-}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True, capture_output=True, text=True, env=_GIT_ENV,
-    )
-    return proc.stdout.strip()
-
-
-def _make_bare(tmp_path: Path) -> tuple[Path, Path]:
-    """A working repo pushed to a bare 'origin'; returns (work, bare)."""
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    work = tmp_path / "work"
-    bare = tmp_path / "origin.git"
-    _git(tmp_path, "init", "-q", str(work))
-    _git(work, "checkout", "-q", "-b", "main")
-    (work / "readme.md").write_text("readme v1\n")
-    (work / "docs").mkdir()
-    (work / "docs" / "guide.md").write_text("# guide v1\n")
-    (work / "notes.txt").write_text("plain text\n")
-    _git(work, "add", "-A")
-    _git(work, "commit", "-q", "-m", "initial")
-    _git(tmp_path, "init", "--bare", "-q", "--initial-branch=main", str(bare))
-    _git(work, "remote", "add", "origin", str(bare))
-    _git(work, "push", "-q", "origin", "main")
-    return work, bare
-
 
 def _commit_and_push(work: Path) -> None:
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "change")
     _git(work, "push", "-q", "origin", "main")
-
-
-class _FakeSecrets(SecretProvider):
-    def __init__(self, secrets: dict[str, SecretStr]) -> None:
-        self._secrets = secrets
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str) -> SecretStr | None:
-        return self._secrets.get(name)
 
 
 @pytest_asyncio.fixture

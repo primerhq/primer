@@ -14,30 +14,12 @@ import struct
 import zipfile
 
 import pytest
-import pytest_asyncio
 
 from primer.knowledge import importer
 from primer.knowledge.importer import import_zip
 from primer.knowledge.tree import BODY_CAP_MESSAGE, DocumentTreeService
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.model.payload_too_large import PayloadTooLargeError
-from primer.model.provider import (
-    SqliteConfig, StorageProviderConfig, StorageProviderType,
-)
-from primer.storage.factory import StorageProviderFactory
-
-
-@pytest_asyncio.fixture
-async def tree(tmp_path):
-    cfg = StorageProviderConfig(
-        provider=StorageProviderType.SQLITE,
-        config=SqliteConfig(path=tmp_path / "t.sqlite"),
-    )
-    provider = StorageProviderFactory.create(cfg)
-    await provider.initialize()
-    await provider.get_content_store().ensure_schema()
-    yield DocumentTreeService(provider)
-    await provider.aclose()
 
 
 def _zip(entries: dict[str, bytes]) -> bytes:

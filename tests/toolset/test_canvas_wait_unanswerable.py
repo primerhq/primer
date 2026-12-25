@@ -24,7 +24,7 @@ from primer.model.event import EventSubscription
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
 from primer.model.workspace_session import SessionStatus
-from primer.model.yield_ import ToolContext, YieldToWorker
+from primer.model.yield_ import YieldToWorker
 from primer.toolset.canvas import build_canvas_toolset, canvas_wait_resume
 from primer.worker.yield_resume_registry import ResumeContext
 from primer.worker.yield_runtime import classify_marker_payload
@@ -50,11 +50,6 @@ async def world() -> World:
 @pytest.fixture
 def provider(world: World):
     return build_canvas_toolset(storage_provider=world.sp, event_bus=world.bus, workspace_registry=world.registry)
-
-
-@pytest.fixture
-def ctx() -> ToolContext:
-    return ToolContext(tool_call_id="call-1", session_id="s1", workspace_id="ws-1")
 
 
 def resume_context(provider, session_id: str | None = "s1") -> ResumeContext:

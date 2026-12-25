@@ -8,17 +8,12 @@ TOOL_CALL record it points at is already durable.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 from pydantic import ValidationError
 
 from primer.model.common import dump_for_storage, stored_row_context
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 def test_record_seq_is_required() -> None:

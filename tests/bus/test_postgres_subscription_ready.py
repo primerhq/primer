@@ -9,6 +9,7 @@ import asyncio
 
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.postgres import PostgresEventBus
+from tests._support.fake_storage import PoolHolder as _Storage
 
 
 class _Conn:
@@ -39,11 +40,6 @@ class _Pool:
 
     async def release(self, conn):
         return None
-
-
-class _Storage:
-    def __init__(self, pool) -> None:
-        self.pool = pool
 
 
 async def test_ready_waits_for_the_listen_to_finish():

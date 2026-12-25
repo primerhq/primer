@@ -26,6 +26,7 @@ from primer.workspace import base_backend
 from primer.workspace.container.backend import ContainerWorkspaceBackend
 from tests.workspace.container.test_container_backend import _config, _FakeAdapter, _template
 from tests.workspace.container.test_reattach_closes_its_sandbox import WORKSPACE_ID, _CountingSandbox
+from tests._support.async_waits import until_happened as _until
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git CLI not available on PATH (SandboxStateRepo needs it)",
@@ -80,14 +81,6 @@ async def _backend(tmp_path: Path, **sandbox_kwargs):
     backend = ContainerWorkspaceBackend(_config(), adapter=adapter)
     await backend.initialize()
     return backend, adapter
-
-
-async def _until(condition, what: str) -> None:
-    for _ in range(500):
-        if condition():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError(f"never happened: {what}")
 
 
 # ---- destroy -----------------------------------------------------------------------------------------------------------------------

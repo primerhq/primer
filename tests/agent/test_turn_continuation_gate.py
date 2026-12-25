@@ -28,19 +28,12 @@ from primer.agent.loop import (
     run_agent_turn,
 )
 from primer.model.agent import Agent, AgentModel
-from primer.model.chat import (
-    Done,
-    Message,
-    ReasoningDelta,
-    StreamEvent,
-    TextDelta,
-    TextPart,
-    ToolCallEnd,
-    ToolCallStart,
-    ToolResultPart,
+from primer.model.chat import Done, Message, StreamEvent, TextDelta, TextPart, ToolResultPart
+from tests._support.fake_llms import (
+    reasoning_only_turn as _reasoning_only,
+    tool_round as _tool_round,
 )
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
+from tests._support.resolved_models import small_window_model as _model
 
 
 def _agent(
@@ -57,13 +50,6 @@ def _agent(
     )
 
 
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider",
-        model_name="m", context_length=4096, config=ModelProfileConfig(),
-    )
-
-
 class _OneToolManager:
     def is_notifying(self, tool_name: str) -> bool:
         del tool_name
@@ -76,24 +62,9 @@ class _OneToolManager:
         return ToolResultPart(id=call.id, output="ok", error=False)
 
 
-def _tool_round(n: int) -> list[StreamEvent]:
-    return [
-        ToolCallStart(id=f"tc{n}", name="loop_tool", index=0),
-        ToolCallEnd(id=f"tc{n}", arguments={}, index=0),
-        Done(stop_reason="tool_use", raw_reason="tool_use"),
-    ]
-
-
 def _answer_round(text: str = "done") -> list[StreamEvent]:
     return [
         TextDelta(index=0, text=text),
-        Done(stop_reason="stop", raw_reason="stop"),
-    ]
-
-
-def _reasoning_only() -> list[StreamEvent]:
-    return [
-        ReasoningDelta(text="let me think about it", index=0),
         Done(stop_reason="stop", raw_reason="stop"),
     ]
 

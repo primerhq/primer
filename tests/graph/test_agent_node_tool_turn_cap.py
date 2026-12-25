@@ -38,6 +38,7 @@ from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
 from tests.graph.test_agent_node_resume import _drain_until_yield, _YieldingLLM
 from tests.graph.test_workspace_executor import _make_state_repo
+from tests._resume_hook_fakes import drain as _drain
 
 CAP = 2
 
@@ -107,10 +108,6 @@ async def _build(tmp_path: Path, llm: Any, gsid: str) -> WorkspaceGraphExecutor:
         graph=_graph(), agent_resolver=agent_resolver, llm_resolver=llm_resolver,  # type: ignore[arg-type]
         state_repo=repo, graph_session_id=gsid,
     )
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 def _what_the_run_says_about_the_cap(events: list[StreamEvent], state: dict[str, Any]) -> list[str]:

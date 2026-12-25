@@ -35,14 +35,7 @@ from primer.model.graph import Graph, _AgentNodeRef, _BeginNode, _EndNode, _Stat
 from primer.model.workspace_session import GraphSessionBinding, SessionMessageKind, SessionStatus, WorkspaceSession
 from primer.session.dispatch import run_one_session_turn
 from tests.graph.test_workspace_executor import _agent, _build_executor, _make_state_repo
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    _now,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease, _now, fake_workspace_io  # noqa: F401  (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _deps
 
 

@@ -15,8 +15,6 @@ a notice. All the readers share ``is_session_terminal`` / ``closes_turn``, so on
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from primer.channel.session_relay import derive_session_final_text
@@ -24,16 +22,13 @@ from primer.session.terminals import closes_turn, is_session_terminal
 from primer.session.timeline import _turn_status, turn_windows
 from primer.session.turns import count_turn_state, has_open_turn
 from primer.session.usage import session_usage
+from tests._support.log_rows import record_lines as _lines
 
 NON_FATAL = {"message": "the model reported a problem", "code": "server_error", "fatal": False}
 
 
 def _rec(seq: int, kind: str, **payload) -> dict:
     return {"seq": seq, "kind": kind, "payload": payload, "created_at": "2026-10-08T00:00:00+00:00"}
-
-
-def _lines(records: list[dict]) -> list[str]:
-    return [json.dumps(r) for r in records]
 
 
 # user turn 1 has a non-fatal Error in the middle of its stream and then finishes; turn 2 is plain

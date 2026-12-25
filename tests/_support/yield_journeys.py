@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 
 from tests._support.mock_llm import Rule, ScriptRegistry
 from tests._support.runs import (
@@ -155,3 +156,21 @@ async def wait_for_resume(
         f"{timeout_s}s; last_turn_no={last_turn!r}; "
         f"last_body={last_body!r}"
     )
+
+
+async def _wait_for_wait_shape(
+    client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0,
+) -> dict:
+    """Poll the transcript until a ``tool_result`` carries the wait shape; return it."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while loop.time() < deadline:
+        log = await client.get(
+            f"/v1/sessions/{session_id}/messages", params={"limit": 500},
+        )
+        if log.status_code == 200:
+            shape = _wait_shape(log.json().get("items", []))
+            if shape is not None:
+                return shape
+        await asyncio.sleep(0.5)
+    pytest.fail(f"the wait shape never reached the transcript of {session_id}")

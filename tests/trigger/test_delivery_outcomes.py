@@ -32,10 +32,7 @@ from primer.model.trigger import (
 )
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.subscribers import DispatchDeps, SubscriptionDispatchResult
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _ScriptedDispatcher:

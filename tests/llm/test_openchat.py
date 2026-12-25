@@ -23,6 +23,7 @@ from primer.model.provider import (
     OpenChatConfig,
     OpenChatFlavor,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 def _make_provider(
@@ -1008,11 +1009,6 @@ from primer.model.except_ import (
     AuthenticationError,
     ModelNotFoundError,
 )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _make_openai_error(cls: type, *, status_code: int = 400, code: str | None = None):

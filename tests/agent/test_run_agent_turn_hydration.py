@@ -17,8 +17,6 @@ from typing import Any
 import pytest
 
 from primer.int.artifact_storage import ArtifactBlob
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
 
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent, AgentModel
@@ -30,6 +28,7 @@ from primer.model.chat import (
     TextDelta,
     TextPart,
 )
+from tests._support.resolved_models import small_window_model as _model
 
 
 class _MemArtifacts:
@@ -77,13 +76,6 @@ class _NoToolManager:
 
 def _agent() -> Agent:
     return Agent(id="ag", description="x", model=AgentModel(profile_id="p--m"))
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider",
-        model_name="m", context_length=4096, config=ModelProfileConfig(),
-    )
 
 
 async def _drain(agen) -> None:

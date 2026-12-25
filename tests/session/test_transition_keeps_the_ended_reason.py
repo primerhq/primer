@@ -20,13 +20,7 @@ import primer.session.dispatch as dispatch
 from primer.model.chat import Done, TextDelta
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import _make_lease, fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _StopAwareExecutor, _build_returning
 
 

@@ -2,26 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
-import httpx
-from httpx import ASGITransport
-
-from primer.auth.tokens import sign_session
 from primer.model.access import Access
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
-from primer.model.user import User
-
-
-async def _user_client(app, uid: str) -> httpx.AsyncClient:
-    user = await app.state.storage_provider.get_storage(User).create(
-        User(id=uid, username=uid, password_hash=None, created_at=datetime.now(timezone.utc), role="user")
-    )
-    c = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
-    c.cookies.set(app.state.config.auth.cookie_name, sign_session(
-        user_id=user.id, username=user.username, secret=app.state.session_secret, src="local", epoch=user.session_epoch))
-    return c
+from tests._support.api_users import user_client as _user_client
 
 
 async def test_a_reader_who_may_not_use_the_profile_gets_one_issue_and_no_provider_walk(app):

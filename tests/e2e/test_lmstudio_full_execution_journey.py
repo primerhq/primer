@@ -32,7 +32,6 @@ worker activity. This test pins the OBSERVABLE OUTPUT of a turn —
 from __future__ import annotations
 
 import asyncio
-import os
 import socket
 import sys
 from pathlib import Path
@@ -42,19 +41,16 @@ from urllib.request import Request, urlopen
 import httpx
 import pytest
 from tests._support.model_profiles import agent_model, seed_llm_provider
+from tests._support.e2e_bodies import (
+    _LM_STUDIO_API_KEY,
+    _LM_STUDIO_URL,
+    lmstudio_provider_body as _llm_provider_body,
+)
 
 
 # ---------------------------------------------------------------------------
 # LM Studio reachability gate (matches test_session_lifecycle_lmstudio.py)
 # ---------------------------------------------------------------------------
-
-# Host the user runs LM Studio on. Sourced from the environment so no
-# machine-specific address is baked into the repo; defaults to a local
-# instance. Point PRIMER_E2E_LMSTUDIO_URL at your own host to enable.
-_LM_STUDIO_URL = os.environ.get(
-    "PRIMER_E2E_LMSTUDIO_URL", "http://localhost:8080"
-).rstrip("/")
-_LM_STUDIO_API_KEY = os.environ.get("PRIMER_E2E_LMSTUDIO_TOKEN", "")
 
 _parsed = urlparse(_LM_STUDIO_URL)
 _LM_STUDIO_HOST = _parsed.hostname or "localhost"
@@ -116,20 +112,6 @@ pytestmark = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 # Seed helpers
 # ---------------------------------------------------------------------------
-
-
-def _llm_provider_body(entity_id: str, model_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "openresponses",
-        "models": [{"name": model_id, "context_length": 8192}],
-        "config": {
-            "url": f"{_LM_STUDIO_URL}/v1",
-            "api_key": _LM_STUDIO_API_KEY,
-            "flavor": "lmstudio",
-        },
-        "limits": {"max_concurrency": 1},
-    }
 
 
 def _agent_body(entity_id: str, *, provider_id: str, model_id: str) -> dict:

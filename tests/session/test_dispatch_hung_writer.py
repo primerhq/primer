@@ -27,13 +27,7 @@ from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
 from primer.observability.turn_log_writer import WorkspaceTurnLogWriter
 from primer.session import persistence
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-    seeded_session,
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease, seeded_session  # noqa: F401  (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _build_returning, _request_stop, _StopAwareExecutor
 
 HARD_BOUND_S = 30.0    # the whole body of a test: the turn runs through run_one_session_turn; it only turns a hang into a failure

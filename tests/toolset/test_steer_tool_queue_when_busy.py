@@ -16,14 +16,14 @@ import pytest
 from primer.events.recorder import EVENTS_APPENDED_KEY
 from primer.model.except_ import ConflictError
 from primer.model.principal import Principal, PrincipalRef
-from primer.model.storage import OffsetPage
-from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PendingSessionMessage, SessionStatus
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, SessionStatus
 from primer.model.yield_ import ToolContext
 from primer.mcp.server import current_actor
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
 from primer.workspace.local.state import _GitCommandError
 from tests.toolset._desc_conformance import assert_tool_conforms
+from tests._support.peer_rows import pending_messages as _pending
 
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
 INSTRUCTION = "Focus on the failing test first."
@@ -71,10 +71,6 @@ async def _steer_call(world, session_id: str, *, workspace_id: str, instruction:
 
 async def _steered_events(world):
     return await world.sp.get_event_store().read_after(0, event_type_prefix="session.steered")
-
-
-async def _pending(world) -> list[PendingSessionMessage]:
-    return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=50))).items)
 
 
 def _kinds(world, session_id: str) -> list[str]:

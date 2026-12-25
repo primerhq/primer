@@ -33,6 +33,7 @@ from primer.storage import raw_generation
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.conftest import _FakeStorageProvider
 from tests.session.test_machine_wake_replay_round2 import _row
+from tests._support.metric_reads import stale_refused_wakes as _refused
 
 
 @pytest.fixture(autouse=True)
@@ -40,10 +41,6 @@ def _fresh_metrics():
     metrics.reset_for_test()
     yield
     metrics.reset_for_test()
-
-
-def _refused() -> float:
-    return metrics.session_wake_stale_refused_total._value.get()
 
 
 async def _flip(row: WorkspaceSession, key: str, payload: dict) -> tuple[int, WorkspaceSession]:

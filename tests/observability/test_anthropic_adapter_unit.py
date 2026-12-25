@@ -27,7 +27,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import respx
-from pydantic import BaseModel, HttpUrl, SecretStr
+from pydantic import HttpUrl, SecretStr
 
 from primer.llm.anthropic import (
     ANTHROPIC_BASE_URL,
@@ -85,6 +85,8 @@ from primer.model.provider import (
     LLMProviderType,
     OpenResponsesConfig,
 )
+from tests._support.async_waits import aiter_items as _aiter
+from tests._support.fake_llms import _Schema, slow_forever as _slow_forever
 
 
 def _make_provider(
@@ -103,11 +105,6 @@ def _make_provider(
         config=AnthropicConfig(api_key=SecretStr(api_key)),
         limits=Limits(max_concurrency=max_concurrency),
     )
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _ok_events() -> list[Any]:
@@ -284,10 +281,6 @@ class TestToolTranslation:
         assert _tool_choice_to_anthropic("required") == {"type": "any"}
         assert _tool_choice_to_anthropic("none") == {"type": "none"}
         assert _tool_choice_to_anthropic("search") == {"type": "tool", "name": "search"}
-
-
-class _Schema(BaseModel):
-    answer: str
 
 
 class TestResponseFormatEmulation:
@@ -796,12 +789,6 @@ class _StallStream:
 
     async def __anext__(self) -> Any:
         await asyncio.sleep(3600)
-
-
-async def _slow_forever(event: Any) -> AsyncIterator:
-    while True:
-        await asyncio.sleep(0.005)
-        yield event
 
 
 class TestTimeouts:

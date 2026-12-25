@@ -42,16 +42,13 @@ from primer.model.graph import (
 from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import Yielded, YieldToWorker
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._resume_hook_fakes import _llm_resolver
 
 OBJ = {"type": "object"}
 
 
 async def _agent_resolver(agent_id: str):
     raise KeyError(agent_id)
-
-
-async def _llm_resolver(agent):
-    raise NotImplementedError
 
 
 def _make(graph, threads, msgs, tid, dispatcher, registry=None):

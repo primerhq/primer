@@ -10,6 +10,7 @@ from __future__ import annotations
 import socket
 
 from tests.llm.claude_code.fake_claude import fake_claude  # noqa: F401  (fixture)
+from tests._support.api_rows import register_llm_provider as _register
 
 
 def _draft(fake_claude: str) -> dict:
@@ -44,14 +45,6 @@ async def test_discovery_missing_binary_is_400_naming_host(client):
     )
     assert r.status_code == 400
     assert socket.gethostname() in r.json()["detail"]
-
-
-async def _register(client, provider_id: str, provider: str, config: dict) -> None:
-    r = await client.post(
-        "/v1/llm_providers",
-        json={"id": provider_id, "provider": provider, "config": config, "limits": {"max_concurrency": 1}},
-    )
-    assert r.status_code in (200, 201), r.text
 
 
 async def test_runtime_status_route_never_returns_email(client, fake_claude):

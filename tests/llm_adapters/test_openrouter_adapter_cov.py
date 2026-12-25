@@ -26,7 +26,6 @@ from primer.model.model_profile import ModelProfileConfig
 
 import json
 import logging
-from collections.abc import AsyncIterator
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
@@ -65,6 +64,7 @@ from primer.model.provider import (
     LLMProviderType,
     OpenRouterConfig,
 )
+from tests._support.async_waits import aiter_items as _aiter
 
 
 def _make_provider(
@@ -136,11 +136,6 @@ _HAPPY_CHUNKS: list[NS] = [
         usage=NS(prompt_tokens=1, completion_tokens=2, total_tokens=3),
     ),
 ]
-
-
-async def _aiter(items: list) -> AsyncIterator:
-    for item in items:
-        yield item
 
 
 def _make_openai_error(cls: type, *, status_code: int = 400, code: str | None = None):

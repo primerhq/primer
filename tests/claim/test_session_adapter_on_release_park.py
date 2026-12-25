@@ -10,13 +10,10 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 
-from tests.conftest import _InMemoryStorage
+from tests._support.clock import utc_now as _now
+from tests._support.fake_storage import FakeStorage
 
 pytestmark = pytest.mark.asyncio
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _make_session(session_id: str, turn_no: int = 3) -> WorkspaceSession:
@@ -28,26 +25,6 @@ def _make_session(session_id: str, turn_no: int = 3) -> WorkspaceSession:
         created_at=_now(),
         turn_no=turn_no,
     )
-
-
-class FakeStorage(_InMemoryStorage):
-    """One session row; ``updated`` lists every row the adapter wrote (its release is one field-scoped
-    ``patch_if``), ``_session`` is the stored row."""
-
-    def __init__(self, session: WorkspaceSession) -> None:
-        super().__init__(WorkspaceSession)
-        self._data[session.id] = session
-        self.updated: list[WorkspaceSession] = []
-
-    @property
-    def _session(self) -> WorkspaceSession:
-        return next(iter(self._data.values()))
-
-    async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
-        written = await super().patch_if(id, patch, where=where, set_paths=set_paths, conn=conn)
-        if written is not None:
-            self.updated.append(written)
-        return written
 
 
 @pytest.fixture

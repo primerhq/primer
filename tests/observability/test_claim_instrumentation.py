@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, UTC, timedelta
-from unittest.mock import patch
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -11,6 +10,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from primer.observability.metrics import reset_for_test
+from tests._support.metric_reads import patch_tracer as _patch_tracer
 
 
 @pytest.fixture(autouse=True)
@@ -25,13 +25,6 @@ def in_memory_tracer():
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     return provider, exporter
-
-
-def _patch_tracer(provider):
-    return patch(
-        "primer.observability.tracing.get_tracer",
-        side_effect=lambda name: provider.get_tracer(name),
-    )
 
 
 # ---------------------------------------------------------------------------

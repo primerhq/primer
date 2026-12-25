@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from primer.agent.inform import SessionInformSink
+from tests._support.fake_storage import MemArtifacts as _MemArtifacts
 
 
 class _FakeWorkspace:
@@ -21,23 +22,6 @@ class _FakeWsRegistry:
 
     async def get_workspace(self, workspace_id):
         return self._ws
-
-
-class _MemArtifacts:
-    def __init__(self):
-        from primer.int.artifact_storage import ArtifactBlob
-        self._cls = ArtifactBlob
-        self.blobs = {}
-        self._n = 0
-
-    async def put(self, *, data, mime_type, filename=None):
-        self._n += 1
-        aid = f"artifact-{self._n}"
-        self.blobs[aid] = self._cls(data=data, mime_type=mime_type, filename=filename)
-        return aid
-
-    async def get(self, aid):
-        return self.blobs.get(aid)
 
 
 class _ArtReg:

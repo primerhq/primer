@@ -35,7 +35,7 @@ from primer.session.rewind import append_rewind_marker, check_rewind_target
 from primer.worker.io_shim import _WorkspaceIOShim
 from primer.workspace.session import reconstruct_compacted_history
 from tests.agent.test_workspace_executor import _agent, _build_session, _FakeLLM, _model
-from tests.session.test_dispatch import _make_lease, fake_event_bus, fake_storage_provider  # noqa: F401
+from tests.session.test_dispatch import _make_lease  # noqa: F401
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 POSIX = pytest.mark.skipif(not Path("/usr/bin/env").exists(), reason="needs a POSIX shell for the exec tool")

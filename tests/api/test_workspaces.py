@@ -22,10 +22,7 @@ from httpx import ASGITransport
 from primer.api.app import create_test_app
 from tests._support.keep_destroyed_sessions import keep_destroyed_sessions  # noqa: F401  (the fixture)
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
-from primer.api.registries import (
-    ProviderRegistry,
-    WorkspaceRegistry,
-)
+from primer.api.registries import WorkspaceRegistry
 from primer.api.routers.workspaces import (
     WorkspaceCreateBody,
     create_workspace,
@@ -465,17 +462,6 @@ class _FakeBackend:
 @pytest.fixture
 def sp() -> _SP:
     return _SP()
-
-
-@pytest.fixture
-def pr(sp) -> ProviderRegistry:
-    return ProviderRegistry(
-        sp,  # type: ignore[arg-type]
-        llm_factory=lambda p: object(),
-        embedder_factory=lambda p: object(),
-        cross_encoder_factory=lambda p: object(),
-        toolset_factory=lambda t: object(),
-    )
 
 
 @pytest.fixture

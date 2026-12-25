@@ -29,6 +29,7 @@ from tests._support.compute_rows import (
     subscription_for_graph,
 )
 from tests.toolset.test_system_crud_guards import _call, world  # noqa: F401  (world is a fixture)
+from tests._support.tool_contexts import tool_description as _description
 
 
 async def _seed(sp, row) -> None:
@@ -139,11 +140,6 @@ async def test_an_ended_session_and_a_self_reference_do_not_block_the_graph_for_
 
 
 # ---- the descriptors tell an agent before it acts -------------------------------------------------------------------------------
-
-
-async def _description(toolset, tool_id: str) -> str:
-    descriptions = {tool.id: tool.description async for tool in toolset.list_tools()}
-    return descriptions[tool_id]
 
 
 @pytest.mark.asyncio

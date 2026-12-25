@@ -66,6 +66,7 @@ from primer.model.yield_ import ToolContext
 from primer.secret.store import StoreSecretProvider
 from primer.toolset.system import build_system_toolset
 from tests.conftest import _FakeStorageProvider
+from tests._support.api_users import as_user as _as
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 V1 = "planted-dummy-value-one"
@@ -315,10 +316,6 @@ async def client() -> httpx.AsyncClient:
         c.artifact_storage_registry = artifact_storage_registry
         c.art_captured = art_captured
         yield c
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 def _secret_body(sid: str, name: str = "MINE_KEY", value: str = V2) -> dict:

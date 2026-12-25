@@ -28,7 +28,15 @@ from primer.toolset.mcp import McpToolsetProvider
 from primer.toolset.oauth.service import LEASE_TTL, NOT_CONNECTED, ToolsetOAuthService
 from primer.toolset.oauth.store import forget_sign_in, forget_user_sign_ins, token_key
 from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401 - the fixture
-from tests.toolset.oauth._service_helpers import BINDING, KEY, REDIRECT, Clock, connect, make_toolset, target_of, token_row
+from tests.toolset.oauth._service_helpers import (
+    BINDING,
+    KEY,
+    REDIRECT,
+    connect,
+    make_toolset,
+    target_of,
+    token_row,
+)
 
 A = Person("u-a", "user")
 B = Person("u-b", "user")
@@ -49,11 +57,6 @@ def _ctx(initiated_by: PrincipalRef | None) -> ToolContext:
 
 async def _all(sp, model) -> list:
     return (await sp.get_storage(model).list(OffsetPage(offset=0, length=100))).items
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
 
 
 @pytest.fixture

@@ -22,16 +22,7 @@ from primer.model.workspace_session import (
 )
 
 # Reuse the steer suite's fixture stack (fake workspace backend + app).
-from tests.api.test_external_tools_steer import (  # noqa: F401
-    DEF,
-    _seed_agent,
-    _setup_ws,
-    app,
-    client,
-    pr,
-    sp,
-    wsr,
-)
+from tests.api.test_external_tools_steer import DEF, _seed_agent, _setup_ws, app, client, sp, wsr  # noqa: F401
 
 
 async def _seed_graph(sp, *, agent_id: str = "agent-ext") -> str:

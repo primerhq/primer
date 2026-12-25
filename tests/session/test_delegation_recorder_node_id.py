@@ -10,20 +10,8 @@ from __future__ import annotations
 
 from primer.model.chat import Done, Error, TextDelta
 from primer.session.delegation import DelegationRecorder
-
-
-class _Writer:
-    def __init__(self) -> None:
-        self.records: list = []
-
-    async def append(self, rec) -> int:
-        self.records.append(rec)
-        return len(self.records)
-
-
-class _Bus:
-    async def publish(self, key, payload) -> None:
-        return None
+from tests._support.fake_bus import SilentBus as _Bus
+from tests._support.fake_workspaces import RecordingWriter as _Writer
 
 
 def _ids(run: str, node: str | None) -> dict:
