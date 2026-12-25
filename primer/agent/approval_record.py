@@ -124,14 +124,14 @@ async def write_approval_record(
     *,
     warn_on_decision_mismatch: bool = False,
 ) -> None:
-    """Persist a record best-effort. Never raises. A failure here must not block or fail an in-progress resume (or a
-    respond request), so any exception (including a missing storage) is logged and swallowed. A record with a non-None
-    ``gate_event_key`` can legitimately lose a race against the OTHER write site for the same gate:
-    ``ToolApprovalRecord``'s unique index turns the loser's insert into a ConflictError. That is the mechanism working
-    as intended, not a failure: log it at DEBUG. ``warn_on_decision_mismatch``: set this when ``record`` is a
-    resume-time synthesised timeout/cancel verdict -- the ONE case where a losing ConflictError is NOT automatically
-    benign. When set, a ConflictError triggers an extra read of the record that won the race; if its decision disagrees
-    with this one, that disagreement is logged at ERROR with both values.
+    """Persist a record best-effort. Never raises. A failure here must not block or fail an in-progress resume, so any
+    exception (including a missing storage) is logged and swallowed. A record with a non-None ``gate_event_key`` can
+    legitimately lose a race against the OTHER write site for the same gate: ``ToolApprovalRecord``'s unique index turns
+    the loser's insert into a ConflictError. That is the mechanism working as intended, not a failure: log it at DEBUG.
+    ``warn_on_decision_mismatch``: set this when ``record`` is a resume-time synthesised timeout/cancel verdict -- the
+    ONE case where a losing ConflictError is NOT automatically benign. When set, a ConflictError triggers an extra read
+    of the record that won the race; if its decision disagrees with this one, that disagreement is logged at ERROR with
+    both values.
     """
     if storage is None:
         return

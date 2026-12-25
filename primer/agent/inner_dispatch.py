@@ -3,10 +3,7 @@
 check the INNER tool's ``required_role`` itself, or a user-role run reaches every admin tool through a role-user door.
 
 * :func:`run_principal` is the principal the run is ranked as: the context's ``initiated_by``, else
-  :meth:`PrincipalRef.unattributed`. A call with no context or a context that names no initiator is an unknown caller,
-  and an unknown caller never clears an admin floor.
-* :func:`inner_role_refusal` is the ``forbidden`` refusal when that principal does not rank at or above the inner tool's
-  role.
+  :meth:`PrincipalRef.unattributed`. An unknown caller never clears an admin floor.
 * :func:`dispatch_inner_tool` refuses, or calls the inner provider with the caller's OWN :class:`ToolContext`,
   unchanged, and the principal string that context carries, never one a model chose.
 """

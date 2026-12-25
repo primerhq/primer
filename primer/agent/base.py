@@ -1,6 +1,5 @@
 """Shared base class for agent executors. The :class:`_BaseAgentExecutor` is intentionally non-public; concrete
-executors are :class:`primer.agent.AgentExecutor` (chat threads) and :class:`primer.agent.WorkspaceAgentExecutor`
-(workspace-backed).
+executors are :class:`primer.agent.AgentExecutor` and :class:`primer.agent.WorkspaceAgentExecutor`.
 
 The base class owns:
 

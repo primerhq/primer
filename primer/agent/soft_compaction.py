@@ -4,8 +4,7 @@
 guard rebuilds the anchored view of the history, applies the recorded edits, renders the anchors, estimates the outgoing
 prompt, and appends the warning note while the estimate is at or above the agent's soft trigger and below the hard
 trigger - and while no context edit of the turn has freed nothing: once an edit is refused (or leaves the estimate no
-lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. Only the note comes
-and goes, and nothing it adds is stored.
+lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again.
 """
 
 from __future__ import annotations
@@ -100,12 +99,11 @@ class SoftCompactionGuard:
     executors with the turn's anchored history, the model's usable context (``effective_budget``), how many of the
     prompt's leading messages are system messages, the hard trigger as a percentage (``None`` on runs without automatic
     compaction) and the executor's ``persist`` callback. The guard keeps the turn's recorded edits in the list it was
-    given (a successful edit appends the persisted one) and answers the ``ctx__`` tools against its newest view.
-    ``next_anchor`` is the anchor stream's next number at the turn's start: the current turn's messages are anchored
-    too, from the first call they appear in, continuing the stream. A number, once shown, never changes within the turn:
-    the loop only appends to the prompt, so the turn's messages keep their identity across calls and the guard numbers
-    the new tail. Once a context edit of the turn frees nothing (it is refused, or the estimate after it is not lower
-    than before it), the guard stops adding the note for the rest of the turn.
+    given (a successful edit appends the persisted one) and answers the ``ctx__`` tools against its newest view. A
+    number, once shown, never changes within the turn: the loop only appends to the prompt, so the turn's messages keep
+    their identity across calls and the guard numbers the new tail. Once a context edit of the turn frees nothing (it is
+    refused, or the estimate after it is not lower than before it), the guard stops adding the note for the rest of the
+    turn.
     """
 
     def __init__(
@@ -435,9 +433,7 @@ def build_soft_turn(
     history ALREADY persisted before the turn. The current turn's messages are anchored too, from the first call they
     appear in, continuing the stream; a run has no other writer, so the numbers are final. A stored summary PAST the
     region -- one made when the turn's own messages were counted, as when a parked node's resume re-renders its input --
-    stands up a slot the turn's numbers jump over, so they are the same after a park and resume. ``turn_edits`` starts
-    as the run's stored edits; the guard appends the turn's own, so ``turn_edits[len(stored_edits):]`` are the new ones
-    to save with the turn (or to hand to the next park).
+    stands up a slot the turn's numbers jump over, so they are the same after a park and resume.
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
     # The stream the guard continues: the region's slots plus the stored summaries at or inside the region. A stored

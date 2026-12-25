@@ -4,9 +4,7 @@
   compaction: it reduces the tool results in the OUTGOING prompt (the S3 pruning primitive, forced) so a carried result
   that was itself the reason the call overflowed cannot overflow the replay too. Everything it reduces has ALREADY RUN,
   so its placeholders say so;
-* :func:`reduce_for_persist` is what a FAILED turn writes into the history instead of the raw results: the form the
-  model last saw, cut further when it is still large. The raw output stays in the event log; persisting it raw would let
-  the next turn overflow on it and wedge the session.
+* :func:`reduce_for_persist` is what a FAILED turn writes into the history instead of the raw results.
 """
 
 from __future__ import annotations

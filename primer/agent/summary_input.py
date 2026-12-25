@@ -3,7 +3,6 @@ call overflow, and nothing summarises. :func:`reduce_summary_input` shrinks the 
 and says what it did so the compaction marker can record it:
 
 1. **Shed tool results**, largest first, to a placeholder that says the output was left out of the summariser's input.
-   The call/result envelope stays.
 2. **Fold**, when that is still too large: the head is split at unit boundaries into at most :data:`MAX_CHUNKS` chunks
    of at most ``chunk_tokens`` each; the first is summarised, and each later call is sent the summary so far and the
    next chunk. Nothing is ever sent that does not fit.
@@ -109,7 +108,7 @@ def size_summariser_input(
     overflowed did not fit the overflow is explained and the head is reduced to that; when it says the call fitted, the
     provider counted more than we did and the head is reduced to :data:`PROVIDER_COUNTED_MORE` of our count.
     ``head_known_to_fit``: an earlier round of a tool loop was accepted with the head and the schemas in it, so the head
-    alone, text only, fits: it is never cut below its own size.
+    alone fits: it is never cut below its own size.
     """
     room = window - summary_tokens - frame
     target = int(safety * room)

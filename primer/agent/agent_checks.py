@@ -3,8 +3,7 @@ builder's ``crud`` toolset. The rule is the question ``/status`` already asks, a
 it:
 
 * ``model.profile_id`` must name a stored ModelProfile (code ``model_profile_not_found``, field ``model.profile_id``);
-* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A toolset resolves when it
-  is an in-process built-in or a stored Toolset row. ``search`` is a stored row, not a built-in.
+* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``).
 * when the check is given a provider registry (the REST route is), a scoped tool id whose tool name the toolset does not
   list is refused (code ``tool_not_found_in_toolset``, field ``tools``). On an UPDATE only the ids the update NEWLY
   names are checked.
