@@ -306,7 +306,7 @@ async def test_the_parks_own_reply_stays_for_its_resume_and_a_jobs_goes_to_the_j
     await parked.answer(await parked.row(), 0)
     read = await parked.row()
     handed = await forward_task_wakes(read, parked.jobs)
-    assert handed == {leaf_key_for(parked.key(0))}
+    assert [read.parked_state["resume_event_payloads"][leaf]["event_key"] for leaf in handed] == [parked.key(0)]
     await parked.park_again(read, handed)
 
     row = await parked.row()
