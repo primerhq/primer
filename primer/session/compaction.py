@@ -1,24 +1,17 @@
-"""On-demand compaction for sessions: the guards and the marker write.
+"""On-demand compaction for sessions: the guards and the marker write. The LLM call itself is injected rather than
+imported, so this module stays unit-testable without a provider and the router keeps the FastAPI-shaped work (resolving
+the agent, the profile and the client).
 
-The LLM call itself is injected rather than imported, so this module
-stays unit-testable without a provider and the router keeps the
-FastAPI-shaped work (resolving the agent, the profile and the client).
+Compaction is append-only like everything else in the log: the marker carries the summary and the span it replaces, and
+the read-time walk folds the rows before it. Nothing is deleted, so the event history survives for audit while the
+prompt shrinks.
 
-Compaction is append-only like everything else in the log: the marker
-carries the summary and the span it replaces, and the read-time walk
-folds the rows before it. Nothing is deleted, so the event history
-survives for audit while the prompt shrinks.
-
-The marker's seq is RESERVED, not seeded from a read (S2a PR-5b, D-A1-02):
-the summarising call takes seconds and a steer can land in that window,
-run a turn and park. The caller re-reads the row under the session's
-lifecycle lock and reserves ``last_seq + 1`` with a guarded ``patch_if``
-(the idle-unparked guard plus ``last_seq == the row just read``,
-``primer.session.seq_reservation``); a rejection means the row moved, so
-NOTHING is written and the caller answers 409 (a retry re-summarises).
-The reservation is the row's ``last_seq`` write, so there is no later
-whole-row write: the old whole-row write of the row read before the
-summariser repeated the steer's seq and erased its park columns.
+The marker's seq is RESERVED, not seeded from a read: the summarising call takes seconds and a steer can land in that
+window, run a turn and park. The caller re-reads the row under the session's lifecycle lock and reserves ``last_seq +
+1`` with a guarded ``patch_if`` (the idle-unparked guard plus ``last_seq == the row just read``,
+``primer.session.seq_reservation``); a rejection means the row moved, so NOTHING is written and the caller answers 409
+(a retry re-summarises). The reservation is the row's ``last_seq`` write, so there is no later whole-row write: the old
+whole-row write of the row read before the summariser repeated the steer's seq and erased its park columns.
 """
 
 from __future__ import annotations
@@ -77,15 +70,11 @@ class CompactionOutcome:
 
 
 def guard_compactable(row: WorkspaceSession) -> None:
-    """Raise unless this session can be compacted right now.
+    """Raise unless this session can be compacted right now. Idle-only: a parked session is mid-turn and its resume
+    still needs the history the fold would replace.
 
-    Idle-only, and strictly wider than the chat guard was: chat had no
-    parks, but a parked session is mid-turn and its resume still needs
-    the history the fold would replace.
-
-    A graph binding is rejected outright. Graph internals see graph
-    state rather than session history, so there is no conversation for
-    a graph-bound session to compact.
+    A graph binding is rejected outright. Graph internals see graph state rather than session history, so there is no
+    conversation for a graph-bound session to compact.
     """
     if getattr(row.binding, "kind", None) == "graph":
         raise ConflictError(
@@ -105,17 +94,12 @@ _IDLE_UNPARKED: Mapping[str, Sequence[Any]] = {"turn_status": ["idle"], "parked_
 
 
 async def summarise_session_history(*, history: list, run_compaction: Any) -> Any:
-    """Phase 1, no lock and no storage: run the injected summariser on ``history``.
+    """Phase 1, no lock and no storage: run the injected summariser on ``history``. ``run_compaction`` is an async
+    callable taking the history and returning an object with summary_text, tokens_before, tokens_after and optionally
+    model_name.
 
-    ``run_compaction`` is an async callable taking the history and
-    returning an object with summary_text, tokens_before, tokens_after
-    and optionally model_name. The router supplies the real one (it
-    resolves the agent, the profile and the client); injecting it keeps
-    the provider wiring out of this module and the path testable in
-    milliseconds. The route runs this phase OUTSIDE the session's
-    lifecycle lock: the call takes seconds, and holding the lock that
-    long would queue every Cancel, Stop, steer, pause and switch of the
-    session behind it.
+    The route runs this phase OUTSIDE the session's lifecycle lock: the call takes seconds, and holding the lock that
+    long would queue every Cancel, Stop, steer, pause and switch of the session behind it.
     """
     result = await run_compaction(history)
     if not result.summary_text:
@@ -238,12 +222,10 @@ async def compact_session(
     reload_history: Any = None,
     sessions: Any,
 ) -> CompactionOutcome:
-    """Summarise ``history`` and append the marker that folds it (both phases).
-
-    The route splits the phases instead: the summariser runs outside the session's lifecycle lock
-    and :func:`append_compaction_marker` under it. A caller that composes both without the lock
-    still gets the fenced reservation (the fence is the guarantee, the lock is the discipline);
-    ``sessions`` is the storage of the session row.
+    """Summarise ``history`` and append the marker that folds it (both phases). The route splits the phases instead: the
+    summariser runs outside the session's lifecycle lock and :func:`append_compaction_marker` under it. A caller that
+    composes both without the lock still gets the fenced reservation (the fence is the guarantee, the lock is the
+    discipline); ``sessions`` is the storage of the session row.
     """
     result = await summarise_session_history(history=history, run_compaction=run_compaction)
     return await append_compaction_marker(
