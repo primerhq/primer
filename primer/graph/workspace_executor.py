@@ -836,17 +836,11 @@ provider_registry: Any | None = None,
             # Inherit the parent's per-superstep fan-out cap (BE5).
             max_parallel_nodes=self._max_parallel_nodes,
             artifact_storage=self._artifact_storage,
-            # A subgraph node's child graph runs WITHIN the same session turn as its parent - inherit turn_no unchanged,
-            # same reasoning as a nested subagent call (see run_agent_turn's own turn_no docstring).
+            # The child graph runs inside the parent's session turn, so it keeps the turn number.
             turn_no=self._turn_no,
-            # tool_calls_as_claims_enabled is deliberately HARDCODED OFF for subgraph children, NOT inherited - a
-            # subgraph child's ToolWaitPark propagates out of its own invoke() (via _stream_subgraph_node's `async for`
-            # / `await`) into the PARENT's _stream_node's OWN `except ToolWaitPark` arm, where `node` is the
-            # _GraphNodeRef dispatching the SUBGRAPH, not an _AgentNodeRef - the arm's `isinstance(node, _AgentNodeRef)`
-            # guard raises "structurally impossible" RuntimeError from INSIDE the except block. That RuntimeError
-            # propagates out of _stream_node uncaught by any sibling except clause, killing the asyncio.Task before it
-            # ever queues a _NodeDone - the superstep's `while done_count < len(tasks)` consumer then blocks forever
-            # waiting for a sentinel that will never arrive.
+            # Off whatever the parent's setting: only an agent node's round has somewhere to park, so a
+            # round raised by a subgraph node's child ends its task without a sentinel and the superstep
+            # waits forever. A child graph's calls run inside the turn.
             tool_calls_as_claims_enabled=False,
         )
         # bind_coalesce_state (boundary d) is post-construction, not a
