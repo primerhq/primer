@@ -97,7 +97,7 @@ def _cancelled(io: FakeWorkspaceIO) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_a_stop_of_a_round_answers_every_call_and_leaves_the_session_waiting(monkeypatch) -> None:
-    pool, deps, provider, session, executor, persisted, io = await _world(monkeypatch)
+    pool, deps, provider, session, executor, persisted, io = await _world(monkeypatch, agent_phase="executing")
 
     outcome = await coordinator.stop_round(pool, deps, session)
 
@@ -111,6 +111,7 @@ async def test_a_stop_of_a_round_answers_every_call_and_leaves_the_session_waiti
     assert [(await jobs.get(tid)).state for tid in (QUEUED, RUNNING)] == [ToolCallTaskState.FAILED] * 2
     row = await provider.get_storage(WorkspaceSession).get(SID)
     assert (row.status, row.interrupt_requested) == (SessionStatus.WAITING, False)
+    assert row.agent_phase is None  # the jobs' phase: the console would go on showing a running tool
     assert row.resumed_park_at == row.parked_at
     assert _cancelled(io) == ["operator_interrupt"]
 
