@@ -1462,13 +1462,7 @@ def _partition_notifying(
 
 
 async def _may_become_jobs(calls: list[ToolCallPart], tool_manager: ToolExecutionManager) -> bool:
-    """No call is the caller's own to answer and, inside a graph node, none may wait."""
-    from primer.graph._node_identity import current_graph_node_id
-
-    if current_graph_node_id() is not None:
-        # shortcut: the job runner builds a session's agent only, so a graph node's job cannot wait yet; rounds with a
-        # call that may wait stay in the turn until it can build a node's agent.
-        return all([await tool_manager.is_task_claim_safe(call) for call in calls])
+    """No call is the caller's own to answer."""
     return not any([await tool_manager.is_client_side(call) for call in calls])
 
 
