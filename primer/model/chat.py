@@ -739,8 +739,8 @@ class Tool(Describeable):
         exclude=True,
         description=(
             "True for a tool that only reads: it changes nothing a sibling call of the same batch could observe or depend on. Declared at the "
-            "make_tool call site; the loop may run a batch made only of such calls concurrently when WorkerConfig.parallel_readonly_tool_calls "
-            "is on (and the calls have no approval policy and do not yield). In-memory metadata only; excluded from serialization."
+            "make_tool call site; the loop may run a batch made only of such calls concurrently when tool jobs or "
+            "WorkerConfig.parallel_readonly_tool_calls are on (and the calls have no approval policy and do not yield). In-memory metadata only; excluded from serialization."
         ),
     )
     independent: bool = Field(
