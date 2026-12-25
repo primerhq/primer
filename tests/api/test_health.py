@@ -18,7 +18,7 @@ async def test_health_returns_ok(client) -> None:
 
 @pytest.mark.asyncio
 async def test_health_surfaces_scheduler_alive(client, app) -> None:
-    """/v1/health includes scheduler.alive + scheduler.metrics (spec §14)."""
+    """/v1/health includes scheduler.alive + scheduler.metrics."""
     response = await client.get("/v1/health")
     assert response.status_code == 200
     body = response.json()
@@ -84,7 +84,7 @@ async def test_health_surfaces_worker_pool_in_flight_capacity(client) -> None:
 async def test_health_worker_pool_capacity_falls_back_to_scheduler_registry(
     app, client,
 ) -> None:
-    """01a063c3: an API-only process (no local WorkerPool) must not
+    """An API-only process (no local WorkerPool) must not
     report capacity=null just because worker pods, not this pod, own
     the pool — that rendered as the dashboard's literal 'of ? capacity'.
     Capacity instead sums the durable scheduler registry's live
@@ -321,7 +321,7 @@ async def test_health_stays_200_while_the_database_is_down(app, client) -> None:
 
 
 # ---------------------------------------------------------------------------
-# workspaces.local: the topology rule for local-provider workspaces (ticket 01a1072f)
+# workspaces.local: the topology rule for local-provider workspaces
 # ---------------------------------------------------------------------------
 
 

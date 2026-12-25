@@ -1,4 +1,4 @@
-"""``has_open_turn`` reads its window in ORDER (ticket 01a11cc7): a terminal that comes before the first open input closes nothing.
+"""``has_open_turn`` reads its window in ORDER: a terminal that comes before the first open input closes nothing.
 
 It used to compare two totals, inputs against terminals, so a terminal at the front of the window (the claim adapter's release marker is written at
 the very seq the failure exit moved the drain cursor to) cancelled out an input that arrived after it and the window read as closed while that input

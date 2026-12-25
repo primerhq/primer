@@ -1,4 +1,4 @@
-"""``tests/_support/in_lock_deadline.InLockDeadline`` proves what it claims (review of #554).
+"""``tests/_support/in_lock_deadline.InLockDeadline`` proves what it claims.
 
 The helper replaces a wall-clock deadline in the tests of the in-lock writers. It is only worth anything if a code path that does NOT bound its
 I/O by ``mutation_lock.IN_LOCK_IO_TIMEOUT_S`` cannot pass: ``apply_queued_binding_switch`` swallows every ``Exception`` and carries on, so a

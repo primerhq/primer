@@ -1,4 +1,4 @@
-"""``Agent.use_workspace_instructions`` over REST, on a REAL SQLite store (pivot P2, Task 16).
+"""``Agent.use_workspace_instructions`` over REST, on a REAL SQLite store.
 
 An agent opts out of its workspace's agents.md with this flag (``primer/workspace/instructions.py``). The route is the generic agent CRUD
 router, so the field rides on the model; what these tests pin is that it is stored, served and kept, and that an agent row written before

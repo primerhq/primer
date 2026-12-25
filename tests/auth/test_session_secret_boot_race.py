@@ -1,4 +1,4 @@
-"""GS-14: processes booting a fresh install together end with ONE session secret (real SQLite).
+"""Processes booting a fresh install together end with ONE session secret (real SQLite).
 
 The secret signs cookies and, without ``PRIMER_ENCRYPTION_KEY``, keys the box that seals MCP OAuth tokens, so every process must use the stored
 value. The store writes a secret only when none is stored, and the resolver returns what the database holds after its write.

@@ -30,7 +30,7 @@ T0 = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
 INPUT = "call_tool crud__delete_agent operator"
 USER = PrincipalRef(type="user", id="u1", display="u1", role="user", source="local")
 ADMIN = PrincipalRef(type="user", id="u9", display="root", role="admin", source="local")
-#: The no-session (MCP) caller's token: its user owns ws-1, so the plain-restart access guard (P2 T6) passes.
+#: The no-session (MCP) caller's token: its user owns ws-1, so the plain-restart access guard passes.
 TOKEN = Principal(type="user", id="tok-1", display="tok-1", role="user", source="local", user_id="u1")
 
 
@@ -41,7 +41,7 @@ def _ctx(session_id: str = "ses-a", workspace_id: str = "ws-1", initiated_by: Pr
 async def _world(*, sender_hops: int = 0, sender_workspace: str = "ws-1"):
     """A world with the calling session ``ses-a``: a user's agent session whose turn was started by a message ``sender_hops`` hops from a person."""
     world = make_world(with_bus=True)
-    # The access guard (P2 T6) asks the sender's person's full on the TARGET's workspace row: the row must exist and name that person.
+    # The access guard asks the sender's person's full on the TARGET's workspace row: the row must exist and name that person.
     await seed_workspace(world, "ws-1", owners=["u1"])
     await seed_session(
         world, sid="ses-a", workspace_id=sender_workspace, binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER,
@@ -81,7 +81,7 @@ async def _assert_untouched(world, sid: str, before: dict, *, workspace_id: str 
 
 
 async def test_a_hop_limited_user_agent_cannot_restart_an_admins_cancelled_session_in_another_workspace():
-    """Audit G7-01: every guard the restart bypassed would refuse this call; the first one that applies (the access level) answers it, as for an unknown id."""
+    """Every guard the restart bypassed would refuse this call; the first one that applies (the access level) answers it, as for an unknown id."""
     world = await _world(sender_hops=MAX_PEER_HOPS)
     target = await seed_session(
         world, sid="ses-x", workspace_id="ws-2", status=SessionStatus.ENDED, ended_reason="cancelled", initiated_by=ADMIN, turn_no=2, created_at=T0,
@@ -201,7 +201,7 @@ async def test_a_restart_and_a_message_share_the_senders_allowance():
 
 
 async def test_a_session_in_one_workspace_may_restart_a_session_in_a_workspace_its_person_writes():
-    """The prime-reaches-everything rule is gone (access-control P2 T6): what decides it is the sender's person's level on the target's
+    """The prime-reaches-everything rule is gone: what decides it is the sender's person's level on the target's
     workspace, and the sender's own workspace being the default one changes nothing."""
     world = await _world(sender_workspace="ws-prime")
     await seed_workspace(world, "ws-2", owners=["u1"])  # the sender's person (u1) holds full on the target's workspace
@@ -246,7 +246,7 @@ async def test_a_session_cannot_restart_itself():
 
 async def test_a_restart_with_no_calling_session_is_a_plain_restart_that_never_reopens_a_cancelled_session():
     """No session stands behind a no-session tool call: an operator's Cancel sticks against it (only the REST Restart reopens). The call still
-    acts as its token's user (access-control P2 T6), so the plain-restart access guard asks that user's full on the workspace. Any other ended
+    acts as its token's user, so the plain-restart access guard asks that user's full on the workspace. Any other ended
     session restarts as before: no prefix, no sender, a fresh chain."""
     world = make_world(with_bus=True)
     await seed_workspace(world, "ws-1", owners=["u1"])

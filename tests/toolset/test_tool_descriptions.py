@@ -96,7 +96,7 @@ def _build_providers():
         build_workspace_ext_toolset(
             storage_provider=_FakeStorageProvider(),
         ),
-        # canvas (pivot P5): the longest descriptions of any toolset, so the anatomy is worth holding it to.
+        # canvas: the longest descriptions of any toolset, so the anatomy is worth holding it to.
         build_canvas_toolset(storage_provider=_FakeStorageProvider()),
         build_system_toolset(
             storage_provider=system_sp,  # type: ignore[arg-type]

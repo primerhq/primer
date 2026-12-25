@@ -1,4 +1,4 @@
-"""Self-repair REST routes (spec 5.5 and 5.9, plan Task 6): the remote-action preference, the applied patches and the status, all admin only.
+"""Self-repair REST routes: the remote-action preference, the applied patches and the status, all admin only.
 
 The preference singleton is seeded the way the lifespan seeds it (``_bootstrap_self_repair``); the patch routes drive a real
 :class:`PatchStore` rooted at a temporary package directory, swapped onto ``app.state`` the way the lifespan constructs it.

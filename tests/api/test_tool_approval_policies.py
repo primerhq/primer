@@ -230,7 +230,7 @@ async def test_create_for_a_toolset_the_platform_does_not_run_is_422_naming_the_
 
 @pytest.mark.asyncio
 async def test_a_policy_on_the_external_scope_is_422_saying_external_tools_are_never_gated(client):
-    """Audit G6-10: ``external`` is the scope of the tools a caller supplies with an invocation. The caller answers them itself, so the gate never
+    """``external`` is the scope of the tools a caller supplies with an invocation. The caller answers them itself, so the gate never
     consults a policy for them: a row for that id would be stored and gate nothing, the mistake the toolset check exists to refuse."""
     r = await client.post(
         "/v1/tool_approval_policies",

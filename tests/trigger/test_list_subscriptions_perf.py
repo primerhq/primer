@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: ``list_subscriptions`` reach-checks batch the targets, one read per distinct target session and workspace, not per row.
+"""PERF-T10 perf: ``list_subscriptions`` reach-checks batch the targets, one read per distinct target session and workspace, not per row.
 
 The reach answer (a subscription whose target workspace the caller holds no full on is left out of the list, as if it did not
 exist) is pinned by ``tests/toolset/test_workspace_tools_access.py::test_subscription_visibility_follows_the_callers_full_not_the_default_workspace``

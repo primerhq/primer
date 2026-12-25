@@ -1,4 +1,4 @@
-"""``oauth.resource_uri`` must be on the MCP server's own origin (audit G4-07).
+"""``oauth.resource_uri`` must be on the MCP server's own origin.
 
 The resource indicator is what the authorization server mints the token for. A ``resource_uri`` on another origin would ask for a token meant for
 another server and send it to this one. Every toolset write refuses it with a 422 whose error names the field: the REST create and update (the

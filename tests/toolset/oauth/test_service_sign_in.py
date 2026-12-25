@@ -183,7 +183,7 @@ async def test_start_uses_the_configured_scopes_and_resource(svc, mock_oauth_mcp
 
 
 async def test_a_resource_uri_on_another_origin_starts_nothing(svc, mock_oauth_mcp):
-    """Audit G4-07: every write refuses such a resource_uri; a row stored before that rule cannot start a sign-in or connect either, so no token is
+    """Every write refuses such a resource_uri; a row stored before that rule cannot start a sign-in or connect either, so no token is
     requested for another server's resource."""
     for resource in ("https://r.example/x", mock_oauth_mcp.base_url + "/x"):              # another origin; a sibling path of this one
         browser = make_toolset(mock_oauth_mcp.mcp_url, oauth={"resource_uri": resource})
@@ -265,7 +265,7 @@ async def test_complete_after_ten_minutes_is_invalid_state(svc, kb, store, clock
 
 
 async def test_only_the_browser_that_started_the_sign_in_can_finish_it(svc, kb, store, mock_oauth_mcp):
-    """Audit G4-01: the state alone is not enough. A callback without the starting browser's nonce, or with another one, is invalid_state, writes
+    """The state alone is not enough. A callback without the starting browser's nonce, or with another one, is invalid_state, writes
     nothing and does NOT spend the sign-in: the browser that started it still finishes it."""
     start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
     back = authorize(start.authorize_url)
@@ -489,7 +489,7 @@ async def test_disconnect_of_a_toolset_that_is_not_connected_is_a_no_op(svc, kb,
 
 
 async def test_a_sign_in_started_before_a_disconnect_cannot_reconnect_after_it(svc, kb, store, mock_oauth_mcp, fake_storage_provider):
-    """Audit G4-06: the admin clicks Reconnect (a pending sign-in), abandons the provider's page, then clicks Disconnect. The abandoned consent,
+    """The admin clicks Reconnect (a pending sign-in), abandons the provider's page, then clicks Disconnect. The abandoned consent,
     completed within its ten minutes (by anyone holding the authorize URL), must not connect the toolset again: Disconnect ends the pending
     sign-ins too."""
     assert (await connect(svc, kb)).state == "connected"
@@ -520,7 +520,7 @@ async def test_forget_removes_everything_of_one_toolset(svc, kb, store):
     assert await store.purge_pending("kb", now=NOW + timedelta(days=1)) == 0
 
 
-# ---- the shapes the deleted tests pinned (audit G4-18) ---------------------------------------------------------------------------------------------------------------------
+# ---- the shapes the deleted tests pinned ---------------------------------------------------------------------------------------------------------------------
 
 
 async def test_a_legacy_server_signs_in_and_refreshes_without_a_resource(svc, kb, target, store, mock_oauth_mcp):
@@ -634,7 +634,7 @@ def test_redirect_uri(fake_storage_provider, box):
 async def test_no_token_code_or_verifier_reaches_the_log(caplog, svc, kb, store, mock_oauth_mcp, fake_storage_provider):
     caplog.set_level(logging.DEBUG)
     # configure_logging (tests/test_log.py, earlier in the same process) pins httpcore and httpx at INFO; the root level alone would leave their
-    # DEBUG traces, where a token or a code would show, out of the checked log (audit G4-19).
+    # DEBUG traces, where a token or a code would show, out of the checked log.
     for name in ("httpcore", "httpx"):
         caplog.set_level(logging.DEBUG, logger=name)
     start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)

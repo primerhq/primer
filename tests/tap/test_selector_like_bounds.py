@@ -1,4 +1,4 @@
-"""G6-4: a tap selector's LIKE pattern is bounded in size and time, and matched off the event loop.
+"""A tap selector's LIKE pattern is bounded in size and time, and matched off the event loop.
 
 ``GET /v1/workspaces/{id}/tap?selector=`` (user tier) and the ``workspace_tap`` MCP tool evaluate the ``events`` predicate in
 memory. ``LIKE`` turned ``%`` into ``.*`` under stdlib ``re``, so ``%a%a%a%a%!`` grew polynomially with the value (0.75 s at
@@ -68,7 +68,7 @@ class _Provider:
 
         self.store = _InMemoryStorage(WorkspaceSession)
         self._workspaces = _InMemoryStorage(Workspace)
-        # The single public row the tap guard asks the caller's read on (access-control P2 T6).
+        # The single public row the tap guard asks the caller's read on.
         self._workspaces._data[_WID] = Workspace(
             id=_WID, name=_WID, template_id="tpl", provider_id="local-1", created_at=_NOW, phase="running",
             runtime_meta=WorkspaceRuntimeMeta(url=f"ws://{_WID}", token="t"),
@@ -289,7 +289,7 @@ async def test_the_sse_stream_ends_with_a_named_error_frame_when_the_budget_runs
 
 
 
-# ---- round 2: M3 the drain matches only what the limit asks for; L9 a LIKE compiles once per selector; L1 the executor ----
+# ---- M3 the drain matches only what the limit asks for; L9 a LIKE compiles once per selector; L1 the executor ----
 
 
 def _counting_eval(monkeypatch) -> list[int]:

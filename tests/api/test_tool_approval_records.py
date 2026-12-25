@@ -147,7 +147,7 @@ async def test_records_list_filter_by_session_id_no_match(client, app):
 
 @pytest.mark.asyncio
 async def test_records_list_filter_by_gate_event_key(client, app):
-    """01a068da: a caller that has the event key in hand (e.g.
+    """A caller that has the event key in hand (e.g.
     confirming a just-submitted decision landed) can look it up directly
     rather than paging through session_id history to find it."""
     await _seed(app)

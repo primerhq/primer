@@ -1,4 +1,4 @@
-"""A nested subagent parked under an invoked child graph continues before its node resumes (ticket 01a10b54-6264).
+"""A nested subagent parked under an invoked child graph continues before its node resumes.
 
 Shape: agent A calls ``invoke_graph(G1)``; G1's agent node calls ``invoke_agent(B)``; B parks on a leaf (an ``ask_user`` or an
 ``_approval`` gate). The session parks with ONE frame, the ``GraphFrame`` of G1, and G1's checkpoint carries the node's pending

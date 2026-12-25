@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) characterization: what the tool catalogues answer today, pinned before the per-row work becomes concurrent.
+"""PERF-T10 characterization: what the tool catalogues answer today, pinned before the per-row work becomes concurrent.
 
 ``GET /v1/tools/catalogue`` (flat) and ``GET /v1/tools`` (grouped) keep their observable contract: built-ins first in the one list's order, user rows in storage order, a toolset whose provider the registry cannot run is skipped (flat) or reported ``available: false`` with a reason (grouped) without blanking the rest of the catalogue, and a row the caller holds no level on shows only its public tools with no auth block.
 

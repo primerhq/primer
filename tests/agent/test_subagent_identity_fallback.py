@@ -147,7 +147,7 @@ async def test_a_resumed_subagent_runs_as_its_parent_session_never_as_what_the_p
 @pytest.mark.parametrize("parent, runs", [(ADMIN, True), (None, False)], ids=["admin-session", "session-that-names-no-initiator"])
 async def test_the_parent_sessions_own_rank_decides(parent: PrincipalRef | None, runs: bool) -> None:
     """The control (an admin's session still runs an admin tool, so the refusals above are not a builder that refuses everything) and a session
-    row that names no initiator, which the session's own turn runs as an unattributed user (A-20): so does its subagent."""
+    row that names no initiator, which the session's own turn runs as an unattributed user: so does its subagent."""
     rec = _Recorder({"admin_x": "admin"})
     manager = await _services(rec, parent).build_subagent_toolmanager(_context(None))
 

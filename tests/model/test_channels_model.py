@@ -185,7 +185,7 @@ def test_discord_config_enable_dms_toggles():
 
 
 def test_the_served_mask_passes_the_token_rules_for_the_restore_and_nothing_else_does():
-    """Audit G2-01: the exact mask a GET serves passes each token validator (the update restores the stored token and then
+    """The exact mask a GET serves passes each token validator (the update restores the stored token and then
     judges it); a tail-form mask or any other non-token is still refused."""
     from primer.common.url_userinfo import MASK
     from primer.model.channel import TelegramChannelProviderConfig

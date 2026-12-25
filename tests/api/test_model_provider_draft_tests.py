@@ -182,7 +182,7 @@ async def test_gemini_draft_lists_embed_content_models(client) -> None:
 @pytest.mark.asyncio
 @respx.mock
 async def test_googles_400_for_a_bad_gemini_key_is_the_key_message(client) -> None:
-    """What Google answers for a bad key: HTTP 400, INVALID_ARGUMENT, reason API_KEY_INVALID (audit G2-19); the 401 below
+    """What Google answers for a bad key: HTTP 400, INVALID_ARGUMENT, reason API_KEY_INVALID; the 401 below
     is the other shape the probe still maps."""
     body = {"error": {
         "code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT",

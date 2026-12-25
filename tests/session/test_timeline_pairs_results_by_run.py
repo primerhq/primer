@@ -1,4 +1,4 @@
-"""The timeline pairs a TOOL_RESULT with the call of its own RUN (ticket 01a11cd4).
+"""The timeline pairs a TOOL_RESULT with the call of its own RUN.
 
 ``_tree`` (``primer/session/timeline.py``) kept the calls of a turn in one map keyed by ``(node_id, scoped call id)`` and paired a result with ``calls[(node_id, call_id)]``. The recorder
 numbers a delegated run's scoped ids from a counter of its own (``x:tool:1:1`` for the run's first call), so a delegated call and its parent's, or the calls of two runs that overlap,

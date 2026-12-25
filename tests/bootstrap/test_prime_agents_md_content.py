@@ -1,4 +1,4 @@
-"""The content the platform ships as prime's agents.md (pivot plan P4, task 22): the management-plane text.
+"""The content the platform ships as prime's agents.md: the management-plane text.
 
 ``test_prime_agents_md.py`` pins the mechanics (seeded when absent, never overwritten, the reset rewrites it). This file pins
 the text itself: short enough for every prime agent's context on every turn, the sections of the design in order, and every

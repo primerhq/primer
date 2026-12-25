@@ -303,7 +303,7 @@ async def _gated_ssr(emb, store, drop_gate: asyncio.Event, at_drop: asyncio.Even
 
 
 async def test_a_same_config_double_click_gives_one_backfill_and_two_200s(sp):
-    """Round 3: two same-config enables in flight before either's comparison
+    """Two same-config enables in flight before either's comparison
     completes. The loser re-reads the row inside the lock and answers the
     winner's current state (200); comparing the row it read BEFORE the lock
     (pre-write, search None) would answer 409 on a double-click."""
@@ -339,7 +339,7 @@ async def test_a_same_config_double_click_gives_one_backfill_and_two_200s(sp):
 
 
 async def test_an_original_config_re_enable_during_a_different_config_run_conflicts(sp):
-    """Round 3: the collection carried cfg1; cfg2 is enabled and runs; a
+    """The collection carried cfg1; cfg2 is enabled and runs; a
     re-enable with the ORIGINAL cfg1 lands while that run goes. The loser
     compares the row inside the lock (cfg2) and answers the conflict; the
     pre-lock read (cfg1) would wrongly answer 200."""
@@ -373,7 +373,7 @@ async def test_an_original_config_re_enable_during_a_different_config_run_confli
 
 
 async def test_a_disable_landing_while_an_enable_holds_the_lock_ends_disabled(sp):
-    """Round 3: the disable takes the same lock around its cancel and its
+    """The disable takes the same lock around its cancel and its
     write, so an enable mid-flight cannot start a backfill the disable's
     cancel misses. The disable that lands while the winner holds the lock
     ends disabled, with no backfill left running."""

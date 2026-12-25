@@ -74,7 +74,7 @@ class TestDiscoverGeminiModels:
 
         # The probe hits /v1beta/models with the key in the
         # x-goog-api-key header, never in the URL: httpx logs every
-        # request URL at INFO (SEC-06).
+        # request URL at INFO.
         req = route.calls.last.request
         assert req.url.path == "/v1beta/models"
         assert req.headers["x-goog-api-key"] == "test-key-123"

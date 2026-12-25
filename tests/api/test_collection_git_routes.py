@@ -111,7 +111,7 @@ async def _get(env: _Env, cid: str) -> Collection:
 
 
 # ---------------------------------------------------------------------------
-# create with a source runs the first sync inline (ruling 1)
+# create with a source runs the first sync inline
 # ---------------------------------------------------------------------------
 
 
@@ -137,7 +137,7 @@ async def test_create_with_source_runs_first_sync_inline(env):
     assert coll.source.state.status == "idle"
     docs = await _collection_doc_paths(env, CID)
     assert "readme" in docs and "docs/guide" in docs
-    # the schedule is armed from the create body (ruling 3)
+    # the schedule is armed from the create body
     assert coll.next_fire_at is not None
     assert coll.next_fire_at > datetime.now(UTC)
 
@@ -273,7 +273,7 @@ async def _collection_doc_paths(env: _Env, cid: str) -> set[str]:
 
 
 # ---------------------------------------------------------------------------
-# POST /sync (ruling 2): inline, report + state, 409 while one runs
+# POST /sync: inline, report + state, 409 while one runs
 # ---------------------------------------------------------------------------
 
 
@@ -313,7 +313,7 @@ async def test_sync_route_refuses_a_collection_without_a_source(env):
 
 
 # ---------------------------------------------------------------------------
-# POST /push (ruling 4): direct, read-only 403, non-FF 409
+# POST /push: direct, read-only 403, non-FF 409
 # ---------------------------------------------------------------------------
 
 
@@ -370,7 +370,7 @@ async def test_push_route_non_fast_forward_is_a_409_conflict(env):
 
 
 # ---------------------------------------------------------------------------
-# arming next_fire_at on update (ruling 3)
+# arming next_fire_at on update
 # ---------------------------------------------------------------------------
 
 
@@ -438,7 +438,7 @@ async def test_update_that_keeps_the_schedule_preserves_next_fire_at(env):
 
 
 # ---------------------------------------------------------------------------
-# push containment (fix round 1, C1), the push's sync lock (I1), source state (M1)
+# push containment (fix round 1, C1), the push's sync lock (I1), source state
 # ---------------------------------------------------------------------------
 
 
@@ -457,7 +457,7 @@ async def test_push_route_answers_409_while_the_sync_lock_is_held(env):
 
 
 async def test_push_route_refuses_a_meta_path_that_escapes_the_repository(env, tmp_path):
-    """C1: a document's client-set meta.git.path that leaves the repository fails the push with a 400
+    """A document's client-set meta.git.path that leaves the repository fails the push with a 400
     naming the document; nothing outside the repository is written."""
     await _seed_writable(env, CID)
     await env.client.post(
@@ -478,7 +478,7 @@ async def test_push_route_refuses_a_meta_path_that_escapes_the_repository(env, t
 
 
 async def test_create_with_a_client_set_source_state_drops_the_copy(env):
-    """M1: the source state is platform-managed; a create that sets it drops the copy (the first sync
+    """The source state is platform-managed; a create that sets it drops the copy (the first sync
     runs inline and records the platform's own state)."""
     r = await env.client.post(
         "/v1/collections",
@@ -501,7 +501,7 @@ async def test_create_with_a_client_set_source_state_drops_the_copy(env):
 
 
 async def test_update_keeps_the_stored_source_state(env):
-    """M1: a whole-row PUT with a forged source state keeps the stored state."""
+    """A whole-row PUT with a forged source state keeps the stored state."""
     await _seed_writable(env, CID)
     stored = (await _get(env, CID)).source.state
     body = (await _get(env, CID)).model_dump(mode="json")

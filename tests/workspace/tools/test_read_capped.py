@@ -135,7 +135,7 @@ async def test_a_window_past_eof_returns_empty(tmp_path: Path) -> None:
 async def test_a_single_huge_line_returns_its_head_cut_with_a_note(
     tmp_path: Path,
 ) -> None:
-    """Round 2: a 20 MiB file that is ONE line (no newline at all) must
+    """A 20 MiB file that is ONE line (no newline at all) must
     return quickly with the HEAD of that line and a note that the line
     was cut -- round 1 read the whole line into memory before the cap
     check ran and returned empty plus '0 lines shown'."""
@@ -167,7 +167,7 @@ async def test_a_single_huge_line_returns_its_head_cut_with_a_note(
 async def test_a_long_line_in_the_middle_does_not_hide_later_lines(
     tmp_path: Path,
 ) -> None:
-    """Round 2: a 2 MiB line in the middle of a normal file must not
+    """A 2 MiB line in the middle of a normal file must not
     swallow the lines after it -- a later window (offset past the big
     line) still returns exactly its own lines, and a window starting AT
     the big line serves its head, cut and named."""
@@ -198,7 +198,7 @@ async def test_a_long_line_in_the_middle_does_not_hide_later_lines(
 
 
 async def test_the_cap_is_measured_in_encoded_bytes(tmp_path: Path) -> None:
-    """Round 2: the cap is measured on the ENCODED result, so non-ASCII
+    """The cap is measured on the ENCODED result, so non-ASCII
     text (2 bytes per char in UTF-8) cannot return ~4x the cap the way
     character counting did."""
     path = tmp_path / "accented.txt"
@@ -294,7 +294,7 @@ _SLACK = 300  # the two notes plus rounding
 async def test_a_huge_line_after_other_lines_stays_within_the_cap(
     tmp_path: Path,
 ) -> None:
-    """Round 4: 40,000 bytes of ``a``, a newline, then a 1 MiB ``b`` line
+    """40,000 bytes of ``a``, a newline, then a 1 MiB ``b`` line
     returned ~91 KB (the huge line was cut to the FULL cap, ignoring what
     the first line already used)."""
     path = tmp_path / "after.txt"
@@ -313,7 +313,7 @@ async def test_a_huge_line_after_other_lines_stays_within_the_cap(
 async def test_a_huge_non_ascii_line_after_other_lines_stays_within_the_cap(
     tmp_path: Path,
 ) -> None:
-    """Round 4: the same with 2-byte characters."""
+    """The same with 2-byte characters."""
     path = tmp_path / "after-utf8.txt"
     path.write_text("\u00e9" * 20_000 + "\n" + "\u00e8" * (512 * 1024))
 
@@ -330,7 +330,7 @@ async def test_a_huge_non_ascii_line_after_other_lines_stays_within_the_cap(
 async def test_a_huge_third_line_with_a_small_limit_stays_within_the_cap(
     tmp_path: Path,
 ) -> None:
-    """Round 4: ``limit=3`` after two short lines whose third line is
+    """``limit=3`` after two short lines whose third line is
     huge returned ~51,231 bytes."""
     path = tmp_path / "third.txt"
     path.write_bytes(b"a" * 30_000 + b"\n" + b"b" * 10 + b"\n" + b"c" * (1024 * 1024))
@@ -348,7 +348,7 @@ async def test_a_huge_third_line_with_a_small_limit_stays_within_the_cap(
 async def test_a_first_line_only_huge_file_still_returns_its_head(
     tmp_path: Path,
 ) -> None:
-    """Round 4: the first line has the whole cap as room, so its head is
+    """The first line has the whole cap as room, so its head is
     about the cap (the number prefix counts against it)."""
     path = tmp_path / "first.txt"
     path.write_bytes(b"q" * (1024 * 1024))

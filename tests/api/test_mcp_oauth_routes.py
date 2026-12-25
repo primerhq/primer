@@ -13,7 +13,7 @@ from tests.api.test_require_user_admin import _login, _seed
 from tests.toolset.oauth._service_helpers import authorize, connect, make_toolset, target_of
 
 
-#: The cookie the start answer sets to bind the sign-in to the browser that started it (audit G4-01).
+#: The cookie the start answer sets to bind the sign-in to the browser that started it.
 BINDING_COOKIE = "primer_mcp_oauth"
 
 
@@ -153,7 +153,7 @@ def _set_cookie_of(response, name: str) -> str:
 
 
 async def test_the_start_answer_binds_the_sign_in_to_the_browser(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """Audit G4-01: the start answer sets a short-lived HttpOnly, SameSite=Lax cookie, scoped to the callback path, that the callback requires. Lax is
+    """The start answer sets a short-lived HttpOnly, SameSite=Lax cookie, scoped to the callback path, that the callback requires. Lax is
     what lets it arrive: the provider sends the browser back with a cross-site, top-level GET."""
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
     await _login_as(raw_client, oauth_app, "admin")
@@ -178,7 +178,7 @@ async def test_the_binding_cookie_is_secure_behind_https(raw_client, oauth_app, 
 
 
 async def test_a_callback_without_the_binding_cookie_is_invalid_state_and_spends_nothing(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """Audit G4-01: anyone who obtains the authorize URL (a browser history, a shared link, a provider-side log) can complete it with their own account
+    """Anyone who obtains the authorize URL (a browser history, a shared link, a provider-side log) can complete it with their own account
     at the provider. Without the cookie of the browser that started the sign-in the callback is refused, the pending sign-in is NOT spent (so the
     admin's own callback still works), and no token is written."""
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
@@ -305,7 +305,7 @@ async def test_disconnect_is_for_whoever_may_use_the_toolset_not_admin_only(raw_
 
 
 async def test_disconnect_deletes_the_tokens(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """The admin's Disconnect ends the admin's own browser sign-in (access-control P5 Task 2); the shared row of another sign-in is not theirs."""
+    """The admin's Disconnect ends the admin's own browser sign-in; the shared row of another sign-in is not theirs."""
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={})
     await _store(oauth_app, toolset)
     admin = Person("u-admin", "admin")
@@ -357,7 +357,7 @@ async def test_the_catalogue_carries_the_auth_state(raw_client, oauth_app, mock_
 
 
 async def test_a_rest_listing_sends_the_signed_in_users_token(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """The auth middleware makes the signed-in user the acting person (access-control P5 Task 1), so a REST listing of a browser-OAuth toolset
+    """The auth middleware makes the signed-in user the acting person, so a REST listing of a browser-OAuth toolset
     sends that user's own token, never the admin's that is stored beside it."""
     ts = make_toolset(mock_oauth_mcp.mcp_url, oauth={})
     ts.access = Access(grants={"u-user": "read"})

@@ -1,4 +1,4 @@
-"""``POST /v1/web_search_providers/_test`` and ``/v1/web_fetch_providers/_test`` do not echo the draft's key (ticket 01a12010, #686).
+"""``POST /v1/web_search_providers/_test`` and ``/v1/web_fetch_providers/_test`` do not echo the draft's key.
 
 Both routes build the adapter from the typed draft and return its failure text with a 200. The header adapters refuse a key h11 would reject (every padded form of
 ``BAD_KEYS``, the same eight the tools are tested over), and every keyed adapter scrubs a provider's text before it cuts it. The adapter the route builds is pointed at a loopback

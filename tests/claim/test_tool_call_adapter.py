@@ -1,4 +1,4 @@
-"""Unit tests for ToolCallClaimAdapter (Phase 3 stage 7a, 01a0518b).
+"""Unit tests for ToolCallClaimAdapter.
 
 Mirrors tests/claim/test_session_adapter.py's shape (eligibility_sql, entity_indexes, on_release
 scenarios against a storage double). The double is the shared in-memory ``Storage`` fake, which

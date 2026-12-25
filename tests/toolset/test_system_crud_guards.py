@@ -96,7 +96,7 @@ class TestUnmanagedRowsPassThroughTheTools:
         sp, toolset, _ = world
         model, body, entity_id = MANAGED_KINDS[kind]
         if kind == "agent":
-            # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does (A-09).
+            # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does.
             profile_id = body()["model"]["profile_id"]
             await sp.get_storage(ModelProfile).create(_profile(profile_id, model_name="claude-sonnet-4-6"))
 
@@ -177,7 +177,7 @@ class TestReservedIds:
     )
     async def test_a_toolset_cannot_take_a_built_in_toolset_id(self, world, builtin) -> None:
         """The registry answers these ids from its own providers before it reads storage, so a stored row under one is a ghost
-        (ADM-08). The REST route and this tool refuse the same set."""
+        . The REST route and this tool refuse the same set."""
         sp, toolset, _ = world
 
         is_error, answer = await _call(toolset, "create_toolset", entity={**_toolset_body(), "id": builtin})

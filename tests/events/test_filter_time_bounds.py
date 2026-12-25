@@ -1,4 +1,4 @@
-"""G6-11: an event filter's regex fields and its rego expr are bounded in time.
+"""An event filter's regex fields and its rego expr are bounded in time.
 
 Both tiers run in the shared, leader-elected dispatcher. A ``regex`` field matcher ran under stdlib ``re`` with no bound, and
 an ``expr`` ran rego-cpp's backtracking ``regex.match`` (about x10 per 4 more characters) on the dispatcher's own thread.
@@ -125,7 +125,7 @@ async def test_the_dispatcher_awaits_a_slow_expr_off_its_loop(tmp_path):
         await sp.aclose()
 
 
-# ---- round 2, M2: a stuck worker answers every expr at once --------------------------------------------------------------
+# ---- A stuck worker answers every expr at once --------------------------------------------------------------
 
 
 async def test_while_the_worker_is_stuck_every_expr_answers_at_once_with_one_warning(caplog):

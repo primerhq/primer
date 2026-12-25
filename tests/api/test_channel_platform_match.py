@@ -1,10 +1,10 @@
-"""A channel's ``provider`` must be the platform of the ChannelProvider it names, on create AND on update (ticket 01a1139e).
+"""A channel's ``provider`` must be the platform of the ChannelProvider it names, on create AND on update.
 
 docs/agents/channels.md said "``provider`` must match the referenced provider's platform" but nothing enforced it: through the REST
 route a slack channel under a discord provider, and a telegram one under a slack provider, were stored with a 201. REST now answers 422
 naming both platforms and nothing is stored or changed; the system tool's tests are in ``tests/toolset/test_system_validators.py``.
 
-Two REST PUT behaviour changes are pinned here (the lead's ruling): a PUT that moves a channel to another platform than its provider is
+Two REST PUT behaviour changes are pinned here: a PUT that moves a channel to another platform than its provider is
 refused, and so is a PUT that names a provider that does not exist (today the route checks neither on update).
 """
 

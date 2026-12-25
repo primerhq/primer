@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: listing my SSO identities resolves the provider names in one query, not one ``get`` per identity.
+"""PERF-T10 perf: listing my SSO identities resolves the provider names in one query, not one ``get`` per identity.
 
 The route's answer is pinned by ``tests/api/test_sso_flow.py`` (only the caller's identities; a deleted
 provider tolerated with the raw id as display name; the row shape) and stays green through the change.

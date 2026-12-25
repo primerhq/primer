@@ -157,7 +157,7 @@ def test_other_uses_of_u_are_left_alone(command: str) -> None:
     assert _scrub_text(command) == command
 
 
-# --- review of the first version (PR 577): the rules leaked through shapes they claimed to cover -------------------------------------------------
+# --- review of the first version: the rules leaked through shapes they claimed to cover -------------------------------------------------
 
 
 def test_a_capital_p_port_flag_does_not_eat_the_anchor_of_the_password_that_follows() -> None:

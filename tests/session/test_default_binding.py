@@ -1,4 +1,4 @@
-"""Resolving a session's initial binding (S1 P5 Task 28).
+"""Resolving a session's initial binding.
 
 A session created without naming an agent falls back to the system
 default. With no default configured it is REJECTED rather than guessing

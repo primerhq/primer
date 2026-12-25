@@ -23,7 +23,7 @@ from tests.worker.test_child_graph_repark_three_gates import G, SID, _scenario
 
 
 async def _ws(app) -> None:
-    """The workspace row the respond route gates on (P2 Task 3): bob and alice hold full on it, so the gate
+    """The workspace row the respond route gates on: bob and alice hold full on it, so the gate
     clears and the gate's own approver spec decides each decision."""
     await app.state.storage_provider.get_storage(Workspace).create(
         Workspace(id="ws-1", template_id="tpl-1", provider_id="local-1", created_at=datetime.now(UTC),

@@ -1,4 +1,4 @@
-"""01a05935 item 3: fan-out agent-node siblings must not share turn history.
+"""Fan-out agent-node siblings must not share turn history.
 
 _stream_agent_node's live-dispatch path is covered end-to-end by
 tests.graph.test_spec_b_end_to_end (3 concurrent broadcast workers, each
@@ -145,7 +145,7 @@ async def test_resume_agent_node_persists_history_under_the_instance_id() -> Non
         role="tool", parts=[ToolResultPart(id="tc-1", output="yes")],
     )
 
-    # 01a06933: _resume_agent_node is an async generator now (forwards the
+    # _resume_agent_node is an async generator now (forwards the
     # resumed turn's own events instead of discarding them) - drain it;
     # the final NodeOutput isn't this test's concern (out_holder unused).
     out_holder: dict = {}

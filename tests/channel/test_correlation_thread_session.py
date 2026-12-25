@@ -1,4 +1,4 @@
-"""S6 P3: the correlation store maps threads to sessions.
+"""The correlation store maps threads to sessions.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5. A record with
 kind="session" and tool_call_id=None is a thread mapping; the same record

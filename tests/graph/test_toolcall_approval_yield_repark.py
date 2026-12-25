@@ -65,14 +65,14 @@ def _build_graph() -> Graph:
 @pytest.mark.asyncio
 async def test_approved_yielding_toolcall_reparks_on_real_event() -> None:
     """Approve a yielding tool_call node -> the resume RE-PARKS on the
-    tool's own event key (phase 2), it does NOT mark the node failed."""
+    tool's own event key, it does NOT mark the node failed."""
     graph = _build_graph()
 
     approval_yield = Yielded(
         tool_name="_approval",
         event_key="tool_approval:sid:tc-sleep",
     )
-    # The real tool's own yield (phase 2): a timer event, NOT an approval.
+    # The real tool's own yield: a timer event, NOT an approval.
     real_event_yield = Yielded(
         tool_name="workspace_ext__sleep",
         event_key="timer:tc-sleep",
@@ -80,11 +80,11 @@ async def test_approved_yielding_toolcall_reparks_on_real_event() -> None:
     )
 
     async def first_dispatcher(node, arguments):
-        # Phase 1: the approval gate fires.
+        # The approval gate fires.
         raise YieldToWorker(approval_yield, tool_call_id="tc-sleep")
 
     async def approved_yielding_dispatch(node, arguments, bypass_approval=False):
-        # Phase 2: approved -> the real tool runs and yields for its event.
+        # Approved -> the real tool runs and yields for its event.
         raise YieldToWorker(real_event_yield, tool_call_id="tc-sleep")
 
     thread_storage: _InMemoryStorage[GraphThread] = _InMemoryStorage(GraphThread)
@@ -123,7 +123,7 @@ async def test_approved_yielding_toolcall_reparks_on_real_event() -> None:
         executor2.resume_from_checkpoint(payload)
     )
 
-    # Phase 2: the resume RE-PARKED on the tool's real event key - no
+    # The resume RE-PARKED on the tool's real event key - no
     # failure event, no tool_execution_failed node output.
     assert repark is not None, "approved yielding tool should re-park, not error"
     assert repark.yielded.event_key == "timer:tc-sleep"

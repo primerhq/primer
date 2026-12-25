@@ -1,4 +1,4 @@
-"""Tool.tool_class: the NOTIFYING tool class (S3 spec section 3)."""
+"""Tool.tool_class: the NOTIFYING tool class."""
 
 from __future__ import annotations
 

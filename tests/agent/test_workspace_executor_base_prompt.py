@@ -1,4 +1,4 @@
-"""The session's launch-time base prompt leads the session's system prompt, and the compactor never sees it (Wiki First W4).
+"""The session's launch-time base prompt leads the session's system prompt, and the compactor never sees it.
 
 ``base_prompt`` is written once, at create, and the executor prepends it
 ahead of the agent's own prompt and the workspace fragment (U4). Because

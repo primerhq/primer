@@ -1,4 +1,4 @@
-"""Voice resolution order: agent override then global default (S4 P1 Task 11)."""
+"""Voice resolution order: agent override then global default."""
 
 from __future__ import annotations
 

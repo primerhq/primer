@@ -216,7 +216,7 @@ _TOOL_ROUND_LINES = (
 async def test_usage_turns_counts_turns_and_model_calls_counts_model_calls(
     client: httpx.AsyncClient, app, fake_storage_provider,
 ):
-    """01a1138d: one user turn with one tool round used to read ``turns: 2``."""
+    """One user turn with one tool round used to read ``turns: 2``."""
     await _seed_session(fake_storage_provider, "s-3")
     await _seed_agent_and_profile(fake_storage_provider)
     ws = _FakeWorkspace()

@@ -252,7 +252,7 @@ class TestReadSessionSince:
 
 
 # ---------------------------------------------------------------------------
-# read_record_by_seq (Phase 3 stage 7a, 01a0518b)
+# read_record_by_seq
 # ---------------------------------------------------------------------------
 
 
@@ -327,7 +327,7 @@ class TestReadBatch:
             cursor=cursor,
             limit=100,
         )
-        # s1: seq>1 → 2,3 ; s2: seq>0 → 1,2 ; stable order by session then seq.
+        # Seq>1 → 2,3 ; s2: seq>0 → 1,2 ; stable order by session then seq.
         by_session = {}
         for e in events:
             by_session.setdefault(e.session_id, []).append(e.class_)

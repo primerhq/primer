@@ -67,7 +67,7 @@ async def test_register_auth_disabled_returns_problem_without_user_or_session(
 @pytest.mark.asyncio
 async def test_register_first_user_gets_admin_role(client, fake_storage_provider):
     """Single-user v1 always registers exactly one operator account —
-    Layer 1 RBAC (Task 2) promotes that first account to admin so
+    Layer 1 RBAC promotes that first account to admin so
     there's always at least one admin after first boot."""
     resp = await client.post(
         "/v1/auth/register",
@@ -273,7 +273,7 @@ async def test_status_has_user_after_register(client):
 
 @pytest.mark.asyncio
 async def test_status_returns_role_and_must_change(client):
-    # First registered user becomes role="admin" (Task 2); registration
+    # First registered user becomes role="admin"; registration
     # auto-logs-in so the status probe is authenticated.
     await client.post(
         "/v1/auth/register",
@@ -409,7 +409,7 @@ async def test_change_password_clears_must_change_flag(client, app):
     user.must_change_password = True
     await storage.update(user)
 
-    # Sanity: the flag now surfaces via /auth/status (Task 3).
+    # Sanity: the flag now surfaces via /auth/status.
     pre = await client.get("/v1/auth/status")
     assert pre.json()["must_change_password"] is True
 

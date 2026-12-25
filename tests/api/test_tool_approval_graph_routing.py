@@ -1,4 +1,4 @@
-"""REST routing for concurrent graph approval gates (01a06b82 / 01a06c94).
+"""REST routing for concurrent graph approval gates.
 
 A graph superstep can suspend on SEVERAL approval gates in the same park
 (e.g. two fan-out siblings, each awaiting its own decision). Before the

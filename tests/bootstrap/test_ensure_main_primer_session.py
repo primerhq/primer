@@ -1,8 +1,8 @@
-"""The per-user main primer session (pivot plan P2 task 6, lead ruling 3).
+"""The per-user main primer session.
 
 The default workspace's main primer session is NOT seeded at boot: each user has their own, made on demand by the
 ensure route (``POST /v1/workspaces/{id}/main_session``) and created AS the caller, so it runs at exactly the caller's
-rank (A-20). This file pins the function the route calls: it returns the caller's own open (status not ``ended``)
+rank. This file pins the function the route calls: it returns the caller's own open (status not ``ended``)
 session bound to the ``primer`` agent on the workspace, or creates one as the caller when they have none. The id is
 ``main_session_id(workspace_id, n)`` with the smallest free ``n``: two concurrent calls pick the same id, so at most
 one of them wins the create and its ``ConflictError`` re-reads the row and returns the winner's.
@@ -347,7 +347,7 @@ async def test_an_api_token_of_the_same_person_is_its_own_principal(prime_sp) ->
 
 @pytest.mark.asyncio
 async def test_a_demoted_admin_gets_their_own_main_session_back(prime_sp) -> None:
-    """Re-pinned (review of #853, round 2): this used to hand a demoted admin a NEW main session, because their steer of the old, admin-recorded
+    """Re-pinned: this used to hand a demoted admin a NEW main session, because their steer of the old, admin-recorded
     one was refused. A live request may always act on a session its own account started (``may_drive(own_session=True)``, N1), and the session's
     runs execute at the caller's current role, so the lookup keeps their own session, as for any other role change."""
     from primer.bootstrap.prime import ensure_main_primer_session

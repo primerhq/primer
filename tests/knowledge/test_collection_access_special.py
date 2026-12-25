@@ -64,7 +64,7 @@ async def sp(tmp_path) -> AsyncIterator[SqliteStorageProvider]:
 
 
 async def _materialise(sp) -> None:
-    """The ``_internal_*`` rows an install keeps from the removed internal-collections bootstrap (D18): private, system, admin-only."""
+    """The ``_internal_*`` rows an install keeps from the removed internal-collections bootstrap: private, system, admin-only."""
     for entity_type, coll_id in INTERNAL_COLLECTION_IDS.items():
         await sp.get_storage(Collection).create(
             Collection(id=coll_id, description=f"Reserved internal collection for {entity_type} semantic search.", system=True)
@@ -226,7 +226,7 @@ async def test_an_agent_made_private_leaves_the_map_and_one_made_public_joins_it
 
 
 async def test_a_public_row_names_no_private_row_it_references(sp):
-    """Review finding 5: a public profile's provider and pool members, and a public agent's profile, are named in the public map only when that
+    """A public profile's provider and pool members, and a public agent's profile, are named in the public map only when that
     row is public too; a private one is "a private provider" / "a private profile", never its id."""
     from primer.model.model_profile import ModelProfile
     from primer.model.provider import LLMProvider

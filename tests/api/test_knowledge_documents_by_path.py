@@ -1,4 +1,4 @@
-"""Route tests for the path-addressed document API (Task 11).
+"""Route tests for the path-addressed document API.
 
 These exercise GET/PUT/DELETE/list/move on
 ``/v1/collections/{cid}/documents`` over a REAL sqlite provider, because

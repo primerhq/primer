@@ -1,4 +1,4 @@
-"""Recording a user's interaction with the canvas: the checks, the fenced write, canvas.event and the tap frame (pivot P5, Task 7)."""
+"""Recording a user's interaction with the canvas: the checks, the fenced write, canvas.event and the tap frame."""
 
 from __future__ import annotations
 
@@ -239,7 +239,7 @@ _NAME_RULE = "an emit name is 1 to 64 letters, digits, _ . : or -, and does not 
     ("viz", "set_value", {"value": "x" * 1001}, "invalid_value", "a value is at most 1000 characters"),
     ("viz", "set_value", {"value": float("inf")}, "invalid_value", "value must be JSON: no NaN or infinity"),
     ("viz", "set_value", {"value": 10**30}, "invalid_value", "number is out of range"),
-    # a float of 1e15 or more: Postgres JSONB reads 1e16 and up back as an int, so it is refused like an int of 16 digits (#790 review)
+    # a float of 1e15 or more: Postgres JSONB reads 1e16 and up back as an int, so it is refused like an int of 16 digits
     ("viz", "set_value", {"value": 1e16}, "invalid_value", "number is out of range"),
     ("viz", "emit", {"name": "go", "data": {"n": [1e15]}}, "invalid_value", "number is out of range"),
     ("player", "play", {"position": -1}, "invalid_value", "a position is 0 to 86400 seconds"),
@@ -362,7 +362,7 @@ async def test_the_eleventh_waking_event_in_a_minute_is_refused(world_with_playl
 
 
 async def test_the_silent_events_of_a_minute_are_capped():
-    """The lead's ruling 3 on S6 (audit G8-04): an event that does not wake the agent is capped at MAX_SILENT_EVENTS_PER_MINUTE a
+    """The lead's ruling 3 on S6: an event that does not wake the agent is capped at MAX_SILENT_EVENTS_PER_MINUTE a
     session; the next is refused with its own code and nothing is written, announced or framed."""
     now = [NOW]
     w = await _world(clock=lambda: now[0])
@@ -691,7 +691,7 @@ async def test_mark_seen_is_one_fenced_patch_of_its_own_fields(world_with_playli
 
 
 async def test_mark_events_seen_marks_exactly_those_events(world_with_playlist):
-    """G8-07: events read out of order wait in seen_ahead; the pointer moves over them once the events before them are read."""
+    """Events read out of order wait in seen_ahead; the pointer moves over them once the events before them are read."""
     w = world_with_playlist
     for _ in range(4):
         await _event(w, "play", "click")
@@ -813,7 +813,7 @@ async def test_a_canvas_deleted_under_an_event_refuses_it(world_with_playlist):
 
 async def test_an_event_is_announced_in_the_workspace_the_canvas_names_never_the_callers(world_with_playlist):
     """The non-admin event feed is read per workspace, and ``canvas.event`` carries what a user typed: a caller's wrong workspace id
-    must not put it on another workspace's feed (#790 review)."""
+    must not put it on another workspace's feed."""
     w = world_with_playlist                                    # the canvas of s1 lives in ws-1
     ev = await w.service.record_event(session_id="s1", workspace_id="ws-2", element="genre", kind="change", value="Lo-fi", by="alice")
     [logged] = await w.events("canvas.event")

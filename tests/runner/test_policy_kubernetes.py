@@ -1,4 +1,4 @@
-"""``check_kubernetes_template`` is the machine's gate on a Kubernetes workspace template (spec 5.8).
+"""``check_kubernetes_template`` is the machine's gate on a Kubernetes workspace template.
 
 Every refusal names the setting it came from, so the owner can find the line in ``runner.yaml`` that said no. Each
 rule has a control (allowed) and a refused case.

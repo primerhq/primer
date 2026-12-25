@@ -1,4 +1,4 @@
-"""Task 9 -- MCP request-entry RBAC gates.
+"""MCP request-entry RBAC gates.
 
 * ``_make_mcp_auth_gate`` no longer rejects a ``restricted`` caller (via
   ``state.actor``) at connect time -- only anonymous callers are refused

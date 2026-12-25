@@ -1,13 +1,13 @@
 """Part 2 Task 49: graph bounds and small exits (AG-M11, AG-M24, AG-L11a-e; lead rulings D7 and D15).
 
 * AG-M11: a subgraph node runs its child inside ``invocation_depth_guard``; a graph that references itself fails at the guard's depth.
-* AG-M24 (D7): a fan-out wider than ``MAX_FANOUT_INSTANCES`` (``PRIMER_MAX_FANOUT_INSTANCES``, default 1000) fails ``fanout_source_invalid``,
+* AG-M24: a fan-out wider than ``MAX_FANOUT_INSTANCES`` (``PRIMER_MAX_FANOUT_INSTANCES``, default 1000) fails ``fanout_source_invalid``,
   and a wide superstep never has more node tasks alive than ``max_parallel_nodes``.
 * AG-L11a: a node the resume settles gets its per-node completed / failed turn-log record.
 * AG-L11b: closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before ``aclose`` returns).
 * AG-L11c: a run closed or cancelled mid-flight is saved ENDED/cancelled, not left RUNNING.
 * AG-L11d: an agent or subgraph node whose input template fails ends the run with ``ended_detail="template_error"``.
-* AG-L11e (D15): a map over an empty list gives its target an empty aggregator and walks the target's out-edges.
+* AG-L11e: a map over an empty list gives its target an empty aggregator and walks the target's out-edges.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ async def test_a_self_referencing_subgraph_fails_at_the_depth_guard(tmp_path: Pa
     assert any(f"would exceed max {MAX_INVOCATION_DEPTH}" in e for e in errors), errors
 
 
-# ---- AG-M24 (D7): fan-out width cap and tasks alive -------------------------------------------------------------------
+# ---- AG-M24: fan-out width cap and tasks alive -------------------------------------------------------------------
 
 
 def _broadcast_graph(count: int) -> Graph:
@@ -405,7 +405,7 @@ async def test_a_subgraph_input_template_error_carries_template_error():
     assert (thread.ended_reason, thread.ended_detail) == ("failed", "template_error")
 
 
-# ---- AG-L11e (D15): a map over an empty list --------------------------------------------------------------------------
+# ---- AG-L11e: a map over an empty list --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

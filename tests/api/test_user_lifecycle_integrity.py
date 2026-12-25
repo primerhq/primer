@@ -1,4 +1,4 @@
-"""T111 (GS-16, GS-19, GS-20): deleting a user frees their SSO identity, concurrent creates of one username
+"""Deleting a user frees their SSO identity, concurrent creates of one username
 cannot both win, and two concurrent admin changes cannot leave the install with no usable admin."""
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ async def _provider(tmp_path, name="u.sqlite"):
     return sp
 
 
-# --- GS-16 -----------------------------------------------------------------
+# --- ---------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_an_identity_whose_user_is_gone_is_treated_as_absent(tmp_path):
@@ -83,7 +83,7 @@ async def test_live_identity_still_resolves_to_its_user(tmp_path):
     await sp.aclose()
 
 
-# --- GS-20 -----------------------------------------------------------------
+# --- ---------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_two_concurrent_creates_of_one_username_answer_201_and_409(client, app):
@@ -141,7 +141,7 @@ async def test_jit_retries_a_username_taken_in_the_gap(tmp_path, monkeypatch):
     await sp.aclose()
 
 
-# --- GS-19 -----------------------------------------------------------------
+# --- ---------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_concurrent_demote_and_delete_of_two_admins_leave_one(client, app, monkeypatch):

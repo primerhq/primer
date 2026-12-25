@@ -274,7 +274,7 @@ async def test_no_background_task_when_nothing_is_missing(schema: str) -> None:
 
 @pytest.mark.asyncio
 async def test_an_invalid_index_is_rebuilt_not_counted_as_present(schema: str) -> None:
-    """m1: an INVALID index left by a failed CONCURRENTLY build is dropped and rebuilt."""
+    """An INVALID index left by a failed CONCURRENTLY build is dropped and rebuilt."""
     table = await _legacy_table(schema, Subscription, drop="nonunique", gin=False)
     sp = _provider(schema)
     await sp.initialize()
@@ -296,7 +296,7 @@ async def test_an_invalid_index_is_rebuilt_not_counted_as_present(schema: str) -
 
 @pytest.mark.asyncio
 async def test_background_builds_of_many_tables_are_bounded_per_provider(schema: str) -> None:
-    """m2: an upgrade boot touching many tables never has more than two background builds in flight."""
+    """An upgrade boot touching many tables never has more than two background builds in flight."""
     models = [Subscription, UserIdentity, ArtifactLocation, WorkspaceSession]
     tables = [await _legacy_table(schema, m, drop="nonunique", gin=False) for m in models]
     sp = _provider(schema)

@@ -7,7 +7,7 @@ Spec B §2.3 step 4:
 - non-JSON when schema set → error_code='tool_output_invalid'
 
 An error RESULT (``ToolResultPart.error``) is a failed call, the same as a tool that raised: error_code='tool_execution_failed'
-with the tool's own output as the message, decided before the output schema is looked at (01a10b50).
+with the tool's own output as the message, decided before the output schema is looked at.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""M4 / T9: what a round of a turn recomputes (token estimates, prune keys, the system prompt) is computed once per distinct input."""
+"""What a round of a turn recomputes (token estimates, prune keys, the system prompt) is computed once per distinct input."""
 
 from __future__ import annotations
 

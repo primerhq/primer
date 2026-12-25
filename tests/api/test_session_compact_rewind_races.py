@@ -3,7 +3,7 @@
 ``compact_session_endpoint`` and ``rewind_session`` refuse a non-idle or parked session up front, then do I/O that takes time
 (the summariser call, a workspace read) and finish with a WHOLE-ROW ``sessions.update(row.model_copy(update={"last_seq": ...}))``
 of a row read BEFORE that I/O, and a marker whose seq is seeded from that same stale ``last_seq``. A steer that lands in the
-window, runs a turn and parks left, before the fix (S2a PR-5b):
+window, runs a turn and parks left, before the fix:
 
 * the HTTP answer is 200 (the guard ran once, before the window);
 * the park is ERASED (``parked_status``/``parked_state`` back to None: the human's question is never answered, the session

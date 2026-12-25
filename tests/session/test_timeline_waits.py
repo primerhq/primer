@@ -1,4 +1,4 @@
-"""S7 section 6: a parked turn's wait segment.
+"""A parked turn's wait segment.
 
 The turn log supplies the segment when it exists (a yielded envelope
 followed by its continuation); the record stream is the fallback, because

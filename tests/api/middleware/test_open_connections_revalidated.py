@@ -248,7 +248,7 @@ async def test_a_stream_of_a_mounted_sub_app_ends_when_its_user_is_disabled(prob
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 async def test_a_stream_ends_when_the_session_epoch_moves(probed) -> None:
-    """Sign-out-everywhere (#495) bumps ``session_epoch``; the next request already fails, and an open stream must too."""
+    """Sign-out-everywhere bumps ``session_epoch``; the next request already fails, and an open stream must too."""
     _, other_cookie = await _cookies(probed)
     async with _Http(probed, "/v1/_probe/stream", _cookie_header(other_cookie)) as conn:
         assert conn.status == 200

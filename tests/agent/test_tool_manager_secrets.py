@@ -1,4 +1,4 @@
-"""The tool manager's secret hook (spec 2.2): the listed argument fields resolve for the run's person after the approval gate and before dispatch; an unknown or forbidden name is a forbidden tool error naming the secret, never a silent empty string; the result is redacted before it reaches the model, the transcript or an event."""
+"""The tool manager's secret hook: the listed argument fields resolve for the run's person after the approval gate and before dispatch; an unknown or forbidden name is a forbidden tool error naming the secret, never a silent empty string; the result is redacted before it reaches the model, the transcript or an event."""
 
 import json
 import logging
@@ -175,7 +175,7 @@ async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_placehol
 @pytest.mark.asyncio
 async def test_a_workspace_tool_that_echoes_the_command_into_metadata_carries_no_value(
 ) -> None:
-    """Fix round 3: the workspace exec echoes the resolved command into the
+    """The workspace exec echoes the resolved command into the
     result's metadata, which only the output was written back out of - the
     value reached the model, the transcript and the events unredacted. The
     write-back must reach every string at any depth of the extras."""
@@ -386,7 +386,7 @@ async def test_a_manager_without_a_secret_provider_leaves_placeholders_alone() -
     assert result.output == "echo ${secret:API_KEY}"
 
 
-# ---- the same hook on the call_tool inner path (spec 2.4) ----------------------------------------------------
+# ---- the same hook on the call_tool inner path ----------------------------------------------------
 #
 # Primer and most agents reach a tool THROUGH system::call_tool: the call_tool
 # handler re-dispatches the inner tool via dispatch_inner_tool. Without the
@@ -614,13 +614,13 @@ async def test_a_call_tool_inner_error_loses_the_value_from_the_envelope(
 
 
 class _TemplateRow(BaseModel):
-    """A workspace template env, the shape the registry resolves at attach (spec 2.4)."""
+    """A workspace template env, the shape the registry resolves at attach."""
 
     env: dict[str, SecretStr] = Field(default_factory=dict)
 
 
 class _ProviderRow(BaseModel):
-    """A provider row with one credential field, the shape the registries resolve at build (spec 2.4)."""
+    """A provider row with one credential field, the shape the registries resolve at build."""
 
     api_key: SecretStr
 

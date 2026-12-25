@@ -1,16 +1,16 @@
-"""The console's canvas routes (pivot P5, Task 15): read, apply, clear and click, through the real routers and auth middleware.
+"""The console's canvas routes: read, apply, clear and click, through the real routers and auth middleware.
 
 ``client`` is the first registered account (an admin, ``testuser``); ``carol`` is a user-role account the admin creates. The workspace is
 the canvas suite's recording fake, so the transcript records and the instructions a wake hands the session's slot are read back.
 
 The lead's rulings on S6 pinned here:
 
-1. ``POST .../canvas/events`` drives a session like a steer: full on the session's workspace (P2 Task 3) before anything is read or written,
+1. ``POST .../canvas/events`` drives a session like a steer: full on the session's workspace before anything is read or written,
    an admin never refused, a token acting as its owner, the workspace's access deciding who acts (the WHO table). The operator's writes
    (``POST .../canvas/ops``, ``DELETE .../canvas``) put input into the session too and follow the same gate. It hands off to
    ``deliver_canvas_event`` and never writes the input into a structured copy.
 2. ``GET .../canvas`` serves the values and the newest events WITH their input to a holder of read on the session's workspace (the shared
-   session read; a stranger gets the session's missing-row 404), while the event feed keeps removing it for a non-admin (#872).
+   session read; a stranger gets the session's missing-row 404), while the event feed keeps removing it for a non-admin.
 3. The cap on events that do not wake the agent answers 429 ``silent_rate_limited`` and records nothing.
 """
 
@@ -311,7 +311,7 @@ async def test_a_retried_post_records_and_delivers_once(client, fake_storage_pro
 async def test_a_retry_whose_first_delivery_raised_delivers_the_click(client, fake_storage_provider, ws, monkeypatch):
     """Review of #908, round 2: the click was recorded but its delivery raised, so the client retries with the same key. The event is
     still unread and nothing queued it: the retry delivers it, once, and records nothing more. The retry is older than the redelivery
-    grace (W57c), so the route takes it for a failed first delivery; a younger one lands while the first is still delivering and is not
+    grace, so the route takes it for a failed first delivery; a younger one lands while the first is still delivering and is not
     redelivered (the next test)."""
     import primer.canvas.delivery as delivery
 
@@ -341,7 +341,7 @@ async def test_a_retry_whose_first_delivery_raised_delivers_the_click(client, fa
 
 
 async def test_a_retry_landing_while_the_first_post_is_still_delivering_is_not_delivered_twice(client, fake_storage_provider, ws, monkeypatch):
-    """W57c: the first POST recorded the click and its delivery is still running when the retry lands (the wake is issued, the agent
+    """The first POST recorded the click and its delivery is still running when the retry lands (the wake is issued, the agent
     has not read it, nothing queued it). Inside the redelivery grace the route must not redeliver, or the click reaches the agent
     twice: it answers ``recorded`` and nothing is appended. Once the event is older than the grace the next retry delivers the click,
     once - so the grace delays a lost delivery, it does not lose one."""
@@ -526,14 +526,14 @@ async def test_file_urls_are_minted_for_referenced_files(client, fake_storage_pr
     assert referenced_files(body["elements"]) == {"assets/c.png"}
 
 
-# ---- the session read (ruling 2) -----------------------------------------------------------------------------------------------------
+# ---- the session read -----------------------------------------------------------------------------------------------------
 
 
 async def test_any_user_reads_the_values_and_events_with_their_input_while_the_feed_hides_it(client, carol, fake_storage_provider, ws, app):
     """The lead's ruling 2 on S6: GET .../canvas is a door of the session's read - values and the newest events WITH what was entered,
-    served to every reader of the session's workspace; the REST event feed keeps removing the input for a non-admin (#872)."""
+    served to every reader of the session's workspace; the REST event feed keeps removing the input for a non-admin."""
     await _seed(fake_storage_provider, status=SessionStatus.RUNNING, turn_status="running", by=ADMIN)
-    # The workspace as a row the access layer can judge (Phase 2, Task 7):
+    # The workspace as a row the access layer can judge:
     # carol reads its event feed through a read grant.
     carol_id = await _user_id(app, "carol")
     await fake_storage_provider.get_storage(Workspace).create(Workspace(
@@ -576,7 +576,7 @@ async def test_reads_never_mark_events_seen(client, fake_storage_provider, ws):
     assert (row.seen_event_seq, row.seen_ahead) == (0, [])
 
 
-# ---- the access gate (P2 Task 3) -------------------------------------------------------------------------------------------------------
+# ---- the access gate -------------------------------------------------------------------------------------------------------
 
 #: action -> (method, tail, body, the answer of an accepted request).
 ACTIONS = {
@@ -656,7 +656,7 @@ async def test_a_reader_reads_a_session_they_cannot_drive(app, client, carol, fa
     assert r.status_code == 200 and r.json()["element_count"] == 8
 
 
-# ---- the session's delete (ruling 7) -----------------------------------------------------------------------------------------------
+# ---- the session's delete -----------------------------------------------------------------------------------------------
 
 
 async def test_deleting_a_session_deletes_its_canvas(client, fake_storage_provider, ws, caplog):

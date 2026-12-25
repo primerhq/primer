@@ -61,7 +61,7 @@ async def test_unique_provider_external_id_pair(client):
 
 @pytest.mark.asyncio
 async def test_create_channel_with_chats_config_and_get_shows_config(client):
-    """T12: POST a channel with config.chats enabled; GET returns the config."""
+    """POST a channel with config.chats enabled; GET returns the config."""
     await client.post(
         "/v1/channel_providers",
         json={"id": "cp-cfg", "provider": "slack",

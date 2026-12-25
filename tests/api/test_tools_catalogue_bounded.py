@@ -155,7 +155,7 @@ class _BaseGroupRaisingProvider:
 
 @pytest.mark.asyncio
 async def test_a_base_exception_group_degrades_instead_of_escaping() -> None:
-    # Regression (2026-08-23): seeding one stdio MCP toolset whose
+    # Regression: seeding one stdio MCP toolset whose
     # command was not an MCP server made GET /v1/tools answer 500 -
     # the teardown's BaseExceptionGroup(GeneratorExit, ...) escaped the
     # Exception-only catch and killed the whole catalogue.

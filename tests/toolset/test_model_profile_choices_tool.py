@@ -1,4 +1,4 @@
-"""``system::list_model_profile_choices``: the tool twin of ``GET /v1/model_profiles/choices`` (audit G3-02).
+"""``system::list_model_profile_choices``: the tool twin of ``GET /v1/model_profiles/choices``.
 
 ``list_model_profiles`` is admin-only, as its REST router, because a profile is provider configuration. A user-role agent may still write
 agents (``create_agent`` / ``update_agent`` are user tier) and an agent must name a profile, so this user-tier tool lists every profile by id,

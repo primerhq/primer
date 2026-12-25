@@ -1,4 +1,4 @@
-"""A channel reply honours the gate's approver spec (ticket 01a11b64).
+"""A channel reply honours the gate's approver spec.
 
 ``ChannelInbox.handle_response`` published any ``tool_approval`` reply straight onto the event bus: it never looked at the gate's stamped
 ``approvers``, so a Slack/Discord/Telegram user could approve what the policy restricted to alice or to admins (including the admin-only
@@ -115,7 +115,7 @@ async def test_a_channel_reply_still_decides_an_unrestricted_gate(world, approve
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["tool_approval", "ask_user"])
 async def test_a_channel_reply_is_not_ranked_by_design(world, kind) -> None:
-    """Ticket 01a16a35, lead ruling 3: a channel reply decides an unrestricted gate, or answers a question, of a session an admin started. The
+    """A channel reply decides an unrestricted gate, or answers a question, of a session an admin started. The
     REST routes refuse a person the session outranks (``forbidden_rank``); a channel's members act through a reply binding a person deliberately
     set up, so the inbox has no rank check (only a restricted gate refuses the reply, above)."""
     from primer.model.principal import PrincipalRef

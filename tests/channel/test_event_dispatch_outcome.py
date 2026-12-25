@@ -1,4 +1,4 @@
-"""S6 P3: routing reports what it did, and answered gates stop shadowing
+"""Routing reports what it did, and answered gates stop shadowing
 the thread mapping.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
@@ -64,7 +64,7 @@ def test_mapping_anchor_prefers_the_platform_thread():
 
 
 def test_mapping_anchor_treats_a_dm_as_its_own_thread():
-    """S6 section 5: the DM anchor is a thread for mapping purposes."""
+    """The DM anchor is a thread for mapping purposes."""
     assert mapping_anchor(_dm_event()) == "dm:u1"
 
 
@@ -157,7 +157,7 @@ async def test_ended_gate_target_reopens_via_deliver_steer(monkeypatch):
     assert outcome.session_id == "s1"
     assert captured["session_id"] == "s1"
     assert captured["text"] == "yes"
-    # 01a08c08: a channel reply is a human on the other end.
+    # A channel reply is a human on the other end.
     assert captured["human_intent"] is True
     # The dead resume key must never be published onto - nothing that
     # matters is listening for an ENDED session's ask_user gate.

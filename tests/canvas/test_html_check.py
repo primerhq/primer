@@ -421,7 +421,7 @@ async def test_a_worker_thread_that_cannot_be_started_is_a_problem_not_an_except
     assert check_html_scripts(THREE_SCRIPTS) == UNCHECKED_AROUND_ONE_BAD_SOURCE
 
 
-# --- parser differentials (audit G8-06): what a browser runs that html.parser alone would not see --------------
+# --- parser differentials: what a browser runs that html.parser alone would not see --------------
 #
 # Each shape is HTML a Chromium srcdoc frame (scripting enabled) parses into a script it RUNS or FETCHES (the audit's browser probe),
 # while html.parser with scripting off and no foreign-content rules sees no script. The check now parses with scripting on, and
@@ -521,7 +521,7 @@ def test_a_hidden_script_is_a_warning_of_its_html_element():
     assert len(r.warnings) == 1 and r.warnings[0].startswith("v: 1 of the 1 '<script'")
 
 
-# --- known limits: what the check cannot see. The frame's CSP (Task 13) is the only control in the browser. -----
+# --- known limits: what the check cannot see. The frame's CSP is the only control in the browser. -----
 
 
 @pytest.mark.parametrize("html", [
@@ -552,7 +552,7 @@ def test_known_limit_a_script_inside_a_nested_srcdoc_frame_is_not_seen():
 
 
 def test_scripts_past_the_cap_are_not_compiled_and_say_so_once(spy):
-    """GU-23: one V8 call per inline script held a worker thread for seconds on a body of thousands of tiny scripts."""
+    """One V8 call per inline script held a worker thread for seconds on a body of thousands of tiny scripts."""
     from primer.canvas.html_check import MAX_SCRIPTS_CHECKED
 
     n = MAX_SCRIPTS_CHECKED + 300

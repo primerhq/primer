@@ -112,7 +112,7 @@ async def test_invoke_agent_depth_exceeded_is_error(monkeypatch, system_provider
 async def test_invoke_agent_turn_stream_failure_is_error_not_empty_success(
     monkeypatch, system_provider,
 ):
-    """01a070d6: before this, a subagent whose LLM connection failed
+    """Before this, a subagent whose LLM connection failed
     returned "" as if it had legitimately said nothing - the parent
     agent read a SUCCESSFUL empty tool result with no signal anywhere
     that the subagent's own LLM call actually failed."""

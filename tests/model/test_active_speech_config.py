@@ -1,4 +1,4 @@
-"""ActiveSpeechConfig singleton + speech value types (S4 P1 Task 3)."""
+"""ActiveSpeechConfig singleton + speech value types."""
 
 from __future__ import annotations
 

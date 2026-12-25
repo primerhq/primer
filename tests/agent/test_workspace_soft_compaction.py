@@ -287,11 +287,11 @@ async def test_hard_trigger_measures_the_edited_history(tmp_path) -> None:
 
 
 async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
-    """The soft guard composes with the overflow replay's guard (spec section 4.7) instead of
+    """The soft guard composes with the overflow replay's guard instead of
     being replaced by it: the replayed call is the guarded view (the anchors, the ``ctx__``
     tools, the turn's own edit applied) and what the replay guard reduces is exactly that view.
 
-    The replay follows the compacted history (review F3): it is the summary and the kept tail
+    The replay follows the compacted history: it is the summary and the kept tail
     (the head user run and the newest rounds), NOT the pre-compaction view the guard was built
     on. The older rounds are folded into the summary (so the replay fits even when the
     pre-compaction view would overflow), the turn's own delete is applied, and the replay
@@ -346,7 +346,7 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
         assert f"[#7] {blobs[2]}" in outputs, outputs
         assert not any(blob in out for out in outputs for blob in blobs[:2]), outputs
         # The turn completes on the replay's answer. The mid-turn marker supersedes the turn's
-        # queued edit (spec section 4.6): the log holds the marker, and the replay's commit
+        # queued edit: the log holds the marker, and the replay's commit
         # writes only the turn's messages.
         assert "done" in "".join(e.text for e in events if isinstance(e, TextDelta))
         assert _edits(workspace, session) == []
@@ -357,7 +357,7 @@ async def test_the_overflow_replay_composes_the_soft_guard(tmp_path) -> None:
 
 
 async def test_a_text_heavy_overflow_recovers_through_the_summary(tmp_path) -> None:
-    """An overflow caused by a TEXT-HEAVY pre-turn history (review F3): the replay guard prunes
+    """An overflow caused by a TEXT-HEAVY pre-turn history: the replay guard prunes
     tool results only, so the pre-compaction view (a large user text) cannot be reduced to fit.
     The replay must instead send the COMPACTED view (the summary and the kept tail): the large
     text is folded into the summary, so the replay fits and the turn completes through it.
@@ -452,7 +452,7 @@ async def test_a_mid_turn_marker_keeps_the_turns_round_numbers_on_the_next_turn(
     tmp_path,
 ) -> None:
     """The kept tail's entries that are the turn's own messages keep the anchors the turn
-    showed (review C1): the next turn's first call renders the turn's newest round at #11
+    showed: the next turn's first call renders the turn's newest round at #11
     and #12 (the review's scenario), not the pre-turn log anchors the marker would record
     for them instead."""
     backend, workspace, session = await open_session(tmp_path)
@@ -472,7 +472,7 @@ async def test_a_mid_turn_marker_keeps_the_turns_round_numbers_on_the_next_turn(
 async def test_a_mid_turn_marker_keeps_the_turns_final_answer(tmp_path) -> None:
     """The marker supersedes the turn's queued record, so the replay's final answer is not
     hidden by it, and the fold's counter advances past the marker's recorded anchors so no
-    two prompt lines share an anchor (review C1). The turn's in-flight replace summary
+    two prompt lines share an anchor. The turn's in-flight replace summary
     (#10) is subsumed by the marker's summary (the marker-supersedes rule): nothing stands
     at #10 from the next turn on."""
     backend, workspace, session = await open_session(tmp_path)
@@ -508,7 +508,7 @@ def _ls_call(call_id: str) -> list:
 
 async def test_the_turns_second_call_anchors_its_own_round(tmp_path) -> None:
     """The current turn's messages are anchored from the first call they appear
-    in (spec section 4.3): the turn's second call shows its own tool call and
+    in: the turn's second call shows its own tool call and
     result as [#N] and [#N+1], N the stream's length when the turn started."""
     backend, workspace, session = await open_session(tmp_path)
     try:
@@ -601,7 +601,7 @@ async def test_same_turn_delete_hides_its_own_round_in_the_log_and_on_replay(
 
 
 async def test_same_turn_replace_summary_number_holds_on_the_next_turn(tmp_path) -> None:
-    """Same-turn replace (spec section 4.3): the summary takes the next number
+    """Same-turn replace: the summary takes the next number
     when made, the turn's later messages continue after it, and the next turn's
     first call renders every one of them with the number turn 1's last call
     showed."""
@@ -662,7 +662,7 @@ async def test_same_turn_replace_summary_number_holds_on_the_next_turn(tmp_path)
 async def test_a_steer_while_the_turn_runs_shifts_the_turn_and_its_record(
     tmp_path,
 ) -> None:
-    """A steer written while the turn runs (spec section 4.6): after the turn
+    """A steer written while the turn runs: after the turn
     the record's anchors at or above N moved up by 1, the right messages are
     hidden on replay, and the turn's messages render one higher from the next
     turn."""
@@ -716,7 +716,7 @@ async def test_a_steer_while_the_turn_runs_shifts_the_turn_and_its_record(
 async def test_a_failed_turn_writes_its_rounds_and_its_records_interleaved(
     tmp_path,
 ) -> None:
-    """A failed turn with completed rounds (spec section 4.6): the record is
+    """A failed turn with completed rounds: the record is
     QUEUED while the turn runs (not written when the edit is made) and the
     chokepoint writes the rounds and the queued records in ONE commit,
     interleaved in stream order."""
@@ -771,7 +771,7 @@ async def test_a_failed_turn_writes_its_rounds_and_its_records_interleaved(
 
 
 async def test_a_parked_turn_carries_its_edits_through_the_resume(tmp_path) -> None:
-    """A parked turn is written later, after the resume (spec section 4.6): its queued
+    """A parked turn is written later, after the resume: its queued
     records and the live numbering they were made under ride the park, so after the resume
     the edits still apply, the numbers hold, and the records are written with the turn's
     messages in stream order. A park that is abandoned and never resumed writes nothing."""
@@ -924,7 +924,7 @@ async def test_a_steer_while_the_turn_runs_shifts_a_replace_and_its_summary(
     tmp_path,
 ) -> None:
     """A plain turn (no overflow) with a steer written while it runs and a
-    ``ctx__replace`` (review M4): the steer lands in the log before the turn's commit,
+    ``ctx__replace``: the steer lands in the log before the turn's commit,
     so the record's anchors and summary anchor are the guard's live numbers translated
     up by one, the record lands where the guard showed it (just before the first
     message numbered after the placement), and the summary's anchor holds on the next

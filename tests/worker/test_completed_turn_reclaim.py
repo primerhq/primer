@@ -107,7 +107,7 @@ class _Registry:
         return self.ws
 
     async def check_workspace_allowed(self, workspace_id: str) -> None:
-        """The pool asks this before it resumes a park (ticket 01a1072f); this deployment refuses nothing."""
+        """The pool asks this before it resumes a park; this deployment refuses nothing."""
         return None
 
 

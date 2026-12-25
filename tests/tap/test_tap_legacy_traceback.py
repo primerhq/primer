@@ -96,7 +96,7 @@ async def test_read_record_by_seq_strips_the_traceback() -> None:
 @pytest.mark.asyncio
 async def test_mcp_workspace_tap_drain_tool_strips_the_traceback() -> None:
     """The user-callable MCP drain: no traceback in its tool output."""
-    # The MCP tap test's provider: it also holds the public workspace row the tap guard reads (access-control P2 T6).
+    # The MCP tap test's provider: it also holds the public workspace row the tap guard reads.
     from tests.tap.test_mcp_tap_tool import _Provider as _TapProvider
 
     provider = _TapProvider()

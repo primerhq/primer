@@ -1,4 +1,4 @@
-"""The acting person (access-control plan P5 Task 1): who the current request, listing or tool call acts for.
+"""The acting person: who the current request, listing or tool call acts for.
 
 The auth middleware sets it for every authenticated request (the user; a bearer token's owner, never the token; the system person when auth is
 disabled) and resets it when the request ends. ``person_for_tool`` with no ``ToolContext`` reads it first, then the MCP request's actor.

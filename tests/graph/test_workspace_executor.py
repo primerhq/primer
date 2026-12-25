@@ -1039,7 +1039,7 @@ class TestHolderLifecycle:
     async def test_failed_holder_mirror_is_best_effort_but_logs_the_cause(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """01a08bfb item 3: a holder write failure must not crash the graph's
+        """A holder write failure must not crash the graph's
         terminal commit (deliberate best-effort policy), but nothing else
         repairs a graph's holder, so the warning is the only trace of why a
         finished graph reads "running" forever. It must carry the exception,

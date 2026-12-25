@@ -1,4 +1,4 @@
-"""GET /v1/sessions/{id} when the session never wrote messages.jsonl (01a11fa8).
+"""GET /v1/sessions/{id} when the session never wrote messages.jsonl.
 
 A session that ended before its first turn (turn_no 0, last_seq 0) has no messages.jsonl at all. The detail route's usage fold raised NotFoundError from the log read, and get_session_by_id logged it with a traceback on every view while serving usage: null. A missing log is an empty log: the fold now returns build_usage_frame([]) (the zero frame) and stays out of the ERROR path; any other read error still logs the ERROR and serves null.
 

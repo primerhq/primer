@@ -256,7 +256,7 @@ async def test_yielded_event_fires_before_park(
     )
     outcome = await run_one_session_turn(_make_lease(sess.id), deps)
     assert outcome.success
-    # F10c fix: park outcome drops the lease so the session isn't re-claimed.
+    # Park outcome drops the lease so the session isn't re-claimed.
     assert outcome.drop_lease is True
     assert outcome.park is not None
     assert outcome.park.parked_event_key == "ask_user:s1:tc1"

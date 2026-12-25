@@ -1,4 +1,4 @@
-"""Spec B §2.4 — Multi-End independent termination.
+"""Multi-End independent termination.
 
 Spec A's rule was: "first End reached terminates the graph; lex-smallest
 wins on tie". Spec B removes that — the executor's outer loop runs
@@ -127,7 +127,7 @@ async def _run_through_writer(
 
 @pytest.mark.asyncio
 async def test_multi_end_all_fire_independently(tmp_path: Path) -> None:
-    """Spec B §2.4 — when multiple Ends become ready in the same
+    """When multiple Ends become ready in the same
     superstep, each fires independently. Build ``Begin -> {end_a, end_b,
     end_c}`` and assert THREE ``_GraphEndOutputEvent``s are emitted,
     each carrying its own rendered text. The graph terminates

@@ -148,7 +148,7 @@ def _move_after_first_resolve(tree, **move):
 
 @pytest.mark.parametrize("body", [None, "v2"])
 async def test_update_racing_a_move_keeps_the_moved_path(tree, body):
-    """KN-19f: update used to write back the whole row it read, reverting the move's path and slug (and, with a body, the content row's path)."""
+    """Update used to write back the whole row it read, reverting the move's path and slug (and, with a body, the content row's path)."""
     doc = await tree.create(collection_id="c1", parent="", slug="a", body="v1")
     _move_after_first_resolve(tree, collection_id="c1", path="a", new_parent="", new_slug="b")
 

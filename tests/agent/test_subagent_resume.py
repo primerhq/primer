@@ -114,7 +114,7 @@ class _StorageProvider:
         self._agent = agent
         self._provider_row = provider_row
         self._profile = ModelProfile(
-            access=Access(public=True),  # usable by the run's person (access-control P4)
+            access=Access(public=True),  # usable by the run's person
             id="prov-1--m1",
             description="Test profile.",
             provider_id="prov-1",

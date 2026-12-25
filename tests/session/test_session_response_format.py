@@ -1,4 +1,4 @@
-"""Persistent and ephemeral structured output on sessions (S1 P2 T13).
+"""Persistent and ephemeral structured output on sessions.
 
 Spec decision 8: ephemeral (this turn only) beats session-persistent,
 which beats the agent default. This lands the response_format field

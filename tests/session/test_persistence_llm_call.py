@@ -1,4 +1,4 @@
-"""S7: llm_call events become llm_call records, node-attributed for free."""
+"""llm_call events become llm_call records, node-attributed for free."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_text_buffer_is_not_flushed_by_an_llm_call():
 
 
 def test_llm_call_records_are_excluded_from_prompt_rebuild():
-    """Spec section 5: display/derivation only, never LLM history.
+    """Display/derivation only, never LLM history.
 
     messages.jsonl interleaves role/parts Message lines with seq/kind
     event-log records; the shared history reader admits only the former

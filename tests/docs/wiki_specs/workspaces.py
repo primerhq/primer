@@ -1,4 +1,4 @@
-"""The workspaces pages (pivot P4, task 5).
+"""The workspaces pages.
 
 Eight feature pages: what a workspace is, create and delete, the files and
 the log from outside a session, templates, providers (admin), the seven

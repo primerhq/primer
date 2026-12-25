@@ -1,4 +1,4 @@
-"""GI-25: a StatefulSet name past 52 characters never gets its pod, so such ids take the hashed object name; a workspace made under the old name is still found."""
+"""A StatefulSet name past 52 characters never gets its pod, so such ids take the hashed object name; a workspace made under the old name is still found."""
 
 from __future__ import annotations
 

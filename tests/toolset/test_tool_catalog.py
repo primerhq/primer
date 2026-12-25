@@ -1,4 +1,4 @@
-"""The tool catalog: every tool an agent can call, in one list (pivot P1, task 5).
+"""The tool catalog: every tool an agent can call, in one list.
 
 ``primer.toolset.tool_catalog`` is what the generated wiki reference pages (a later P1 task) and ``system__describe_tool`` read. It covers every
 fixed and generated built-in toolset, the seven session file tools (``workspace__*``, one per session and not a registry's) and the client tool (``client__*``, a
@@ -93,11 +93,11 @@ async def test_the_client_tool_is_the_client_toolsets_vocabulary():
 
 
 def test_the_crud_tools_and_their_twins_are_gated_by_default_and_nothing_else_is():
-    """Audit G6-1: the system and trigger tools that make the crud tools' writes (and delete agents, graphs and triggers) ship gated too; this test
+    """The system and trigger tools that make the crud tools' writes (and delete agents, graphs and triggers) ship gated too; this test
     pinned the old shipped set, in which ``system::create_agent`` was the ungated twin of ``crud::create_agent``."""
     assert default_gate("crud", "create_agent") == "required"
     assert default_gate("system", "call_tool") is None and default_gate("workspace", "write") is None
-    # Every crud write; the read ``list_python_tools`` ships ungated (ticket 01a16f1d).
+    # Every crud write; the read ``list_python_tools`` ships ungated.
     assert {name for name in CRUD_TOOL_NAMES if default_gate("crud", name) == "required"} == set(CRUD_GATED_TOOL_NAMES)
     assert default_gate("crud", "list_python_tools") is None
     assert default_gate("crud", "not_a_crud_tool") is None

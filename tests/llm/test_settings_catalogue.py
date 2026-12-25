@@ -278,7 +278,7 @@ def test_range():
 
 
 class TestStrataCatalogue:
-    """The strata wires (spec section 8): both OpenAI wires, one server."""
+    """The strata wires: both OpenAI wires, one server."""
 
     @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
     def test_the_wires_allow_body_passthrough(self, wire) -> None:

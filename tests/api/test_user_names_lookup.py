@@ -1,4 +1,4 @@
-"""The ids form of the user lookup (access-control plan, Phase 6 Task 3a): the console's owner and grantee badges
+"""The ids form of the user lookup: the console's owner and grantee badges
 have ids (a row's ``access.owners`` / ``grants``), not usernames, so ``GET /v1/users/lookup?ids=`` names them.
 
 Same minimal app as test_access_routes.py: the error handlers, a test-only middleware that turns an ``X-Test-User:

@@ -429,7 +429,7 @@ async def test_get_returns_none_when_gone_handle_cannot_reattach(
 
 @pytest.mark.asyncio
 async def test_extra_mounts_reach_the_adapter_as_volume_mounts(tmp_path: Path) -> None:
-    """INJ-05: the template's ContainerMount (host/container/readonly) must reach the adapter as the VolumeMount
+    """The template's ContainerMount (host/container/readonly) must reach the adapter as the VolumeMount
     (source/target/read_only) it reads; passing the template objects through crashed provisioning on any mount."""
     seen: list = []
 
@@ -454,7 +454,7 @@ async def test_extra_mounts_reach_the_adapter_as_volume_mounts(tmp_path: Path) -
 
 
 class _RefusingAdapter(_FakeAdapter):
-    """An adapter whose daemon refuses the size it is given, as the Docker adapter reports it (the G5 audit, G5-07)."""
+    """An adapter whose daemon refuses the size it is given, as the Docker adapter reports it."""
 
     def __init__(self, tmp_path: Path, fields: list[str]) -> None:
         super().__init__(tmp_path)

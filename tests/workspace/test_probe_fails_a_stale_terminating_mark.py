@@ -1,4 +1,4 @@
-"""A destroy that never finished no longer leaves its workspace ``terminating`` for ever (review W52).
+"""A destroy that never finished no longer leaves its workspace ``terminating`` for ever.
 
 The destroy marks the row ``terminating`` before the teardown, and the probe skips such a row. A failed destroy corrects the
 phase itself, but a process that crashed (or was killed) in the middle left the mark with nothing to ever move it again. The

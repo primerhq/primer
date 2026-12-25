@@ -1,4 +1,4 @@
-"""A park whose release never committed is applied by the next claim, not re-run (ticket 01a10b54-3212).
+"""A park whose release never committed is applied by the next claim, not re-run.
 
 A turn that parks has already committed its records (the YIELDED record, a tool_wait batch's ToolCallTask rows, ``last_seq``) when it
 returns its park outcome; the park COLUMNS exist only inside the release transaction (``SessionClaimAdapter.on_release``). A release

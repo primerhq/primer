@@ -1,4 +1,4 @@
-"""Task 14 stage 1: over a 2 MB log, the readers of a turn read the file once and parse only what was appended."""
+"""Over a 2 MB log, the readers of a turn read the file once and parse only what was appended."""
 
 from __future__ import annotations
 

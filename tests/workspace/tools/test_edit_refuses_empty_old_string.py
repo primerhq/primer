@@ -1,4 +1,4 @@
-"""W55g: an empty old_string is refused (it used to insert new_string between every character)."""
+"""An empty old_string is refused (it used to insert new_string between every character)."""
 
 from __future__ import annotations
 

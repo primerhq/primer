@@ -1,4 +1,4 @@
-"""The runner's control connection (spec 5.3), driven against a real local WebSocket server."""
+"""The runner's control connection, driven against a real local WebSocket server."""
 
 from __future__ import annotations
 

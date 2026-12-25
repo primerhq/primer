@@ -2,7 +2,7 @@
 
 A graph resume's per-gate approval decision must write a durable
 ToolApprovalRecord scoped to the SPECIFIC entry actually decided, not
-just the checkpoint's primary/first pending gate (01a06b82) -- the
+just the checkpoint's primary/first pending gate -- the
 resume-time counterpart of the REST second-of-N routing fix
 (test_tool_approval_graph_routing.py). Calls
 write_approval_record_for_graph directly rather than driving the full

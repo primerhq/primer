@@ -1,4 +1,4 @@
-"""A graph session's binding ``profile_id`` is the run's model profile for every agent node that names none (lead ruling 2 of ticket 01a16d48).
+"""A graph session's binding ``profile_id`` is the run's model profile for every agent node that names none.
 
 ``GraphSessionBinding.profile_id`` is described as an override for the run, mirroring ``AgentSessionBinding.profile_id``, but the graph builder never
 read it: only a node's own ``profile_id`` reached the resolver. These run a graph through the worker's own builder (``pool._build_executor``, the

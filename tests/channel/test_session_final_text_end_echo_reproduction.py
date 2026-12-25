@@ -1,4 +1,4 @@
-"""Regression for ticket 01a10b4e: a top-level End echo survives a preceding nested End.
+"""A top-level End echo survives a preceding nested End.
 
 ``translate_stream_event`` deduplicates a sole End output against an ordinary assistant token when its output template is a
 byte-identical pass-through. It retains the suppressed End until the stream proves there is another top-level End; then both

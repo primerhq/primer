@@ -1,9 +1,9 @@
-"""Prime's agents.md is seeded when absent, and never overwritten or shadowed by a boot (pivot plan P2, task 9).
+"""Prime's agents.md is seeded when absent, and never overwritten or shadowed by a boot.
 
 The platform ships ``primer/bootstrap/prime_agents.md``. The ensure pass (every boot, and ``POST /v1/setup/seed``) writes it to the
 default workspace's root as ``agents.md`` only when neither ``agents.md`` nor ``AGENTS.md`` is there: a person may have edited the
 file, or keep their instructions in ``AGENTS.md`` (which the loader reads only when ``agents.md`` is absent, so writing ``agents.md``
-beside it would shadow it). Only the explicit reset (task 10) rewrites it.
+beside it would shadow it). Only the explicit reset rewrites it.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ async def _prime(sp, workspace_id: str = "prime") -> None:
 def test_the_shipped_file_is_packaged_utf8_and_has_no_em_dash():
     text = shipped_prime_agents_md().decode("utf-8")
     assert text.strip() and chr(0x2014) not in text
-    # the management-plane text (pivot plan P4 task 22); its content is pinned by test_prime_agents_md_content.py
+    # the management-plane text; its content is pinned by test_prime_agents_md_content.py
     assert text.startswith("# prime: the management plane\n")
 
 

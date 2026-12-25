@@ -288,7 +288,7 @@ class _AgentStorageProvider:
         self._agent = agent
         self._provider_row = provider_row
         self._profile = ModelProfile(
-            access=Access(public=True),  # usable by the run's person (access-control P4)
+            access=Access(public=True),  # usable by the run's person
             id="prov-1--m1",
             description="Test profile.",
             provider_id="prov-1",
@@ -1056,7 +1056,7 @@ async def test_subagent_approval_on_yielding_tool_reparks_then_completes(monkeyp
 
     executor = _wire_session_executor(pool, monkeypatch)
 
-    # PHASE 1: APPROVE -> re-dispatch of the gated tool yields a timer -> the
+    # APPROVE -> re-dispatch of the gated tool yields a timer -> the
     # session RE-PARKS (no delivery yet).
     await pool._run_engine_session(await _claim(engine, sid))
     assert executor.injected == [], "phase-1 approve re-parks; no inject yet"
@@ -1074,7 +1074,7 @@ async def test_subagent_approval_on_yielding_tool_reparks_then_completes(monkeyp
     # No subagent LLM turn ran in phase 1 (the gated re-dispatch yielded first).
     assert len(llm._scripts) == 2
 
-    # PHASE 2: fire the timer. Stamp a real timer payload onto the re-parked
+    # Fire the timer. Stamp a real timer payload onto the re-parked
     # blob (the re-park left resume_event_payload=None) and re-claim.
     phase2_blob = dict(row.parked_state)
     phase2_blob["resume_event_payload"] = {"fired": True}
@@ -1381,7 +1381,7 @@ async def _call_tool_gate_whose_inner_tool_pauses(monkeypatch, *, inner_tool: st
     await base.get_storage(WorkspaceSession).create(sess)
     executor = _wire_session_executor(pool, monkeypatch)
 
-    # PHASE 1: the approval.
+    # The approval.
     await pool._run_engine_session(await _claim(engine, sid))
     row = await base.get_storage(WorkspaceSession).get(sid)
     parked = ParkedState.from_jsonable(row.parked_state) if row.parked_state else None
@@ -1393,7 +1393,7 @@ async def _call_tool_gate_whose_inner_tool_pauses(monkeypatch, *, inner_tool: st
         frames=[(f.agent_id, f.tool_call_id) for f in parked.frames] if parked else None,
     )
 
-    # PHASE 2: the user's answer.
+    # The user's answer.
     await _answer_the_park(base, pool, engine, sid, {"response": "that one"})
     return SimpleNamespace(
         sid=sid, invoke_tcid=invoke_tcid, call_tool_id=call_tool_id, llm=llm, executor=executor, approved=approved,

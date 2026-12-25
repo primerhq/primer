@@ -1,4 +1,4 @@
-"""Task 12: the five-tool core kit is user-role and complete in the catalog.
+"""The five-tool core kit is user-role and complete in the catalog.
 
 P2 grants ``CORE_KIT_TOOLS`` to the seeded agents and Plan 05's agent form
 "Core kit" preset copies it; what both rely on is that every id in the tuple

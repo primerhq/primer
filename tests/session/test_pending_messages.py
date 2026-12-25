@@ -1,4 +1,4 @@
-"""Deferred-steer queue (S1 P1, plan Task 4).
+"""Deferred-steer queue.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md sections 3 and 4
 (M5 routing rule). asyncio_mode=auto, so async tests need no marker.
@@ -56,7 +56,7 @@ class _SP:
 
     def __init__(self):
         self.pending = _PendingStorage()
-        # The cap's announcement reserves its seq on the session row (01a11cd8), so the provider also serves the session storage.
+        # The cap's announcement reserves its seq on the session row, so the provider also serves the session storage.
         self.sessions = _InMemoryStorage(WorkspaceSession)
 
     def get_storage(self, cls):
@@ -200,7 +200,7 @@ async def test_under_cap_drops_nothing():
 
 
 async def test_over_cap_drops_oldest_and_records_it():
-    """01a08c08 ruling: bounded queue, drop oldest, record every drop.
+    """Bounded queue, drop oldest, record every drop.
 
     Seeds rows DIRECTLY with explicit, strictly-increasing enqueued_at
     timestamps (rather than via _MAX_PENDING_PER_SESSION rapid-fire calls

@@ -3,7 +3,7 @@
 Two topics: the dictated file-based coordinator and sub-agents pattern
 (G1, the OQ-1 file shape default: one task-assignment file plus one
 response file per sub-agent) and the other evidence-backed coordination
-surfaces (open scope). The wiki-driven agent recipe (G2) is speced with
+surfaces (open scope). The wiki-driven agent recipe is speced with
 the agents section, where its page lives.
 """
 

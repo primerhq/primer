@@ -396,7 +396,7 @@ async def test_completed_sibling_is_not_re_executed_on_final_resume(
     """7a gate review (verdict R2-2, FLAG-OFF REGRESSION): a superstep
     where node A parks (tool_wait) while sibling node B completes
     NORMALLY in the SAME original dispatch ({A parks, N completes}).
-    f705bc5c's ready-union fix (item 2) kept ``ready`` as the FULL
+    f705bc5c's ready-union fix kept ``ready`` as the FULL
     originally-dispatched set across every resume - before the R2-2
     exclusion fix, B's id would still be sitting in that set once the
     drain finally completes, and the final dispatch call would re-run
@@ -829,7 +829,7 @@ async def test_seeded_failure_stops_admitting_new_work_but_lets_a_resumed_park_t
                 raise _tool_wait_park("A", "1")
                 yield  # pragma: no cover - unreachable, keeps this a generator
             if call_counts["agent-a"] == 2:
-                # M5b: the resumed continuation parks AGAIN, after the
+                # The resumed continuation parks AGAIN, after the
                 # failure below has already been seeded.
                 raise _tool_wait_park("A", "2")
                 yield  # pragma: no cover - unreachable, keeps this a generator
@@ -852,7 +852,7 @@ async def test_seeded_failure_stops_admitting_new_work_but_lets_a_resumed_park_t
     # fails, in the SAME original dispatch A parks in.
     assert ex._pending_ended_reason == "failed"
 
-    # M5b: resolve A's first park; its resumed continuation parks AGAIN.
+    # Resolve A's first park; its resumed continuation parks AGAIN.
     # This must re-park normally, NOT end the run immediately even though
     # a failure is already seeded.
     result_a1 = ToolResultPart(id="A:tool:0:1", output="result A", error=False)
@@ -871,7 +871,7 @@ async def test_seeded_failure_stops_admitting_new_work_but_lets_a_resumed_park_t
     assert repark.graph_checkpoint is not None
     assert repark.graph_checkpoint.get("pending_ended_reason") == "failed"
 
-    # M5: resolve A's second park. A completes for real this time - the
+    # Resolve A's second park. A completes for real this time - the
     # drain is now fully clear, so the seeded failure finally takes over.
     result_a2 = ToolResultPart(id="A:tool:0:2", output="result A2", error=False)
     drained = False

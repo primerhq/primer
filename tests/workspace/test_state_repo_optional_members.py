@@ -1,4 +1,4 @@
-"""CV-12: the optional StateRepo members the callers reach through ``getattr`` are declared and checked.
+"""The optional StateRepo members the callers reach through ``getattr`` are declared and checked.
 
 ``stat_state_file`` (the message-log cache), ``supports_append`` and ``commit(appends=)`` (append-only ``messages.jsonl`` writes) are only on the
 local repo; the sandbox repo lacks them and the callers degrade. Declared in :mod:`primer.int.state_repo` as optional protocols, so a rename or a

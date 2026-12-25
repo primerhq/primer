@@ -1,4 +1,4 @@
-"""A guard for the tests whose storage fakes sit under the workspace-lost session reconcile (the #600 review).
+"""A guard for the tests whose storage fakes sit under the workspace-lost session reconcile.
 
 ``reconcile_sessions_to_workspace_lost`` is best-effort: a query it cannot make is logged ("failed to query sessions") and swallowed, and so are a patch that
 raises and a refusal whose re-read fails - so a destroy or a probe tick never fails because of it. That is right in production and wrong in a test: a storage

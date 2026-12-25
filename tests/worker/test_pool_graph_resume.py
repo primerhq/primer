@@ -107,7 +107,7 @@ def test_decision_from_payload_approved_with_reason() -> None:
 
 
 def test_decision_from_payload_rejected_dict() -> None:
-    # 01a08be8: kind distinguishes WHY decision=="rejected" - an explicit
+    # Kind distinguishes WHY decision=="rejected" - an explicit
     # human "no" here, not a timeout or cancellation.
     decision, reason, kind = _decision_from_payload(
         {"decision": "rejected", "reason": "no thanks"}
@@ -137,7 +137,7 @@ def test_decision_from_payload_yield_cancelled() -> None:
 
 
 def test_decision_from_payload_malformed() -> None:
-    # 01a08be8: malformed payloads fail closed to kind="rejected" (the
+    # Malformed payloads fail closed to kind="rejected" (the
     # same bucket an explicit rejection produces), not a 4th kind.
     decision, reason, kind = _decision_from_payload({"foo": "bar"})
     assert decision == "rejected"

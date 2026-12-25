@@ -56,7 +56,7 @@ def system_toolset(sp: _SP, pr: ProviderRegistry):
 
 
 def _make_workspace(ws_id: str = "ws-1") -> Workspace:
-    # Owned by u-1: the actor-less calls act as u-1's MCP token user, and reply binding needs full (access-control P2 T6).
+    # Owned by u-1: the actor-less calls act as u-1's MCP token user, and reply binding needs full.
     return Workspace(
         id=ws_id,
         template_id="tpl-1",
@@ -73,7 +73,7 @@ def _make_workspace(ws_id: str = "ws-1") -> Workspace:
 
 @pytest.fixture(autouse=True)
 def _actor():
-    """No calling session in this file: the calls act as u-1's MCP token user (access-control P2 T6)."""
+    """No calling session in this file: the calls act as u-1's MCP token user."""
     token = current_actor.set(Principal(type="user", id="tok-u1", display="u1", role="user", source="local", user_id="u-1"))
     try:
         yield

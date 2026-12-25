@@ -56,7 +56,7 @@ def test_no_agent_doc_reads_the_park_from_get_workspace_session() -> None:
 
 
 # The same false claim (a yield parks a session at status WAITING) stood in the cookbook recipes and
-# in the graphs doc too (ticket 01a16d3c, item 5): the park branch of ``on_release`` writes the park
+# in the graphs doc too: the park branch of ``on_release`` writes the park
 # columns and leaves ``status`` alone, so a parked session reads RUNNING.
 _FALSE_CLAIMS = (
     "whose `status` is `waiting` (parked inside its turn",

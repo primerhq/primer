@@ -10,7 +10,7 @@ fragment alone.
 it to ``_BaseAgentExecutor.__init__``; ``_BaseAgentExecutor._build_prompt``
 (``primer/agent/base.py``:337) then renders ``self._agent.system_prompt``
 (the WHOLE composite) against ``self._execution_context``, which carries
-``identity`` (T3). This test drives one real ``invoke()`` turn and inspects
+``identity``. This test drives one real ``invoke()`` turn and inspects
 the system message the (fake) LLM actually received, proving both halves of
 the composite made it through the identity-carrying render together.
 """

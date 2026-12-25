@@ -262,7 +262,7 @@ async def test_missing_attachment_file_is_dropped_not_failed(client, wsr, sp):
     assert not slot.appended_extra_parts
 
 
-# G12-09: a dropped attachment is REPORTED, not just logged ----------------------
+# A dropped attachment is REPORTED, not just logged ----------------------
 
 
 def test_an_unreadable_attachment_is_named_in_the_helper_report() -> None:

@@ -1,4 +1,4 @@
-"""The ``call_tool`` approval park stamps the effective approvers (ticket 01a11b64).
+"""The ``call_tool`` approval park stamps the effective approvers.
 
 ``call_tool`` parks for approval exactly as the agent loop does, but its ``resume_metadata`` omitted ``approvers``, so the respond route's
 check (which reads the stamp) found none and let ANY user decide a gated tool, whatever the policy says, including the admin-only fallback

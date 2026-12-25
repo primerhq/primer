@@ -1,4 +1,4 @@
-"""A turn that meets a REFUSED workspace fails the turn and leaves the session resumable (ticket 01a1072f).
+"""A turn that meets a REFUSED workspace fails the turn and leaves the session resumable.
 
 Before this, ``build_executor`` raising anything ended the session ``failed`` (terminal), and the release then tried
 to write its error record into the very workspace that was refused, which raised again inside the release

@@ -223,7 +223,7 @@ def test_a_refused_name_is_shown_escaped_so_it_cannot_split_a_log_line(name):
 
 def test_a_lone_surrogate_name_escapes_in_the_loc_so_the_422_encodes():
     """A lone surrogate has no UTF-8 encoding and the problem body is written UTF-8 (the JSON does not escape it): the raw
-    ``\\ud800`` in the ``loc`` made the 422 itself a 500 (ticket 01a1506c). The ``loc`` shows the name as its JSON escape, and
+    ``\\ud800`` in the ``loc`` made the 422 itself a 500. The ``loc`` shows the name as its JSON escape, and
     the field path keeps its shape."""
     for name in ("\ud800", "a\ud800b", "\ud800" * 3):
         with pytest.raises(EnvNameRefused) as exc:

@@ -1,4 +1,4 @@
-"""S7: a stable, bounded worker label for metric series.
+"""A stable, bounded worker label for metric series.
 
 The lease-ownership id stays a per-start uuid (pool.py); this label is the
 second identity, stable across restarts so a restarted worker keeps its

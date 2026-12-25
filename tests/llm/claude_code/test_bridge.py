@@ -116,7 +116,7 @@ async def test_get_bridge_is_lazy_singleton():
     await b1.aclose()
 
 
-# --- Fix round 1: a step's lifecycle is its own, and held calls stay held ---
+# --- A step's lifecycle is its own, and held calls stay held ---
 
 def test_held_call_stays_held_in_two_separate_loops():
     """The never-answered handler must not wait on a loop-bound (e.g. module-level)

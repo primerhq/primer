@@ -115,7 +115,7 @@ def test_the_egress_allowlist_is_honoured_for_an_address_and_its_embedded_forms(
     assert not _netguard_public("192.168.0.1") and not _netguard_public("::c0a8:1")
 
 
-# ---- D19: the url-source opt-in never reaches link-local or metadata -------------------------------------------------------------------------
+# ---- The url-source opt-in never reaches link-local or metadata -------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("address", ["10.0.0.5", "127.0.0.1", "192.168.1.1", "::1", "fd00::5", "100.64.0.1", "::ffff:10.1.2.3"])

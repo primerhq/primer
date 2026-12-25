@@ -1,4 +1,4 @@
-"""The system toolset's ``DocumentService`` un-indexes on delete and rewrites chunk paths on move (ticket 01a1131f).
+"""The system toolset's ``DocumentService`` un-indexes on delete and rewrites chunk paths on move.
 
 The tool half of ``tests/api/test_document_path_service_unindexes.py``. ``_document_service_factory`` built the service with an inline indexer and
 nothing else, so a path-addressed move through it left every chunk's ``meta.path`` at the old path: that is the ``system::move_document`` TOOL,

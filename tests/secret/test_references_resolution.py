@@ -1,4 +1,4 @@
-"""Spec 5.3 and 5.4: a reference resolves as the row's accountable person.
+"""A reference resolves as the row's accountable person.
 
 The write surfaces stamp ``secret_referrer`` (a new or changed reference records the writer,
 unchanged references keep the recorded person), and every build site resolves the row's
@@ -67,7 +67,7 @@ BOB_REF = "${secret:OTHER_KEY}"
 
 
 # ===========================================================================
-# The stamp: a new or changed reference records the writer (spec 5.4)
+# The stamp: a new or changed reference records the writer
 # ===========================================================================
 
 
@@ -112,7 +112,7 @@ class TestTheReferrerStamp:
 
 
 # ===========================================================================
-# The identity: the live user row of the referrer (spec 5.3)
+# The identity: the live user row of the referrer
 # ===========================================================================
 
 
@@ -181,7 +181,7 @@ class TestReferrerIdentity:
 
 
 # ===========================================================================
-# The build sites: a reference resolves as the referrer (spec 6)
+# The build sites: a reference resolves as the referrer
 # ===========================================================================
 
 
@@ -432,7 +432,7 @@ class TestTheBuildSites:
 
 
 # ===========================================================================
-# The re-attach resolves the two env halves as their own referrers (review T2, finding 2)
+# The re-attach resolves the two env halves as their own referrers
 # ===========================================================================
 
 
@@ -639,7 +639,7 @@ class TestTheRestSurfacesStampTheReferrer:
     async def test_an_update_that_keeps_the_reference_keeps_the_recorded_person(self, client) -> None:
         await client.post("/v1/toolsets?allow_unreachable=true", headers=_as("u1"), json=_toolset_body())
         row = await client.provider.get_storage(Toolset).get("ts1")
-        # The description changes, the reference goes back exactly as served (spec 5.5).
+        # The description changes, the reference goes back exactly as served.
         sent = row.model_dump(mode="json")
         sent["config"]["config"]["headers"]["Authorization"] = MINE_REF
         sent["secret_referrer"] = "u1"

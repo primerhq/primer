@@ -244,7 +244,7 @@ async def _call_sync(world: _World) -> None:
 
 
 # ---------------------------------------------------------------------------
-# arming next_fire_at through the create / update tools (ruling 3)
+# arming next_fire_at through the create / update tools
 # ---------------------------------------------------------------------------
 
 
@@ -311,7 +311,7 @@ async def test_update_collection_changing_the_schedule_rearms(world):
 
 
 async def test_create_collection_with_a_client_set_source_state_drops_the_copy(world):
-    """M1: the create tool door drops a client-set source state, as the REST door does."""
+    """The create tool door drops a client-set source state, as the REST door does."""
     entity = {"id": "kb-state-tool", "description": "git-backed", "source": _source(world).model_dump(mode="json")}
     entity["source"]["state"] = {"status": "error", "last_commit": "forged", "error": "forged", "pending_changes": 9}
     is_error, body = await _call(world.toolset, "create_collection", entity=entity)

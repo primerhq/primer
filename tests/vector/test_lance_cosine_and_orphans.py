@@ -1,4 +1,4 @@
-"""T60 (KN-11 D4, KN-14): a Lance collection ranks and scores by ITS metric (cosine) whatever the vectors' norm and whether or not the index exists,
+"""A Lance collection ranks and scores by ITS metric (cosine) whatever the vectors' norm and whether or not the index exists,
 and a table left behind by a crash between create_table and the catalogue insert does not block the collection forever."""
 
 from __future__ import annotations

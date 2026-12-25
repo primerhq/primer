@@ -264,7 +264,7 @@ async def test_none_agent_tool_result_is_noop():
     assert session_storage.updated == []
 
 
-# ---- S13: the entry lookup with fan-out siblings that share a raw id (#683 review) ----------------------------------------------------------------
+# ---- The entry lookup with fan-out siblings that share a raw id ----------------------------------------------------------------
 
 
 def _sibling_checkpoint() -> dict:

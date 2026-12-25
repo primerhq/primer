@@ -1,4 +1,4 @@
-"""Every clock fire carries the tick it is for as ``scheduled_for``, on time or replayed (ticket 01a16ddb, ruling 4).
+"""Every clock fire carries the tick it is for as ``scheduled_for``, on time or replayed.
 
 The due tick of a ``scheduled`` trigger, each catch-up's own tick, and a ``delayed`` trigger's ``fire_at``. It used to be null on every on-time
 fire (the worker passed ``None`` for the current tick), so a ``{{ scheduled_for }}`` template rendered ``None``; only a ``catchup: all`` replay set

@@ -1,4 +1,4 @@
-"""The webhook HMAC check answers a mismatch, never an error, for any signature header (W46)."""
+"""The webhook HMAC check answers a mismatch, never an error, for any signature header."""
 
 from __future__ import annotations
 

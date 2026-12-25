@@ -1,4 +1,4 @@
-"""Claiming a channel conversation on live Postgres is a conditional insert (Task 72, W6). Live Postgres only."""
+"""Claiming a channel conversation on live Postgres is a conditional insert. Live Postgres only."""
 from __future__ import annotations
 
 import asyncio

@@ -6,7 +6,7 @@ stores them through ``store_inbound_media`` (artifact-backed).
 
 Driven through the S6 ``collect_inbound_media(raw)`` hook, which is what the
 factory hands to ``route_event(media_parts=...)``: the chat surface it used to
-route through is gone (S6 section 5), the per-attachment download under it is
+route through is gone, the per-attachment download under it is
 unchanged.
 """
 

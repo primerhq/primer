@@ -149,7 +149,7 @@ async def test_a_draft_s3_store_on_a_working_bucket_tests_ok(client, s3_endpoint
 
 
 async def test_a_failing_s3_draft_names_the_step_and_shows_no_key(client, s3_endpoint, isolated_aws_env) -> None:
-    """Ruling 7: what the operator typed comes back as a diagnostic, never as the keys."""
+    """What the operator typed comes back as a diagnostic, never as the keys."""
     body = {"provider": "s3", "config": {"bucket": "no-such-bucket", "endpoint_url": s3_endpoint, "access_key": KEY, "secret_key": SECRET}}
 
     response = await client.post(f"{COLLECTION}/_test", json=body)

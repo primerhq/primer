@@ -1,4 +1,4 @@
-"""The tool list a run offers is filtered by the run's person (access-control P4 Task 2, spec 6.9).
+"""The tool list a run offers is filtered by the run's person.
 
 A toolset row the person holds no level on is left out and noticed (``not available to you``); a row with public tools offers exactly those
 tools (``some tools not available to you``); a remote (MCP) toolset the person may not use is never contacted; a sub-agent's catalogue is its

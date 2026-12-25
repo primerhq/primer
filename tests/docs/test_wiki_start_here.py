@@ -1,4 +1,4 @@
-"""The start-here pages pinned against the live code (pivot P1, task 14).
+"""The start-here pages pinned against the live code.
 
 The five pages the seeded agents read first are the agent docs for this
 plan's tools, so their claims stay accurate by test: the five paths exist,

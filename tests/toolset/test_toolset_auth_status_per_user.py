@@ -1,4 +1,4 @@
-"""``system__get_toolset_auth_status`` reports the run's person's sign-in (access-control plan P5 Task 3).
+"""``system__get_toolset_auth_status`` reports the run's person's sign-in.
 
 A browser sign-in is a person's own: the tool answers the status of the run's person, never another person's. A run whose person may not use the
 toolset gets the answer a missing toolset gets; a person whose only access is a public tool of it may read it (they sign in to use that tool).

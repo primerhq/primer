@@ -1,4 +1,4 @@
-"""S6 P3: a reply in a mapped thread appends to that session.
+"""A reply in a mapped thread appends to that session.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
 """
@@ -70,7 +70,7 @@ async def test_reply_steers_the_mapped_session(monkeypatch):
 async def test_mapping_to_a_deleted_session_falls_back_to_a_fresh_thread(
     monkeypatch,
 ):
-    """S6 section 5: session deleted, thread lives on -> treat as new."""
+    """Session deleted, thread lives on -> treat as new."""
     sp = _FakeStorageProvider()
     await CorrelationStore(sp).upsert_thread_session(
         channel_id="ch-1", anchor="thr-1", workspace_id="w1", session_id="gone",

@@ -1,4 +1,4 @@
-"""The k8s backend waits for the runtime in a Running pod to start listening (ticket 01a11543).
+"""The k8s backend waits for the runtime in a Running pod to start listening.
 
 A pod is ``Running`` as soon as its container has STARTED, which is before the runtime process listens. ``create`` and
 ``_reattach`` waited for the pod phase and then connected ONCE, so the first real ``materialise`` on k3s died with

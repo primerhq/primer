@@ -1,12 +1,12 @@
-"""The per-user main primer session ensure route (pivot plan P2 task 6, lead ruling 3).
+"""The per-user main primer session ensure route.
 
 ``POST /v1/workspaces/{id}/main_session`` returns the caller's own open primer session on the workspace, creating
 it as the caller when they have none (role user). The console opens the default workspace on first login and picks
-the result (task 14). The session runs at the caller's rank: ``initiated_by`` carries the caller's role, so an
-admin's main session clears the admin role floor and a user's does not (A-20). The status answers 201 when this call
+the result. The session runs at the caller's rank: ``initiated_by`` carries the caller's role, so an
+admin's main session clears the admin role floor and a user's does not. The status answers 201 when this call
 created the row and 200 when it returned the caller's existing one, and the body says the same in ``created`` (a
 response-only flag): a client that reads only the body (the console's ``apiFetch``) opens the session on a user's first
-login only, when ``created`` is true (task 14, lead ruling).
+login only, when ``created`` is true.
 """
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ async def test_each_user_gets_their_own_session(prime_app, client) -> None:
     carol_id = r.json()["id"]
     admin_id = await _user_id(prime_app, "testuser")
 
-    # P2 Task 2: the install-wide default workspace no longer reaches every
+    # The install-wide default workspace no longer reaches every
     # user (per-user default workspaces arrive in Task 8). The per-user main
     # session is verified on a workspace carol actually holds: the admin
     # creates one and shares full.
@@ -176,7 +176,7 @@ async def test_each_user_gets_their_own_session(prime_app, client) -> None:
         assert login.status_code == 200, login.text
 
         # carol holds no level on the default workspace: the missing-row
-        # text, as on a missing id (spec 9).
+        # text, as on a missing id.
         denied = await carol.post(f"/v1/workspaces/{wid}/main_session")
         assert denied.status_code == 404, denied.text
         assert denied.json()["detail"] == f"Workspace '{wid}' does not exist"

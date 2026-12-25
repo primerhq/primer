@@ -1,4 +1,4 @@
-"""A sub-agent spends the model as the person its parent run acts as (access-control P4 Task 4).
+"""A sub-agent spends the model as the person its parent run acts as.
 
 ``invoke_agent`` answers a profile that person may not use with a tool error (``forbidden``), never by failing the parent session.
 """

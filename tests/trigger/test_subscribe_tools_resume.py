@@ -1,4 +1,4 @@
-"""The subscribe tools resume the session they parked (ticket 01a16ddb, lead ruling 2), end to end on SQLite.
+"""The subscribe tools resume the session they parked, end to end on SQLite.
 
 ``workspace_ext__subscribe_to_trigger`` and ``workspace_ext__subscribe_to_channel_event`` park under their own tool names, and no resume hook was
 registered for either: whatever woke the park (the fire, the yield cap, a person's cancel), the worker's resume raised ``ConfigError`` ("no resume
@@ -99,7 +99,7 @@ async def world(tmp_path):
     engine = InMemoryClaimEngine(adapters={ClaimKind.SESSION: SessionClaimAdapter(session_storage=sp.get_storage(WorkspaceSession))})
     listener = YieldEventListener(bus=bus, session_storage=sp.get_storage(WorkspaceSession), engine=engine)
     listener.start()
-    # The parked session's workspace: whoever parks must hold full on it (access-control P2 T6).
+    # The parked session's workspace: whoever parks must hold full on it.
     await sp.get_storage(Workspace).create(Workspace(
         id=WS, template_id="t", provider_id="p", created_at=_now(), runtime_meta=WorkspaceRuntimeMeta(url="ws://ws-1", token="t"),
     ))

@@ -1,6 +1,6 @@
-"""Trigger fire correctness (Task 70): the skip gate reads every live session (W3), the trigger row's last_fire_error is scrubbed (W44), a
-tick that passes during a fire is still fired (W47), a delayed trigger whose fire raised stays armed (W48), and an update or a token rotate
-keeps a concurrent fire's bookkeeping (W49)."""
+"""Trigger fire correctness: the skip gate reads every live session, the trigger row's last_fire_error is scrubbed, a
+tick that passes during a fire is still fired, a delayed trigger whose fire raised stays armed, and an update or a token rotate
+keeps a concurrent fire's bookkeeping."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""A person's message answers a pending ask_user (spec 5.6).
+"""A person's message answers a pending ask_user.
 
 When a session is parked on ``system__ask_user`` and the person who owns the
 conversation sends a message, the message resolves the park instead of queueing
@@ -167,7 +167,7 @@ async def test_a_trigger_message_still_queues():
 
 @pytest.mark.asyncio
 async def test_an_approval_park_still_queues_a_person_message():
-    """Decision 4: a person's message while an APPROVAL is pending still waits for the
+    """A person's message while an APPROVAL is pending still waits for the
     decision - the park is not an ask_user, so the message queues."""
     world = make_world()
     await seed_session(

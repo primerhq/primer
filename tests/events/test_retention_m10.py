@@ -1,4 +1,4 @@
-"""M10: retention deletes in batches, and a cursor untouched for a day no longer holds it back."""
+"""Retention deletes in batches, and a cursor untouched for a day no longer holds it back."""
 
 from __future__ import annotations
 

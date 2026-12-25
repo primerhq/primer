@@ -206,7 +206,7 @@ class TestToolApprovalPolicy:
 
     @pytest.mark.asyncio
     async def test_a_policy_on_the_external_scope_is_refused_saying_external_tools_are_never_gated(self, world) -> None:
-        """Audit G6-10: the caller answers the tools of the ``external`` scope itself and the gate never consults a policy for them, so a policy there would
+        """The caller answers the tools of the ``external`` scope itself and the gate never consults a policy for them, so a policy there would
         gate nothing."""
         sp, toolset, _ = world
 
@@ -336,7 +336,7 @@ class TestToolset:
 
     @pytest.mark.asyncio
     async def test_the_toolset_write_descriptors_say_the_tool_does_not_check_reachability(self, world) -> None:
-        """Ticket 01a16f1d item 9: ``toolset_checks``'s docstring said the tool descriptions state the difference the test above pins; they did not.
+        """``toolset_checks``'s docstring said the tool descriptions state the difference the test above pins; they did not.
         Only the REST create route probes, so both descriptors say so (the registry docs name the route without its path)."""
         _sp, toolset, _ = world
         tools = {tool.id: tool async for tool in toolset.list_tools()}
@@ -444,7 +444,7 @@ class TestModelProfile:
 
     @pytest.mark.asyncio
     async def test_a_profiles_kind_cannot_change_in_either_direction(self, world) -> None:
-        """GX-16: kind is fixed at creation (this also closes the race of an aggregate gaining a member that becomes an aggregate)."""
+        """Kind is fixed at creation (this also closes the race of an aggregate gaining a member that becomes an aggregate)."""
         sp, toolset, _ = world
         await self._seed_singles(sp, "mp-1", "mp-2", "mp-3")
         await sp.get_storage(ModelProfile).create(_aggregate("agg-1", ["mp-1", "mp-2"]))

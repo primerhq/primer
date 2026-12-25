@@ -73,7 +73,7 @@ async def test_a_refused_gemini_key_is_a_400_without_the_key(client) -> None:
     assert KEY not in r.text
 
 
-# What Google answers for a bad key (its Gemini API errors page): HTTP 400, INVALID_ARGUMENT, reason API_KEY_INVALID (audit G2-19).
+# What Google answers for a bad key (its Gemini API errors page): HTTP 400, INVALID_ARGUMENT, reason API_KEY_INVALID.
 GOOGLE_KEY_INVALID = {"error": {
             "code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT",
             "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID", "domain": "googleapis.com",

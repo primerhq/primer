@@ -1,4 +1,4 @@
-"""M2: the sessions-by-status counts of the metrics scrape are a table scan, so a scrape reuses them for 10 s."""
+"""The sessions-by-status counts of the metrics scrape are a table scan, so a scrape reuses them for 10 s."""
 
 from __future__ import annotations
 

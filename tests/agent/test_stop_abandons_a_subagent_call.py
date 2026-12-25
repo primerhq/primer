@@ -95,7 +95,7 @@ class _Storage:
 
 def _profile(profile_id: str, provider_id: str, model_name: str) -> ModelProfile:
     return ModelProfile(
-        access=Access(public=True),  # usable by the run's person (access-control P4)
+        access=Access(public=True),  # usable by the run's person
         id=profile_id, description="Test profile.", provider_id=provider_id, model_name=model_name, context_length=128_000,
     )
 

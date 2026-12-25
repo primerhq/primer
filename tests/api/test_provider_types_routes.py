@@ -139,7 +139,7 @@ async def test_llm_types_lists_antigravity(client) -> None:
 async def test_probe_dispatch_falls_back_cleanly_for_an_unknown_kind(
     monkeypatch,
 ) -> None:
-    """01a06918: _probe_llm_models' final else (no probe branch matched)
+    """_probe_llm_models' final else (no probe branch matched)
     is currently unreachable through any real caller - LLMProviderType's
     6 members (aggregated left the enum for a ModelProfile kind instead)
     each have an explicit if/elif branch, and _build_stub_provider's own

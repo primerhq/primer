@@ -1,4 +1,4 @@
-"""The REAL problem envelopes every kind of refused write reaches the browser as, for the UI tests that read them (ticket 01a11cd1-7aaf).
+"""The REAL problem envelopes every kind of refused write reaches the browser as, for the UI tests that read them.
 
 A FastAPI app with the real ``register_error_handlers`` answers through ``TestClient``; each route raises what the real code raises, by calling the
 real producer: the auth gate (``require_user``), the trigger router's ``_raise_code`` (with the code and message its call sites use), the agent checks

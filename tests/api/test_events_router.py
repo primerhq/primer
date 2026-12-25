@@ -118,7 +118,7 @@ TEMPLATE_EXPRS = [
 @pytest.mark.asyncio
 @pytest.mark.parametrize("expr", TEMPLATE_EXPRS, ids=["double-quoted", "raw"])
 async def test_subscription_create_refuses_template_strings(client, app, expr) -> None:
-    """G6-2: the code inside a template string's {...} parts is inside the quotes the opa check blanks."""
+    """The code inside a template string's {...} parts is inside the quotes the opa check blanks."""
     await _login(client)
 
     refused = await client.post(
@@ -138,7 +138,7 @@ async def test_subscription_create_refuses_template_strings(client, app, expr) -
 
 @pytest.mark.asyncio
 async def test_subscription_create_caps_a_field_regex(client, app) -> None:
-    """G6-11: a field regex is compiled by the engine that matches it and capped at 1000 characters."""
+    """A field regex is compiled by the engine that matches it and capped at 1000 characters."""
     await _login(client)
 
     refused = await client.post(

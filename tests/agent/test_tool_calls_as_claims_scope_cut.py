@@ -1,4 +1,4 @@
-"""tool_calls_as_claims_enabled is TOP-LEVEL ONLY (01a0518b).
+"""tool_calls_as_claims_enabled is TOP-LEVEL ONLY.
 
 Unlike turn_no (pure bookkeeping, ambiguity-free to inherit), this flag
 ARMS machinery - specifically a tool_wait park, which is session-anchored

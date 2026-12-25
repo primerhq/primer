@@ -1,4 +1,4 @@
-"""The seven agents feature pages (pivot P4, task 3).
+"""The seven agents feature pages.
 
 The agents section documents what an agent row is and how its turn runs,
 how to create and edit agents, how the prompt parts render, what a tool

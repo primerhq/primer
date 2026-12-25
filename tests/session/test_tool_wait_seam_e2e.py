@@ -1,5 +1,5 @@
 """End-to-end test for the tool-dispatch seam split's tool_wait park
-(Phase 3 stage 7a, 01a0518b) - the "arc's summit" the leader asked for a
+ - the "arc's summit" the leader asked for a
 dedicated required test on.
 
 Covers, in one flow:
@@ -123,7 +123,7 @@ def _batch_park(notify_result: ToolResultPart) -> ToolWaitPark:
 
 
 def _qid(session_id: str, n: int) -> str:
-    """The session-qualified task id of the n-th call of turn 0 on the agent surface (S1b)."""
+    """The session-qualified task id of the n-th call of turn 0 on the agent surface."""
     return f"{session_id}/x:tool:0:{n}"
 
 
@@ -209,7 +209,7 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
     assert outcome.success is True
     assert outcome.drop_lease is True
     assert outcome.park is not None
-    # 01a0518b review: parked_event_key is the FUNCTIONAL wake key (a pure
+    # parked_event_key is the FUNCTIONAL wake key (a pure
     # function of session_id/turn_no/the batch's own node segment - "x"
     # here, the chat/workspace surface's node_id=None convention), not
     # ToolWaitPark's own synthetic observability-only event_key.
@@ -337,7 +337,7 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
 
 @pytest.mark.asyncio
 async def test_crash_retry_replay_with_matching_record_seq_is_a_noop() -> None:
-    """01a0518b review: a worker can crash AFTER this turn's ToolCallTask
+    """A worker can crash AFTER this turn's ToolCallTask
     rows are created (+ upserted) but BEFORE the ParkRequest is ever
     applied - the lease then simply expires and the turn re-runs from
     session.last_seq unchanged, deterministically re-minting the SAME
@@ -471,7 +471,7 @@ async def test_crash_retry_with_mismatched_record_seq_fails_loudly() -> None:
 
 @pytest.mark.asyncio
 async def test_missing_tool_name_fails_loudly_not_unknown() -> None:
-    """01a0518b review: a TOOL_CALL record with no name (ToolCallEnd
+    """A TOOL_CALL record with no name (ToolCallEnd
     fired without a preceding ToolCallStart - malformed adapter output,
     so state.tool_names has no entry) must not silently become
     tool_name="unknown" - that would produce an unexecutable
@@ -532,7 +532,7 @@ async def test_missing_tool_name_fails_loudly_not_unknown() -> None:
 
 
 # ===========================================================================
-# Mixed-park wake seam (01a0518b review): the last-sibling re-arm mechanism,
+# Mixed-park wake seam: the last-sibling re-arm mechanism,
 # driven through the REAL ToolCallClaimAdapter.on_release path.
 # ===========================================================================
 

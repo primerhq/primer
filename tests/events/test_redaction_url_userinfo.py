@@ -109,7 +109,7 @@ def test_a_credentialed_url_inside_free_text_is_masked_too(text: str, masked: st
     ],
 )
 def test_a_leaf_that_begins_with_a_credentialed_url_does_not_keep_a_second_secret(text: str, secrets: tuple[str, ...], kept: str) -> None:
-    """``redact_payload`` returned the served-row mask as soon as ``mask_userinfo`` changed a leaf, so whatever followed the first URL (a second URL, a query token) stayed in clear (review of #691)."""
+    """``redact_payload`` returned the served-row mask as soon as ``mask_userinfo`` changed a leaf, so whatever followed the first URL (a second URL, a query token) stayed in clear."""
     out = redact_payload({"m": text})["m"]
 
     assert not [s for s in secrets if s in out], out
@@ -130,7 +130,7 @@ def test_a_leaf_that_begins_with_a_credentialed_url_does_not_keep_a_second_secre
 )
 def test_a_url_password_that_holds_whitespace_is_masked(text: str, secrets: tuple[str, ...], kept: str) -> None:
     """``httpx`` accepts such a URL (it percent-encodes the userinfo), so a working MCP ``url`` or Kubernetes ``apiserver_url`` (plain strings) can carry one into a CRUD event. Main masked it
-    because ``mask_userinfo`` reads the authority up to the first ``/ ? #``; reading only a whitespace-free lead let it through (review of #711, round 1)."""
+    because ``mask_userinfo`` reads the authority up to the first ``/ ? #``; reading only a whitespace-free lead let it through."""
     out = redact_payload({"leaf": text})["leaf"]
 
     assert not [s for s in secrets if s in out], out

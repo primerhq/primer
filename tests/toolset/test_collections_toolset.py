@@ -127,7 +127,7 @@ async def test_search_regex_mode_is_a_pattern(env):
 
 
 async def test_search_regex_mode_bounds_a_catastrophic_pattern(env, monkeypatch):
-    """G6-4: the regex mode is the agent's pattern; a catastrophic one is a clear error result, not a stalled loop."""
+    """The regex mode is the agent's pattern; a catastrophic one is a clear error result, not a stalled loop."""
     import time
 
     import primer.knowledge.grep as grep_module

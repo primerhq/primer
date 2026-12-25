@@ -1,4 +1,4 @@
-"""A session's access is the access of the workspace it lives in (access-control spec 9; plan P2 Task 3): the rank rule is gone.
+"""A session's access is the access of the workspace it lives in: the rank rule is gone.
 
 ``POST /v1/workspaces/{wid}/sessions/{sid}/steer`` and ``.../restart`` used to check the caller's rank against the session's creator's rank
 (lead ruling 2 of the G7 fixes, audit G7-06): a user-role account could put "call_tool <admin tool> ..." into an admin's session and its turn
@@ -104,7 +104,7 @@ def _restart(c, sid: str):
 
 @pytest.mark.parametrize("action", ["steer", "restart"])
 async def test_a_user_cannot_drive_a_session_in_an_admins_workspace(world, app, carol, fake_storage_provider, action):
-    """A stranger to the workspace answers the session's missing-row 404 (spec 9): the row is indistinguishable from one that is not there."""
+    """A stranger to the workspace answers the session's missing-row 404: the row is indistinguishable from one that is not there."""
     status = SessionStatus.ENDED if action == "restart" else SessionStatus.WAITING
     ended = "completed" if action == "restart" else None
     before = (await _seed(fake_storage_provider, "sess-prime-main-1", by=ADMIN, status=status, ended_reason=ended)).model_dump(mode="json")
@@ -205,9 +205,9 @@ async def test_an_admin_acts_on_a_system_recorded_session_and_a_stranger_gets_th
 # ---- the human-input paths (ticket 01a16a35, from the review of #853) -------------------------------------------------------------------
 #
 # A person's answer to a session's ask_user and a person's resume of it put that person's input into a run, so they follow the same gate as
-# the steer: full on the session's workspace (lead ruling 1). The gate is also a floor on every decision of an approval gate, the respond
+# the steer: full on the session's workspace. The gate is also a floor on every decision of an approval gate, the respond
 # route and the cancel of the gate's yield (a cancel is a rejection), in addition to the gate's approver spec: the gates here have no spec,
-# which admits anyone (lead ruling 2). Skipping any other yield puts input into the run too (the tool's result carries the person's
+# which admits anyone. Skipping any other yield puts input into the run too (the tool's result carries the person's
 # free-text reason, and the turn goes on), so every cancel of a yield follows the gate: a Skip of the question would otherwise answer it
 # past the gate. Every row goes over HTTP through the auth middleware; a refused row leaves the session row, the bus, the event log and the
 # approval records as they were.

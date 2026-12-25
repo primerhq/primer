@@ -1,4 +1,4 @@
-"""A completion that lost the race to another ender announces no reply and is not counted completed (ticket 01a1134b-2cb8).
+"""A completion that lost the race to another ender announces no reply and is not counted completed.
 
 The clean-completion exit of ``run_one_session_turn`` writes the turn's terminal status through ``_transition_session_status``.
 When another path ended the row meanwhile (a force-delete, the pool's preempt convergence, the reconciler) that write is

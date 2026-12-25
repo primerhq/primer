@@ -1,4 +1,4 @@
-"""The machine's policy on a local workspace template (spec 5.8)."""
+"""The machine's policy on a local workspace template."""
 
 from __future__ import annotations
 

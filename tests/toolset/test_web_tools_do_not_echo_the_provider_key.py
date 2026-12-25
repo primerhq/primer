@@ -1,4 +1,4 @@
-"""The web_search / web_fetch tools must not echo the deployment's provider key (ticket 01a12010, #686).
+"""The web_search / web_fetch tools must not echo the deployment's provider key.
 
 A pasted key often ends in a newline. httpx hands it to h11 as a header value and h11 refuses it: ``LocalProtocolError: Illegal header value b'<the
 key>\\n'``. The adapters' transport wrappers put that text into ``WebSearchUnavailable`` / ``WebFetchUnavailable``, the tools return it to the AGENT

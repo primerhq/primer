@@ -1,4 +1,4 @@
-"""Queued binding switch, applied at the drain checkpoint (S1 P3 T17).
+"""Queued binding switch, applied at the drain checkpoint.
 
 Spec section 3 and 6. A switch requested mid-turn cannot take effect
 immediately: the running turn owns its binding. It is queued on the row

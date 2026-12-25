@@ -1,4 +1,4 @@
-"""A record that takes ``last_seq + 1`` writes ``last_seq`` back (ticket 01a11cd8), so the next writer on the row does not reuse its seq.
+"""A record that takes ``last_seq + 1`` writes ``last_seq`` back, so the next writer on the row does not reuse its seq.
 
 Three writers appended a record at ``last_seq + 1`` and left the row at ``last_seq``: the claim adapter's release marker (the terminal ERROR a
 failed release writes), ``wake_session``'s PAUSE_SUPERSEDED record, and the PAUSE_SUPERSEDED(dropped) record of the pending-steer cap. The next

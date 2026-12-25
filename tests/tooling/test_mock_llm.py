@@ -121,9 +121,9 @@ async def test_after_tool_selects_by_call_id_and_survives_a_trailing_user_note()
 
 @pytest.mark.asyncio
 async def test_chunk_delay_and_word_splitting_stream_multiple_content_chunks():
-    """01a04d91-a7a0: chunk_delay_s/text_chunk_words are the primitive a
+    """chunk_delay_s/text_chunk_words are the primitive a
     slow, realistic (multi-second, multi-chunk) turn needs - the refresh-
-    mid-turn diagnosis (01a04d64-b4ba) had no way to produce one without a
+    mid-turn diagnosis had no way to produce one without a
     real, rate-limited, sometimes-unreachable provider. Content must still
     arrive concatenated correctly across chunks, and the real delay must
     actually elapse (not just be accepted as a no-op parameter)."""

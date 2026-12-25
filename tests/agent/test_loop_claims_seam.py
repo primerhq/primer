@@ -353,7 +353,7 @@ async def test_event_key_is_synthetic_not_pub_sub() -> None:
 @pytest.mark.asyncio
 async def test_call_ids_map_every_scoped_id_to_the_providers_raw_id_notifying_and_claimable() -> None:
     """The park carries ``scoped id -> provider raw id`` for EVERY call of the batch, notifying ones included: the model
-    only knows the raw id, so each result handed back must be stamped with it (S1b)."""
+    only knows the raw id, so each result handed back must be stamped with it."""
     tm = _FakeToolManager(notifying_names=frozenset({"notify"}))
     with pytest.raises(ToolWaitPark) as excinfo:
         await _dispatch_as_claims(

@@ -1,4 +1,4 @@
-"""A graph turn is ONE closed window per invocation, with the records the REAL writers produce (ticket 01a11f35, round 2 of #701).
+"""A graph turn is ONE closed window per invocation, with the records the REAL writers produce.
 
 Round 1 of #701 made a record with a ``node_id`` INSIDE its window and left the window to be closed by "the graph's own end", a node-less terminal. Production wrote none, so a graph turn never
 closed (``usage.turns`` 0, a second invocation merged into window 0, ``/turns/1`` a 404): the measurement came from a harness that APPENDED a fabricated ``Done``. Nothing in this module is

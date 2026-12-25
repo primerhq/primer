@@ -141,7 +141,7 @@ VALUE_POOL = [
     ("10**15", 10**15, False), ("-(10**15)", -(10**15), False), ("10**16", 10**16, False), ("10**30", 10**30, False),
     ("10**308", 10**308, False), ("10**309", 10**309, False), ("10**400", 10**400, False),
     ("10**5000", 10**5000, False), ("-(10**5000)", -(10**5000), False),
-    # A float stops where the integers do: Postgres JSONB reads a float of 1e16 or more back as an int, so 1e15 and up are refused (#790 review).
+    # A float stops where the integers do: Postgres JSONB reads a float of 1e16 or more back as an int, so 1e15 and up are refused.
     ("0.0", 0.0, True), ("-0.0", -0.0, True), ("1.5", 1.5, True), ("1e-7", 1e-7, True), ("1e16", 1e16, False),
     ("1e300", 1e300, False), ("5e-324", 5e-324, True), ("the largest float", 1.7976931348623157e308, False),
     ("1e15", 1e15, False), ("-1e15", -1e15, False), ("just under 1e15", 999999999999999.9, True),

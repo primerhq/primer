@@ -1,4 +1,4 @@
-"""Sandbox tool tests for the protocol 1.8 behaviour (review 2026-11-23).
+"""Sandbox tool tests for the protocol 1.8 behaviour.
 
 5.9: the ``edit`` tool is a compare-and-swap (two concurrent edits both
 land, or one fails with a clear error instead of clobbering the other).

@@ -102,7 +102,7 @@ async def pools() -> AsyncIterator[tuple[PostgresStorageProvider, PostgresStorag
 
 def _target() -> OAuthTarget:
     toolset = Toolset(id="kb", provider="mcp", config={"transport": "http", "config": {"url": "https://m.example/mcp", "oauth": {}}})
-    # One person's browser sign-in: its row, lease and fence are that person's (access-control P5 Task 2).
+    # One person's browser sign-in: its row, lease and fence are that person's.
     target = OAuthTarget.from_toolset(toolset, Person("u-a", "user"))
     assert target is not None and target.key is not None
     return target

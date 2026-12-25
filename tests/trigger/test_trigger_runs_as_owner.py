@@ -79,7 +79,7 @@ async def _seed(sp, *, kind: str, target_id: str, trigger_owner, sub_owner) -> S
     })
     await sp.get_storage(Subscription).create(sub)
     # The ``seeded_workspace`` fixture's row carries no access; stamp the subscription owner's full on it so the fire's
-    # access check (P2 T6) passes and the rank question these tests ask is the one that decides.
+    # access check passes and the rank question these tests ask is the one that decides.
     if sub_owner is not None:
         row = await sp.get_storage(Workspace).get("ws-1")
         if row is not None:

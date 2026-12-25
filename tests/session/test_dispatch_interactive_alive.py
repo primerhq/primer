@@ -57,7 +57,7 @@ def test_max_tokens_waits():
 
 
 class TestCleanTurnRestsParkedFlag:
-    """01a0518a: USER-CONFIRMED, _CLEAN_TURN_RESTS_PARKED now defaults
+    """USER-CONFIRMED, _CLEAN_TURN_RESTS_PARKED now defaults
     True (every test above this class runs with the real module default
     and asserts the parked behavior). These tests pin the flag's own
     default and re-confirm the opt-in branch's edges explicitly (not

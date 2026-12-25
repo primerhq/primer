@@ -1,4 +1,4 @@
-"""End execution integration tests (spec §2.2 / §7.3).
+"""End execution integration tests.
 
 Drives Begin -> End graphs through the full
 :class:`WorkspaceGraphExecutor` to exercise each behaviour End firing
@@ -11,7 +11,7 @@ must guarantee:
 * ``output_schema`` rejects mismatched output -> ended_reason=failed,
   ended_detail="end_output_invalid"
 
-Multi-End independent-termination semantics (Spec B §2.4) live in
+Multi-End independent-termination semantics live in
 :file:`test_multi_end_independent.py`.
 
 Phase 3's :file:`test_end_firing.py` covers ``_render_end_output`` as a

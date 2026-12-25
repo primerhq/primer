@@ -1,7 +1,7 @@
 """REST tests for POST /v1/workspaces/{wid}/sessions/{sid}/restart.
 
-Restart = reset-same-session (Task 6) + auto-wake (Task 3) chained in one
-call (studio-agents-interact §5.3). Mirrors test_session_messages_route.py's
+Restart = reset-same-session + auto-wake chained in one
+call. Mirrors test_session_messages_route.py's
 convention: monkeypatch ``app.state.workspace_registry.get_workspace`` with
 a fake workspace exposing ``get_session`` (slot ``reopen``/``append_instruction``
 for reset + wake) and ``append_message_line``/``read_file``/``state_path``

@@ -1,4 +1,4 @@
-"""SpeechRegistry get/invalidate/aclose triad (S4 P1 Task 9)."""
+"""SpeechRegistry get/invalidate/aclose triad."""
 
 from __future__ import annotations
 

@@ -23,7 +23,7 @@ from tests.api.test_approver_routing import _login_user, _parked_session, _regis
 @pytest_asyncio.fixture(autouse=True)
 async def _ws_access(app):
     """Every session in this file lives in ``ws``: bob, carol and alice hold full on it, so the access gate
-    (P2 Task 3) clears before the gate's own approver spec judges each cancel."""
+     clears before the gate's own approver spec judges each cancel."""
     await app.state.storage_provider.get_storage(Workspace).create(
         Workspace(id="ws", template_id="tpl-1", provider_id="local-1", created_at=datetime.now(UTC),
                   runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token=SecretStr("stub-token")),
@@ -199,7 +199,7 @@ async def test_a_cancel_whose_gate_cannot_be_resolved_is_admin_only(client, app)
     assert accepted.status_code == 202, accepted.text
 
 
-# ---- a graph park's top-level tool_name is "_approval" whatever its primary is (review round 2 of #540) -----------------------------
+# ---- a graph park's top-level tool_name is "_approval" whatever its primary is -----------------------------
 
 
 def _graph_park_with_a_primary_that_is_not_an_approval(session_id: str, *, tool_call_id: str, where: str, tool_name: str) -> WorkspaceSession:

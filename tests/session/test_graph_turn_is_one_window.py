@@ -1,4 +1,4 @@
-"""A graph turn is ONE window, however many nodes finished inside it (ticket 01a11f35, design: docs/superpowers/review-2026-10-08/graph-turn-windows-design.md).
+"""A graph turn is ONE window, however many nodes finished inside it.
 
 ``TurnWindowScanner`` ended a window at every ``done`` / ``cancelled`` / ``error`` of "the session's own run" and never read ``node_id``. In a graph session every node's stream writes its own
 ``done``, so ONE graph turn (a fan-out of two workers) was THREE windows: worker 0's end, worker 1's end, and the graph's own ``done`` written by dispatch after the executor's stream. The

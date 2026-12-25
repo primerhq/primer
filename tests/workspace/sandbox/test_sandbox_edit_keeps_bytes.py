@@ -1,4 +1,4 @@
-"""W17: a sandbox edit changes only the replaced text; bytes that are not UTF-8 survive it."""
+"""A sandbox edit changes only the replaced text; bytes that are not UTF-8 survive it."""
 
 from __future__ import annotations
 

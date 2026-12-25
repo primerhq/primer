@@ -1,4 +1,4 @@
-"""S6 P2: deliveries carry the fire result so the poll endpoint can serve it.
+"""Deliveries carry the fire result so the poll endpoint can serve it.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4.
 """

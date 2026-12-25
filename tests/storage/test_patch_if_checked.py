@@ -97,7 +97,7 @@ async def test_a_status_exclusion_in_where_keeps_an_ended_row_quiet(fake_storage
 @pytest.mark.asyncio
 async def test_a_refusal_by_a_path_guard_the_fresh_row_agrees_with_is_a_quiet_none(fake_storage_provider, caplog):
     """A guard on a nested leaf (a ``where`` key that is a path) is re-evaluated on the leaf, not on a top-level field named by the tuple: the leaf
-    is set, so ``[None]`` does not match and the refusal is the race it looks like (ticket 01a12606)."""
+    is set, so ``[None]`` does not match and the refusal is the race it looks like."""
     store = fake_storage_provider.get_storage(ps.PatchDoc)
     await store.create(ps.PatchDoc(id="a", status="running", state={"ps": {"k": {"v": 1}}}))
     before = _drift_count()

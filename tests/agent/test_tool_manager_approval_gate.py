@@ -221,7 +221,7 @@ def _tm_bound_to(sess, provider) -> ToolExecutionManager:
 async def test_approval_event_key_folds_in_the_ambient_graph_node_id(
     tool_manager_with_test_tools,
 ):
-    """01a0518f: when a graph node's turn is in flight (the ambient
+    """When a graph node's turn is in flight (the ambient
     contextvar set by _stream_node/base.py's resume loop), the approval
     gate's event_key must include that node id - not just the session id
     - so concurrent fan-out siblings of the SAME node don't share a key."""
@@ -257,7 +257,7 @@ async def test_approval_event_key_folds_in_the_ambient_graph_node_id(
 async def test_concurrent_fanout_siblings_sharing_a_raw_id_get_distinct_event_keys(
     tool_manager_with_test_tools,
 ):
-    """01a0518f: THE regression this task exists for. Two concurrent
+    """THE regression this task exists for. Two concurrent
     fan-out sibling node instances can legitimately mint the identical
     raw provider tool_call_id ("call_0" restarts every LLM stream call -
     see primer/session/persistence.py's own comment on this). Without

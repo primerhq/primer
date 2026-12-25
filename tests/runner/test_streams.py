@@ -1,4 +1,4 @@
-"""``carry``: one workspace's runtime joined to a stream to primer (spec 5.4)."""
+"""``carry``: one workspace's runtime joined to a stream to primer."""
 
 from __future__ import annotations
 

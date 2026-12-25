@@ -200,7 +200,7 @@ async def test_normalizer_none_event_is_ignored(tmp_path: Path, async_closers):
 
 @pytest.mark.asyncio
 async def test_one_text_pattern_budget_spans_every_trigger_an_event_fires(tmp_path: Path, async_closers):
-    """G6-5: the per-event match budget is opened around the whole fan-out, so
+    """The per-event match budget is opened around the whole fan-out, so
     each fire_trigger call sees the SAME budget (fire_trigger reads it)."""
     from primer.model.event_matcher import current_event_text_budget
 

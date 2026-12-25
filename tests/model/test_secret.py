@@ -1,4 +1,4 @@
-"""The Secret resource: a named, user-managed secret, sealed at rest (design 2026-12-03, section 2.1)."""
+"""The Secret resource: a named, user-managed secret, sealed at rest."""
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -164,7 +164,7 @@ def test_timestamps_default_and_last_used_starts_unset() -> None:
 
 
 def test_the_mask_and_fingerprint_serve_in_place_of_the_value() -> None:
-    # Spec 2.1: reads serve the mask and the first 8 hex chars of SHA-256.
+    # Reads serve the mask and the first 8 hex chars of SHA-256.
     assert MASK == "***"
     assert fingerprint_of(PLAINTEXT) == "e5bf47ca"
     assert fingerprint_of("rotated-value-77") != fingerprint_of(PLAINTEXT)

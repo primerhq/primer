@@ -241,7 +241,7 @@ async def test_a_tool_move_the_holds_check_refuses_prepares_nothing(world, tmp_p
     assert not (tmp_path / "c").exists()
 
 
-# ---- an S3 store's keys: both or neither (plan 09 Task 9; slice D ruling 5), never served (ruling 7) ----------------------------------------------
+# ---- an S3 store's keys: both or neither (plan 09 Task 9; slice D ruling 5), never served ----------------------------------------------
 
 HALF_KEY = "AKIAHALFPAIRTOOL01"
 HALF_SECRET = "half-pair-tool-secret-01"

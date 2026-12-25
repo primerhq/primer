@@ -157,7 +157,7 @@ async def test_ungated_tools_are_still_listed_and_callable(fake_storage_provider
 async def test_an_llm_gated_tool_is_listed_and_listing_makes_no_llm_call(
     fake_storage_provider, monkeypatch,
 ):
-    """Discovery must not call an LLM judge (review round 1): a tool whose
+    """Discovery must not call an LLM judge: a tool whose
     policy is an LLM judge stays listed, the listing itself makes zero
     judge calls, and the call path still consults the judge exactly once,
     per call, as before."""
@@ -222,7 +222,7 @@ class _FailsOnSecondEnumeration(_SysProvider):
 
 @pytest.mark.asyncio
 async def test_a_toolset_failing_enumeration_leaves_the_hidden_target_reasonless(fake_storage_provider):
-    """Review round 2: ``hidden_rejection_reason`` enumerates the toolset again; a failure there means "no
+    """``hidden_rejection_reason`` enumerates the toolset again; a failure there means "no
     reason known" (``call_tool`` answers tool_unavailable), never an exception out of ``call_tool``."""
     from primer.mcp.exposure import build_routing_map, hidden_rejection_reason
 

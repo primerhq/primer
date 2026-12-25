@@ -1,4 +1,4 @@
-"""``turns`` is the number of turns in view; ``model_calls`` is the number of model calls (ticket 01a1138d).
+"""``turns`` is the number of turns in view; ``model_calls`` is the number of model calls.
 
 ``session_usage`` used to do ``turns += 1`` for EVERY visible ``done``, so a one-tool-round turn (``done(tool_use)`` then
 ``done(stop)``) reported ``turns == 2``, and a subagent's own dones counted too. That number is the spend ledger's
@@ -8,7 +8,7 @@ a session terminal (``done`` that is not a tool round, ``error``, ``cancelled``)
 
 Deliberately MIRRORED, quirk included (the lead's ruling of 2026-10-07: no second rule): a ``done`` followed by the
 ``cancelled`` of a Stop that landed after the model finished is two terminals, so that one user turn counts twice, exactly as
-``timeline.turn_windows`` splits it into two windows (ticket 01a115ee-7384). Fixing the shared predicate fixes this too.
+``timeline.turn_windows`` splits it into two windows. Fixing the shared predicate fixes this too.
 
 Scope is the VISIBLE set, as before: rewound turns stop counting and a compaction folds the earlier ones away, so ``turns`` is
 the turns IN VIEW, not the session's lifetime (that is the row's ``turn_no``).

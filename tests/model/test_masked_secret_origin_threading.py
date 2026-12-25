@@ -1,4 +1,4 @@
-"""The origin of a model binds the masked secrets of every model nested in it, and ``refuse_served_masks`` refuses a served mask on a create (ticket 01a1212a).
+"""The origin of a model binds the masked secrets of every model nested in it, and ``refuse_served_masks`` refuses a served mask on a create.
 
 ``tests/model/test_masked_secrets_are_bound_to_their_origin.py`` pins the rule for each config family with the secret beside its origin. This file pins the part those cannot see:
 

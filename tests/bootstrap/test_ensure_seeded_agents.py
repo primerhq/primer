@@ -1,4 +1,4 @@
-"""S5 P3: primer is the only ensure-seeded agent.
+"""Primer is the only ensure-seeded agent.
 
 The four specialist agents (builder, planner, explorer, tool-runner) were
 retired by the removal: a fresh install seeds the primer row and nothing
@@ -46,7 +46,7 @@ async def test_no_profile_means_no_agents(fake_storage_provider):
 
 
 def test_the_factory_ships_with_soft_compaction_on():
-    """Spec 4.9: the seeded agent ships with soft compaction on at 0.8.
+    """The seeded agent ships with soft compaction on at 0.8.
 
     The hard trigger stays the runtime default 0.90 (the factory does not
     set ``compaction_trigger_ratio``), so 0.8 is below it.
@@ -129,7 +129,7 @@ async def test_descriptions_carry_the_advertisement_convention(
 
 
 async def test_the_seed_iterates_the_factory_mapping(fake_storage_provider, monkeypatch):
-    """Audit G7-11: the seed's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
+    """The seed's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
     from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
         primer_agent,

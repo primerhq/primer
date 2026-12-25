@@ -230,7 +230,7 @@ class _StubWorkspace:
 
 
 class _WsBinding:
-    """Mirrors ``WorkspaceChannelLink``: the resolver reads the anchor too (ticket 01a16e37-b98e item 5)."""
+    """Mirrors ``WorkspaceChannelLink``: the resolver reads the anchor too."""
 
     def __init__(self, channel_id, anchor=None):
         self.channel_id = channel_id

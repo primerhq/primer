@@ -2,7 +2,7 @@
 
 * GET /v1/graphs/{gid}/runs/{rid}/nodes/{nid}/messages
 
-The route serves workspace runs only (spec decision 10). It reads the
+The route serves workspace runs only. It reads the
 node's model-facing thread (``messages.jsonl``) and its soft-compaction
 edits (``context_edits.json``) from the run workspace's state. A node id
 reaches a file path, so anything outside the node-id grammar (plus an

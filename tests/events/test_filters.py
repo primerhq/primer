@@ -127,7 +127,7 @@ def test_a_data_only_expr_may_compare_text_that_names_opa_runtime():
     assert matches(e, EventFilter(expr=expr))
 
 
-# G6-2: a Rego template string runs the code inside its {...} parts, so the
+# A Rego template string runs the code inside its {...} parts, so the
 # string-blanking scan cannot see an opa reference there. Template strings
 # are refused outright, at save time and by the evaluation backstop.
 _TEMPLATE_EXPRS = {

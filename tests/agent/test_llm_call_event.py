@@ -1,4 +1,4 @@
-"""S7 section 5: one llm_call event per model call, emitted before Done.
+"""One llm_call event per model call, emitted before Done.
 
 Ordering matters: the record for the final call must land inside the
 turn's seq window, and the window closes on the DONE record.
@@ -30,7 +30,7 @@ from tests._support.fake_llms import RoundsLLM as _ScriptedLLM
 
 def _aggregated_model() -> ResolvedModel:
     """The flat view resolve_model/resolve_llm produce for a kind=
-    "aggregated" profile (01a067c4, ruling 5): no single provider/model
+    "aggregated" profile: no single provider/model
     to report."""
     return ResolvedModel(
         profile_id="agg-1",

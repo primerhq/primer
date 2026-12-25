@@ -114,7 +114,7 @@ class _StorageProvider:
         self._agent = agent
         self._provider_row = provider_row
         self._profile = ModelProfile(
-            access=Access(public=True),  # usable by the run's person (access-control P4)
+            access=Access(public=True),  # usable by the run's person
             id="prov-1--m1",
             description="Test profile.",
             provider_id="prov-1",
@@ -249,14 +249,14 @@ async def test_run_subagent_approval_gate_pushes_agent_frame():
     assert frame.context.workspace_id == "ws-parent"
     assert frame.context.principal == "user-1"
     assert "t1__do_it" in frame.context.tools
-    # 01a0518b: the enclosing turn's own turn_no is carried through
+    # The enclosing turn's own turn_no is carried through
     # unchanged - a nested subagent call belongs to the outer turn.
     assert frame.context.turn_no == 42
 
 
 @pytest.mark.asyncio
 async def test_run_subagent_threads_turn_no_into_nested_tool_context():
-    """01a0518b: turn_no reaches the subagent's OWN ToolContext unchanged.
+    """turn_no reaches the subagent's OWN ToolContext unchanged.
 
     Deeper than the AgentFrame assertion above - this is the invariant
     the eventual tool-dispatch seam actually reads from at claim-scoping

@@ -1,4 +1,4 @@
-"""``GET /v1/events`` gives a non-admin a ``canvas.event`` without what the user ENTERED (audit G8-08, the lead's ruling D).
+"""``GET /v1/events`` gives a non-admin a ``canvas.event`` without what the user ENTERED.
 
 A session and its transcript are read through the workspace's access, so every reader of the workspace may open the session and
 read the transcript. What the event feed carried that nothing else does is the input of a canvas interaction, a Select's ``value`` and an Html
@@ -78,7 +78,7 @@ async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
     provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "events.sqlite")))
     await provider.initialize()
     await provider.get_event_store().ensure_schema()
-    # The workspace as a row the access layer can judge (Phase 2, Task 7): the
+    # The workspace as a row the access layer can judge: the
     # feed of ws-prime is readable by u-user, who owns it.
     await provider.get_storage(Workspace).create(Workspace(
         id=WORKSPACE, template_id="t", provider_id="p",

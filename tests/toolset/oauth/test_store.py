@@ -360,7 +360,7 @@ async def test_a_pending_sign_in_is_stored_under_a_hash_of_its_state(store, prov
 
 
 async def test_take_pending_with_a_binding_takes_only_the_row_started_with_it(store):
-    """Audit G4-01: the store gives a pending sign-in only to the nonce it was started with; another nonce leaves the row to its own browser."""
+    """The store gives a pending sign-in only to the nonce it was started with; another nonce leaves the row to its own browser."""
     await store.put_pending(pending_row(store, browser_binding=binding_digest("nonce-of-the-starting-browser")))
     assert await store.take_pending("state-1", now=NOW, browser_binding="another-nonce") is None
     taken = await store.take_pending("state-1", now=NOW, browser_binding="nonce-of-the-starting-browser")

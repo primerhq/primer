@@ -447,7 +447,7 @@ async def test_a_session_someone_else_ended_in_the_gap_keeps_their_reason(fake_s
 
 @pytest.mark.asyncio
 async def test_leaves_a_first_turn_that_failed_and_rests(fake_storage_provider):
-    """C-024: a failed turn does not bump turn_no and its release drops the lease, so a first turn that failed and left the session resting
+    """A failed turn does not bump turn_no and its release drops the lease, so a first turn that failed and left the session resting
     (WAITING, turn_no 0, no lease, past the grace) has every mark of a session that never started. ``last_turn_error`` is what tells them apart:
     ending it as ``failed / never_started`` would replace the real code with a wrong one and kill a session the operator can still continue."""
     from primer.model.workspace_session import LastTurnError

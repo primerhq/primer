@@ -1,6 +1,6 @@
 """``WorkerPool._release_lease`` bounds the release it makes.
 
-Once an execution's scope is marked ``lease_returned`` (PR #330) a lost-lease verdict can no longer push a
+Once an execution's scope is marked ``lease_returned`` a lost-lease verdict can no longer push a
 release that hangs: a stuck connection after the lease was genuinely lost would otherwise keep the handler
 alive until the drain timeout. The release is therefore bounded by ``_release_timeout_seconds`` (the lease
 TTL minus one heartbeat interval): on timeout the release is cancelled, counted and logged, the

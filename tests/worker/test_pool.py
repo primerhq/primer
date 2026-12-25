@@ -116,8 +116,8 @@ async def test_pool_worker_id_is_unique(scheduler, engine):
 
 
 # ---------------------------------------------------------------------------
-# Phase 3 stage 7a (01a0518b) - pool-class separation: claim_due kinds
-# filter + the reserved-split claim loop (ruling C). Tested directly
+# Phase 3 stage 7a - pool-class separation: claim_due kinds
+# filter + the reserved-split claim loop. Tested directly
 # against _claim_slice / _reserve_and_dispatch (bypassing start()'s
 # heavier side effects - scheduler registration, heartbeat loop, the
 # background claim task itself) so these are fast, deterministic unit
@@ -260,7 +260,7 @@ def test_select_resume_handler_yielded_shaped_park_is_classic(scheduler, engine)
 
 
 def test_select_resume_handler_tool_wait_park_is_tool_wait(scheduler, engine):
-    """01a0518b: routes a tool_wait park to the new coordinator, BEFORE
+    """Routes a tool_wait park to the new coordinator, BEFORE
     session_resume_coordinator (whose own rehydration assumes a
     Yielded-shaped blob) is ever entered."""
     pool = _bare_pool(scheduler, engine)
@@ -950,7 +950,7 @@ async def test_run_engine_session_releases_engine_lease_on_success(
 async def test_run_engine_session_survives_a_raised_terminal_write_failure(
     scheduler, engine, monkeypatch,
 ):
-    """01a08bf0: the safety-net claim, proven at the layer that matters.
+    """The safety-net claim, proven at the layer that matters.
 
     dispatch.py's _transition_session_status now lets a genuine storage
     write failure propagate instead of swallowing it (see
@@ -1071,7 +1071,7 @@ async def test_end_session_genuine_write_failure_already_propagates():
 
 
 async def test_end_session_vanished_row_mislabel_is_inert_via_on_release_recheck():
-    """01a08bf0 Q3 — pin test, NOT a designed guarantee.
+    """Pin test, NOT a designed guarantee.
 
     'Vanished because something else already ended it' and 'vanished
     unexpectedly' are genuinely indistinguishable at the point

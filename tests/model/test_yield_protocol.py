@@ -174,7 +174,7 @@ class TestToolContext:
         assert ctx.parked_at is not None
 
     def test_chat_only_workspace_id_none(self):
-        # Spec §4.4: chat-only invocations (M6) have workspace_id=None.
+        # Chat-only invocations have workspace_id=None.
         ctx = ToolContext(
             tool_call_id="tc-1",
             session_id="chat-1",
@@ -217,7 +217,7 @@ class TestYieldToWorker:
 
 
 # ===========================================================================
-# ToolWaitPark (Phase 3 stage 7a, 01a0518b)
+# ToolWaitPark
 # ===========================================================================
 
 
@@ -241,7 +241,7 @@ class TestToolWaitPark:
         assert "tool_wait:sess-1:1" in msg
 
     def test_is_exception_subclass_but_not_yield_to_worker(self):
-        """The whole point of the separate type (ruling, 01a0518b): a
+        """The whole point of the separate type: a
         generic `except YieldToWorker` catch site must NOT silently
         absorb this and write single-call park state for a batch."""
         exc = ToolWaitPark(outstanding_task_ids=["t1"], event_key="k")

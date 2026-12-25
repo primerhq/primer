@@ -1,4 +1,4 @@
-"""A failed SSO sign-in in a browser ends on the login screen, not on a raw JSON page (ADM-24b).
+"""A failed SSO sign-in in a browser ends on the login screen, not on a raw JSON page.
 
 ``GET /v1/auth/sso/<id>/login`` and ``/callback`` are TOP-LEVEL browser navigations: the login button sets
 ``window.location`` and the IdP sends the browser back. Every refusal there used to answer an RFC7807 JSON document

@@ -1,4 +1,4 @@
-"""M8: a migration reads each row once by keyset, with no COUNT per page and no OFFSET re-scan."""
+"""A migration reads each row once by keyset, with no COUNT per page and no OFFSET re-scan."""
 
 from __future__ import annotations
 

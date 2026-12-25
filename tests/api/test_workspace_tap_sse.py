@@ -818,7 +818,7 @@ async def test_tap_ends_at_the_first_batch_after_a_revoke(app, workspace_registr
 
 @pytest.mark.asyncio
 async def test_a_selector_with_an_unknown_event_field_is_a_400_before_any_stream(app, workspace_registry):
-    """Part 2 Task 76 (W26): it used to pass the check and kill the stream at the first record."""
+    """Part 2 Task 76: it used to pass the check and kill the stream at the first record."""
     from urllib.parse import quote
 
     wid = "w-badfield"
@@ -836,7 +836,7 @@ async def test_a_selector_with_an_unknown_event_field_is_a_400_before_any_stream
 
 @pytest.mark.asyncio
 async def test_a_sessions_predicate_the_store_cannot_evaluate_is_a_400_before_any_stream(app, workspace_registry):
-    """Part 2 Task 76 (W26): the sessions predicate is resolved before the 200, so its failure is an answer, not a dead stream."""
+    """Part 2 Task 76: the sessions predicate is resolved before the 200, so its failure is an answer, not a dead stream."""
     from urllib.parse import quote
 
     from primer.model.except_ import BadRequestError

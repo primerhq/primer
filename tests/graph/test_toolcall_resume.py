@@ -130,7 +130,7 @@ async def test_resume_from_checkpoint_drains_pending_toolcalls() -> None:
 
 @pytest.mark.asyncio
 async def test_resume_whose_approved_tool_returns_an_error_result_fails_the_node() -> None:
-    """01a10b50: the approved re-dispatch is judged like a live one: an error RESULT fails the node (it used to end it
+    """The approved re-dispatch is judged like a live one: an error RESULT fails the node (it used to end it
     with the error text as its output and run the rest of the graph on it)."""
     from primer.graph.base import _GraphErrorEvent
 

@@ -120,7 +120,7 @@ async def sqlite_provider(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider
 
 async def test_an_undecodable_settings_row_raises_and_never_falls_back_to_the_defaults(sqlite_provider):
     """A settings row the model no longer reads (drift, a hand edit) must be SEEN. Falling back to the defaults would quietly drop an
-    operator's strict mode and media policy for every canvas, and the next save would overwrite the row with them (#790 review)."""
+    operator's strict mode and media policy for every canvas, and the next save would overwrite the row with them."""
     storage = sqlite_provider.get_storage(CanvasSettings)
     await storage.create(CanvasSettings(id=CANVAS_SETTINGS_ID, strict_mode=True, media_policy="none"))
     assert (await read_canvas_settings(sqlite_provider)).media_policy == "none"

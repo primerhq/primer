@@ -1,4 +1,4 @@
-"""W30 and W57b: a stream pays nothing for sessions it does not show."""
+"""A stream pays nothing for sessions it does not show."""
 
 from __future__ import annotations
 

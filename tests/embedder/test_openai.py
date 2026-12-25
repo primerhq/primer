@@ -365,7 +365,7 @@ class TestTranslateResponse:
         assert isinstance(out.embeddings[0].vector, list)
 
     def test_out_of_order_data_is_sorted_by_index(self) -> None:
-        # KN-19c: callers zip response.embeddings to their inputs by
+        # Callers zip response.embeddings to their inputs by
         # position (knowledge/indexing.py), so the vectors must come back
         # in input order. Batched OpenAI-compatible backends (llama.cpp
         # style) may return ``data`` out of order; the explicit ``index``

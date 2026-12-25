@@ -1,4 +1,4 @@
-"""The collections catalogue row says whether internal search is on (platform revamp, design section 11).
+"""The collections catalogue row says whether internal search is on.
 
 The Toolsets page's "Internal search: off" chip reads it here: GET /v1/tools is open to every user, while
 GET /v1/internal_collections/config is admin-only.

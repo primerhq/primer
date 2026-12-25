@@ -24,7 +24,7 @@ class AsCaller:
     """A toolset whose calls carry ``ctx`` unless the call passes its own.
 
     For tests written before a tool read its caller: the collections they seed carry no owners (admin-only, as a platform
-    row's would), so the calls act as the admin those tests stood for (access-control P3 Task 2).
+    row's would), so the calls act as the admin those tests stood for.
     """
 
     def __init__(self, provider, ctx: ToolContext = ADMIN_CALLER) -> None:

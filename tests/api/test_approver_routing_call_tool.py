@@ -1,4 +1,4 @@
-"""A gate parked by ``call_tool`` is decided by its approvers over REST too (ticket 01a11b64).
+"""A gate parked by ``call_tool`` is decided by its approvers over REST too.
 
 The park the ``call_tool`` meta-dispatch produces used to carry no ``approvers``, so the respond route's check found nothing to enforce and
 bob could approve what a policy restricted to alice. This drives the REAL park (the toolset handler raises the YieldToWorker whose metadata
@@ -27,7 +27,7 @@ async def _call_tool_park(app, *, approvers: ApproverSpec | None) -> dict:
         approval=RequiredApprovalConfig(), approvers=approvers,
     ))
     app.state.approval_resolver.invalidate()
-    # An admin's run: call_tool checks the inner tool's role against the run's principal (pivot P1), and list_llm_providers is admin-only.
+    # An admin's run: call_tool checks the inner tool's role against the run's principal, and list_llm_providers is admin-only.
     ctx = ToolContext(tool_call_id="tc-ct", session_id="ct-1", workspace_id="ws", chat_id=None, initiated_by=ADMIN_CALLER.initiated_by)
     with pytest.raises(YieldToWorker) as parked:
         await app.state.system_toolset.call(

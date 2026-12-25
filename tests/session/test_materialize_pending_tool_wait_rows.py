@@ -64,7 +64,7 @@ def _pending_tool_wait(node_id: str, outstanding: list[str], notifying: tuple[st
 
 
 def _q(scoped_id: str) -> str:
-    """The session-qualified row id of ``scoped_id`` in session ``s1`` (S1b)."""
+    """The session-qualified row id of ``scoped_id`` in session ``s1``."""
     return tool_call_task_id("s1", scoped_id)
 
 

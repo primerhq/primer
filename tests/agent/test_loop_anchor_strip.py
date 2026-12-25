@@ -124,7 +124,7 @@ def _streamed_text(events: list[StreamEvent]) -> str:
 
 @pytest.mark.asyncio
 async def test_loop_strips_leading_and_trailing_anchor_from_model_text():
-    # Round 1: an answer that echoes a leading and a trailing anchor, split
+    # An answer that echoes a leading and a trailing anchor, split
     # across deltas, plus a tool call; round 2: the model's final message.
     llm = _ScriptedLLM(
         [

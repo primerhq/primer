@@ -115,7 +115,7 @@ class TestOpenChat:
         }
 
     def test_ollama_uses_reasoning_effort_with_none_for_off(self) -> None:
-        """Audit G2-12: Ollama's /v1 reads reasoning_effort ("none" turns thinking off), not chat_template_kwargs."""
+        """Ollama's /v1 reads reasoning_effort ("none" turns thinking off), not chat_template_kwargs."""
         assert openchat_extended(_cfg(ReasoningLevel.OFF), flavor="ollama") == {"reasoning_effort": "none"}
         assert openchat_extended(_cfg(ReasoningLevel.HIGH), flavor="ollama") == {"reasoning_effort": "high"}
 
@@ -264,7 +264,7 @@ class TestExhaustiveMapping:
 
 
 class TestXHighAndMax:
-    """The two new presets: clamped to what the tables have verified (spec section 4)."""
+    """The two new presets: clamped to what the tables have verified."""
 
     @pytest.mark.parametrize("model", ["o3", "gpt-5-codex", "gpt-5", "gpt-5.1", "gpt-6", "gpt-5-pro", "my-deployment"])
     def test_openai_families_send_what_high_sends(self, model) -> None:
@@ -433,7 +433,7 @@ class TestCustom:
 
 class TestStrata:
     """Strata, a flavor of both OpenAI wires: its own levels, none a true off
-    (spec section 8). xhigh and max are not verified there: both send what
+    . xhigh and max are not verified there: both send what
     high sends."""
 
     @pytest.mark.parametrize("level, expected", [

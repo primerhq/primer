@@ -1,6 +1,6 @@
-"""A tool that pauses the turn works through ``call_tool``, and its answer lands on the ``call_tool`` call (pivot P1, task 3).
+"""A tool that pauses the turn works through ``call_tool``, and its answer lands on the ``call_tool`` call.
 
-``system__call_tool`` hands the inner tool the caller's OWN ``ToolContext`` (task 2), so the tools that pause a turn (``system__ask_user``,
+``system__call_tool`` hands the inner tool the caller's OWN ``ToolContext``, so the tools that pause a turn (``system__ask_user``,
 ``system__wait_for_event``, ``workspace_ext__sleep``) can be reached through it:
 
 * the inner provider stamps the INNER tool's name on the ``Yielded`` it raises, and the ``YieldToWorker`` carries the ``call_tool`` call's id

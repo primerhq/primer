@@ -1,4 +1,4 @@
-"""G6-4: a graph node's output_schema ``pattern`` runs bounded and off the worker's event loop.
+"""A graph node's output_schema ``pattern`` runs bounded and off the worker's event loop.
 
 The End, FanIn and ToolCall nodes validate their output against the graph author's ``output_schema``. jsonschema ran its
 ``pattern`` keyword with stdlib ``re`` inside the executor coroutine, so ``{"pattern": "(a|aa)+$"}`` against a 37-character

@@ -793,7 +793,7 @@ async def test_slack_factory_without_connection_skips_handlers(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# a refused approval is reported to the clicker (ticket 01a11b6c)
+# a refused approval is reported to the clicker
 # --------------------------------------------------------------------------- #
 NOTICE = "routed to specific approvers"
 

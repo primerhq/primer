@@ -45,7 +45,7 @@ def _empty_discovery_cache(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _okta_discovery_answers():
-    """Enabling a provider fetches its discovery document (ADM-24), so the fixture IdP has to answer; these tests are about
+    """Enabling a provider fetches its discovery document, so the fixture IdP has to answer; these tests are about
     secret masking and the forbidden-role check, not about discovery (tests/api/test_oidc_provider_discovery_check.py is)."""
     host = _BODY["discovery_url"].split("/")[2]
     with respx.mock(assert_all_called=False) as router:
@@ -103,7 +103,7 @@ async def _stored_plaintext_secret(app, provider_id: str) -> str | None:
 
 @pytest.mark.asyncio
 async def test_put_without_client_secret_preserves_existing(client, app):
-    """Task 9: the admin console's edit modal never round-trips the masked
+    """The admin console's edit modal never round-trips the masked
     placeholder -- a PUT that omits client_secret (or sends null) must NOT
     clear a previously-configured secret."""
     r = await client.post(
@@ -221,7 +221,7 @@ async def test_role_user_forbidden_on_create_and_list(client, app):
 
 @pytest.mark.asyncio
 async def test_clear_client_secret_flag_removes_the_stored_secret(client, app):
-    """GU-20: a blank secret keeps the stored one; only the explicit ``?clear_client_secret=true`` turns a confidential client public."""
+    """A blank secret keeps the stored one; only the explicit ``?clear_client_secret=true`` turns a confidential client public."""
     r = await client.post("/v1/auth/register", json={"username": "testadmin-clear", "password": "testpassword"})
     assert r.status_code == 200, r.text
     r = await client.post("/v1/admin/oidc-providers", json=_BODY)

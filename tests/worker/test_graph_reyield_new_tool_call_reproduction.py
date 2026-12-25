@@ -1,17 +1,8 @@
-"""Ticket 01a11057: a subagent under a graph agent node that re-yields on a NEW tool call must get its next reply.
+"""A subagent under a graph agent node that re-yields on a NEW tool call must get its next reply.
 
-FIXED by the sibling selection of ticket 01a11fc6-0cce (C-033 PR 3): a decision now selects the pending entry by the EVENT KEY it fired, and
-``repark_graph_continuation`` does rewrite that key, so the second reply finds the entry although its ``tool_call_id`` still says ``leaf-1``.
-The strict xfail this file carried while the fix was held is lifted; both tests are plain tests now. What follows is the reproduction's
-original description. ``repark_graph_continuation`` rewrites the parked entry's ``event_key``, ``tool_name``, ``leaf`` and
-``frames`` when a nested subagent yields again, but NOT its ``tool_call_id``; ``resume_graph_engine`` finds the nested entry by
-``tool_call_id == event_key.rsplit(":", 1)[-1]``. So when the subagent asks a SECOND question on a new tool call (``leaf-2``), the
-entry still says ``leaf-1``: the second reply does not find it, is delivered to the graph agent node as a flat reply instead of
-walking the subagent, and the graph just re-parks. The subagent only ever sees the first answer.
-
-Two tests: a SCENARIO test pinning that the first reply DID reach the subagent and the graph re-parked on the second
-question's key, and a BEHAVIOUR test that the second reply reaches the subagent. Harness: ``test_graph_resume_typed_markers.py`` (real
-``resume_graph_engine`` over fake storage; the subagent's resume and the first park are faked at their edges).
+``repark_graph_continuation`` rewrites the parked entry's ``event_key`` but not its ``tool_call_id``, which still names the
+first question. So a decision finds its entry by the EVENT KEY it fired; found by call id, the second reply would go to the
+graph agent node as a flat reply and the subagent would never see it.
 """
 
 from __future__ import annotations

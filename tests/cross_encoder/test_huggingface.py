@@ -218,7 +218,7 @@ class TestScore:
 
 
 class TestSharedLoad:
-    """KN-19h: concurrent cold searches load the model once; an empty token means anonymous."""
+    """Concurrent cold searches load the model once; an empty token means anonymous."""
 
     @pytest.mark.asyncio
     async def test_concurrent_cold_scores_load_the_model_once(self) -> None:

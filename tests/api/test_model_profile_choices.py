@@ -1,4 +1,4 @@
-"""``GET /v1/model_profiles/choices``: the model profiles a signed-in user may see (audit G3-02, the lead's ruling).
+"""``GET /v1/model_profiles/choices``: the model profiles a signed-in user may see.
 
 ``POST /v1/agents`` is user tier and an agent must name a model profile, but ``GET /v1/model_profiles`` is admin-only (a profile is provider
 configuration), so the console's agent form had no profile to offer a user-role account and its Create button stayed disabled. The choices

@@ -1,4 +1,4 @@
-"""Fail the test that leaves a ``SqliteStorageProvider`` open (ticket 01a11a8b), instead of letting some later test pay for it.
+"""Fail the test that leaves a ``SqliteStorageProvider`` open, instead of letting some later test pay for it.
 
 An aiosqlite connection owns a worker thread. A provider a test never ``aclose()``d is finished by the garbage collector, at an arbitrary
 moment, inside whichever test happens to be running: ``Connection.__del__`` asks the worker to stop through a future created on the loop that is

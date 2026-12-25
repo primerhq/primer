@@ -1,6 +1,6 @@
-"""A wake of a multi-event park writes only its own leaves of ``parked_state`` (ticket 01a122cc-effa, item 1; C6 of the #707 review).
+"""A wake of a multi-event park writes only its own leaves of ``parked_state``.
 
-The durable flip (``durably_mark_session_resumable``) is one ``patch_if`` guarded on the park it read (#707). It wrote the WHOLE ``parked_state`` it built
+The durable flip (``durably_mark_session_resumable``) is one ``patch_if`` guarded on the park it read. It wrote the WHOLE ``parked_state`` it built
 from its snapshot: the snapshot's state plus its own ``resume_event_payloads`` leaf. Two wakes of one multi-event park on two keys (replies to two gates of
 one graph superstep, two external results, a result and a cancel) that read the same row each wrote their own state, so the second write replaced the
 first wake's leaf: that reply was silently lost (its node waits for its deadline, and its call row says answered, so it cannot be sent again). The flip now

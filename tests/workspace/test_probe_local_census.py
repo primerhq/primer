@@ -1,4 +1,4 @@
-"""The probe keeps the count of workspaces on local providers for /v1/health (ticket 01a1072f).
+"""The probe keeps the count of workspaces on local providers for /v1/health.
 
 /v1/health reads in-process state only (it must stay 200 with the database gone), so the count is taken where the
 database is already being read on a timer: the probe pages every workspace row each tick.

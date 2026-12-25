@@ -134,7 +134,7 @@ async def test_a_reattach_in_flight_when_destroy_starts_does_not_cache_its_handl
 
 async def test_a_destroy_of_an_absent_container_still_removes_the_volume(monkeypatch) -> None:
     """The fence does not change the no-cache destroy path: a container that is already gone (404) still has its
-    volume removed, or a same-id create reuses it and the old data comes back (review W19)."""
+    volume removed, or a same-id create reuses it and the old data comes back."""
     docker = _docker_with_container(Exception("404 container workspace-ws-1 not found"))
     backend = _backend(docker)
     removed = []

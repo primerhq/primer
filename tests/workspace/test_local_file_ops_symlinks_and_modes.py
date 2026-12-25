@@ -29,7 +29,7 @@ async def ws(tmp_path):
     return await LocalWorkspace.materialise(workspace_id="ws-1", root=root, template=_tpl(), env={})
 
 
-# ---- W15: a symlink is deleted or moved as a link ------------------------------------------------------------------------------------------
+# ---- A symlink is deleted or moved as a link ------------------------------------------------------------------------------------------
 
 
 async def test_deleting_a_symlink_to_a_directory_removes_the_link_and_keeps_the_target(ws):
@@ -174,7 +174,7 @@ async def test_moving_a_regular_file_and_directory_still_works(ws):
     assert (ws.root / "sub" / "b.txt").read_text() == "a" and (ws.root / "e" / "x.txt").read_text() == "x"
 
 
-# ---- W55a: new files get the umask mode, overwritten files keep theirs ------------------------------------------------------------------------
+# ---- New files get the umask mode, overwritten files keep theirs ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("umask, expected", [(0o022, 0o644), (0o077, 0o600), (0o002, 0o664)])

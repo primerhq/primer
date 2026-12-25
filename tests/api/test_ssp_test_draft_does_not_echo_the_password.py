@@ -1,9 +1,9 @@
-"""``POST /v1/ssp/_test`` does not echo the typed database password in its validation error (ticket 01a11eda-29a9).
+"""``POST /v1/ssp/_test`` does not echo the typed database password in its validation error.
 
 The draft route builds a transient ``SemanticSearchProvider`` and, when the config does not validate, answered ``{"ok": false, "error": "draft SSP config failed validation: <str(exc)>"}``.
 pydantic's ``str(ValidationError)`` prints ``input_value=<the value as typed>``. For a MISSING field that value is the whole config dict (cut to its first 25 and last 24 characters), so a
 draft with a missing field and the operator's real password in the same body came back with the password's tail in the 200 response; a wrong port prints only the port as typed, which is
-why that case is a guard on the layout, not the leak. It is not a 422, so the app-wide drop of ``input`` from the 422 envelope (#645) never touches it: this route renders the
+why that case is a guard on the layout, not the leak. It is not a 422, so the app-wide drop of ``input`` from the 422 envelope never touches it: this route renders the
 text itself. It now uses the layout of the error WITHOUT its input (``draft_error``, shared with the speech, web and embedding probes since #645): the person still learns WHICH field
 is wrong and why.
 

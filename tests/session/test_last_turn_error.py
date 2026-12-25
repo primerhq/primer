@@ -1,4 +1,4 @@
-"""``WorkspaceSession.last_turn_error``: the row says its last turn failed (C-024 slice 1, ticket 01a11d23-705d).
+"""``WorkspaceSession.last_turn_error``: the row says its last turn failed.
 
 A failed turn ends the session today, so the row says ``ended / failed`` and nothing more is needed. The next slice lets a retryable model error leave an
 interactive session RESTING instead, and a resting row has no ``ended_reason``: ``last_turn_error {code, at}`` is how it still says that the turn it rests

@@ -1,4 +1,4 @@
-"""The shared pre-write check for artifact-storage providers (ticket 01a1226f). The REST route and the system tools both run it, on a create and on an
+"""The shared pre-write check for artifact-storage providers. The REST route and the system tools both run it, on a create and on an
 update; this pins the rule itself, the factory list it reads, and that the check and the system toolset import on their own."""
 
 from __future__ import annotations

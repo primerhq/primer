@@ -1,4 +1,4 @@
-"""A client cannot create a collection under an id the platform reserves (ticket 01a16cad).
+"""A client cannot create a collection under an id the platform reserves.
 
 ``check_collection_id`` checked only the slug format ``[a-z0-9._-]+``, which admits a leading underscore, so ``POST /v1/collections``
 answered 201 for ``_internal_agents`` (an id the internal collections bootstrap materialises) and for ``system`` (the platform wiki)
@@ -100,7 +100,7 @@ async def test_an_update_cannot_plant_a_reserved_id_either(client, provider) -> 
 
 @pytest.mark.asyncio
 async def test_a_user_row_an_older_install_stored_under_a_reserved_id_stays_readable_and_editable(client, provider) -> None:
-    """No migration (lead ruling 4): the rule is about creating, so an existing row is read and written as before."""
+    """No migration: the rule is about creating, so an existing row is read and written as before."""
     await provider.get_storage(Collection).create(Collection(id="_internal_old", description="planted before the rule"))
 
     got = await client.get("/v1/collections/_internal_old")

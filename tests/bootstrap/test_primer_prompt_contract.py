@@ -423,7 +423,7 @@ def test_primer_prompt_within_budget() -> None:
     by the code's char-fallback estimate (the branches range 3656 to 3980); the
     budget pins it plus ten percent, rounded up to a multiple of ten (rewrite
     spec 4.3: the implementer measures and pins the largest; principles spec
-    4.5 measured 3,751 before the workspaces-as-pets change (spec 3.3) grew
+    4.5 measured 3,751 before the workspaces-as-pets change grew
     every branch with the reuse-first paragraph, now rendered for every
     Primer rather than only in prime).
 

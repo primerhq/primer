@@ -1,4 +1,4 @@
-"""``restore_template_secrets``: what a served-body PUT gets back of a template's secrets, by caller (ticket 01a11d32, round 2 of #721).
+"""``restore_template_secrets``: what a served-body PUT gets back of a template's secrets, by caller.
 
 The url file sources are matched by their PATH (not by position), a NON-ADMIN caller gets a password back only when the WHOLE URL is unchanged, an admin keeps the origin rule (same scheme, host, port
 and user), and every other served mask of the template (``env``) is restored by key, as ``preserve_masked_secrets`` does for the rest of a row.

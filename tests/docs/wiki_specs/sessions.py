@@ -1,4 +1,4 @@
-"""The sessions pages (pivot P4, task 4).
+"""The sessions pages.
 
 One :class:`PageSpec` per page of the section: what a session is (the states,
 the record, where it runs), starting one, observing one, controlling one,

@@ -40,7 +40,7 @@ TOOL_DOCS = [*WIKI_DOCS, *DEV_DOCS]
 def _built_in_tools() -> dict[str, frozenset[str]]:
     """``{toolset id: {every spelling of each tool's name}}`` for the whole reserved union: the curated
     built-ins plus the generated REST-backed providers (see ``_live_toolsets.reserved_tools``). A doc that
-    cites a generated tool is checked like any other: a stale citation is a red suite (W1-08b)."""
+    cites a generated tool is checked like any other: a stale citation is a red suite."""
     return {toolset_id: frozenset(spellings) for toolset_id, spellings in reserved_tools().items()}
 
 
@@ -69,7 +69,7 @@ def _tool_references(doc: Path) -> list[tuple[int, str, str]]:
 def test_the_built_in_toolsets_are_not_empty_so_the_check_cannot_pass_vacuously() -> None:
     tools = _built_in_tools()
     assert {"system", "workspaces", "workspace_ext", "trigger", "crud", "web", "misc"} <= set(tools)
-    # the generated union is merged in too (M3): a guard that only saw the curated nine would pass
+    # the generated union is merged in too: a guard that only saw the curated nine would pass
     # vacuously for every doc that cites a generated tool
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 

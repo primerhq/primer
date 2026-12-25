@@ -1,4 +1,4 @@
-"""Every executor the worker builds carries the session row's base_prompt (Wiki First W4).
+"""Every executor the worker builds carries the session row's base_prompt.
 
 The worker builds one agent executor per turn and one graph executor per
 graph run, reading the base prompt off the ROW at build time (U5, and its

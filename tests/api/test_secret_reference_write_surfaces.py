@@ -1,4 +1,4 @@
-"""The write-time reference check at every REST write surface of spec 2 (Task 1).
+"""The write-time reference check at every REST write surface of spec 2.
 
 One minimal app in the house style of ``test_secrets_router`` mounts the real router of every row kind:
 LLM / embedding / cross-encoder providers, toolsets, channel providers and channels, web search and

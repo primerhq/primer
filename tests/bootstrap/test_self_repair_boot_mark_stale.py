@@ -1,4 +1,4 @@
-"""The self-repair boot step: a patch recorded against another version reads stale (spec 5.4).
+"""The self-repair boot step: a patch recorded against another version reads stale.
 
 The lifespan calls ``mark_self_repair_patches_stale`` after the data
 migrations: a patch whose recorded version differs from the running one is

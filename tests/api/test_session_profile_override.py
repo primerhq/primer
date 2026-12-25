@@ -1,4 +1,4 @@
-"""A session's model override must name a profile the person can use (plan Task 1).
+"""A session's model override must name a profile the person can use.
 
 Both routes that carry ``binding.profile_id`` - create and switch - refuse a
 profile whose ModelProfile row is missing or that the person may not use,

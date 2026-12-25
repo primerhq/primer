@@ -70,7 +70,7 @@ class _Provider:
 
         self._sessions = _InMemoryStorage(WorkspaceSession)
         self._workspaces = _InMemoryStorage(Workspace)
-        # The single public row the tap guard asks the caller's read on (access-control P2 T6): a person with no level on it would
+        # The single public row the tap guard asks the caller's read on: a person with no level on it would
         # answer not-found, as an unknown id. Seeded straight into the store (no event loop in ``__init__``).
         self._workspaces._data[_WID] = Workspace(
             id=_WID, name=_WID, template_id="tpl", provider_id="local-1", created_at=_NOW, phase="running",
@@ -359,7 +359,7 @@ class TestWorkspaceTapTool:
 
 
 class TestTapToolSelectorAndLongPoll:
-    """Part 2 Task 76 (W26, W57f)."""
+    """Part 2 Task 76."""
 
     @pytest.mark.asyncio
     async def test_an_unknown_selector_field_is_a_bad_request_not_a_stuck_cursor(self) -> None:

@@ -1,4 +1,4 @@
-"""The system default_workspace_id (pivot P2 Task 1).
+"""The system default_workspace_id.
 
 Where "which workspace is the default (prime)" is persisted. The ensure pass
 records it (a later slice); this task only makes it storable so the delete

@@ -1,4 +1,4 @@
-"""S6 P3: the relay posts into the thread the session is mapped to.
+"""The relay posts into the thread the session is mapped to.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5 (outbound).
 """

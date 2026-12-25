@@ -1,4 +1,4 @@
-"""primer.common.bounded_jsonschema: every jsonschema keyword that runs a regex is bounded inside validate_bounded (G6-4).
+"""primer.common.bounded_jsonschema: every jsonschema keyword that runs a regex is bounded inside validate_bounded.
 
 jsonschema reaches ``re.search`` from four keywords: ``pattern``, ``patternProperties``, ``additionalProperties`` (which joins
 the patternProperties keys) and ``unevaluatedProperties`` (which consults them while collecting evaluated keys). Each test below
@@ -103,7 +103,7 @@ async def test_the_off_loop_form_leaves_the_event_loop_running():
     assert max(gaps) < 0.2, max(gaps)
 
 
-# ---- #859 round 3: R2-9 (the budget before and around compiling), R2-3 (the interactive executor) -----------------------
+# ---- R2-9 (the budget before and around compiling), R2-3 (the interactive executor) -----------------------
 
 
 def test_a_spent_budget_refuses_before_compiling_a_schema_pattern(monkeypatch):
@@ -148,7 +148,7 @@ async def test_output_schema_validation_runs_on_the_interactive_executor(monkeyp
     assert names and names[0].startswith("user-regex-interactive"), names
 
 
-# ---- Part 3 Task 109 (GS-17): the whole validation is bounded, not only its regexes ----------------------------------
+# ---- Part 3 Task 109: the whole validation is bounded, not only its regexes ----------------------------------
 
 
 def _counting(monkeypatch, owner, name: str) -> list[int]:
@@ -229,7 +229,7 @@ async def test_a_recursion_error_is_a_violation():
     assert await _schema_violation([[1]], schema) == "the schema or the value nests too deeply to validate"
 
 
-# --- fix round 1: real UTF-8 size, and a caller-supplied size bound ---------
+# --- Real UTF-8 size, and a caller-supplied size bound ---------
 
 
 def test_a_multibyte_string_is_measured_as_utf8_not_ascii_escaped():
@@ -257,7 +257,7 @@ async def test_validate_bounded_off_loop_uses_the_passed_cap():
 
 
 def test_a_spent_deadline_raises_validation_timeout():
-    """Fix round 1: a deadline that expires mid-validation raises
+    """A deadline that expires mid-validation raises
     ``ValidationTimeout`` - a ``ValidationError`` subclass, so the
     handlers that already catch ``ValidationError`` keep reporting it as
     a violation, while a caller that can tell 'the schema is too slow'
@@ -271,7 +271,7 @@ def test_a_spent_deadline_raises_validation_timeout():
     assert isinstance(exc.value, jsonschema.ValidationError)
 
 
-# --- fix round 2: a lone surrogate is still a string, never a UnicodeEncodeError ---
+# --- A lone surrogate is still a string, never a UnicodeEncodeError ---
 
 
 _LONE_SURROGATE = "\ud800"

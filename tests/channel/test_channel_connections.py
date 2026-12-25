@@ -238,7 +238,7 @@ async def test_telegram_updates_of_one_chat_are_processed_in_arrival_order():
     assert log == ["a0:start", "a0:end", "a1:start", "a1:end", "a2:start", "a2:end"]
 
 
-# ---- W8: one acquire per adapter; a reopened connection gets its handlers ---------------------------------------------
+# ---- One acquire per adapter; a reopened connection gets its handlers ---------------------------------------------
 
 
 async def test_W8_an_adapter_holds_its_connection_once_and_invalidate_reopens_it_with_the_rotated_token(tmp_path, slack):
@@ -315,7 +315,7 @@ async def test_W8_a_reopened_discord_connection_gets_its_handlers_again(monkeypa
     await b.aclose()
 
 
-# ---- W7: a registry that does not own inbound opens no poller, gateway or socket ---------------------------------------
+# ---- A registry that does not own inbound opens no poller, gateway or socket ---------------------------------------
 
 
 async def test_W7_a_worker_only_registry_dispatches_a_prompt_without_polling_or_handlers(tmp_path, telegram):
@@ -385,7 +385,7 @@ async def test_W7_an_outbound_only_discord_connection_logs_in_without_a_gateway(
     assert client.closed == 1 and dc_conn.DISCORD_CONNECTIONS.entry("cp-dc") is None
 
 
-# ---- W37: a slow update in one chat does not hold up another ----------------------------------------------------------
+# ---- A slow update in one chat does not hold up another ----------------------------------------------------------
 
 
 async def test_W37_a_slow_update_in_chat_a_does_not_delay_chat_b():
@@ -409,7 +409,7 @@ async def test_W37_a_slow_update_in_chat_a_does_not_delay_chat_b():
         await asyncio.wait_for(asyncio.gather(a, b), timeout=5)
 
 
-# ---- W38: a 429 is retried --------------------------------------------------------------------------------------------
+# ---- A 429 is retried --------------------------------------------------------------------------------------------
 
 
 async def test_W38_a_telegram_post_answered_429_once_is_retried_after_the_capped_delay(monkeypatch):

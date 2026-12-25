@@ -1,4 +1,4 @@
-"""``GET /agents/{id}/status`` reports an unusable profile as ONE issue and does not walk what it points at (access-control P4 Task 4)."""
+"""``GET /agents/{id}/status`` reports an unusable profile as ONE issue and does not walk what it points at."""
 
 from __future__ import annotations
 

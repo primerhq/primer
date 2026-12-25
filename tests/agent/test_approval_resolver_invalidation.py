@@ -1,4 +1,4 @@
-"""GS-28: a policy edit reaches the approval gate's cache in this process at once and in every other process through the bus."""
+"""A policy edit reaches the approval gate's cache in this process at once and in every other process through the bus."""
 
 from __future__ import annotations
 

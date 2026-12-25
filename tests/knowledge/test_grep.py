@@ -55,7 +55,7 @@ async def test_bad_regex_is_bad_request(store):
         await grep_collection(store, collection_id="c1", pattern="(unclosed")
 
 
-# ---- G6-4: the pattern is bounded in size and time, and matched off the event loop -------------------------------------
+# ---- The pattern is bounded in size and time, and matched off the event loop -------------------------------------
 
 HOSTILE = r"(a|aa)+$"  # exponential in both engines; about 5 s under stdlib re on this line
 HOSTILE_LINE = "a" * 36 + "!"
@@ -120,7 +120,7 @@ async def test_a_literal_search_is_a_substring_test_with_no_pattern_cap(store):
 
 
 async def test_the_timeout_error_names_its_cause(store, monkeypatch):
-    """Round 2, M4: one search past the per-search bound, or the budget spent after N lines, said with where it stopped."""
+    """One search past the per-search bound, or the budget spent after N lines, said with where it stopped."""
     import primer.knowledge.grep as grep_module
 
     per_line_hostile = r"(a|aa)+\Z"  # \Z: no whole-text prefilter, so each line is its own search

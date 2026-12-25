@@ -616,7 +616,7 @@ async def test_a_realized_queued_click_keeps_its_canvas_payload() -> None:
 
 
 async def test_a_realized_queued_click_is_marked_read_and_not_before() -> None:
-    """The lead's ruling on #795: the click is marked read when it is delivered, so canvas_get and canvas_wait do not return it again;
+    """The click is marked read when it is delivered, so canvas_get and canvas_wait do not return it again;
     while it waits in the queue it is unread (canvas_get lists it)."""
     w = await _world("running")
     assert await _deliver(w, await _record(w, "click play")) == DELIVERY_QUEUED

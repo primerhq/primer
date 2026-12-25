@@ -2,7 +2,7 @@
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 8. S1 P7 kept the
 headless engine alive only so channels kept working until the
-thread-mapped replacement (P3) landed. P3 has landed, so it goes here.
+thread-mapped replacement landed. P3 has landed, so it goes here.
 """
 
 from __future__ import annotations

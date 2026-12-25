@@ -1,4 +1,4 @@
-"""S7 section 4: sessions_active is inc'd for the life of a running turn.
+"""sessions_active is inc'd for the life of a running turn.
 
 The gauge brackets the dispatch streaming region, which is the one exact
 chokepoint every started turn passes through (park, error, cancel and
@@ -69,7 +69,7 @@ def _series(m) -> dict[str, float]:
 
 
 def test_an_idle_workspace_series_is_removed_and_a_busy_one_kept():
-    """GS-38: a deleted workspace's series is not kept for the process's life. The turn that ends the last running turn of a workspace in
+    """A deleted workspace's series is not kept for the process's life. The turn that ends the last running turn of a workspace in
     this process drops its series (only this process's turns move it, so the API process's delete could never reach a worker's series)."""
     import primer.observability.metrics as m
     m.reset_for_test()

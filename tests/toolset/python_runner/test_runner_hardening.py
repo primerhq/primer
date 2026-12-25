@@ -50,7 +50,7 @@ def runner() -> LocalHardenedRunner:
     return r
 
 
-# --------------------------------------------------------------------------- GS-10: fork
+# --------------------------------------------------------------------------- Fork
 
 
 async def test_a_tool_cannot_fork_so_no_child_outlives_the_call(runner, tmp_path) -> None:
@@ -89,7 +89,7 @@ def test_a_tool_cannot_leave_its_process_group(call: str) -> None:
     assert _shim(module) == {"ok": True, "value": "refused"}
 
 
-# --------------------------------------------------------------------------- GS-11: output cap
+# --------------------------------------------------------------------------- Output cap
 
 
 async def test_stdout_past_the_cap_kills_the_tool_and_is_never_buffered_whole(runner, monkeypatch) -> None:
@@ -135,7 +135,7 @@ async def test_a_crashed_runner_still_reports_the_tail_of_stderr() -> None:
     assert resp.error["traceback"] == ("a" * 100000 + "LAST")[-2000:]
 
 
-# --------------------------------------------------------------------------- GS-36: print
+# --------------------------------------------------------------------------- Print
 
 
 async def test_a_print_in_a_tool_leaves_its_result_intact() -> None:
@@ -144,7 +144,7 @@ async def test_a_print_in_a_tool_leaves_its_result_intact() -> None:
     assert (resp.ok, resp.value) == (True, 42)
 
 
-# --------------------------------------------------------------------------- GS-35: NaN timeout
+# --------------------------------------------------------------------------- NaN timeout
 
 
 @pytest.mark.parametrize("literal", ['"nan"', '"-nan"', '"inf"'])

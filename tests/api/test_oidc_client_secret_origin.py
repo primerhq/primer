@@ -1,4 +1,4 @@
-"""The OIDC client secret is kept only for the discovery origin it was stored for, through the ROUTE (ticket 01a1212a, round 1 of #711).
+"""The OIDC client secret is kept only for the discovery origin it was stored for, through the ROUTE.
 
 OIDC providers are written through ``/v1/admin/oidc-providers`` whose ``on_pre_update`` is ``_preserve_client_secret_if_blank``, NOT through ``preserve_masked_secrets``: a client that sends the
 mask, ``""``, ``null`` or no ``client_secret`` at all means "unchanged", and the stored secret was put back whatever ``discovery_url`` had become. The login flow fetches that document and POSTs

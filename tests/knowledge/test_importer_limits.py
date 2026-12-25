@@ -1,4 +1,4 @@
-"""import_zip refuses a zip bomb before it writes anything (FS-04).
+"""import_zip refuses a zip bomb before it writes anything.
 
 The archive is checked as a whole first: too many entries, or a declared
 uncompressed total over the cap, refuses the import with a 413 before a
@@ -139,7 +139,7 @@ async def test_the_eocd_count_is_read_from_a_zip64_end_record(tree, monkeypatch)
     assert exc.value.limit_entries == 3
 
 
-# ---- review round 2: a hostile end record ---------------------------------------
+# ---- A hostile end record ---------------------------------------
 
 
 async def test_a_zip64_locator_with_an_overflowing_offset_is_a_400_not_a_500(tree):

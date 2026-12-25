@@ -123,7 +123,7 @@ async def test_a_pending_entry_with_no_identity_is_judged_by_the_key_alone() -> 
 @pytest.mark.asyncio
 async def test_a_key_two_sibling_entries_share_admits_a_wake_that_names_either_and_refuses_one_that_names_neither() -> None:
     """One graph session, two nodes subscribed to one trigger: the key is shared (it carries the session), the subscription ids are not. The flip admits a
-    wake that names either sibling, so it does not tell them apart: the resume then takes every entry on the fired key (ticket 01a122cc-e699)."""
+    wake that names either sibling, so it does not tell them apart: the resume then takes every entry on the fired key."""
     key = TRIGGER_KEY
     entries = [
         {"node_id": "n1", "tool_call_id": "call_0", "event_key": key, "resume_metadata": {"subscription_id": "sb-1"}},
@@ -268,7 +268,7 @@ async def test_a_missing_row_still_raises_not_found() -> None:
 
 @pytest.mark.asyncio
 async def test_the_entry_fence_counts_only_the_entries_that_wait_on_the_fired_key() -> None:
-    """N5 (M3). The entry on the fired key carries no id (a park from before); a sibling on ANOTHER key carries one. The wake is judged by the fired key's
+    """N5. The entry on the fired key carries no id (a park from before); a sibling on ANOTHER key carries one. The wake is judged by the fired key's
     entries alone, so it lands: counting the sibling would refuse it."""
     key, other = "external_tool:s:n1:call_0", "trigger:s:T"
     entries = [

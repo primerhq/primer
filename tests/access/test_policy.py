@@ -1,4 +1,4 @@
-"""The access policy: levels, enforcement and the list predicate (access-control spec 5.1, 6.2, 9; plan Task 3).
+"""The access policy: levels, enforcement and the list predicate.
 
 ``level_of`` decides what level a person holds on a row; ``require``
 enforces a minimum level (no level: ``NotFoundError``, because an

@@ -1,4 +1,4 @@
-"""``mask_values`` masks configured secret values in a failure text, in every form the text can show them (#672 review round 1).
+"""``mask_values`` masks configured secret values in a failure text, in every form the text can show them.
 
 It is the toolset-level sibling of ``scrub`` (which knows a model provider's key and Base URL password): an MCP toolset has HEADER values and no provider
 object, so the forms logic is shared and the values are handed in. The nits of the same review are pinned here too: a value holding BOTH quote kinds is

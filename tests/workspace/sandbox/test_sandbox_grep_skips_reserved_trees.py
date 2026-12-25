@@ -1,4 +1,4 @@
-"""W55e: a sandbox grep skips the reserved trees (.state, .tmp): on the 1.8
+"""A sandbox grep skips the reserved trees (.state, .tmp): on the 1.8
 search path the walk happens inside the sandbox op (zero read round-trips at
 all, reserved or not); on the legacy walk (a pre-1.8 runtime) no read RPC
 for a reserved file.

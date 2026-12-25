@@ -48,7 +48,7 @@ def real_envelopes() -> dict[str, dict]:
 
     # The REAL fire_now and rotate_token routes over the REAL service: an admin's trigger shared read with the signed-in user, who fires it
     # (full needed) and rotates its token (owner needed), so the console reads the 403 ``access_denied`` bodies the routes really answer
-    # (access-control P3 Task 4).
+    # .
     sp = _FakeStorageProvider()
     admin = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
     _run(sp.get_storage(Trigger).create(Trigger(

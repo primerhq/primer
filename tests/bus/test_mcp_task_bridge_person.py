@@ -1,4 +1,4 @@
-"""The MCP task bridge polls a parked task call as the parked run's person (access-control plan P5 Task 1).
+"""The MCP task bridge polls a parked task call as the parked run's person.
 
 The bridge runs in the background with nobody acting, so without this a browser-OAuth toolset's ``tasks/get`` and ``tasks/result`` would get no
 token. It reads the person from the parked session (its ``turn_person``, else its ``initiated_by``) and makes both upstream calls under
@@ -115,7 +115,7 @@ async def _poll_with_storage(sp) -> tuple[list[Person], list[tuple[str, dict]]]:
 
 @pytest.mark.parametrize("lost", ["disabled", "access removed"])
 async def test_a_person_who_lost_the_toolset_ends_the_parked_call(fake_storage_provider, lost):
-    """Review finding 4: before each poll the bridge re-reads the person. One disabled, or no longer able to use the toolset, is not polled for
+    """Before each poll the bridge re-reads the person. One disabled, or no longer able to use the toolset, is not polled for
     with their token: the parked call ends as failed with the reason, so the bridge stops following it."""
     await _store_person_and_toolset(fake_storage_provider, disabled=lost == "disabled", granted=lost != "access removed")
 

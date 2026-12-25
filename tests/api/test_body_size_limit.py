@@ -1,4 +1,4 @@
-"""The app-wide request-body size limit (FS-05).
+"""The app-wide request-body size limit.
 
 Every route used to buffer whatever body it was sent: a PUT of workspace
 files, a service publish and an audio upload all read arbitrarily large
@@ -176,7 +176,7 @@ async def test_the_backstop_answers_when_no_exception_handler_catches_the_refusa
 
 
 def test_every_route_cap_applies_with_and_without_a_trailing_slash() -> None:
-    """CV-13: the middleware runs before routing, so `/files/` (which FastAPI would redirect to `/files`) must meet the same cap as `/files`."""
+    """The middleware runs before routing, so `/files/` (which FastAPI would redirect to `/files`) must meet the same cap as `/files`."""
     from primer.api.config import RequestLimitsConfig
     from primer.api.middleware.body_limit import BodySizeLimitMiddleware, body_limit_options
 

@@ -1,4 +1,4 @@
-"""The template routes serve a url file source without its password and keep it through a PUT (ticket 01a11d32).
+"""The template routes serve a url file source without its password and keep it through a PUT.
 
 ``GET /v1/workspace_templates`` is a ``user_dep`` route, so every user used to read ``user:password@`` of a ``kind=url`` file source in clear (and in the ``POST``/``PUT`` responses). It
 serves ``https://reader:**********@host/seed.txt`` now (a lone ``https://TOKEN@host`` is masked whole), the stored row keeps the real URL, a full-replace ``PUT`` of the served body keeps the

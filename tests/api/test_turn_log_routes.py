@@ -353,7 +353,7 @@ async def test_a_run_of_another_graph_is_not_served_under_this_graph(
 async def test_graph_run_turn_log_is_ordered_by_seq(
     client: httpx.AsyncClient, fake_storage_provider,
 ):
-    """GS-30: seq 2 comes before seq 10, whatever order the rows were stored in."""
+    """Seq 2 comes before seq 10, whatever order the rows were stored in."""
     from primer.model.graph import Graph, GraphThread
 
     await fake_storage_provider.get_storage(Graph).create(Graph(id="g-ord", description="d"))

@@ -1,4 +1,4 @@
-"""Every reader of a graph run's outcome reads a capped run as a failed one (lead ruling 4 of ticket 01a16d48).
+"""Every reader of a graph run's outcome reads a capped run as a failed one.
 
 A run that ``max_iterations`` stops now records ``ended_reason="max_iterations_exceeded"`` (the value ``GraphThread`` allows and
 ``primer/graph/base.py`` documents), not ``failed``; ``ended_detail`` keeps the code. ``tests/graph/test_max_iterations.py`` pins the thread row.

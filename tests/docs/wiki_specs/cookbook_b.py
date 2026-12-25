@@ -1,4 +1,4 @@
-"""The scheduled-work cookbook recipes (pivot P4, task 19).
+"""The scheduled-work cookbook recipes.
 
 One :class:`PageSpec` per recipe: the planned path, the exact frontmatter
 (title, summary, order), the scoped tools the recipe calls and the related

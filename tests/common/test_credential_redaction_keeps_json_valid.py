@@ -66,7 +66,7 @@ def test_the_log_filters_masker_stops_at_a_backslash_too() -> None:
     assert redact_url_secrets('x ?api_key=abc\\"y') == 'x ?api_key=[REDACTED]\\"y'
 
 
-# ---- a secret with a non-ASCII character, in text that is already JSON (#676 review round 2) -------------------------------------------------------
+# ---- a secret with a non-ASCII character, in text that is already JSON -------------------------------------------------------
 # json.dumps writes a non-ASCII character as a ``\uXXXX`` escape, which holds a backslash. The value class stops at a backslash (so an escaped closing
 # quote survives), and a class that stopped at ANY backslash kept the tail of the secret after the first escape. It consumes a backslash that starts a
 # four-hex-digit unicode escape and stops at every other one.

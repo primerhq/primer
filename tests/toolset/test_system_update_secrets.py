@@ -273,7 +273,7 @@ class TestAnEntityWithoutSecretsIsUnaffected:
         from tests.toolset.test_system import _agent
 
         body = _agent().model_dump(mode="json")
-        # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does (A-09).
+        # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does.
         profile = profile_row(body["model"]["profile_id"])
         await sp.get_storage(type(profile)).create(profile)
         await _create(system_toolset, "agent", body)

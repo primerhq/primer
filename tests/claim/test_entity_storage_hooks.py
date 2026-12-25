@@ -133,7 +133,7 @@ async def test_session_on_release_none_storage_raises(sqlite_provider):
 
 
 # ---------------------------------------------------------------------------
-# ToolCallClaimAdapter.on_release (Phase 3 stage 7a, 01a0518b) - real
+# ToolCallClaimAdapter.on_release - real
 # storage round-trip, complementing test_tool_call_adapter.py's FakeStorage
 # unit tests with proof the model actually persists through the real
 # Storage layer (JSONB serialization, table auto-creation on first write).

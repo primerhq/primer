@@ -8,7 +8,7 @@
 * Every attribute the renderer writes is a literal name from a short list (never an ``on*`` handler, ``href``, ``src``, ``srcdoc`` or
   ``style``); a media ``src`` is only ever a URL ``CV.mediaDecision`` returned; no ``<style>``, ``<script>`` or ``<link>`` is created and
   no CSS text is written in the outer frame (the theme goes through ``CV.themeCss``'s rules, one ``setProperty`` per variable).
-* Ruling 2 (audit G8-06): every Html frame inherits the header's policy, and the one ``<meta>`` policy ``CV.htmlSrcdoc`` adds only
+* Ruling 2: every Html frame inherits the header's policy, and the one ``<meta>`` policy ``CV.htmlSrcdoc`` adds only
   narrows it: it names only ``img-src``, ``media-src`` and ``font-src``, and every source it lists is one the header's same directive
   already allows. The browser pin (a script from a host that is not allowed raises a CSP violation inside an Html frame) is Task 26's
   journey (lead-scheduled).
@@ -155,7 +155,7 @@ def renderer():
     ({"media_policy": "unknown", "media_allowlist": ["a.example.com"]}, None),
 ])
 def test_the_html_frames_policy_only_narrows_the_headers(renderer, settings, own):
-    """Ruling 2 on S7 (audit G8-06): CV.htmlSrcdoc never sets a weaker policy than the shell's."""
+    """Ruling 2 on S7: CV.htmlSrcdoc never sets a weaker policy than the shell's."""
     meta = json.loads(renderer.eval(f"JSON.stringify(CV.metaCsp({json.dumps(settings)}, {json.dumps(own or '')}))"))
     header = _directives(frame_csp(own_origin=own))
     narrowing = _directives(meta)

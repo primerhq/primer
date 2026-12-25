@@ -1,4 +1,4 @@
-"""Task 3 — MCP dispatch RBAC: every exposed tool is gated on its
+"""MCP dispatch RBAC: every exposed tool is gated on its
 declared ``required_role`` (read from the owning provider), not the old
 ``system``-toolset name-prefix heuristic.
 

@@ -89,7 +89,7 @@ async def test_moving_a_store_that_holds_artifacts_is_refused(
 
 
 async def test_readdressing_a_store_to_a_host_that_cannot_read_its_artifacts_is_refused(client, app, tmp_path) -> None:
-    """GX-14: an endpoint or region change is allowed only if the new settings can read a held artifact; this host does not exist."""
+    """An endpoint or region change is allowed only if the new settings can read a held artifact; this host does not exist."""
     rows = await _seed_held(app, tmp_path)
     body = rows["s3-held"].model_dump(mode="json")
     body["config"].update(endpoint_url="http://127.0.0.1:1", region="eu-west-1")

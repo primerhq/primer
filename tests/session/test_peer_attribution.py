@@ -1,4 +1,4 @@
-"""A peer message keeps its sender and its hop count through the wake, the queue and the realize (pivot P3, plan task 2).
+"""A peer message keeps its sender and its hop count through the wake, the queue and the realize.
 
 Everything here drives the REAL ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and ``realize_next_pending`` over the in-memory
 world of ``tests/session/_peer_fakes.py``; nothing on the delivery path is stubbed. The matrix tests walk every state a target session can
@@ -314,7 +314,7 @@ async def test_the_pause_route_pauses_an_idle_session_without_the_flag_and_a_mac
 
     world = make_world()
     await seed_session(world, sid="ses-b", turn_no=1)
-    # The route takes the request for its rank rule (ticket 01a16d3c-a8bc); the session names no creator, so any caller may pause it.
+    # The route takes the request for its rank rule; the session names no creator, so any caller may pause it.
     await pause_session(SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system())), workspace_id="ws-1", session_id="ses-b", sessions=world.sessions, storage_provider=world.sp)
     paused = await world.sessions.get("ses-b")
     assert (paused.status, paused.pause_requested) == (SessionStatus.PAUSED, False)

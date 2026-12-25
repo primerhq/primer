@@ -1,4 +1,4 @@
-"""The pause and resume TOOLS take the REST routes' path and reach the worker that runs the session (ticket 01a16d3c-9984).
+"""The pause and resume TOOLS take the REST routes' path and reach the worker that runs the session.
 
 ``workspaces__pause_workspace_session`` and ``workspaces__resume_workspace_session`` used to flip a flag on the in-memory slot handle of the process
 that served the call and write nothing to the session row. The probe (the first test below, red on main at 35407869f) showed both reported effects:
@@ -54,11 +54,11 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the workspa
 
 OK = [TextDelta(text="all good", index=0), Done(stop_reason="stop", raw_reason="stop")]
 NOW = datetime(2026, 10, 24, 9, 0, tzinfo=timezone.utc)
-#: The person the tool's call acts as (access-control P2 T6): the no-ctx call resolves this token, and the pause/resume tools
+#: The person the tool's call acts as: the no-ctx call resolves this token, and the pause/resume tools
 #: ask the run's person's full on the workspace, so the world's workspace row names this user as its owner.
 OWNER_USER = "u-owner"
 OWNER_TOKEN = Principal(type="user", id=OWNER_USER, display=OWNER_USER, role="user", source="local", user_id=OWNER_USER)
-#: The request the REST handlers are called with: the workspace's owner, who holds the full the routes ask on it (P2 Task 3).
+#: The request the REST handlers are called with: the workspace's owner, who holds the full the routes ask on it.
 REQ = SimpleNamespace(state=SimpleNamespace(actor=OWNER_TOKEN))
 
 
@@ -141,7 +141,7 @@ async def _world(tmp_path, *, two_processes: bool = False, **row_fields: Any):
         id=slot.session_id, workspace_id=workspace.id, binding=AgentSessionBinding(agent_id="researcher"), created_at=NOW, **fields,
     )
     await api.sessions.create(row)
-    # The workspace row the tool's access guard (P2 T6) asks the caller's person's full on: the token the tool calls set owns it.
+    # The workspace row the tool's access guard asks the caller's person's full on: the token the tool calls set owns it.
     await api.sp.get_storage(Workspace).create(Workspace(
         id=workspace.id, name=workspace.id, template_id="tpl", provider_id="local-1", created_at=NOW, phase="running",
         runtime_meta=WorkspaceRuntimeMeta(url=f"ws://{workspace.id}", token="t"),
@@ -157,7 +157,7 @@ async def _close(closers) -> None:
 
 async def _tool(process: _Process, tool: str, row: WorkspaceSession, event_bus=None) -> tuple[str, Any]:
     """The tool's answer as ``("ok", body)`` or ``(type, message)``."""
-    # No calling session (the MCP endpoint): the tool acts as the token's user, the workspace's owner (access-control P2 T6).
+    # No calling session (the MCP endpoint): the tool acts as the token's user, the workspace's owner.
     token = current_actor.set(OWNER_TOKEN)
     try:
         result = await process.toolset(event_bus).call(tool_name=tool, arguments={"workspace_id": row.workspace_id, "session_id": row.id})
@@ -374,7 +374,7 @@ async def test_an_unknown_session_is_not_found_on_both_surfaces(verb, tmp_path):
     api, _, row, closers = await _world(tmp_path)
     try:
         ghost = row.model_copy(update={"id": "ses-ghost"})
-        # The tool names the workspace; the route answers the access gate's missing-row text first (P2 Task 3, spec 9).
+        # The tool names the workspace; the route answers the access gate's missing-row text first.
         assert await _tool(api, f"{verb}_workspace_session", ghost) == (
             "not-found", f"Session 'ses-ghost' does not exist on workspace {row.workspace_id!r}",
         )

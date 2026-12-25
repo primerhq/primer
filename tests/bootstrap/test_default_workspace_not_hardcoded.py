@@ -1,4 +1,4 @@
-"""No code names the default workspace's id (pivot P2 task 4).
+"""No code names the default workspace's id.
 
 The default workspace is named by ``SystemState.default_workspace_id`` and read with
 ``primer.bootstrap.prime.resolve_default_workspace_id``. The legacy id (``primer``) and the fresh-install id (``prime``)

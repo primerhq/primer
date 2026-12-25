@@ -1,4 +1,4 @@
-"""The boot refuses a default workspace template on a local provider the deployment refuses (ticket 01a1072f).
+"""The boot refuses a default workspace template on a local provider the deployment refuses.
 
 Uses the production ``create_app`` lifespan over a real SQLite database, so the validation is exercised where it is wired:
 after bootstrap has written the reserved ``local`` provider and ``local-default`` template, and BEFORE the ensure pass

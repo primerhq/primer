@@ -1,4 +1,4 @@
-"""The release marker reserves its seq through the release's OWN transaction, on a live Postgres (ticket 01a11cd8).
+"""The release marker reserves its seq through the release's OWN transaction, on a live Postgres.
 
 ``SessionClaimAdapter.on_release`` runs inside the engine's release transaction, which already holds the session row's lock from the field
 patch the release itself makes. The marker's seq reservation is one more ``patch_if`` of that row: through the transaction it is part of it;

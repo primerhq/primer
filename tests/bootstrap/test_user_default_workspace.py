@@ -1,4 +1,4 @@
-"""Per-user private default workspace (access-control P2 Task 8, spec 6.7).
+"""Per-user private default workspace.
 
 A full user gets ``ws-<user id>``, made from the default template, owned by the user and private, with the operator
 session on it, at their first sign-in as a full user. The call is idempotent and safe under concurrent sign-ins.

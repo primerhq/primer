@@ -266,7 +266,7 @@ async def test_cancel_then_type_straight_away_reuses_no_seq_and_answers_the_mess
             await world.bus.aclose()
 
 
-# ---- M3: no turn is left armed with nothing to run, or with no claim ------------------------------------------------------------------------
+# ---- No turn is left armed with nothing to run, or with no claim ------------------------------------------------------------------------
 
 
 async def test_a_scheduler_pulse_that_fails_still_arms_the_claim(new_world, monkeypatch):
@@ -429,7 +429,7 @@ async def test_the_sweep_leaves_a_turn_a_claim_holds(new_world):
         assert world.engine.upserts == []
 
 
-# ---- M6: a pause requested on another process wins over a machine wake ---------------------------------------------------------------------
+# ---- A pause requested on another process wins over a machine wake ---------------------------------------------------------------------
 
 
 async def test_a_pause_requested_on_another_process_while_a_machine_wake_writes_is_not_cleared(new_world, monkeypatch):
@@ -454,7 +454,7 @@ async def test_a_pause_requested_on_another_process_while_a_machine_wake_writes_
 
 
 async def test_a_person_s_message_still_resumes_over_a_pause_requested_since(new_world, monkeypatch):
-    """The fence is for a wake no person stands behind: a person typing while paused means resume (01a08c08), as before."""
+    """The fence is for a wake no person stands behind: a person typing while paused means resume, as before."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)

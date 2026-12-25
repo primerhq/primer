@@ -1,4 +1,4 @@
-"""The approval input carries the run's composite identity ``{user, actor}`` (access-control P4 Task 1, spec 6.3).
+"""The approval input carries the run's composite identity ``{user, actor}``.
 
 Every gate that builds an approval input (the tool manager's direct gate, ``system__call_tool`` with and without a context, and the MCP endpoint)
 hands Rego and the LLM judge the same ``identity`` document for the same caller, so a policy on ``input.identity`` decides a call alike through

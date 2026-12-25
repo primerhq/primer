@@ -1,4 +1,4 @@
-"""Through the real ``run_subagent``: a subagent that streams text and then fails, or raises, keeps its text under its own run (ticket 01a11ca9).
+"""Through the real ``run_subagent``: a subagent that streams text and then fails, or raises, keeps its text under its own run.
 
 Drives ``run_subagent`` with the recorder the dispatch publishes, the way ``tests/agent/test_delegated_runs_carry_a_run_id.py`` does. The recorder-level
 cases are in ``tests/session/test_delegation_recorder_failed_run.py``; these pin that the invoke loop actually calls ``finish_run`` when a run ends by an

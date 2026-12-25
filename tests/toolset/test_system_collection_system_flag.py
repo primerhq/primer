@@ -1,4 +1,4 @@
-"""The system collection tools cannot create a system collection, or turn the flag on or off (review of #497).
+"""The system collection tools cannot create a system collection, or turn the flag on or off.
 
 The tool half of ``tests/api/test_collection_system_flag.py``: ``update_collection`` with ``system: false`` was accepted, after which
 ``delete_collection`` (which refuses a system collection) deleted it and the cascade emptied it. The tools answer ``type=forbidden``,

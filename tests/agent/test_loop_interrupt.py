@@ -5,7 +5,7 @@ a model that had not produced its first token (a cold load has no timeout by def
 turn running however many times the operator pressed Stop. The loop now races the interrupt
 event against every ``stream.__anext__()``.
 
-A tool call that is already RUNNING when a Stop lands (slice B1): an interruptible call is CANCELLED and answered
+A tool call that is already RUNNING when a Stop lands: an interruptible call is CANCELLED and answered
 "interrupted: stopped by user ..." (``TestAStopInterruptsARunningCall``); one that is not (a file write) is waited for
 and keeps its real result, or is abandoned if it outlasts the grace (``TestANonInterruptibleCallIsWaitedFor``). A call
 that finishes first, or in the same wake-up as the Stop, always keeps its real result. The calls of the same batch that

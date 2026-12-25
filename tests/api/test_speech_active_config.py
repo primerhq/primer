@@ -1,4 +1,4 @@
-"""Singleton GET + PUT for /v1/speech_active_config (S4 P1 Task 10)."""
+"""Singleton GET + PUT for /v1/speech_active_config."""
 
 from __future__ import annotations
 

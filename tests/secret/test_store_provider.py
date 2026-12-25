@@ -1,4 +1,4 @@
-"""StoreSecretProvider: a name resolves from the Secret table first (the sealed value opened with SecretBox, under the access rule), then the process env (design 2026-12-03, section 2.3)."""
+"""StoreSecretProvider: a name resolves from the Secret table first (the sealed value opened with SecretBox, under the access rule), then the process env."""
 
 import pytest
 from pydantic import SecretStr

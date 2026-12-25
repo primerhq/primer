@@ -1,11 +1,11 @@
 """Each claim adapter's two eligibility rules agree row by row: ``eligibility_sql`` (the Postgres claim query) and ``is_eligible`` (the
-in-memory engine) (ticket 01a16e79).
+in-memory engine).
 
 One table of entities covers every column each clause reads, with the boundary rows: ``parked_status`` null, ``resumable`` and
 ``parked`` (a parked session stays RUNNING), a trigger's
 ``next_fire_at`` null, before, EQUAL TO and one microsecond after ``now``, disabled, and an event kind; a tool-call task in each state
 (``failed`` is what a rejected retry release leaves). Three rows are edited in the stored document after they are written, the way a
-hand edit or an older build leaves them (review of #928, round 2): a trigger without ``enabled`` and a task without ``state`` (the SQL
+hand edit or an older build leaves them: a trigger without ``enabled`` and a task without ``state`` (the SQL
 reads NULL, so not eligible, where the model would default them to True and ``queued``), and a trigger whose ``next_fire_at`` has no
 zone (read as UTC on both sides; the SQL half pins the session to UTC, as on the default Postgres image). The table is built from
 ``now`` so the SQL half can use the transaction's own ``now()``, which Postgres holds fixed for the whole transaction.

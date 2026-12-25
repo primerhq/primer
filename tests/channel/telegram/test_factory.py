@@ -670,7 +670,7 @@ async def test_telegram_factory_without_connection_skips_handlers(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# a refused approval is reported to the clicker (ticket 01a11b6c)
+# a refused approval is reported to the clicker
 # --------------------------------------------------------------------------- #
 NOTICE = "routed to specific approvers"
 
@@ -746,7 +746,7 @@ async def test_message_reply_reject_refused_replies_with_the_notice(monkeypatch)
 
 
 # --------------------------------------------------------------------------- #
-# the click and the reply never fail on a notice (review of PR 555)
+# the click and the reply never fail on a notice
 # --------------------------------------------------------------------------- #
 @pytest.mark.asyncio
 async def test_callback_is_answered_exactly_once_when_the_decision_raises_something_else(monkeypatch):

@@ -3,7 +3,7 @@
 Mirrors the launch in scripts/e2e/bringup.sh: it kills the pid recorded in
 tests/.e2e/server.pid and relaunches `uv run primer api --config <config>` with the server
 env bringup persisted in tests/.e2e/server.env (fix round 5), then polls /v1/health. Used by
-the persistence (FND-08) and vector-backfill (KNW-09) tests. Skips cleanly when not running
+the persistence and vector-backfill tests. Skips cleanly when not running
 under bringup.
 """
 from __future__ import annotations

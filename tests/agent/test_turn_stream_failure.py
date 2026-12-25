@@ -1,4 +1,4 @@
-"""01a070d6: run_agent_turn raises TurnStreamFailure instead of quietly
+"""run_agent_turn raises TurnStreamFailure instead of quietly
 returning when a stream ends in a terminal Error.
 
 Covers the three failure shapes (zero-content, partial-content-then-error,

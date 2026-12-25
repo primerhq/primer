@@ -1,4 +1,4 @@
-"""The session row's launch-time base prompt is written only where it is pinned (Wiki First W4).
+"""The session row's launch-time base prompt is written only where it is pinned.
 
 ``base_prompt`` is one passive field: the create writes it, the three
 assembly sites read it (agent, graph, manual compaction), and nothing else

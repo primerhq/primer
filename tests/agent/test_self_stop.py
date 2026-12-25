@@ -132,7 +132,7 @@ class _OneRoundLlm:
 
 async def _seed_running_session(storage_provider) -> None:
     now = datetime(2026, 10, 7, 10, 0, 0, tzinfo=timezone.utc)
-    # The access guard (P2 T6) resolves the run's person's level on the workspace row, so the row must exist. The run acts as the
+    # The access guard resolves the run's person's level on the workspace row, so the row must exist. The run acts as the
     # system principal (an admin), which holds every level, so any access grants it.
     await storage_provider.get_storage(Workspace).create(Workspace(
         id=WID, name=WID, template_id="tpl", provider_id="local-1", created_at=now, phase="running",
@@ -287,7 +287,7 @@ async def _run_the_self_stopping_subagent(fake_storage_provider, *, watching: bo
         profiles={"prov-1--m1": _profile("prov-1--m1", "prov-1", "m1")},
     )
     registry = _Registry(llms={"prov-1": sub_llm}, toolsets={"workspaces": toolset, "rec": recorder})
-    # The parent run's principal rides on the subagent context (access-control P2 T6): the subagent's interrupt acts as this
+    # The parent run's principal rides on the subagent context: the subagent's interrupt acts as this
     # user, who owns the workspace the row lives in.
     parent_manager = _ParentManager(
         "agent-s", storage, registry,

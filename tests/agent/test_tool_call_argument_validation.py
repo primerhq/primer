@@ -344,7 +344,7 @@ async def test_anthropic_broken_arguments_not_run(
     """End to end: real Anthropic adapter + fake SDK. The adapter settles the
     broken stream on ``{}`` (its stream-survival contract is unchanged); the
     loop must still refuse to run the call, answer it in the round's tool
-    message, and continue to a second model round (round 1)."""
+    message, and continue to a second model round."""
     client = _patched_anthropic(monkeypatch)
     client.messages.create.side_effect = [
         _aiter(_anthropic_tool_events(payload)),

@@ -1,6 +1,6 @@
 """Tests for :func:`make_crud_router` ``cdc_kind`` parameter.
 
-Since the event-bus cutover (spec 2026-08-22-event-bus-design.md) the
+Since the event-bus cutover the
 parameter does exactly one thing: register the kind in the global
 event registry at factory call time. CRUD events emit from the storage
 layer and the seeded ``system-cdc`` subscription converges the system

@@ -1,4 +1,4 @@
-"""T108 (GS-12, GS-13, GS-33, GS-34): a python watch park the watcher can read, no orphaned wait subscriptions, fan-out siblings that do not
+"""A python watch park the watcher can read, no orphaned wait subscriptions, fan-out siblings that do not
 share a wake key, and cursors seeded where an in-flight commit cannot fall below them."""
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _watch(paths, ctx=None, **params):
     return to_yielded({"kind": "watch", "params": {"paths": paths, **params}, "meta": {}}, tool_name="ts__t", ctx=ctx or _ctx(), source_version=1)
 
 
-# --- GS-12: the python watch park ------------------------------------------
+# --- The python watch park ------------------------------------------
 
 def test_a_python_watch_park_carries_its_paths_where_the_watcher_reads_them():
     yielded = _watch(["notes.txt", "docs"], batch_window_ms=250)
@@ -62,7 +62,7 @@ def test_a_python_watch_without_a_workspace_is_refused():
         _watch(["a.txt"], ctx=_ctx(workspace=None))
 
 
-# --- GS-33: keys of fan-out siblings ---------------------------------------
+# --- Keys of fan-out siblings ---------------------------------------
 
 def _under_node(node_id):
     return set_current_graph_node_id(node_id)
@@ -100,7 +100,7 @@ async def test_builtin_watch_and_wait_keys_fold_in_the_node_and_stay_put_outside
     assert len(set(keys["watch"])) == 3 and len(set(keys["wait"])) == 3
 
 
-# --- GS-13: no orphaned wait subscriptions ---------------------------------
+# --- No orphaned wait subscriptions ---------------------------------
 
 @pytest.fixture
 async def sp(tmp_path):
@@ -138,7 +138,7 @@ async def test_a_delivered_wait_result_is_unchanged_and_needs_no_storage():
     assert timed == {"timed_out": True, "elapsed_seconds": 3.0, "event_types": ["a"]}
 
 
-# --- GS-34: the cursor a new wait starts from ------------------------------
+# --- The cursor a new wait starts from ------------------------------
 
 class _HorizonStore(InMemoryEventStore):
     def __init__(self):

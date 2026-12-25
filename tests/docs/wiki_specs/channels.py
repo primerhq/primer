@@ -1,4 +1,4 @@
-"""The channels pages (pivot P4, task 9).
+"""The channels pages.
 
 One :class:`PageSpec` per page of the section: channel providers (admin: the
 Slack, Telegram or Discord integration), channels (one room on a provider),

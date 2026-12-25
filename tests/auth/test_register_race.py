@@ -89,7 +89,7 @@ async def test_a_single_first_registration_still_works(
     assert users[0].username == "solo" and users[0].role == "admin"
 
 
-# --- Fix round 1: pool-safe concurrent first registration ------------------
+# --- Pool-safe concurrent first registration ------------------
 #
 # A Postgres ``migration_lock`` waiter HOLDS a pooled connection while it
 # polls, and the winner needs a SECOND connection for its insert, so the

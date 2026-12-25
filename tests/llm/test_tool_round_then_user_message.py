@@ -7,7 +7,7 @@ the call's id (and, for Gemini, its name), and the user's text after it, not bet
 
 The lower half pins the mid-turn steering shape from the same file: a ``system`` message first and the
 steering text as the user message AFTER the completed tool round. Every wire format carries the result and
-then the user text, in that order, with no merge and no loss (spec 5.5).
+then the user text, in that order, with no merge and no loss.
 """
 
 from __future__ import annotations

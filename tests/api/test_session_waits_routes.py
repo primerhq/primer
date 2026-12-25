@@ -6,9 +6,9 @@ ones by default, ``?state=`` one of the other states) oldest first;
 (no message, the reason kept as its end note); a wait that is not waiting any
 more answers 409, and a wait that is not the session's - and an unknown id -
 answers the missing-row 404. Both apply the access rule of the yields cancel
-route (P2 Task 3): full on the workspace the session lives in, a holder of a
+route: full on the workspace the session lives in, a holder of a
 lower level a 403 with the level named, a stranger the session's missing-row
-404 (spec 9).
+404.
 
 Runs against the real routes and the real auth middleware (the house pattern
 of tests/api/test_session_access_routes.py): ``client`` is the first registered
@@ -219,7 +219,7 @@ async def test_a_holder_below_full_is_refused_with_the_level_named(app, client, 
 
 @pytest.mark.parametrize("which", range(len(ROUTES)))
 async def test_a_stranger_answers_the_sessions_missing_row(app, client, world, cast, which) -> None:
-    """mallory holds nothing: the session's missing-row text (spec 9), never a 403."""
+    """mallory holds nothing: the session's missing-row text, never a 403."""
     method, path, body = ROUTES[which]
     await world.get_storage(SessionWait).create(_wait("wait-1", created_at=NOW))
     refused = await getattr(cast.mallory, method)(path, **({"json": body} if body is not None else {}))

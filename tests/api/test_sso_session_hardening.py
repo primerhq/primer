@@ -1,4 +1,4 @@
-"""T112 (GS-37, GS-39, GS-41, GS-42): SSO sessions follow their provider and identity, the callback URL is redacted
+"""SSO sessions follow their provider and identity, the callback URL is redacted
 in logs, linking is a POST, and the public SSO routes answer fixed words (the detail goes to the log with an error id)."""
 
 from __future__ import annotations

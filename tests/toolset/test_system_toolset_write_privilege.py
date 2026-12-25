@@ -207,7 +207,7 @@ async def test_a_user_run_keeps_masked_secrets_when_the_endpoint_does_not_change
 
 
 async def test_an_admin_may_change_the_path_of_a_toolset_url_and_keep_its_masked_secrets(toolset_and_storage):
-    """The admin gate lets an admin make the write; the stored secrets then follow only to the same origin (ticket 01a1212a): another host is refused
+    """The admin gate lets an admin make the write; the stored secrets then follow only to the same origin: another host is refused
     for an admin too (``tests/toolset/test_system_masked_secret_origin.py``), since a run an admin started is an admin caller."""
     toolset, storage = toolset_and_storage
     assert not (await _call(toolset, "create_toolset", {"entity": _http("http://mcp.example.com/mcp", SECRET)}, _ctx("admin"))).is_error

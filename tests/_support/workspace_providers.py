@@ -1,4 +1,4 @@
-"""Public workspace providers for suites that save templates as a plain user (access-control P4 Task 5).
+"""Public workspace providers for suites that save templates as a plain user.
 
 A template may name only a workspace provider its saver may use, and one that does not exist reads the same, so a suite that saves templates on
 ids it never seeded seeds them here: local providers, public, usable by every full user.

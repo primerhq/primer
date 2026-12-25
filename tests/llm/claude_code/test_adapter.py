@@ -1,7 +1,7 @@
 """ClaudeCodeLLM: drive the operator's claude CLI as an LLM provider (the claude_code plan, task 7).
 
 One fresh CLI process per model step. The stream tests run against the
-fake_claude double (task 2), with the FAKE_CLAUDE_* names passed through the
+fake_claude double, with the FAKE_CLAUDE_* names passed through the
 row's pass_env -- which also proves pass_env works, since the record pins the
 child's whole environment.
 """
@@ -356,7 +356,7 @@ async def test_structured_output_failure_never_emits_an_answer(fake_claude, tmp_
 
 
 async def test_pre_event_failing_result_is_scrubbed_and_raised(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.6/6.7: a failing structured result that arrives BEFORE any event is
+    """A failing structured result that arrives BEFORE any event is
     raised (never yielded) and its message is scrubbed through describe_failure."""
     secret = "sk-struct-fail-abcdef0123456789"
     fixture = tmp_path / "structured_fail_pre.ndjson"
@@ -827,7 +827,7 @@ async def test_a_cli_that_exits_at_startup_is_cli_failed_not_broken_pipe(tmp_pat
 
 
 async def test_crash_stderr_tail_is_scrubbed(tmp_path):
-    """Spec 6.6: the stderr tail quoted into a failing result goes through
+    """The stderr tail quoted into a failing result goes through
     describe_failure, so a secret the CLI echoed is redacted."""
     fixture = tmp_path / "empty.ndjson"
     fixture.write_text("", encoding="utf-8")

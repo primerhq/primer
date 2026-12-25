@@ -72,7 +72,7 @@ async def test_ls_not_found(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_ls_recursive_lists_subdirs(tmp_path: Path) -> None:
-    """01a065f1: recursive=True used to be silently ignored (schema-
+    """recursive=True used to be silently ignored (schema-
     visible, description-promised, never implemented) - a model
     requesting a recursive listing on a sandbox workspace silently got
     one level."""
@@ -99,7 +99,7 @@ async def test_ls_non_recursive_does_not_descend(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_ls_skips_dotfiles_by_default(tmp_path: Path) -> None:
-    """01a065f1: show_hidden was ALSO silently ignored (dotfiles always
+    """show_hidden was ALSO silently ignored (dotfiles always
     shown) alongside recursive - fixed as part of implementing the
     shared LsArgs schema properly, not left half-done."""
     sb = FakeSandbox(root=tmp_path)

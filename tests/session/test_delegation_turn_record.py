@@ -1,4 +1,4 @@
-"""``DelegationRecorder.append_turn_record``: a record of the turn's own, through the turn's writer (pivot P5, Task 6).
+"""``DelegationRecorder.append_turn_record``: a record of the turn's own, through the turn's writer.
 
 The agent applying a canvas batch from a tool call is not a subagent run, but it runs INSIDE the turn and owns no writer, so it
 reaches the turn's through the recorder the dispatch publishes on a contextvar. The record takes the turn's next seq and carries no

@@ -1,4 +1,4 @@
-"""The system tools keep a masked secret only for the origin it was stored for, refuse a served mask on create, and answer a refusal (ticket 01a1212a).
+"""The system tools keep a masked secret only for the origin it was stored for, refuse a served mask on create, and answer a refusal.
 
 ``update_llm_provider`` and the other ``update_*`` tools run ``preserve_masked_secrets``: a secret the matching ``get_*`` served masked and the caller sent back unchanged keeps its stored value. Part A
 of the ticket binds that to the config's origin (scheme, host, port): an update that moves ``url`` to another host and leaves the ``api_key`` mask alone is refused with ``type=validation-error``
@@ -178,7 +178,7 @@ async def test_an_admin_who_moves_a_toolset_url_and_keeps_the_masked_header_is_r
     assert "re-enter the secret" in result.output and "abcdef" not in result.output
 
 
-# ---- nit N1 (review of #711): a served mask where there is nothing stored of its shape ----------------------------------------------------------------------------
+# ---- nit N1: a served mask where there is nothing stored of its shape ----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

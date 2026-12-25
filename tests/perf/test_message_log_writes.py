@@ -1,4 +1,4 @@
-"""Task 14 stage 2: with the log append-only, a turn writes its own lines, not the whole log, and spawns the same git subprocesses."""
+"""With the log append-only, a turn writes its own lines, not the whole log, and spawns the same git subprocesses."""
 
 from __future__ import annotations
 

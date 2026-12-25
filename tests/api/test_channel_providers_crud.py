@@ -76,7 +76,7 @@ async def test_channel_provider_delete_blocked_by_channel(client):
     assert r.status_code in (200, 204), r.text
 
 
-# ---- An edit that leaves the secrets alone keeps them (audit G2-01) ------------------------------------------------------------
+# ---- An edit that leaves the secrets alone keeps them ------------------------------------------------------------
 #
 # GET serves every token as the mask, and the console's edit form sends that mask back for a secret left blank. The token
 # validators used to refuse the mask's shape before the stored token could be restored, so every edit of a channel provider
@@ -212,7 +212,7 @@ async def test_a_token_that_breaks_its_rule_is_still_refused_on_an_edit(client, 
 
 @pytest.mark.asyncio
 async def test_an_explicit_null_clears_an_optional_stored_secret(client, fake_storage_provider) -> None:
-    """GU-20: the edit form's Clear control sends null for the optional signing secret; the other served masks still keep their tokens."""
+    """The edit form's Clear control sends null for the optional signing secret; the other served masks still keep their tokens."""
     stored, _change, _secrets = _EDITS["slack"]
     r = await client.post("/v1/channel_providers", json={"id": "cp-clear", "provider": "slack", "config": stored})
     assert r.status_code == 201, r.text

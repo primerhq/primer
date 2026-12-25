@@ -6,7 +6,7 @@ RESOLVED where the tool and the policy are both in hand, in ``ToolExecutionManag
 
     resume_metadata["preview"] = {"paths": [...], "source": "policy" | "tool" | "default"}
 
-Precedence (D1): the operator's policy list, else the tool's own declaration, else the default rule (D2): the top-level arguments whose schema is a closed set
+Precedence: the operator's policy list, else the tool's own declaration, else the default rule: the top-level arguments whose schema is a closed set
 (boolean, integer, number, null, enum, const), taken from the tool's schema NOW so the route needs none. A policy list of ``[]`` and a tool declaration of ``()``
 are declarations: show no value.
 """

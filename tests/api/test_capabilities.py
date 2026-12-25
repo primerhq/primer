@@ -38,7 +38,7 @@ async def test_capabilities_reflects_missing_extras(
         "discord": False,
     }
 class TestSpeechPresence:
-    """M11g: speech presence is a PROVIDER FACT, not an extra.
+    """Speech presence is a PROVIDER FACT, not an extra.
 
     Speech is plain HTTP, so there is no extra to install; the honest
     signal is whether a provider row exists, which is what the console's
@@ -101,7 +101,7 @@ async def test_capabilities_has_no_docling_row(client) -> None:
 async def test_capabilities_carries_speech_presence(client) -> None:
     """Crosscheck M11(g): speech presence is explicit, not extra-derived.
 
-    Speech adds no extra (S4), so a caller cannot infer it from `extras`;
+    Speech adds no extra, so a caller cannot infer it from `extras`;
     the endpoint reports configured-ness from provider storage instead.
     """
     body = (await client.get("/v1/capabilities")).json()

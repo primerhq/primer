@@ -1,4 +1,4 @@
-"""The draft-probe system tools resolve ``${secret:NAME}`` as the acting person (spec 2.4).
+"""The draft-probe system tools resolve ``${secret:NAME}`` as the acting person.
 
 ``test_embedding_provider`` and ``test_cross_encoder_provider`` are how Primer drafts a provider: the call carries no live request, only the run's person. The draft's typed credentials resolve as that person before the probe (the same identity the REST draft route takes from its request), so the upstream gets the key, a name the person may not use is the same refusal the REST path gives (naming the secret, nothing sent), and a call with no person reads only public secrets. The upstream is a respx stub; nothing reaches a real provider.
 """

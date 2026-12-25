@@ -1,4 +1,4 @@
-"""A subagent that ``invoke_agent`` runs in a workspace gets that workspace's agents.md (pivot P2, Task 8).
+"""A subagent that ``invoke_agent`` runs in a workspace gets that workspace's agents.md.
 
 ``system__invoke_agent`` runs another agent inside the calling session's workspace, so the instructions the
 workspace carries apply to it as to any agent running there. Two layers:
@@ -124,7 +124,7 @@ async def test_a_blank_file_adds_nothing(monkeypatch, blank):
 
 
 async def test_a_subagent_that_opted_out_gets_only_its_own_prompt(monkeypatch):
-    """``use_workspace_instructions`` off (pivot P2, Task 16): the subagent runs in the workspace without its agents.md."""
+    """``use_workspace_instructions`` off: the subagent runs in the workspace without its agents.md."""
     text = await _system_text(
         monkeypatch, system_prompt=["Sub prompt."], use_workspace_instructions=False, workspace_id="ws-1", session_id="s-1",
         workspace_instructions="rules",

@@ -1,4 +1,4 @@
-"""A resume whose release never committed is not applied twice (ticket 01a10b54-425b).
+"""A resume whose release never committed is not applied twice.
 
 A resume handler does its effects (injects the operator's reply, appends the TOOL_RESULT record, runs an approved tool) and
 only the RELEASE that follows clears the park. A release that is abandoned at the pool's bound, or raises, rolls back, so the

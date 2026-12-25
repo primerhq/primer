@@ -1,4 +1,4 @@
-"""``get_entity_access`` / ``set_entity_access`` on grantable infrastructure agree with the REST sub-resource (access-control P4 Task 3).
+"""``get_entity_access`` / ``set_entity_access`` on grantable infrastructure agree with the REST sub-resource.
 
 The tool is built on the same ``set_access(use_only=True)`` the routes call, so the two doors cannot disagree (anti-goal 2).
 """

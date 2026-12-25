@@ -1,7 +1,7 @@
-"""The REAL routers the console's agent form talks to, for the UI tests that read what they answer (audit G3-02 and G3-03).
+"""The REAL routers the console's agent form talks to, for the UI tests that read what they answer.
 
 The agent form's tests used to feed it error shapes written by hand (``{"fieldErrors": [{"loc": ["body", "tools"], ...}]}``), a shape the
-server never sends for a refused tool binding, so they passed while a real refusal landed in a toast (audit G3-03). ``agent_form_server()``
+server never sends for a refused tool binding, so they passed while a real refusal landed in a toast. ``agent_form_server()``
 answers through ``TestClient`` from a FastAPI app with the API's own ``register_error_handlers`` and the routers the form calls, included
 the way ``primer/api/_app_routes.py`` includes them: ``model_profile_choices_router`` behind ``require_user``, the admin-only
 ``model_profile_router`` behind ``require_admin``, and ``compute.agent_router`` behind ``require_user``. The storage is the root suite's

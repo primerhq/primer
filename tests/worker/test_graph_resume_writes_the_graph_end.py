@@ -1,4 +1,4 @@
-"""``resume_graph_engine`` closes the graph's turn with the graph's own end on EVERY path that ends the session (ticket 01a11f35, round 2 of #701).
+"""``resume_graph_engine`` closes the graph's turn with the graph's own end on EVERY path that ends the session.
 
 A graph that parks and is resumed ends through the pool (``pool._end_session`` writes the row, no record), so without a record of its own the turn it finishes stays an open window. The completed
 path is pinned through the real writers in ``tests/session/test_graph_turn_real_writers.py``; this file pins the paths that end the session ``failed``: a resumable row with no ``parked_at``,

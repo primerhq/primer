@@ -1,4 +1,4 @@
-"""A template's url file source over REST with a REAL SQLite store (ticket 01a11d32, round 2 of #721).
+"""A template's url file source over REST with a REAL SQLite store.
 
 The in-memory REST tests cannot see a regression of the storage dump (a row written through the masked JSON form would read back with the mask as its password). Here the app runs on
 ``SqliteStorageProvider``: a credentialed template is created, served masked, kept through a PUT of the served body (the password and the ``env`` value read back from SQLite), and refused (422, row

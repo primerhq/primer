@@ -226,6 +226,6 @@ def fetch(url: str | None = None) -> str:
 
 
 def test_a_null_example_for_an_optional_argument_registers() -> None:
-    """GX-10: the documented ``{"url": null}`` example refused the whole toolset ("does not match the argument schema")."""
+    """The documented ``{"url": null}`` example refused the whole toolset ("does not match the argument schema")."""
     [tool] = register_module(_NULL_EXAMPLE, "ts", 30.0)
     assert tool.tool.args_schema["properties"]["url"]["type"] == ["string", "null"]

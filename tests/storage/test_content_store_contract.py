@@ -234,7 +234,7 @@ async def test_list_size_is_the_utf8_byte_length(content_store: DocumentContentS
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad", [0, -1])
 async def test_list_rejects_a_limit_below_one(content_store: DocumentContentStore, bad: int) -> None:
-    """m6: the same BadRequestError on both backends (a LIMIT of -1 is "no limit" on SQLite, and an error on Postgres)."""
+    """The same BadRequestError on both backends (a LIMIT of -1 is "no limit" on SQLite, and an error on Postgres)."""
     from primer.model.except_ import BadRequestError
 
     with pytest.raises(BadRequestError):

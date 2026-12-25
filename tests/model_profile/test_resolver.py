@@ -190,7 +190,7 @@ class TestResolveModelAggregated:
     async def test_nested_aggregate_member_raises_config_error(
         self, sp: StorageProvider
     ) -> None:
-        """CRUD-time validation rejects this eagerly on write (ruling 6);
+        """CRUD-time validation rejects this eagerly on write;
         this pins the resolver's own defense-in-depth for a row that
         somehow got here anyway rather than silently computing a wrong
         MIN.

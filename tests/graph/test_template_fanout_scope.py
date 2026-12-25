@@ -1,5 +1,5 @@
 """When the executor renders a fan-out instance's template, fanout_index
-and fanout_item are in the Jinja scope (Spec B §2.1)."""
+and fanout_item are in the Jinja scope."""
 
 from __future__ import annotations
 

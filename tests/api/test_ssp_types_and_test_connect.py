@@ -1,4 +1,4 @@
-"""GET /v1/ssp/_types and the two SSP test-connect routes (platform wave P3).
+"""GET /v1/ssp/_types and the two SSP test-connect routes.
 
 Both close out platform wave P2 addendum C's recommendations: a form-
 metadata route for the register dropdown, and a reachability probe

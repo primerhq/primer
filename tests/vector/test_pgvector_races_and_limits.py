@@ -1,4 +1,4 @@
-"""T126 (GI-22, GI-27, GI-29): a concurrent create reuses the winner's collection, a search asks for the candidate list it needs, and the HNSW settings
+"""A concurrent create reuses the winner's collection, a search asks for the candidate list it needs, and the HNSW settings
 pgvector refuses are refused at the save door."""
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def _winner(dimensions=384, distance="cosine"):
     return {"table_name": "t_winner", "index_name": "i_winner", "dimensions": dimensions, "distance": distance, "vector_type": "vector"}
 
 
-# --- GI-27 -------------------------------------------------------------------------------------------------------------------------------------
+# --- -----------------------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("error", [
     asyncpg.UniqueViolationError('duplicate key value violates unique constraint "primer_collections_pkey"'),
@@ -101,7 +101,7 @@ async def test_a_violation_with_no_row_behind_it_is_still_a_failure():
         await _store(conn).create_collection("notes", dimensions=384)
 
 
-# --- GI-29 -------------------------------------------------------------------------------------------------------------------------------------
+# --- -----------------------------------------------------------------------------------------------------------------------------------
 
 def _with_collection(conn, **cfg):
     store = _store(conn, **cfg)
@@ -235,7 +235,7 @@ async def test_recreating_with_a_different_metric_conflicts_naming_both_metrics(
         await store.create_collection("notes", dimensions=384)
 
 
-# --- GI-22 -------------------------------------------------------------------------------------------------------------------------------------
+# --- -----------------------------------------------------------------------------------------------------------------------------------
 
 def test_the_hnsw_bounds_are_pgvectors():
     assert hnsw_bound_violation(_cfg()) is None

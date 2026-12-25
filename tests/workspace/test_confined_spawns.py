@@ -1,4 +1,4 @@
-"""The three spawn points confine a non-privileged template's commands (plan Task 3).
+"""The three spawn points confine a non-privileged template's commands.
 
 Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
 sections 5.2-5.4. Every local spawn point (the ``exec`` tool, the template
@@ -154,7 +154,7 @@ async def test_unavailable_exec_refuses_with_the_named_fix(
     tmp_path, install_policy
 ) -> None:
     """A host that cannot sandbox never runs the command unconfined
-    (spec 5.4): the tool refuses with the message naming the fix."""
+    : the tool refuses with the message naming the fix."""
     install_policy(ExecIsolation.UNAVAILABLE)
     root = tmp_path / "ws"
     root.mkdir()
@@ -209,7 +209,7 @@ async def test_init_commands_are_not_confined_for_a_privileged_template(
 async def test_unavailable_create_refuses_a_template_with_init_commands_up_front(
     tmp_path, install_policy
 ) -> None:
-    """Spec 5.4: the init commands would be refused at materialisation
+    """The init commands would be refused at materialisation
     anyway, so the create fails BEFORE anything is materialised."""
     install_policy(ExecIsolation.UNAVAILABLE)
     backend = LocalWorkspaceBackend(tmp_path / "provider_root")
@@ -226,7 +226,7 @@ async def test_unavailable_create_refuses_a_template_with_init_commands_up_front
 async def test_unavailable_create_without_init_commands_succeeds(
     tmp_path, install_policy
 ) -> None:
-    """Spec 5.4: a template without init commands creates normally; its
+    """A template without init commands creates normally; its
     exec and terminal are refused later with the same fix."""
     install_policy(ExecIsolation.UNAVAILABLE)
     backend = LocalWorkspaceBackend(tmp_path / "provider_root")

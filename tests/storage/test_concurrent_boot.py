@@ -135,7 +135,7 @@ async def test_a_lower_stamp_never_moves_the_version_back(two_boots) -> None:
 
 
 async def test_concurrent_first_boots_agree_on_one_session_secret(two_boots) -> None:
-    """GS-14: a secret is stored only when none is, and every resolver returns the stored one (cookies and the token box agree)."""
+    """A secret is stored only when none is, and every resolver returns the stored one (cookies and the token box agree)."""
     from primer.api.config import AuthConfig
     from primer.auth.secret import resolve_session_secret
 

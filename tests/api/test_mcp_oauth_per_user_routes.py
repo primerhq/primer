@@ -240,7 +240,7 @@ async def _client_id(app) -> str:
 
 
 async def test_a_user_below_full_never_replaces_the_registration(raw_client, oauth_app, store_toolset, mock_oauth_mcp):
-    """Review finding 1: without PRIMER_PUBLIC_URL the redirect URI comes from the request's Host. A start from another Host by someone below FULL
+    """Without PRIMER_PUBLIC_URL the redirect URI comes from the request's Host. A start from another Host by someone below FULL
     would register the toolset's client again, replacing the one every other person's tokens name, so their next refresh fails and signs them out:
     it is refused with a 409 that names the registered origin, and the registration stays."""
     mock_oauth_mcp.state.register_confidential = True

@@ -1,4 +1,4 @@
-"""A workspace that never answers is a 503, not "the workspace was removed" (ticket 01a11b58, review of #545).
+"""A workspace that never answers is a 503, not "the workspace was removed".
 
 ``wake_session`` writes the instruction's USER_INPUT record through a short-lived ``WorkspaceMessageWriter`` and turns an ``OSError`` into a
 404 ("workspace was removed while writing"). The writer's give-up error is a ``TimeoutError``, which IS an ``OSError``, so it was reported

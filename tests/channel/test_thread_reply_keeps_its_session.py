@@ -1,4 +1,4 @@
-"""A reply in a Slack or Discord thread steers the session the thread is mapped to (ticket 01a16e37-a555).
+"""A reply in a Slack or Discord thread steers the session the thread is mapped to.
 
 The two factories' ``_on_message`` took ANY reply in a mapped thread for the answer to a question, even when none was open: the text was
 published to ``ask_user:<sid>:None``, which nothing waits on, and the thread's mapping was deleted (``clear``), so the next message there started
@@ -250,7 +250,7 @@ async def _session_ids(sp) -> list[str]:
 
 
 async def test_a_plain_reply_in_a_mapped_thread_steers_its_session_and_the_thread_stays_mapped(platform, sp, bus) -> None:
-    """Ruling 1. The session is in a turn, so the steer waits in its queue for the turn's end (the drain realizes it)."""
+    """The session is in a turn, so the steer waits in its queue for the turn's end (the drain realizes it)."""
     await sp.get_storage(WorkspaceSession).create(_session(turn_status="running"))
     await _map_thread(sp, platform)
 
@@ -272,7 +272,7 @@ async def test_a_plain_reply_in_a_mapped_thread_steers_its_session_and_the_threa
 
 
 async def test_a_reply_to_an_open_question_answers_it_and_the_next_reply_steers_the_same_session(platform, sp, bus) -> None:
-    """Ruling 2. Nothing consumes the answer here, so the session stays parked and the next reply waits in its queue behind the park."""
+    """Nothing consumes the answer here, so the session stays parked and the next reply waits in its queue behind the park."""
     await sp.get_storage(WorkspaceSession).create(_asking(GATE))
     await _map_thread(sp, platform, question_gate=GATE)
 
@@ -314,8 +314,8 @@ async def test_a_reply_to_a_replaced_question_is_refused_and_the_thread_stays_ma
 
 
 async def test_a_restricted_approval_still_refuses_the_platform_user_and_a_reply_still_steers_the_admins_session(platform, sp, bus) -> None:
-    """Ruling 3: a gate routed to alice refuses the click of a platform user, while a plain reply in the thread steers the admin's session
-    unranked (#880). An approval writes no gate onto the thread's row, so the reply is not mistaken for a decision either."""
+    """A gate routed to alice refuses the click of a platform user, while a plain reply in the thread steers the admin's session
+    unranked. An approval writes no gate onto the thread's row, so the reply is not mistaken for a decision either."""
     await sp.get_storage(WorkspaceSession).create(_awaiting_alice())
     await _map_thread(sp, platform)
 

@@ -1,4 +1,4 @@
-"""The tools' "argument validation failed" text never carries the INPUT of the field that did not validate (review of #645, round 3).
+"""The tools' "argument validation failed" text never carries the INPUT of the field that did not validate.
 
 ``_validation_error_handler`` (REST) dropped ``input`` from every 422 error in round 2. The system tools render a pydantic error the same way, ``json.dumps(exc.errors())``, and
 ``input`` is in every one of those errors: a ``create_embedding_provider`` whose ``entity.config.url`` is ``http://svc:<password>@emb.local:badport/v1`` answered with the password,

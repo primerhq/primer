@@ -1,4 +1,4 @@
-"""make_crud_router(owned=True): levels on get/update/delete, visibility on list/find (access-control spec 6.2, 9; plan Task 5).
+"""make_crud_router(owned=True): levels on get/update/delete, visibility on list/find.
 
 The test-only actor middleware turns the X-Test-User header into
 ``request.state.actor`` the way AuthMiddleware does for the cookie and

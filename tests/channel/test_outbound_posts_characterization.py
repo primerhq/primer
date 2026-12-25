@@ -1,7 +1,7 @@
 """Characterization: what each channel adapter posts today for posts under the platform limits.
 
 Pins the calls (text, thread, order), the return values, the Slack and Discord args truncation, the
-ask_user thread rows and the absence of a row on a shared anchor, so Task 74 (W5, W35, W39, W56j) can be
+ask_user thread rows and the absence of a row on a shared anchor, so Task 74 can be
 shown to change nothing a post under the limit already gets.
 """
 

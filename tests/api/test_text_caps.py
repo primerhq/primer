@@ -1,4 +1,4 @@
-"""D21 / GI-26: generous caps on the free text a user writes (description 16 KiB, prompts 256 KiB); an unchanged over-cap field still saves."""
+"""Generous caps on the free text a user writes (description 16 KiB, prompts 256 KiB); an unchanged over-cap field still saves."""
 
 from __future__ import annotations
 

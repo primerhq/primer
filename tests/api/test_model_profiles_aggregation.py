@@ -208,7 +208,7 @@ class TestUpdateValidation:
     @pytest.mark.asyncio
     async def test_update_a_member_to_aggregated_is_refused_as_a_kind_change(self, client) -> None:
         """01a067c4 gate finding #5 (a listed member turned into an aggregate would leave the containing aggregate nested), now closed at the root:
-        a profile's kind is fixed at creation (GX-16), so the PUT is refused as a kind change, whoever lists the profile."""
+        a profile's kind is fixed at creation, so the PUT is refused as a kind change, whoever lists the profile."""
         await _seed_provider(client, "magg-prov-upd-f")
         m1 = await seed_profile(client, "magg-prov-upd-f", "model-1")
         m2 = await seed_profile(client, "magg-prov-upd-f", "model-2")

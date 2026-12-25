@@ -1,4 +1,4 @@
-"""A tool that raises anything but a ``PrimerError`` is answered as a tool error and the turn goes on (W16, lead ruling D1).
+"""A tool that raises anything but a ``PrimerError`` is answered as a tool error and the turn goes on.
 
 ``ToolExecutionManager`` answered only a ``PrimerError`` as an error result. Any other exception (a ``KeyError`` in a handler, a workspace tool's
 ``RuntimeError``, an ``OSError`` walking a symlink) left ``execute``: the in-process loop failed the turn, and the claims path retried it as transient up

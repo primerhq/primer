@@ -131,7 +131,7 @@ class _SilentPut(MemStore):
 
 @pytest.mark.parametrize("store_cls,step", [(_SilentPut, "put"), (_SilentAfterPut, "get")])
 async def test_a_silent_endpoint_fails_the_probe_at_its_step_within_the_bound(sp, monkeypatch, store_cls, step) -> None:
-    """GX-15: Test and the active-store selection ran the probe inline with the client's retries, so a silent endpoint held the request for
+    """Test and the active-store selection ran the probe inline with the client's retries, so a silent endpoint held the request for
     minutes. The probe is bounded, its cleanup too, and the timeout is reported as the step that hung."""
     import time
 

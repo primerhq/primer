@@ -1,4 +1,4 @@
-"""Unit tests for the confine() sandbox builder (plan Task 2).
+"""Unit tests for the confine() sandbox builder.
 
 Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
 section 5.2. These tests pin the argv/profile construction and the env
@@ -204,7 +204,7 @@ def test_bwrap_argv_layers_and_flags(tmp_path):
     assert "--unshare-user" in argv
     assert "--unshare-pid" in argv
     assert "--die-with-parent" in argv
-    # The network stays shared (decision 4): no net unshare.
+    # The network stays shared: no net unshare.
     assert "--unshare-net" not in argv
     # A fresh /proc and a minimal /dev ride on top of the RO host root:
     # without them --ro-bind / / carries the host's submounts.
@@ -608,7 +608,7 @@ def test_build_policy_remote_db_adds_no_port(tmp_path, monkeypatch) -> None:
     )
     policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123, db=db))
     # Only the server port: the remote DB port cannot be denied on macOS
-    # at all (spec 5.2) and the loopback server port is the reachable one.
+    # at all and the loopback server port is the reachable one.
     assert policy.loopback_ports == (8123,)
 
 

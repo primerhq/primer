@@ -1,4 +1,4 @@
-"""Where a workspace on a local provider may be used (ticket 01a1072f).
+"""Where a workspace on a local provider may be used.
 
 A local workspace's write lock is in-process only, so a deployment whose API and worker are separate processes (or
 whose scheduler is Postgres, so any process may claim) refuses to hand one out, behind a switch that is OFF by
@@ -155,7 +155,7 @@ class _Storage:
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
         """The storage contract's guarded field write, with the reference semantics: a destroy marks the row ``terminating`` with one
-        (ticket 01a16d72 ruling 3)."""
+        ."""
         from primer.model.except_ import NotFoundError
         from tests.storage._patch_reference import patch_model
 
@@ -176,7 +176,7 @@ class _SP:
         return self._by_model.setdefault(model.__name__, _Storage())
 
     async def get_system_state(self) -> SystemState:
-        """``WorkspaceRegistry.destroy`` asks which workspace is the default before it tears anything down (pivot P2): none is recorded here."""
+        """``WorkspaceRegistry.destroy`` asks which workspace is the default before it tears anything down: none is recorded here."""
         return SystemState()
 
 

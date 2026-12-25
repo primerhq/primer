@@ -13,10 +13,10 @@ takes the next number after the pre-turn history and the turn's rounds number
 PAST it (the same translation the queued records get) -- not the guard's live
 numbers, which were assigned at the turn's start, before the steer existed.
 And the head user run's anchors are its TRUE pre-turn positions, not the
-snapshot's tail (review F2). So no number repeats, and from the next turn on
+snapshot's tail. So no number repeats, and from the next turn on
 the steer shows first and the turn's messages one higher (per steer).
 
-Fix round 3 (review G1) adds the edit-after-recovery seam: a turn that
+Fix round 3 adds the edit-after-recovery seam: a turn that
 overflows and recovers through the mid-turn marker, then calls ``ctx__delete``
 or ``ctx__replace`` in the SAME turn. The rebase moves the guard's counter
 onto the log's anchor coordinates (the marker's anchors are the log's true
@@ -147,7 +147,7 @@ async def test_a_steer_before_an_overflow_keeps_every_anchor_unique(tmp_path) ->
         dupes = sorted({a for a in next_turn if next_turn.count(a) > 1})
         assert not dupes, f"a steer before an overflow repeated an anchor: {next_turn}"
         texts2 = _texts(llm2.calls[0])
-        # F2: the head user run (hello, filler) keeps its true anchors 0 and 1, not the
+        # The head user run (hello, filler) keeps its true anchors 0 and 1, not the
         # snapshot's tail. F1: the steer is 8, the turn's round 9 and 10 (shifted past it).
         assert "[#0] hello" in texts2 and "[#1] filler" in texts2, texts2
         assert "8" in next_turn and "9" in next_turn and "10" in next_turn, next_turn
@@ -222,7 +222,7 @@ async def test_a_delete_after_an_overflow_recovery_hides_its_targets_in_the_reba
     tmp_path, steer, tail, round_, kinds, next_turn
 ) -> None:
     """A turn that overflows, recovers through the mid-turn marker, and then calls
-    ``ctx__delete`` on its OWN pre-overflow round in the SAME turn (review G1): the rebase
+    ``ctx__delete`` on its OWN pre-overflow round in the SAME turn: the rebase
     moves the guard's counter onto the marker's post position, so the queued record is
     already in the log's anchor coordinates -- its anchors are the true tail positions,
     NOT translated up by the steer the marker carries, and the record sits before the
@@ -304,7 +304,7 @@ async def test_a_replace_after_an_overflow_recovery_anchors_its_summary_in_the_r
     tmp_path, steer, tail, first, last, summary_at, kinds, next_turn
 ) -> None:
     """The same turn calls ``ctx__replace`` over a range that ENDS in the post-recovery
-    round (review G1): the range mixes the marker's tail anchors (true positions) with the
+    round: the range mixes the marker's tail anchors (true positions) with the
     turn's post-recovery numbers (the rebase's floor and past), so the record's anchors
     and summary anchor are the guard's own numbers, unshifted, and the record sits just
     before the first message numbered after the summary. The next turn's fold shows the
@@ -378,7 +378,7 @@ async def test_a_replace_after_an_overflow_recovery_anchors_its_summary_in_the_r
         await backend.aclose()
 
 
-# Fix round 4 (review M1, M3): the tail trim that summarises the turn's own earlier
+# The tail trim that summarises the turn's own earlier
 # rounds, and a park after a mid-turn overflow rebase.
 #
 # M1: the forced compaction's pending-suffix trim summarises the turn's EARLIER rounds
@@ -449,7 +449,7 @@ async def test_an_overflow_whose_tail_trim_summarises_the_turns_earlier_rounds_k
     tmp_path,
 ) -> None:
     """A text-heavy overflow whose tail trim summarises the turn's earlier round
-    (review M1): the marker's kept tail is the turn's own [user run, newest round], so
+    : the marker's kept tail is the turn's own [user run, newest round], so
     its anchors are the user run's live numbers AND the newest round's own live numbers
     (the guard's live tail's last unit), the replay shows every kept message the anchor
     it had before the compaction, the post-recovery delete on a remembered number hides
@@ -526,7 +526,7 @@ async def test_a_park_after_an_overflow_rebase_carries_the_floor_through_the_res
     tmp_path,
 ) -> None:
     """A turn that overflows, recovers through the mid-turn marker (the rebase moves
-    the guard's counter onto the log's anchor coordinates), and then PARKS (review M3):
+    the guard's counter onto the log's anchor coordinates), and then PARKS:
     the floor rides the park's soft_state, the resume's commit writes the queued record
     under the numbers the guard showed (not translated from the resumed turn's start),
     and the next turn's fold shows the same anchors, the edit hiding what it named."""

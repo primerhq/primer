@@ -366,7 +366,7 @@ async def test_an_existing_idle_session_is_not_completed_by_its_pre_fire_waiting
 
 
 # ---------------------------------------------------------------------------
-# X2.1 round 2 (M1): the fresh-row arm completed the hold on ANY WAITING/
+# X2.1 round 2: the fresh-row arm completed the hold on ANY WAITING/
 # PAUSED boundary of a row born around the fire - including a boundary the
 # fired turn never reached (a user append or a pause that ran during the
 # fired turn). The arm is now gated on the fired turn itself: the boundary's

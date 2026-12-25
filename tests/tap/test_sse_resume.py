@@ -1,4 +1,4 @@
-"""W27, W28, W29: a resumed tap stream catches up on its own, replays only what the client missed, and carries a small cursor."""
+"""A resumed tap stream catches up on its own, replays only what the client missed, and carries a small cursor."""
 
 from __future__ import annotations
 

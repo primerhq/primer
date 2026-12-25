@@ -1,4 +1,4 @@
-"""The platform still materialises the collection whose id a client may not take (ticket 01a16cad, lead ruling 2).
+"""The platform still materialises the collection whose id a client may not take.
 
 ``check_collection_id`` refuses a new collection whose id starts with ``_internal_`` or is the platform wiki's (``system``). That check
 runs only in the client doors (the REST create hook and the ``create_collection`` tool). The boot path writes its row straight to storage and

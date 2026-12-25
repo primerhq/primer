@@ -606,7 +606,7 @@ def _event_log_records(text: str) -> list[dict]:
 
 
 class TestCompactionPreservesEventLog:
-    """Decision 4: compaction appends a marker; it never wipes the log."""
+    """Compaction appends a marker; it never wipes the log."""
 
     @pytest.mark.asyncio
     async def test_event_log_survives_compaction(self, tmp_path: Path) -> None:
@@ -754,7 +754,7 @@ async def _seed_compactable_history(workspace, session) -> None:
 
 
 class TestSteerDeferredDuringCompaction:
-    """Decision 5: a steer during compaction is deferred, never lost, and
+    """A steer during compaction is deferred, never lost, and
     applied AFTER compaction in submission order."""
 
     @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-"""``system__reset_prime_instructions``: rewrite prime's agents.md with the shipped version (pivot plan P2, task 10).
+"""``system__reset_prime_instructions``: rewrite prime's agents.md with the shipped version.
 
 The admin tool twin of ``POST /v1/setup/reset_prime_instructions``. It takes no arguments: the file is always ``agents.md`` in the
 default workspace, and the bytes are always the platform's (``shipped_prime_agents_md``), never the caller's.
@@ -54,7 +54,7 @@ def _provider_registry(sp) -> ProviderRegistry:
 
 @pytest.fixture
 async def ws(fake_storage_provider) -> _Ws:
-    """Prime, recorded, with agents.md edited by a person, owned by the suite's token user (access-control P2 T6)."""
+    """Prime, recorded, with agents.md edited by a person, owned by the suite's token user."""
     row = _row("prime")
     row.access = Access(owners=[U1])
     await fake_storage_provider.get_storage(Workspace).create(row)
@@ -207,7 +207,7 @@ async def test_an_AGENTS_md_the_backend_refuses_to_describe_still_counts_as_besi
 
 
 async def test_a_run_without_full_on_prime_is_refused_and_writes_nothing(provider, ws, registry):
-    """The session's workspace is no longer part of the rule (access-control P2 T6): a run with no recorded initiator names no person,
+    """The session's workspace is no longer part of the rule: a run with no recorded initiator names no person,
     and a person with no user id holds no level, so it is refused from any session and writes nothing."""
     result = await _call(provider, _ctx(workspace_id="ws-other"))
     assert result.is_error

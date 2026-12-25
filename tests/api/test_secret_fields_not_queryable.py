@@ -1,4 +1,4 @@
-"""A secret-bearing field cannot be searched, sorted or sought through a cursor over the REST API (ticket 01a1212a).
+"""A secret-bearing field cannot be searched, sorted or sought through a cursor over the REST API.
 
 Against the REAL app over SQLite. A stored row keeps its secrets in clear and serves them masked, so a predicate / order_by / forged cursor on
 such a field answers questions about the value the read hides. These behavioural tests pin the refusals as role=user (and role=admin for the

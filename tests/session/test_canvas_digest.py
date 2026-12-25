@@ -7,7 +7,7 @@ ruling 1 on S5), and the wake marks read what it handed the agent and nothing el
 digest's lines and the click it delivers. An event the digest leaves out stays unread: one past the ten lines, and a click still queued,
 which reaches the agent as its own block later.
 
-A canvas never fails a wake (the lead's ruling 4): a digest that cannot be read, or read marks that cannot be written, are logged and
+A canvas never fails a wake: a digest that cannot be read, or read marks that cannot be written, are logged and
 the wake lands as it would without a canvas.
 """
 
@@ -173,13 +173,13 @@ async def test_the_delivered_click_is_not_repeated_in_the_digest() -> None:
 
 
 async def test_a_woken_click_is_marked_read() -> None:
-    """The lead's ruling on #795: a later canvas_get or canvas_wait does not return the delivered click as unread."""
+    """A later canvas_get or canvas_wait does not return the delivered click as unread."""
     w = await _world()
     assert await _deliver(w, await _click(w)) == DELIVERY_WOKEN
     assert await _unread(w) == [] and (await w.canvas("s1")).seen_event_seq == 1
 
 
-# ---- what the digest leaves out stays unread (audit G8-07) -----------------------------------------------------------------------------
+# ---- what the digest leaves out stays unread -----------------------------------------------------------------------------
 
 
 async def test_events_past_the_digest_lines_stay_unread() -> None:
@@ -238,7 +238,7 @@ async def test_an_event_read_ahead_by_a_wait_is_not_listed() -> None:
     assert await _unread(w) == [] and (await w.canvas("s1")).seen_event_seq == 2
 
 
-# ---- a canvas never fails a wake (the lead's ruling 4) ---------------------------------------------------------------------------------
+# ---- a canvas never fails a wake ---------------------------------------------------------------------------------
 
 
 class _Raising:

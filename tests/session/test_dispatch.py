@@ -260,7 +260,7 @@ async def test_cancel_mid_stream_writes_cancelled_and_breaks(
     assert SessionMessageKind.CANCELLED in kinds
     assert SessionMessageKind.DONE not in kinds
 
-    # 01a04d91-a7a0: cancel goes through the same streaming-phase finally
+    # Cancel goes through the same streaming-phase finally
     # as every other exit; turn_status must not survive as "running".
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     row = await storage.get(seeded_session.id)
@@ -275,7 +275,7 @@ async def test_cancel_mid_stream_closes_the_executor_generator(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a0692f: a mid-turn cancel's `break` must aclose() the executor's
+    """A mid-turn cancel's `break` must aclose() the executor's
     generator explicitly and synchronously (by the time run_one_session_turn
     returns), not rely on CPython's asyncgen finalizer to get to it on some
     later event-loop tick. For a graph session, that generator's own
@@ -343,7 +343,7 @@ async def test_turn_status_reads_running_for_the_whole_streaming_window(
     fake_storage_provider,
 ) -> None:
     """Root-cause regression for the refresh-indicator diagnosis
-    (01a04d64-b4ba): turn_status was declared Literal["idle","claimable",
+    : turn_status was declared Literal["idle","claimable",
     "running"] but "running" was never actually written anywhere, so a
     REST client polling a session mid-turn always saw "idle" no matter
     how long the real turn ran (confirmed live: every 1s poll across a
@@ -422,7 +422,7 @@ async def test_yield_to_worker_writes_yielded_and_returns_no_drop(
     outcome = await run_one_session_turn(lease, deps)
 
     assert outcome.success is True
-    # F10c fix: lease must be dropped and park columns populated so the
+    # Lease must be dropped and park columns populated so the
     # session is not re-claimed in an infinite loop.
     assert outcome.drop_lease is True
     assert outcome.park is not None
@@ -433,7 +433,7 @@ async def test_yield_to_worker_writes_yielded_and_returns_no_drop(
     assert SessionMessageKind.YIELDED in kinds
     assert SessionMessageKind.DONE not in kinds
 
-    # 01a04d91-a7a0: a park ends this turn (a resume dispatches a fresh
+    # A park ends this turn (a resume dispatches a fresh
     # one later) even though session.status never changes - the finally
     # block must still clear turn_status back to idle here.
     storage = fake_storage_provider.get_storage(WorkspaceSession)
@@ -809,7 +809,7 @@ async def test_clean_completion_transitions_to_ended_completed(
     assert row.status == SessionStatus.ENDED
     assert row.ended_reason == "completed"
     assert row.ended_at is not None
-    # 01a04d91-a7a0: a real client polling turn_status mid-turn now sees
+    # A real client polling turn_status mid-turn now sees
     # "running" instead of "idle" the whole way through (root cause of the
     # refresh-indicator diagnosis, task 01a04d64-b4ba); it must still land
     # back on "idle" once the turn is actually done.
@@ -823,7 +823,7 @@ async def test_clean_completion_storage_failure_propagates_not_swallowed(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a08bf0: before this fix, _transition_session_status swallowed a
+    """Before this fix, _transition_session_status swallowed a
     session_storage.update() failure with a bare except+log and returned
     normally, so run_one_session_turn still reported
     ReleaseOutcome(success=True, ...) and _publish_terminal still announced
@@ -881,7 +881,7 @@ async def test_clean_completion_storage_failure_propagates_not_swallowed(
     assert row.ended_reason is None
     # And no terminal event went out for a status we never actually
     # persisted -- publishing an unpersisted reason is the actual defect
-    # this fix closes (01a08bf0 Q2).
+    # this fix closes.
     terminal_events = [p for p in published if p[0] == f"session:{session.id}:terminal"]
     assert terminal_events == [], (
         "must not publish a terminal status the write never persisted"
@@ -1008,7 +1008,7 @@ async def test_executor_error_transitions_to_ended_failed(
     row = await storage.get(seeded_session.id)
     assert row.status == SessionStatus.ENDED
     assert row.ended_reason == "failed"
-    # 01a04d91-a7a0: the streaming-phase finally clears turn_status back
+    # The streaming-phase finally clears turn_status back
     # to idle on every exit the try/except covers, including this one.
     assert row.turn_status == "idle"
     assert row.turn_started_at is None
@@ -1021,7 +1021,7 @@ async def test_turn_stream_failure_ended_detail_carries_the_error_code(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a070d6: a TurnStreamFailure means the LLM stream itself is why
+    """A TurnStreamFailure means the LLM stream itself is why
     the turn failed - ended_detail must carry that classifier code (not
     a generic "failed"/exception-class string) so monitoring can tell
     "the LLM was unreachable" apart from any other internal error."""
@@ -1058,11 +1058,11 @@ async def test_turn_stream_failure_ended_detail_falls_back_when_code_unset(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a070d6: several provider classifiers (NetworkError across ollama,
+    """Several provider classifiers (NetworkError across ollama,
     anthropic, openai, google, mcp) leave Error.code unset - ended_detail
     must still resolve to something usable rather than None.
 
-    An AUTONOMOUS session: an interactive one whose stream died without a code RESTS instead of ending (C-024), so it carries no
+    An AUTONOMOUS session: an interactive one whose stream died without a code RESTS instead of ending, so it carries no
     ``ended_detail``; what is pinned here is the detail an ENDED session carries."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.update(seeded_session.model_copy(update={"autonomous": True}))
@@ -1308,7 +1308,7 @@ async def test_executor_error_mirrors_ended_onto_agent_session_slot(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a06bc1: the executor-error branch's _transition_session_status
+    """The executor-error branch's _transition_session_status
     call omitted executor=executor, unlike the cancel and clean-completion
     branches right below it - so the mirror onto the on-disk AgentSession
     slot silently no-op'd for every executor-raised failure (a missing
@@ -1432,7 +1432,7 @@ async def test_build_executor_notfound_converges_to_ended_failed(
     )
     assert row.ended_reason == "failed"
     # A build_executor failure exits before the streaming try/finally is
-    # ever reached, so it needs its own turn_status clear (01a04d91-a7a0) -
+    # ever reached, so it needs its own turn_status clear -
     # the row must not be left at "running" just because the executor
     # never got as far as invoke().
     assert row.turn_status == "idle"
@@ -1466,7 +1466,7 @@ async def test_build_executor_failure_mirrors_ended_onto_agent_session_slot(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a06cbc: build_executor raising means no executor object was ever
+    """build_executor raising means no executor object was ever
     created, so the .session-unwrap mirror path has nothing to work with
     -- unlike test_executor_error_mirrors_ended_onto_agent_session_slot's
     branch (executor exists, just wasn't threaded through). The on-disk
@@ -2004,7 +2004,7 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
         ]),
     )
     # The worker's release between the two turns (it bumps turn_no). Without it the next claim would be the
-    # re-claim of a completed turn whose release never committed, which takes the no-op path (01a10b05).
+    # re-claim of a completed turn whose release never committed, which takes the no-op path.
     from primer.claim.adapters.sessions import SessionClaimAdapter
 
     await SessionClaimAdapter(session_storage=storage).on_release(None, session_id, outcome=outcome)

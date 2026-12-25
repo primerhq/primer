@@ -300,7 +300,7 @@ class TestAHumanGateStillParks:
     async def test_the_park_happens_and_the_stop_is_dropped_as_before(
         self, key, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A person is being asked; whatever they answer later wins over the earlier Stop (the lead's ruling)."""
+        """A person is being asked; whatever they answer later wins over the earlier Stop."""
         sid = seeded_session.id
         llm = _OneRoundLlm([("a", "wait")])
         manager = _Manager(parking="a", key=key, storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
@@ -371,7 +371,7 @@ class _ExternalToolManager(_Manager):
 
 
 class TestAStopThatEndsAnExternalToolPark:
-    """An invoker-supplied tool is a park that asks no person (the lead's ruling), so a Stop ends it. Its provider writes
+    """An invoker-supplied tool is a park that asks no person, so a Stop ends it. Its provider writes
     a pending ExternalToolCall row BEFORE it yields, and a turn that ends instead of parking would leave that row
     listed as pending (and answering it a 409). The cancelled exit cancels it, as the cancel and steer routes do."""
 
@@ -536,7 +536,7 @@ class TestTheExternalCallCleanupCannotFailOrStallTheCancelledExit:
 
 
 class TestAStopCancelsTheCallThatWouldPark:
-    """Slice B1: the call is still RUNNING when the Stop lands and its tool is interruptible, so the Stop CANCELS it
+    """The call is still RUNNING when the Stop lands and its tool is interruptible, so the Stop CANCELS it
     before it can ask to park (the tests above model a call that parks within the grace or in the same wake-up). The
     session ends WAITING exactly as for a park a Stop ended, the round is paired, and nothing is left behind: above all
     the pending ``ExternalToolCall`` row an invoker-supplied tool's provider writes BEFORE it yields (a cancel in that

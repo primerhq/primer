@@ -1,4 +1,4 @@
-"""A ``kind=url`` file source fetches the stored URL with its credential and never writes the password in an error (ticket 01a11d32).
+"""A ``kind=url`` file source fetches the stored URL with its credential and never writes the password in an error.
 
 The fetch reads the real URL (aiohttp sends ``user:password@`` as Basic auth), so a masked template still materialises. Every error text it raises used to carry ``url!r`` whole: a 500 from the
 host, a redirect without a Location, a timeout, too many redirects and the SSRF refusal all reached the person who created the workspace (a 422 or 500 body, a log line) with the password in it.

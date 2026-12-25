@@ -1,4 +1,4 @@
-"""S5 P3: one idempotent pass, independent of the bootstrap marker."""
+"""One idempotent pass, independent of the bootstrap marker."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

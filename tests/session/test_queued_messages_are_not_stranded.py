@@ -1,4 +1,4 @@
-"""Queued messages are never stranded or lost (audit G7-14).
+"""Queued messages are never stranded or lost.
 
 A message that waits in a session's pending queue is realized at a turn boundary. Two holes:
 

@@ -1,4 +1,4 @@
-"""One approval gate per operation, whatever the door (audit G6-1).
+"""One approval gate per operation, whatever the door.
 
 The seeded approval policies gated the ``crud`` tools only. The same writes have other doors: the system toolset's agent and graph tools share the
 crud tools' factory and guards, and the trigger toolset's create / update ARE the handlers crud re-exports; deletes of agents, graphs and triggers

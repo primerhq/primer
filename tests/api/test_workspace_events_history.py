@@ -220,11 +220,11 @@ async def seeded(app, workspace_registry):
     await _seed_session(app, workspace_id=wid, session_id="s2")
 
     t = _NOW
-    # s1: seq 1..3 at T+1, T+2, T+3
+    # Seq 1..3 at T+1, T+2, T+3
     ws.append_record("s1", seq=1, kind="user_input", created_at=t + timedelta(seconds=1), text="hi")
     ws.append_record("s1", seq=2, kind="assistant_token", created_at=t + timedelta(seconds=2), text="working")
     ws.append_record("s1", seq=3, kind="done", created_at=t + timedelta(seconds=3), stop_reason="end_turn")
-    # s2: seq 1..2 at T+1.5, T+2.5 (interleaves with s1)
+    # Seq 1..2 at T+1.5, T+2.5 (interleaves with s1)
     ws.append_record("s2", seq=1, kind="tool_call", created_at=t + timedelta(seconds=1.5), id="tc1", arguments={"x": 1})
     ws.append_record("s2", seq=2, kind="tool_result", created_at=t + timedelta(seconds=2.5), call_id="tc1", output={"ok": True})
     return wid

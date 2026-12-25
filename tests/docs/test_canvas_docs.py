@@ -1,4 +1,4 @@
-"""The canvas subsystem doc and the wiki canvas page (pivot P5, Task 24).
+"""The canvas subsystem doc and the wiki canvas page.
 
 Pins that the dev doc names the canvas contract (its record kinds, the platform event
 types, the frame's CSP and sandbox, the blocks the agent reads, the wait tool and the

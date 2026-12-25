@@ -1,4 +1,4 @@
-"""One turn per wake, third round (review round 2 of PR #877): the reviewer's probes P1-P7, asserting the FIXED behaviour.
+"""One turn per wake, third round: the reviewer's probes P1-P7, asserting the FIXED behaviour.
 
 * N1: a wake that took the turn (``arming``) settles it on EVERY exit: an early return after a reopen (the pause hold), a Cancel that won, an
   exception, a cancellation. Nothing leaves the row ``arming`` with no wake behind it.
@@ -42,7 +42,7 @@ from tests.session.test_dispatch import _make_lease
 from tests.session.test_one_turn_per_wake import _AnsweringExecutor, _dispatch_deps, _each_wake_in_its_own_process
 
 BOUND_S = 20.0
-#: The auth-disabled system actor is an admin: it clears the routes' access gate (P2 Task 3).
+#: The auth-disabled system actor is an admin: it clears the routes' access gate.
 REQ = SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system()))
 
 
@@ -125,7 +125,7 @@ def _answering_deps(world: World, built: list[int]) -> Any:
     return deps
 
 
-# ---- N1 (P1): a machine wake that reopened an ENDED session and then met a pause gives its turn back ---------------------------------------
+# ---- N1: a machine wake that reopened an ENDED session and then met a pause gives its turn back ---------------------------------------
 
 
 async def test_a_reopen_that_a_pause_overtakes_gives_the_turn_back_and_a_person_still_resumes_the_session(new_world, monkeypatch):
@@ -153,7 +153,7 @@ async def test_a_reopen_that_a_pause_overtakes_gives_the_turn_back_and_a_person_
         assert (row.status, row.turn_status) == (SessionStatus.RUNNING, "claimable")
 
 
-# ---- N2 (P2): a dead arm with a lease row is healed; a claim never consumes an arming row ---------------------------------------------------
+# ---- N2: a dead arm with a lease row is healed; a claim never consumes an arming row ---------------------------------------------------
 
 
 async def test_a_dead_arm_that_a_lease_holds_is_handed_back_by_the_claim_and_healed_by_the_sweep(new_world, monkeypatch):
@@ -223,7 +223,7 @@ async def test_the_sweep_leaves_an_arm_younger_than_a_live_wake_s_worst_case(new
         assert (await _row(world)).turn_status == "arming"
 
 
-# ---- N3 (P3, P3b): a heal under a live wake does not strand its message ---------------------------------------------------------------------
+# ---- N3: a heal under a live wake does not strand its message ---------------------------------------------------------------------
 
 
 async def test_a_live_wake_whose_turn_the_sweep_gave_back_takes_it_again_and_arms_the_claim(new_world, monkeypatch):
@@ -265,7 +265,7 @@ async def test_a_realize_whose_turn_the_sweep_gave_back_still_runs_its_message_o
         assert _texts(world) == ["queued earlier"]
 
 
-# ---- N4 (P4): the queued row leaves the queue before the turn is promoted --------------------------------------------------------------------
+# ---- N4: the queued row leaves the queue before the turn is promoted --------------------------------------------------------------------
 
 
 async def test_a_turn_that_runs_before_the_realize_returns_never_gets_the_realized_message_twice(new_world, monkeypatch):
@@ -297,7 +297,7 @@ async def test_a_turn_that_runs_before_the_realize_returns_never_gets_the_realiz
         assert await _queued(world) == []
 
 
-# ---- N5 (P5): the Cancel route's write keeps an arm made on another process -----------------------------------------------------------------
+# ---- N5: the Cancel route's write keeps an arm made on another process -----------------------------------------------------------------
 
 
 async def test_a_cancel_whose_read_an_arm_overtakes_keeps_the_arms_seq_and_the_reopen_after_it_repeats_none(new_world, monkeypatch):
@@ -348,7 +348,7 @@ async def test_a_cancel_whose_read_an_arm_overtakes_keeps_the_arms_seq_and_the_r
         assert [r["kind"] for r in records(world, "ses-b")] == ["user_input", "invocation_divider", "user_input"]
 
 
-# ---- N9 (P7): a pause that wins over a machine wake on a RUNNING row leaves a session /resume can run -----------------------------------------
+# ---- N9: a pause that wins over a machine wake on a RUNNING row leaves a session /resume can run -----------------------------------------
 
 
 async def test_a_pause_that_wins_over_a_machine_wake_on_a_running_row_pauses_it_and_resume_runs_the_message(new_world, monkeypatch):

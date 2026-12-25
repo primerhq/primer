@@ -111,7 +111,7 @@ class TestLs:
     ) -> None:
         f = workspace_root / "old.txt"
         f.write_text("x")
-        # 2001-09-09T01:46:40Z -- a fixed instant well in the past.
+        # 46:40Z -- a fixed instant well in the past.
         os.utime(f, (1_000_000_000, 1_000_000_000))
         result = await Ls(workspace_root).execute(LsArgs(), ctx)
         assert "2001-09-09T01:46:40Z old.txt" in result.output
@@ -158,7 +158,7 @@ class TestLs:
     async def test_walk_reports_truncation_when_capped(
         self, workspace_root: Path, ctx: ToolCallContext, monkeypatch,
     ) -> None:
-        """01a0645c: a wide-but-shallow tree (many siblings, one level
+        """A wide-but-shallow tree (many siblings, one level
         deep) isn't bounded by max_depth at all - only an entry-count
         cap protects the walk's own cost. Patch the module cap down so
         this doesn't need thousands of real files to exercise."""

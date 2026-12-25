@@ -243,7 +243,7 @@ async def test_the_delete_tool_answers_the_same_whether_a_reserved_path_exists(l
             return ws
 
     provider = _Provider()
-    # The delete tool asks the caller's person's full on the workspace row before the reserved-path refusal (access-control P2 T6); the
+    # The delete tool asks the caller's person's full on the workspace row before the reserved-path refusal; the
     # caller here is ``user-1`` (the legacy ref of ``caller("user")``), so the row it names is owned by that user.
     provider._workspaces._data["w"] = Workspace(
         id="w", name="w", template_id="tpl", provider_id="local-1", created_at=datetime.now(timezone.utc), phase="running",

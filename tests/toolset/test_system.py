@@ -472,7 +472,7 @@ class TestCatalog:
 
         # The CRUD factory emits exactly these six verbs per entity; the
         # non-migrated extras (list_toolset_tools, find_collection_documents_
-        # by_meta, ...) are out of scope for this task (Task 9) so we match
+        # by_meta, ...) are out of scope for this task so we match
         # the generated tools by their exact verb-prefixed ids.
         crud_ids = set()
         for entity, plural in _CRUD_ENTITIES:
@@ -590,20 +590,10 @@ class TestLLMProviderTools:
 
 
 class TestAggregatedModelProfileTool:
-    """Aggregated is a ModelProfile shape now, not an LLMProvider one
-    (01a067c4) -- was TestAggregatedLLMProviderTool, round-tripping
-    ``provider="aggregated"`` through create_llm_provider/get_llm_provider.
-    That shape no longer exists; this exercises the same "a non-trivial
-    discriminated shape survives model_validate untouched through the
-    generic system toolset" intent against create_model_profile/
-    get_model_profile instead. Member existence/kind/self-reference/
-    duplicate checks (the model profile router's on_pre_create) USED to
-    be skipped here, on the reading that this toolset's CRUD is generic
-    Storage[T] access, an admin-level bypass. Task 01a111d1 (D5 phase
-    2b) reversed that: the tool runs the same shared checks as the REST
-    route, so the members must exist and be single profiles (they are
-    seeded below). The refusals themselves are pinned in
-    tests/toolset/test_system_validators.py.
+    """A discriminated shape that is not trivial comes through create_model_profile and get_model_profile unchanged.
+
+    The tool runs the same member checks as the REST route, so the members must exist and be single profiles (seeded
+    below); the refusals are in ``tests/toolset/test_system_validators.py``.
     """
 
     @pytest.mark.asyncio
@@ -696,7 +686,7 @@ class TestFetchModels:
     async def test_fetch_llm_provider_models_uses_the_saved_provider_probe(
         self, fake_storage_provider, monkeypatch
     ) -> None:
-        # The probe stamps the row with a field-scoped patch_if (audit G2-10): a storage that implements it.
+        # The probe stamps the row with a field-scoped patch_if: a storage that implements it.
         from primer.api.routers import providers as provider_routes
 
         sp = fake_storage_provider
@@ -735,7 +725,7 @@ class TestFetchModels:
     async def test_fetch_llm_provider_models_keeps_an_edit_made_during_the_probe(
         self, fake_storage_provider, monkeypatch
     ) -> None:
-        """Audit G2-10: the tool reaches the same saved-row probe as the REST route, and its stamp writes only the
+        """The tool reaches the same saved-row probe as the REST route, and its stamp writes only the
         ``last_probe_*`` fields, so an edit saved while the probe runs (a rotated key, new limits) survives it."""
         import asyncio
 
@@ -1094,7 +1084,7 @@ class TestToolsetExtras:
         )
         assert not result.is_error
         assert json.loads(result.output)["id"] == "anthropic-1"
-        # The same call with no context ranks as an ordinary user: the admin inner tool is refused (pivot P1).
+        # The same call with no context ranks as an ordinary user: the admin inner tool is refused.
         refused = await system_toolset.call(tool_name="call_tool", arguments=arguments)
         assert json.loads(refused.output)["type"] == "forbidden"
 
@@ -1110,7 +1100,7 @@ class TestToolsetExtras:
         )
         assert result.is_error
         assert json.loads(result.output)["type"] == "not-found"
-        # With no context the role check refuses it before the inner tool runs (pivot P1).
+        # With no context the role check refuses it before the inner tool runs.
         refused = await system_toolset.call(tool_name="call_tool", arguments=arguments)
         assert json.loads(refused.output)["type"] == "forbidden"
 
@@ -1123,7 +1113,7 @@ class TestToolsetExtras:
 class TestCollectionExtras:
     @pytest.fixture
     def system_toolset(self, system_toolset):
-        # Acts as an admin: the collection these tests create carries no owners otherwise (access-control P3 Task 2).
+        # Acts as an admin: the collection these tests create carries no owners otherwise.
         return AsCaller(system_toolset)
 
     @pytest.mark.asyncio
@@ -1200,7 +1190,7 @@ class TestCollectionExtras:
 class TestDocumentExtras:
     @pytest.fixture
     def system_toolset(self, system_toolset):
-        # Acts as an admin: the collection these tests create carries no owners otherwise (access-control P3 Task 2).
+        # Acts as an admin: the collection these tests create carries no owners otherwise.
         return AsCaller(system_toolset)
 
     @pytest.mark.asyncio
@@ -1454,7 +1444,7 @@ async def test_crud_smoke_per_entity(
     body = body_factory()
     eid = body["id"]
     if create_tool == "create_agent":
-        # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does (A-09).
+        # An agent must name a stored profile: the tool refuses a dangling one, as the REST route does.
         profile = profile_row(body["model"]["profile_id"])
         await sp.get_storage(type(profile)).create(profile)
     # An admin writes the rows: a stdio MCP toolset (``_toolset_body``) is refused to anyone else, and to a call with no identity.
@@ -1538,7 +1528,7 @@ class TestFindPredicate:
 class TestExtras:
     @pytest.fixture
     def system_toolset(self, system_toolset):
-        # Acts as an admin: the collection these tests create carries no owners otherwise (access-control P3 Task 2).
+        # Acts as an admin: the collection these tests create carries no owners otherwise.
         return AsCaller(system_toolset)
 
     @pytest.mark.asyncio
@@ -1881,7 +1871,7 @@ def _required_policy(toolset_id: str, tool_name: str):
 def _ctx(tool_call_id="call-1", session_id="sess-1", chat_id=None):
     from primer.model.yield_ import ToolContext
 
-    # An admin's run: call_tool checks the INNER tool's role against the run's principal (pivot P1), and these tests run admin tools
+    # An admin's run: call_tool checks the INNER tool's role against the run's principal, and these tests run admin tools
     # (get_llm_provider) through it. A context with no principal ranks as an ordinary user and is refused them.
     return ToolContext(
         tool_call_id=tool_call_id,
@@ -1959,7 +1949,7 @@ class TestCallToolApprovalGate:
         # be bypassed; the call fails closed with approval-required.
         # The gated inner tool is a USER-role one: a call with no context
         # ranks as an ordinary user, so an admin tool would be refused by
-        # the role check before the gate is reached (pivot P1).
+        # the role check before the gate is reached.
         from primer.model.tool_approval import ToolApprovalPolicy
 
         await sp.get_storage(ToolApprovalPolicy).create(

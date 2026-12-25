@@ -1,7 +1,7 @@
 """What an approval card for each DEFAULT-GATED ``crud`` tool may show (design note 01a11cd3-66b0, slice 1).
 
 ``bootstrap/seed.py`` seeds a ``required`` approval policy for each write of ``CRUD_TOOL_NAMES`` (the builder agent's platform mutations), so these eight are the tools whose cards a
-fresh install actually shows; the read ``list_python_tools`` ships ungated (ticket 01a16f1d), but an operator may gate it, so it declares its card too. Each takes ONE nested body (``entity``) or a few flat arguments, so the default rule (only a boolean, number or enum is shown) would leave the card
+fresh install actually shows; the read ``list_python_tools`` ships ungated, but an operator may gate it, so it declares its card too. Each takes ONE nested body (``entity``) or a few flat arguments, so the default rule (only a boolean, number or enum is shown) would leave the card
 with nothing a person can decide on. Each declares the paths that name WHAT is being created or changed, and withholds the free text that can hold a pasted secret: an agent's
 system and compaction prompts, a graph node's templates and arguments, a webhook trigger's token and HMAC secret, a Python toolset's source.
 
@@ -57,7 +57,7 @@ def test_every_declared_path_names_an_argument_of_the_tool(tools, name: str) -> 
 
 
 # A person pastes a key into a description as easily as into a prompt, and a response format is a schema with a free-text description inside: none of these may be a
-# segment of a path a default-gated card shows (review of #641, round 2).
+# segment of a path a default-gated card shows.
 _FREE_TEXT_SEGMENTS = frozenset({
     "description", "response_format", "system_prompt", "compaction_prompt", "input_template", "output_template", "arguments", "arguments_template", "token",
     "hmac_secret", "source",
@@ -98,7 +98,7 @@ def test_an_agent_card_names_the_agent_and_withholds_its_free_text(tools, name: 
 
 @pytest.mark.parametrize("name", ["create_agent", "update_agent"])
 def test_an_agent_card_shows_whether_the_agent_reads_the_workspace_instructions(tools, name: str) -> None:
-    """An agent that stops reading its workspace's agents.md is a change to approve knowingly (pivot P2, Task 16), and the flag is a boolean,
+    """An agent that stops reading its workspace's agents.md is a change to approve knowingly, and the flag is a boolean,
     never free text, so the card shows it next to the other switches."""
     arguments = {"entity": {**AGENT, "use_workspace_instructions": False}, **({"id": "reviewer"} if name == "update_agent" else {})}
 

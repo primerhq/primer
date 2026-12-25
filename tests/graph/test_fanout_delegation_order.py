@@ -9,7 +9,7 @@ A graph node whose executor has a coalesce state bound (session dispatch binds o
 did, so the drainer has written its calls before any tool runs. These cases drive the real executor, the real ``run_subagent``, the real ``DelegationRecorder`` and the real
 ``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with the timeline reader.
 
-The same fan-out inside one or two SUBGRAPH nodes (round 3 of #659): the child executor shares the parent's coalesce state, so its agent node awaited a barrier on the CHILD's queue, which
+The same fan-out inside one or two SUBGRAPH nodes: the child executor shares the parent's coalesce state, so its agent node awaited a barrier on the CHILD's queue, which
 resolved once the child's drainer had forwarded the events to the PARENT's queue, not once session dispatch had written them. Every case below that folds a log runs at depth 0 (flat),
 1 and 2 (the number of subgraph nodes around the fan-out).
 """

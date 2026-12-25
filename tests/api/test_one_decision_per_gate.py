@@ -1,4 +1,4 @@
-"""A human gate takes ONE decision: a second one is refused with 409 ``already_decided`` (board ticket 01a12606).
+"""A human gate takes ONE decision: a second one is refused with 409 ``already_decided``.
 
 Two decisions on one gate, made before the worker claims the row, used to behave by park shape (the #730 review's probe e):
 

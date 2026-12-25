@@ -1,4 +1,4 @@
-"""W57e: a frame after a binding switch carries the session's new agent."""
+"""A frame after a binding switch carries the session's new agent."""
 
 from __future__ import annotations
 

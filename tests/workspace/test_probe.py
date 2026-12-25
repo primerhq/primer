@@ -33,7 +33,7 @@ def _storage_provider(items: list) -> MagicMock:
     storage.list = AsyncMock(return_value=MagicMock(items=items))
     # The same mock serves every model, WorkspaceSession included: the session reconcile awaits find() and reads next_cursor off its page.
     storage.find = AsyncMock(return_value=MagicMock(items=[], next_cursor=None))
-    # The probe writes its fields with ONE fenced patch_if (ticket 01a16d72 ruling 3), never a whole-document update: a non-None answer is
+    # The probe writes its fields with ONE fenced patch_if, never a whole-document update: a non-None answer is
     # "the guard matched".
     storage.patch_if = AsyncMock(return_value=MagicMock())
     storage.update = AsyncMock()
@@ -127,7 +127,7 @@ async def test_pending_to_running_on_first_hit() -> None:
     """A freshly-created workspace at phase=pending must be promoted to
     running on the FIRST successful ping — no streak required.
 
-    Every create door writes pending (ticket 01a16d72 ruling 2), so this
+    Every create door writes pending, so this
     is how every new workspace becomes running.
     """
     ws_row = _ws("pending")
@@ -214,7 +214,7 @@ async def test_running_to_failed_reconciles_dependent_sessions() -> None:
     for _ in range(3):
         await task.tick()
 
-    # The RUNNING session was reconciled to ENDED/workspace_lost, by a field-scoped patch (01a11d29), never a whole-document update.
+    # The RUNNING session was reconciled to ENDED/workspace_lost, by a field-scoped patch, never a whole-document update.
     sess_storage.update.assert_not_called()
     patch_calls = sess_storage.patch_if.await_args_list
     assert patch_calls, "expected at least one session patch"
@@ -230,7 +230,7 @@ async def test_running_to_failed_reconciles_dependent_sessions() -> None:
 
 @pytest.mark.asyncio
 async def test_a_pending_workspace_counts_misses_like_a_running_one() -> None:
-    """Lead ruling (round 2 of #917): a pending workspace that never answers is failed after three misses, as a running one is, so its
+    """A pending workspace that never answers is failed after three misses, as a running one is, so its
     sessions are ended workspace_lost and the console's failed banner shows. One or two misses leave it pending."""
     ws_row = _ws("pending")
     sp, storage = _storage_provider([ws_row])
@@ -344,7 +344,7 @@ async def test_start_delay_defaults_to_interval() -> None:
 
 @pytest.mark.asyncio
 async def test_start_delay_defers_first_tick() -> None:
-    """01a0533c: a freshly-booted probe must not tick until the configured
+    """A freshly-booted probe must not tick until the configured
     start delay elapses — a rolling-deploy replacement pod's probe would
     otherwise start counting its own boot-time settling as real misses."""
     sp, _storage = _storage_provider([])

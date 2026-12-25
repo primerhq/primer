@@ -1,4 +1,4 @@
-"""The REST tool catalogues show a person the public tools of toolsets they cannot read (access-control P4 Task 2).
+"""The REST tool catalogues show a person the public tools of toolsets they cannot read.
 
 ``GET /v1/tools/catalogue`` and ``GET /v1/tools`` list the rows the person can see plus the rows with public tools (``tools:public``); a row the
 person holds no level on shows ONLY its public tools, and a row with no public tool stays out. Admins see everything.

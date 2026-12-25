@@ -1,4 +1,4 @@
-"""One extras matrix across every artifact that states it (S9 section 4).
+"""One extras matrix across every artifact that states it.
 
 pyproject, EXTRA_MODULES, the README install table and the modularity doc
 each publish the same list. They drift silently; this makes them agree.

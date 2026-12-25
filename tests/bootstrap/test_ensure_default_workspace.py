@@ -1,4 +1,4 @@
-"""The default workspace is ensure-seeded, never re-created (pivot P2 task 4).
+"""The default workspace is ensure-seeded, never re-created.
 
 A fresh install creates ``prime`` and records it in system state. An install that predates the record keeps the id it
 has (``primer``): the ensure pass adopts that row, renames it for display and records it, and never creates a second
@@ -96,7 +96,7 @@ async def test_a_fresh_install_creates_prime_and_records_it(fake_storage_provide
     assert row.template_snapshot is not None
     assert row.template_snapshot.id == RESERVED_LOCAL_WORKSPACE_TEMPLATE
     assert row.provider_id == "local"
-    # The first phase every create door writes (ticket 01a16d72 ruling 2): pending until the probe's first good ping.
+    # The first phase every create door writes: pending until the probe's first good ping.
     assert row.phase == "pending"
     assert await _recorded(fake_storage_provider) == "prime"
     assert registry.ids == ["prime"], "the live instance is pinned to the id the row is keyed by"

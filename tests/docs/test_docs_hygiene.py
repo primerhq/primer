@@ -147,7 +147,7 @@ def _strip_code(content: str) -> str:
 
 
 def test_all_expected_docs_exist():
-    """Spec section 3: 24 tracked files in docs/dev/ (after consolidation
+    """24 tracked files in docs/dev/ (after consolidation
     finalises). When the synthesis tree has not yet been populated (we
     are between Phase 0 and Phase 4), the test is skipped."""
     if not (DOCS_DEV / "architecture").exists() or not (

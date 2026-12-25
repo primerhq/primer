@@ -147,7 +147,7 @@ async def test_recovery_is_idempotent_over_an_existing_lease(tmp_path):
 
 @pytest.mark.asyncio
 async def test_the_lifespan_runs_the_recovery_phase(tmp_path):
-    """Round 1: every other test in this file calls the phase functions
+    """Every other test in this file calls the phase functions
     directly (the ``_boot_recovery`` helper), so deleting the lifespan's own
     call (``primer/api/_app_lifespan.py``) would leave them all green. This
     test boots the REAL lifespan twice over one SQLite file: the second

@@ -1,4 +1,4 @@
-"""S6 P5: the inbound router is event-only.
+"""The inbound router is event-only.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 7. The chat-surface
 ``route`` path and the ``has_matching_rule`` pre-pass are gone: every

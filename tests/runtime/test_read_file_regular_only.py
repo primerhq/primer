@@ -1,4 +1,4 @@
-"""The runtime's ``read_file`` reads only a regular file, and checks the file it opened, not the path it stat'ed (the G5 audit, G5-09).
+"""The runtime's ``read_file`` reads only a regular file, and checks the file it opened, not the path it stat'ed.
 
 The platform refuses a FIFO before it asks the runtime (``SandboxWorkspace.read_file`` stats the path first), but that is two runtime
 round trips, and the runtime's own read was ``stat`` then ``open(path)``: a process in the workspace that swaps a FIFO in between pins

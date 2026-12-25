@@ -1,4 +1,4 @@
-"""The human-in-the-loop pages (pivot P4, task 10).
+"""The human-in-the-loop pages.
 
 One :class:`PageSpec` per page of the section: ``ask-user`` (the pausing
 question), ``inform-user`` (the one-way update) and ``open-file`` (the file

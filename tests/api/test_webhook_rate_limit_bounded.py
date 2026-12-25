@@ -1,4 +1,4 @@
-"""The webhook rate limiter keeps a bounded number of keys whatever tokens a caller invents (W45)."""
+"""The webhook rate limiter keeps a bounded number of keys whatever tokens a caller invents."""
 
 from __future__ import annotations
 

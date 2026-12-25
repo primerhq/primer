@@ -31,7 +31,7 @@ async def _stored(app, provider_id: str) -> ArtifactStorageProvider:
 async def test_a_console_edit_of_an_s3_row_keeps_its_keys(client, app):
     assert (await client.post(COLLECTION, json=_body("s3-edit"))).status_code == 201
     served = (await client.get(f"{COLLECTION}/s3-edit")).json()
-    served["config"].update(endpoint_url="", region="")      # what the console sends for an empty box (ticket T3)
+    served["config"].update(endpoint_url="", region="")      # what the console sends for an empty box
 
     r = await client.put(f"{COLLECTION}/s3-edit", json=served)
 
@@ -112,7 +112,7 @@ async def test_a_blank_secret_on_an_edit_clears_the_stored_key(client, app):
     assert (stored.config.access_key, stored.config.secret_key) == (None, None)
 
 
-# ---- both keys or neither (plan 09 Task 9; slice D ruling 5) and the keys are never served (ruling 7) -----------------------------------------------
+# ---- both keys or neither (plan 09 Task 9; slice D ruling 5) and the keys are never served -----------------------------------------------
 #
 # With one key dropped, botocore would sign with whatever ambient credentials the server has (a pod role, an env pair), so a half pair is refused on
 # every write instead of being completed from the environment.

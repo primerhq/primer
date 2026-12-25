@@ -232,7 +232,7 @@ async def test_the_source_cap_is_inclusive(provider, ctx):
 
 
 async def test_ops_past_the_cap_are_refused_before_they_are_read(provider, ctx, world):
-    """``source`` is capped at 600000 characters; the JSON of ``ops`` is capped at the same (#790 review)."""
+    """``source`` is capped at 600000 characters; the JSON of ``ops`` is capped at the same."""
     ops = [{"op": "set", "id": "t", "type": "Text", "props": {"text": "x" * 10000}}] * 70
     assert len(json.dumps(ops, separators=(",", ":"))) > MAX_OPS_CHARS
     r = await provider.call(tool_name="canvas_apply", arguments={"ops": ops}, ctx=ctx)
@@ -295,7 +295,7 @@ async def test_a_batch_over_2000_statements_or_ops_is_refused(provider, ctx, wor
 
 
 async def test_an_over_cap_batch_of_html_starts_no_v8_engine(provider, ctx, world, engines):
-    """G8-01: 2001 Html statements (or ops) are refused on the count before anything is parsed, so no script is ever compiled."""
+    """2001 Html statements (or ops) are refused on the count before anything is parsed, so no script is ever compiled."""
     source = "\n".join(["root = Column([v])", *[f'v = Html("<script>var x = {i};</script>")' for i in range(2000)]])
     is_error, body = await call(provider, "canvas_apply", {"source": source}, ctx)
     assert is_error and body["errors"] == [{"line": 2001, "message": "a batch holds at most 2000 statements; got 2001"}]

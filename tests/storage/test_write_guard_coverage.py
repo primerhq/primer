@@ -1,4 +1,4 @@
-"""01a070ea: every writer on the SQLite shared connection must route
+"""Every writer on the SQLite shared connection must route
 through ``_write_guard()`` - a bypasser that executes+commits outside the
 guard interacts badly with the guard's own rollback semantics: a guarded
 write failing while a bypasser sits between its own execute and commit

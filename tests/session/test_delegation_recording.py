@@ -1,4 +1,4 @@
-"""C1: subagent events append prompt-excluded records to the parent log.
+"""Subagent events append prompt-excluded records to the parent log.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md, amendment C1.
 Plan: S1 P1 Task 7.

@@ -1,4 +1,4 @@
-"""Task 12: wiki_read and wiki_search, the agent's eyes and ears on the platform wiki.
+"""wiki_read and wiki_search, the agent's eyes and ears on the platform wiki.
 
 The system collection is seeded with the Task 11 fixture tree (the hand-written
 pages, the generated reference layer, the live map), then the system toolset is

@@ -149,7 +149,7 @@ def test_template_tools_disclose_the_platform_owned_workspace_volume_name(tools,
 
 @pytest.mark.parametrize("name", _TEMPLATE_TOOLS)
 def test_template_tools_carry_the_gpu_rule(tools, name) -> None:
-    """Ruling 15: only the default resource name is user tier; any other is admin-only; kubernetes.io/ and requests. are refused for all."""
+    """Only the default resource name is user tier; any other is admin-only; kubernetes.io/ and requests. are refused for all."""
     d = tools[name].description
 
     assert "``gpu``" in d and "{count, resource_name}" in d

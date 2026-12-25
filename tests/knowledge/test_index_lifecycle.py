@@ -229,7 +229,7 @@ async def test_a_delete_racing_an_index_leaves_no_chunks(sp):
     assert store.rows == {}
 
 
-# --- KN-13 --------------------------------------------------------------------------------------------------------------------------------------
+# --- ------------------------------------------------------------------------------------------------------------------------------------
 
 async def test_a_failing_last_batch_keeps_the_documents_already_indexed_and_the_rerun_embeds_only_the_rest(sp, monkeypatch):
     monkeypatch.setattr("primer.knowledge.indexing._EMBED_BATCH_SIZE", 1)        # one chunk per embedder call: the documents land in separate batches
@@ -428,7 +428,7 @@ async def test_a_cancel_of_the_boot_pass_propagates_and_leaves_the_row_as_it_was
     assert stored.search.state == "indexing" and stored.search.error is None
 
 
-# --- KN-19e -------------------------------------------------------------------------------------------------------------------------------------
+# --- -----------------------------------------------------------------------------------------------------------------------------------
 
 async def test_orphan_recovery_removes_the_orphans_chunks(sp):
     from primer.knowledge.indexing import make_document_unindexer

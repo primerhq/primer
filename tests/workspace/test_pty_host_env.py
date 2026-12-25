@@ -1,4 +1,4 @@
-"""The local terminal's shell gets a curated environment, not the API server's (review W43, lead ruling D9).
+"""The local terminal's shell gets a curated environment, not the API server's.
 
 The shell inherited ``os.environ`` whole, so a user with terminal access read the database URL and every provider key with
 ``env``. Exec, init commands and diagnostics already used a curated environment. The shell now keeps PATH, HOME, LANG,
@@ -84,7 +84,7 @@ async def test_a_variable_the_workspace_sets_itself_is_kept(tmp_path, monkeypatc
     assert env["PRIMER_FAKE_DB_PASSWORD"] == "the-workspaces"
 
 
-# ---- W43: the server's own variables stay out -------------------------------------------------------------------------------------
+# ---- The server's own variables stay out -------------------------------------------------------------------------------------
 
 
 async def test_the_server_secrets_do_not_reach_the_shell(tmp_path, monkeypatch) -> None:

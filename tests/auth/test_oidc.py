@@ -52,7 +52,7 @@ def other_rsa_keypair():
 
 @pytest.fixture(scope="module")
 def ec_keypair():
-    """EC (P-256) keypair -- used to prove the full asymmetric-alg-subset
+    """EC keypair -- used to prove the full asymmetric-alg-subset
     pin actually accepts a second asymmetric algorithm (ES256), not just
     the single preferred RS256."""
     from cryptography.hazmat.primitives.asymmetric import ec

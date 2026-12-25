@@ -116,7 +116,7 @@ async def _provider(fake_storage_provider, toolset_id: str) -> PythonToolsetProv
     return PythonToolsetProvider(toolset_id=toolset_id, config=row.config.model_copy(deep=True), runner=LocalHardenedRunner())
 
 
-# ---- ruling 2: the result shape each description shows is the one the handler returns ----------------------------------------------------------------------
+# ---- The result shape each description shows is the one the handler returns ----------------------------------------------------------------------
 
 
 async def test_each_description_shows_the_keys_its_handler_returns(tools) -> None:
@@ -155,7 +155,7 @@ async def test_the_described_registration_failure_is_the_one_returned(tools, nam
     assert _described_failure(tools[name][0].description) == set(body)
 
 
-# ---- ruling 3: a toolset that is not a Python toolset is a typed refusal, never a crash -------------------------------------------------------------------
+# ---- A toolset that is not a Python toolset is a typed refusal, never a crash -------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name, extra", [("list_python_tools", {}), ("update_python_toolset_source", {"source": GREET})])

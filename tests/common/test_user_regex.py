@@ -1,4 +1,4 @@
-"""primer.common.user_regex: the size, compile, memory and time bounds every user regex runs under (G6-4, G6-5, G6-11).
+"""primer.common.user_regex: the size, compile, memory and time bounds every user regex runs under.
 
 Round 2 of #859: the size check reads the ``regex`` engine's OWN parse tree (round 1's hand scanner was fooled by comment
 groups, verbose mode and inline flags), the constructs a search box never needs are refused before parsing, the stored-pattern

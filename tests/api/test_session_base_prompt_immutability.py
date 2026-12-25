@@ -1,4 +1,4 @@
-"""Steer and restart leave the session's launch-time base_prompt byte-identical (Wiki First W4).
+"""Steer and restart leave the session's launch-time base_prompt byte-identical.
 
 ``base_prompt`` is written exactly once, by the create: there is no update
 or patch route for a session row, and a steer (``wake_session``) or a

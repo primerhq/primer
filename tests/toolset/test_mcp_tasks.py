@@ -1,4 +1,4 @@
-"""Tests for the MCP Tasks yielding adapter (M5).
+"""Tests for the MCP Tasks yielding adapter.
 
 The MCP SDK ships the protocol types but does not yet expose
 ``tasks.create / tasks.get / tasks.cancel`` as ClientSession helper

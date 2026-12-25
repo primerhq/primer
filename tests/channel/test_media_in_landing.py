@@ -1,4 +1,4 @@
-"""S6 P4: inbound attachments become workspace files.
+"""Inbound attachments become workspace files.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 6 - media lands
 under media/<fire_id>/<filename> and the steer text references the paths.

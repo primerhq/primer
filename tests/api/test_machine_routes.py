@@ -1,4 +1,4 @@
-"""The admin machine routes of a remote workspace provider (spec 5.12).
+"""The admin machine routes of a remote workspace provider.
 
 ``POST /v1/workspace_providers/{id}/join_token`` (a token once, the key gone, the connection dropped),
 ``GET .../machine`` (status, report, leftovers) and ``DELETE .../machine`` (key and token gone). Every route is

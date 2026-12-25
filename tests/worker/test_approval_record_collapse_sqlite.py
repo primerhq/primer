@@ -1,4 +1,4 @@
-"""The respond-time write and the worker's resume-time fallback of ONE gated decision collapse into ONE row on a real unique index (C-033 PR 2, #673 review round 2).
+"""The respond-time write and the worker's resume-time fallback of ONE gated decision collapse into ONE row on a real unique index.
 
 Driven through the real respond helper (``_publish_decision``, what ``POST .../tool_approval/respond`` calls after its guards) and the real ``WorkerPool`` engine
 resume branch, against ``SqliteStorageProvider``: a respond, a retried respond and the resume of one gate leave one row (``<event key>@<gate id>``); a second round
@@ -113,7 +113,7 @@ async def test_two_rounds_under_one_raw_id_write_two_rows(monkeypatch, world):
     await _respond(sp, bus, gate_id=G1, decision="approved", by="alice")
     await _resume(monkeypatch, sp, engine)
 
-    # round 3: the same raw id parks again under a new gate (expire round 1's kept lease, as the author's worker test does)
+    # The same raw id parks again under a new gate (expire round 1's kept lease, as the author's worker test does)
     from datetime import timedelta
 
     engine._leases[(ClaimKind.SESSION, SID)].expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)

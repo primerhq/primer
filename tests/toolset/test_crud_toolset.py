@@ -1,4 +1,4 @@
-"""S5 P1: the ``crud`` toolset is the builder's construction surface."""
+"""The ``crud`` toolset is the builder's construction surface."""
 from __future__ import annotations
 
 import json

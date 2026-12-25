@@ -1,4 +1,4 @@
-"""POST /v1/audio/transcriptions proxy (S4 P1 Task 12)."""
+"""POST /v1/audio/transcriptions proxy."""
 
 from __future__ import annotations
 

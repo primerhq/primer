@@ -1,4 +1,4 @@
-"""``WorkspaceRegistry.destroy`` refuses the default workspace (pivot P2 Task 2).
+"""``WorkspaceRegistry.destroy`` refuses the default workspace.
 
 The registry is the ONE funnel every workspace delete passes: the REST route and the ``delete_workspace`` tool both end in ``destroy``. So the
 refusal lives here, as the first statement, and the layers above only translate the error (REST to a 403, the tool to ``forbidden``). The

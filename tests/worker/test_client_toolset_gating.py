@@ -106,7 +106,7 @@ async def test_client_tools_ignore_allow_external_tools() -> None:
 
 
 async def test_detach_mid_turn_does_not_revoke_the_running_turn() -> None:
-    """Spec section 7: detach mid-turn only stops DELIVERY.
+    """Detach mid-turn only stops DELIVERY.
 
     The decision is made ONCE, at build time. A browser closing afterwards
     cannot un-build the toolset the turn is already carrying; what it

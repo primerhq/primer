@@ -348,7 +348,7 @@ class TestSleepToolE2E:
     async def test_sleep_large_seconds_yields_without_internal_cap(self):
         # Task 2 of the non-blocking waits: mode wake yields at any duration
         # (the hold cap does not apply to it); the worker pool's global cap
-        # (M2) bounds total wait.
+        #  bounds total wait.
         from primer.toolset.workspace_ext import build_workspace_ext_toolset
 
         provider = build_workspace_ext_toolset(storage_provider=_YieldSP())

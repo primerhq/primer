@@ -1,4 +1,4 @@
-"""A delegated run is stamped with the graph node that delegated to it, through the real ``run_subagent`` / ``resume_subagent`` (ticket 01a11cca).
+"""A delegated run is stamped with the graph node that delegated to it, through the real ``run_subagent`` / ``resume_subagent``.
 
 Two fan-out siblings of a graph run concurrently, each in its own task with its own ambient node id (``primer.graph._node_identity``); each delegates under the SAME raw
 call id because their providers synthesise ``call_0``. The recorder's records must say which node each run belongs to, or the console nests both runs under the last call. Frames

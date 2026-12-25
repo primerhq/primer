@@ -1,4 +1,4 @@
-"""A workspace that never answers must not hold a turn's exit at its last flush (ticket 01a11b58).
+"""A workspace that never answers must not hold a turn's exit at its last flush.
 
 ``_flush_and_tick`` made the turn's last records durable with ``writer.flush()``, which waits without limit for the batch the writer
 keeps in flight. On the clean-completion exit, the failure exit and both park exits that wait held the lease release and the

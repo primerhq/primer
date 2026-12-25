@@ -248,7 +248,7 @@ class TestTheTapAnnouncesWhatTheFinalFlushMadeDurable:
         assert "cancelled" in classes
 
     async def test_a_hard_preempted_cancel_announces_its_cancelled_record(self, tmp_path) -> None:
-        """C-011: End on a turn blocked in a model call is a hard cancel of the task; the CANCELLED record must still be
+        """End on a turn blocked in a model call is a hard cancel of the task; the CANCELLED record must still be
         written and announced, or no client ever hears the turn ended."""
         executor = _CancelledMidTurn()
         durable, announced, classes = await _run_turn_with_a_live_tap(

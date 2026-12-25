@@ -1,4 +1,4 @@
-"""An interactive webhook's delivery row records its fire as soon as the fire returns (W12).
+"""An interactive webhook's delivery row records its fire as soon as the fire returns.
 
 The hold keeps the row pending for the poll endpoint until the run ends, which can be past the recovery grace. A
 recovery sweep that runs meanwhile (a replica booting during a rolling deploy) must see the fire on the row and not

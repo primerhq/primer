@@ -1793,7 +1793,7 @@ async def test_dispatch_cancellation_propagates() -> None:
         await task
 
 
-# ---- the approval-preview card of a generated tool (M4) -------------------------------------------------------
+# ---- the approval-preview card of a generated tool -------------------------------------------------------
 
 
 def test_internal_collections_writes_carry_their_approval_cards() -> None:

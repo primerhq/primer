@@ -1,4 +1,4 @@
-"""REST tests for /v1/stt_providers and /v1/tts_providers (S4 P1 Task 10)."""
+"""REST tests for /v1/stt_providers and /v1/tts_providers."""
 
 from __future__ import annotations
 

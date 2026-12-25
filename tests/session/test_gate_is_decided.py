@@ -1,4 +1,4 @@
-"""``gate_is_decided`` / ``undecided_pending_gates``: which pending gates a pending read may still offer (ticket 01a16ca6).
+"""``gate_is_decided`` / ``undecided_pending_gates``: which pending gates a pending read may still offer.
 
 The rows are built by hand in the shape :func:`primer.session.yields.durably_mark_session_resumable` writes, for the cases the API tests in
 ``tests/api/test_pending_hides_decided_gate.py`` (which drive the real flip) do not reach: a timeout marker, a park from before gates had ids, and a
@@ -75,7 +75,7 @@ def test_a_multi_event_park_with_both_gates_decided_offers_nothing() -> None:
 
 
 def test_a_held_wake_that_names_another_gate_is_not_this_gates_decision() -> None:
-    """The wake under the key names G3, not the gate (G1) now pending on it: that is not this gate's decision, so it stays on offer."""
+    """The wake under the key names G3, not the gate now pending on it: that is not this gate's decision, so it stays on offer."""
     row = _graph_two_gate_session(session_id="g")
     first_key = row.parked_state["graph_checkpoint"]["pending_toolcalls"][0]["parked_event_key"]
     other = _woken(row, (first_key, with_wake_gate({"decision": "approved"}, G3)))

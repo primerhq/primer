@@ -1,4 +1,4 @@
-"""The inner door re-checks the person's toolset access (access-control P4 Task 2): ``call_tool``, ``list_toolset_tools``, ``describe_tool`` and the
+"""The inner door re-checks the person's toolset access: ``call_tool``, ``list_toolset_tools``, ``describe_tool`` and the
 approved re-run. A per-tool public flag opens exactly that tool, never its siblings.
 """
 

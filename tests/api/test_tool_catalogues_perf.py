@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: the tool catalogues run the per-row work concurrently and keep storage reads bounded.
+"""PERF-T10 perf: the tool catalogues run the per-row work concurrently and keep storage reads bounded.
 
 The content/order/visibility halves (what the catalogues answer) live in
 ``test_tool_catalogues_listing.py`` and stay green through the change. These perf halves are RED on the

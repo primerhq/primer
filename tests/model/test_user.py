@@ -1,4 +1,4 @@
-"""User model — Layer 1 identity/RBAC fields (Task 2).
+"""User model — Layer 1 identity/RBAC fields.
 
 Extends the single-user v1 model with the fields multi-user + RBAC
 needs: ``email``, ``role``, ``disabled``, ``must_change_password``.

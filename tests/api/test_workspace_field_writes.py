@@ -1,4 +1,4 @@
-"""The routes and tools that change one field of a workspace write that field only (round 2 of #917, item 3).
+"""The routes and tools that change one field of a workspace write that field only.
 
 They read the row and wrote it back whole, so a write whose read came before another writer moved the ``phase`` put the old phase back. The
 reviewer's probe: a rename that reads the row while a delete has it ``terminating`` and writes after the failed delete marked it ``failed`` left

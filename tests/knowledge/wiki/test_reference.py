@@ -559,7 +559,7 @@ def test_removing_an_entry_removes_its_page_and_its_purpose_row():
     assert by_purpose_rows([]) == []
 
 
-# ---- generated metadata (M3) --------------------------------------------------------
+# ---- generated metadata --------------------------------------------------------
 #
 # The six wire-excluded Tool fields carry the structured documentation the generated
 # reference page renders; curated tools (make_tool) leave them None and render exactly

@@ -1,4 +1,4 @@
-"""The switch_binding tool (S1 P3 Task 19).
+"""The switch_binding tool.
 
 Unlike the chat-era switch_to_agent, which yielded and handed the turn over
 immediately, this tool never yields. It records the request on the row

@@ -154,7 +154,7 @@ async def test_the_memory_store_batches_cursors_the_same_way():
 
 
 async def test_in_memory_read_after_limit_zero_returns_nothing_like_sql():
-    """CV-11: SQL's ``LIMIT 0`` returns no rows; the double returned the first match."""
+    """SQL's ``LIMIT 0`` returns no rows; the double returned the first match."""
     from primer.events.memory_store import InMemoryEventStore
 
     store = InMemoryEventStore()

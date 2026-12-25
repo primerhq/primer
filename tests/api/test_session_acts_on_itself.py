@@ -1,4 +1,4 @@
-"""The session tools act by the run's person's level on the workspace, not on who started the session (access-control P2 T6).
+"""The session tools act by the run's person's level on the workspace, not on who started the session.
 
 A session runs at most at the rank recorded on its row, capped by its creator's current role. When that creator is demoted the row still
 records admin while the run's person is the demoted one; the tools ask that person's level on the workspace (the access rule replaces the
@@ -83,7 +83,7 @@ async def test_a_session_whose_creator_was_demoted_acts_on_itself(verb):
 
 @pytest.mark.asyncio
 async def test_a_person_who_holds_below_full_may_not_act_on_a_session_the_owner_started():
-    """The creator is no longer consulted (access-control P2 T6): a person who holds read on ws-1 is refused (forbidden) when acting on a
+    """The creator is no longer consulted: a person who holds read on ws-1 is refused (forbidden) when acting on a
     session its owner started, whatever the session's recorded creator, and nothing moves."""
     world = await _world_with_ws1()
     await seed_session(world, sid="ses-t", workspace_id="ws-1", status=SessionStatus.WAITING, turn_no=1, created_at=NOW, initiated_by=ADA_THEN)

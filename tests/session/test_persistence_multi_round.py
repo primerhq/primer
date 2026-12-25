@@ -84,7 +84,7 @@ def test_first_round_keeps_the_legacy_part_id_and_later_rounds_append_the_round(
 
     round_1 = _round(state, sink, turn, node_id="n1", text="round one", call_id="c1")
     round_2 = _round(state, sink, turn, node_id="n1", text="round two", call_id="c2")
-    # Round 3: the model's final answer, flushed by the Done.
+    # The model's final answer, flushed by the Done.
     translate_stream_event(
         TextDelta(text="round three", index=0), state, node_id="n1", delta_sink=sink, turn_no=turn
     )
@@ -95,11 +95,11 @@ def test_first_round_keeps_the_legacy_part_id_and_later_rounds_append_the_round(
 
     base = part_id("n1", KIND_TEXT, turn)
     assert base == "n1:text:1"
-    # Round 1: deltas and record on the legacy id, closed under it.
+    # Deltas and record on the legacy id, closed under it.
     assert _text_pids(round_1) == ["n1:text:1"]
     assert ("n1:text:1", KIND_TEXT, "round one") in sink.delta_calls
     assert "n1:text:1" in sink.close_calls
-    # Round 2: its OWN id, not the already-finalized round-1 id.
+    # Its OWN id, not the already-finalized round-1 id.
     assert _text_pids(round_2) == ["n1:text:1:2"]
     assert ("n1:text:1:2", KIND_TEXT, "round two") in sink.delta_calls
     assert "n1:text:1:2" in sink.close_calls
@@ -132,9 +132,9 @@ def test_a_flush_without_content_still_consumes_the_round() -> None:
     state = _CoalesceState()
     sink = _Sink()
 
-    _round(state, sink, 0, text="answer", call_id="c1")   # round 1: text, finalized at c1's end
-    _round(state, sink, 0, call_id="c2")                  # round 2: tools only
-    round_3 = _round(state, sink, 0, text="again", call_id="c3")  # round 3: text again
+    _round(state, sink, 0, text="answer", call_id="c1")   # Text, finalized at c1's end
+    _round(state, sink, 0, call_id="c2")                  # Tools only
+    round_3 = _round(state, sink, 0, text="again", call_id="c3")  # Text again
 
     assert _text_pids(round_3) == ["x:text:0:3"]
     assert ("x:text:0:3", KIND_TEXT, "again") in sink.delta_calls

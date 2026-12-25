@@ -1,4 +1,4 @@
-"""S5 P2: the wizard's two POSTs against a stub LLM provider.
+"""The wizard's two POSTs against a stub LLM provider.
 
 The console has no headless runtime in this lane, so the flow is driven
 through the same endpoints SetupWizardSteps calls, in the same order:

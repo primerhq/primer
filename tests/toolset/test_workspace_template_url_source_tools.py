@@ -1,4 +1,4 @@
-"""The template tools serve a url file source without its password and keep it through an update (ticket 01a11d32).
+"""The template tools serve a url file source without its password and keep it through an update.
 
 ``get_workspace_template`` and ``list_workspace_templates`` are user-tier tools: their results go into a transcript and to the model vendor. ``update_workspace_template`` is a full replace, so an agent that
 reads a template and writes it back (changing one field) used to store the mask as the password. The tools run the REST rules: the served form is masked, an update of the served body keeps the
@@ -157,7 +157,7 @@ async def test_a_user_run_that_sends_the_served_body_back_unchanged_keeps_the_pa
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changed", [f"https://reader:{MASK}@files.example.com/other-path.txt", f"https://reader:{MASK}@files.example.com/seed.txt?x=1"], ids=["another path", "a query"])
 async def test_a_user_run_that_changes_anything_but_the_password_gets_a_validation_error_and_the_row_is_untouched(world, changed: str) -> None:
-    """The lead's ruling: a non-admin caller gets a served mask restored only when the WHOLE URL is unchanged; an admin keeps the origin rule."""
+    """A non-admin caller gets a served mask restored only when the WHOLE URL is unchanged; an admin keeps the origin rule."""
     sp, toolset = world
     await _call(toolset, "create_workspace_template", entity=_template(), ctx=USER)
     _, served, _ = await _call(toolset, "get_workspace_template", id="tpl-a", ctx=USER)

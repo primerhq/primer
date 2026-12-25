@@ -61,7 +61,7 @@ def test_record_from_parked_blob_captures_fields():
 
 
 def test_record_from_parked_blob_gate_event_key_defaults_to_none():
-    """01a068da: every pre-existing caller omits the new kwarg -- must
+    """Every pre-existing caller omits the new kwarg -- must
     not become required and must not silently invent a value."""
     rec = record_from_parked_blob(blob=_blob(), decision="approved", reason=None)
     assert rec.gate_event_key is None
@@ -158,7 +158,7 @@ async def test_write_approval_record_persists_once():
 
 @pytest.mark.asyncio
 async def test_write_approval_record_swallows_a_gate_key_conflict(caplog):
-    """01a068da: a ConflictError means the OTHER write site (respond-time
+    """A ConflictError means the OTHER write site (respond-time
     vs. the resume-time fallback) already won the race for this
     gate_event_key -- ToolApprovalRecord's unique index working exactly
     as intended, not a failure. Must not raise, and should log quietly

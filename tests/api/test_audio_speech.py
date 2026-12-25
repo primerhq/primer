@@ -1,4 +1,4 @@
-"""POST /v1/audio/speech proxy + the buffering guard (S4 P1 Task 13)."""
+"""POST /v1/audio/speech proxy + the buffering guard."""
 
 from __future__ import annotations
 
@@ -236,7 +236,7 @@ async def test_the_proxy_requires_authentication(raw_client) -> None:
     assert r.status_code in (401, 403), r.text
 
 
-# ---------- CV-10: the input has a ceiling ---------------------------------
+# ---------- The input has a ceiling ---------------------------------
 
 
 def test_the_input_ceiling_is_far_above_any_documented_provider_limit() -> None:

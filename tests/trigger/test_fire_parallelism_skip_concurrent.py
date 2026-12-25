@@ -114,7 +114,7 @@ async def test_concurrent_webhook_fires_start_exactly_one_session_for_a_skip_sub
 
 @pytest.mark.asyncio
 async def test_fire_lock_eviction_never_drops_a_held_lock(monkeypatch):
-    """M1: the fire-lock map evicted by insertion order and could evict a
+    """The fire-lock map evicted by insertion order and could evict a
     HELD lock, so the next fire of that trigger got a fresh lock and two
     fires ran unserialized. Eviction skips held locks (oldest unlocked goes);
     if every entry is held, the oldest goes anyway (the map must stay

@@ -1,6 +1,6 @@
 """The reader matrix of the segmented session log (seglog Task 1, characterization).
 
-``messages.jsonl`` is read by many places (design section 8). Segmentation (``messages.jsonl`` = segment 0, then ``messages.0001.jsonl`` ...) must not change what
+``messages.jsonl`` is read by many places. Segmentation (``messages.jsonl`` = segment 0, then ``messages.0001.jsonl`` ...) must not change what
 ANY of them answers. This module builds logs (the normalised bytes of the message-log golden scenarios, plus one hand-built run with every record kind), cuts them
 into segments at record boundaries, installs them in a real local workspace, and runs EVERY reader on the result, returning a comparable value per reader.
 

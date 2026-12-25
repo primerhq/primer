@@ -41,7 +41,7 @@ def _now() -> datetime:
 
 
 async def _seed(storage_provider, *, sid: str, status: SessionStatus, **fields) -> None:
-    # The workspace row the tool's access guard (P2 T6) asks the caller's person's full on: the tool's caller is its owner.
+    # The workspace row the tool's access guard asks the caller's person's full on: the tool's caller is its owner.
     if (await storage_provider.get_storage(Workspace).get(WID)) is None:
         await storage_provider.get_storage(Workspace).create(Workspace(
             id=WID, name=WID, template_id="tpl", provider_id="local-1", created_at=_now(), phase="running",
@@ -102,7 +102,7 @@ async def _stop(surface: str, client, toolset, sid: str, *, workspace_id: str = 
             return _Outcome("ok", "", resp.json()["interrupt_requested"])
         kind = {409: "conflict", 404: "not-found"}[resp.status_code]
         return _Outcome(kind, resp.json().get("detail", ""), None)
-    # No calling session (the MCP endpoint): the tool acts as the token's user, the workspace's owner (access-control P2 T6).
+    # No calling session (the MCP endpoint): the tool acts as the token's user, the workspace's owner.
     token = current_actor.set(OWNER_TOKEN)
     try:
         result = await toolset.call(tool_name=TOOL, arguments={"workspace_id": workspace_id, "session_id": sid})
@@ -177,7 +177,7 @@ async def test_an_unknown_session_or_the_wrong_workspace_is_not_found(
 
     assert outcome.kind == "not-found"
     if surface == "tool" and case == "other-workspace":
-        # The tool asks the level before the row lookup (access-control P2 T6): a workspace the caller holds no level on answers in the
+        # The tool asks the level before the row lookup: a workspace the caller holds no level on answers in the
         # workspace's own words, which confirm no session id.
         assert wid in outcome.detail
     else:
@@ -246,8 +246,8 @@ async def test_a_session_can_stop_itself_the_tool_does_not_special_case_the_call
 
 async def test_the_route_and_the_tool_call_the_one_shared_helper(client, toolset, fake_storage_provider, monkeypatch):
     """One implementation, not two: both surfaces reach ``session_factory.interrupt_session`` (imported at call time, as Cancel's). The route's
-    refusal is the workspace access gate (P2 Task 3) and the tool's is its own access check (the caller's person's full on the workspace, asked
-    before the row, access-control P2 T6), so neither passes a guard to the helper (ticket 01a16d3c-a8bc)."""
+    refusal is the workspace access gate and the tool's is its own access check (the caller's person's full on the workspace, asked
+    before the row, access-control P2 T6), so neither passes a guard to the helper."""
     import primer.workspace.session_factory as session_factory
 
     await _seed(fake_storage_provider, sid="s-one", status=SessionStatus.RUNNING)

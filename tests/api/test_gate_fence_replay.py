@@ -41,7 +41,7 @@ async def test_a_replayed_approval_wake_does_not_decide_a_later_gate(app, client
     resp = await client.post("/v1/sessions/r-appr/tool_approval/respond", json={"tool_call_id": "call_0", "gate_id": G1, "decision": "approved"})
     assert resp.status_code == 202, resp.text
     [wake] = await _wakes(app)
-    # round 3: the session resumed and parked again under the same raw id: a new gate nobody has decided
+    # The session resumed and parked again under the same raw id: a new gate nobody has decided
     await storage.update(_approval_session(session_id="r-appr", tool_call_id="call_0", gate_id=G2))
 
     await _redeliver(app, wake)

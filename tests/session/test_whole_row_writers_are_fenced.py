@@ -76,7 +76,7 @@ async def test_a_pause_that_a_wake_overtakes_between_its_read_and_its_write_does
             await deliver_steer(session_id="ses-b", text="go", parallelism="queue", human_intent=True, **world.deliver_kwargs())
 
         sessions = _install(world, a_wake)
-        # The route takes the request for its rank rule (ticket 01a16d3c-a8bc), decided on the read the hook follows; no creator is recorded.
+        # The route takes the request for its rank rule, decided on the read the hook follows; no creator is recorded.
         await pause_session(SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system())), workspace_id="ws-1", session_id="ses-b", sessions=sessions, storage_provider=world.sp)
 
         row = await world.sessions.get("ses-b")

@@ -1,5 +1,5 @@
-"""The closing proof for 7a gate verdict item 3 (Phase 3 stage 7a,
-01a0518b): a resumed node's OWN continuation dispatches a SECOND
+"""The closing proof for 7a gate verdict item 3
+: a resumed node's OWN continuation dispatches a SECOND
 claims batch through the REAL gate - no hand-raised ToolWaitPark, no
 monkeypatched run_agent_turn.
 

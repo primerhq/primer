@@ -1,4 +1,4 @@
-"""Shared fakes for the session-level peer-message tests (pivot P3).
+"""Shared fakes for the session-level peer-message tests.
 
 One in-memory "world" is enough to drive the real ``wake_session``, ``deliver_steer``, ``store_pending_steer`` and ``realize_next_pending``
 end to end: the storage is the suite's ``_FakeStorageProvider``, the workspace is a recorder (the on-disk slot FIFO and the
@@ -213,7 +213,7 @@ async def seed_workspace(
     grants: dict[str, str] | None = None,
     public: bool = False,
 ) -> Any:
-    """A workspace's access row (access-control P2 T6): the peer and tool guards ask the acting person's level on it."""
+    """A workspace's access row: the peer and tool guards ask the acting person's level on it."""
     from primer.model.access import Access
     from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 

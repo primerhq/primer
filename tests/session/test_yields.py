@@ -197,7 +197,7 @@ def test_tool_wait_event_key_same_batch_same_key() -> None:
 
 
 def test_tool_wait_event_key_is_the_same_for_the_scoped_and_the_session_qualified_id() -> None:
-    """S1b: a task id is `<session_id>/<scoped>`. The key's node segment comes from the SCOPED part, so every site
+    """A task id is `<session_id>/<scoped>`. The key's node segment comes from the SCOPED part, so every site
     gets the same key whichever form it holds (mutation: split the qualified id as is, node segment = "s1/x")."""
     for scoped in ("x:tool:3:1", "workerNode:tool:3:2", "worker[0]:tool:0:1", "a:b:tool:3:1", "a.b:tool:3.2:1"):
         assert (

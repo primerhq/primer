@@ -1,4 +1,4 @@
-"""Kubernetes workspace lifecycle: a destroy whose StatefulSet is already gone, and closing the backend (review W51, W20).
+"""Kubernetes workspace lifecycle: a destroy whose StatefulSet is already gone, and closing the backend.
 
 * W51: ``destroy`` raised ``NotFoundError`` as soon as the StatefulSet delete answered 404, before the Service, the Secret
   and the PVC were deleted, so they were orphaned and a same-id create hit a 409 on the Secret. A failed PVC delete was only
@@ -78,7 +78,7 @@ async def test_a_statefulset_delete_that_fails_otherwise_raises() -> None:
         await backend.destroy("ws-1")
 
 
-# ---- W51 -------------------------------------------------------------------------------------------------------------------------
+# ---- -----------------------------------------------------------------------------------------------------------------------
 
 
 async def test_a_statefulset_that_is_gone_still_deletes_the_rest_then_is_not_found() -> None:
@@ -98,7 +98,7 @@ async def test_a_pvc_that_cannot_be_deleted_fails_the_destroy() -> None:
     assert _deleted(backend)["secret"] == ["primer-ws-ws-1"]
 
 
-# ---- W20 -------------------------------------------------------------------------------------------------------------------------
+# ---- -----------------------------------------------------------------------------------------------------------------------
 
 
 async def test_closing_the_backend_closes_each_cached_runtime_connection() -> None:

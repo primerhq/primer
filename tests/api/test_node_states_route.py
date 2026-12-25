@@ -171,7 +171,7 @@ async def test_node_states_storage_backed(
 async def test_node_states_fanout_instances_are_not_pending_forever(
     client: httpx.AsyncClient, app, fake_storage_provider,
 ):
-    """01a05935 item 1: a fan-out target ("worker") runs as N instances
+    """A fan-out target ("worker") runs as N instances
     keyed "worker[0]"/"worker[1]"/etc in the state map
     (_FanoutInstance.synthesized_id) - a bare-id lookup against
     state_map["worker"] never matches any of them, so every fan-out
@@ -344,7 +344,7 @@ async def test_node_states_read_failure_is_an_error_not_pending(
     r = await client.get("/v1/graphs/g-rf/runs/run-rf/node_states")
     assert r.status_code == 500, r.text
     assert "run-rf" in r.json()["detail"]
-    # The 500 names the run, not what the backend said (a path, an address): that goes to the log (GS-31).
+    # The 500 names the run, not what the backend said (a path, an address): that goes to the log.
     assert "ConnectionError" not in r.json()["detail"] and "websocket" not in r.json()["detail"]
 
 

@@ -1,6 +1,6 @@
 """The out-of-turn canvas record writer (``primer.canvas.records``): the seq reservation and the file append
 are one section, so two concurrent records land in the file in the order their reservations took their seqs
-(W57d). A record that lands after a later one is skipped by the tap's seq filter (``seq <= after_seq``), so
+. A record that lands after a later one is skipped by the tap's seq filter (``seq <= after_seq``), so
 the order on the file IS the order the live stream sees.
 """
 
@@ -35,7 +35,7 @@ class _GatedWorkspace(FakeWorkspace):
 
 @pytest.mark.asyncio
 async def test_two_concurrent_records_land_in_the_file_in_their_reservation_order():
-    """W57d: two canvas records reserved and appended concurrently take their seqs in order and the file keeps
+    """Two canvas records reserved and appended concurrently take their seqs in order and the file keeps
     that order. Before the fix the second writer's line could land first (its append ran while the first's
     was still in flight), and the tap's seq filter then skipped the record that landed late."""
     world = make_world()

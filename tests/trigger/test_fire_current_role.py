@@ -22,7 +22,7 @@ async def test_a_demoted_admin_no_longer_fires_on_a_private_trigger_they_cannot_
     assert delivered == [] and not res.ok
 
 
-# -- F5: a gone owner's session_append subscription never feeds someone else's session ------------------------------------------------------------
+# -- A gone owner's session_append subscription never feeds someone else's session ------------------------------------------------------------
 
 
 async def test_a_deleted_admins_session_append_never_feeds_a_users_session(monkeypatch, fake_storage_provider):

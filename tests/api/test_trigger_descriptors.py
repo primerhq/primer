@@ -1,4 +1,4 @@
-"""The trigger and wait descriptors say what the tools do (ticket 01a16ddb, lead ruling 6).
+"""The trigger and wait descriptors say what the tools do.
 
 * ``trigger__fire_now``'s answer is ``{skipped, fire_id, results}``; the descriptor said ``{fire_id, results}``.
 * ``trigger__list``'s ``kind`` filter (and ``GET /v1/triggers?kind``) takes any of the four kinds; it said "delayed / scheduled".
@@ -42,7 +42,7 @@ async def test_fire_now_names_every_key_of_its_answer(app):
         id="tr-d", slug="described", name="d", config=DelayedTriggerConfig(fire_at=_now() + timedelta(hours=1)), created_at=_now(),
     ))
 
-    # As an admin: a fire needs full on the trigger (access-control P3 Task 4); this test is about the answer's keys.
+    # As an admin: a fire needs full on the trigger; this test is about the answer's keys.
     result = await app.state.provider_registry._trigger_toolset_provider.call(tool_name="fire_now", arguments={"id": "tr-d"}, ctx=ADMIN_CALLER)
 
     answer = json.loads(result.output)

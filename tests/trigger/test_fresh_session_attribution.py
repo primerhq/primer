@@ -1,4 +1,4 @@
-"""Trigger fresh-session attribution — Layer 3 Task 2 (spec §8.1, §8.3).
+"""Trigger fresh-session attribution — Layer 3 Task 2.
 
 ``agent_fresh_session`` / ``graph_fresh_session`` subscriptions fire
 sessions on behalf of the subscription's owner (security review A-20,

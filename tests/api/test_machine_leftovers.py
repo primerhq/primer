@@ -1,4 +1,4 @@
-"""Deleting one leftover workspace on a remote machine (spec 5.6, 5.12).
+"""Deleting one leftover workspace on a remote machine.
 
 ``DELETE /v1/workspace_providers/{id}/machine/leftovers/{workspace_id}``: only an id the machine reports, that primer
 has no row for and that the machine did not just make, and only while the machine is online.

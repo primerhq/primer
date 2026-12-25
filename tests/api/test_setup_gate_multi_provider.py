@@ -1,4 +1,4 @@
-"""G13-09: the setup gate's "LLM provider responds" predicate judges the
+"""The setup gate's "LLM provider responds" predicate judges the
 provider the DEFAULT profile names, not whichever row the storage lists first.
 
 The stuck shape this closes (audit G13, finding G13-09): a multi-provider
