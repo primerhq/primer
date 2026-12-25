@@ -1,0 +1,60 @@
+"""A method a route does not take answers 405: an Allow header that names another, and the problem envelope."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from tests._support.problem_answers import problem, secured
+
+_SESSION = "/v1/workspaces/any-wid/sessions/any-sid"
+
+
+def _row(row_id: str, method: str, path: str, *allow: str):
+    """``allow``: at least one of these is in Allow (the header lists only the first route that matches the path)."""
+    return pytest.param(method, path, set(allow), id=row_id)
+
+
+_ROWS = [
+    _row("post-health", "POST", "/v1/health", "GET"),
+    _row("patch-llm-providers", "PATCH", "/v1/llm_providers", "GET", "POST"),
+    _row("patch-cross-encoder-providers", "PATCH", "/v1/cross_encoder_providers", "GET", "POST"),
+    _row("patch-workspace-providers", "PATCH", "/v1/workspace_providers", "GET", "POST"),
+    _row("patch-embedding-providers", "PATCH", "/v1/embedding_providers", "GET", "POST"),
+    _row("delete-workers", "DELETE", "/v1/workers", "GET"),
+    _row("post-ic-config", "POST", "/v1/internal_collections/config", "PUT", "GET", "DELETE"),
+    _row("options-ic-config", "OPTIONS", "/v1/internal_collections/config", "PUT", "GET", "DELETE"),
+    _row("options-ic-bootstrap", "OPTIONS", "/v1/internal_collections/bootstrap", "POST"),
+    _row("options-worker-drain", "OPTIONS", "/v1/workers/any-wrk/drain", "POST"),
+    _row("options-sessions", "OPTIONS", "/v1/sessions", "GET"),
+    _row("options-steer", "OPTIONS", f"{_SESSION}/steer", "POST"),
+    _row("options-cancel", "OPTIONS", f"{_SESSION}/cancel", "POST"),
+    _row("options-pause", "OPTIONS", f"{_SESSION}/pause", "POST"),
+    _row("options-resume", "OPTIONS", f"{_SESSION}/resume", "POST"),
+    _row("options-workspace-sessions", "OPTIONS", "/v1/workspaces/any-wid/sessions", "GET", "POST"),
+    _row("options-files-info", "OPTIONS", "/v1/workspaces/any-wid/files/info", "GET"),
+    _row("options-files-download", "OPTIONS", "/v1/workspaces/any-wid/files/download", "GET"),
+    _row("delete-files-info", "DELETE", "/v1/workspaces/any-wid/files/info", "GET"),
+    _row("head-workers", "HEAD", "/v1/workers", "GET"),
+    _row("head-agents", "HEAD", "/v1/agents", "GET", "POST"),
+    _row("head-graphs", "HEAD", "/v1/graphs", "GET", "POST"),
+    _row("head-collections", "HEAD", "/v1/collections", "GET", "POST"),
+    _row("head-workspace-files", "HEAD", "/v1/workspaces/any-wid/files", "GET", "PUT", "DELETE"),
+    _row("head-workspace-log", "HEAD", "/v1/workspaces/any-wid/log", "GET"),
+    _row("head-workspace-download", "HEAD", "/v1/workspaces/any-wid/files/download", "GET"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,path,allow", _ROWS)
+async def test_the_route_refuses_the_method(
+    client: httpx.AsyncClient, method: str, path: str, allow: set[str],
+) -> None:
+    resp = await client.request(method, path)
+    assert resp.status_code == 405, resp.text
+    named = {verb.strip() for verb in resp.headers["allow"].split(",")}
+    assert named & allow and method not in named, resp.headers["allow"]
+    if method == "HEAD":
+        secured(resp)
+    else:
+        problem(resp, 405, "/errors/method-not-allowed")
