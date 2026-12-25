@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
@@ -82,6 +82,15 @@ async def client(base_url: str) -> AsyncIterator[httpx.AsyncClient]:
         with contextlib.suppress(Exception):
             await c.post("/v1/auth/register", json=_E2E_USER)
             await c.post("/v1/auth/login", json=_E2E_USER)
+        yield c
+
+
+@pytest.fixture(scope="session")
+def shared_client(base_url: str) -> Iterator[httpx.Client]:
+    """A signed-in synchronous client for set-up that several tests share: an async client belongs to one test's loop."""
+    with httpx.Client(base_url=base_url, timeout=httpx.Timeout(30.0, connect=10.0)) as c:
+        c.post("/v1/auth/register", json=_E2E_USER)
+        c.post("/v1/auth/login", json=_E2E_USER).raise_for_status()
         yield c
 
 
