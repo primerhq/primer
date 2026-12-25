@@ -153,7 +153,8 @@ async def test_two_answers_from_one_read_are_both_applied_once(parked: _Round, o
 
     row, engine = await parked.row(), _Engine()
     assert row.parked_status == "resumable"
-    assert set(row.parked_state["resume_event_payloads"]) == {leaf_key_for(parked.key(n)) for n in (0, 1)}
+    replies = row.parked_state["resume_event_payloads"].values()
+    assert sorted(reply["event_key"] for reply in replies) == sorted(parked.key(n) for n in (0, 1))
     handed = await forward_task_wakes(row, parked.jobs, engine=engine)
     await forward_task_wakes(row, parked.jobs, engine=engine)  # a second resume of the same row
 

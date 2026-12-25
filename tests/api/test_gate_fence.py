@@ -266,9 +266,8 @@ async def test_the_session_yields_lister_and_the_inbox_serve_the_gate_id(app, cl
 
     inbox = await client.get("/v1/yields/pending", params={"workspace_id": "ws-g"})
     assert inbox.status_code == 200, inbox.text
-    rows = {r["session_id"]: r for r in inbox.json()["items"]}
-    assert rows["f-list"]["gate_id"] == G1
-    assert rows["f-list2"]["gate_id"] == G1          # the primary gate's, same as its tool_call_id
+    rows = {(r["session_id"], r["tool_call_id"]): r["gate_id"] for r in inbox.json()["items"]}
+    assert rows == {("f-list", "call_0"): G1, ("f-list2", "call-0"): G1, ("f-list2", "call-1"): G2}
 
 
 @pytest.mark.asyncio

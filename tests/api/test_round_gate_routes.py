@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
-from primer.session.yields import leaf_key_for
 from tests.api.test_approver_routing import _login_user
 
 PARKED_AT = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
@@ -52,6 +51,11 @@ async def _replies(app, session_id: str) -> dict:
     return row.parked_state.get("resume_event_payloads") or {}
 
 
+async def _answered(app, session_id: str) -> list[str]:
+    """The event keys the session holds a reply for."""
+    return [reply["event_key"] for reply in (await _replies(app, session_id)).values()]
+
+
 async def test_the_gate_id_picks_one_question_of_two(app, client):
     first, second = _entry("r-ask", 1, "ask_user"), _entry("r-ask", 2, "ask_user")
     await _round(app, "r-ask", first, second)
@@ -62,7 +66,7 @@ async def test_the_gate_id_picks_one_question_of_two(app, client):
     )
 
     assert resp.status_code == 202, resp.text
-    assert list(await _replies(app, "r-ask")) == [leaf_key_for(second["event_key"])]
+    assert await _answered(app, "r-ask") == [second["event_key"]]
     pending = (await client.get("/v1/sessions/r-ask/ask_user/pending")).json()
     assert (pending["gate_id"], pending["prompt"], pending["parked_at"]) == (
         _gate_id(1), "question 1?", PARKED_AT.isoformat(),
@@ -83,7 +87,7 @@ async def test_an_approval_shows_its_own_time_and_takes_its_own_decision(app, cl
     )
 
     assert resp.status_code == 202, resp.text
-    assert list(await _replies(app, "r-ap")) == [leaf_key_for(second["event_key"])]
+    assert await _answered(app, "r-ap") == [second["event_key"]]
 
 
 async def test_a_wait_of_a_job_is_cancelled_by_its_call(app, client):
@@ -93,7 +97,7 @@ async def test_a_wait_of_a_job_is_cancelled_by_its_call(app, client):
     resp = await client.post("/v1/sessions/r-cancel/yields/c1/cancel", json={"gate_id": _gate_id(1)})
 
     assert resp.status_code == 202, resp.text
-    assert list(await _replies(app, "r-cancel")) == [leaf_key_for(question["event_key"])]
+    assert await _answered(app, "r-cancel") == [question["event_key"]]
 
 
 async def test_an_answer_for_a_gate_that_has_gone_is_not_pending(app, client):
