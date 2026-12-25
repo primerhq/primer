@@ -910,6 +910,7 @@ async def search(
         args.get("max_file_bytes"), "max_file_bytes", _SEARCH_MAX_FILE_BYTES_DEFAULT
     )
     max_matches = _int_arg(args.get("max_matches"), "max_matches", _SEARCH_MAX_MATCHES_DEFAULT)
+    # Both this and head_limit bound the lines before they are sent: one-line files must not pass the frame limit.
     max_output_bytes = _int_arg(
         args.get("max_output_bytes"), "max_output_bytes", _SEARCH_MAX_OUTPUT_BYTES_DEFAULT
     )

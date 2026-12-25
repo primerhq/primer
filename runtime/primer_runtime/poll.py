@@ -3,7 +3,8 @@
 ``watchfiles``' own poller walks through symlinks, and one link to a folder it may not read ends the whole watch. This
 poller walks with :func:`os.scandir` instead: it never follows a link, skips a folder it may not read or that vanished
 mid-walk instead of ending the watch, and compares modification time in nanoseconds plus size, so a folder deleted and
-made again is seen.
+made again is seen. On Windows a write is seen only once the writer has closed the file. The ``WATCHFILES_*`` variables
+for its poller are not read.
 
 The pause after every walk is 0.3 s or five times that walk, whichever is longer, so a watch costs a bounded share of
 one core on a big tree. It is slept in slices no longer than :data:`_STOP_POLL_S`, so a stop that is asked for lands

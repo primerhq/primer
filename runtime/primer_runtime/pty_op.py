@@ -338,7 +338,7 @@ async def _run_pty(
             error={"code": exc.code, "message": exc.message},
         )))
         return
-    except Exception as exc:  # noqa: BLE001 — protocol boundary: the client
+    except Exception as exc:  # noqa: BLE001 - protocol boundary: without a frame the client would hang
         # An OpError raised inside primer_runtime.ops may NOT be the same class
         # as the OpError imported at the top of this module when the package is
         # loaded via BOTH the installed dist AND the `runtime` pythonpath entry

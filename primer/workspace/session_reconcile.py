@@ -116,7 +116,8 @@ async def reconcile_sessions_to_workspace_lost(
 
     Every open session is read before any is changed. The read pages by cursor over "this workspace AND not ended";
     nothing is written while it pages, so ending a row cannot move the cursor under it. If a later page cannot be read,
-    the sessions already read are still reconciled and the failure is logged.
+    the sessions already read are still reconciled and the failure is logged. A destroy goes on then: its backend is
+    already torn down, so refusing would leave a row without a runtime.
 
     Every session THIS call ends also lands a durable ``session.ended`` event (payload ``{"ended_reason":
     "workspace_lost"}``); a row another path ended gets no second event. Best-effort like the rest: a publish failure is
