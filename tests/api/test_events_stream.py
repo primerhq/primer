@@ -1,30 +1,11 @@
 """GET /v1/events/stream - the SSE push-invalidation tail of the event log.
 
 Drives the endpoint through the real test app with the same direct-ASGI
-:class:`_SSEConnection` helper the workspace-tap tests use: httpx's
-``ASGITransport`` buffers whole responses, so it cannot drive an open-ended
-stream, while the helper runs the real app (routing, auth, the
-``StreamingResponse`` generator) as a task in the test's own event loop and
-lets the test interleave ``store.append`` + ``bus.publish`` with frame reads.
+:class:`_SSEConnection` helper the workspace-tap tests use.
 
-Covered:
-
-* the response shape: 200, ``text/event-stream``, ``no-cache``,
-  ``X-Accel-Buffering: no``, and the initial ``event: ready`` frame;
-* live delivery: an event appended after connect (and hinted on the bus)
-  arrives as an ``event: event`` frame carrying the log id and the redacted
-  ``Event`` JSON;
-* resume cursors: ``after_id`` and the ``Last-Event-ID`` header skip rows at
-  or below the cursor and stream the rows after it;
-* the ``event_type`` glob filter;
-* authorization + redaction: an admin gets the whole redacted log; a
-  non-admin gets only ``user_safe`` lifecycle kinds from readable workspaces
-  (never entity CRUD, never another workspace's rows), with a ``canvas.event``
-  input dropped, and a non-admin naming an unreadable workspace is refused
-  (403/404) BEFORE the stream starts;
-* the fallback poll: a writer that bypassed the bus is still picked up.
+Covered: the response shape, live delivery, resume cursors, the ``event_type`` glob
+filter, authorization + redaction, and the fallback poll.
 """
-
 from __future__ import annotations
 
 from datetime import datetime, timezone

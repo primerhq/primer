@@ -1,12 +1,6 @@
-"""A workspace whose stored template snapshot predates the G5 size rules is still served.
+"""A workspace whose stored template snapshot predates the size rules is still served.
 
-The storage reads such a row with the stored-row context, and the new size validators let its value through. But the REST list and get
-built their answer from ``row.model_dump()``, which validated the snapshot again WITHOUT that context: one such row made
-``GET /v1/workspaces`` answer 500 for every caller, and ``GET /v1/workspaces/{id}`` for it. They build it from the stored field values
-now. This runs the real router and the real ``workspaces`` tools over a real SQLite storage, so every read goes through ``_from_row``.
-
-A Local template stored with ``resources.cpu_cores: 0`` (Local ignores the size, so the create never checked it) used to create a
-workspace carrying that snapshot; the create refuses it now, like the other stored sizes.
+The REST list and get built their answer from ``row.model_dump()``, which validated the snapshot again WITHOUT that context: one such row made ``GET /v1/workspaces`` answer 500 for every caller.
 """
 
 from __future__ import annotations

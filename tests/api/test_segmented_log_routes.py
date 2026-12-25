@@ -1,4 +1,4 @@
-"""Seglog Task 5: the routes that read a session's log answer on a segmented log (``messages.jsonl``, ``messages.0001.jsonl`` ...) exactly as on the
+"""The routes that read a session's log answer on a segmented log (``messages.jsonl``, ``messages.0001.jsonl`` ...) exactly as on the
 single file: the transcript page, the turn timeline, the usage totals, the manual compaction and the rewind (design sections 5.2, 6 and 8.3).
 
 Each test serves the same log twice from one fake workspace, once as one file and once cut into segments, and compares what the route answers.

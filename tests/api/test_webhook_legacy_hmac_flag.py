@@ -1,4 +1,4 @@
-"""Review 2026-11-23 6.11, part 2: the per-trigger ``legacy_body_hmac`` flag.
+"""The per-trigger ``legacy_body_hmac`` flag.
 
 A stored webhook row that predates the flag keeps the body-only signature it
 was deployed with (the field loads ``True``); a trigger created from now on

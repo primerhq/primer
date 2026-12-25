@@ -50,7 +50,7 @@ async def _store(app, toolset: Toolset) -> None:
 
 
 async def test_start_is_for_whoever_may_use_the_toolset_not_admin_only(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """Access-control P5 Task 3: a browser sign-in is the caller's own, so any full user who may use the toolset starts one; a user who may not
+    """A browser sign-in is the caller's own, so any full user who may use the toolset starts one; a user who may not
     use it is answered as for a missing toolset. The admin role is no longer the rule (and an admin still may)."""
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
     await _login_as(raw_client, oauth_app, "user")
@@ -285,7 +285,7 @@ async def test_status_is_user_tier_and_never_serves_a_token(raw_client, oauth_ap
 
 
 async def test_disconnect_is_for_whoever_may_use_the_toolset_not_admin_only(raw_client, oauth_app, mock_oauth_mcp) -> None:
-    """Access-control P5 Task 3: a user who may not use the toolset is answered as for a missing one; a user who may use it ends their own
+    """A user who may not use the toolset is answered as for a missing one; a user who may use it ends their own
     browser sign-in, and nobody else's."""
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={})
     await _store(oauth_app, toolset)

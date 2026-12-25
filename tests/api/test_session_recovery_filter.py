@@ -1,25 +1,10 @@
-"""Tests for ``recover_sessions`` (01a0518a edge #3 sweep finding).
+"""Tests for ``recover_sessions``.
 
-Before the parked flip, "every non-ENDED session" was a reasonable
-approximation of "sessions that crashed mid-turn or have pending work" -
-a clean turn always ended the session, so anything else non-ENDED was
-either RUNNING (crashed mid-turn) or a legitimate, narrow WAITING (an
-assistant question, max_tokens). With ``_CLEAN_TURN_RESTS_PARKED``
-resting a clean turn at WAITING instead, that same "non-ENDED" filter
-would re-arm the claim engine (and, for RUNNING, the scheduler) for
-essentially every agent session that ever completed a turn - firing a
-genuine, wasted LLM call per row on every single process restart. The
-fake-storage tests below pin the narrowed predicate directly: RUNNING
-(this function's original purpose) or turn_status="claimable"
-(independent evidence of real pending work) get recovered; a
-merely-resting WAITING/idle session does not. The ``TestBootRecovery``
-class at the bottom re-proves the same behavior through the REAL app
-lifespan + a real SQLite DB (formerly a separate, confusingly
-near-identically-named file - ``test_startup_session_recovery_filter.py``
-- merged here after CI caught it still pinned the OLD, pre-flip
-semantics; see d6cce8ad's CI-red report).
+With ``_CLEAN_TURN_RESTS_PARKED`` resting a clean turn at WAITING, the "non-ENDED" filter
+would re-arm the claim engine for essentially every agent session. The narrowed predicate:
+RUNNING or turn_status="claimable" get recovered; a merely-resting WAITING/idle session
+does not.
 """
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -138,7 +123,7 @@ async def test_resting_parked_session_is_not_recovered(fake_storage_provider):
 async def test_parked_session_without_resumable_work_is_not_recovered(
     fake_storage_provider,
 ):
-    """Review 2026-11-23 finding 1.8: a row parked on a yield that has nothing to
+    """A row parked on a yield that has nothing to
     resume (``parked_status="parked"`` with a ``parked_until`` still ahead) must NOT
     be re-armed: the claim loop would only spend a poll re-reading a row it cannot
     claim, and the park's own timer is what re-arms it when the deadline passes."""
@@ -163,7 +148,7 @@ async def test_parked_session_without_resumable_work_is_not_recovered(
 async def test_parked_session_with_a_due_parked_until_is_recovered(
     fake_storage_provider,
 ):
-    """Review 2026-11-23 finding 1.8: a parked row whose ``parked_until`` is already
+    """A parked row whose ``parked_until`` is already
     due (the timer's auto-resume) still has work to resume, so it keeps its lease."""
     from primer.api._app_lifespan_phases import recover_sessions
 
@@ -184,7 +169,7 @@ async def test_parked_session_with_a_due_parked_until_is_recovered(
 
 @pytest.mark.asyncio
 async def test_resumable_parked_session_is_recovered(fake_storage_provider):
-    """Review 2026-11-23 finding 1.8: a row whose park event already fired
+    """A row whose park event already fired
     (``parked_status="resumable"``) must stay claimable: the next worker claim
     resumes its parked turn."""
     from primer.api._app_lifespan_phases import recover_sessions
@@ -286,7 +271,7 @@ class TestBootRecovery:
     async def test_uses_find_not_list(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Structural check carried over from the pre-01a0518a version of
+        """Structural check carried over from the earlier version of
         this test: recovery must query via find() (index-friendly,
         paged), never list() (would load the entire session history into
         memory - the exact scaling promise recover_sessions' own
@@ -327,7 +312,7 @@ class TestBootRecovery:
     async def test_rearms_only_running_or_claimable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """01a0518a, proven through the real boot path: narrowed from
+        """proven through the real boot path: narrowed from
         "every non-ENDED status" (pre-flip) to RUNNING or
         turn_status="claimable" only. A resting WAITING/idle session -
         the exact shape a clean, parked-flip turn now leaves behind -
@@ -335,7 +320,7 @@ class TestBootRecovery:
         or idle-PAUSED row that never had a lease to begin with. A parked
         row with nothing to resume (s-parked-idle) is left out too, while a
         parked row whose parked_until is due (s-parked-due) keeps its lease
-        (review 2026-11-23 finding 1.8)."""
+        """
         monkeypatch.setenv("HOME", str(tmp_path))
         db_path = tmp_path / "recovery2.sqlite"
         await _seed_boot_matrix(db_path)

@@ -1,4 +1,4 @@
-"""Access gates on the collection and document REST surface (access-control spec 6.2, 9; plan P3 Task 1, Decision 6).
+"""Access gates on the collection and document REST surface.
 
 The house multi-identity pattern (tests/api/test_access_routes.py): a minimal app with the error handlers, a test-only
 middleware that turns an ``X-Test-User: <id>:<role>`` header into ``request.state.actor``, a real SQLite provider, and
@@ -316,7 +316,7 @@ async def test_an_admin_sees_every_collection_and_document(env: _Env) -> None:
 
 
 async def test_an_unowned_collection_is_admin_only(env: _Env) -> None:
-    """``system`` and ``_internal_*`` have no owners until the Task 3 migration: only admins reach them."""
+    """``system`` and ``_internal_*`` have no owners: only admins reach them."""
     await env.sp.get_storage(Collection).create(Collection(id="unowned", description="d"))
     r = await env.client.get("/v1/collections/unowned/documents", headers=_as(ALICE))
     assert r.status_code == 404

@@ -1,6 +1,6 @@
 """REST tests for POST /v1/workspaces/{wid}/sessions/{sid}/binding.
 
-S1 P3 Task 18. A session's agent stops being a create-time fact: an
+A session's agent stops being a create-time fact: an
 idle session switches immediately, a busy one queues the request so the
 running turn finishes under the binding it started with.
 """
@@ -153,7 +153,7 @@ async def test_profile_only_change_still_bumps_and_marks(client, app):
     """Same agent, new model, is still a binding change.
 
     The switch now checks the named profile (session model override plan,
-    Task 1), so the row it names has to exist.
+    so the row it names has to exist.
     """
     await _seed(app, "b-prof")
     from primer.model.model_profile import ModelProfile

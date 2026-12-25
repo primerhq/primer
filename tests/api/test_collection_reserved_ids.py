@@ -1,15 +1,6 @@
 """A client cannot create a collection under an id the platform reserves.
 
-``check_collection_id`` checked only the slug format ``[a-z0-9._-]+``, which admits a leading underscore, so ``POST /v1/collections``
-answered 201 for ``_internal_agents`` (an id the internal collections bootstrap materialises) and for ``system`` (the platform wiki)
-whenever those rows did not exist yet: internal collections disabled, or before the boot wrote them. The bootstrap then met a user row
-under its own id. The same check now refuses, on create, every id that starts with ``_internal_`` and the platform wiki's id with a 422
-at ``body.id`` whose ``type`` is ``collection_id_reserved``. The platform writes those rows straight to storage, not through this check
-(``tests/bootstrap/test_reserved_collection_ids_boot.py``); the tool doors are pinned in
-``tests/toolset/test_system_collection_reserved_ids.py``.
-
-Ids are immutable (a PUT needs the stored row and a body id equal to the path id), so only a create can plant one; a row an older install
-already stores under a reserved id stays readable and editable.
+``check_collection_id`` checked only the slug format, which admits a leading underscore. The same check now refuses, on create, every id that starts with ``_internal_`` and the platform wiki's id with a 422.
 """
 
 from __future__ import annotations

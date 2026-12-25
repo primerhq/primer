@@ -4,7 +4,7 @@ Admin can create + list OIDC SSO providers; the ``client_secret`` field
 is a :class:`~pydantic.SecretStr` that pydantic's default JSON dump
 always redacts to ``"**********"`` — these tests assert the plaintext
 secret never appears in a response body. A ``role="user"`` client is
-rejected with 403 on both routes (admin-only per §6.2).
+rejected with 403 on both routes (admin-only).
 """
 
 from __future__ import annotations

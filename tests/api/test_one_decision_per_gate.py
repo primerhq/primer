@@ -1,16 +1,6 @@
 """A human gate takes ONE decision: a second one is refused with 409 ``already_decided``.
 
-Two decisions on one gate, made before the worker claims the row, used to behave by park shape (the #730 review's probe e):
-
-* a GRAPH park (``parked_event_keys`` set) let the flip advance from ``resumable`` and rewrote the gate's leaf, so the second decision replaced the
-  first in ``resume_event_payload(s)`` and the worker ran it, while the second respond-time ``ToolApprovalRecord`` was dropped by the unique index
-  on ``gate_event_key``: the audit named the first decision and the worker ran the second. Both responds answered 202.
-* an AGENT park (single event) refused the second flip (it advances from ``parked`` only) and still answered 202, so a decision that was never
-  applied was reported accepted.
-
-Driven through the real respond routes of an app on ``SqliteStorageProvider`` (the record's unique index is real), the real flip, the real record
-writer and, for what runs, the real ``WorkerPool`` resume of the row the responds left. A retry of the decision that landed (the same payload) is
-still accepted: the respond after a half-applied first attempt is the retry that repairs it.
+Two decisions on one gate, made before the worker claims the row, used to behave by park shape. Driven through the real respond routes of an app on ``SqliteStorageProvider``.
 """
 
 from __future__ import annotations

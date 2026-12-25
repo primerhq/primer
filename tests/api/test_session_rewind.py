@@ -1,6 +1,6 @@
 """REST tests for POST /v1/workspaces/{wid}/sessions/{sid}/rewind.
 
-S1 P2 Task 11. Follows test_session_messages_route.py: a fake workspace
+Follows test_session_messages_route.py: a fake workspace
 supplies read_file + state_path plus the WorkspaceIO append surface the
 marker writer needs.
 

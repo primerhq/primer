@@ -33,7 +33,7 @@ async def test_disabled_after_login_is_unauthenticated_next_request(client, app)
     await client.post("/v1/auth/login", json={"username": "dana", "password": "supersecret"})
     assert (await client.get("/v1/auth/status")).json()["authenticated"] is True
 
-    # Admin disables dana out-of-band (as PATCH /v1/admin/users would, Task 11).
+    # Admin disables dana out-of-band (as PATCH /v1/admin/users would).
     dana = await storage.get("user-dana")
     await storage.update(dana.model_copy(update={"disabled": True}))
 

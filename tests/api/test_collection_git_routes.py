@@ -1,4 +1,4 @@
-"""The git-backed collection REST surface (spec 3.2, 3.4; brief Task 2.3 rulings 1-4).
+"""The git-backed collection REST surface.
 
 A local bare repository created in the test plays the remote (a file URL). The create runs the
 first sync inline (a failing first sync still creates the row, 201, with status=error, never a

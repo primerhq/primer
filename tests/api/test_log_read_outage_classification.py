@@ -1,20 +1,13 @@
-"""Only a workspace OUTAGE is a 503, and an outage is logged once (follow-up asks on #489 and #521, lead 2026-10-08).
+"""Only a workspace OUTAGE is a 503, and an outage is logged once.
 
-``_read_log_bytes`` (the one read of a session's log files) turned EVERY exception into ``WorkspaceUnreachableError``, so a request the
-workspace understood and refused (a path that is a directory, a conflict) read as "the workspace is down", and a plain bug in a backend
-did too. It also logged a full traceback on every read, which for a console polling the messages route every 2 s is a traceback every
-2 s for as long as the outage lasts. Now:
+``_read_log_bytes`` turned EVERY exception into ``WorkspaceUnreachableError``, so a request
+the workspace understood and refused read as "the workspace is down". Now: a missing file
+stays an empty log; a domain error keeps its own status; only transport and OS failures are
+an outage; anything else is a bug and propagates.
 
-* a missing file stays an empty log; a domain error the workspace raised (``BadRequestError``, ``ConflictError``, any ``PrimerError``) keeps
-  its own status; only transport and OS failures (``OSError`` including ``ConnectionError`` and ``PermissionError``, ``TimeoutError``, the
-  runtime client's own errors, aiohttp's) are an outage; anything else is a bug and propagates as one;
-* the runtime client's own error is read by its CODE, never passed on raw (it is a plain ``Exception``: unmapped it is a 500 with a
-  traceback on every poll): ``ENOENT`` is a log that was never written (an empty 200), ``EISDIR`` and ``ENOTDIR`` are a path that is not
-  a file (a 400), and every other code, including one this code has never heard of, is an outage, as a local ``PermissionError`` is;
-* an outage is one (workspace, file): it logs one full traceback until a read of that file is answered again (or five minutes pass), and one
-  short line naming the file for each read after that.
+An outage is one (workspace, file): it logs one full traceback until a read is answered
+again, and one short line for each read after that.
 """
-
 from __future__ import annotations
 
 import logging
@@ -195,7 +188,7 @@ async def test_a_long_outage_logs_again_after_the_window(caplog, monkeypatch) ->
     assert len(_warnings_with_traceback(caplog)) == 2, "a reminder with the traceback once the window has passed"
 
 
-# --- one outage is one (workspace, file), review of PR 521 -------------------------------------------------------------------------
+# --- one outage is one (workspace, file) -------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

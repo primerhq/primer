@@ -2,9 +2,9 @@
 
 The test-only actor middleware turns the X-Test-User header into
 ``request.state.actor`` the way AuthMiddleware does for the cookie and
-bearer paths (Task 2 pins those), so every request here is decided by
+bearer paths, so every request here is decided by
 the same ``person_from_request`` / ``require`` / ``visible_predicate``
-the production routes call. Rows are seeded the way Task 6's access
+the production routes call. Rows are seeded the way the access
 sub-resource will change them: a direct storage write.
 """
 
@@ -103,7 +103,7 @@ def _headers(user: str | None) -> dict[str, str]:
 
 
 async def _grant(provider: _FakeStorageProvider, widget_id: str, access: Access) -> None:
-    """Set a row's access directly, the way Task 6's access sub-resource will."""
+    """Set a row's access directly, the way the access sub-resource will."""
     storage = provider.get_storage(_Widget)
     row = await storage.get(widget_id)
     row.access = access

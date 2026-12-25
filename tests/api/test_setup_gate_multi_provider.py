@@ -1,18 +1,6 @@
-"""The setup gate's "LLM provider responds" predicate judges the
-provider the DEFAULT profile names, not whichever row the storage lists first.
+"""The setup gate's "LLM provider responds" predicate judges the provider the DEFAULT profile names, not whichever row the storage lists first.
 
-The stuck shape this closes (audit G13, finding G13-09): a multi-provider
-install where the first-listed row is dead but a later row is the one the
-default profile (``default_profile_id`` - what the seeded agents bind to)
-runs under. The old first-row-only probe held "Enter Primer" out on a
-provider that is not the deployment's default, and the wizard offers no way
-past it (it can create/update rows, never delete or reorder).
-
-The probe is monkeypatched (the module-level name setup.py imported) so none
-of these tests needs a network, a real LLM, or Postgres: the neighbouring
-setup-state tests run on the in-memory ``client``/``app`` fixtures, and the
-fake storage's list order is insertion order, so "first row" is exactly the
-row created first here.
+The probe is monkeypatched so none of these tests needs a network, a real LLM, or Postgres.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""REST tests for /v1/web_search_providers — Task 6.1 covers the CRUD
+"""REST tests for /v1/web_search_providers: covers the CRUD
 half (POST/GET/PUT/DELETE/list) + reserved-id guards + cascade-block.
 Tasks 6.2 and 6.3 append test classes for the singleton routes and
 the _test / _types extras."""

@@ -1,6 +1,6 @@
 """HTTP-surface tests for the admin Users CRUD router (/v1/admin/users).
 
-Task 12 bugfix: the router used to be built on ``make_crud_router``,
+The router used to be built on ``make_crud_router``,
 which validated the raw request body as a full ``User`` (requiring
 ``id``, ``created_at``, and a pre-hashed ``password_hash``) and leaked
 ``password_hash`` via ``response_model=User``. These tests exercise the

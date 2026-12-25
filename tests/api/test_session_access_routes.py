@@ -1,21 +1,6 @@
 """Access gates on the session REST surface.
 
-A session inherits the access of the workspace it lives in, and the rank rule
-of the routes that act on a session (the caller ranks at least as high as its
-creator, or it is their own) is replaced by that access check: a stranger to
-the workspace answers the session's missing-row 404 on every route, a holder
-of a level below the route's need answers 403 with the level named, and a
-holder of the level acts. There is no own-session bypass any more: a creator
-whose grant is revoked loses access. Admins and the system principal clear
-every gate; the approver spec of a tool-approval gate still runs on top of
-the access gate.
-
-Runs against the real routes and the real auth middleware (the house pattern
-of tests/api/test_session_steer_restart_rank.py): ``client`` is the first
-registered user (an admin); the other clients are user-role accounts the
-admin creates. Workspaces and sessions are seeded the way the routes read
-them: direct storage writes; the fake registry behind the app serves the
-backend side.
+A session inherits the access of the workspace it lives in, and the rank rule is replaced by that access check: a stranger to the workspace answers the session's missing-row 404 on every route, a holder of a level below the route's need answers 403 with the level named, and a holder of the level acts.
 """
 
 from __future__ import annotations

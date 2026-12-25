@@ -1,20 +1,6 @@
-"""Review 2026-11-23 finding 4.7: an MCP session must be bound to the
-credential that opened it.
+"""An MCP session must be bound to the credential that opened it.
 
-The SDK's per-session owner check compares
-``authorization_context(scope["user"])`` against the session owner, and an
-unbound owner is ``None`` for every caller -- so before the fix any
-authenticated principal who learned another's ``Mcp-Session-Id`` could
-DELETE it (ending the other party's session) or drive it. The gate now sets
-``scope["user"]`` to a synthetic SDK user keyed on the opening credential
-(cookie: the user id, bearer token: the token row id), so a foreign
-credential's request on a session it does not own is answered exactly as
-if the session did not exist (404), while the owner keeps working. The
-binding relies on the SDK's ``AuthenticatedUser``/``AccessToken`` classes,
-which the installed mcp SDK exposes only in the internal
-``mcp.server.auth.middleware.bearer_auth`` module (no public principal
-API); if that import degrades the gate fails closed -- it refuses the
-session with 503 instead of serving one it cannot bind.
+The SDK's per-session owner check compares ``authorization_context(scope["user"])`` against the session owner, and an unbound owner is ``None`` for every caller. The gate now sets ``scope["user"]`` to a synthetic SDK user keyed on the opening credential.
 """
 
 from __future__ import annotations

@@ -1,12 +1,6 @@
-"""Embedding provider discovery lists a Gemini key's embedding models (platform revamp, design 13.2).
+"""Embedding provider discovery lists a Gemini key's embedding models.
 
-``POST /v1/embedding_providers/_discover_models`` answered 400 "live model discovery is not supported for embedding provider
-'gemini'": only ``openai`` had a branch. Gemini's ListModels names the methods each model supports, so the catalogue that backs
-the LLM form (``generateContent`` models) also backs the embedding form (``embedContent`` models): one probe, two methods.
-
-Google is mocked with respx at the HTTP boundary (the key needs a real account); no key here is real. The pins that no probe
-echoes a credential (the configured key, a Base URL password) are ``test_probe_errors_do_not_echo_the_key.py`` and
-``test_probe_errors_do_not_echo_credentials.py``; the Gemini LLM probe is in both, and this file adds the embedding route's own.
+Gemini's ListModels names the methods each model supports, so the catalogue that backs the LLM form also backs the embedding form: one probe, two methods.
 """
 
 from __future__ import annotations

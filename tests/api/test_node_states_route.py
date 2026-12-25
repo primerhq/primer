@@ -280,7 +280,7 @@ async def test_node_states_404_for_unknown_run(
 
 
 # ---------------------------------------------------------------------------
-# 01a08bfb item 1: only "no state file yet" may read as a board of pending
+# only "no state file yet" may read as a board of pending
 # nodes. A crashed/unreadable run must not look identical to one that has not
 # started, or an operator waits indefinitely on something already dead.
 # ---------------------------------------------------------------------------

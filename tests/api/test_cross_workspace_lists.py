@@ -1,4 +1,4 @@
-"""The cross-workspace lists filter in storage by the caller's readable workspaces (access-control P2 Task 5, Review Focus 4).
+"""The cross-workspace lists filter in storage by the caller's readable workspaces.
 
 ``GET /v1/sessions``, ``POST /v1/sessions/find``, ``GET /v1/sessions/recent``, ``GET /v1/yields/pending``, ``GET /v1/external_tool_calls`` and
 ``GET /v1/tool_approval/records`` answer a non-admin only the rows of workspaces they read (owner, grant or public), an admin everything. The filter

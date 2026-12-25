@@ -1,4 +1,4 @@
-"""Spec 2.4 workspace template env: a template or override env value may be
+"""Workspace template env: a template or override env value may be
 ``${secret:NAME}``, resolved when the workspace starts, for the creator; a
 name the creator may not use fails closed, naming the secret. Only the live
 backend gets the value - the template object the caller held (and with it

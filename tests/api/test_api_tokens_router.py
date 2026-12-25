@@ -1,4 +1,4 @@
-"""CRUD router for /v1/auth/tokens — Spec §7.
+"""CRUD router for /v1/auth/tokens.
 
 Cover:
 * POST returns plaintext exactly once + the row never re-emits it from GET

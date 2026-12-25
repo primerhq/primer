@@ -1,18 +1,6 @@
 """Shipped config examples must parse into supported runtime settings.
 
-C2 defect: the top-level ``vector_store:`` block shipped in
-``config.example.yaml``, the docker entrypoint and the release workflow
-was silently dropped by ``AppConfig`` (``extra="ignore"``) -- an operator
-selecting pgvector through a shipped example got a "successful" startup
-with the setting vanishing at parse time. This probe is the red-first
-acceptance test: every top-level key a shipped config emits must be a
-field ``AppConfig`` actually reads. A key that vanishes with no runtime
-effect is a contract violation.
-
-Covers the brief's "Parsing: every shipped config example (source,
-container, release-generated) parses into an observable, supported
-runtime setting" and "No release artifact emits a field that AppConfig
-silently drops".
+Every top-level key a shipped config emits must be a field ``AppConfig`` actually reads. A key that vanishes with no runtime effect is a contract violation.
 """
 
 from __future__ import annotations

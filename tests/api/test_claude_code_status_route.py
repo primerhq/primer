@@ -1,4 +1,4 @@
-"""The claude_code discovery branch and the runtime_status route (the claude_code plan, task 2).
+"""The claude_code discovery branch and the runtime_status route.
 
 Discovery probes the CLI on the host this worker runs on (child_env scrubbed,
 pass_env passed through) and answers the three model aliases; the route serves

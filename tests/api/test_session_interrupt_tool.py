@@ -1,15 +1,6 @@
-"""Stop (interrupt) as a system tool: ONE code path with the REST route (task 01a10871).
+"""Stop (interrupt) as a system tool: ONE code path with the REST route.
 
-``POST /v1/workspaces/{wid}/sessions/{sid}/interrupt`` and ``workspaces__interrupt_workspace_session`` both call
-``primer.workspace.session_factory.interrupt_session`` (the route's body, moved there as Cancel's was). So this file runs the SAME table
-of session states through BOTH surfaces and requires the same outcome from each: what the answer is, whether a Stop is recorded on the
-row, and whether the bus key went out. The six route tests in ``test_session_interrupt.py`` are unchanged and stay the proof that the
-move kept the route's behaviour.
-
-The tool is built the way the app builds it, over the same storage and bus as the route, with NO scheduler and NO claim engine: a Stop
-needs neither, so the tool must not answer "unavailable" the way the session-creating tools do. The tool's caller acts as the workspace's
-owner (access-control P2 T6: the run's person needs full on the workspace, asked before the row lookup), and the self-stop's ToolContext
-names that owner as its initiator.
+``POST /v1/workspaces/{wid}/sessions/{sid}/interrupt`` and ``workspaces__interrupt_workspace_session`` both call ``primer.workspace.session_factory.interrupt_session``. This file runs the SAME table of session states through BOTH surfaces.
 """
 
 from __future__ import annotations

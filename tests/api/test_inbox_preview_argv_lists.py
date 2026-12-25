@@ -1,24 +1,15 @@
 """A list of strings is a command line, and the Inbox preview scrubs it as one.
 
-The scrubber's flag rules look at TEXT: ``mysql ... -phunter2``, ``curl -u admin:hunter2``, ``deploy --pass hunter2``. A tool whose command is an argv
-array (``["mysql", "-u", "root", "-phunter2"]``) was walked member by member, so each rule saw one word and none matched: the password sat in the
-preview in the clear. The same list in a JSON string, in a list of commands, or as the whole ``arguments`` leaked the same way.
+The scrubber's flag rules look at TEXT. A tool whose command is an argv array was walked
+member by member, so each rule saw one word and none matched: the password sat in the
+preview in the clear.
 
-Safe by construction. Two earlier designs let the line pass REPLACE a word's scrub, and each leaked something main's per-member scrub hid
-(shlex quoting; then a joined-line version that lost the quoted-value rules, and a string fallback built from the line alone). Now:
+Safe by construction: every word of the list is the FLOOR (the member-by-member walk's
+result), and the words are also joined into one line and scrubbed ONCE with a
+length-preserving mark, so the line pass can only hide MORE than the floor.
 
-* every word of the list is the FLOOR: exactly what the member-by-member walk always gave it (``_redact`` of the member), and nothing else is ever shown for it;
-* the words are also joined into one line (``\x1f`` between them, a word with spaces and no quote wrapped in single quotes, the quotes of a word with no space swapped
-  for private-use stand-ins) and scrubbed ONCE with a length-preserving mark (``_scrub_text(line, mark)``: every replacement becomes as many marks as it replaced);
-* a word whose marks in the line are not the marks its own text gets alone was found to hold a secret only because of its neighbours: it is shown as the literal
-  ``<redacted>``, never as text derived from the line. So the line pass can only hide MORE than the floor, whatever it finds, and the result is always a list;
-* the work is bounded by construction: only the words that fit in ``_REDACT_MAX_TEXT`` characters of line are taken (the rest are counted in ``<N more>``), and every
-  character handed to the scrubber was charged to the walk's shared budget.
-
-Kept limits, on purpose: a list of fewer than two members, or with no string in it, is walked member by member (there is no program word for a flag rule to hang on).
-The accepted false positives of the text rules (``find /var/lib/mysql -print``, ``--no-password db``, ``--password-stdin registry``) apply to a list in the same way.
+A list of fewer than two members, or with no string in it, is walked member by member.
 """
-
 from __future__ import annotations
 
 import json

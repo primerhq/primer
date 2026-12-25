@@ -1,12 +1,8 @@
-"""The sign-in throttle is not defeated by fresh usernames or IPv6 addresses, and change-password is throttled (review of gaps-security, GS-15, GS-40).
+"""The sign-in throttle is not defeated by fresh usernames or IPv6 addresses, and change-password is throttled.
 
-* An IPv6 client is keyed on its /64: a host rotating addresses inside one /64 shares ONE key per username (it used to get five free attempts per address).
-* A per-address budget counts the FAILED logins of one address across every username (``LOGIN_ADDRESS_FREE_ATTEMPTS``): spraying one password at many
-  usernames hits a 429 although each (username, address) key was fresh. A success gives its attempt back, so people behind one office address who sign in
-  correctly never use the budget up.
-* ``POST /v1/auth/change-password`` verifies ``current_password``: it runs through its own throttle keyed on the user id (a stolen session or token was an
-  unthrottled password oracle).
-Characterization: the per-(username, address) rule of ``tests/api/test_login_throttle.py`` is unchanged.
+* An IPv6 client is keyed on its /64.
+* A per-address budget counts the FAILED logins of one address across every username.
+* ``POST /v1/auth/change-password`` runs through its own throttle keyed on the user id.
 """
 
 from __future__ import annotations

@@ -1,14 +1,6 @@
 """The routes that write an ``ExternalToolCall`` status cannot overwrite a terminal row.
 
-Two writers here: ``POST /v1/sessions/{sid}/yields/{tcid}/cancel`` (``flip_external_row``, ``cancelled``) and the read
-surface's lazy timeout (``sweep_expired``, ``timed_out``, run by every GET list). Each used to write the whole row
-from a snapshot it had read, so losing a race to a steer result overwrote ``completed``. Each race holds the LOSER at
-its write (``tests/_support/held_write.py``), runs the winner (the steer carrying the result) to completion, then
-releases it.
-
-The app runs on a REAL SQLite storage: the in-memory fakes hand back the stored object itself, so a writer's
-mutation of its snapshot would be visible to the other side before any write and the race could not happen. The
-function-level races and the helper's own tests are in ``tests/session/test_external_row_guarded_writes.py``.
+Each used to write the whole row from a snapshot it had read, so losing a race to a steer result overwrote ``completed``. Each race holds the LOSER at its write.
 """
 
 from __future__ import annotations
@@ -314,15 +306,7 @@ async def test_the_sweep_moves_on_past_a_rejected_row_that_is_gone_before_its_re
 async def test_the_first_of_an_instruction_cancel_and_a_steer_result_decides_the_call_and_every_record_agrees(
     app, client, wsr, sp, monkeypatch, first: str,
 ) -> None:
-    """GS-6 ruling (the "PR-6c" reorder: the instruction's cancel decides on the park first). An instruction steer (R_i)
-    cancels the pending call ``tc-1`` while a steer carrying its result (R_s) races it. Whoever takes the park first decides,
-    and the park and the call's row agree.
-
-    * instruction first: R_i's park flip lands and R_i is held at its ``cancelled`` row write while R_s runs. R_s answers 409
-      ``already_decided`` and writes nothing; released, R_i answers 200 and the row is ``cancelled``.
-    * steer first: R_s's park flip lands and R_s is held at its ``completed`` row write while R_i runs. R_i's cancel is refused
-      by the park: R_i answers 409 ``already_decided``, publishes no cancel and writes no row; released, R_s answers 200 and the
-      row is ``completed`` with the result."""
+    """An instruction steer cancels the pending call while a steer carrying its result races it. Whoever takes the park first decides."""
     bus = _RecordingBus()
     app.state.event_bus = bus
     wid = await _parked_external_session(client, wsr, sp)
@@ -466,7 +450,7 @@ async def test_an_instruction_steer_that_cancels_both_calls_of_a_graph_park_keep
 async def test_two_instruction_steers_that_read_one_graph_park_the_first_takes_both_calls_and_the_second_cancel_gets_409(
     app, client, wsr, sp, monkeypatch,
 ) -> None:
-    """GS-6 ruling (park first; ticket 01a122cc-effa's leaves). Two instruction steers read the same graph park. Steer A takes both calls at the park
+    """Park first. Two instruction steers read the same graph park. Steer A takes both calls at the park
     (each cancel its own leaf), lands tc-g1's row and is held at its write of tc-g2's (the rows are cancelled in id order). Steer B then cancels tc-g2,
     the one row still pending: the park already holds A's decision for it, so B's cancel is refused, B answers 409 ``already_decided`` and writes
     nothing. Released, A cancels tc-g2's row; both rows and both leaves say cancelled."""
@@ -533,7 +517,7 @@ async def _seed_external_park(sp, wid: str, waits: list[tuple[str, str, str]], *
 
 
 async def test_an_instruction_steer_that_cancels_three_calls_of_a_graph_park_keeps_three_cancelled_leaves(app, client, wsr, sp) -> None:
-    """#707 review round 2, N3. THREE pending calls: each further cancel wake re-reads the row, so the third keeps the second's leaf as the second kept
+    """THREE pending calls: each further cancel wake re-reads the row, so the third keeps the second's leaf as the second kept
     the first's, and every cancel names the park the route read."""
     bus = _RecordingBus()
     app.state.event_bus = bus
@@ -556,7 +540,7 @@ async def test_an_instruction_steer_that_cancels_three_calls_of_a_graph_park_kee
 
 
 async def test_an_instruction_steer_does_not_wake_a_park_that_no_longer_waits_on_a_cancelled_call_after_the_re_read(app, client, wsr, sp) -> None:
-    """#707 review round 2, N1 (the steer variant of probe N2g). After the first cancel's wake and publish, the graph re-parked on ANOTHER entry that
+    """After the first cancel's wake and publish, the graph re-parked on ANOTHER entry that
     shares the second call's raw id under another key (n3's ask_user under ``call_0``). The re-read park does not wait on the second call any more, so
     its cancel is not woken or published: landing there would have the resume answer n3's question with the cancel (a key that names no pending
     entry selects by the raw id)."""

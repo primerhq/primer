@@ -1,25 +1,9 @@
 """The wire error shape of the console-facing refusals.
 
-The problem handler reduces an object ``detail`` to the envelope's string ``detail``
-(primer/api/errors.py ``_detail_from_mapping``): it prefers a ``message`` key and
-falls back to the machine code. The auth gate and the API-token routes carried no
-``message``, so the wire ``detail`` was the bare code ("auth_required",
-"forbidden_role", "scope_required", "approver_mismatch", "invalid_credentials"); the
-API-token refusals answered raw application/json ``{"code", "message"}`` outside the
-problem+json envelope (no type, no title, no request id); and the two
-subsystem-inactive 503s put the problem's own type/title keys inside the detail dict,
-so the wire detail was the status title and the reason sat in extensions.title, where
-no reader looks.
-
-These pin the wire contract per code family: the detail is a sentence, the machine
-code stays in extensions for machine consumers, the token refusals ride the
-problem+json envelope, and the 503s name the registry while keeping the
-/errors/subsystem-inactive type URI. RED at the base commit (the shapes are the
-bare-code / raw-json ones); GREEN once the message rides with the refusal.
-
-Audit: /var/tmp/revamp/audit/G15.md.
+The auth gate and the API-token routes carried no ``message``, so the wire ``detail`` was
+the bare code. These pin the wire contract per code family: the detail is a sentence, the
+machine code stays in extensions.
 """
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone

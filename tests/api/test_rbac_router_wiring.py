@@ -18,7 +18,7 @@ from primer.model.user import User
 
 @pytest.mark.asyncio
 async def test_admin_route_admin_ok_user_forbidden_feature_ok(client, app):
-    # First registration => role='admin' (register handler, Task 2).
+    # First registration => role='admin' (register handler).
     r = await client.post(
         "/v1/auth/register",
         json={"username": "testuser", "password": "testpassword"},

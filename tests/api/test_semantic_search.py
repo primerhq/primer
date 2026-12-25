@@ -41,9 +41,9 @@ async def test_ssp_crud_round_trip_redacts_secrets(client):
 
 @pytest.mark.asyncio
 async def test_ssp_pgvectorscale_create_with_core_fields_only_round_trips(client):
-    """Platform wave P3 follow-up: a pgvectorscale create submitting
+    """A pgvectorscale create submitting
     only the 5 core connection fields (exactly what GET /ssp/_types'
-    minimal form renders per platform wave P3) must succeed and come
+    minimal form renders) must succeed and come
     back typed pgvectorscale, not silently coerced to pgvector by the
     union's smart-resolution (which used to 422 this exact request)."""
     body = {
@@ -108,7 +108,7 @@ async def test_ssp_delete_without_refs_succeeds(client):
 
     The richer cascade-block end-to-end test (where a Collection
     references the SSP and DELETE /v1/ssp/{id} must return 409) arrives
-    in Task 5 once Collection.search_provider_id exists, and in Task 9
+    once Collection.search_provider_id exists, and later
     (E2E journey).
     """
     body = _ssp_body("ssp-cb-1")

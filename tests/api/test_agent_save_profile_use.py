@@ -1,4 +1,4 @@
-"""An agent or graph may name only a profile its SAVER may use (access-control P4 Task 4, plan Decision 4).
+"""An agent or graph may name only a profile its SAVER may use.
 
 An unusable profile answers exactly like a missing one (422 ``model_profile_not_found``). An unchanged reference is not re-checked, so an
 edit by a full grantee checks the grantee on what the edit ADDS. The tools answer as the routes do.

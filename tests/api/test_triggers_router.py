@@ -1,6 +1,6 @@
-"""Tests for the triggers REST router — Spec §10, Plan Phase 7.
+"""Tests for the triggers REST router.
 
-Covers the public scenarios called out in the Phase 7 plan:
+Covers the public scenarios:
 
 * POST /v1/triggers with kind=delayed  → 201
 * POST /v1/triggers with kind=scheduled → 201
@@ -407,7 +407,7 @@ async def test_fire_now_returns_fire_id_and_results(client):
 async def test_failed_delivery_populates_the_subscription_fields_the_ui_renders(
     client, monkeypatch,
 ):
-    """01a08bfb item 2, over the REST surface triggers.jsx actually reads.
+    """Over the REST surface triggers.jsx actually reads.
 
     The subscriptions table renders ``sub.last_fired_at`` and
     ``sub.last_fire_error``, but nothing in primer/ ever wrote them, so
@@ -479,7 +479,7 @@ async def test_fire_now_disabled_trigger_keeps_the_row(client):
     # behind the list's back), not a disabled fire. Pin the row-survives half so
     # a change that deletes or 404s a disabled trigger on fire is caught (the
     # #739 r1 nit: the instruction shorthand "disabled fire -> row disappears"
-    # does not match the real server; ticket 01a1296a).
+    # does not match the real server).
     r = await client.post(
         "/v1/triggers",
         json=_delayed_body(slug="fire-disabled-stays", name="D", enabled=False),

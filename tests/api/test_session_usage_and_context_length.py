@@ -1,5 +1,5 @@
 """REST tests for the `usage` / `context_length` fields on
-GET /v1/sessions/{id} (01a052a5 item 2 - the console's context meter).
+GET /v1/sessions/{id} (the console's context meter).
 
 Both fields were computed but never served: session_usage() (primer/
 session/usage.py) only had one caller (tap.py's build_usage_frame, itself

@@ -2276,7 +2276,7 @@ class TestDiagnosticEndpoint:
         )
         assert resp.status_code == 422
 
-    # A-06 (architecture review 2026-10-08): the whitelist used to look at the FIRST token only while the whole string
+    # the whitelist used to look at the FIRST token only while the whole string
     # ran through a shell, so any whitelisted head could carry a second command. Every payload below chains, expands,
     # redirects, pipes or breaks the line after a whitelisted head; none may reach the backend.
     SHELL_PAYLOADS = [
@@ -2529,13 +2529,13 @@ class TestWorkspacesToolsetRegistration:
         # 28 minus watch_files + invoke_graph (moved to workspace_ext) = 26,
         # plus workspace_tap (the workspace tap MCP drain tool) = 27, plus
         # restart_workspace_session = 28, plus interrupt_workspace_session
-        # (task 01a10871, Stop as a system tool) = 29, plus
+        # (Stop as a system tool) = 29, plus
         # read_workspace_session_messages = 30, plus
         # find_sessions = 31, plus list_workspace_provider_choices
-        # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
+        # = 32, plus list_my_sessions
         # and message_session = 34, plus update_workspace
-        # (workspaces-as-pets design, Task 1) = 35, plus get_remote_machine
-        # (remote workspace provider, task 9) = 36.
+        # (workspaces-as-pets design) = 35, plus get_remote_machine
+        # (remote workspace provider) = 36.
         assert len(names) == 36
         assert "create_workspace_session" in names
         assert "cancel_workspace_session" in names

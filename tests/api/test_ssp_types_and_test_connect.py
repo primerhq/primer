@@ -1,6 +1,6 @@
 """GET /v1/ssp/_types and the two SSP test-connect routes.
 
-Both close out platform wave P2 addendum C's recommendations: a form-
+Both close out the recommendations: a form-
 metadata route for the register dropdown, and a reachability probe
 that does NOT run VectorStoreProvider.initialize()'s schema/extension
 DDL (a real test-connect must not mutate the target database).

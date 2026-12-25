@@ -1,4 +1,4 @@
-"""GET /v1/llm_providers/{provider_id}/model_settings: publish a provider's settings catalogue (PMS task 5).
+"""GET /v1/llm_providers/{provider_id}/model_settings: publish a provider's settings catalogue.
 
 The route returns the wire's catalogue plus the provider type, its flavor and the universal
 reasoning levels; the ``@route_tool`` twin answers the same object through the application, so the

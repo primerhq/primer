@@ -1,12 +1,6 @@
-"""A decision names the gate it answers, not only the raw provider tool_call_id (console review C-033, ticket 01a11f52-9d98).
+"""A decision names the gate it answers, not only the raw provider tool_call_id.
 
-A provider repeats its tool_call_id across rounds ("call_0" in round 1 and again in round 3), and the approval / ask_user event key is built
-from that raw id. A card left open from round 1 therefore decided whatever gate was pending under the same id later. Every approval and
-ask_user park now carries a ``gate_id`` minted when the gate is created (``resume_metadata.gate_id``); the pending responses serve it, the
-respond routes take it back, and a respond naming a gate that is no longer the pending one is a 409 ``approval_stale`` that moves nothing.
-
-A respond with no ``gate_id`` is still accepted (clients that predate the token), logged once without arguments and counted, so the flip to a
-422 can be scheduled after one release. A token that is not a gate id is a 422.
+A provider repeats its tool_call_id across rounds. Every approval and ask_user park now carries a ``gate_id`` minted when the gate is created; a respond naming a gate that is no longer the pending one is a 409 ``approval_stale`` that moves nothing.
 """
 
 from __future__ import annotations

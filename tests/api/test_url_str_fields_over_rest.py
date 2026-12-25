@@ -1,6 +1,6 @@
-"""Over REST on a real SQLite store: the remaining stored url fields serve their userinfo password masked (ticket 01a1294c, the 01a11d32 remainder).
+"""Over REST on a real SQLite store: the remaining stored url fields serve their userinfo password masked.
 
-The MCP toolset ``config.url`` and the OIDC ``discovery_url`` are plain ``str`` (a URL is compared and keyed as typed, and a git URL may be a ``file://`` under the operator opt-in), so neither is an ``HttpUrl``; the OpenRouter ``app_url`` is an ``HttpUrl | None``. All three used to serve ``user:password@`` in clear next to a masked secret. They serve ``user:**********@`` now: a GET masks the password, a python-mode dump and the stored row keep the real URL, a full-replace PUT of the served body puts the stored credential back for the same origin and user only, a PUT that moves the origin with the mask is a 422 and stores nothing, and a POST carrying the served mask is a 422.
+All three used to serve ``user:password@`` in clear next to a masked secret. They serve ``user:**********@`` now.
 """
 
 from __future__ import annotations

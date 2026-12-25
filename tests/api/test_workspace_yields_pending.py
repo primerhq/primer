@@ -409,7 +409,7 @@ class TestListPendingYields:
 
     @pytest.mark.asyncio
     async def test_ask_user_response_schema_is_returned(self, client, sp) -> None:
-        """UX reconcile wave 5: response_schema (a real, jsonschema-
+        """response_schema (a real, jsonschema-
         enforced _AskUserArgs field, already returned by the dedicated
         GET .../ask_user/pending route) used to be dropped by this
         aggregate route's own hand-built resume_metadata dict, so a
@@ -1195,7 +1195,7 @@ class TestApprovalPreview:
 
 
 class TestApprovalPreviewScrubsWhatItShows:
-    """Round 2 of the PR 503 review: a credential must not ride in the preview under a harmless key, in a header pair, in a command line,
+    """A credential must not ride in the preview under a harmless key, in a header pair, in a command line,
     in a JSON string, or in a raw-text argument. The preview is shoulder-surfing protection (the card shows values to the person deciding),
     not access control: "show all" and the session's own pending-yields route still return the whole call."""
 

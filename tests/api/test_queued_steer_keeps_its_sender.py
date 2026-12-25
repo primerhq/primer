@@ -1,4 +1,4 @@
-"""A REST steer queued behind an open turn keeps its sender (access-control spec 13 Q1; P2 gap 1).
+"""A REST steer queued behind an open turn keeps its sender.
 
 A steer that finds a turn open is stored to the queue by the route itself. The queued row must carry the person who
 sent it (``attribution["by"]``), so the drain that realizes it later arms the turn as that person: a full-access peer's

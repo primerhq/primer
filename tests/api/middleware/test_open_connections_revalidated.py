@@ -1,19 +1,15 @@
-"""A connection that is ALREADY open is cut off when its account stops being valid (security ticket 01a11b97).
+"""A connection that is ALREADY open is cut off when its account stops being valid.
 
-``AuthMiddleware`` read the user once, when a request or WebSocket opened. Nothing looked again, so disabling a compromised account, bumping
-its ``session_epoch`` (sign-out-everywhere), revoking its API token or demoting it left every connection that account already held fully
-alive: the terminal WebSocket (a real shell), the tap SSE stream, an MCP streamable-HTTP GET stream. A disabled account kept its shell.
+``AuthMiddleware`` read the user once, when a request or WebSocket opened. Nothing looked
+again, so disabling a compromised account left every connection that account already held
+fully alive: a disabled account kept its shell.
 
-The middleware now runs a bounded watcher beside any request that outlives ``auth.revalidate_interval_s`` (default 5 s): it re-reads the
-user (and the API token for a bearer connection) from storage, which works across API processes without a bus, and when the account is
-disabled or gone, its ``session_epoch`` moved (cookie sessions), its role changed, or its API token was revoked or expired, it cancels the
-downstream app and ends the connection: a WebSocket closes 4401 ``auth_revoked``; an HTTP stream is completed cleanly. A request that
-finishes before the first interval never has a watcher (no extra read). A storage error is tolerated for a bounded number of checks, then
-fails closed. ``revalidate_interval_s = 0`` turns the watcher off. The per-request path is unchanged.
+The middleware now runs a bounded watcher beside any request that outlives
+``auth.revalidate_interval_s``: when the account is disabled or gone, it cancels the
+downstream app and ends the connection.
 
-Each test body is bounded: a stream that does not end fails in seconds, it does not hang the suite.
+Each test body is bounded: a stream that does not end fails in seconds.
 """
-
 from __future__ import annotations
 
 import asyncio
@@ -420,13 +416,9 @@ async def _happens(event: asyncio.Event, what: str, seconds: float = WITHIN) -> 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 async def test_cancelling_the_request_cancels_the_app_beneath_the_watcher(probed) -> None:
-    """The watcher runs the app in a task of its own; the server cancelling the request (a client that went away) must reach it.
+    """The watcher runs the app in a task of its own; a cancellation must reach it.
 
-    Event-driven, not timed. The app is a handler parked on an event that is never set, so a cancellation reaches it at that one await and nowhere
-    else; the test cancels the request only after (1) the handler is running and (2) the watcher has re-read the account at least once, i.e. it is
-    past its first interval. The previous version cancelled after a fixed sleep and watched a STREAMING body for the ``CancelledError``: when the
-    cancellation landed while the stream's task was inside a ``send`` (not in the generator's ``sleep``), the app WAS cancelled but the generator
-    was merely abandoned at its ``yield`` and never saw a ``CancelledError``, so the test failed about once in sixty runs.
+    Event-driven, not timed: the test cancels the request only after the handler is running and the watcher has re-read the account.
     """
     _, other_cookie = await _cookies(probed)
     users = probed.state.storage_provider.get_storage(User)

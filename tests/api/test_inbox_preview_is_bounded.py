@@ -1,28 +1,15 @@
-"""The Inbox preview cannot stall the poll (PR 503 round 3: a server-freeze regression found in review).
+"""The Inbox preview cannot stall the poll.
 
-``GET /v1/yields/pending`` is polled by every open console and runs synchronously on the event loop. Its previews scrub text with regular
-expressions, and the first version of the scrubber had patterns that are quadratic (``(?<!\\w)[\\w.\\-]*WORDS[\\w.\\-]*`` starts a scan after every ``.``
-or ``-`` and backtracks two nested stars; the JWT pattern rescans every run; ``_one_line``'s leading ``\\s*`` rescans every space of a run), and the ask/wait
-``prompt`` was scrubbed BEFORE it was bounded: ``"token" * 8000`` took seconds, 200 000 characters took minutes, and the whole server was
-blocked for that long on every poll by one parked session.
+``GET /v1/yields/pending`` is polled by every open console and runs synchronously on the
+event loop. Its previews scrub text with regular expressions, and the first version had
+patterns that are quadratic, and the prompt was scrubbed BEFORE it was bounded.
 
-Three defences, each pinned here:
+Three defences, each pinned here: every pattern is linear, text is bounded BEFORE it is
+scrubbed, and the route hands the scrubber a bounded amount of text for a hostile row.
 
-* every pattern is linear (``test_every_scrub_step_is_linear_on_hostile_text``: 40 000 characters of each hostile shape in milliseconds; the
-  work is done in a forked child with a hard kill, so a regression fails in seconds instead of hanging the suite);
-* text is bounded BEFORE it is scrubbed (the prompt) and a whole walk has a total character budget (``_approval_preview`` on many large
-  strings);
-* the route itself hands the scrubber a bounded amount of text for a hostile row.
-
-Time is a BACKSTOP in this file, never the check. A loaded shared runner takes 100 times longer than an idle machine over a few milliseconds of
-work (CI measured 1.27 s for a route answer that takes about 30 ms), so a tight wall-clock bound is a flake. What is pinned is the WORK (the
-characters the scrubber is handed, counted by a spy) and, for the regex steps, the growth: a linear pattern needs about 10 ms for these inputs, a
-quadratic one tens of seconds, and ``_LINEAR_BACKSTOP_S`` sits two orders of magnitude above the first and well below the second.
-
-The preview also never shows a credential used as a NAME: argument keys (the ``key=`` prefix and ``argument_keys``) and nested keys are scrubbed
-like values, and a container cut at its member cap says how many members it left out.
+Time is a BACKSTOP, never the check: what is pinned is the WORK (the characters handed
+to the scrubber) and, for the regex steps, the growth.
 """
-
 from __future__ import annotations
 
 import multiprocessing

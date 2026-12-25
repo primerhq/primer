@@ -1,4 +1,4 @@
-"""Review 2026-11-23 6.11: the webhook HMAC signs the body only, so a captured signed request replays indefinitely.
+"""The webhook HMAC signs the body only, so a captured signed request replays indefinitely.
 
 The signed ``X-Primer-Timestamp`` (unix seconds) now covers the raw body:
 ``X-Primer-Signature: sha256=<hex>`` is the HMAC-SHA256 of ``"<ts>\\n<raw body>"``
@@ -192,7 +192,7 @@ def test_the_verifier_still_accepts_body_only_and_refuses_when_legacy_is_off():
 
 
 # ---------------------------------------------------------------------------
-# Round 1 (review 2026-11-23 lane J): C1, I1, I2, M4
+# Round 1: C1, I1, I2, M4
 # ---------------------------------------------------------------------------
 
 

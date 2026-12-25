@@ -1,4 +1,4 @@
-"""Deleting a workspace whose machine is offline (spec 2026-12-22-remote-workspace-provider-design, 5.6 and 5.9).
+"""Deleting a workspace whose machine is offline.
 
 A plain delete must leave the workspace and its sessions exactly as they were; only ``forget`` drops the row (the files stay on
 the machine). The backend here stands for a remote one: ``check_reachable`` and ``destroy`` raise ``MachineOfflineError`` when

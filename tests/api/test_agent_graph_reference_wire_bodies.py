@@ -1,12 +1,6 @@
-"""The 409 bodies of the agent and graph reference blocks, pinned byte for byte (finding A-09; the lead asked for wire goldens).
+"""The 409 bodies of the agent and graph reference blocks, pinned byte for byte.
 
-``tests/api/test_agent_graph_delete_references.py`` asserts the status and the ``detail`` sentence. This pins the WHOLE response of each
-refusal (status, content type and the raw RFC 7807 body, key order included), so a change to the envelope, the error type or the wording a
-client or the console reads shows up here. The system tools answer the same sentence (``tests/toolset/test_system_agent_graph_references.py``).
-
-Unlike ``test_rest_validator_wire_bodies.py`` these bodies did not exist before the change (the delete used to answer 204), so there is no
-before/after capture: ``GOLDEN`` was taken from the first green run of these exact requests and is the contract from here on. The one
-volatile part, the per-request id, is normalised.
+This pins the WHOLE response of each refusal (status, content type and the raw RFC 7807 body, key order included).``GOLDEN`` was taken from the first green run of these exact requests.
 """
 
 from __future__ import annotations

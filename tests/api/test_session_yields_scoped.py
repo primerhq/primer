@@ -189,7 +189,7 @@ async def test_session_scoped_pending_yields_empty_when_running(running_session_
 
 
 async def test_session_scoped_response_schema_is_returned(client, app, fake_storage_provider):
-    """UX reconcile wave 5: same response_schema passthrough as the
+    """Same response_schema passthrough as the
     aggregate route (test_workspace_yields_pending.py) - this scoped
     variant hand-built its own resume_metadata dict independently and
     had the identical gap."""

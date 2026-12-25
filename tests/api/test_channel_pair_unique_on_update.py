@@ -1,13 +1,6 @@
 """A PUT cannot move a channel onto another channel's (provider_id, external_id) pair.
 
-Create refused a second channel on a pair (409) from the start, but the update paths never looked at the pair: a PUT moved a channel onto
-another channel's pair and answered 200, leaving two rows on one pair. Inbound events are dispatched by ``external_id`` through a plain
-per-connection dict that each adapter writes in ``initialize`` and unconditionally pops in ``aclose``, so two rows on one pair means the
-last adapter to initialise wins and closing either one drops the other's route: not a state worth allowing.
-
-This pins the REST PUT behaviour change: 409 conflict where it was 200. The row is unchanged on a refusal, a PUT that keeps its own pair
-is accepted (the row does not conflict with itself), and the same external id under another provider stays allowed (the pair, not the
-external id, is unique).
+Create refused a second channel on a pair (409) from the start, but the update paths never looked at the pair. This pins the REST PUT behaviour change: 409 conflict where it was 200.
 """
 
 from __future__ import annotations

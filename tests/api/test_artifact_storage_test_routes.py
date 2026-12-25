@@ -133,7 +133,7 @@ async def test_a_non_admin_cannot_test(raw_client, app, role: str) -> None:
     assert draft.json()["extensions"]["error"] == "forbidden_role"
 
 
-# ---- the S3 store, live on moto's server in this process (plan 09 Task 9; slice D ruling 7) ---------------------------------------------------------
+# ---- the S3 store, live on moto's server in this process ---------------------------------------------------------
 
 from tests.artifact.conftest import S3_BUCKET, isolated_aws_env, s3_endpoint  # noqa: E402, F401  (fixtures)
 

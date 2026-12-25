@@ -1,4 +1,4 @@
-"""primer's routes against the real ``primer-runner`` control and stream code (spec 5.3 to 5.5).
+"""primer's routes against the real ``primer-runner`` control and stream code.
 
 Only the machine's workspaces and a workspace's runtime are stand-ins: every frame between the runner and primer is
 the one a deployment would send.

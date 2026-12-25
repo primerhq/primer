@@ -1,48 +1,14 @@
 """The shared ``app`` fixture must release every app it builds.
 
-Regression guard for a leak that made tests/api retain ~4.2 MiB per test
-(~6.1 GiB by test 1226 in one process, throttled to a crawl under a 3G
-memory limit): the fixture entered the MCP session manager's anyio task
-group in pytest-asyncio's SETUP task and exited it from the TEARDOWN task.
-anyio requires a cancel scope to be exited by the task that entered it, so
-every exit raised "Attempted to exit cancel scope in a different task than it
-was entered in" - swallowed by the fixture - and anyio's module-level
-``_task_states`` WeakKeyDictionary kept the setup Task alive through
-TaskState -> CancelScope -> that same Task. A finished Task keeps its result,
-which for an async-generator fixture is the yielded FastAPI app, so the whole
-app graph was pinned.
+Regression guard for a leak that made tests/api retain ~4.2 MiB per test: the
+fixture entered the MCP session manager's anyio task group in pytest-asyncio's
+SETUP task and exited it from the TEARDOWN task. anyio requires a cancel scope
+to be exited by the task that entered it, so every exit raised an error that
+was swallowed, and anyio's module-level ``_task_states`` kept the setup Task
+alive, pinning the whole app graph.
 
 The leak only exists ACROSS tests, so each parametrized test compares what is
-alive during it with the LOWEST count any earlier test in this process saw. A
-leak shows from the second test on. Run in isolation a single test has no
-earlier sample to compare with; the guard needs the whole module.
-
-Why the lowest and not the first (CI run 37739441310, a slow runner): the first
-sample can be inflated by apps that earlier modules on the same xdist worker
-left to be collected, and they are freed in a batch right after it. The old
-check, ``apps != first``, then failed every later test (14, 15, 16, 17, 18
-against a first sample of 19) although nothing had been pinned by THIS module.
-Against the lowest, a batch release is fine and a steady count is fine, while a
-real ``+1`` per test is still caught on the second test it appears.
-
-Two more things make a failure useful instead of a guess:
-
-* before judging a count that is over the lowest, the guard lets the event loop
-  turn and collects again, a few times (``_SETTLE_ROUNDS`` x ``_SETTLE_SECONDS``):
-  a cleanup that finishes a moment late (an executor or aiosqlite thread, a
-  fire-and-forget task) is not a leak, and a real leak never goes away;
-* when it still fails, the message says what refers to each lingering app from
-  outside it, one to three hops of ``gc.get_referrers`` (``_describe_apps``), so
-  the pin is named. Read the FIRST failure: pytest keeps a failed test's
-  traceback (and its ``app`` local) alive, so the reports of the tests after it
-  also list that traceback.
-
-The judgement and the diagnostics are exercised on their own below, including a
-deliberate leak, so the guard cannot go quiet without a test noticing.
-
-``_task_states`` is anyio-private. Reading it is deliberate: it is the exact
-structure that pinned the apps, and if anyio renames it this test should fail
-loudly rather than quietly stop checking.
+alive during it with the LOWEST count any earlier test in this process saw.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""A console edit of an S3 row keeps its keys (plan 09 Review Focus 3, Task 1).
+"""A console edit of an S3 row keeps its keys.
 
 The console sends ``""`` for an empty optional box (board ticket T3) and the served masks for the two keys. ``endpoint_url`` is one of the fields that name WHERE a
 stored secret is sent (``primer.model.common._ORIGIN_URL_FIELDS``), so a ``""`` against the stored ``None`` read as a moved origin and the PUT was refused with
@@ -112,7 +112,7 @@ async def test_a_blank_secret_on_an_edit_clears_the_stored_key(client, app):
     assert (stored.config.access_key, stored.config.secret_key) == (None, None)
 
 
-# ---- both keys or neither (plan 09 Task 9; slice D ruling 5) and the keys are never served -----------------------------------------------
+# ---- both keys or neither and the keys are never served -----------------------------------------------
 #
 # With one key dropped, botocore would sign with whatever ambient credentials the server has (a pod role, an env pair), so a half pair is refused on
 # every write instead of being completed from the environment.

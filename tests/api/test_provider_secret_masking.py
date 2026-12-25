@@ -1,21 +1,6 @@
 """HTTP-surface tests for mask-sentinel preservation on provider PUTs.
 
-01a05198: ``make_crud_router``'s PUT is a full replace, and GET serves
-every ``SecretStr`` field masked. Before ``on_pre_update=
-preserve_masked_secrets_on_update`` was wired onto these routers, a PUT
-that round-tripped the served mask (or a UI that blanked an untouched
-secret field) would corrupt or erase the real credential - exactly the
-gap Dev-Prime's interim "required retype gate" in provider-form.jsx
-worked around client-side. These tests exercise a representative sample
-of the wired families (LLMProvider's tail-revealing ApiKeySecret,
-Toolset's dict[str, SecretStr] env, ArtifactStorageProvider's plain
-SecretStr) through the real HTTP router + storage layer - the exhaustive
-mask-recognition logic itself is unit-tested in tests/test_common.py.
-
-The reference round trips add the other half of the served
-shape: a field whose whole value is exactly one ${secret:NAME} reference
-is served as that text, and a PUT that sends it back unchanged keeps the
-reference in the stored row.
+``make_crud_router``'s PUT is a full replace, and GET serves every ``SecretStr`` field masked. Before ``on_pre_update=preserve_masked_secrets_on_update`` was wired onto these routers, a PUT that round-tripped the served mask would corrupt or erase the real credential.
 """
 
 from __future__ import annotations
@@ -170,7 +155,7 @@ async def test_artifact_storage_provider_masked_secret_pair_preserved(client, ap
 
 @pytest.mark.asyncio
 async def test_optional_secret_blank_on_put_still_nulls(client, app):
-    """01a05198's required "optional-blank nulling" scenario: unlike the
+    """The required "optional-blank nulling" scenario: unlike the
     mask-literal echo, a deliberately blanked OPTIONAL secret field must
     still clear the stored credential, not be treated as "unchanged"."""
     provider = CrossEncoderProvider(

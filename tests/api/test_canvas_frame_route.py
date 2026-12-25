@@ -1,4 +1,4 @@
-"""``GET /canvas/frame``: the static frame shell the console sandboxes the canvas in (pivot P5, Task 13; design 8.6).
+"""``GET /canvas/frame``: the static frame shell the console sandboxes the canvas in.
 
 Outside ``/v1`` and with no auth dependency: the console's navigation of its iframe here is same-site and carries the Lax session cookie,
 which the route ignores (the shell is the same for everyone), and the requests made from the sandboxed, opaque-origin frame carry none. It carries

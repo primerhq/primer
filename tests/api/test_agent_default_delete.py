@@ -1,15 +1,6 @@
-"""The system default agent cannot be deleted while it is the default (A-09 follow-up; the lead's ruling on ticket 01a11a8b).
+"""The system default agent cannot be deleted while it is the default.
 
-``SystemState.default_agent_id`` names the agent a session created WITHOUT a binding runs. Deleting that agent still answered 204, and every
-binding-less session create then failed at its first turn. The delete is now refused with 409 ``in_use_by`` while the agent is the default,
-with ONE exception: the seeded ``operator``, which is the default on every install and stays deletable (ADM-13: setup reopens when it is
-gone and the seed re-creates it). The setting is read through the storage provider's ``get_system_state`` (it is a row of the ``system_state``
-table, not a ``Storage`` entity, so it is not one of ``AGENT_REFERENCES``).
-
-Note on reachability: no route or tool sets the default; the seed pass stamps it to the operator, so another agent can be the default only if
-it was written to the database directly. The refusal is for that state, and its message says what to do: the only reset is the seed pass
-(``POST /v1/setup/seed``, or a server restart), which stamps the default back to the operator. It used to say "point the default agent at
-another agent", which nothing can do.
+Deleting that agent still answered 204, and every binding-less session create then failed at its first turn. The delete is now refused with 409 ``in_use_by`` while the agent is the default, with ONE exception: the seeded ``operator``.
 """
 
 from __future__ import annotations

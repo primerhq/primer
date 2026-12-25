@@ -1,13 +1,6 @@
-"""A respond for a gate that is no longer pending says so with a code: 404 ``gate_not_pending`` (ticket 01a125ec-68d6, from the #730 review).
+"""A respond for a gate that is no longer pending says so with a code: 404 ``gate_not_pending``.
 
-The approval and ask_user respond routes answer 404 for several reasons, and the console read every one of them as "this gate moved on, reload".
-Only a 404 whose session is there and readable but whose gate is no longer pending carries ``extensions.code = "gate_not_pending"``; a missing
-session, or a park that cannot be read, carries none, and the console shows those as the errors they are.
-
-The approval cases drive the REAL respond route against a REAL two-phase re-park (lifted from the #730 reviewer's probe): the graph park, the
-approve-resume and the re-park are the real executor and ``resume_graph_from_checkpoint`` (the #712 harness), each park is persisted through the
-real ``_repark_graph_yield_outcome`` (the ParkRequest production writes), and the card's ids come from the real pending routes. The ask_user case
-does the same with a graph whose two ToolCall nodes each ask a question: answering the first resumes the graph into the second, which re-parks.
+Only a 404 whose session is there and readable but whose gate is no longer pending carries ``extensions.code = "gate_not_pending"``.
 """
 
 from __future__ import annotations
@@ -66,7 +59,7 @@ def _approval_gate(sid: str, ids: list[str], gates: list[str]):
 
 
 def _sleeping(sid: str, ids: list[str]):
-    """Phase 2 of an approval on a YIELDING tool: the approved re-dispatch runs the tool, which parks on its own timer (not an approval)."""
+    """A second phase of an approval on a YIELDING tool: the approved re-dispatch runs the tool, which parks on its own timer (not an approval)."""
     async def sleep(node: Any, arguments: Any, bypass_approval: bool = False):
         ids.append(_call_id())
         raise YieldToWorker(Yielded(tool_name="sleep", event_key=f"timer:{sid}:{ids[-1]}", resume_metadata={"duration_s": 30}), tool_call_id=ids[-1])

@@ -1,24 +1,13 @@
-"""Reproductions of the compact and rewind check-then-act races (PR-5b of the S2a decomposition). TEST-ONLY: no production change.
+"""Reproductions of the compact and rewind check-then-act races. TEST-ONLY: no production change.
 
-``compact_session_endpoint`` and ``rewind_session`` refuse a non-idle or parked session up front, then do I/O that takes time
-(the summariser call, a workspace read) and finish with a WHOLE-ROW ``sessions.update(row.model_copy(update={"last_seq": ...}))``
-of a row read BEFORE that I/O, and a marker whose seq is seeded from that same stale ``last_seq``. A steer that lands in the
-window, runs a turn and parks left, before the fix:
+``compact_session_endpoint`` and ``rewind_session`` refuse a non-idle or parked session up
+front, then do I/O and finish with a WHOLE-ROW ``sessions.update`` of a row read BEFORE
+that I/O. A steer that lands in the window erased the park and moved ``last_seq``
+BACKWARDS.
 
-* the HTTP answer is 200 (the guard ran once, before the window);
-* the park is ERASED (``parked_status``/``parked_state`` back to None: the human's question is never answered, the session
-  rests WAITING with nothing to resume);
-* ``last_seq`` goes BACKWARDS (5 -> 4 in the compact probe);
-* the marker reuses the steer's seq (a duplicate seq in ``messages.jsonl``), and the next writer, seeded from the regressed
-  ``last_seq``, mints the next duplicate.
-
-Each reproduction has a plain SCENARIO test (the injected steer and park really landed in the window and the route really
-answered; so a broken harness cannot hide behind an expected failure) and a BEHAVIOUR test, restricted to
-``AssertionError``, asserting only the invariants any correct fix must hold whichever way it answers (409 or not): the park
-is intact, the log's seqs are unique, ``last_seq`` is the log's highest seq. The fix (PR-5b: reserve the seq with a guarded
-``patch_if`` under ``session_lifecycle_lock``) has landed, so both are plain tests now.
+Each reproduction has a plain SCENARIO test and a BEHAVIOUR test, restricted to
+``AssertionError``, asserting only the invariants any correct fix must hold.
 """
-
 from __future__ import annotations
 
 import json

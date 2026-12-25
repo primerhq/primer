@@ -1,12 +1,8 @@
-"""An MCP toolset probe never echoes the toolset's configured header secret (security ticket 01a11eda-2031, #672 review round 1, B1).
+"""An MCP toolset probe never echoes the toolset's configured header secret.
 
-A header value pasted with a trailing newline, space or tab is not a valid header value, and h11 refuses it before the request leaves
-(``LocalProtocolError: Illegal header value b'Bearer sk-live-...\\n'``). ``classify_mcp_exception`` turned that into a ``ProviderError`` whose text held the
-whole value, and four surfaces served it: ``GET /v1/toolsets/{id}/tools`` (the 502 detail), ``GET /v1/tools`` (``unavailable_reason``, served to EVERY user
-who opens the agent picker), the ``list_toolset_tools`` system tool (the agent's transcript, and so the model vendor) and the catalogue's log. These tests use
-a REAL ``McpToolsetProvider`` built by the registry from the stored toolset, over a loopback port that accepts and hangs up (nothing leaves the machine).
+A header value pasted with a trailing newline is not a valid header value, and h11 refuses it.
+``classify_mcp_exception`` turned that into a ``ProviderError`` whose text held the whole value.
 """
-
 from __future__ import annotations
 
 import logging

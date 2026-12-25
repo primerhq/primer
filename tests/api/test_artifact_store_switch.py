@@ -1,4 +1,4 @@
-"""The filesystem store through the API (plan 09, Task 8): the in-process twin of the Task 10 e2e journey, the preparation of a root on a create, an
+"""The filesystem store through the API: the in-process twin of the e2e journey, the preparation of a root on a create, an
 edit and a draft Test, and the startup check that names every filesystem store this process cannot use.
 
 Every root lives in the test's ``tmp_path``.

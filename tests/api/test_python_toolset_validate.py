@@ -224,7 +224,7 @@ async def test_empty_source_is_valid_with_no_tools(client) -> None:
 
 @pytest.mark.asyncio
 async def test_over_cap_source_is_413_before_parsing(client, monkeypatch) -> None:
-    """Review round 1 (4.2): a source one byte over the registrar's cap
+    """A source one byte over the registrar's cap
     (MAX_PYTHON_TOOLSET_SOURCE_BYTES, 256 KiB of encoded bytes) is refused
     with a 4xx problem response and ast.parse never runs. The cap is a
     memory bound, not a parse timeout: ast.parse of a 4 MB source peaked

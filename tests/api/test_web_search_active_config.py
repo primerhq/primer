@@ -8,7 +8,7 @@ import pytest
 class TestSingletonGet:
     @pytest.mark.asyncio
     async def test_get_missing_returns_503(self, client, app) -> None:
-        # The 503 path must hold even after Phase 7's bootstrap auto-
+        # The 503 path must hold even after the bootstrap auto-
         # seeds the singleton: explicitly delete it before asserting,
         # so this test keeps passing once bootstrap is wired into the
         # test-app lifespan.
@@ -22,10 +22,10 @@ class TestSingletonGet:
         try:
             await ac_storage.delete(ACTIVE_WEB_SEARCH_CONFIG_ID)
         except Exception:
-            pass  # already missing — Phase 7 not landed yet.
+            pass  # already missing.
 
         r = await client.get("/v1/web_search_active_config")
-        # 503 subsystem_not_bootstrapped per spec §9.2.
+        # 503 subsystem_not_bootstrapped.
         assert r.status_code == 503, r.text
         assert r.json()["extensions"]["error"] == "subsystem_not_bootstrapped"
 

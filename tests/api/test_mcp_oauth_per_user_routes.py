@@ -1,4 +1,4 @@
-"""The sign-in routes act for the person (access-control plan P5 Task 3; Decisions 3 and 5).
+"""The sign-in routes act for the person.
 
 A browser sign-in is the caller's own: any full user who may USE the toolset (a level on it, or a public tool of it) starts, sees and ends their
 own sign-in. A client-credentials sign-in is shared: connecting or disconnecting it needs FULL on the toolset, its status needs use. A toolset the

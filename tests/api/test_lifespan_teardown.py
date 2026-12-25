@@ -1,21 +1,6 @@
 """Characterization test for the production lifespan teardown + backfill seams.
 
-Guards the app.py lifespan decomposition (BE11). Building the app in
-``API_PLUS_WORKER`` and running the full startup -> teardown cycle must:
-
-* (a) never leak an exception out of the reverse-order ``finally`` block,
-* (b) leave the core subsystems wired on ``app.state``, and
-* (c) keep a post-startup bus/channel publish working — which only holds if
-  the two construct-then-backfill seams stay intact
-  (``channel_inbox._event_bus = event_bus`` and
-  ``channel_registry.set_claim_engine(...)``).
-
-Any accidental disturbance to the startup ordering, the teardown block, or
-those seams during the phase extraction trips this test.
-
-Mirrors how ``tests/api/test_runtime_modes.py`` builds the app: a fake
-in-memory storage provider steered in via the
-``primer.api.app._build_storage_provider`` patch seam.
+Building the app in ``API_PLUS_WORKER`` and running the full startup -> teardown cycle must never leak an exception out of the reverse-order ``finally`` block.
 """
 
 from __future__ import annotations
@@ -83,21 +68,7 @@ async def test_lifespan_mcp_mount_starts_and_stops_in_one_task_and_pins_nothing(
 ) -> None:
     """Production check for the leak the test ``app`` fixture had.
 
-    The MCP mount runs an anyio task group, which must be exited by the task
-    that entered it. The test fixture violated that (setup and teardown run
-    in different tasks) and pinned every finished app through anyio's
-    ``_task_states``. The production lifespan starts and stops the mount in
-    one coroutine, so it should be immune - established by reading the code
-    until this test. Uvicorn drives the whole lifespan from ONE task, so one
-    dedicated task does the same here.
-
-    The lifespan guards each teardown step (so one failure does not skip the
-    rest), which means a cross-task exit does NOT raise out of it: it is
-    logged as "mcp session manager teardown failed" at ERROR. So the first
-    check below is that record's absence. A pinned entry, if one existed,
-    would survive the garbage collection at the end, and the app would stay
-    alive. Verified with a deliberate cross-task enter/exit of the same
-    lifespan: it logs that error and leaves the entry pinned.
+    The lifespan guards each teardown step, which means a cross-task exit does NOT raise out of it: it is logged as "mcp session manager teardown failed" at ERROR.
     """
     import asyncio
     import gc

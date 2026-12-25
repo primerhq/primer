@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 4.1: a ``..`` or ``.`` path argument (or any
+"""A ``..`` or ``.`` path argument (or any
 value containing ``/``) must not re-route a generated route tool at another
 REST operation.
 
@@ -193,7 +193,7 @@ async def test_dotted_but_not_dotdot_token_id_still_reaches_the_named_route(app)
     )
 
 
-# --- Review round 1 part 2 (4.1 broke a documented tool) ------------------
+# --- A documented tool broke ------------------
 #
 # The first fix refused EVERY "/" in every path argument, which broke the
 # multi-segment asset path the removed service serving route took

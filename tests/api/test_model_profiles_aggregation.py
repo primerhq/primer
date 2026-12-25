@@ -1,25 +1,8 @@
 """ModelProfile aggregation: CRUD validation + reference integrity.
 
-Supersedes ``tests/api/test_aggregated_llm_provider.py`` (deleted): the
-aggregated concept moved off LLMProvider entirely, so its REST contract
-now lives on ``/v1/model_profiles`` (POST/PUT with ``kind="aggregated"``)
-rather than ``/v1/llm_providers`` (``provider="aggregated"``). One
-behavior INVERTED in the move, not just relocated: a member's existence
-used to be a deep check done lazily at resolve time ("Member existence
-is a deep check done at resolve, not at write" -- the old file's own
-comment); it is now validated EAGERLY at write time (create/update), so
-what used to be accepted (``test_create_with_nonexistent_member_is_
-accepted``) is now rejected (``test_nonexistent_member_is_422`` below).
-
-Coverage: model_profiles.py's on_pre_create/on_pre_update aggregation
-hooks (the CRUD-time checks a bare ModelProfile validator cannot do --
-see test_model_profile_aggregated.py for the bare-model shape checks),
-the ReferenceCheck extension blocking deletion of an in-use member, and
-an explicit ModelProfile UPDATE-path test (there was none before this
-suite -- the exact gap that let a latent on_pre_update signature
-mismatch in _assert_provider_exists ship undetected).
+One behavior INVERTED in the move: a member's existence is now validated EAGERLY at write
+time, so what used to be accepted is now rejected.
 """
-
 from __future__ import annotations
 
 import pytest
@@ -207,7 +190,7 @@ class TestUpdateValidation:
 
     @pytest.mark.asyncio
     async def test_update_a_member_to_aggregated_is_refused_as_a_kind_change(self, client) -> None:
-        """01a067c4 gate finding #5 (a listed member turned into an aggregate would leave the containing aggregate nested), now closed at the root:
+        """(a listed member turned into an aggregate would leave the containing aggregate nested), now closed at the root:
         a profile's kind is fixed at creation, so the PUT is refused as a kind change, whoever lists the profile."""
         await _seed_provider(client, "magg-prov-upd-f")
         m1 = await seed_profile(client, "magg-prov-upd-f", "model-1")
@@ -271,7 +254,7 @@ class TestReferenceIntegrity:
 
 
 class TestAggregatedCacheInvalidation:
-    """01a067c4 gate finding #2's router-side half: model_profiles.py's
+    """model_profiles.py's
     on_update/on_delete hooks must drop ProviderRegistry's cached
     AggregatedLLM for a profile id, or an edit to the routing policy /
     member list (or the row's outright deletion) would keep being served

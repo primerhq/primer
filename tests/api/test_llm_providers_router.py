@@ -393,7 +393,7 @@ class TestDiscoverModelsOnASavedProvider:
 
 
 class TestProbeStateStamping:
-    """Platform wave P2 (#4/#5): last_probe_at/last_probe_ok/last_error
+    """last_probe_at/last_probe_ok/last_error
     are stamped onto the stored LLMProvider row by the one route that
     actually probes a persisted provider."""
 
@@ -590,7 +590,7 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
     @pytest.mark.parametrize("outcome", ["ok", "refused"])
     @pytest.mark.parametrize("kind, flavor", [("openchat", "other"), ("ollama", None)])
     async def test_a_url_change_during_the_probe_is_not_stamped(self, tmp_path, monkeypatch, outcome, kind, flavor) -> None:
-        """Ticket 01a16b64 R4: the probe ran against the OLD url, so its outcome says nothing about the new one. The stamp is guarded
+        """The probe ran against the OLD url, so its outcome says nothing about the new one. The stamp is guarded
         on the config's url as well as the kind: the edit is kept whole and the row keeps the probe state it had (none here)."""
         import asyncio
 

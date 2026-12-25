@@ -1,21 +1,12 @@
 """A destroy marks the workspace ``terminating`` before it tears anything down, and a failed teardown leaves a phase that tells the truth.
 
-``terminating`` was in the model (the probe skips it, the reply-binding route refuses it), but nothing wrote it: a delete
-ran with the row still ``running`` until the row was gone. :meth:`WorkspaceRegistry.destroy` now writes it once the refusals are past (the default
-workspace, an unknown id, the rank scan), before the backend is reached, so a reader sees the delete in progress. If the destroy then fails, the
-row must not stay ``terminating`` (nothing is terminating any more, and the probe never looks at such a row again):
+``terminating`` was in the model, but nothing wrote it. :meth:`WorkspaceRegistry.destroy` now
+writes it once the refusals are past. If the destroy then fails, the row must not stay
+``terminating``: either the phase goes back (nothing torn down) or it becomes ``failed``.
 
-* nothing was torn down yet, because the backend could not be resolved (``get_backend`` raised): the phase the mark replaced goes back;
-* the teardown itself failed, or the row could not be deleted after it: ``failed``, with a ``failure_reason`` that says the delete did not
-  finish, and every open session ended ``workspace_lost``, as on every other transition to ``failed`` (the probe brings an intact workspace back
-  to ``running`` after three good probes, and a ``workspace_lost`` session reopens then). An outage during the teardown call itself (a daemon
-  that is down, with the backend resolved and cached) is a failed teardown too: the destroy cannot tell what it removed.
-
-The probe wrote its verdict back as the whole row it had listed before the ping, which put back whatever changed meanwhile: the ``terminating``
-mark, the ``failed`` a failed destroy leaves, a rename. It now writes only its own fields, fenced on the phase, the reason and the probe time
-it judged.
+The probe now writes only its own fields, fenced on the phase, the reason and the probe
+time it judged.
 """
-
 from __future__ import annotations
 
 import json

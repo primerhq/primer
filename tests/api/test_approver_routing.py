@@ -185,7 +185,7 @@ def _two_gate_graph_session_with_different_approvers(
     specs each: gate 1 (call-0) routed to alice, gate 2 (call-1) routed
     to bob.
 
-    01a06b82 gate-review R3: per-gate approver enforcement was unpinned
+    Per-gate approver enforcement was unpinned
     -- every other fixture in this branch used ``approvers=None``, so a
     regression that enforced the PRIMARY gate's spec against a
     non-primary respond would pass the whole suite silently.
@@ -349,7 +349,7 @@ async def test_users_can_decide_unrouted_parks_but_not_edit_policies(
 
 @pytest.mark.asyncio
 async def test_per_gate_approvers_are_enforced_independently(client, app) -> None:
-    """01a06b82 gate-review R3: responding to gate 2 (routed to bob) must
+    """Responding to gate 2 (routed to bob) must
     be judged against GATE 2's OWN approver spec, not gate 1's (the
     checkpoint's primary, routed to alice) -- a bug that enforced the
     primary gate's spec against every respond would let alice decide

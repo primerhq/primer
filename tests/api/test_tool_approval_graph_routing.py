@@ -1,16 +1,6 @@
 """REST routing for concurrent graph approval gates.
 
-A graph superstep can suspend on SEVERAL approval gates in the same park
-(e.g. two fan-out siblings, each awaiting its own decision). Before the
-shared enumerate/resolve helpers in :mod:`primer.session.pending_gates`,
-only the FIRST pending entry was ever visible over REST:
-``GET .../yields/pending`` returned at most one item (the top-level
-``parked_state.yielded`` projection) and ``POST .../tool_approval/respond``
-404'd for every ``tool_call_id`` but the primary's -- non-primary gates
-were stranded, answerable only through the channel/inbox surface (which
-already searched the full checkpoint). These tests drive a hand-built
-two-gate graph checkpoint through both REST surfaces and assert the
-second (non-primary) gate is now visible and answerable.
+A graph superstep can suspend on SEVERAL approval gates in the same park. These tests drive a hand-built two-gate graph checkpoint through both REST surfaces.
 """
 
 from __future__ import annotations
@@ -122,7 +112,7 @@ def _mixed_checkpoint_session(
     """One ToolCall-node approval gate (pending_toolcalls) + one agent-node
     ask_user yield (pending_agent_yields) pending at once.
 
-    01a06b82 gate-review R2: the pending_agent_yields arm of
+    The pending_agent_yields arm of
     enumerate_pending_gates -- which maps its own ``event_key`` field,
     distinct from pending_toolcalls's ``parked_event_key`` -- had zero
     test coverage; every other fixture in this branch hardcoded it to

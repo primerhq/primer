@@ -1,29 +1,10 @@
-"""M5 representative REST / in-platform / MCP parity (matrix section 7).
+"""M5 representative REST / in-platform / MCP parity.
 
-The nine representatives span every mount_auth class, every rbac class, all
-three mapping states, and the distinct operation shapes (simple CRUD read,
-nested body, one-to-many, approval-gated, endpoint-enforced visibility).
-For each: the REST status/visibility, the ``GET /v1/tools/catalogue``
-visibility, and the in-process MCP surface (``authorized_catalogue`` +
-``list_tools`` / ``call_tool`` through ``ExposureDeps``), with the RFC 7807
-problem-envelope identity and the ``call_tool_rejection`` audit channel on
-refusals.
+The nine representatives span every mount_auth class, every rbac class, all three mapping
+states, and the distinct operation shapes.
 
-Observed deviations from the matrix wording, asserted here as actual
-behavior and reported to the lead:
-
-* Row 7's malformed-path RFC 7807 body identity is unreachable: the
-  generated argument schema is stricter than the REST body (jsonschema
-  gates before dispatch), so parity is asserted on the success-path body
-  identity plus the same-field rejection.
-* Row 4: a different user's ``call_tool`` is not refused; it answers with
-  that user's OWN (empty) token list. The owner's token ids leak to
-  neither surface, and the anonymous caller is refused on both (REST 401
-  ``auth_required``; MCP closed door).
-* The MCP closed door: an anonymous actor (no session at all) never passes
-  the role rank, so it sees zero tools regardless of exposure state.
+Observed deviations from the matrix wording are asserted here as actual behavior.
 """
-
 from __future__ import annotations
 
 import json

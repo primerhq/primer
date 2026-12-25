@@ -1,5 +1,5 @@
 """POST/PUT /v1/model_profiles: config.extended is validated against the provider's wire at both write doors, and an
-aggregated profile carries no config (PMS task 4).
+aggregated profile carries no config.
 
 The REST 422s use the router's own {error, field, message} shape (carried in the RFC 7807 extensions); the system
 create_model_profile / update_model_profile tools answer the same refusals as type=validation-error. The shared check

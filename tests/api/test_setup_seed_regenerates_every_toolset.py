@@ -1,4 +1,4 @@
-"""The seed route regenerates the system collection with every built-in toolset (pivot plan 01 Task 7).
+"""The seed route regenerates the system collection with every built-in toolset.
 
 The ensure pass's system-collection step used to run with a caller-carried map
 that named only ``system`` and ``crud`` (the seed route) or a hand-written nine

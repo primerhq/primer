@@ -1,5 +1,5 @@
 """``POST /v1/workspaces`` refuses a size override the workspace's provider cannot honour (platform revamp 2026-10, plan 08
-task 4; master Review Focus 5), on the real router.
+on the real router.
 
 A Local workspace runs on the server itself and cannot be sized; Docker has no disk quota. The refusal is a 422 whose
 ``extensions.errors`` names ``overrides.resources.<field>``, and it comes BEFORE the backend is asked to build anything, so

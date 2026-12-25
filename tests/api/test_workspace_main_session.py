@@ -155,7 +155,7 @@ async def test_each_user_gets_their_own_session(prime_app, client) -> None:
     admin_id = await _user_id(prime_app, "testuser")
 
     # The install-wide default workspace no longer reaches every
-    # user (per-user default workspaces arrive in Task 8). The per-user main
+    # user (per-user default workspaces arrive later). The per-user main
     # session is verified on a workspace carol actually holds: the admin
     # creates one and shares full.
     ws = await client.post(

@@ -1,4 +1,4 @@
-"""``POST /v1/workspaces`` refuses an ``overrides.env`` value that is the mask a GET serves (ticket 01a1212a, round 3 of #711, nit N2).
+"""``POST /v1/workspaces`` refuses an ``overrides.env`` value that is the mask a GET serves.
 
 ``WorkspaceRow.overrides`` keeps the per-instantiation ``env`` (``dict[str, SecretStr]``) and ``GET /v1/workspaces/{id}`` serves it masked, so the copy-a-workspace move (read the row, change the id,
 ``POST`` it) sent ``**********`` back as the variable's value and the workspace started with the mask in its environment. It is a 422 now, before anything is materialised; a real value works as before.

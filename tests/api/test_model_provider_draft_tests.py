@@ -1,13 +1,6 @@
 """Draft ``_test`` of embedding and cross-encoder providers.
 
-``POST /v1/embedding_providers/_test`` and ``POST /v1/cross_encoder_providers/_test`` (admin only, nothing stored) answer whether a provider the console has not saved yet
-would work, the way the speech and web ``_test`` routes do: always HTTP 200, ``{"ok": true, ...}`` or ``{"ok": false, "error": ...}``. Before them a Test button on these
-classes answered 405 (the literal path fell through to the CRUD ``/{id}`` route, which has no POST).
-
-* ``openai`` and ``gemini`` list the models the server offers (the probe behind ``_discover_models``);
-* ``huggingface`` (embedding and cross encoder) checks each named model on the Hub (``primer/common/hf_hub.py``).
-
-Every upstream is mocked with ``respx`` at the HTTP boundary: nothing here reaches OpenAI, Google or the real Hugging Face Hub.
+``POST /v1/embedding_providers/_test`` and ``POST /v1/cross_encoder_providers/_test`` answer whether a provider the console has not saved yet would work. Every upstream is mocked with ``respx``.
 """
 
 from __future__ import annotations

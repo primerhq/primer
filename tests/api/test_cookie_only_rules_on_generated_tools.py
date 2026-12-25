@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 4.3: the cookie-only rules must hold on the
+"""The cookie-only rules must hold on the
 generated route tool path too.
 
 A trusted route-tool request carries no token of its own (the middleware
@@ -173,7 +173,7 @@ async def _seed_admin_user(app) -> None:
 
 @pytest.mark.asyncio
 async def test_bearer_originated_update_exposure_tool_is_refused(app, client):
-    """Review round 1 (4.3 on the exposure router): a bearer-initiated call
+    """On the exposure router: a bearer-initiated call
     of the generated ``mcp__update_exposure`` tool must be refused by the
     cookie-only guard (the same shared origin check as the token router)
     and the exposure row must stay untouched."""
@@ -218,7 +218,7 @@ async def test_cookie_rest_path_can_still_update_exposure(client):
     assert got.json()["enabled"] is True
 
 
-# --- Review round 1 part 2 (4.3 bypassable in one hop) --------------------
+# --- Bypassable in one hop --------------------
 #
 # Before the fix the trusted route-tool branch always rebuilt
 # state.actor as type "user", so a session created by a bearer-originated
@@ -315,7 +315,7 @@ async def _create_session_via_tool(app, ref: PrincipalRef) -> WorkspaceSession:
 
 @pytest.mark.asyncio
 async def test_bearer_origin_session_chain_cannot_mint_tokens(app):
-    """The two-hop chain (review round 1, part 2): a bearer-originated
+    """The two-hop chain: a bearer-originated
     tool call creates a session whose PERSISTED initiator keeps the
     api_token kind, and a turn in that session is then refused by the
     cookie-only rules when it tries to mint a token."""
@@ -404,7 +404,7 @@ async def test_cookie_origin_session_chain_still_mints(app):
     )
 
 
-# --- Review round 1 part 2 (the MCP branch of the origin rule) ------------
+# --- The MCP branch of the origin rule ------------
 #
 # A bearer MCP client's call_tool carries no ToolContext (the MCP endpoint
 # hands handlers none), so the origin comes from the MCP request's live

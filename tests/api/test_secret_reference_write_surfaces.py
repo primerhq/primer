@@ -1,15 +1,6 @@
-"""The write-time reference check at every REST write surface of spec 2.
+"""The write-time reference check at every REST write surface.
 
-One minimal app in the house style of ``test_secrets_router`` mounts the real router of every row kind:
-LLM / embedding / cross-encoder providers, toolsets, channel providers and channels, web search and
-fetch providers, artifact storage, OIDC providers, workspace templates and the workspace create route
-(the overrides), and webhook triggers. A stored secret ``OTHER_KEY`` is owned by bob and a stored
-``MINE_KEY`` by alice. The admin-tier rows (written by an admin, who may use every secret) are pinned
-on the EXISTENCE half of the check: an unknown name is refused 422 ``secret_not_usable`` naming the
-field and the name, and nothing is stored. The owned rows any user writes (toolset, workspace template
-and overrides, webhook trigger) are pinned on the ACCESS half: alice's reference to bob's private
-secret is refused the same way (Review Focus 2; the system-tool twin of the toolset door is pinned in
-``tests/toolset/test_system_secret_references.py``).
+One minimal app mounts the real router of every row kind. The admin-tier rows are pinned on the EXISTENCE half of the check: an unknown name is refused 422 ``secret_not_usable``. The owned rows any user writes are pinned on the ACCESS half.
 """
 
 from __future__ import annotations

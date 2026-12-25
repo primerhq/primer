@@ -1,5 +1,5 @@
 """AuthMiddleware resolves Principal.source from the session's `src` claim
-(Layer 2 task 5)."""
+"""
 
 from __future__ import annotations
 

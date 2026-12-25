@@ -1,4 +1,4 @@
-"""The ask_user answer's schema validation (Part 3 Task 109, GS-29).
+"""The ask_user answer's schema validation.
 
 Characterization: the 422 texts for ordinary schemas, pinned before the answer route moved to the bounded validator.
 Then: the answer is validated through ``validate_bounded_off_loop``, so an agent-supplied pathological pattern answers 422

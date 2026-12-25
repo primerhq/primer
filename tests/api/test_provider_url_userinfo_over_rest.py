@@ -1,4 +1,4 @@
-"""The provider routes serve a Base URL without its password and keep it through a PUT (ticket 01a11cdf part 3, option A; lead rulings of 2026-10-09).
+"""The provider routes serve a Base URL without its password and keep it through a PUT.
 
 ``config.url`` of an LLM, embedding or speech provider may carry ``user:password@`` (a reverse proxy in front of the server). ``GET``, the list and the ``POST``/``PUT`` responses used to
 serve it in clear next to a masked ``api_key``. They serve ``http://svc:**********@host/v1`` now (the username stays because a password is present; a lone ``https://TOKEN@host`` is

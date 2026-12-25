@@ -1,4 +1,4 @@
-"""``GET /v1/workspace_providers/_choices``: the provider list a signed-in user may see (platform revamp 2026-10, plan 08 task 7, design 14.2).
+"""``GET /v1/workspace_providers/_choices``: the provider list a signed-in user may see.
 
 The full provider list is admin-only because every row carries its connection (a kubeconfig path, a service-account token, a remote runtime's
 TLS key). A non-admin still has to name a provider in a template, so the choices route answers the least that needs: ``id``, ``kind``, ``label``
@@ -128,7 +128,7 @@ async def test_a_user_lists_provider_choices(app, user) -> None:  # noqa: F811
 async def test_a_choice_is_six_fields_and_serves_nothing_of_the_connection(app, user) -> None:  # noqa: F811
     """The row of a Kubernetes provider holds a bearer token and a cluster address; none of it, and no other field of the row, is served.
 
-    Six fields, not four: a remote provider's machine_kinds/online (spec 2026-12-22-remote-workspace-provider-design,
+    Six fields, not four: a remote provider's machine_kinds/online (
     5.12) are null for every other kind, same as default_image already is for Local and Kubernetes.
     """
     await _seed(app, _kubernetes("k3s-token", {

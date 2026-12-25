@@ -1,19 +1,6 @@
 """A provider probe's failure never carries the Base URL's password.
 
-``httpx`` prints the whole request URL, userinfo included, in an error
-(``Server error '500 ...' for url 'http://user:pw@host/v1/models'``), and the
-probes interpolated that into the 400 they raise. That text went on to three
-more places: the ``POST .../_discover_models`` answer, the ``last_error`` the
-saved-provider route stamps on the stored row (kept until the next probe), and
-the ``detail`` of the ``llm_provider`` predicate of ``GET /v1/setup/state``.
-
-The fix is at the source: every message a probe raises goes through
-``redact_url_secrets``. These tests drive the real routes and the real httpx
-error text (respx only stands in for the upstream server). The hosted probes,
-ollama's SDK and a pydantic validation error have no way to produce a
-credentialed URL against a respx upstream today, so those cases make the
-failing call raise an exception that carries one; they pin the wrap around the
-call, not the library's wording.
+``httpx`` prints the whole request URL, userinfo included, in an error. The fix is at the source: every message a probe raises goes through ``redact_url_secrets``.
 """
 from __future__ import annotations
 

@@ -1,17 +1,6 @@
-"""X2.1: the webhook replay cache is shared across replicas.
+"""The webhook replay cache is shared across replicas.
 
-The endpoint's in-memory dict is the first-level check (cheap, per process);
-the shared store is the cross-replica arbiter: an accepted timestamped
-signature inserts a row whose id is derived from (trigger id, canonical
-signature hex), so a second replica's insert of the same key conflicts on
-every backend and is refused ``replayed`` (the same conditional-insert
-pattern as ``claim_thread``). Expired rows (the signature's own timestamp
-plus the 5-minute window) are pruned lazily on the next accept.
-
-"Two replicas" here means two independent accepts over the same store with
-separate in-memory caches (two processes in one test), or two storage
-provider instances over one SQLite file (two real connections). The live
-Postgres twin is ``tests/storage/test_conditional_claim_insert.py``.
+The shared store is the cross-replica arbiter: an accepted timestamped signature inserts a row whose id is derived from (trigger id, canonical signature hex), so a second replica's insert of the same key is refused ``replayed``.
 """
 
 from __future__ import annotations

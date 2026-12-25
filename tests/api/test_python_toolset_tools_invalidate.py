@@ -1,13 +1,6 @@
-"""A python toolset's source edited through the ``crud`` tools is seen by the warm toolset (task 01a111d1, D5 phase 2a, finding A3).
+"""A python toolset's source edited through the ``crud`` tools is seen by the warm toolset.
 
-The registry caches a toolset adapter by id, built from the row at first use, and the python adapter registers its tools from
-``config.source`` at construction. The toolset router drops that cache entry on every update (``_invalidate_toolset``);
-``update_python_toolset_source`` wrote the row and never did, so a builder that edited a tool's code kept serving the OLD code from
-the running toolset until a restart. Reproduced end to end: the update answered ``ok`` with the new tools and ``source_version`` 2,
-while ``registry.get_toolset`` returned the SAME adapter still listing the old tool.
-
-This goes through the production wiring: the ``app`` fixture builds the crud toolset the way the app does, and the toolset is
-resolved from ``app.state.provider_registry`` (a reserved id, no storage row), then the warm toolset is resolved AFTER the update.
+The registry caches a toolset adapter by id, built from the row at first use. ``update_python_toolset_source`` wrote the row and never dropped the cache entry, so a builder that edited a tool's code kept serving the OLD code until a restart.
 """
 
 from __future__ import annotations

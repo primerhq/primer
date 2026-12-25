@@ -1,4 +1,4 @@
-"""The antigravity discovery branch and the runtime_status route (the antigravity plan, task 4).
+"""The antigravity discovery branch and the runtime_status route.
 
 Discovery probes the agy CLI on the host this worker runs on (scrubbed
 child env, pass_env passed through) and answers the CLI's own ``models``

@@ -1,10 +1,6 @@
-"""Cancelling a yield names the gate it cancels too (console review C-033, ticket 01a11f52-9d98).
+"""Cancelling a yield names the gate it cancels too.
 
-``POST /v1/sessions/{id}/yields/{tool_call_id}/cancel`` is the console's "Skip" on an ask_user prompt, and cancelling an ``_approval`` gate is classified
-as a rejection. Both are keyed on the provider's tool_call_id, which repeats across rounds, so a Skip left open for round 1's question cancelled whatever
-was pending under the same id later. The body now takes the optional ``gate_id`` the pending response served, with the same rules as the respond routes:
-a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` that publishes nothing; one naming none is accepted and counted; a
-malformed one is a 422. A yield that is not a human gate (sleep, watch_files) has no gate id and is unchanged.
+The body now takes the optional ``gate_id`` the pending response served: a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` that publishes nothing.
 """
 
 from __future__ import annotations

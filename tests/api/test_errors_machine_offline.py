@@ -1,5 +1,5 @@
 """MachineOfflineError needs its own error-map entry, or it answers 409 like its WorkspaceRefusedError parent
-instead of the 503 the spec requires (spec 2026-12-22-remote-workspace-provider-design, 5.9).
+instead of the 503 the design requires.
 """
 
 from __future__ import annotations

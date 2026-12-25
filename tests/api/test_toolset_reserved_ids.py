@@ -1,11 +1,6 @@
-"""A stored Toolset row cannot take an id that the registry answers without storage (ADM-08 of the 2026-10-08 admin review).
+"""A stored Toolset row cannot take an id that the registry answers without storage.
 
-``ProviderRegistry.get_toolset`` resolves the built-in providers (system, workspaces, misc, web, trigger, workspace_ext,
-collections, crud, canvas) BEFORE it reads storage, and the tool manager owns the scope ids (external, workspace, workspace_ext). A row
-stored under any of those ids is a ghost: ``GET /v1/toolsets`` lists it, nothing ever runs it, and the console cannot show it.
-The REST create hook refused only the scope ids (the built-ins were rebound away by a module-local alias), so the console's own
-"New toolset" form, whose hint says "Internal toolsets (system, workspaces, misc, search, web) are runtime built-ins, they cannot be
-created via this form", created one for ``system``.
+``ProviderRegistry.get_toolset`` resolves the built-in providers BEFORE it reads storage. A row stored under any of those ids is a ghost.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The audit record the respond route writes is keyed by the gate it decided (console review C-033 PR 2, ticket 01a11f52-9d98).
+"""The audit record the respond route writes is keyed by the gate it decided.
 
 The key is derived from the PARK (its ``gate_id``), not from what the request said, so a respond with the token, one without it and the resume-time
 fallback all land on the same key for one gate, and a later gate under the same raw tool_call_id gets another (see

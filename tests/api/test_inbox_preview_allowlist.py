@@ -1,20 +1,13 @@
-"""The Inbox approval preview draws only what the park's allowlist says (design note 01a11cd3-66b0, rulings D1 to D5, slice 1).
+"""The Inbox approval preview draws only what the park's allowlist says.
 
-Until now the preview ran a heuristic scrubber over EVERY argument value. A heuristic cannot catch a secret with no shape and no telling name (a random password under
-``note``, a 40 character base64 key split by ``/``), which is why ``tests/api/test_inbox_scrubber_known_misses.py`` keeps them as documented misses. The park now stamps the
-effective allowlist (``resume_metadata["preview"] = {"paths": [...], "source": ...}``, ``tests/agent/test_approval_preview_stamp.py``) and ``_approval_preview(call, stamp)``
-applies it BEFORE any value is looked at:
+The park now stamps the effective allowlist and ``_approval_preview(call, stamp)`` applies
+it BEFORE any value is looked at: an argument not allowed is drawn as its name and
+``<hidden>``; a hidden value is never read; the scrubber stays as defense in depth on
+every allowed value.
 
-* an argument not allowed is drawn as its name and ``<hidden>`` (``<redacted>`` stays the word for a secret the scrubber FOUND in an allowed value: the two differ on purpose);
-* a hidden value is never read: not stringified, not measured, not iterated (``content=<hidden>``, not ``<N chars>``);
-* the scrubber stays as defense in depth on every allowed value;
-* a row with NO stamp (parked before the field existed, or by a site that does not stamp) takes the default rule by VALUE type: a boolean, a number or ``null``
-  is shown, a string, an object or a list is not;
-* ``hidden_keys`` names what was withheld (dotted paths, at most 12) and ``preview`` says who decided, so the card can say so.
-
-The session's own pending-yields route still returns the whole call: this is a rule about the CARD, not about who may read the call.
+The session's own pending-yields route still returns the whole call: this is a rule about
+the CARD, not about who may read the call.
 """
-
 from __future__ import annotations
 
 import ast
@@ -369,7 +362,7 @@ def _nested(width: int, depth: int):
 def _count_classified(monkeypatch, limit: int) -> list[int]:
     """Count the positions the walk classifies, and fail the test the moment it passes ``limit`` (so the buggy walk fails in milliseconds, not in minutes).
 
-    The walk classifies in ``primer.common.preview_allowlist`` (the module the allowlist lives in since 01a125ed-9ef6), so the spy patches
+    The walk classifies in ``primer.common.preview_allowlist``, so the spy patches
     that module's ``classify``: patching the workspaces module would count zero calls, the re-export no longer being what the walk binds to."""
     from primer.common import preview_allowlist as pa
 

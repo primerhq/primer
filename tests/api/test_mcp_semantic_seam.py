@@ -1,4 +1,4 @@
-"""The production find_tools semantic seam: system wiki, lexical fallback, caller Person (seam spec §2).
+"""The production find_tools semantic seam: system wiki, lexical fallback, caller Person.
 
 ``_build_semantic_search`` is the only production wiring of the optional
 ``ExposureDeps.semantic_search`` seam: it reads the system collection, runs

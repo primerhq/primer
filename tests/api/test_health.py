@@ -25,7 +25,7 @@ async def test_health_surfaces_scheduler_alive(client, app) -> None:
     assert "scheduler" in body
     # The test app wires an InMemoryScheduler in create_test_app, so
     # alive should be True and the metrics dict should carry the
-    # spec §14 keys.
+    # keys.
     assert body["scheduler"]["alive"] is True
     metrics = body["scheduler"]["metrics"]
     assert "primer_sessions_active" in metrics

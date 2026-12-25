@@ -7,7 +7,7 @@ import pytest
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.api.routers import providers
 
-# The built-in toolsets an agent can bind by default, in catalogue order. The canvas toolset is on by default now that the canvas panel ships, and the diagnostics toolset (self-repair, spec 5.1 to 5.5) joins it; an operator can switch off the canvas tools via CanvasSettings.agent_tools_enabled.
+# The built-in toolsets an agent can bind by default, in catalogue order. The canvas toolset is on by default now that the canvas panel ships, and the diagnostics toolset (self-repair) joins it; an operator can switch off the canvas tools via CanvasSettings.agent_tools_enabled.
 BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "canvas", "diagnostics"]
 
 
@@ -97,7 +97,7 @@ async def test_all_tools_carries_capability_badges(client):
 
 @pytest.mark.asyncio
 async def test_all_tools_carries_the_interruptible_flag(client):
-    """Stop slice B1: the fifth capability flag, ``interruptible``, is served wherever ``yields`` is (the same
+    """The fifth capability flag, ``interruptible``, is served wherever ``yields`` is (the same
     ``tool_catalogue_flags`` seam). A tool a Stop must not cancel says ``false``; everything else ``true``."""
     r = await client.get("/v1/tools")
     by_id = {it["id"]: it for it in r.json()["items"]}

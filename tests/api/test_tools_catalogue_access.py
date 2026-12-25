@@ -7,7 +7,7 @@ tool names of A's private python toolset. The row query now runs
 ``visible_predicate(person)`` (spec anti-goal 4: filter in storage): B sees
 the built-in toolsets plus the rows B can READ, and sees A's toolset only
 after A shares read. Admins keep the unfiltered list. Per-tool public flags
-stay Phase 4.
+stay later.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""ACL-P4 Task 9: global settings readable by every full user, writes admin-only.
+"""Global settings readable by every full user, writes admin-only.
 
 The install-wide settings a user benefits from knowing are readable by any
 full user, with every secret served masked: the web-search and web-fetch
