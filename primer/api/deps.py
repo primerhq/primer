@@ -50,6 +50,8 @@ if TYPE_CHECKING:
     from primer.int.scheduler import Scheduler
     from primer.int.storage import Storage
     from primer.int.storage_provider import StorageProvider
+    from primer.model.secret import Secret
+    from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
     from primer.toolset.oauth.service import ToolsetOAuthService
     from primer.worker.pool import WorkerPool
 

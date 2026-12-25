@@ -172,6 +172,7 @@ if TYPE_CHECKING:
     from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
     from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
     from primer.api.registries.workspace_registry import WorkspaceRegistry
+    from primer.common.secret_box import SecretBox
     from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
     from primer.knowledge.indexing_jobs import IndexingJobs

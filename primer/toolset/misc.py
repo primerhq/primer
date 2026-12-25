@@ -14,7 +14,7 @@ import math
 import operator
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -24,6 +24,9 @@ from primer.model.yield_ import ToolContext, Yielded, timer_event_key
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok_json as _ok
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
+
+if TYPE_CHECKING:
+    from primer.worker.yield_resume_registry import ResumeContext
 
 
 logger = logging.getLogger(__name__)

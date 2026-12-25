@@ -37,6 +37,7 @@ from primer.common.tool_errors import COMMON_TOOL_ERRORS
 from primer.workspace.segments import LOG_NAME
 
 if TYPE_CHECKING:
+    from primer.agent.context_edits import AnchoredMessage, HistoryEdit
     from primer.int.state_repo import LogRewrite
     from primer.model.workspace import Op
     from primer.workspace.message_log import LogView

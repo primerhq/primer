@@ -71,7 +71,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from primer.agent.compaction import CompactedTurn
-    from primer.agent.loop import SteerSource
+    from primer.agent.loop import PromptGuard, SteerSource
     from primer.model.chat import Tool
 
     from primer.int.artifact_storage import ArtifactStorage

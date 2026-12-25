@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from primer.int.artifact_storage import ArtifactStorage
     from primer.int.llm import LLM
     from primer.model.agent import Agent
+    from primer.model.chat import ToolCallPart
     from primer.model_profile import ResolvedModel
     from primer.workspace.session import AgentSession
     from primer.workspace.local.state import LocalStateRepo

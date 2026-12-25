@@ -8,7 +8,7 @@ encoded bytes, and ``pattern`` keeps only the window's matching lines.
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel
 
@@ -28,6 +28,9 @@ from primer.workspace.local.tools.read import (
 from primer.workspace.local.tools._common import TOOL_RESULT_CAP_BYTES
 from primer.workspace.sandbox.tools._common import resolve_sandbox_path
 from primer.workspace.tool import ToolCallContext, ToolResult, WorkspaceTool
+
+if TYPE_CHECKING:
+    import regex
 
 
 _BINARY_SNIFF_BYTES = 1024

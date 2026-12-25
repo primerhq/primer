@@ -148,7 +148,9 @@ if TYPE_CHECKING:
     from primer.api.registries import WorkspaceRegistry
     from primer.int.secret_provider import SecretProvider
     from primer.int.storage_provider import StorageProvider
+    from primer.model.runner import RunnerMachine
     from primer.tap.router import WorkspaceTapRouter
+    from primer.worker.yield_resume_registry import ResumeContext
 
 
 logger = logging.getLogger(__name__)
