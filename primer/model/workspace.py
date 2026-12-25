@@ -996,7 +996,7 @@ class WorkspaceTemplate(Owned, Describeable):
             removed = data.pop("packages")
             _log.warning(
                 "Dropping legacy 'packages' field from WorkspaceTemplate id=%s: %r — "
-                "redesign §6.1 removes runtime package install in favour of image-as-BOM.",
+                "packages are part of the image, not installed at run time.",
                 data.get("id"), removed,
             )
         return data

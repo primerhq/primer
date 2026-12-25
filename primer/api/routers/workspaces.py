@@ -1634,7 +1634,7 @@ async def pause_workspace(workspace_id: str) -> dict:
         detail={
             "error": "not_implemented",
             "message": (
-                "Workspace pause is reserved in v1 (see redesign spec §8.4). "
+                "Workspace pause is reserved in v1. "
                 "Backend implementations: container=docker stop, "
                 "k8s=STS scale-to-0, local=no-op."
             ),
@@ -1655,7 +1655,7 @@ async def resume_workspace(workspace_id: str) -> dict:
         detail={
             "error": "not_implemented",
             "message": (
-                "Workspace resume is reserved in v1 (see redesign spec §8.4)."
+                "Workspace resume is reserved in v1."
             ),
         },
     )
@@ -1787,8 +1787,8 @@ async def ensure_main_session(
 
     The console asks for it when it opens the default workspace (prime) with no address, and opens the result as a tab only
     when ``created`` is true, so only on the user's first login. The session runs as the caller:
-    ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not
-    (A-20). 201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
+    ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not.
+    201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
     """
     await _require_workspace(request, workspace_id, AccessLevel.FULL)
     await workspace_registry.get_workspace(workspace_id)
@@ -3652,7 +3652,7 @@ async def workspace_show_commit(
     The state repo IS the ``.state`` tree (every path in it is runtime
     state: transcripts with any legacy traceback, session.json,
     mounts.json), so a non-admin gets the header with ``files: []`` and
-    ``files_hidden: true`` (A-22). Admins get the full diff.
+    ``files_hidden: true``. Admins get the full diff.
     """
     await _require_workspace(request, workspace_id, AccessLevel.READ)
     ws = await registry.get_workspace(workspace_id)
@@ -4539,22 +4539,13 @@ async def list_session_pending_yields(
     Same item shape as the aggregated ``/workspaces/{wid}/yields/pending``
     but scoped to one session, so the run-view can render Approve/Deny /
     respond affordances inline in the stream while the right sidebar keeps
-    the global Action-Required list (studio-agents-interact §5.4 / §4.5).
+    the global Action-Required list.
 
-    01a06c94: a graph superstep can park on SEVERAL nodes at once (e.g. a
-    fan-out with concurrent approval gates) - this is the console's actual
-    DecisionCard data source (nv-session-doc.jsx's `gates` resource), so
-    every pending entry is returned now via the shared
-    ``primer.session.pending_gates`` resolver, not just the primary one
-    the old single-``yielded``-blob read projected. Non-primary gates were
-    previously invisible here and therefore unanswerable in the console.
-
-    Ticket 01a16ca6: a gate whose decision is already stamped on the row
-    (a respond landed and no worker has claimed the row yet) is not
-    returned, and a ``resumable`` row is read as well as a ``parked`` one,
-    so the undecided sibling of a graph park with one gate decided stays on
-    offer in that window instead of vanishing until the worker re-parks.
-    A single-event park that is ``resumable`` has nothing left to decide.
+    A graph superstep can park on several nodes at once, so every pending
+    entry is returned, through ``primer.session.pending_gates``. A gate
+    whose decision is already stamped on the row is not. A ``resumable``
+    row is read as well as a ``parked`` one, so the undecided sibling of a
+    decided gate stays on offer until the worker re-parks.
     """
     sess = await session_storage.get(session_id)
     if sess is None or sess.workspace_id != workspace_id:

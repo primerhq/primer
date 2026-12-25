@@ -101,8 +101,7 @@ export interface paths {
          * @description Aggregate ``worker_tasks_total`` + ``worker_task_duration_seconds``.
          *
          *     The workers page needs numbers, not Prometheus exposition text: the
-         *     text format is a scrape target, not a UI API (12-s7-design.md section
-         *     6). Values are this process's own instruments, so a multi-process
+         *     text format is a scrape target, not a UI API. Values are this process's own instruments, so a multi-process
          *     deployment reports per-process figures, exactly like /v1/health's
          *     worker_pool block.
          */
@@ -306,7 +305,7 @@ export interface paths {
          * Logout
          * @description Clear this browser's session cookie. Idempotent.
          *
-         *     Ends only the caller's own session (SEC-05, declared rule): the user's
+         *     Ends only the caller's own session: the user's
          *     other sessions, and any copy of this cookie taken before, stay valid
          *     until they expire. ``POST /v1/auth/logout-all`` ends all of them.
          */
@@ -361,7 +360,7 @@ export interface paths {
          *     account whose ``password_hash`` is ``None``, via the verify_password
          *     guard) is rejected with 401 ``invalid_credentials``.
          *
-         *     A successful change ends every session of the account (SEC-05): the
+         *     A successful change ends every session of the account: the
          *     session epoch is incremented, so cookies minted before the change,
          *     including any stolen copy, stop working, and the caller is handed a
          *     fresh cookie of the new epoch so it stays signed in.
@@ -3264,7 +3263,7 @@ export interface paths {
          *     after the writes, so search picks the import up from that pass rather
          *     than from one embedder call per entry inside this request.
          *
-         *     Size caps answer 413 (FS-04): an upload over ``MAX_ARCHIVE_BYTES``
+         *     Size caps answer 413: an upload over ``MAX_ARCHIVE_BYTES``
          *     (32 MiB), an archive listing more than ``MAX_ENTRIES`` entries, or one
          *     inflating past ``MAX_UNCOMPRESSED_BYTES``; nothing is written then.
          */
@@ -3965,8 +3964,8 @@ export interface paths {
          *
          *     The console asks for it when it opens the default workspace (prime) with no address, and opens the result as a tab only
          *     when ``created`` is true, so only on the user's first login. The session runs as the caller:
-         *     ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not
-         *     (A-20). 201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
+         *     ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not.
+         *     201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
          */
         post: operations["ensure_main_session_v1_workspaces__workspace_id__main_session_post"];
         delete?: never;
@@ -4472,7 +4471,7 @@ export interface paths {
          *     The state repo IS the ``.state`` tree (every path in it is runtime
          *     state: transcripts with any legacy traceback, session.json,
          *     mounts.json), so a non-admin gets the header with ``files: []`` and
-         *     ``files_hidden: true`` (A-22). Admins get the full diff.
+         *     ``files_hidden: true``. Admins get the full diff.
          */
         get: operations["workspace_show_commit_v1_workspaces__workspace_id__commit__sha__get"];
         put?: never;
@@ -4885,7 +4884,7 @@ export interface paths {
          * @description Fold this turn's records into a tree: model calls, tool round-trips,
          *     graph nodes, delegated subagent calls, and any wait segment.
          *
-         *     Pure derivation (12-s7-design.md section 6): no trace system, no new
+         *     Pure derivation: no trace system, no new
          *     write path. ``turn_no`` is the window ordinal produced by terminal
          *     counting over every record in messages.jsonl (a failed turn is ONE
          *     window, however many error records it wrote, and a graph turn is ONE
@@ -4978,7 +4977,7 @@ export interface paths {
          *
          *     A retried POST (its ``client_event_id`` recorded already) records nothing. Its event is delivered again only when it wakes the agent,
          *     the agent has not read it, no queued steer carries it and the stored event is older than the redelivery grace (about 30 s): inside the
-         *     grace the first POST's delivery may still be running, so the retry answers ``recorded`` and redelivers nothing (W57c); older than it,
+         *     grace the first POST's delivery may still be running, so the retry answers ``recorded`` and redelivers nothing; older than it,
          *     the first POST's delivery failed, so the click must not be lost. A read event was delivered (``recorded``), a queued one waits
          *     (``queued``), a silent one waits in the canvas for the next digest (``recorded``), and one the ring no longer holds cannot be delivered
          *     (``recorded``).
@@ -10012,7 +10011,7 @@ export interface components {
             initial_instructions?: string | null;
             /**
              * Base Prompt
-             * @description Optional launch-time base prompt (Wiki First W4): standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
+             * @description Optional launch-time base prompt: standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
              */
             base_prompt?: string | null;
             /** @description The system runbook the session was seeded with, if the create named one (base_runbook): the page and the wiki content hash that held it when its text was copied into base_prompt. Set once at create and never written again (no route, patch site, steer or restart writes it). Deliberately NOT a storage-only field: like base_prompt it rides every session read to persons with READ. None on rows created without a runbook. */
@@ -12010,7 +12009,7 @@ export interface components {
             initial_instructions?: string | null;
             /**
              * Base Prompt
-             * @description Optional launch-time base prompt (Wiki First W4): standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
+             * @description Optional launch-time base prompt: standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
              */
             base_prompt?: string | null;
             /** @description The system runbook the session was seeded with, if the create named one (base_runbook): the page and the wiki content hash that held it when its text was copied into base_prompt. Set once at create and never written again (no route, patch site, steer or restart writes it). Deliberately NOT a storage-only field: like base_prompt it rides every session read to persons with READ. None on rows created without a runbook. */
@@ -12762,7 +12761,7 @@ export interface components {
             initial_instructions?: string | null;
             /**
              * Base Prompt
-             * @description Optional launch-time base prompt (Wiki First W4): standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
+             * @description Optional launch-time base prompt: standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
              */
             base_prompt?: string | null;
             /** @description The system runbook the session was seeded with, if the create named one (base_runbook): the page and the wiki content hash that held it when its text was copied into base_prompt. Set once at create and never written again (no route, patch site, steer or restart writes it). Deliberately NOT a storage-only field: like base_prompt it rides every session read to persons with READ. None on rows created without a runbook. */
@@ -14255,7 +14254,7 @@ export interface components {
             initial_instructions?: string | null;
             /**
              * Base Prompt
-             * @description Optional launch-time base prompt (Wiki First W4): standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
+             * @description Optional launch-time base prompt: standing instructions this session's own agent(s) follow on EVERY turn. Set once at create and never written again (no route, patch site, steer or restart writes it), so it is immutable by construction. Assembled at the head of the session's system prompt (agent, graph node and manual-compaction sites), which is why the compactor never sees it and a resume needs no plumbing: every turn and resume re-reads this row and rebuilds the executor from it. Deliberately NOT a storage-only field: like initial_instructions it rides every session read to persons with READ. None on rows older than the field.
              */
             base_prompt?: string | null;
             /** @description The system runbook the session was seeded with, if the create named one (base_runbook): the page and the wiki content hash that held it when its text was copied into base_prompt. Set once at create and never written again (no route, patch site, steer or restart writes it). Deliberately NOT a storage-only field: like base_prompt it rides every session read to persons with READ. None on rows created without a runbook. */

@@ -585,7 +585,7 @@ class WorkspaceSession(Identifiable):
     base_prompt: str | None = Field(
         default=None,
         description=(
-            "Optional launch-time base prompt (Wiki First W4): standing "
+            "Optional launch-time base prompt: standing "
             "instructions this session's own agent(s) follow on EVERY turn. "
             "Set once at create and never written again (no route, patch "
             "site, steer or restart writes it), so it is immutable by "
@@ -1425,14 +1425,14 @@ the channel steer answered. Absent on every other queued message (a person's ord
 always did) and on a row queued before the key existed, both read as ``True``, the drain's default when it realizes the row."""
 
 CANVAS_EVENT_PAYLOAD_KEY = "canvas_event"
-"""The key a canvas click lives under (pivot P5): in the ``payload`` of the USER_INPUT record its ``<canvas_event>`` block becomes, and in the
+"""The key a canvas click lives under: in the ``payload`` of the USER_INPUT record its ``<canvas_event>`` block becomes, and in the
 ``PendingSessionMessage.attribution`` of the steer it is queued as, from where the drain carries it back into the wake that realizes it. The
 value is ``primer.canvas.delivery.event_attribution``: the event WITHOUT what the user entered (its ``value`` and ``data``), which only the
 block's text carries. A queued message that carries it is a person's (``_written_by_a_person``)."""
 
 CANVAS_DIGEST_PAYLOAD_KEY = "canvas_digest"
 """The key, in a USER_INPUT record's ``payload``, of the canvas changes ``wake_session`` added to the instruction as a ``<canvas_changes>``
-text part (pivot P5): ``{"rev", "events": [event_attribution ...]}``, again without what the user entered."""
+text part: ``{"rev", "events": [event_attribution ...]}``, again without what the user entered."""
 
 
 class PeerAttribution(BaseModel):

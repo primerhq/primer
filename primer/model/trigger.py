@@ -361,8 +361,8 @@ class Subscription(Identifiable):
     reach: str | None = Field(
         default=None,
         description=(
-            "Legacy, no longer written or read (access-control Phase 2): rows "
-            "saved before then may carry the workspace of the session that "
+            "Legacy, no longer written or read: old rows "
+            "may carry the workspace of the session that "
             "saved them. Which sessions a subscription starts or feeds is "
             "decided by its owner's access instead: the owner must hold full on the "
             "target workspace when it is saved and at every fire "

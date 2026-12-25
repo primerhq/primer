@@ -103,7 +103,7 @@ def _install() -> None:
         if current is re:
             module.re = _BoundedRe(re)
         elif not isinstance(current, _BoundedRe):
-            raise RuntimeError(f"{module.__name__} no longer reads the re module; G6-4's bounded validation needs a new hook")
+            raise RuntimeError(f"{module.__name__} no longer reads the re module; the bounded validation needs a new hook")
     # uniq() reaches equal() through _utils' module global, and equal() recurses through it too.
     _utils.equal = _checked(_utils.equal)
     for cls in _VALIDATORS:

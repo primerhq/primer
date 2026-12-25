@@ -60,8 +60,8 @@ class ResponseEnvelope:
 RELAY_EVERY_TURN_KEY = "relay_every_turn"
 """``WorkspaceSession.metadata`` flag: relay after EVERY drained turn.
 
-Set by the channel thread mapper when the source trigger is interactive
-(S6 section 4). Lives in core model so the worker turn loop reads it
+Set by the channel thread mapper when the source trigger is interactive.
+Lives in core model so the worker turn loop reads it
 without importing the optional ``primer.channel`` package.
 """
 

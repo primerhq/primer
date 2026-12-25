@@ -824,7 +824,7 @@ class SqliteStorage(Storage[ModelT]):
                         logger.warning(
                             "could not create unique index %s_%s: "
                             "duplicate rows already exist; continuing "
-                            "without it until an admin resolves them (GS-20)",
+                            "without it until an admin resolves them",
                             self._table, suffix,
                         )
                 if should_commit:

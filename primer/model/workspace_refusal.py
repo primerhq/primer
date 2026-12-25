@@ -121,8 +121,7 @@ class ReservedWorkspaceError(PrimerError):
 #: The words REST (501) and the ``create_workspace`` tool answer for a provider variant the platform does not build.
 AGENT_SANDBOX_NOT_IMPLEMENTED = (
     "K8s provider variant=agent_sandbox is reserved "
-    "(see redesign spec \u00a79). Implementation lands in a "
-    "follow-up engagement; switch the provider variant to "
+    "and not implemented; switch the provider variant to "
     "'system' to use the StatefulSet+Service path."
 )
 

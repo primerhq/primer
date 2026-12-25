@@ -59,7 +59,7 @@ class User(Identifiable):
     )
     default_workspace_id: str | None = Field(
         default=None,
-        description="The user's private default workspace (access-control spec 6.7): created at their first sign-in as a "
+        description="The user's private default workspace: created at their first sign-in as a "
         "full user and never deletable. None for a user who has not yet signed in as a full user (a restricted user has none).",
     )
     disabled: bool = Field(
@@ -75,7 +75,7 @@ class User(Identifiable):
     session_epoch: int = Field(
         default=0,
         ge=0,
-        description="Session generation (SEC-05). Every signed session cookie "
+        description="Session generation. Every signed session cookie "
         "carries the epoch it was minted under, and the auth middleware treats "
         "a cookie from any other epoch as no session. A password change, an "
         "admin password reset and 'sign out everywhere' increment it, which "

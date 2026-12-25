@@ -25,13 +25,13 @@ class ChannelCorrelation(Identifiable):
         default=None,
         description=(
             "kind=session: the currently-pending gate, or None when the "
-            "record is a plain thread-to-session mapping (S6 section 5)."
+            "record is a plain thread-to-session mapping."
         ),
     )
     gate_id: str | None = Field(
         default=None,
         description=(
-            "kind=session: the id of the gate ``tool_call_id`` names, as minted when it was created (resume_metadata.gate_id, C-033). A reply "
+            "kind=session: the id of the gate ``tool_call_id`` names, as minted when it was created (resume_metadata.gate_id). A reply "
             "brings it back so a reply to a prompt that has since been replaced under the same tool_call_id is refused. None when there is no "
             "open gate, and for a row written before gates had ids."
         ),

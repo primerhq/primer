@@ -814,7 +814,7 @@ async def import_collection_zip(
     after the writes, so search picks the import up from that pass rather
     than from one embedder call per entry inside this request.
 
-    Size caps answer 413 (FS-04): an upload over ``MAX_ARCHIVE_BYTES``
+    Size caps answer 413: an upload over ``MAX_ARCHIVE_BYTES``
     (32 MiB), an archive listing more than ``MAX_ENTRIES`` entries, or one
     inflating past ``MAX_UNCOMPRESSED_BYTES``; nothing is written then.
     """

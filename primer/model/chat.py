@@ -1757,7 +1757,7 @@ class _LlmCall(BaseModel):
         ...,
         description=(
             "Provider row id the profile resolved to. None when the "
-            "profile is kind=\"aggregated\" (01a067c4) -- there is no "
+            "profile is kind=\"aggregated\" -- there is no "
             "single provider to report, and WHICH pool member actually "
             "served this call is not tracked yet (winning-member trace "
             "wiring is a filed follow-up); consumers fall back to "

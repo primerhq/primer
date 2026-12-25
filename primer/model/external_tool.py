@@ -116,8 +116,8 @@ class ExternalToolCall(Identifiable):
     workspace_id: str | None = Field(
         default=None,
         description=(
-            "The workspace of the session that raised the call (stamped at creation): the field the cross-workspace list filters on "
-            "(access-control P2 T5). None for a chat call and for a row from before it was recorded."
+            "The workspace of the session that raised the call (stamped at creation): the field the cross-workspace list filters on. "
+            "None for a chat call and for a row from before it was recorded."
         ),
     )
     chat_id: str | None = Field(default=None)
