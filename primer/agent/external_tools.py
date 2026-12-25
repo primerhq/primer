@@ -1,18 +1,13 @@
 """Invoker-supplied (external) tools: provider, park raise, resume hook.
 
-An API caller may attach tool definitions to an invocation (session
-steer / chat send). Those defs become an in-memory toolset merged into
-the turn's :class:`~primer.agent.tool_manager.ToolExecutionManager`
-catalogue under the reserved ``external`` toolset id. Calling one never
-executes anything server-side: the provider records a pending
-:class:`~primer.model.external_tool.ExternalToolCall` row (the
-API-facing record) and raises :class:`YieldToWorker` so the turn parks
-until the invoker responds through the invocation API.
+An API caller may attach tool definitions to an invocation. Those defs become an in-memory toolset merged into the
+turn's :class:`~primer.agent.tool_manager.ToolExecutionManager` catalogue under the reserved ``external`` toolset id.
+Calling one never executes anything server-side: the provider records a pending
+:class:`~primer.model.external_tool.ExternalToolCall` row and raises :class:`YieldToWorker` so the turn parks until the
+invoker responds through the invocation API.
 
-The park marker tool name is ``_external`` (mirroring the approval
-gate's ``_approval``): the real tool name is dynamic and cannot key the
-resume registry, so the marker does, with the original call carried in
-``resume_metadata``.
+The park marker tool name is ``_external`` (mirroring the approval gate's ``_approval``): the real tool name is dynamic
+and cannot key the resume registry, so the marker does, with the original call carried in ``resume_metadata``.
 """
 
 from __future__ import annotations
@@ -45,10 +40,8 @@ EXTERNAL_PARK_TOOL_NAME = "_external"
 
 
 def external_event_key(owner_id: str, tool_call_id: str) -> str:
-    """Event key for one external tool call park.
-
-    ``owner_id`` is the session id (session/graph surfaces) or the chat
-    id (chat surface) - whichever conversation owns the turn.
+    """Event key for one external tool call park. ``owner_id`` is the session id (session/graph surfaces) or the chat id
+    (chat surface) - whichever conversation owns the turn.
     """
     return f"external_tool:{owner_id}:{tool_call_id}"
 
@@ -61,12 +54,11 @@ def is_external_tool_name(scoped_name: str) -> bool:
 class ExternalToolsetProvider(ToolsetProvider):
     """In-memory ToolsetProvider over one invocation's external tool defs.
 
-    ``call`` NEVER returns a result: it records the pending
-    ``ExternalToolCall`` row, then raises ``YieldToWorker`` so the turn
-    parks until the invoker responds through the invocation API.
+    ``call`` NEVER returns a result: it records the pending ``ExternalToolCall`` row, then raises ``YieldToWorker`` so
+    the turn parks until the invoker responds.
 
-    ``node_id`` (graph surfaces) stamps which node raised each call so
-    the pending endpoints can attribute concurrent parks.
+    ``node_id`` (graph surfaces) stamps which node raised each call so the pending endpoints can attribute concurrent
+    parks.
     """
 
     def __init__(
@@ -100,10 +92,8 @@ class ExternalToolsetProvider(ToolsetProvider):
         return True
 
     def required_role(self, tool_name: str) -> str:
-        # External tools are caller-mediated: the invocation endpoint
-        # already gated on the agent's allow_external_tools flag, and the
-        # "execution" is the invoker answering its own tool. Any
-        # authenticated invoker rank passes.
+        # External tools are caller-mediated: the invocation endpoint already gated on the agent's allow_external_tools
+        # flag, and the "execution" is the invoker answering its own tool. Any authenticated invoker passes.
         del tool_name
         return "user"
 
@@ -186,12 +176,9 @@ def external_resume_hook(
     event_payload: Any,
     ctx: ResumeContext,
 ) -> ToolCallResult:
-    """Translate a resume payload into the external call's tool result.
-
-    Registered under ``_external`` in the worker's resume registry.
-    Payload shapes: ``{"result": Any, "is_error": bool}`` published by
-    the invocation endpoint, or the synthetic :class:`YieldTimeout` /
-    :class:`YieldCancelled` sentinels from the sweeper / cancel API.
+    """Translate a resume payload into the external call's tool result. Registered under ``_external`` in the worker's
+    resume registry. Payload shapes: ``{"result": Any, "is_error": bool}`` published by the invocation endpoint, or the
+    synthetic :class:`YieldTimeout` / :class:`YieldCancelled` sentinels from the sweeper / cancel API.
     """
     del yield_metadata, ctx
     if isinstance(event_payload, YieldTimeout):
@@ -220,11 +207,8 @@ def external_resume_hook(
     )
 
 
-# Register at import time, like the other yielding tools (see
-# primer/toolset/system.py for ask_user). primer/worker/
-# session_resume_coordinator.py imports this module explicitly so the
-# hook exists in a worker process that resumes a park it never created
-# (e.g. after a restart).
+# Register at import time, like the other yielding tools. primer/worker/session_resume_coordinator.py imports this
+# module explicitly so the hook exists in a worker process that resumes a park it never created (e.g. after a restart).
 register_resume_hook(EXTERNAL_PARK_TOOL_NAME, external_resume_hook)
 
 
