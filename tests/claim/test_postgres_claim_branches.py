@@ -1,4 +1,4 @@
-"""claim_due over a mixed set of leases (perf plan Task 3, finding H4). Live Postgres only (``tests/pg_gate.py``).
+"""claim_due over a mixed set of leases. Live Postgres only (``tests/pg_gate.py``).
 
 Characterization: these pin what the claim query did before it was split into unclaimed and expired branches, and must pass unchanged after it:
 the same leases are claimed, in ``priority_score, next_attempt_at`` order, with ``max_count`` applied across both kinds of candidate, an expired

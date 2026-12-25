@@ -1,4 +1,4 @@
-"""ctx.identity projection on ExecutionContext (Layer 3, §8.4)."""
+"""ctx.identity projection on ExecutionContext."""
 
 from __future__ import annotations
 

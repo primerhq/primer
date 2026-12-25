@@ -1,4 +1,4 @@
-"""An EmbeddingProvider's config is read as the class its ``provider`` names (ticket 01a11cdf part 2; found in the review of #580).
+"""An EmbeddingProvider's config is read as the class its ``provider`` names.
 
 ``EmbeddingProvider.config`` is a plain union of three classes. pydantic's smart mode validates the input against each member and keeps the one that sets the most fields, so
 an ``openai`` row whose url is invalid (or missing) failed ``OpenAIConfig`` and was left with another member (``GoogleConfig`` with its key, or a ``HuggingFaceConfig`` once the

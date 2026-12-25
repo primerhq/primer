@@ -113,7 +113,7 @@ async def test_restricted_actor_allowed_on_restricted_role_tool(
     fake_storage_provider,
 ) -> None:
     """A ``restricted`` actor -- now free to CONNECT at all, per the
-    connect-time gate change (Task 9 follow-up) -- clears a tool whose
+    connect-time gate change -- clears a tool whose
     declared role is itself ``restricted`` (rank 0 meets rank 0), while a
     ``user``-role tool in the SAME call session is still denied. Proves
     the per-call ``required_role`` floor is the only gate now, and that

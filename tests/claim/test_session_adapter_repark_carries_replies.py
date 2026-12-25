@@ -1,4 +1,4 @@
-"""The session adapter's park branch and the replies a resume did not read (GR-3, Task 103).
+"""The session adapter's park branch and the replies a resume did not read.
 
 Characterization: a park with no ``drained_reply_keys`` (every first park, every agent park) writes its ``parked_state`` whole, as it always
 did, whatever replies the row holds.

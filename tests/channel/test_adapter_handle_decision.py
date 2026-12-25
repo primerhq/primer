@@ -1,4 +1,4 @@
-"""A restricted approval that a chat user cannot decide is reported back, not raised (ticket 01a11b6c, follow-up of 01a11b64).
+"""A restricted approval that a chat user cannot decide is reported back, not raised.
 
 ``ChannelInbox.handle_response`` raises ``ApproverRefusedError`` for a ``tool_approval`` reply on a gate routed to specific approvers (a
 chat-platform user is an unidentified decider). The adapters' interactive handlers each ran their post-decision step (Slack's and

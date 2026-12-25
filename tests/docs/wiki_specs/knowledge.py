@@ -1,4 +1,4 @@
-"""The six knowledge feature pages (pivot P4, task 7; task 2.3 adds the git-backed one).
+"""The six knowledge feature pages.
 
 The collections, documents, search and navigation pages document the
 ``collections`` and ``system`` families of collection and document tools,

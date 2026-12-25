@@ -1,4 +1,4 @@
-"""Read shape of a secret reference in a credential field (spec 5.5, review focus 3, task 3).
+"""Read shape of a secret reference in a credential field.
 
 A field whose whole value is exactly one ``${secret:NAME}`` placeholder is a reference and is
 served as that text, unmasked, whatever the field's masking convention. Literal values keep the

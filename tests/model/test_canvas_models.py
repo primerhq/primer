@@ -1,4 +1,4 @@
-"""The session canvas row, the canvas settings row and the record kinds that go with them (pivot P5, Task 5; design 8.5)."""
+"""The session canvas row, the canvas settings row and the record kinds that go with them."""
 
 from __future__ import annotations
 

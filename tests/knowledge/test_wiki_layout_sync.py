@@ -1,4 +1,4 @@
-"""A wiki-layout git source: a Fetch on the system collection rebuilds it the way the boot does (task 3.2 step B).
+"""A wiki-layout git source: a Fetch on the system collection rebuilds it the way the boot does.
 
 ``CollectionSource.layout="wiki"`` (with ``subdir="pages"``) is the platform wiki's
 source shape. A sync of such a source does NOT map files itself: it fetches,

@@ -1,21 +1,13 @@
 """Both images run their process under an init (tini), so a killed child that nothing waits for is reaped.
 
-Before, each image ran Python as PID 1 with no init (the primer image through ``primer-entrypoint.sh``, which ``exec``s
-the command; the runtime image straight into ``python -m primer_runtime.server``). A process whose parent exits is
-reparented to PID 1, which never ``wait()``s for it, so every process a command left behind that later died stayed a
-zombie for the life of the container, and ``killpg(pgid, 0)`` kept reporting the group present
-(``tests/runtime/test_process_group.py`` and ``primer/common/process_group.py`` work around that by reading
-``/proc/<pid>/stat``; the zombies themselves were never reaped).
+Before, each image ran Python as PID 1 with no init. A process whose parent exits is reparented to PID 1, which never
+``wait()``s for it, so every process a command left behind that later died stayed a zombie for the life of the
+container.
 
-These are static checks of the two Dockerfiles: building an image is a heavy slot on the shared host and is the lead's
-deploy step, so nothing here starts a container. What they pin:
+These are static checks of the two Dockerfiles:
 
-* tini is installed from the distribution (``apt-get install ... tini``) in both images;
-* the ENTRYPOINT is the exec form and starts with ``/usr/bin/tini -s --``: exec form so tini, and not a shell, is
-  PID 1 and receives the signals; ``-s`` registers tini as a child subreaper when it is NOT PID 1 (Docker's own
-  ``--init``, or a Kubernetes pod with a shared process namespace, puts another init above it), so it reaps either way;
-* what follows ``--`` is the process the image ran before: the primer entrypoint script, and the runtime server.
-  Workspace templates extend the runtime image and must not override its ENTRYPOINT (see ``runtime/Dockerfile``).
+* tini is installed from the distribution in both images;
+* the ENTRYPOINT is the exec form and starts with ``/usr/bin/tini -s --``.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The OAuth block of an MCP toolset: the sign-in grant and the client-credentials token endpoint (plan 07, Task 3; design 12.2).
+"""The OAuth block of an MCP toolset: the sign-in grant and the client-credentials token endpoint.
 
 The block DESCRIBES how a server signs in; it signs nothing in by itself. These tests pin what the description may say: a browser sign-in is the default, a
 client-credentials sign-in needs a client id and secret, only that grant takes a token endpoint, and a row written before the revamp still loads.

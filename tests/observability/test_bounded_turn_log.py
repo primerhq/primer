@@ -1,4 +1,4 @@
-"""A turn log over a dead connection must not hold a turn's exits (ticket 01a11b58, review of #545, B2).
+"""A turn log over a dead connection must not hold a turn's exits.
 
 ``WorkspaceTurnLogWriter`` appends (and, on its first append, reads the existing file to find its seq) over the same runtime connection as
 the message log. ``safe_append`` swallows errors but not a call that never returns. ``BoundedTurnLogWriter`` gives each call a bound; the

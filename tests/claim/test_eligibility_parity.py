@@ -1,19 +1,11 @@
-"""Each claim adapter's two eligibility rules agree row by row: ``eligibility_sql`` (the Postgres claim query) and ``is_eligible`` (the
-in-memory engine).
+"""Each claim adapter's two eligibility rules agree row by row: ``eligibility_sql`` (the Postgres claim query) and
+``is_eligible`` (the in-memory engine).
 
-One table of entities covers every column each clause reads, with the boundary rows: ``parked_status`` null, ``resumable`` and
-``parked`` (a parked session stays RUNNING), a trigger's
-``next_fire_at`` null, before, EQUAL TO and one microsecond after ``now``, disabled, and an event kind; a tool-call task in each state
-(``failed`` is what a rejected retry release leaves). Three rows are edited in the stored document after they are written, the way a
-hand edit or an older build leaves them: a trigger without ``enabled`` and a task without ``state`` (the SQL
-reads NULL, so not eligible, where the model would default them to True and ``queued``), and a trigger whose ``next_fire_at`` has no
-zone (read as UTC on both sides; the SQL half pins the session to UTC, as on the default Postgres image). The table is built from
-``now`` so the SQL half can use the transaction's own ``now()``, which Postgres holds fixed for the whole transaction.
+One table of entities covers every column each clause reads, with the boundary rows. The table is built from ``now`` so
+the SQL half can use the transaction's own ``now()``.
 
-* The Python half runs everywhere: ``is_eligible`` over the rows stored in SQLite must give the expected column.
-* The SQL half runs in the CI Postgres lane only (``tests/pg_gate.py``): the rows are written through the Postgres storage inside one
-  transaction (rolled back), ``eligibility_sql`` selects from them at that transaction's ``now()``, and its answer must equal
-  ``is_eligible``'s over the same rows at the same instant, row by row.
+* The Python half runs everywhere.
+* The SQL half runs against a live Postgres.
 """
 
 from __future__ import annotations

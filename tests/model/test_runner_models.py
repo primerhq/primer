@@ -1,4 +1,4 @@
-"""The wire contract between primer and primer-runner (spec 2026-12-22-remote-workspace-provider-design, 5.1-5.3).
+"""The wire contract between primer and primer-runner.
 
 Everything a runner sends is untrusted: an unknown field, an over-long string or an over-long list is refused.
 """

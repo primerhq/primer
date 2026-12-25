@@ -1,4 +1,4 @@
-"""Unit tests for the PrincipalRef persisted projection (Layer 3)."""
+"""Unit tests for the PrincipalRef persisted projection."""
 
 from __future__ import annotations
 

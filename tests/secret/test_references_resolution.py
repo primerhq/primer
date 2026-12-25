@@ -381,7 +381,7 @@ class TestTheBuildSites:
             secret_provider=StoreSecretProvider(sp, BOX),
         ).get_backend("wp1")
 
-        # The NEW seam (spec 2's last row): the provider build resolves as the referrer, not as nobody.
+        # The NEW seam: the provider build resolves as the referrer, not as nobody.
         assert captured[0].config.connection.token.get_secret_value() == VALUE
 
     @pytest.mark.asyncio

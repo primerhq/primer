@@ -1,4 +1,4 @@
-"""A served SECRET mask is refused wherever there is nothing stored of its shape to restore it from (ticket 01a1212a, round 1 of #711, nit N1), and the refusals say what they mean.
+"""A served SECRET mask is refused wherever there is nothing stored of its shape to restore it from, and the refusals say what they mean.
 
 ``preserve_masked_secrets`` restores a mask from the stored value of the SAME field. Three branches have no such value: the config class changed (the stored config is another class),
 a dict key is new, and a list changed length. They refused a URL password mask and stored a served SECRET mask as the literal value (an ``api_key`` of ``**********cdef`` next to a host of

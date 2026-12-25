@@ -1,4 +1,4 @@
-"""A workspace template's ``kind=url`` file source is served without its password and kept through a PUT (ticket 01a11d32, the first family after 01a11cdf part 3).
+"""A workspace template's ``kind=url`` file source is served without its password and kept through a PUT.
 
 ``_UrlSource.url`` may carry ``user:password@`` (a private file host): the platform fetches it when it materialises a workspace and aiohttp sends the userinfo as Basic auth. The template
 routes are ``user_dep``, so every user used to read that password in clear in ``GET``/list, in the ``POST``/``PUT`` responses, in CRUD events and in ``get_workspace_template`` results.

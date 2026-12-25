@@ -1,4 +1,4 @@
-"""The SSE stream's inbox: ticks coalesce per session, deltas are bounded, nothing durable is dropped (perf plan Task 13, finding M6).
+"""The SSE stream's inbox: ticks coalesce per session, deltas are bounded, nothing durable is dropped.
 
 The stream merged its tick and delta pumps into one unbounded queue, so a slow client's backlog grew in server memory, and every tick of a busy
 session made a separate read although one read to the newest seq covers them all. The inbox keeps arrival order, replaces a pending tick of a

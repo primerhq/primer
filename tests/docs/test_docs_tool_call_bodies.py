@@ -1,24 +1,15 @@
-"""Every example tool call in the agent docs and the platform wiki passes the arguments its tool's input schema accepts (follow-up to finding A-19).
+"""Every example tool call in the agent docs and the platform wiki passes the arguments its tool's input schema accepts.
 
-``docs/wiki/`` is served to agents by search, and its examples are copied into tool calls. Checking only that a documented tool EXISTS (see
-``test_docs_name_real_tools_and_routes.py``) missed examples whose arguments the tool refuses: a matcher written ``"surface": "channel"`` where the
-schema wants a list (``["channel"]``), an agent passed without its ``entity`` wrapper, an agent whose ``model`` was still the retired provider/model
-pair. This validates the arguments of every documented call against the live tool's ``args_schema`` with ``jsonschema``.
+``docs/wiki/`` is served to agents by search, and its examples are copied into tool calls. Checking only that a
+documented tool EXISTS missed examples whose arguments the tool refuses. This validates the arguments of every
+documented call against the live tool's ``args_schema`` with ``jsonschema``.
 
 Three shapes of documented call are read:
 
-* a JSON block with ``{"tool": "<toolset>::<tool>", "arguments": {...}}`` (``channels.md`` and others);
-* the cookbook shape, an inline-code line ``<toolset>::<tool>`` followed immediately by a JSON block, which is the arguments;
-* the wiki shape, a JSON block with ``{"toolset_id": "<toolset>", "tool_name": "<tool>", "arguments": {...}}``: a ``call_tool`` call, the way the
-  ``docs/wiki/`` pages and cookbooks used to show every call (the shape is still read: old transcripts and pages spell it);
-* the scoped shape, a JSON block with ``{"tool": "<toolset>__<tool>", "arguments": {...}}``: the ``call_tool`` call the ``docs/wiki/`` pages and
-  cookbooks show since the scoped name (feat/call-tool-scoped-name), split at the LAST ``__`` (a toolset id may contain it).
-
-Every fenced block is paired with its own closing fence whatever its language, so a ``text`` or ``bash`` block cannot hide the calls after it.
-
-Only calls to a built-in toolset's existing tool are validated (a missing tool is the other test's finding). A string that is a placeholder
-(``<id>``, ``...``) is accepted wherever it stands, since a doc may write ``<n>`` for a number. What this does NOT check: the values (a profile
-id that exists, a trigger id that was returned by an earlier call); the Response blocks; calls to toolsets that are not built here.
+* a JSON block with ``{"tool": "<toolset>::<tool>", "arguments": {...}``;
+* the cookbook shape, an inline-code line followed immediately by a JSON block;
+* the wiki shape, a JSON block with ``{"toolset_id": ..., "tool_name": ..., "arguments": {...}``;
+* the scoped shape, a JSON block with ``{"tool": "<toolset>__<tool>", "arguments": {...}``.
 """
 
 from __future__ import annotations

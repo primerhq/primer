@@ -66,7 +66,7 @@ async def test_a_workspace_made_public_joins_the_live_map(sp) -> None:
 
 
 async def test_the_live_page_lists_purpose_retention_and_last_used(sp) -> None:
-    """Workspaces as pets (design 3.2): the live map names its purpose, retention and last use, on the page and in the index."""
+    """Workspaces as pets: the live map names its purpose, retention and last use, on the page and in the index."""
     store = sp.get_storage(Workspace)
     await store.create(_workspace(
         Access(owners=["u1"], public=True),

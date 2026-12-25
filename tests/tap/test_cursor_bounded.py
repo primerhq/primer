@@ -69,8 +69,7 @@ def test_encode_keep_writes_only_the_named_sessions():
 
 def test_encode_keep_on_a_large_map_is_byte_identical_and_keeps_only_the_named():
     """A map with 500 sessions and a 4-entry keep: the token carries only the kept entries and is byte-identical
-    to the payload the pre-round-2 encoder (which built it by filtering the whole map) produced (review 2026-11-23,
-    M-3: the fix iterates ``keep``, not the whole map, without changing the bytes)."""
+    to the payload the pre-round-2 encoder (which built it by filtering the whole map) produced."""
     seqs = {f"s{i:04d}": i for i in range(500)}
     offsets = {sid: 1000 + i for i, sid in enumerate(sorted(seqs))}
     cursor = TapCursor(seqs=seqs, offsets=offsets, known_as_of=EPOCH)

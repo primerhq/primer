@@ -380,7 +380,7 @@ async def test_the_resumable_sweep_refuses_a_park_that_moves_after_its_candidate
 
 async def test_a_session_wake_names_the_park_the_sink_read(sp):
     """The sink read the row to learn it is parked on the key; its delivery is by key alone and at least once, so the envelope names that park and a copy
-    delivered after the session re-parked under the same key is refused by the flip (ticket 01a1208d, #702 review B2)."""
+    delivered after the session re-parked under the same key is refused by the flip."""
     from datetime import datetime, timedelta, timezone
 
     from primer.model.yield_ import WAKE_PARK_KEY
@@ -428,7 +428,7 @@ async def _park_evwait(sp, session_id: str, event_key: str, subscription_id: str
 
 async def test_an_orphaned_subscription_does_not_deliver_into_a_later_park_under_the_same_key(sp):
     """The first wait timed out and the session waited AGAIN under the same tool_call_id (a provider repeats it): the old subscription still waits for its event.
-    Its sink must not deliver into the new park, which another subscription created with another filter (ticket 01a1223f, #702 review N6)."""
+    Its sink must not deliver into the new park, which another subscription created with another filter."""
     store = sp.get_event_store()
     bus = _RecordingBus()
     await _sub(

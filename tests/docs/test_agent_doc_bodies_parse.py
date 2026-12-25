@@ -1,19 +1,15 @@
-"""The agent bodies the agent docs show are bodies primer accepts (follow-up to finding A-19).
+"""The agent bodies the agent docs show are bodies primer accepts.
 
-``docs/wiki/`` is served to agents by search, and its cookbooks are copied almost verbatim into ``create_agent`` calls. Ten of them (and
-``agents.md``) still wrote the agent's model as ``{"provider_id": ..., "model_name": ...}``, the shape from before model profiles: an agent
-names a stored ModelProfile, ``{"profile_id": ...}``, and a body without one is refused by the model (and, since the create check, a
-``profile_id`` that names no stored profile is refused as well). Nothing parsed the examples, so nothing noticed.
+``docs/wiki/`` is served to agents by search, and its cookbooks are copied almost verbatim into ``create_agent`` calls.
+Some still wrote the agent's model as the shape from before model profiles. Nothing parsed the examples, so nothing
+noticed.
 
-Two checks over every JSON code block in ``docs/wiki/`` and ``docs/wiki/`` (the platform wiki pages are served to agents the same way the agent
-docs are, so they carry the same contract):
+Two checks over every JSON code block in ``docs/wiki/``:
 
-* wherever a ``model`` object appears that looks like an agent's (it carries ``profile_id``, ``provider_id`` or ``model_name``), it is a valid
-  :class:`~primer.model.agent.AgentModel`;
-* wherever an object has the fields of a whole agent (``id``, ``model`` and ``system_prompt``), the whole object is a valid
-  :class:`~primer.model.agent.Agent`.
+* wherever a ``model`` object appears that looks like an agent's, it is a valid :class:`~primer.model.agent.AgentModel`;
+* wherever an object has the fields of a whole agent, the whole object is a valid :class:`~primer.model.agent.Agent`.
 
-A block that is not JSON (an ellipsis, a comment) is skipped, and a guard fails the run if the scan finds too few agent bodies to be real.
+A block that is not JSON is skipped, and a guard fails the run if the scan finds too few agent bodies to be real.
 """
 
 from __future__ import annotations

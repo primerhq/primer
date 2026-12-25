@@ -1,4 +1,4 @@
-"""The secrets page (task 1.3).
+"""The secrets page.
 
 One feature page for the four ``system`` secret tools. The value is
 write-only, so the page documents the mask and fingerprint a read serves,

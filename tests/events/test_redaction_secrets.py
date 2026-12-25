@@ -1,4 +1,4 @@
-"""redact_payload also masks the values a secret resolution put in flight (spec 2.2: the existing payload redaction masks resolved values)."""
+"""redact_payload also masks the values a secret resolution put in flight."""
 
 import pytest
 

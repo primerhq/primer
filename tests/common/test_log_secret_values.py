@@ -1,4 +1,4 @@
-"""Log records are masked of in-flight secret values (spec 2.2: logs and events mask resolved values)."""
+"""Log records are masked of in-flight secret values."""
 
 import logging
 

@@ -1,4 +1,4 @@
-"""``scripts/join_session_log.py``: the rollback path of the segmented log (seglog Task 12). It joins a session's segments back into ``messages.jsonl``."""
+"""``scripts/join_session_log.py``: the rollback path of the segmented log. It joins a session's segments back into ``messages.jsonl``."""
 
 from __future__ import annotations
 

@@ -48,7 +48,7 @@ EXEMPT = {
 
 
 def _docs() -> list[Path]:
-    wiki_dir()  # a clear failure naming scripts/fetch_wiki.sh when docs/wiki is absent (task 3.2 step B)
+    wiki_dir()  # a clear failure naming scripts/fetch_wiki.sh when docs/wiki is absent
     out: list[Path] = [REPO / "README.md", REPO / "AGENTS.md"]
     for root in ("docs/dev", "docs/wiki"):
         out.extend((REPO / root).rglob("*.md"))

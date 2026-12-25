@@ -30,36 +30,8 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
 ) -> None:
     manifest, operations, path_count, tools, rows = current_inventory
 
-    # 385/260/454: 410/279/486 after the console-only skips, 399/272/473
-    # after the services removal, 390/265/463 after the memory removal,
-    # 375/254/444 after the harnesses removal, 377/256/446 after the
-    # git-collection sync and push routes (two operations, two paths, two tools),
-    # 385/260/454 after the secrets routes (eight operations, four paths, eight tools),
-    # 390/264/459 after the self-repair routes (five operations, four paths, five tools),
-    # 390/264/468 after the self-repair routes became curated and console-only
-    # (the built-in catalogue gains fourteen diagnostics tools and drops the
-    # five generated self_repair tools; the operations and paths are unchanged),
-    # 391/265/468 after the per-secret references read (GET /v1/secrets/{secret_id}/references),
-    # a console-only skip: one operation and one path, no tool (secret references, Task 5).
-    # 394/267/473 after the graph node thread read (GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages),
-    # a generated route tool: one operation, one path, one tool (session audit view, Task 1),
-    # and the egress policy routes (GET /v1/egress_policy, PUT
-    # /v1/egress_policy): two operations, one path, two generated egress route
-    # tools and two curated system tools (egress allowlist setting, Task 1).
-    # 396/269/477 after the waits routes (GET /v1/sessions/{session_id}/waits,
-    # POST /v1/sessions/{session_id}/waits/{wait_id}/cancel): two operations,
-    # two paths, two generated waits route tools and two curated system tools
-    # (non-blocking waits, Task 5).
-    # 396/269/477 after the kept-workspaces change (PATCH
-    # /v1/workspaces/{workspace_id} becomes curated onto
-    # workspaces__update_workspace, workspaces-as-pets design, Task 1): the
-    # same operation and path, one tool swapped for another, so the counts
-    # are unchanged.
-    # 399/271/478 after the three remote-machine admin routes (POST .../join_token
-    # a console-only skip, GET .../machine curated onto workspaces__get_remote_machine,
-    # DELETE .../machine a console-only skip; remote workspace provider, Task 9):
-    # three operations, two paths, one tool.
-    # 400/272/478 after DELETE .../machine/leftovers/{workspace_id}, a console-only skip.
+    # 385/260/454: the running count of (tools / operations / paths) after each change. The count moves with every route
+    # added, removed or made console-only. Each line below records one such change.
     assert path_count == inventory.EXPECTED_PATH_COUNT == 272
     assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 400
     assert len({row["operation_id"] for row in rows}) == 400

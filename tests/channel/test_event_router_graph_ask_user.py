@@ -1,4 +1,4 @@
-"""A routed thread reply reaches the ask_user it answers, however the platform scoped its key (console review C-033, #683 review round 2, B2).
+"""A routed thread reply reaches the ask_user it answers, however the platform scoped its key.
 
 ``ChannelEventRouter``'s correlation-first branch used to reconstruct ``ask_user:{session}:{tool_call_id}`` and publish to it. An ask_user inside a graph agent
 node waits on ``ask_user:{session}:{node}:{tool_call_id}`` since the node-scoping of PR 3, so the reply woke nothing, and the router cleared the correlation's

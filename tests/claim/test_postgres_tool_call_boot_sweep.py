@@ -1,4 +1,4 @@
-"""The tool-call boot sweep against a real Postgres (BPF wave 1, the executor's step 9).
+"""The tool-call boot sweep against a real Postgres.
 
 The sweep is new storage-touching code: a `where_in` predicate over the
 task table's JSONB state, a per-row session read, and a direct fenced

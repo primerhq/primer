@@ -1,17 +1,13 @@
-"""The docs name only tools and endpoints that exist (finding A-19 of the 2026-10-08 review).
+"""The docs name only tools and endpoints that exist.
 
-The agent-facing docs (``docs/wiki/``) are written into the ``system`` collection and served to agents by search, so a tool name in them is
-acted on: ``docs/wiki/workspaces.md`` told an agent to bind a workspace to a channel with ``system::set_workspace_channel_association`` and
-``system::clear_workspace_channel_association``, neither of which has been a tool since the field became a reply binding
-(``set_reply_binding`` / ``clear_reply_binding``), and three docs sent the agent to ``trigger::subscribe_to_trigger``, a yielding tool that lives in
-the ``workspace_ext`` toolset (``workspace_ext::subscribe_to_trigger``). Nothing checked, so nothing noticed. Two checks:
+The agent-facing docs (``docs/wiki/``) are served to agents by search, so a tool name in them is acted on. Nothing
+checked, so nothing noticed. Two checks:
 
-* every ``<toolset>::<tool>`` or ``<toolset>__<tool>`` in ``docs/wiki/``, ``docs/wiki/`` and ``docs/dev/`` (not the vision documents) whose
-  toolset is built in here is a tool that toolset has. A name that ends in ``_`` is a documented stem (``find_<kind>``), not a tool;
-* every ``METHOD /v1/...`` in ``docs/`` and ``AGENTS.md`` is an operation of the live OpenAPI schema, with ``{id}`` and ``<name>`` placeholders
-  compared as one wildcard. Not checked, with the reason: the vision documents (``docs/dev/vision/``: the origin story and design
-  philosophy, not a contract), placeholder paths the docs use to describe the factory (``/v1/{plural}``, ``/v1/x``), ``POST /v1/mcp`` (a mount
-  outside the schema), and the test-mode ``/v1/_test/*`` routes.
+* every ``<toolset>::<tool>`` or ``<toolset>__<tool>`` in ``docs/wiki/`` and ``docs/dev/`` whose toolset is built in
+  here is a tool that toolset has. A name that ends in ``_`` is a documented stem, not a tool;
+* every ``METHOD /v1/...`` in ``docs/`` and ``AGENTS.md`` is an operation of the live OpenAPI schema, with ``{id}`` and
+  ``<name>`` placeholders compared as one wildcard. Not checked, with the reason: the vision documents, placeholder
+  paths, ``POST /v1/mcp`` and the test-mode ``/v1/_test/*`` routes.
 """
 
 from __future__ import annotations

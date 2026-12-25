@@ -1,21 +1,12 @@
-"""A masked secret is restored only for the origin it was stored for (ticket 01a1212a, part A; the twin of #691's rule for a URL password).
+"""A masked secret is restored only for the origin it was stored for.
 
-``GET`` serves every secret masked and ``PUT`` is a full replace, so ``preserve_masked_secrets`` swaps a served mask back for the stored value. It did that whatever the config's base URL became: an
-update that sent ``{url: "https://attacker.example/v1", api_key: "<the mask>"}`` stored the REAL key next to the attacker's host, and the next probe or call sent it there (an admin, or an agent run an
-admin started, can send that: ``update_llm_provider``, ``update_embedding_provider``, the speech and artifact tools, REST ``PUT``).
+``GET`` serves every secret masked and ``PUT`` is a full replace, so ``preserve_masked_secrets`` swaps a served mask
+back for the stored value. It did that whatever the config's base URL became: an update that sent an attacker's host
+with the real mask stored the REAL key next to the attacker's host.
 
-The rule now: a secret that sits next to an origin (a ``url`` / ``endpoint_url`` / ``apiserver_url`` / ``discovery_url`` / ``git_url`` / ``resource_uri``, or a ``hostname`` with its ``port``) is restored
-only when that origin (scheme, host and port; for a hostname the host and port) is the stored one. A mask sent back for another origin is REFUSED with a 422 (``re-enter the secret: the stored one is kept
-only for the same origin (scheme, host and port)``); a real new secret is the person's change and is stored as sent; a different path, query, host case or the default port spelled out is the same origin.
-The refusal names no secret. Every family that keeps a secret beside an origin is in ``FAMILIES``: the LLM, embedding and speech providers, the S3 artifact store, the Kubernetes service-account
-connection, an OIDC provider, an HTTP MCP toolset (its headers) and the Postgres-shaped configs (the vector store and the storage provider).
-
-HOW EACH ENTRY IS WRITTEN is in ``HOW`` below, one line per entry, and a test fails if an entry has none (review of #711, round 2, N3: "helper-level" had been used for entries that ARE written by a
-route, with a rule of their own): ``preserve`` entries are written through ``preserve_masked_secrets`` by a REST ``PUT`` and the system ``update_*`` tools (the LLM, embedding and speech providers, the S3
-artifact store, the Kubernetes service-account connection, the HTTP MCP toolset and the vector stores); one entry is written by a route with ITS OWN rule, which this file pins only as the helper's
-rule: ``OIDC provider`` (``_preserve_client_secret_if_blank``, pinned on the route in ``tests/api/test_oidc_client_secret_origin.py``); one is written by NO route and the helper test is the whole
-pin: ``storage provider postgres`` (the storage provider comes from the config file). An earlier version of
-this table presented the OIDC route as covered while it was not bound at all.
+The rule now: a secret that sits next to an origin (a ``url`` / ``endpoint_url`` / ``apiserver_url`` / ``discovery_url``
+/ ``git_url`` / ``resource_uri``, or a ``hostname`` with its ``port``) is restored only when that origin is the stored
+one. A mask sent back for another origin is REFUSED with a 422; a real new secret is stored as sent.
 """
 
 from __future__ import annotations

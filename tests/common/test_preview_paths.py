@@ -1,4 +1,4 @@
-"""The path language of the Inbox approval preview allowlist (design note 01a11cd3-66b0, slice 1).
+"""The path language of the Inbox approval preview allowlist.
 
 A tool, or the operator's approval policy, names the arguments an approver's card may show as DOTTED PATHS into the argument object: ``path``, ``entity.id``,
 ``entity.model.profile_id``. A path allows its whole subtree, and a list is transparent (``entity.nodes.agent_id`` is the ``agent_id`` of every node). Everything

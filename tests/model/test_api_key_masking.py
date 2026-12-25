@@ -1,4 +1,4 @@
-"""Tail-revealing API-key masking (platform wave P2 addendum, B).
+"""Tail-revealing API-key masking.
 
 SecretStr's default json-mode serialization is a fixed "**********",
 dropping any signal about which key is which. Signed off for

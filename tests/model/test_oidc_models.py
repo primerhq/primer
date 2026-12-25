@@ -1,4 +1,4 @@
-"""OIDC SSO models (Layer 2, Task 1) — ``OidcProvider`` + ``UserIdentity``."""
+"""OIDC SSO models: ``OidcProvider`` + ``UserIdentity``."""
 
 from __future__ import annotations
 

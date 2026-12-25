@@ -1,4 +1,4 @@
-"""What finding the readable ids costs the store (perf plan Task 4, stage A). Count-based; the answers themselves are pinned by the matrix.
+"""What finding the readable ids costs the store. Count-based; the answers themselves are pinned by the matrix.
 
 The walk used to page whole rows 200 at a time (each page an OFFSET select plus a COUNT, each row fully decoded) only to read ``id`` and ``access``.
 ``Storage.find_ids`` returns just those two, keyset-paged, with no COUNT.

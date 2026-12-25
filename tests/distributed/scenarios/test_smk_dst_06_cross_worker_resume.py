@@ -1,44 +1,15 @@
-"""SMK-DST-06 — a parked workspace session resumes cluster-wide.
+"""A parked workspace session resumes cluster-wide.
 
-This is the DISTRIBUTED counterpart of the hermetic ask_user park ->
-respond -> resume cycle
-(``tests/e2e/test_park_answers.py``). Where the hermetic
-test runs everything in one process against the in-memory bus, this test
-runs the genuine multi-process path:
+This is the DISTRIBUTED counterpart of the hermetic ask_user park -> respond -> resume cycle. Where the hermetic test
+runs everything in one process, this test runs the genuine multi-process path:
 
-  * 2 API processes + 2 worker processes against a shared Postgres
-    (real ClaimEngine + Postgres LISTEN/NOTIFY event bus).
-  * A scripted ``system__ask_user`` agent emits the yielding tool call;
-    whichever worker claims the first turn runs it and the engine PARKS
-    the session (drops the lease, writes the park columns).
-  * The operator answers via a DIFFERENT API process
-    (``POST /v1/sessions/{sid}/ask_user/respond`` on API#1). That router
-    publishes the resume event onto the Postgres bus.
-  * The YieldEventListener (running in the worker processes) flips
-    parked -> resumable and re-arms the engine lease; the ClaimEngine
-    claim loop on ANY worker picks the row up, looks up the
-    ``ask_user`` resume hook, synthesises the tool_result, and advances
-    the turn to termination.
+* 2 API processes + 2 worker processes against a shared Postgres.
+* A scripted ``system__ask_user`` agent emits the yielding tool call; the engine PARKS the session.
+* The operator answers via a DIFFERENT API process, which publishes the resume event onto the Postgres bus.
+* The YieldEventListener flips parked -> resumable; the ClaimEngine picks the row up and advances the turn.
 
-Cross-process invariants proven:
-  * A session created on API#0 is claimed and parked by a worker
-    process (visible REST-wide via ``parked_status``).
-  * A respond issued on API#1 (a different API than the one used to
-    create/observe the park) resumes the session cluster-wide.
-  * The park clears, ``turn_no`` advances, and the session ends.
-
-Worker LLM access
------------------
-Worker subprocesses cannot use an in-process fake LLM, so this test
-stands up a real uvicorn server bound to 127.0.0.1:<port> serving the
-deterministic ``tests._support.mock_llm`` app, and registers a scripted
-OpenChat provider pointing at it. The shared on-disk workspace root is a
-``tempfile.mkdtemp`` directory reachable by every subprocess on the
-same host.
-
-Requires:
-- A live Postgres container + Docker for testcontainers.
-- The distributed marker (``pytest -m distributed``).
+Cross-process invariants: a session created on API#0 is claimed and parked by a worker; a respond on API#1 wakes it; the
+resumed turn reaches termination.
 """
 
 from __future__ import annotations

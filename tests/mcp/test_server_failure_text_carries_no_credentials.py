@@ -1,4 +1,4 @@
-"""An exposed tool's failure text reaches an MCP client without credentials (security ticket 01a11fbc-d6de).
+"""An exposed tool's failure text reaches an MCP client without credentials.
 
 A raised dispatch is mapped to the fixed bounded ``dispatch_failed`` text
 (``Tool dispatch failed.``; the exception detail stays server-side in the

@@ -4,7 +4,7 @@ A watermark (``TapCursor.drained_as_of``) moves only when a WORKSPACE-WIDE
 drain (no ``sessions`` predicate) read every session to the end (the
 ``limit`` was not cut into): a scoped drain's scope is a subset of the
 workspace, and a watermark set on it would let a later, broader drain skip
-the sessions the scoped one never read (review 2026-11-23, I2 r2).  A
+the sessions the scoped one never read.  A
 complete drain drops the ENDED sessions it fully drained from the token,
 and ``read_batch`` skips a session that is absent from the cursor, ENDED,
 and ended at or before the watermark (ENDED is terminal; a reopen
@@ -231,7 +231,7 @@ def _pin(session_id: str) -> TapSelector:
 @pytest.mark.asyncio
 async def test_a_scoped_drain_moves_no_watermark_and_a_broader_drain_reads_what_it_missed():
     """A complete drain under a NARROW selector must not move the watermark: a later, broader drain on the same
-    token chain has to read the ENDED sessions the scoped drain never read (review 2026-11-23, I2 r2)."""
+    token chain has to read the ENDED sessions the scoped drain never read."""
     provider = _Provider()
     io = _FakeWorkspaceIO()
     await _seed(provider.store, "narrow", status=SessionStatus.ENDED, ended_at=T0)
@@ -276,7 +276,7 @@ async def test_a_scoped_drain_moves_no_watermark_and_a_broader_drain_reads_what_
 async def test_a_reopened_session_that_ends_again_is_read_again():
     """The drop/reopen/re-end lifecycle against the token's OWN watermark: the second ``ended_at`` is after the
     watermark of the drain that dropped the session, so the skip must not fire and the log is re-read from the
-    start (review 2026-11-23, I2 r1 lead question, pinned)."""
+    start."""
     provider = _Provider()
     io = _FakeWorkspaceIO()
     await _seed(provider.store, "s1", status=SessionStatus.ENDED, ended_at=T0)

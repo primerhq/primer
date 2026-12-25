@@ -1,4 +1,4 @@
-"""The stored shapes of the shared MCP sign-in, and the error that says it is gone (plan 07, Task 5; design 12.5 and 12.6).
+"""The stored shapes of the shared MCP sign-in, and the error that says it is gone.
 
 Three rows hold a toolset's sign-in: the token set (one per toolset), the registered client (one per toolset) and the pending sign-ins (one per started
 browser sign-in). Every secret in them is ciphertext (``*_enc``, sealed by ``SecretBox``) held in a ``SecretStr``, so a dump for the API, a log line or a

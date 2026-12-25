@@ -1,4 +1,4 @@
-"""The canvas renderer's DOM side, ``CV.boot`` (pivot P5, Tasks 16 and 17), on the fake DOM of ``tests/ui/_canvas_dom.py`` in MiniRacer.
+"""The canvas renderer's DOM side, ``CV.boot``, on the fake DOM of ``tests/ui/_canvas_dom.py`` in MiniRacer.
 
 What the lead's rulings on S7 pin here, through the real wiring rather than the pure helpers:
 
@@ -11,7 +11,7 @@ What the lead's rulings on S7 pin here, through the real wiring rather than the 
 6. everything the renderer puts in the DOM is a text node, a tag and an attribute from short lists, or a theme value the validators
    passed.
 
-The browser journeys (Task 26: a looping element cannot emit after the activation expires; CSP inheritance into an Html frame) are
+The browser journeys are
 lead-scheduled.
 """
 

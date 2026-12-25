@@ -1,4 +1,4 @@
-"""The models the artifact-storage routing is built on (plan 09, Task 1).
+"""The models the artifact-storage routing is built on.
 
 * ``ActiveArtifactStorageConfig``: the singleton that names the provider NEW artifacts go to.
 * ``ArtifactLocation``: the per-artifact record of which provider holds the bytes.

@@ -1,4 +1,4 @@
-"""Every list door that filters by the readable parents answers the same rows at every size (perf plan Task 4 stage B, finding H1).
+"""Every list door that filters by the readable parents answers the same rows at every size.
 
 The doors: ``GET /v1/workspaces``, ``POST /v1/workspaces/find``, ``GET /v1/sessions``, ``POST /v1/sessions/find``, ``GET /v1/sessions/recent``,
 ``GET /v1/yields/pending``, ``GET /v1/external_tool_calls``, ``GET /v1/tool_approval/records``, ``GET /v1/documents``, and the ``find_sessions``,

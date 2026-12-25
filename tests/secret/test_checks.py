@@ -1,4 +1,4 @@
-"""The secret name is unique across the install: the write surfaces refuse a taken name (task 1.3, spec 2.1)."""
+"""The secret name is unique across the install: the write surfaces refuse a taken name."""
 
 from __future__ import annotations
 

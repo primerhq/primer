@@ -1,4 +1,4 @@
-"""The MCP catalogue shows a caller only reserved built-in tools (access-control P5 Task 4, lead correction).
+"""The MCP catalogue shows a caller only reserved built-in tools.
 
 ``is_exposable`` refuses every tool whose toolset is not a reserved built-in, at the allowlist save, at the list and at the call, and a stored ``Toolset``
 row cannot take a built-in id, so no owned (private, shared or public) toolset ever reaches an MCP caller. The list carries no person: it is the same
