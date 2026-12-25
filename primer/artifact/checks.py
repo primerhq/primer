@@ -1,11 +1,7 @@
-"""Pre-write checks for ``ArtifactStorageProvider`` rows, shared by the REST route and the system tools (ticket 01a1226f, the D3/D5 shared-validator pattern).
+"""Pre-write checks for ``ArtifactStorageProvider`` rows, shared by the REST route and the system tools.
 
-The reserved default (``artifact-storage-default``) is always the database store: the routing store reads every artifact without a location record from a direct
-``DbArtifactStorage``. New files may go elsewhere through the separate active-store setting, but changing this row's kind would make those older database
-artifacts unreadable. The shared write check therefore keeps the row on ``db`` even as more backends become buildable.
-
-This module must not import ``primer.api``: ``primer.toolset.system`` imports it at module level and ``primer.api`` imports ``primer.toolset.system``. The
-default id therefore comes from the leaf ``primer.model.providers.artifact`` (``primer.artifact.factory`` re-exports it).
+The reserved default row must stay ``db``: artifacts without a location record are read from a direct database store.
+This module must not import ``primer.api`` (an import cycle through ``primer.toolset.system``).
 """
 
 from __future__ import annotations
@@ -32,8 +28,8 @@ from primer.model.providers.artifact import (
 
 logger = logging.getLogger(__name__)
 
-#: How long the live probe's steps may take together, and how long each best-effort cleanup step may take after a failure. The probe (GX-15: a silent
-#: endpoint would otherwise hold the request for the client's retries, minutes for S3) and the update check's verification read (GX-14) share them.
+#: Seconds the live probe (and the update check's verification read) may take, and each cleanup step after a failure; a
+#: silent endpoint would otherwise hold the request for the client's retries.
 PROBE_TIMEOUT_S = 20.0
 CLEANUP_TIMEOUT_S = 5.0
 
@@ -56,11 +52,9 @@ ARTIFACT_DELETE_NOTE = (
 
 
 def check_artifact_provider_write(entity: ArtifactStorageProvider) -> None:
-    """Refuse a create or update that makes the reserved database fallback any other kind, or that gives an S3 row one key without the other.
+    """Refuse making the reserved database row another kind, and an S3 row with one key without the other.
 
-    The S3 keys go together: both, or neither to use the server's own (ambient) credentials. A half pair is refused
-    (``artifact_s3_keys_incomplete``, naming the blank key) rather than completed from the ambient chain. An update runs this AFTER the served
-    masks are restored (``preserve_masked_secrets``), so a kept mask counts as the stored key and a blanked box as no key.
+    On an update it runs after the served masks are restored, so a kept mask counts as the stored key.
     """
     if entity.id == DEFAULT_ARTIFACT_PROVIDER_ID and entity.provider is not ArtifactStorageProviderType.DB:
         raise EntityCheckError(
@@ -122,8 +116,9 @@ def _relocated_field(entity: ArtifactStorageProvider, existing: ArtifactStorageP
 async def _new_settings_reach_the_objects(
     storage_provider: StorageProvider, entity: ArtifactStorageProvider, build: Callable[..., ArtifactStorage] | None,
 ) -> bool:
-    """Build a store from the NEW row and look, by a metadata read, for one artifact the provider holds. False when it is not found or the read
-    fails (a dead or unreachable endpoint, refused keys), within ``PROBE_TIMEOUT_S``. The temporary store is closed."""
+    """Whether a store built from the NEW row can see one artifact the provider holds, by a metadata read within
+    ``PROBE_TIMEOUT_S``. The temporary store is closed.
+    """
     from primer.artifact.factory import build_artifact_storage
 
     held = Predicate(left=FieldRef(name="provider_id"), op=Op.EQ, right=Value(value=entity.id))
@@ -155,10 +150,10 @@ async def check_artifact_provider_update(
     *,
     build: Callable[..., ArtifactStorage] | None = None,
 ) -> None:
-    """Refuse a location change while stored artifacts still name the row.
+    """Refuse a location change while artifacts still name the row.
 
-    A bucket, prefix, root or kind change is refused outright. An S3 endpoint or region change is refused unless a store built from the NEW settings
-    can read one of the artifacts the row holds (GX-14): a renamed host or a corrected region reaches the same objects, a new empty server does not.
+    A bucket, prefix, root or kind change is refused outright; an S3 endpoint or region change unless the new settings
+    can read one of those artifacts.
     """
     field = _moved_field(entity, existing)
     verify = field is None
@@ -182,8 +177,9 @@ async def check_artifact_provider_update(
 
 
 def filesystem_root_is_new(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider | None) -> bool:
-    """True when ``entity`` names a filesystem root that ``existing`` (the stored row, if any) did not: a create, a kind change or a root change.
-    Only a new root is prepared; the root a stored row already names is only checked."""
+    """Whether ``entity`` names a filesystem root that ``existing`` did not (a create, or a kind or root change). Only a
+    new root is prepared.
+    """
     if entity.provider is not ArtifactStorageProviderType.FILESYSTEM:
         return False
     return not (
@@ -194,14 +190,11 @@ def filesystem_root_is_new(entity: ArtifactStorageProvider, existing: ArtifactSt
 
 
 async def prepare_artifact_provider(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider | None = None) -> None:
-    """Make ready, or check, the location a provider row names before the row is written. Other kinds than filesystem have nothing to do.
+    """Prepare or check a filesystem row's location before it is written; other kinds do nothing.
 
-    A NEW filesystem root (a create, or an update that changes the root or the kind) is prepared: created when missing, checked for a write and
-    given its marker (``primer.artifact.filesystem.prepare_root``). The root a stored row already names is only checked (``check_root``): an
-    unchanged re-save handled by a pod without the shared volume must not write the marker into that pod's own empty mount point (review of
-    #890, item 5). Either runs in a thread; a refusal is a ``validation`` error ``artifact_root_unusable`` naming ``config.root``.
-
-    The REST route and the system tools run it LAST in their create and update checks, so a write that another check refuses prepares nothing.
+    A new root is created and given its marker; an unchanged one is only checked, so a re-save handled by a pod without
+    the shared volume never marks its own empty mount. A refusal is ``artifact_root_unusable``. Callers run this LAST,
+    so a write another check refuses prepares nothing.
     """
     if entity.provider is not ArtifactStorageProviderType.FILESYSTEM:
         return

@@ -1,28 +1,10 @@
-"""The routing artifact store: what ``ArtifactStorageRegistry.get_default()`` returns (plan 09, design section 15.2).
+"""The routing artifact store behind ``ArtifactStorageRegistry.get_default()``.
 
-Every artifact consumer keeps calling ``get_default()`` and using ``put`` / ``get`` / ``delete``. This store decides, per call, which provider's
-backend does the work:
-
-* ``put`` writes to the ACTIVE provider, the one :class:`~primer.model.providers.artifact.ActiveArtifactStorageConfig` names (the reserved
-  database provider when no row exists). The setting is read on every put and never cached, so a switch is seen by every process at once.
-* A backend whose ids the database cannot serve (``needs_location_record``: filesystem, S3) gets an :class:`~primer.model.artifact.ArtifactLocation`
-  record, written AFTER the bytes and BEFORE the id is returned. A database-kind provider writes none: every one of them stores in the same
-  ``Artifact`` table, which the fallback reads.
-* After the record is written, the provider row is read again. The delete of a provider is refused while it is active or holds a record, but a
-  put reads the active setting once, at its start: an upload still in flight when an admin switched away and deleted the provider would
-  otherwise record its artifact on a provider that no longer exists, and hand back an id that reads as missing (the G5 audit, G5-03). A put
-  that finds the row gone removes its record and its bytes and fails with a 409; retried, it goes to the store that is active now. The same
-  holds for a row that was MOVED meanwhile (a filesystem root, an S3 bucket or prefix changed while the store held no record yet): the store
-  was built from the old row, so the put asks it whether it still serves the row it read (``ArtifactStorage.serves``) and, when it does not,
-  removes its record and bytes and fails with a 409. What is left is a window two statements wide: a delete or a move whose check counted
-  the records before this record was written, and whose row write lands after this re-read.
-* ``get`` and ``delete`` follow the record, even when the recorded provider is not the active one, so an artifact stays readable after a switch.
-* An id with no record is a database artifact and goes to ``fallback``, a DIRECT ``DbArtifactStorage``. It is never a registry lookup: the reserved
-  provider row must not be able to break the reading of every old artifact.
-
-The store owns no resources: the provider instances are cached, and closed, by the registry. Every store ``resolve`` hands it is handed back
-through ``release`` once the call that used it is over (also when the call failed or was cancelled): the registry closes there a store it
-returned uncached, one built while an eviction raced its build (slice D ruling 6).
+``put`` writes to the ACTIVE provider (read on every put), then records an :class:`ArtifactLocation` (not for database
+backends) after the bytes and before the id is returned. It re-reads the provider row: if it is gone or moved, the put
+is undone with a 409 (a change landing after that re-read can still slip through). ``get`` and ``delete`` follow the
+record; an id without one goes to ``fallback``, a direct database store, never a registry lookup. Stores ``resolve``
+returns are handed back through ``release``.
 """
 
 from __future__ import annotations
@@ -52,13 +34,10 @@ logger = logging.getLogger(__name__)
 
 
 class RoutingArtifactStorage(ArtifactStorage):
-    """Route puts to the active provider and reads and deletes to the provider recorded for the artifact.
+    """Route puts to the active provider, and reads and deletes to the recorded one.
 
-    ``resolve`` turns a provider id into its live backend (``ArtifactStorageRegistry.get_provider``); it raises ``NotFoundError`` for an id with no
-    provider row. ``release`` (``ArtifactStorageRegistry.release_provider``) takes back each store ``resolve`` returned, once per call, when the
-    call is over; ``None`` releases nothing. ``fallback`` is the database backend, used for the reserved default id and for every artifact with no
-    record, and is never released. ``providers`` is the provider rows' storage, read after a record is written to confirm the provider still
-    exists (``resolve`` may answer from a cache).
+    ``resolve`` and ``release`` are the registry's (``release`` may be ``None``); ``providers`` is re-read to confirm a
+    provider still exists, since ``resolve`` may answer from a cache. ``fallback`` is never released.
     """
 
     # The router writes the records itself. A router wrapped in another router would find its ids by itself, so it never asks for one.
@@ -122,10 +101,8 @@ class RoutingArtifactStorage(ArtifactStorage):
                         "stored; try again: new uploads go to the active artifact store"
                     )
             except (Exception, asyncio.CancelledError):
-                # The id was never returned, so no one can ask for these bytes: remove them rather than leave a file no record points to. A cancel
-                # (a client that went away mid-request) lands here too. So may a record INSERT that committed before the call failed (a cancel or a
-                # lost connection after the commit): it is removed as well, or the provider would count an artifact it does not hold, and refuse
-                # every delete and move with "holds 1 artifact(s)" that no one could clear (the G5 audit, G5-05).
+                # The id was never returned, so remove the bytes. The record is removed too: an insert that committed
+                # before the failure would block every delete and move of the provider.
                 await self._discard(store, provider_id, artifact_id)
                 raise
         return artifact_id
@@ -168,7 +145,7 @@ class RoutingArtifactStorage(ArtifactStorage):
             logger.warning("handing back an artifact store after use failed: %s", exc)
 
     async def _recorded_store(self, artifact_id: str, record: ArtifactLocation) -> ArtifactStorage | None:
-        """The backend that holds a recorded artifact, or ``None`` (logged) when its provider row no longer exists."""
+        """The backend that holds a recorded artifact, or ``None`` (logged) when its provider row is gone."""
         try:
             return await self._resolve(record.provider_id)
         except NotFoundError:
@@ -176,8 +153,7 @@ class RoutingArtifactStorage(ArtifactStorage):
             return None
 
     async def _discard(self, store: ArtifactStorage, provider_id: str, artifact_id: str) -> None:
-        """Undo a put that failed after its bytes were written (the record write failed or was cancelled, or the provider was gone at the
-        re-read): its location record, if one was written, and its bytes. The id was never handed out. Best effort, each on its own."""
+        """Undo a failed put: its location record, if written, and its bytes, each best effort."""
         try:
             await self._locations.delete(artifact_id)
         except NotFoundError:
@@ -197,9 +173,8 @@ class RoutingArtifactStorage(ArtifactStorage):
 
 
 async def count_artifacts_held(storage_provider: "StorageProvider", provider_id: str) -> int:
-    """Count artifacts held by ``provider_id`` through its hot-field index.
-
-    Database-kind providers write no records, so a ``db`` provider always counts zero (and a spare one can always be deleted).
+    """How many artifacts ``provider_id`` holds, by its indexed field. Database providers write no records, so count
+    zero.
     """
     held = Predicate(left=FieldRef(name="provider_id"), op=Op.EQ, right=Value(value=provider_id))
     page = await storage_provider.get_storage(ArtifactLocation).find(held, OffsetPage(offset=0, length=1))

@@ -1,10 +1,4 @@
-"""DB-backed artifact storage — the default ``ArtifactStorage`` implementation.
-
-Persists each artifact as an :class:`primer.model.artifact.Artifact` row through
-the platform StorageProvider. Bytes live in their own table (base64 in JSON
-storage), keeping media out of the ``ChatMessage`` row while staying swappable
-for a filesystem/S3 backend later.
-"""
+"""The default artifact store: each artifact is an ``Artifact`` row (bytes as base64), kept out of ``ChatMessage``."""
 
 from __future__ import annotations
 
@@ -18,10 +12,8 @@ from primer.model.except_ import NotFoundError
 
 
 class DbArtifactStorage(ArtifactStorage):
-    """Stores artifacts as ``Artifact`` rows in the platform storage.
-
-    Every database-kind provider stores in the same ``Artifact`` table, so the routing store reads any of their ids with a direct instance of this
-    class and no location record is written for them.
+    """Artifacts as ``Artifact`` rows. Every database-kind provider shares that table, so a direct instance reads any of
+    their ids and no location record is written.
     """
 
     needs_location_record: ClassVar[bool] = False

@@ -1,8 +1,7 @@
-"""The id format of the artifacts a non-database backend mints (filesystem, S3).
+"""Ids of the artifacts a non-database backend mints: ``artifact-`` plus 32 hex (database ids have 12, so no collision).
 
-A backend id is ``artifact-`` and 32 lowercase hex digits (a uuid4). Database ids stay ``artifact-`` and 12 hex digits (``Identifiable``'s
-own format), so the two never collide. The filesystem store turns an id into a path, so an id is checked against the pattern before it is
-used; the pattern is anchored with ``\\A`` and ``\\Z`` because ``$`` would also match before a trailing newline.
+The filesystem store turns an id into a path, so it is checked first; ``\\Z`` because ``$`` also matches before a
+trailing newline.
 """
 
 from __future__ import annotations
