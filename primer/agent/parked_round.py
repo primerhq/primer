@@ -1,20 +1,11 @@
-"""The tool round a park left unfinished, and how a resume finishes it.
-
-A model can ask for several tool calls in ONE round. The loop runs them one after another, and when one of them asks to
-wait (an approval gate, ``ask_user``, a timer, a nested run that parks) the park leaves in the middle of the round: the
-calls before it have run and have answers, the calls after it have not run. A provider that pairs every ``tool_use``
-with a result (Anthropic, OpenAI) rejects the next request if one is missing, so the park carries the round and the
-resume finishes it before the model is called again:
-
-* the park: ``_dispatch_tool_calls`` stamps the park exception as it leaves the batch
-  (``YieldToWorker.completed_results``: the answers of the calls before the one that asked to wait; ``remaining_calls``:
-  the calls after it), and the park writers store that as :class:`ParkedRound` says;
-* the resume: once the parked call has its answer, :func:`finish_round` runs the remaining calls in order and hands back
-  EVERY answer of the round, once and in order, for the one ``tool`` message the model is sent next. A remaining call
-  that asks to wait leaves with the round as it then stands, and the resume parks again on it.
-
-A park written before rounds were carried stores none: its round is empty, and the parked call alone is answered, as it
-always was.
+"""The tool round a park left unfinished, and how a resume finishes it. A model can ask for several tool calls in ONE
+round. The loop runs them one after another, and when one of them asks to wait (an approval gate, ``ask_user``, a timer,
+a nested run that parks) the park leaves in the middle of the round: the calls before it have run and have answers, the
+calls after it have not run. A provider that pairs every ``tool_use`` with a result (Anthropic, OpenAI) rejects the next
+request if one is missing, so the park carries the round and the resume finishes it before the model is called again. A
+remaining call that asks to wait leaves with the round as it then stands, and the resume parks again on it. A park
+written before rounds were carried stores none: its round is empty, and the parked call alone is answered, as it always
+was.
 """
 
 from __future__ import annotations
@@ -120,22 +111,15 @@ async def finish_round(
     principal: str | None,
     results_out: list[ToolResultPart],
 ) -> AsyncIterator[ExtendedEvent]:
-    """Finish the round ``parked_round`` was left at, given ``answers``, the answer of the call that parked.
-
-    Runs every remaining call, in the round's order, with ``tool_manager`` (the RESUMED run's own manager, so each call
-    meets its own role floor and approval gate: none of them was approved) and ``principal`` (the string the resumed run
+    """Finish the round ``parked_round`` was left at, given ``answers``, the answer of the call that parked. Runs every
+    remaining call, in the round's order, with ``tool_manager`` (the RESUMED run's own manager, so each call meets its
+    own role floor and approval gate: none of them was approved) and ``principal`` (the string the resumed run
     dispatches with). Each call runs as the live batch runs it: a notifying call is delivered, a ``PrimerError`` is an
     error result. A call that raises anything else is answered with an error result too, logged: the resume cannot move
-    the session to waiting in the middle of a round, and every call of the round must be answered.
-
-    Yields, per call it runs, what the live batch yields for it: the ``_ClientAction`` of a notifying call, then the
-    ``_ExecutorToolResult`` of its answer. The answers in ``parked_round.completed`` and ``answers`` were reported
-    already and are not yielded again.
-
-    When it returns, ``results_out`` holds EVERY answer of the round, once and in order: the completed ones,
-    ``answers``, one per remaining call. A remaining call that asks to wait leaves as its
-    :class:`~primer.model.yield_.YieldToWorker`, stamped with the round as it then stands, so the resume parks again
-    carrying it; ``results_out`` is left as it was then.
+    the session to waiting in the middle of a round, and every call of the round must be answered. Yields, per call it
+    runs, what the live batch yields for it. When it returns, ``results_out`` holds EVERY answer of the round, once and
+    in order. A remaining call that asks to wait leaves as its :class:`~primer.model.yield_.YieldToWorker`, stamped with
+    the round as it then stands, so the resume parks again carrying it.
     """
     # Function-local: primer.agent.loop imports the tool manager and its transitive graph.
     from primer.agent.loop import _dispatch_tool_calls

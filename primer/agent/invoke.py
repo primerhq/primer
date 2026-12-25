@@ -63,8 +63,7 @@ class _SubagentSession:
     ToolContext from its bound ``workspace_session`` (reading ``session_id`` / ``workspace_id`` / ``agent_id``). A
     subagent invoked via ``system__invoke_agent`` runs WITHIN the parent's session but is not itself a workspace-bound
     session with workspace tools, so we hand the manager this lightweight stand-in carrying the inherited identity.
-    ``workspace_tools`` is empty: the subagent's tool surface is its own ``agent.tools``, never the parent's workspace
-    tools.
+    ``workspace_tools`` is empty: the subagent's tool surface is its own ``agent.tools``.
     """
 
     workspace_tools: list = []
@@ -102,15 +101,11 @@ async def build_subagent_toolmanager(
     ``context.tools`` from ``provider_registry`` and wires the manager exactly as the worker wires a normal turn: the
     approval gate (``approval_resolver`` + ``provider_registry`` so the gate enforces session-scoped approvals) and a
     session-identity shim (``_SubagentSession``) derived from ``context`` so the gate's event key and the yielding-tool
-    ToolContext are scoped to the inherited session. When the context carries no ``session_id`` the manager binds
-    ``chat_id`` instead, mirroring the chat path. The full ``context.tools`` surface is passed UNFILTERED so yielding
-    tools can park. ``context`` is an :class:`~primer.worker.frames.AgentResumeContext` (``session_id``,
-    ``workspace_id``, ``chat_id``, ``principal``, ``tools``). The manager runs as ``context.initiated_by``, else as an
-    unattributed user, never as the system principal. ``agent_id`` is the subagent's own id: the shim's ``agent_id`` and
-    the run's actor (``ToolContext.actor``). ``storage_provider`` wires the platform event recorder so nested subagent
-    tool calls land ``tool.called`` / ``llm.called`` like top-level ones (None keeps the manager recorder-less). Shared
-    by :func:`run_subagent` (initial dispatch), :func:`resume_subagent` (rebuild-and-continue), and
-    ``frames.apply_leaf`` (re-dispatch of an approved original_call), so the manager wiring lives in exactly one place.
+    ToolContext are scoped to the inherited session. The full ``context.tools`` surface is passed UNFILTERED so yielding
+    tools can park. The manager runs as ``context.initiated_by``, else as an unattributed user, never as the system
+    principal. ``storage_provider`` wires the platform event recorder so nested subagent tool calls land ``tool.called``
+    / ``llm.called`` like top-level ones. Shared by :func:`run_subagent`, :func:`resume_subagent`, and
+    ``frames.apply_leaf``, so the manager wiring lives in exactly one place.
     """
     from primer.agent.tool_manager import ToolExecutionManager
     from primer.model.principal import ActorRef, PrincipalRef
@@ -255,10 +250,7 @@ async def run_subagent(
     the exception is re-raised so the worker can park the whole nested-invocation chain. Wrap calls in
     ``invocation_depth_guard()``. ``turn_no`` is the ENCLOSING session turn's own turn number, read straight off the
     calling tool's :class:`~primer.model.yield_.ToolContext` and passed through unchanged - a nested subagent call
-    belongs to the outer turn, not a freshly-minted one. ``workspace_instructions`` is the text of the agents.md of the
-    workspace the call is made in (the caller reads it; ``None`` outside a workspace or when it has none). The subagent
-    runs in that workspace like any agent there, so the file follows its own system prompt, rendered literally (see
-    :mod:`primer.workspace.instructions`).
+    belongs to the outer turn, not a freshly-minted one.
     """
     from primer.agent.loop import run_agent_turn
     from primer.model.yield_ import YieldToWorker
@@ -493,15 +485,13 @@ async def resume_subagent(
     stateful executor, we rebuild the agent runtime + tool manager and re-run a single turn whose prompt is the parked
     mid-flight history followed by the now-completed child's tool result. The LLM continues past the tool call exactly
     as if the result had arrived synchronously. Parameters mirror an :class:`~primer.worker.frames.AgentFrame`'s
-    payload: ``llm_messages`` is the serialised mid-flight history (``list[dict]``), ``child_result`` is the resolved
-    tool result for the call that parked, ``depth`` is the nesting depth this frame was parked at, and ``context`` is
-    the :class:`~primer.worker.frames.AgentResumeContext` carrying the inherited ids + tool surface. The turn runs as
+    payload: ``llm_messages`` is the serialised mid-flight history, ``child_result`` is the resolved tool result for the
+    call that parked, ``depth`` is the nesting depth this frame was parked at, and ``context`` is the
+    :class:`~primer.worker.frames.AgentResumeContext` carrying the inherited ids + tool surface. The turn runs as
     ``context`` says, so the caller decides who that is: the worker's services hand a context whose ``initiated_by`` is
-    the resumed session's run principal and whose ``principal`` string is ``None`` (``build_invocation_services``),
-    never what the park stored. The run is pinned to ``depth`` (via ``_depth_set``) so nested re-entry keeps counting
-    from where it parked. If the continuation yields again, a FRESH :class:`AgentFrame` (carrying the whole in-progress
-    history) is prepended onto the yield's ``frames`` stack and the yield is re-raised, so the worker can re-park the
-    whole chain.
+    the resumed session's run principal and whose ``principal`` string is ``None``, never what the park stored. If the
+    continuation yields again, a FRESH :class:`AgentFrame` is prepended onto the yield's ``frames`` stack and the yield
+    is re-raised, so the worker can re-park the whole chain.
     """
     from primer.agent.loop import run_agent_turn
     from primer.model.chat import Message

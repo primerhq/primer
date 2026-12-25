@@ -1,12 +1,10 @@
-"""An in-task interrupt scope: stop waiting on one await when an Event is set.
+"""An in-task interrupt scope: stop waiting on one await when an Event is set. Stop (interrupt) is delivered as an
+:class:`asyncio.Event` that the session dispatch sets. :func:`interruptible` wraps a single await and raises
+:class:`Interrupted` out of it when the event is set. Why a scope on ``asyncio.timeout`` and not a task racing
+``__anext__``:
 
-Stop (interrupt) is delivered as an :class:`asyncio.Event` that the session dispatch sets. :func:`interruptible` wraps a
-single await (``await stream.__anext__()``) and raises :class:`Interrupted` out of it when the event is set.
-
-Why a scope on ``asyncio.timeout`` and not a task racing ``__anext__``:
-
-* It runs in the SAME task. ``primer.llm._timeout`` already cancels a stream wait with ``asyncio.timeout``, so anyio
-  cancel scopes and contextvars inside provider streams behave exactly as they do today.
+* It runs in the SAME task, so anyio cancel scopes and contextvars inside provider streams behave exactly as they do
+  today.
 * It reuses CPython's ``uncancel()`` accounting: a hard Cancel that races the Stop is never swallowed, and a provider
   stall ``TimeoutError`` is never mistaken for a Stop.
 

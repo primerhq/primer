@@ -5,8 +5,7 @@
 * :class:`ReplayGuard` is the :class:`primer.agent.loop.PromptGuard` installed for the replay that follows a forced
   compaction: it reduces the tool results in the OUTGOING prompt (the S3 pruning primitive, forced) so a carried result
   that was itself the reason the call overflowed cannot overflow the replay too. Everything it reduces has ALREADY RUN,
-  so its placeholders say so: the default ones tell the model to call the tool again, which would run a side effect
-  twice;
+  so its placeholders say so;
 * :func:`reduce_for_persist` is what a FAILED turn writes into the history instead of the raw results: the form the
   model last saw, cut further when it is still large. The raw output stays in the event log; persisting it raw would let
   the next turn overflow on it and wedge the session.
@@ -49,12 +48,9 @@ class ReplayGuard:
     so a recorded prune set stays valid), measures the result, and when that is still over ``target_tokens`` prunes the
     excess with the forced mode: older results are replaced by a placeholder, then the largest remaining ones, the
     newest rounds included, are truncated. It never touches the caller's own messages, so a successful replay persists
-    the raw results. It reduces what it can: a prompt that is over the target with nothing left to shed is sent as it
-    is.
-
-    The target is for everything the call carries: the messages (the rendered system prompt is one of them) AND the tool
-    schemas, which go out on every call whatever the history is (``tools_size``). Counting only the messages let an
-    agent with a large tool catalogue be reduced to a target the schemas then overflowed on their own.
+    the raw results. The target is for everything the call carries: the messages AND the tool schemas, which go out on
+    every call whatever the history is. Counting only the messages let an agent with a large tool catalogue be reduced
+    to a target the schemas then overflowed on their own.
     """
 
     def __init__(self, *, target_tokens: int, size: SizeOf, tools_size: ToolsSizeOf | None = None) -> None:
@@ -112,13 +108,12 @@ def reduce_for_persist(
 ) -> list[Message]:
     """The form of a failed turn's completed rounds that goes into the history. First what the model last saw (the
     replay guard's recorded reductions), then, when the rounds are still over ``target_tokens``, a forced cut of the
-    largest results. The call/result envelope stays; the placeholders say the calls already ran.
-
-    A recorded prune set keys a result by its call id, a hash of its output and the OCCURRENCE of that pair in the
-    prompt it was recorded against, counted in prompt order. ``context`` is what came before ``rounds`` in that prompt
-    (the history the replay was sent): the set is applied to ``context + rounds`` so the occurrences line up, and only
-    the rounds are returned. Applied to the rounds alone, an identical pair earlier in the history shifts every index,
-    and a recorded reduction misses its result (it is persisted raw) or lands on another one.
+    largest results. The call/result envelope stays; the placeholders say the calls already ran. A recorded prune set
+    keys a result by its call id, a hash of its output and the OCCURRENCE of that pair in the prompt it was recorded
+    against, counted in prompt order. ``context`` is what came before ``rounds`` in that prompt: the set is applied to
+    ``context + rounds`` so the occurrences line up, and only the rounds are returned. Applied to the rounds alone, an
+    identical pair earlier in the history shifts every index, and a recorded reduction misses its result (it is
+    persisted raw) or lands on another one.
     """
     full = [*context, *rounds]
     outcome = prune_prompt(full, sticky=sticky, keep_rounds=0, placeholders=ALREADY_RAN_PLACEHOLDERS)
