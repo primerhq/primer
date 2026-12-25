@@ -9,6 +9,9 @@ import pytest
 
 import primer.worker.tool_wait_resume_coordinator as coordinator
 from primer.bus.in_memory import InMemoryEventBus
+from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.in_memory import InMemoryClaimEngine
+from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
 from primer.model.scheduler import WorkerConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -120,3 +123,38 @@ async def test_a_cancel_wins_over_the_stop_of_a_round(monkeypatch) -> None:
 
     row = await provider.get_storage(WorkspaceSession).get(SID)
     assert (row.status, row.ended_reason) == (SessionStatus.ENDED, "cancelled")
+
+
+@pytest.mark.asyncio
+async def test_a_paused_session_stays_paused_after_its_round_is_stopped(monkeypatch) -> None:
+    pool, deps, provider, session, _executor, _persisted, _io = await _world(monkeypatch, status=SessionStatus.PAUSED)
+
+    await coordinator.stop_round(pool, deps, session)
+
+    row = await provider.get_storage(WorkspaceSession).get(SID)
+    assert (row.status, row.interrupt_requested) == (SessionStatus.PAUSED, False)
+
+
+@pytest.mark.parametrize(
+    "fields", [{"status": SessionStatus.PAUSED}, {"pause_requested": True}], ids=["paused", "pause pending"],
+)
+@pytest.mark.asyncio
+async def test_a_pause_does_not_hold_a_stop_of_a_round(monkeypatch, fields) -> None:
+    pool, _deps, provider, _session, _executor, _persisted, _io = await _world(monkeypatch, **fields)
+    stopped: list[str] = []
+
+    async def _stop_round(_pool, _deps, session):
+        stopped.append(session.id)
+        return ReleaseOutcome(success=True, drop_lease=True)
+
+    monkeypatch.setattr(coordinator, "stop_round", _stop_round)
+    engine = InMemoryClaimEngine(adapters={
+        ClaimKind.SESSION: SessionClaimAdapter(session_storage=provider.get_storage(WorkspaceSession)),
+    })
+    pool._engine = engine
+    await engine.mark_resumable(ClaimKind.SESSION, SID)
+    (lease,) = await engine.claim_due("wrk-stop", max_count=1)
+
+    await pool._run_engine_session(lease)
+
+    assert stopped == [SID]

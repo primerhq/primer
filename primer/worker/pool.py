@@ -1378,6 +1378,8 @@ class WorkerPool:
                 session_storage = self._storage.get_storage(WorkspaceSession)
                 session_row = await session_storage.get(sid)
             if session_row is not None and session_row.parked_status == "resumable":
+                # A pause does not hold a Stop of a round of jobs: the round ends now and the session rests PAUSED.
+                stopped_round = session_row.interrupt_requested and is_tool_wait_park(session_row.parked_state)
                 # Cancel/end-while-parked: a cancelled or already-ended
                 # resumable session ends instead of resuming (spec error
                 # handling 5). run_one_session_turn applies the same guard
@@ -1418,12 +1420,12 @@ class WorkerPool:
                         outcome = await self._end_session(
                             session_row, reason="cancelled"
                         )
-                elif session_row.status == SessionStatus.PAUSED:
+                elif session_row.status == SessionStatus.PAUSED and not stopped_round:
                     # The carried-reply bridge reads before it re-arms. A pause can land between that read and
                     # ``mark_resumable``, so the resulting claim must take the same park-preserving exit as a
                     # pause request instead of running the resume handler.
                     outcome = await self._pause_session(session_row)
-                elif session_row.pause_requested:
+                elif session_row.pause_requested and not stopped_round:
                     # Pause-while-parked: the operator paused a resumable
                     # session. Transition to PAUSED and preserve the park
                     # instead of resuming, so a later /resume re-arms the lease
@@ -1467,7 +1469,7 @@ class WorkerPool:
                     handler = self._select_resume_handler(session_row)
                     try:
                         with current_session(sid):
-                            if round_of_jobs and session_row.interrupt_requested:
+                            if stopped_round:
                                 io_shim.register_session(sid, session_row.workspace_id)
                                 outcome = await tool_wait_resume_coordinator.stop_round(self, deps, session_row)
                             else:
