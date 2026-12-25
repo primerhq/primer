@@ -1,44 +1,37 @@
-"""Pre-write checks for :class:`~primer.model.agent.Agent`, shared by the REST router, the system tools and the builder's ``crud`` toolset
-(finding A-09, the create/update half).
+"""Pre-write checks for :class:`~primer.model.agent.Agent`, shared by the REST router, the system tools and the
+builder's ``crud`` toolset.
 
-``POST /v1/agents`` used to answer 201 for an agent whose ``model.profile_id`` and ``tools`` named things that do not exist;
-``GET /v1/agents/{id}/status`` then flagged it and the agent failed at its first turn. The rule is the question ``/status`` already
-asks, asked before the write instead of after it:
+The rule is the question ``/status`` already asks, asked before the write instead of after it:
 
 * ``model.profile_id`` must name a stored ModelProfile (code ``model_profile_not_found``, field ``model.profile_id``);
-* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A tool id is ``<toolset_id>__<tool>``
-  (the toolset is the part before the LAST ``__``); an id with no ``__`` is its own toolset. A toolset resolves when it is an
-  in-process built-in (``RESERVED_TOOLSET_IDS``, after a retired ``_system``-style alias is mapped to its current id) or a stored
-  Toolset row. ``search`` is a stored row, not a built-in.
-* when the check is given a provider registry (the REST route is), a scoped tool id whose tool name the toolset does not list is refused
-  (code ``tool_not_found_in_toolset``, field ``tools``). An in-process built-in's tool list is static and known at write time, so a
-  typo'd name was once accepted and then silently dropped at turn time. On an UPDATE only the ids the update NEWLY names are checked,
-  like the other rules. Toolsets that are stored rows (python / mcp) resolve their tools at turn time, so their names are left to that;
-  the same for a toolset the registry cannot list (``canvas`` with the feature off).
+* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A tool id is
+  ``<toolset_id>__<tool>`` (the toolset is the part before the LAST ``__``); an id with no ``__`` is its own toolset. A
+  toolset resolves when it is an in-process built-in (``RESERVED_TOOLSET_IDS``, after a retired ``_system``-style alias
+  is mapped to its current id) or a stored Toolset row. ``search`` is a stored row, not a built-in.
+* when the check is given a provider registry (the REST route is), a scoped tool id whose tool name the toolset does not
+  list is refused (code ``tool_not_found_in_toolset``, field ``tools``). On an UPDATE only the ids the update NEWLY
+  names are checked. Toolsets that are stored rows (python / mcp) resolve their tools at turn time, so their names are
+  left to that; the same for a toolset the registry cannot list.
 
-An UPDATE refuses only a reference it ADDS: an agent that already names a toolset (or a profile) that has since been deleted can
-still have its description edited, while pointing it at a missing profile or adding a tool of a missing toolset is refused. Each
-check raises :class:`~primer.common.entity_checks.EntityCheckError`; the router's hooks re-raise the 422 shape the profile and
-channel routers use for the two REFERENCE codes (the id and description rules below answer a request-validation 422 instead), the tools
-answer ``validation-error`` with the field path in front.
+An UPDATE refuses only a reference it ADDS: an agent that already names a toolset (or a profile) that has since been
+deleted can still have its description edited, while pointing it at a missing profile or adding a tool of a missing
+toolset is refused. Each check raises :class:`~primer.common.entity_checks.EntityCheckError`; the router's hooks
+re-raise the 422 shape the profile and channel routers use for the two REFERENCE codes, the tools answer
+``validation-error`` with the field path in front.
 
 The profile is reported before the toolsets, and every missing toolset is named once, sorted, in one message.
 
-Two field rules come first (ticket 01a11c1c; the console's agent form enforced them alone until then):
+Two field rules come first:
 
-* a NEW agent's id must match ``AGENT_ID_PATTERN`` (code ``agent_id_invalid``, field ``id``). The id is optional and an omitted one is
-  generated as ``agent-<hex>``, which satisfies the rule. It sits in URLs (``/v1/agents/{id}``) and in references (a graph agent node,
-  a session binding, a trigger subscription) and is never part of a qualified ``<toolset>__<tool>`` name, so the characters are what a
-  URL path needs. Two underscores in a row are RESERVED: they are the scoped-tool-id separator (``<toolset>__<tool>``,
-  the toolset being the part before the LAST ``__``), and a REST-created ``acme__assistant`` would be indistinguishable
-  from the tool ``assistant`` of toolset ``acme``. It applies on CREATE only: an
-  id is immutable, a deployment may hold ids older than the rule (a ``Legacy_Name``, or an ``old__style``), and the seeded
-  agents are written straight to storage, so they are not subject to it;
-* the description must not be blank (code ``agent_description_blank``, field ``description``), on create and on an update that MAKES it
-  blank. An agent whose description is already blank can be edited without describing it, like any other reference it already had.
+* a NEW agent's id must match ``AGENT_ID_PATTERN`` (code ``agent_id_invalid``, field ``id``). Two underscores in a row
+  are RESERVED: they are the scoped-tool-id separator, and a REST-created ``acme__assistant`` would be indistinguishable
+  from the tool ``assistant`` of toolset ``acme``. It applies on CREATE only: an id is immutable, a deployment may hold
+  ids older than the rule;
+* the description must not be blank (code ``agent_description_blank``, field ``description``), on create and on an
+  update that MAKES it blank. An agent whose description is already blank can be edited without describing it.
 
-The id is reported before the description. On the route these two answer a request-validation 422 at ``body.id`` / ``body.description``
-(see ``AGENT_FIELD_CODES``), the shape the console's field errors read.
+The id is reported before the description. On the route these two answer a request-validation 422 at ``body.id`` /
+``body.description`` (see ``AGENT_FIELD_CODES``).
 """
 
 from __future__ import annotations
@@ -62,13 +55,13 @@ if TYPE_CHECKING:
     from primer.int.storage_provider import StorageProvider
 
 
-# The id of a NEW agent: URL-safe without escaping, never mistaken for something else. ui/components/agents.jsx (AG_validateNewAgent) holds a copy
-# and tests/ui/test_agent_form_validation.py fails when the two differ.
+# The id of a NEW agent: URL-safe, never mistaken for something else. ui/components/agents.jsx (AG_validateNewAgent)
+# holds a copy and tests/ui/test_agent_form_validation.py fails when the two differ.
 AGENT_ID_PATTERN = r"^(?!.*__)[a-z0-9][a-z0-9_-]{0,62}$"
 _AGENT_ID_RE = re.compile(AGENT_ID_PATTERN)
 
-# The codes of the two field refusals. The route answers them as request-validation errors at body.<field>; the other codes keep the
-# {error, field, message} 422 of the profile and channel routers.
+# The codes of the two field refusals. The route answers them as request-validation errors at body.<field>; the other
+# codes keep the {error, field, message} 422.
 AGENT_FIELD_CODES = frozenset({"agent_id_invalid", "agent_description_blank"})
 
 # Appended to the create and update descriptors of the agent tools (the system toolset and the builder's crud toolset): the model reads

@@ -122,9 +122,9 @@ async def check_approval_config(entity: ToolApprovalPolicy, *, storage_provider:
             raise EntityCheckError(
                 "validation", f"unknown LLM provider {cfg.provider_id!r}", field="approval.provider_id",
             )
-        # An LLM provider no longer carries a models[] list: what it serves is its ModelProfile rows. The judge calls the adapter
-        # with a bare model name (no agent, so no profile to resolve), so the check stays "is this name published by that
-        # provider" -- it just reads the profiles to answer it.
+        # An LLM provider no longer carries a models[] list: what it serves is its ModelProfile rows. The judge calls
+        # the adapter with a bare model name (no agent, so no profile to resolve), so the check stays "is this name
+        # published by that provider", reading the profiles to answer it.
         names = await published_model_names(storage_provider, cfg.provider_id)
         if cfg.model not in names:
             raise EntityCheckError(
