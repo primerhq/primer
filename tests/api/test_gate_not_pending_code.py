@@ -114,7 +114,7 @@ async def _first_park(graph: Graph, dispatcher):
 
 def _graph_row(sid: str, yld: Any) -> WorkspaceSession:
     """The row a park writes, through the production ParkRequest builder."""
-    park = _repark_graph_yield_outcome(SimpleNamespace(turn_no=1), yld).park
+    park = _repark_graph_yield_outcome(SimpleNamespace(id=sid, turn_no=1), yld).park
     return WorkspaceSession(
         id=sid, workspace_id=WID, binding=GraphSessionBinding(graph_id="g-park"), status=SessionStatus.RUNNING, created_at=datetime.now(UTC),
         parked_status="parked", parked_at=park.parked_at, parked_event_key=park.parked_event_key, parked_event_keys=park.parked_event_keys,

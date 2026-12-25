@@ -103,7 +103,7 @@ class _World:
                 pass
         yld = ei.value
         assert sorted(yld.yielded.event_keys or []) == sorted([_key("a"), _key("b")])
-        park = _repark_graph_yield_outcome(SimpleNamespace(turn_no=0), yld).park
+        park = _repark_graph_yield_outcome(SimpleNamespace(id=SID, turn_no=0), yld).park
         await self.sessions.create(WorkspaceSession(
             id=SID, workspace_id="ws-1", binding=GraphSessionBinding(graph_id=self.graph.id), status=SessionStatus.RUNNING,
             created_at=datetime.now(UTC), parked_status="parked", parked_at=park.parked_at, parked_event_key=park.parked_event_key,

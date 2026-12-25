@@ -158,7 +158,7 @@ def test_a_gate_repark_keeps_the_wake_key_of_each_batch_still_running(event_keys
 
     outcome = repark_graph_outcome(None, _session(), repark)
 
-    assert outcome.park.parked_event_keys == [*(event_keys or []), "tool_wait:gs-1:0:A"]
+    assert outcome.park.parked_event_keys == ["ask_user:B:tc-b", "tool_wait:gs-1:0:A"]
     assert outcome.park.parked_event_key == "ask_user:B:tc-b"
 
 
