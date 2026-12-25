@@ -174,9 +174,8 @@ class ClaimAdapter(ABC):
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
         """The in-process twin of :meth:`eligibility_sql`: whether a lease of this entity may be claimed at ``now``.
 
-        The Postgres engine applies :meth:`eligibility_sql` in the claim query; the in-memory engine asks this instead,
-        for every lease that is otherwise due. The two are one rule in two languages and must agree (a parity test runs
-        both).
+        The Postgres engine applies :meth:`eligibility_sql` in the claim query; the in-memory engine asks this instead.
+        The two are one rule in two languages and must agree (a parity test runs both).
 
         An adapter answers False for a missing entity. One that cannot read its entity answers True (the lease stays
         claimable). Read the entity through :func:`read_for_eligibility` so a failed read or decode reaches the engine

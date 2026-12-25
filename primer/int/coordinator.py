@@ -1,16 +1,11 @@
-"""Coordinator ABCs — see docs/superpowers/specs/2026-05-27-coordinator-design.md.
+"""Coordinator ABCs -- see docs/superpowers/specs/2026-05-27-coordinator-design.md.
 
-Three primitives needed for correct distributed-mode behaviour:
+Three primitives needed for correct distributed-mode behaviour: :class:`RateLimiter` (global concurrency limit per
+provider id), :class:`InvalidationBus` (best-effort cross-process cache-invalidation broadcast), and
+:class:`LeaderElector` (exactly-one-instance-runs-this-role election for background tasks).
 
-* :class:`RateLimiter` — global concurrency limit per provider id.
-* :class:`InvalidationBus` — best-effort cross-process cache-invalidation
-  broadcast.
-* :class:`LeaderElector` — exactly-one-instance-runs-this-role election
-  for background tasks.
-
-Each ABC has a paired in-memory + Postgres implementation under
-``primer.coordinator``. The :class:`Coordinator` dataclass bundles the
-trio so call sites depend on one injectable object, not three.
+Each ABC has a paired in-memory + Postgres implementation under ``primer.coordinator``. The :class:`Coordinator`
+dataclass bundles the trio so call sites depend on one injectable object, not three.
 """
 
 from __future__ import annotations
