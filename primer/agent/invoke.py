@@ -247,8 +247,7 @@ async def run_subagent(
     messages are captured into an :class:`AgentFrame` prepended onto the :class:`YieldToWorker`'s ``frames`` stack, and
     the exception is re-raised so the worker can park the whole nested-invocation chain. Wrap calls in
     ``invocation_depth_guard()``. ``turn_no`` is the ENCLOSING session turn's own turn number, read straight off the
-    calling tool's :class:`~primer.model.yield_.ToolContext` and passed through unchanged - a nested subagent call
-    belongs to the outer turn, not a freshly-minted one.
+    calling tool's :class:`~primer.model.yield_.ToolContext` and passed through unchanged.
     """
     from primer.agent.loop import run_agent_turn
     from primer.model.yield_ import YieldToWorker
@@ -481,12 +480,11 @@ async def resume_subagent(
 ) -> str:
     """Resume a parked subagent turn and return its final assistant text. Resume-by-rerun: rather than rehydrating a
     stateful executor, we rebuild the agent runtime + tool manager and re-run a single turn whose prompt is the parked
-    mid-flight history followed by the now-completed child's tool result. The LLM continues past the tool call exactly
-    as if the result had arrived synchronously. The turn runs as ``context`` says, so the caller decides who that is:
-    the worker's services hand a context whose ``initiated_by`` is the resumed session's run principal and whose
-    ``principal`` string is ``None``, never what the park stored. If the continuation yields again, a FRESH
-    :class:`AgentFrame` is prepended onto the yield's ``frames`` stack and the yield is re-raised, so the worker can
-    re-park the whole chain.
+    mid-flight history followed by the now-completed child's tool result. The turn runs as ``context`` says, so the
+    caller decides who that is: the worker's services hand a context whose ``initiated_by`` is the resumed session's run
+    principal and whose ``principal`` string is ``None``, never what the park stored. If the continuation yields again,
+    a FRESH :class:`AgentFrame` is prepended onto the yield's ``frames`` stack and the yield is re-raised, so the worker
+    can re-park the whole chain.
     """
     from primer.agent.loop import run_agent_turn
     from primer.model.chat import Message

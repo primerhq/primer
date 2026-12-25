@@ -8,8 +8,7 @@
 * It reuses CPython's ``uncancel()`` accounting: a hard Cancel that races the Stop is never swallowed, and a provider
   stall ``TimeoutError`` is never mistaken for a Stop.
 
-Wrap an await, never a ``yield``: ``asyncio.timeout`` cancels the task that entered it, and a scope left open across a
-``yield`` would cancel whatever the consumer is awaiting at that moment.
+Wrap an await, never a ``yield``: ``asyncio.timeout`` cancels the task that entered it.
 """
 
 from __future__ import annotations

@@ -42,12 +42,11 @@ def tool_rounds(messages: Sequence[Message]) -> int:
 
 class ReplayGuard:
     """Reduce the tool results of the outgoing prompt to a size target, before every call. Installed only for the replay
-    after an overflow. Each call it re-applies what it pruned on earlier calls (the prompt of one turn is append-only,
-    so a recorded prune set stays valid), measures the result, and when that is still over ``target_tokens`` prunes the
-    excess with the forced mode: older results are replaced by a placeholder, then the largest remaining ones, the
-    newest rounds included, are truncated. It never touches the caller's own messages, so a successful replay persists
-    the raw results. The target is for everything the call carries: the messages AND the tool schemas, which go out on
-    every call whatever the history is.
+    after an overflow. Each call it re-applies what it pruned on earlier calls, measures the result, and when that is
+    still over ``target_tokens`` prunes the excess with the forced mode: older results are replaced by a placeholder,
+    then the largest remaining ones, the newest rounds included, are truncated. It never touches the caller's own
+    messages, so a successful replay persists the raw results. The target is for everything the call carries: the
+    messages AND the tool schemas, which go out on every call whatever the history is.
     """
 
     def __init__(self, *, target_tokens: int, size: SizeOf, tools_size: ToolsSizeOf | None = None) -> None:

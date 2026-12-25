@@ -1,10 +1,9 @@
-"""Invoker-supplied (external) tools: provider, park raise, resume hook. An API caller may attach tool definitions to an
-invocation. Those defs become an in-memory toolset merged into the turn's catalogue under the reserved ``external``
-toolset id. Calling one never executes anything server-side: the provider records a pending
-:class:`~primer.model.external_tool.ExternalToolCall` row and raises :class:`YieldToWorker` so the turn parks until the
-invoker responds through the invocation API. The park marker tool name is ``_external`` (mirroring the approval gate's
-``_approval``): the real tool name is dynamic and cannot key the resume registry, so the marker does, with the original
-call carried in ``resume_metadata``.
+"""Invoker-supplied (external) tools: provider, park raise, resume hook. Those defs become an in-memory toolset merged
+into the turn's catalogue under the reserved ``external`` toolset id. Calling one never executes anything server-side:
+the provider records a pending :class:`~primer.model.external_tool.ExternalToolCall` row and raises
+:class:`YieldToWorker` so the turn parks until the invoker responds through the invocation API. The park marker tool
+name is ``_external`` (mirroring the approval gate's ``_approval``): the real tool name is dynamic and cannot key the
+resume registry, so the marker does, with the original call carried in ``resume_metadata``.
 """
 
 from __future__ import annotations

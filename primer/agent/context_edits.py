@@ -1,10 +1,10 @@
 """The pure core of the compaction controls: anchors and history edits. An anchored view is a sequence of
 :class:`AnchoredMessage`: each stored message carries the stable number (anchor) it holds in the history's anchor
-stream. The two runtime tools (``ctx__delete`` and ``ctx__replace``) and replay all reduce to :func:`plan_delete`,
-:func:`plan_replace` and :func:`apply_edits` on such a view, so the rules live here once, with no store, provider or
-I/O. Blocks stay whole: an assistant message with tool calls and the tool messages that answer those calls are one unit;
-edits name whole blocks only. Edits are total: applying a recorded edit whose anchors the view no longer shows hides
-what is left of them instead of raising, so a replay of a log can never fail on a stale anchor.
+stream. The two runtime tools and replay all reduce to :func:`plan_delete`, :func:`plan_replace` and :func:`apply_edits`
+on such a view, so the rules live here once, with no store, provider or I/O. Blocks stay whole: an assistant message
+with tool calls and the tool messages that answer those calls are one unit; edits name whole blocks only. Edits are
+total: applying a recorded edit whose anchors the view no longer shows hides what is left of them instead of raising, so
+a replay of a log can never fail on a stale anchor.
 """
 
 from __future__ import annotations
