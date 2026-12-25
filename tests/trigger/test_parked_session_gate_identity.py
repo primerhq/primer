@@ -15,9 +15,11 @@ import pytest
 
 import primer.trigger.subscribers.parked_session as ps
 from primer.model.principal import PrincipalRef
+from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.trigger import ParkedSessionSubConfig, Subscription
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import WAKE_ENTRY_KEY
+from primer.session.task_gates import gate_entries
 from primer.session.yields import flip_sessions_parked_on
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
@@ -165,6 +167,66 @@ async def test_a_park_that_carries_no_subscription_id_is_never_woken_by_a_subscr
     result = await _fire(sp, sub, bus)
 
     assert bus.published == [] and result.skipped is True
+
+
+# ---- a park with tool jobs: a fire goes to the key of the job's own wait ----------------------------------------------------------------------------
+
+JOB_KEY = f"trigger:{SESSION}:tr-1"
+ROUND_KEY = f"tool_wait:{SESSION}:0:x"
+
+
+def _job_entries(sub_id: str, *, child_graph: bool) -> list[dict]:
+    """The listed wait of a job that subscribed as ``sub_id``: its own, or one of the graph its call runs."""
+    meta = {"subscription_id": sub_id, "trigger_id": "tr-1"}
+    gate = {"tool_call_id": RAW, "yielded": {"tool_name": "subscribe_to_trigger", "event_key": JOB_KEY, "resume_metadata": meta}}
+    if child_graph:
+        entry = {"node_id": "c", "tool_call_id": RAW, "tool_name": "subscribe_to_trigger", "event_key": JOB_KEY, "resume_metadata": meta}
+        gate = {"yielded": {"tool_name": "_approval", "event_key": JOB_KEY}, "graph_checkpoint": {"pending_agent_yields": [entry]}}
+    return gate_entries(ToolCallTask(
+        id=f"{SESSION}/x:tool:0:1", session_id=SESSION, turn_no=0, tool_name="t", record_seq=1, created_at=datetime.now(UTC),
+        state=ToolCallTaskState.GATED, gate=gate,
+    ))
+
+
+def _job_round(entries: list[dict]) -> WorkspaceSession:
+    return WorkspaceSession(
+        id=SESSION, workspace_id="ws-g", binding=AgentSessionBinding(kind="agent", agent_id="agt"), status=SessionStatus.RUNNING,
+        created_at=datetime.now(UTC), parked_status="parked", parked_at=datetime.now(UTC), parked_tool_batches=True,
+        parked_event_key=ROUND_KEY, parked_event_keys=[ROUND_KEY, *[e["event_key"] for e in entries]],
+        parked_state={"kind": "tool_wait", "outstanding_task_ids": [f"{SESSION}/x:tool:0:1"], "pending_task_gates": entries},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("child_graph", [False, True], ids=["a node's job", "a child graph in a job"])
+async def test_a_fire_reaches_the_wait_of_the_job_that_subscribed(child_graph):
+    sp = _FakeStorageProvider()
+    sessions = sp.get_storage(WorkspaceSession)
+    await sessions.create(_job_round(_job_entries("sb-j", child_graph=child_graph)))
+    sub = _sub("sb-j")
+    await sp.get_storage(Subscription).create(sub)
+    bus = _FlippingBus(sessions)
+
+    result = await _fire(sp, sub, bus)
+
+    assert (result.ok, result.skipped) == (True, False)
+    assert [k for k, _ in bus.published] == [JOB_KEY]
+    replies = (await sessions.get(SESSION)).parked_state["resume_event_payloads"]
+    assert [r["event_key"] for r in replies.values()] == [JOB_KEY], "the flip takes a key that is not the park's primary"
+    assert await sp.get_storage(Subscription).get("sb-j") is None
+
+
+@pytest.mark.asyncio
+async def test_a_fire_before_the_job_listed_its_wait_keeps_the_subscription():
+    sp, bus = _FakeStorageProvider(), _Bus()
+    await sp.get_storage(WorkspaceSession).create(_job_round([]))
+    sub = _sub("sb-j")
+    await sp.get_storage(Subscription).create(sub)
+
+    result = await _fire(sp, sub, bus)
+
+    assert bus.published == [] and (result.skipped, result.error_code) == (True, "skipped_park_pending")
+    assert await sp.get_storage(Subscription).get("sb-j") is not None
 
 
 # ---- a graph park: the fire is published onto the PRIMARY's key -------------------------------------------------------------------------------------
