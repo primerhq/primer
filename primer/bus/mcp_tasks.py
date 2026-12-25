@@ -1,27 +1,10 @@
 """Background bridge for MCP-task yields.
 
-Spec: ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md`` §8.4.
-
-The :class:`McpTaskBridge` polls the scheduler for sessions parked on
-``mcp_task:*`` event keys, then for each one polls the upstream MCP
-server's task status. When a task reaches a terminal state
-(``completed`` / ``failed`` / ``cancelled``), the bridge fetches the
-result and publishes it on the event bus. The bus listener flips the
-parked row → resumable; the worker pool claims and the resume hook
-turns the published payload into a :class:`ToolCallResult`.
-
-Why polling rather than push?
-
-* MCP's push notifications (``notifications/tasks/status``) require a
-  server-side subscription that not all MCP servers implement.
-* Polling is uniform across stdio + HTTP transports without extra
-  wiring per server.
-* For task-style tools (long-running by definition) the polling
-  overhead is negligible — default cadence is 5s.
-
-Push support can be added later as a fast-path: when a server's
-``status`` notification fires, publish immediately and let the next
-poll skip the now-resumable row.
+:class:`McpTaskBridge` polls the scheduler for sessions parked on ``mcp_task:*`` keys, then each upstream MCP server's
+task status; on a terminal state (``completed`` / ``failed`` / ``cancelled``) it fetches the result and publishes it on
+the event bus, and the listener flips the row to resumable. Polling rather than push: MCP's
+``notifications/tasks/status`` needs a server-side subscription not all servers implement, polling is uniform across
+stdio and HTTP transports, and the overhead is negligible for long-running tasks (default cadence 5s).
 """
 
 from __future__ import annotations
@@ -54,11 +37,9 @@ TERMINAL_TASK_STATUSES = {"completed", "failed", "cancelled"}
 
 
 class McpTaskBridge(_BackgroundTask):
-    """Periodically polls parked MCP-task sessions and publishes results.
+    """Periodically polls parked MCP-task sessions and publishes results; one instance per app suffices.
 
-    One instance per app suffices. The bridge is provider-registry-
-    aware so it can dispatch each park to the right MCP provider:
-    ``mcp_task:{toolset_id}:{task_id}`` carries the toolset id in the
+    Dispatches each park to the right MCP provider: ``mcp_task:{toolset_id}:{task_id}`` carries the toolset id in the
     middle segment.
     """
 
@@ -104,9 +85,7 @@ class McpTaskBridge(_BackgroundTask):
 
     async def _tick(self) -> None:
         """One iteration: find parked mcp_task sessions, poll, publish."""
-        # A detached MCP task call stores a WAIT, not a park: poll its task
-        # the same way (non-blocking waits, Task 3); the publish fires the
-        # wait the way the listener's key hook fires a park's wake.
+        # A detached MCP task call stores a WAIT, not a park: poll its task the same way; the publish fires the wait.
         descriptors = [
             *await _find_parked_mcp_task_keys(self._scheduler),
             *await _find_waiting_mcp_task_waits(self._sp),
@@ -140,8 +119,9 @@ class McpTaskBridge(_BackgroundTask):
         if not isinstance(provider, McpToolsetProvider):
             # Toolset id collision — someone else's toolset, not ours.
             return
-        # The upstream calls act for the parked run's person, so a browser-OAuth toolset sends that person's token and nobody else's; a park
-        # that names nobody gets no browser token (access-control P5 Task 1). The wake below is the bridge's own write and stays system.
+        # Upstream calls act for the parked run's person, so a browser-OAuth toolset sends that person's token and
+        # nobody else's; a park that names nobody gets no browser token. The wake below is the bridge's own write and
+        # stays system.
         person = person_from_ref(park.get("person"))
         # Review finding 4: a person disabled, or no longer able to use the toolset, since the call parked is not polled for with their token.
         if self._sp is not None and person.user_id is not None and not await user_may_use_toolset(self._sp, person.user_id, toolset_id):
@@ -159,11 +139,8 @@ class McpTaskBridge(_BackgroundTask):
             return  # still working, try again next tick
 
         if status == "cancelled":
-            # Task was cancelled upstream — surface as a normal
-            # completion with no payload so the agent sees a tool
-            # result rather than a hang. The cancel-yielded-tool path
-            # is the user-driven side; this branch is for server-side
-            # cancels.
+            # A server-side cancel (the user-driven side is the cancel-yielded-tool path): surface as a normal
+            # completion with no payload so the agent sees a tool result rather than a hang.
             await self._publish_wake(
                 event_key,
                 {"result": {"isError": False, "content": [
@@ -174,8 +151,8 @@ class McpTaskBridge(_BackgroundTask):
             return
 
         if status == "failed":
-            # The upstream's own words: whatever the remote server or the library under it printed. They are persisted in the session.wake event
-            # (served by GET /v1/events) and read by the model, so credentials are masked where the payload is built (security ticket 01a1201c-8918).
+            # The upstream's own words, persisted in the session.wake event (served by GET /v1/events) and read by the
+            # model, so credentials are masked where the payload is built.
             await self._publish_wake(
                 event_key,
                 {"result": {"isError": True, "content": [
@@ -196,16 +173,16 @@ class McpTaskBridge(_BackgroundTask):
             k: v for k, v in payload_dict.items() if not k.startswith("_")
         }
         if result_for_bus.get("isError"):
-            # A task that completed AS an error result carries error text like a failed one, in any of its parts (content, an embedded resource's text,
-            # structuredContent): every string in it is masked. A task that completed with data is data and is published as it was.
+            # A task that completed AS an error carries error text like a failed one, in any of its parts: every string
+            # in it is masked. A task that completed with data is data and is published as it was.
             result_for_bus = _masked_strings(result_for_bus)
         await self._publish_wake(event_key, {"result": result_for_bus})
 
 
 def _masked_strings(value: Any) -> Any:
-    """``value`` (JSON-shaped: dicts, lists, strings, numbers) with ``redact_credentials`` applied to every string value in it, however deep.
+    """``value`` (JSON-shaped) with ``redact_credentials`` applied to every string value in it, however deep.
 
-    Keys, numbers and booleans are left alone; a string with no credential comes back as it was, so the shape and the other fields of the result are intact.
+    Keys, numbers and booleans are left alone, so the shape and the other fields of the result are intact.
     """
     if isinstance(value, str):
         return redact_credentials(value)
@@ -216,29 +193,23 @@ def _masked_strings(value: Any) -> Any:
     return value
 
 
-# ===========================================================================
-# Scheduler-flavour park lookup
-# ===========================================================================
 
 
 async def _find_parked_mcp_task_keys(scheduler) -> list[dict]:
-    """Return descriptors for sessions parked on ``mcp_task:*`` keys.
+    """Return descriptors (``event_key``, ``toolset_id``, ``task_id``) for sessions parked on ``mcp_task:*`` keys.
 
-    Each descriptor carries the fields the bridge needs:
-    ``event_key``, ``toolset_id``, ``task_id``. Resumable rows are
-    skipped — they've already been published once; the worker pool
-    is responsible for claiming them.
+    Resumable rows are skipped: they were already published once; the worker pool claims them.
     """
     return [_extract_mcp_park(sess) async for sess in _iter_parks(scheduler, "mcp_task:")]
 
 
 async def _find_waiting_mcp_task_waits(storage_provider) -> list[dict]:
-    """Return descriptors for the WAITING waits on ``mcp_task:`` keys, in
-    the shape :func:`_extract_mcp_park` returns for parks (``event_key``,
-    ``toolset_id``, ``task_id``, ``person``). A provider without storage
-    has no waits to find; the wait's person is its session row's, like a
-    park's (a session that is gone names nobody and gets no browser
-    token)."""
+    """Return descriptors for the WAITING waits on ``mcp_task:`` keys, in the shape :func:`_extract_mcp_park` returns
+    for parks.
+
+    A provider without storage has no waits to find; the wait's person is its session row's (a session that is gone
+    names nobody).
+    """
     if storage_provider is None:
         return []
     from primer.model.workspace_session import WorkspaceSession

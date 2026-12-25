@@ -1,19 +1,20 @@
-"""Writing a canvas record into the session's message log (pivot P5, Task 6; plan Decision 2).
+"""Writing a canvas record into the session's message log.
 
-A ``canvas_op`` or ``canvas_event`` record is appended to the session's ``messages.jsonl``, which has ONE writer at a time per
-session, and who that is depends on whether a turn is running:
+A ``canvas_op`` or ``canvas_event`` record is appended to the session's ``messages.jsonl``, which has ONE writer at a
+time per session, and who that is depends on whether a turn is running:
 
-* **Inside a turn** (an agent applies a batch from a tool call) the turn's own writer owns the seqs. The record goes through it,
-  reached through the delegation recorder the dispatch publishes on a contextvar
-  (``primer.session.delegation.current_delegation_sink``), so it takes the next seq of the turn's counter and lands in order.
-* **Outside a turn** (an operator's batch, a clear, a user's click) the record RESERVES the next seq on the session row first
-  (``primer.session.seq_reservation.reserve_seq``), guarded on the turn not running, and is then appended at that seq. The
-  guard is the point: a turn's writer writes ``last_seq`` back only at its exits, so a seq reserved while a turn is running would be
-  one the turn has already numbered (the documented gap of the PAUSE_SUPERSEDED records). The reservation and the append are ONE
-  section under the session's lifecycle lock (W57d), so two concurrent records land in the file in the order their reservations
-  took their seqs: a record that landed after a later one would be skipped by the tap's seq filter.
-* **While a turn is running and the caller is not the turn** nothing is written. The batch or the event is still in the canvas row
-  and in the platform event log, and a silent event reaches the agent in the next digest, so only the transcript line is skipped.
+* **Inside a turn** (an agent applies a batch from a tool call) the turn's own writer owns the seqs. The record goes
+  through it, reached through the delegation recorder the dispatch publishes on a contextvar, so it takes the next seq
+  of the turn's counter and lands in order.
+* **Outside a turn** (an operator's batch, a clear, a user's click) the record RESERVES the next seq on the session row
+  first (``primer.session.seq_reservation.reserve_seq``), guarded on the turn not running, and is then appended at that
+  seq. The guard is the point: a turn's writer writes ``last_seq`` back only at its exits, so a seq reserved while a
+  turn is running would be one the turn has already numbered. The reservation and the append are ONE section under the
+  session's lifecycle lock, so two concurrent records land in the file in the order their reservations took their seqs:
+  a record that landed after a later one would be skipped by the tap's seq filter.
+* **While a turn is running and the caller is not the turn** nothing is written. The batch or the event is still in the
+  canvas row and in the platform event log, and a silent event reaches the agent in the next digest, so only the
+  transcript line is skipped.
 
 A record is advisory: a canvas that has been written must not fail because its transcript line could not be, so
 :func:`append_canvas_record` never raises. It logs a WARNING and returns ``None``.
@@ -53,8 +54,8 @@ async def append_canvas_record(
 ) -> int | None:
     """Append one canvas record to ``session_id``'s log and return its seq, or ``None`` when it was not written.
 
-    ``None`` means: the call was abandoned by a Stop, no registry was given, the session is gone, a turn is running, no seq could
-    be reserved, or the write failed (a WARNING is logged for the last two and for a failure). Never raises.
+    ``None`` means: the call was abandoned by a Stop, no registry was given, the session is gone, a turn is running, no
+    seq could be reserved, or the write failed. Never raises.
     """
     try:
         sink = current_delegation_sink()
@@ -84,11 +85,11 @@ async def _append_outside_a_turn(
     sessions = storage_provider.get_storage(WorkspaceSession)
     # The workspace first: a reservation whose record is never appended leaves a gap in the seqs.
     workspace = await workspace_registry.get_workspace(workspace_id)
-    # W57d: reserve and append are one section under the session's lifecycle lock, so two concurrent records land in the file in
-    # the order their reservations took their seqs. The lock is the one ``reserve_seq`` documents its callers to hold: the
-    # append's own messages lock is taken by the backend inside it and is non-reentrant, so it cannot be the holder, and a
-    # steer's reserve+write is serialized on the same lock (``enqueue``), so a record and a steer keep their reservation order.
-    # The in-lock wait is bounded by the writer's own write bound, as in the steer's own in-lock append.
+    # Reserve and append are one section under the session's lifecycle lock, so two concurrent records land in the file
+    # in the order their reservations took their seqs. The lock is the one ``reserve_seq`` documents its callers to
+    # hold: the append's own messages lock is taken by the backend inside it and is non-reentrant, so it cannot be the
+    # holder, and a steer's reserve+write is serialized on the same lock, so a record and a steer keep their reservation
+    # order. The in-lock wait is bounded by the writer's own write bound.
     async with session_lifecycle_lock().acquire(session_id):
         reserved: int | None = None
         for _ in range(_RESERVE_ATTEMPTS):

@@ -1,8 +1,8 @@
-"""Reading and writing the canvas settings row (pivot P5, Task 5).
+"""Reading and writing the canvas settings row.
 
-One row, id ``CANVAS_SETTINGS_ID``. A canvas that has no operator row uses the defaults, and reading never stores them: the row
-exists only once an operator has saved a setting. A stored row that no longer decodes raises (``RowDecodeError``) instead of
-quietly falling back to the defaults, so a drifted row is seen and not silently ignored.
+One row, id ``CANVAS_SETTINGS_ID``. A canvas that has no operator row uses the defaults, and reading never stores them:
+the row exists only once an operator has saved a setting. A stored row that no longer decodes raises
+(``RowDecodeError``) instead of quietly falling back to the defaults, so a drifted row is seen and not silently ignored.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ async def read_canvas_settings(storage_provider: Any) -> CanvasSettings:
 async def write_canvas_settings(storage_provider: Any, settings: CanvasSettings) -> CanvasSettings:
     """Store ``settings`` as THE settings row (whatever id it carries): create it, or replace the row that is there.
 
-    A replace is the whole row, not a merge: the settings are one form an operator saves. Two first saves that race both end in a
-    stored row (the loser's create finds the winner's and replaces it).
+    A replace is the whole row, not a merge: the settings are one form an operator saves. Two first saves that race both
+    end in a stored row (the loser's create replaces the winner's).
     """
     store = storage_provider.get_storage(CanvasSettings)
     row = settings.model_copy(update={"id": CANVAS_SETTINGS_ID})

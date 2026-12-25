@@ -380,13 +380,11 @@ class _KeyQueue:
 
 
 class PostgresRateLimiter(RateLimiter):
-    """Storage-backed semaphore. Atomic acquire via INSERT-where-COUNT;
-    heartbeat-renewed leases bound crash loss to one TTL window.
+    """Storage-backed semaphore. Atomic acquire via INSERT-where-COUNT; heartbeat-renewed leases bound crash loss to one
+    TTL window.
 
-    In-process waiters line up per key (FIFO) behind ONE poller, so the
-    database sees one admission attempt per release instead of one per
-    waiter; the bus announcement wakes the poller and the fallback poll
-    covers a lost one (M10).
+    In-process waiters line up per key (FIFO) behind ONE poller, so the database sees one admission attempt per release
+    instead of one per waiter; the bus announcement wakes the poller and the fallback poll covers a lost one.
     """
 
     def __init__(
@@ -410,9 +408,10 @@ class PostgresRateLimiter(RateLimiter):
         return self._bus.subscribe(key=_RELEASE_EVENT_PREFIX + key, coalesce=True)
 
     def _drop_empty_queue(self, queue: "_KeyQueue") -> None:
-        """Remove an emptied queue (its poller has exited) so ``_queues`` does not grow without
-        bound over a long-running process (review 2026-11-23, G). Called under the queue's lock;
-        the identity check drops it only if it is still the current queue for its key."""
+        """Remove an emptied queue (its poller has exited) so ``_queues`` does not grow without bound over a
+        long-running process. Called under the queue's lock; the identity check drops it only if it is still the current
+        queue for its key.
+        """
         if self._queues.get(queue.key) is queue:
             del self._queues[queue.key]
 
@@ -460,16 +459,14 @@ class PostgresRateLimiter(RateLimiter):
     async def _admit_pass(self, queue: _KeyQueue) -> None:
         """Admit waiters in arrival order, one slot per successful insert, until an insert fails.
 
-        A coalesced release (several slots freed in one wake) admits as many waiters as there are
-        slots instead of one, so the rest do not wait for the fallback poll (review 2026-11-23, G).
-        The attempts stay bounded by the slots freed, not the line: the first failing insert (no
-        slot for that waiter) stops the pass, so a long line of equal-limit callers costs one
-        attempt per admitted waiter plus the one that finds the limit - not one per waiter.
+        A coalesced release (several slots freed in one wake) admits as many waiters as there are slots instead of one,
+        so the rest do not wait for the fallback poll. The attempts stay bounded by the slots freed, not the line: the
+        first failing insert (no slot for that waiter) stops the pass, so a long line of equal-limit callers costs one
+        attempt per admitted waiter plus the one that finds the limit, not one per waiter.
 
-        The queue lock is held per admission, not across the whole pass (review 2026-11-23, X1 M1):
-        a coalesced release of N slots otherwise holds the lock for N DB round trips, and a caller
-        on the same key blocks in ``enqueue`` (the same lock) for the whole pass, so a short
-        timeout ``try_acquire`` can lapse while a slot was in fact free.
+        The queue lock is held per admission, not across the whole pass: a coalesced release of N slots otherwise holds
+        the lock for N DB round trips, and a caller on the same key blocks in ``enqueue`` (the same lock) for the whole
+        pass, so a short timeout ``try_acquire`` can lapse while a slot was in fact free.
         """
         while True:
             async with queue._lock:

@@ -1,12 +1,9 @@
-"""The canvas state and the atomic batch (Pivot P5, Task 2).
+"""The canvas state and the atomic batch.
 
-``CanvasState`` is the stored form (research report d.7): a flat, id-keyed
-``elements`` map, the live ``values`` of the controls (with who set each), and a
-``rev`` the service owns. ``apply_batch`` takes a state and a list of Canvas Lang
-statements and either returns the new state or refuses the whole batch with an
-error for every bad line: it never mutates its input and never touches ``rev``.
-
-Pure: no I/O, no clock.
+``CanvasState`` is the stored form: a flat, id-keyed ``elements`` map, the live ``values`` of the controls (with who set
+each), and a ``rev`` the service owns. ``apply_batch`` takes a state and a list of Canvas Lang statements and either
+returns the new state or refuses the whole batch with an error for every bad line: it never mutates its input and never
+touches ``rev``. Pure: no I/O, no clock.
 """
 
 from __future__ import annotations
@@ -256,11 +253,8 @@ def bind_element(
     current: Mapping[str, Any] | None,
     max_html_bytes: int,
 ) -> Bound:
-    """Turn ``Type(args)`` into the stored element, or say everything that is wrong with it.
-
-    ``current`` is the element being replaced (for ``...``), if there is one. Every
-    problem found is returned, not just the first; the stored form keeps only the
-    properties that differ from their defaults.
+    """Turn ``Type(args)`` into the stored element, or say everything that is wrong with it. ``current`` is the element
+    being replaced (for ``...``), if there is one. Every problem found is returned, not just the first.
     """
     sig = signature(spec.type)
     given, problems = name_arguments(spec, args, kwargs)
@@ -316,10 +310,9 @@ def bind_element(
 def normalize_assign(
     spec: ElementSpec, args: Sequence[Any], kwargs: Sequence[tuple[str, Any]]
 ) -> tuple[dict[str, Any], list[str] | None]:
-    """Name an ``Assign``'s arguments the way the stored form keeps them, without judging them.
-
-    Returns ``(props, children)``; ``...`` and ``null`` arguments are left out and
-    defaults are dropped. Raises ValueError for a statement that cannot be named.
+    """Name an ``Assign``'s arguments the way the stored form keeps them, without judging them. Returns ``(props,
+    children)``; ``...`` and ``null`` arguments are left out and defaults dropped. Raises ValueError for a statement
+    that cannot be named.
     """
     given, problems = name_arguments(spec, args, kwargs)
     if problems:
@@ -343,11 +336,10 @@ def normalize_assign(
 def _json_shape(value: Any, depth: int) -> str | None:
     """The first way ``value`` is not JSON that the language can write and read back, or None.
 
-    ``depth`` counts the lists and objects around ``value``. The limits are the parser's own
-    (``MAX_INT`` and ``MAX_DEPTH``): a value past one of them could be stored, but the program
-    ``canvas_get`` printed for it would not parse. A float stops at the integers' magnitude
-    (``MAX_FLOAT``), because a database that keeps numbers as numerics gives a float of 1e16 or more
-    back as an int.
+    ``depth`` counts the lists and objects around ``value``. The limits are the parser's own (``MAX_INT`` and
+    ``MAX_DEPTH``): a value past one could be stored, but the program ``canvas_get`` printed for it would not parse. A
+    float stops at the integers' magnitude (``MAX_FLOAT``), because a database that keeps numbers as numerics gives a
+    float of 1e16 or more back as an int.
     """
     if value is None or isinstance(value, (bool, str)):
         return None
@@ -357,8 +349,8 @@ def _json_shape(value: Any, depth: int) -> str | None:
     if isinstance(value, float):
         if not math.isfinite(value):
             return "value must be JSON: no NaN or infinity"
-        # The int limit's twin: Postgres JSONB reads a float of magnitude 1e16 or more back as an int, so the round trip of a stored value
-        # would not be total. 1e15 is refused with it, mirroring the integer limit (MAX_INT is one short of 10**15).
+        # The int limit's twin: Postgres JSONB reads a float of magnitude 1e16 or more back as an int, so the round trip
+        # of a stored value would not be total. 1e15 is refused with it (MAX_INT is one short of 10**15).
         return None if abs(value) < MAX_FLOAT else MSG_NUMBER_RANGE
     if isinstance(value, Ref):
         return MSG_BARE_ID
@@ -384,13 +376,12 @@ def _json_shape(value: Any, depth: int) -> str | None:
 
 
 def check_json_value(value: Any) -> str | None:
-    """Why ``value`` cannot be an Html element's value, or None when it can.
+    """Why ``value`` cannot be an Html element's value, or None when it can. Public because the service judges a user's
+    value the same way.
 
-    Public because the service judges a user's value the same way. A value that passes is JSON
-    that can be stored (no NUL or lone surrogate), written by ``format_value`` and read back by
-    ``parse_program``: integers of at most ``MAX_INT_DIGITS`` digits, finite floats of magnitude below
-    ``MAX_FLOAT`` (1e15), lists and objects nested at most ``MAX_DEPTH`` deep, no bare id.
-    ``json.dumps`` can measure it too.
+    A value that passes is JSON that can be stored (no NUL or lone surrogate), written by ``format_value`` and read back
+    by ``parse_program``: integers of at most ``MAX_INT_DIGITS`` digits, finite floats below ``MAX_FLOAT`` (1e15), lists
+    and objects nested at most ``MAX_DEPTH`` deep, no bare id. ``json.dumps`` can measure it too.
     """
     problem = _json_shape(value, 0)
     if problem is None and has_unstorable_char(value):
@@ -791,15 +782,13 @@ class _Batch:
                 by_body = many(distinct) if callable(many) else {html: self.script_check(html) for html in distinct}
                 for eid, _line, html in surviving:
                     for text in by_body.get(html, ()):
-                        # An early warning for the agent, never a gate (the lead's ruling on audit G8-06): the batch still
-                        # applies, and the frame's CSP is the control that holds the script in the browser.
+                        # An early warning for the agent, never a gate: the batch still applies, and the frame's CSP is
+                        # the control that holds the script in the browser.
                         self.warnings.append(f"{eid}: {text}")
 
     def _find_cycles(self, found: list[tuple[int, str]]) -> set[tuple[str, str]]:
-        """Depth-first search for containers that end up inside themselves.
-
-        Reports each closing edge once and returns those edges, so they are not
-        also counted as a second parent.
+        """Depth-first search for containers that end up inside themselves. Reports each closing edge once and returns
+        those edges, so they are not also counted as a second parent.
         """
         known = self.w.elements
         color: dict[str, int] = {}
@@ -851,20 +840,15 @@ def apply_batch(
 ) -> BatchResult:
     """Apply ``statements`` to ``state`` as one all-or-nothing batch.
 
-    Statements apply in order to a working copy; children references are resolved
-    at the end, so a container may name an element defined later. When any
-    statement is wrong the result carries every error and ``state=None``; the
-    whole-canvas rules (reachability, one parent, cycles, limits) are judged only
-    for a batch whose statements were all sound, so one bad line does not drown
-    the agent in follow-on errors. ``state`` is never mutated and ``rev`` is left
-    to the caller. ``script_check(html)`` returns problems with an Html body's
-    scripts; each becomes a warning on the Html statement's line (the check is an
-    early warning for the agent, never a gate: the frame's CSP is the control, the
-    lead's ruling on audit G8-06).
+    Statements apply in order to a working copy; children references are resolved at the end, so a container may name an
+    element defined later. When any statement is wrong the result carries every error and ``state=None``; the
+    whole-canvas rules (reachability, one parent, cycles, limits) are judged only for a batch whose statements were all
+    sound, so one bad line does not drown the agent in follow-on errors. ``state`` is never mutated and ``rev`` is left
+    to the caller. ``script_check(html)`` returns problems with an Html body's scripts; each becomes a warning on the
+    Html statement's line (the check is an early warning for the agent, never a gate).
 
-    A batch of more than ``MAX_BATCH_STATEMENTS`` statements is refused before any
-    of them is looked at (the parser and the ops validator refuse it earlier still;
-    this holds for any caller that builds statements itself).
+    A batch of more than ``MAX_BATCH_STATEMENTS`` statements is refused before any of them is looked at (the parser and
+    the ops validator refuse it earlier still; this holds for any caller that builds statements itself).
     """
     if len(statements) > MAX_BATCH_STATEMENTS:
         noun = "statements" if unit == "line" else "ops"

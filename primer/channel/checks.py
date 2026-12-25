@@ -102,8 +102,8 @@ async def check_channel_on_update(
     entity: Channel, *, storage_provider: "StorageProvider", person: Person | None = None, existing: Channel | None = None,
 ) -> None:
     """The create checks for a replace: the row is rewritten whole and never conflicts with itself."""
-    # A provider the channel already names is not re-checked for use (the binder was checked when it was bound; the run-time checks protect
-    # every user): only a provider the update ADDS is asked as the saver.
+    # A provider the channel already names is not re-checked for use (the binder was checked when it was bound; the
+    # run-time checks protect every user): only a provider the update ADDS is asked.
     asked = None if existing is not None and existing.provider_id == entity.provider_id else person
     provider = await _stored_provider(entity, storage_provider, asked)
     _check_platform_matches(entity, provider)

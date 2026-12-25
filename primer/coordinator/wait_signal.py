@@ -1,9 +1,9 @@
 """A narrow signal from a rate limiter to whoever is running the caller's turn.
 
-A turn that waits for a provider's concurrency slot is not running: it holds a worker slot and does nothing.
-The worker pool sets a callback in the turn's task context; a limiter calls it with ``True`` when a wait begins and
-``False`` when it ends. The pool uses this to let other work be claimed while slow-provider turns queue
-(review 2026-11-23, 1.5). A context variable, not a module-level primitive: it is per task and child tasks inherit it.
+A turn that waits for a provider's concurrency slot is not running: it holds a worker slot and does nothing. The worker
+pool sets a callback in the turn's task context; a limiter calls it with ``True`` when a wait begins and ``False`` when
+it ends. The pool uses this to let other work be claimed while slow-provider turns queue. A context variable, not a
+module-level primitive: it is per task and child tasks inherit it.
 """
 
 from __future__ import annotations

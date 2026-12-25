@@ -116,10 +116,11 @@ class PostgresScheduler(Scheduler):
             async with self._storage.pool.acquire() as conn:
                 async with conn.transaction():
                     await conn.execute(_DDL_WORKERS.format(workers=self._workers_table))
-                    # Added after the table shipped (Lead sweep M2): nullable, no default, so a worker from before load reporting
-                    # reads as "never reported" (NULL), not as idle. Idempotent; safe against a rolling upgrade. Checked first because
-                    # ALTER TABLE takes an ACCESS EXCLUSIVE lock even when ``IF NOT EXISTS`` then does nothing, and that would queue
-                    # behind (and block) every heartbeat and health read on every boot of every process.
+                    # Added after the table shipped: nullable, no default, so a worker from before load reporting reads
+                    # as "never reported" (NULL), not as idle. Idempotent; safe against a rolling upgrade. Checked first
+                    # because ALTER TABLE takes an ACCESS EXCLUSIVE lock even when ``IF NOT EXISTS`` then does nothing,
+                    # and that would queue behind (and block) every heartbeat and health read on every boot of every
+                    # process.
                     has_load_column = await conn.fetchval(
                         "SELECT 1 FROM information_schema.columns "
                         "WHERE table_schema = $1 AND table_name = 'workers' AND column_name = 'in_flight'",

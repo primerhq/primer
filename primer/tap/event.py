@@ -1,8 +1,7 @@
 """TapEvent primitive and SessionMessageRecord -> TapEvent mapping.
 
-A TapEvent is the normalised, wire-ready event emitted by the tap layer.
-It carries every field needed by downstream consumers (SSE streams, webhooks,
-analytics pipelines) without exposing internal storage details.
+A TapEvent is the normalised, wire-ready event emitted by the tap layer: every field downstream consumers (SSE streams,
+webhooks) need, without exposing internal storage details.
 """
 
 from __future__ import annotations
@@ -27,9 +26,8 @@ class TapEventClass(StrEnum):
 
     # -- mirrored from SessionMessageKind (values must match exactly) --------
     USER_INPUT = "user_input"
-    # Mirrors SessionMessageKind.STEER so record_to_tap_event maps it 1:1
-    # rather than crashing on the new kind (keeps the enum invariant the
-    # tap tests assert). A message delivered inside the running turn.
+    # Mirrors SessionMessageKind.STEER so record_to_tap_event maps it 1:1 (enum invariant the tap tests assert). A
+    # message delivered inside the running turn.
     STEER = "steer"
     ASSISTANT_TOKEN = "assistant_token"
     # Model reasoning text, streamed alongside the answer by providers
@@ -49,18 +47,12 @@ class TapEventClass(StrEnum):
     CANCELLED = "cancelled"
     ERROR = "error"
     INVOCATION_DIVIDER = "invocation_divider"
-    # Mirrors SessionMessageKind.COMPACTION_MARKER so record_to_tap_event maps
-    # it 1:1 rather than crashing on the new kind (keeps the enum invariant the
-    # tap tests assert). The marker is an INTERNAL history-management record,
-    # not activity: the tap reader skips it (see primer/tap/reader.py) so it is
-    # never surfaced on the activity rail.
+    # Mirrors SessionMessageKind.COMPACTION_MARKER so record_to_tap_event maps it 1:1. The marker is an INTERNAL
+    # history-management record, not activity: the tap reader skips it, so it is never surfaced on the activity rail.
     COMPACTION_MARKER = "compaction_marker"
-    # Mirrors SessionMessageKind.HISTORY_EDIT so record_to_tap_event maps it
-    # 1:1 rather than crashing on the new kind (keeps the enum invariant the
-    # tap tests assert). Unlike the marker it is NOT skipped by the tap
-    # reader: the record is the session's history-edited event (op, anchor
-    # count, tokens before and after), surfaced on the rail like the note's
-    # sibling records.
+    # Mirrors SessionMessageKind.HISTORY_EDIT so record_to_tap_event maps it 1:1. Unlike the marker it is NOT skipped by
+    # the tap reader: the record is the session's history-edited event (op, anchor count, tokens before and after),
+    # surfaced on the rail.
     HISTORY_EDIT = "history_edit"
     # Structural marker for a rewind: the replay walk drops visible rows
     # past its to_seq. Nothing is deleted, so the log stays append-only.
@@ -74,19 +66,15 @@ class TapEventClass(StrEnum):
     # One event per model call. Trace-tab material: the transcript
     # renderer skips it (ui/components/session-adapter.jsx).
     LLM_CALL = "llm_call"
-    # Mirrors SessionMessageKind.COMPACTION_NOTE: a compaction could not reduce
-    # the prompt (or deliberately skipped) and wrote no marker. Trace material: the transcript renderer
-    # skips it (ui/components/session-adapter.jsx).
+    # Mirrors SessionMessageKind.COMPACTION_NOTE: a compaction could not reduce the prompt (or deliberately skipped) and
+    # wrote no marker. Trace material: the transcript renderer skips it.
     COMPACTION_NOTE = "compaction_note"
-    # Mirrors SessionMessageKind.PAUSE_SUPERSEDED: an operator's pause was
-    # touched by an incoming wake (cleared by a human message, or held while
-    # an automated message was queued/dropped). Surfaced, not skipped: the
-    # record exists so the change is never silent.
+    # Mirrors SessionMessageKind.PAUSE_SUPERSEDED: an operator's pause was touched by an incoming wake (cleared by a
+    # human message, or held while an automated message was queued). Surfaced, not skipped: the record exists so the
+    # change is never silent.
     PAUSE_SUPERSEDED = "pause_superseded"
-    # Mirror SessionMessageKind.CANVAS_OP and CANVAS_EVENT (pivot P5): the
-    # canvas records ride the tap like any other record, so a live console
-    # shows who changed the canvas and who clicked what. The transcript
-    # renderer shows them as chips (ui/components/session-adapter.jsx).
+    # Mirror SessionMessageKind.CANVAS_OP and CANVAS_EVENT: the canvas records ride the tap like any other record, so a
+    # live console shows who changed the canvas and who clicked what. The transcript renderer shows them as chips.
     CANVAS_OP = "canvas_op"
     CANVAS_EVENT = "canvas_event"
 
@@ -131,21 +119,14 @@ def record_to_tap_event(
     graph_id: str | None,
     cursor: str,
 ) -> TapEvent:
-    """Map a :class:`~primer.model.workspace_session.SessionMessageRecord` to a
-    :class:`TapEvent`.
+    """Map a :class:`~primer.model.workspace_session.SessionMessageRecord` to a :class:`TapEvent`.
 
-    The ``kind`` field on the record maps 1:1 to ``class_`` via the shared
-    string values; ``payload``, ``seq``, ``node_id``, and ``created_at`` are
-    carried through unchanged (``node_id`` is ``None`` for plain agent
-    sessions and set to the originating graph node for graph-run records).
-    The remaining fields (``workspace_id``, ``session_id``, ``agent_id``,
-    ``graph_id``, ``cursor``) are injected by the caller since they live
-    outside the record itself.
+    ``kind`` maps 1:1 to ``class_`` via the shared string values; ``payload``, ``seq``, ``node_id`` and ``created_at``
+    carry through unchanged. The remaining fields (``workspace_id``, ``session_id``, ``agent_id``, ``graph_id``,
+    ``cursor``) are injected by the caller.
 
-    ``seq`` is copied from ``record.seq`` so the event is self-describing: the
-    SSE layer reads it directly to advance the multi-session :class:`TapCursor`
-    (and overwrite the per-event ``cursor`` placeholder) without parsing the
-    opaque cursor string.
+    ``seq`` is copied from ``record.seq`` so the event is self-describing: the SSE layer reads it to advance the
+    multi-session :class:`TapCursor` without parsing the opaque cursor string.
     """
     return TapEvent(
         cursor=cursor,

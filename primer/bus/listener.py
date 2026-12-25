@@ -1,32 +1,15 @@
 """Background listener that flips parked sessions to resumable.
 
-Spec: ``docs/superpowers/specs/2026-06-07-f10c-session-yield-park-resume-design.md``.
+For each bus event, find every session parked on that ``event_key``, flip the row ``parked -> resumable`` (stamping the
+resume payload) and re-arm the engine lease so the claim loop resumes it.
 
-For each event on the bus, the listener finds every session parked on
-that ``event_key``, flips the row ``parked -> resumable`` (stamping the
-resume payload), and re-arms the engine lease so the active claim loop
-re-claims and resumes the session.
+The filter is a DENY-list of known noise topics (:data:`_NOISE_KEY_PREFIXES`: token deltas, ticks, hint, invalidation),
+not an allow-list of park keys: an unknown park key costs one query, where an allow-list would silently lose its wake.
 
-Bus noise never reaches the session query: the bus also carries every
-token delta, phase tick and hint topic, and those are not park keys. The
-filter is a DENY-list of those known noise topics (:data:`_NOISE_KEY_PREFIXES`),
-not an allow-list of park keys: a park key minted by a new feature that this
-module does not know about costs one query, where an allow-list would lose its
-wake silently.
-
-The subscription's mailbox is bounded: when the listener falls behind, its
-oldest events are DROPPED. A drop is a loss, so the listener is signalled
-(``on_reconnect``, which the buses also use for real reconnects) and logs the
-drop count, rate-limited. It does NOT scan the parked rows: that read (graph
-checkpoints included) would run under the very overload that caused the drop.
-The lost events are recovered from their durable second paths (the event
-log's flip sink, ``emit_session_wake``, the timeout sweepers, the wait's own
-timeout).
-
-The flip is guarded so only a row still in ``'parked'`` state is
-advanced; a second event for the same key is a no-op (the payload is
-not overwritten). One listener per app is sufficient: the bus is
-broadcast, but the guarded flip means only the first publisher wins.
+The bounded mailbox drops the oldest events when the listener falls behind. A drop is a loss, signalled via
+``on_reconnect`` and logged rate-limited; the listener never scans the parked rows (that read would run under the
+overload that caused the drop). Lost events recover from their durable second paths. The flip only advances a row still
+``'parked'``, so a second event for the same key is a no-op and one listener per app suffices.
 """
 
 from __future__ import annotations
@@ -44,10 +27,7 @@ from primer.session.yields import durably_mark_session_resumable
 
 logger = logging.getLogger(__name__)
 
-#: Bus topics that are never a park key, and carry the bus's volume: the
-#: session stream (``session:<id>:delta|tick|cancel|terminal|claimable``), the
-#: events-log hint, rate-limit release and the
-#: cache-invalidation topics. Everything else may be a park key and costs one
+#: Bus topics that are never a park key and carry the bus's volume. Everything else may be a park key and costs one
 #: session query.
 _NOISE_KEY_PREFIXES = (
     "session:",
@@ -62,12 +42,8 @@ _LOSS_LOG_INTERVAL_SECONDS = 30.0
 
 
 class YieldEventListener:
-    """Background task: subscribe to the event bus, resume parked sessions.
-
-    Lifecycle:
-
-    * ``start()`` - schedules an asyncio task running the listener loop.
-    * ``stop()`` - cancels the task and awaits its exit. Idempotent.
+    """Background task: subscribe to the event bus and resume parked sessions. ``start()`` schedules the listener loop,
+    ``stop()`` cancels it.
     """
 
     def __init__(
@@ -116,10 +92,8 @@ class YieldEventListener:
     async def _run(self) -> None:
         if self._bus is None:
             return
-        # ``on_reconnect`` is the loss signal for BOTH transports: a real
-        # LISTEN reconnect (Postgres) and a mailbox overflow (in-memory,
-        # which has no droppable transport - a queue that overflowed IS a
-        # loss). The hook logs the drop count.
+        # ``on_reconnect`` is the loss signal for both transports: a real LISTEN reconnect and a mailbox overflow. The
+        # hook logs the drop count.
         sub = self._sub = self._bus.subscribe(on_reconnect=self._on_loss)
         try:
             await sub.ready()
@@ -132,16 +106,13 @@ class YieldEventListener:
             await sub.aclose()
 
     def _on_loss(self) -> None:
-        """The bus dropped events this subscription never saw (a reconnect,
-        or the mailbox overflowing while the consumer was stalled).
+        """The bus dropped events this subscription never saw (a reconnect, or the mailbox overflowing while the
+        consumer was stalled).
 
-        Logs the count dropped since the last warning, at most once per
-        :data:`_LOSS_LOG_INTERVAL_SECONDS`. Drops that land INSIDE the
-        interval are logged at the interval's end by a scheduled flush, not
-        only when the next loss arrives: a consumer that stays stalled never
-        reads again, and its drops must not go unlogged (review 2026-11-23,
-        I1). It reads no rows: the wakes the dropped events carried are
-        recovered by their durable second paths.
+        Logs the count dropped since the last warning, at most once per :data:`_LOSS_LOG_INTERVAL_SECONDS`. Drops
+        landing inside the interval are logged at its end by a scheduled flush, so a consumer that stays stalled never
+        leaves its drops unlogged. It reads no rows: the wakes the dropped events carried are recovered by their durable
+        second paths.
         """
         # The subscription's running ``dropped`` counter (both buses); a
         # transport without one (a real reconnect) reports no count.
@@ -186,18 +157,13 @@ class YieldEventListener:
             self._log_loss(total)
 
     async def _flip_rows(self, rows, event) -> int:
-        """Flip the given parked rows to resumable, stamping the payload +
-        the specific key that fired, and re-arming the engine lease.
+        """Flip the given parked rows to resumable, stamping the payload and the key that fired, and re-arming the
+        engine lease.
 
-        Delegates the per-row guarded flip to the shared
-        :func:`primer.session.yields.durably_mark_session_resumable` so the
-        listener and the REST reply handlers (which now perform the same
-        durable flip inline - arch review D-C2) can never diverge. Multi-event
-        parks (``parked_event_keys`` set) ACCUMULATE replies into
-        ``parked_state['resume_event_payloads']`` (keyed by the fired
-        tool_call_id) and may be advanced even from ``resumable``; single-event
-        parks stamp the singular ``resume_event_payload`` and only advance from
-        ``parked``.
+        Delegates to the shared :func:`primer.session.yields.durably_mark_session_resumable` so this and the REST reply
+        handlers cannot diverge. Multi-event parks (``parked_event_keys``) accumulate replies into
+        ``parked_state['resume_event_payloads']`` and may advance from ``resumable``; single-event parks stamp
+        ``resume_event_payload`` and only advance from ``parked``.
         """
         flipped = 0
         for sess in rows:
@@ -213,24 +179,12 @@ class YieldEventListener:
         return flipped
 
     async def _handle_event(self, event) -> None:
-        """Flip every session parked on ``event.event_key`` to resumable and
-        re-arm its engine lease.
+        """Flip every session parked on ``event.event_key`` to resumable and re-arm its engine lease.
 
-        The cheap pre-query filter: the known noise topics
-        (:data:`_NOISE_KEY_PREFIXES`: token deltas, ticks, hint and
-        invalidation topics) are never a park key and cost no session query.
-        Any other key, known to this module or not, is queried.
-
-        Single-event parks match on the singular ``parked_event_key`` (the
-        fast path). Multi-event parks (a graph superstep with several
-        human-interaction nodes) may be woken by a reply to a NON-primary
-        key, which is a member of ``parked_event_keys`` but not the
-        singular ``parked_event_key`` - handled by a bounded membership
-        fallback, gated to human-reply and machine-wake keys so the common
-        path stays a single keyed query.
-
-        Errors are logged but do not break the listener loop; the next
-        event is processed regardless.
+        Known noise topics (:data:`_NOISE_KEY_PREFIXES`) are never a park key and cost no query; any other key is
+        queried. Single-event parks match the singular ``parked_event_key``; multi-event parks may be woken by a
+        NON-primary member of ``parked_event_keys``, handled by a bounded membership fallback gated to human-reply and
+        machine-wake keys. Errors are logged but do not break the loop.
         """
         key = getattr(event, "event_key", None)
         if not isinstance(key, str) or key.startswith(_NOISE_KEY_PREFIXES):
@@ -248,10 +202,8 @@ class YieldEventListener:
                     "event_key=%r", flipped, key,
                 )
             if self._wait_deps is not None:
-                # The same wake fires the WAITING waits on the key (non-blocking
-                # waits, Task 3). A failure here does not undo the flip above;
-                # the durable flip sink redelivers the wake and the wait stays
-                # waiting until then (or its deadline).
+                # The same wake fires the WAITING waits on the key. A failure here does not undo the flip; the durable
+                # sink redelivers the wake.
                 from primer.session.waits import fire_waits_for_key
 
                 try:

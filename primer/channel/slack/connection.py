@@ -53,7 +53,7 @@ def _build_app(cfg: SlackChannelProviderConfig) -> Any:
 
     app = AsyncApp(token=cfg.bot_token.get_secret_value())
     # A 429 waits out its Retry-After and is sent again, twice at most; the default handlers retry connection errors
-    # only, so a rate-limited post was lost (W38).
+    # only, so a rate-limited post was lost.
     app.client.retry_handlers.append(AsyncRateLimitErrorRetryHandler(max_retry_count=2))
     return app
 

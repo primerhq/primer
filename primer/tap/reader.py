@@ -1,31 +1,21 @@
-"""TapReader — the single incremental read engine behind every tap surface.
+"""TapReader: the single incremental read engine behind every tap surface.
 
-Given a workspace, a :class:`~primer.tap.selector.TapSelector`, and a
-:class:`~primer.tap.cursor.TapCursor`, the reader produces
-:class:`~primer.tap.event.TapEvent`s by reading the **durable per-session
-message logs** (``<state>/sessions/<sid>/``, every segment of the log), applying the
-selector, and advancing the cursor.  It is **stateless** — all position lives
-in the cursor (drain path) or the caller-held byte offset (live path), so it is
-reconnect-safe and horizontally scalable (no per-tap server buffer).
+Given a workspace, a :class:`~primer.tap.selector.TapSelector` and a :class:`~primer.tap.cursor.TapCursor`, the reader
+produces :class:`~primer.tap.event.TapEvent`s by reading the durable per-session message logs, applying the selector and
+advancing the cursor. It is stateless: all position lives in the cursor (drain path) or the caller-held byte offset
+(live path), so it is reconnect-safe and horizontally scalable.
 
-Two read paths, per the design (§2.2) and plan Task 1.4:
+Two read paths:
 
-* :func:`read_session_since` — the single-session **incremental** fast-path for
-  the live SSE tick loop.  It reads from a caller-held byte ``from_offset``,
-  parses only COMPLETE newline-terminated lines, tolerates the message
-  writer's buffered partial flush (16 KB / 100 ms — see
-  :mod:`primer.session.persistence`) by leaving an incomplete trailing line
-  unconsumed, and returns the byte offset after the last complete line so the
-  caller never re-scans (§8 "incremental read correctness").
+* :func:`read_session_since`: the single-session incremental fast-path for the live SSE tick loop. It reads from a
+  caller-held byte ``from_offset``, parses only COMPLETE newline-terminated lines, tolerates the writer's buffered
+  partial flush by leaving an incomplete trailing line unconsumed, and returns the byte offset after the last complete
+  line.
+* :func:`read_batch`: the multi-session drain for the MCP surface. It resolves in-scope sessions, reads each from the
+  start filtering by ``seq > cursor.resume_seq(sid)``, maps and filters, accumulates up to ``limit`` total, and advances
+  the cursor per session.
 
-* :func:`read_batch` — the multi-session **drain** for the MCP surface.  It
-  resolves in-scope sessions via
-  :func:`~primer.tap.selector.session_predicate_for_storage`, reads each from
-  the start filtering by ``seq > cursor.resume_seq(sid)``, maps + filters,
-  accumulates up to ``limit`` total, and advances the cursor per session.
-
-Both paths reuse the real storage layer, the real workspace ``read_file`` IO,
-and :func:`~primer.tap.event.record_to_tap_event` — no parallel models.
+Both paths reuse the real storage layer and :func:`~primer.tap.event.record_to_tap_event`: no parallel models.
 """
 
 from __future__ import annotations
@@ -66,11 +56,12 @@ _SESSION_PAGE_LEN = 200
 
 
 class _WorkspaceReadIO(Protocol):
-    """The slice of the workspace IO surface the reader needs: what :class:`~primer.workspace.segments.WorkspaceSource` calls.
+    """The slice of the workspace IO surface the reader needs: what :class:`~primer.workspace.segments.WorkspaceSource`
+    calls.
 
-    Mirrors the real workspace (see :class:`primer.int.workspace.Workspace`): ``list_files`` and ``file_info`` find the log's segments and their
-    sizes, ``read_file`` and ``read_file_from`` read them; a file that is absent raises :class:`primer.model.except_.NotFoundError`.
-    ``state_path`` is read via ``getattr`` with a default, so an IO object that does not expose it still works.
+    Mirrors the real workspace: ``list_files`` and ``file_info`` find the log's segments and their sizes, ``read_file``
+    and ``read_file_from`` read them; an absent file raises :class:`primer.model.except_.NotFoundError`. ``state_path``
+    is read via ``getattr`` with a default.
     """
 
     async def list_files(self, path: str = ".") -> list[Any]: ...
@@ -90,13 +81,9 @@ class _WorkspaceReadIO(Protocol):
 def agent_graph_ids(session: WorkspaceSession) -> tuple[str | None, str | None]:
     """Derive ``(agent_id, graph_id)`` from a session's binding.
 
-    ``session.binding`` is a discriminated union — an
-    :class:`~primer.model.workspace_session.AgentSessionBinding` carries
-    ``agent_id`` (and no ``graph_id``); a
-    :class:`~primer.model.workspace_session.GraphSessionBinding` carries
-    ``graph_id`` (and no ``agent_id``).  We read both via ``getattr`` (the
-    same pattern as ``primer.worker.pool`` / ``graph_resume_coordinator``) so
-    exactly one is populated and the other is ``None``.
+    ``session.binding`` is a discriminated union: an :class:`~primer.model.workspace_session.AgentSessionBinding`
+    carries ``agent_id`` (no ``graph_id``); a :class:`~primer.model.workspace_session.GraphSessionBinding` carries
+    ``graph_id`` (no ``agent_id``). Both are read via ``getattr``, so exactly one is populated.
     """
     binding = session.binding
     agent_id = getattr(binding, "agent_id", None)
@@ -111,9 +98,8 @@ def _session_log(workspace_io: Any, session_id: str) -> SessionLog:
 
 
 async def _read_log(workspace_io: Any, session_id: str, *, offset: int = 0) -> bytes:
-    """The session's log from the logical ``offset``; empty when there is no log yet (a new session that has not flushed) or it cannot be read.
-
-    A missing log is a normal condition, not an error, and any read failure is treated as empty, as the sessions router's replay does.
+    """The session's log from the logical ``offset``; empty when there is no log yet or it cannot be read. A missing log
+    is a normal condition, and any read failure is treated as empty.
     """
     try:
         return await _session_log(workspace_io, session_id).read_from(offset)
@@ -139,14 +125,15 @@ def _aware(moment: datetime) -> datetime:
 async def _read_log_tail(
     workspace_io: Any, session_id: str, *, covers: Callable[[list[bytes]], bool], max_bytes: int | None = None,
 ) -> tuple[bytes, int]:
-    """``(window, start_offset)``: the end of the session's log from a line boundary, wide enough that ``covers(bytes of the window)`` holds.
+    """``(window, start_offset)``: the end of the session's log from a line boundary, wide enough that ``covers(bytes of
+    the window)`` holds.
 
-    The window starts ``_TAIL_START_BYTES`` before the end and doubles until ``covers`` holds, the log's byte 0 is reached or ``max_bytes`` is
-    (``None``: no cap). A window that starts inside the log drops its first, possibly partial, line, so ``start_offset`` (a logical offset, as
-    ``read_session_since`` takes) is a line start. When the cap is hit and the window holds no complete line, the log's tail is one record
-    bigger than the cap: the window ends at the line boundary before it (up to two cap-sized walks back; a tail record longer than twice the
-    cap is left alone), so the records before it still count (review 2026-11-23, M-1). Empty log, missing log or an unreadable one:
-    ``(b"", 0)``.
+    The window starts ``_TAIL_START_BYTES`` before the end and doubles until ``covers`` holds, the log's byte 0 is
+    reached or ``max_bytes`` is. A window that starts inside the log drops its first, possibly partial, line, so
+    ``start_offset`` is a line start. When the cap is hit and the window holds no complete line, the log's tail is one
+    record bigger than the cap: the window ends at the line boundary before it (up to two cap-sized walks back; a tail
+    record longer than twice the cap is left alone), so the records before it still count. Empty, missing or unreadable
+    log: ``(b"", 0)``.
     """
     try:
         log = _session_log(workspace_io, session_id)
@@ -161,9 +148,9 @@ async def _read_log_tail(
                 window, start = window[cut:], start + cut
             if start == 0 or covers(window) or (max_bytes is not None and size >= max_bytes):
                 if max_bytes is not None and size >= max_bytes and start > 0 and window.find(b"\n") == -1:
-                    # The cap is hit and the window holds no complete line: the tail of the log is one record bigger than the cap. Walk back
-                    # from the window's start, cap-sized chunks (two at most), to the line boundary before that record, and end the window
-                    # there so the records before it still count (M-1).
+                    # The cap is hit and the window holds no complete line: the tail of the log is one record bigger
+                    # than the cap. Walk back from the window's start, cap-sized chunks (two at most), to the line
+                    # boundary before that record, and end the window there so the records before it still count.
                     pos = start
                     boundary: int | None = None
                     for _ in range(2):
@@ -195,11 +182,11 @@ async def _read_log_tail(
 
 
 def _first_record_at_or_before(raw: bytes, *, after_seq: int, since: datetime | None) -> bool:
-    """Whether the window's first record is no newer than the resume point (its seq <= ``after_seq``, or its ts <= ``since``): every
-    record past the resume point is then inside the window, as seqs and times only grow along the log. Only the bytes up to the first
-    newline are parsed (review 2026-11-23, M-2): the window's first line is its first record, and a later line can only be newer, so the
-    rest of the window is never split or parsed for the ``covers`` check. A first line that is not a record decides on its own (``False``:
-    the caller widens the window, which is always safe)."""
+    """Whether the window's first record is no newer than the resume point (its seq <= ``after_seq``, or its ts <=
+    ``since``): every record past the resume point is then inside the window, as seqs and times only grow along the log.
+    Only the bytes up to the first newline are parsed: the window's first line is its first record, and a later line can
+    only be newer. A first line that is not a record decides on its own (``False``: the caller widens the window).
+    """
     nl = raw.find(b"\n")
     record = _parse_record(raw if nl == -1 else raw[: nl + 1])
     if record is None:
@@ -251,10 +238,8 @@ async def _single_flight(key: tuple, fetch: Any) -> Any:
 def _complete_lines(raw: bytes) -> tuple[list[bytes], int]:
     """Split *raw* into COMPLETE newline-terminated lines + consumed-byte count.
 
-    Only lines terminated by ``\\n`` are returned; if *raw* ends mid-line (the
-    message writer's buffered partial flush), the trailing fragment is left
-    unconsumed.  The returned int is the number of bytes covered by the
-    complete lines — i.e. the offset just past the last ``\\n``.
+    Only lines terminated by ``\\n`` are returned; if *raw* ends mid-line the trailing fragment is left unconsumed. The
+    returned int is the number of bytes covered by the complete lines: the offset just past the last ``\\n``.
     """
     last_nl = raw.rfind(b"\n")
     if last_nl == -1:
@@ -268,12 +253,10 @@ def _complete_lines(raw: bytes) -> tuple[list[bytes], int]:
 def _parse_record(line: bytes) -> SessionMessageRecord | None:
     """Parse one jsonl line into a record; return ``None`` if unparseable.
 
-    COMPACTION_MARKER records are treated as unparseable (``None``) here so
-    they are skipped by both read paths: the marker is an internal
-    history-management record, not activity, and it shares a seq with the
-    turn's first streamed record (the executor assigns it max_event_seq+1 out
-    of band from the dispatch writer). Skipping it WITHOUT advancing the cursor
-    means that shared seq can never cause the real record to be dropped.
+    COMPACTION_MARKER records are treated as unparseable (``None``) here so they are skipped by both read paths: the
+    marker is an internal history-management record, not activity, and it shares a seq with the turn's first streamed
+    record. Skipping it WITHOUT advancing the cursor means that shared seq can never cause the real record to be
+    dropped.
     """
     text = line.strip()
     if not text:
@@ -294,21 +277,12 @@ async def read_record_by_seq(
 ) -> SessionMessageRecord | None:
     """Read the single record at ``seq`` from one session's log (walking its segments newest first).
 
-    Phase 3 stage 7a (01a0518b): the read side of a ``ToolCallTask``'s
-    ``record_seq`` pointer (see its own docstring for the ordering
-    invariant this backs). Returns ``None`` when the log is missing or
-    no record at ``seq`` exists — callers that need a hard guarantee
-    the record exists (e.g. the ordering invariant above) raise on a
-    ``None`` themselves; this function stays a plain lookup, no opinion
-    on what a miss means to its caller.
+    The read side of a ``ToolCallTask``'s ``record_seq`` pointer. Returns ``None`` when the log is missing or no record
+    at ``seq`` exists; callers needing a hard guarantee raise on a ``None`` themselves. This stays a plain lookup, no
+    opinion on what a miss means.
 
-    No byte-offset index exists for a specific ``seq`` today, so this
-    reads the WHOLE log and scans for the match — the same cost
-    :func:`read_batch` already pays per session. Callers doing this
-    inside a hot per-task loop should be aware a very long session's
-    log gets re-read for each lookup; batching multiple tasks' lookups
-    against a single log read (if that pattern emerges) is a
-    reasonable future optimisation, not built here.
+    No byte-offset index exists for a specific ``seq`` today, so this reads the WHOLE log and scans for the match: the
+    same cost :func:`read_batch` pays per session. A very long session's log gets re-read for each lookup.
     """
     log = _session_log(workspace_io, session_id)
     try:
@@ -365,39 +339,30 @@ async def read_session_since(
 ) -> tuple[list[TapEvent], int]:
     """Incrementally read one session's log from logical byte ``from_offset``.
 
-    A FIRST read (``from_offset == 0``) of a session that has a resume point (``after_seq > 0``, or ``since``, a time the caller discards older
-    records before) does not read the log from byte 0: it reads a window from the end of the log, doubling it until the window's first record is
-    at or before the resume point (every later record is then inside it), so a long session costs the size of what is new, not of its history.
-    ``tail_limit`` is the backfill's form of the same: the window covers the ``tail_limit`` most recent records (at most ``BACKFILL_MAX_BYTES`` of
-    the log) and only those are returned. The events and the returned offset are the same as a read from byte 0 would give (a ``tail_limit``
-    read returns only the newest ``tail_limit`` records). When the newest record alone exceeds the cap, the window ends before it: the backfill
-    returns the newest ``tail_limit`` of the records before it (the oversized one is skipped and a live read from the returned offset picks it
-    up once whole). A window of more than 128 KB is parsed on a worker thread.
+    A FIRST read (``from_offset == 0``) of a session with a resume point (``after_seq > 0``, or ``since``) does not read
+    from byte 0: it reads a window from the end of the log, doubling it until the window's first record is at or before
+    the resume point (every later record is then inside it), so a long session costs the size of what is new, not its
+    history. ``tail_limit`` is the backfill's form of the same: the window covers the ``tail_limit`` most recent records
+    (at most ``BACKFILL_MAX_BYTES``) and only those are returned. When the newest record alone exceeds the cap, the
+    window ends before it: the backfill returns the newest ``tail_limit`` of the records before it. A window of more
+    than 128 KB is parsed on a worker thread.
 
-    Reads the session's log (all its segments) and parses only COMPLETE lines starting at
-    ``from_offset``.  A trailing partial line (buffered partial flush) is NOT
-    consumed; the returned offset points before it, so the next tick re-reads
-    that fragment once it is whole.
+    Reads the session's log (all its segments) and parses only COMPLETE lines from ``from_offset``. A trailing partial
+    line is NOT consumed; the returned offset points before it, so the next tick re-reads that fragment once it is
+    whole.
 
-    For each complete record with ``seq > after_seq``, the record is mapped via
-    :func:`record_to_tap_event` (injecting ``workspace_id``, ``session.id``, and
-    the session's ``agent_id``/``graph_id``) and filtered via
-    :func:`event_matches`.
+    For each complete record with ``seq > after_seq``: mapped via :func:`record_to_tap_event` (injecting
+    ``workspace_id``, ``session.id``, ``agent_id``/``graph_id``) and filtered via :func:`event_matches`.
 
-    The per-event ``cursor`` string is set to a stable placeholder
-    (``"<session_id>:<seq>"``).  This live path serves the SSE loop, which
-    OVERWRITES the cursor on each frame with the encoded
-    :class:`~primer.tap.cursor.TapCursor` token (the seq-vector across all
-    in-scope sessions) before transmission — a single session's offset cannot
-    encode the multi-session cursor on its own.  See the SSE task.
+    The per-event ``cursor`` string is a stable placeholder (``"<session_id>:<seq>"``): the SSE loop OVERWRITES the
+    cursor on each frame with the encoded :class:`~primer.tap.cursor.TapCursor` token before transmission; a single
+    session's offset cannot encode the multi-session cursor alone.
 
-    Returns:
-        ``(events, next_offset)`` where ``next_offset`` is the byte offset
-        after the last COMPLETE line consumed (pass it back next tick).  A
-        missing log file yields ``([], from_offset)``.
+    Returns ``(events, next_offset)`` where ``next_offset`` is the byte offset after the last COMPLETE line consumed. A
+    missing log yields ``([], from_offset)``.
     """
-    # Only the bytes the log gained since the last tick (the logical offset is into the whole log, whatever its segments). Subscribers of one workspace
-    # at the same offset ask for the same bytes in the same tick: one read serves them (single flight; nothing is kept once it lands, so the next tick
+    # Only the bytes the log gained since the last tick. Subscribers of one workspace at the same offset ask for the
+    # same bytes in the same tick: one read serves them (single flight; nothing is kept once it lands, so the next tick
     # reads afresh).
     if from_offset == 0 and tail_limit is not None:
         window, from_offset = await _single_flight(
@@ -463,13 +428,9 @@ async def _resolve_sessions(
 ) -> list[WorkspaceSession]:
     """Resolve the in-scope :class:`WorkspaceSession` rows for a drain.
 
-    Accepts either a storage *provider* (exposing
-    ``get_storage(WorkspaceSession)``) or a session *store* directly (exposing
-    ``find``).  Builds the workspace-scoped predicate via
-    :func:`session_predicate_for_storage` and pages through ``find`` for a
-    complete session set, returned newest-first (ties by id) so the drain
-    reads the most recently active sessions first (review 2026-11-23, I2,
-    M-4).
+    Accepts either a storage *provider* (``get_storage(WorkspaceSession)``) or a session *store* (``find``). Builds the
+    workspace-scoped predicate via :func:`session_predicate_for_storage` and pages through ``find`` for a complete
+    session set, newest-first (ties by id) so the drain reads the most recently active sessions first.
     """
     store = storage_or_provider
     get_storage = getattr(storage_or_provider, "get_storage", None)
@@ -487,15 +448,11 @@ async def _resolve_sessions(
         if len(resp.items) < _SESSION_PAGE_LEN:
             break
         offset += _SESSION_PAGE_LEN
-    # Newest-first (review 2026-11-23, I2, M-4): the drain's ``limit`` fills
-    # from the most recently active sessions, and ``read_batch`` stops
-    # reading logs the moment the limit is filled -- sessions older than
-    # the filled events cannot contribute to this drain's output, so their
-    # logs are never read (their cursors stay untouched; the next drain
-    # picks them up). The recency key is the one the SSE tap orders by
-    # (``last_turn_at``, falling back to ``created_at``; primer/api/routers/
-    # tap.py's ``_recency``); ties keep the id order, so the visit order
-    # stays deterministic across calls.
+    # Newest-first: the drain's ``limit`` fills from the most recently active sessions, and ``read_batch`` stops reading
+    # logs the moment the limit is filled: sessions older than the filled events cannot contribute, so their logs are
+    # never read (their cursors stay untouched; the next drain picks them up). The recency key is the one the SSE tap
+    # orders by (``last_turn_at``, falling back to ``created_at``; primer/api/routers/tap.py's ``_recency``); ties keep
+    # the id order, so the visit order stays deterministic across calls.
     sessions.sort(key=lambda s: s.id or "")
     sessions.sort(
         key=lambda s: _aware(s.last_turn_at or s.created_at), reverse=True
@@ -515,56 +472,36 @@ async def read_batch(
 ) -> tuple[list[TapEvent], "TapCursor"]:
     """Drain up to ``limit`` events across all in-scope sessions since *cursor*.
 
-    Resolves in-scope sessions via :func:`session_predicate_for_storage` in
-    newest-first order, then for each session reads the session log **from
-    the cursor's byte offset** (``cursor.resume_offset(session.id)``)
-    rather than byte 0, so repeated drains skip already-consumed bytes.
+    Resolves in-scope sessions via :func:`session_predicate_for_storage` newest-first, then for each session reads its
+    log from the cursor's byte offset (``cursor.resume_offset(session.id)``) rather than byte 0, so repeated drains skip
+    already-consumed bytes.
 
-    The byte offset is trusted: the log (the concatenation of its segments) only
-    ever grows, so consumed bytes never shift, and every record past the offset
-    is new whatever its number (tool jobs in another process can land a lower
-    number after a higher one). Only a session the cursor holds no offset for
-    is filtered by ``seq > cursor.resume_seq(session.id)``.
+    The byte offset is trusted: the log (concatenation of its segments) only ever grows, so consumed bytes never shift,
+    and every record past the offset is new whatever its number (tool jobs in another process can land a lower number
+    after a higher one). Only a session the cursor holds no offset for is filtered by ``seq >
+    cursor.resume_seq(session.id)``.
 
-    For each complete record that is new by that rule:
-    * the record is mapped via :func:`record_to_tap_event` and filtered via
-      :func:`event_matches`;
-    * ``cursor.advance(session.id, seq)`` is called so filtered-out records are
-      never re-offered on the next drain;
-    * ``cursor.advance_offset(session.id, offset)`` is updated to point just
-      past the LAST CONSUMED complete line.  When ``limit`` cuts a session
-      mid-file the offset reflects only the lines actually consumed, so the next
-      drain resumes from exactly the right position (no skip, no dup).
+    For each complete record that is new by that rule: mapped via :func:`record_to_tap_event` and filtered via
+    :func:`event_matches`; ``cursor.advance(session.id, seq)`` so filtered-out records are never re-offered;
+    ``cursor.advance_offset(session.id, offset)`` points just past the LAST CONSUMED complete line (when ``limit`` cuts
+    a session mid-file the offset reflects only the lines consumed, so the next drain resumes exactly right).
 
-    Visit order is newest-first (sessions by ``last_turn_at``, falling back
-    to ``created_at``, ties by id), records by ascending ``seq``: the drain
-    reads logs only until ``limit`` events are filled, so sessions older
-    than the fill are skipped entirely (their cursors are untouched; the
-    next drain picks them up, review 2026-11-23, I2, M-4).
+    Visit order is newest-first (sessions by ``last_turn_at``, falling back to ``created_at``, ties by id), records by
+    ascending ``seq``: the drain reads logs only until ``limit`` events are filled, so sessions older than the fill are
+    skipped entirely (their cursors untouched; the next drain picks them up).
 
-    The token's watermark (review 2026-11-23, I2-3): when ``drained_at`` (the
-    caller's clock) is given and the drain is WORKSPACE-WIDE (no ``sessions``
-    predicate) and read EVERY in-scope session to the end of its log (the
-    ``limit`` cut no session), ``cursor.drained_as_of`` moves to it (max-wins)
-    and the ENDED sessions the drain fully drained leave the token
-    (``seqs``/``offsets``) -- the MCP token stays bounded as sessions end. A
-    scoped drain's completeness never moves the watermark: its scope is a
-    subset of the workspace, and a later, broader drain on the same token must
-    not skip the sessions the scoped one never read (review 2026-11-23, I2
-    r2).  The watermark also gates a skip: a session ABSENT from the cursor
-    that is ENDED with ``ended_at`` at or before ``drained_as_of`` is not even
-    read -- ENDED is terminal and the drain that set the watermark read its log
-    to the end.  A reopen (``ENDED -> CREATED``, which clears ``ended_at`` and
-    the status) lifts the skip, and the session is read again from the start.
+    The token's watermark: when ``drained_at`` (the caller's clock) is given, the drain is WORKSPACE-WIDE (no
+    ``sessions`` predicate) and read EVERY in-scope session to the end of its log (``limit`` cut no session),
+    ``cursor.drained_as_of`` moves to it (max-wins) and the ENDED sessions the drain fully drained leave the token: the
+    MCP token stays bounded as sessions end. A scoped drain's completeness never moves the watermark: its scope is a
+    subset of the workspace, and a later, broader drain on the same token must not skip the sessions the scoped one
+    never read. The watermark also gates a skip: a session ABSENT from the cursor that is ENDED with ``ended_at`` at or
+    before ``drained_as_of`` is not even read. A reopen (``ENDED -> CREATED``, which clears ``ended_at`` and the status)
+    lifts the skip, and the session is read again from the start.
 
-    The same per-event ``cursor`` placeholder convention as
-    :func:`read_session_since` applies (``"<session_id>:<seq>"``); the MCP
-    surface returns the encoded :class:`TapCursor` token alongside the batch as
-    ``next_cursor``.
-
-    Returns:
-        ``(events, cursor)`` — the (mutated, same-instance) cursor reflects
-        every consumed record.  A missing log file contributes no events.
+    The same per-event ``cursor`` placeholder convention as :func:`read_session_since` applies; the MCP surface returns
+    the encoded :class:`TapCursor` token as ``next_cursor``. Returns ``(events, cursor)``: the mutated cursor reflects
+    every consumed record; a missing log contributes no events.
     """
     sessions = await _resolve_sessions(
         storage_or_provider, workspace_id=workspace_id, selector=selector,
@@ -576,9 +513,9 @@ async def read_batch(
     for session in sessions:
         if len(events) >= limit:
             break
-        # ENDED, absent from the cursor and ended at or before the watermark: the drain that set it
-        # read this log to the end, and ENDED is terminal (a reopen clears ``ended_at`` and the
-        # status, so it is read again). Skipping it keeps the token's drop cheap.
+        # ENDED, absent from the cursor and ended at or before the watermark: the drain that set it read this log to the
+        # end, and ENDED is terminal (a reopen clears ``ended_at``, so it is read again). Skipping it keeps the token's
+        # drop cheap.
         if (
             session.id not in cursor.seqs
             and session.status == SessionStatus.ENDED
@@ -590,8 +527,8 @@ async def read_batch(
         from_offset = cursor.resume_offset(session.id)
         resume_seq = cursor.resume_seq(session.id) if from_offset == 0 else 0
 
-        # Seek to the offset (logical, into the whole log) - skip bytes we know are already consumed. An offset past the end (a concurrent
-        # truncation, which should never happen on an append-only log) reads as empty.
+        # Seek to the offset (logical, into the whole log): skip bytes we know are already consumed. An offset past the
+        # end reads as empty.
         window = await _read_log(workspace_io, session.id, offset=from_offset)
         if not window:
             fully_drained.add(session.id)
@@ -601,12 +538,10 @@ async def read_batch(
 
         agent_id, graph_id = agent_graph_ids(session)
 
-        # Parse, map and match in chunks of at most the events still wanted,
-        # so a long backlog costs no more than the limit asks for and events
-        # past the limit are never mapped or matched (round 2, M3). Every
-        # chunk of the read shares ONE time budget: a selector with a LIKE is
-        # matched off the event loop (G6-4), and TapSelectorTimeout
-        # propagates without the cursor being returned.
+        # Parse, map and match in chunks of at most the events still wanted, so a long backlog costs no more than the
+        # limit asks for and events past the limit are never mapped or matched. Every chunk of the read shares ONE time
+        # budget: a selector with a LIKE is matched off the event loop, and TapSelectorTimeout propagates without the
+        # cursor being returned.
         line_offset = from_offset  # absolute offset at the START of the next line
         last_consumed_offset = from_offset  # updated after each consumed record
         index = 0
@@ -653,10 +588,10 @@ async def read_batch(
         if index >= len(lines):
             fully_drained.add(session.id)
 
-    # A complete drain (no session cut by the limit) drops the ENDED sessions it drained and, when the scope is
-    # the whole workspace, moves the watermark, keeping the token bounded (I2-3). A scoped drain never moves it:
-    # its scope is a subset of the workspace, and a later, broader drain on the same token must not skip the
-    # sessions the scoped one never read (review 2026-11-23, I2 r2). An incomplete one leaves both alone.
+    # A complete drain (no session cut by the limit) drops the ENDED sessions it drained and, when the scope is the
+    # whole workspace, moves the watermark, keeping the token bounded. A scoped drain never moves it: its scope is a
+    # subset of the workspace, and a later, broader drain on the same token must not skip the sessions the scoped one
+    # never read. An incomplete one leaves both alone.
     if drained_at is not None and len(fully_drained) == len(sessions):
         if selector.sessions is None:
             now = _aware(drained_at)

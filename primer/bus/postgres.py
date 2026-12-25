@@ -1,34 +1,12 @@
-"""Postgres LISTEN/NOTIFY-backed event bus for yielding tools.
+"""Postgres LISTEN/NOTIFY-backed event bus for yielding tools, on the ``primer_yield_events`` channel.
 
-Spec: ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md`` §6.2.
+A sibling of the scheduler's ``session_ready`` NOTIFY. Payloads are JSON ``{"event_key": ..., "payload": ...}`` so one
+channel carries every yield key. Each subscriber gets a bounded mailbox; the process keeps one supervised LISTEN
+connection and fans notifications out in process.
 
-Uses a sibling channel to the existing scheduler ``session_ready``
-NOTIFY: ``primer_yield_events``. Payloads are JSON-encoded dicts of
-``{"event_key": ..., "payload": ...}`` so a single channel handles
-all yield event_keys without spawning per-key channels.
-
-Publishers call :meth:`publish`, which runs ``NOTIFY
-primer_yield_events, '<json>'``. Subscribers acquire a dedicated
-connection via :meth:`subscribe`, register an asyncpg ``add_listener``
-callback that pushes received payloads into a queue, and iterate the
-queue as :class:`Event` instances.
-
-The subscriber connection is supervised by a reconnect loop that
-mirrors the scheduler's LISTEN reconnect (see
-:meth:`primer.scheduler.postgres.PostgresScheduler._watch_channel`).
-Both learn of a dropped connection the same way, from asyncpg's
-termination listener (asyncpg never raises into the NOTIFY queue, so
-nothing else would wake them), and both then release the dead
-connection, wait the reconnect interval (2.0s by default), re-acquire a
-connection from the pool, re-register the LISTEN callback, and resume
-pushing events. Each open attempt after the first one, failed or
-successful, is counted as a reconnect. NOTIFY messages emitted while a
-subscriber is reconnecting are lost (postgres LISTEN/NOTIFY is not
-durable); this matches the scheduler's best-effort wake-up contract --
-the worker's claim loop is the safety net for any missed resume signal.
-
-Multiple subscribers on the same channel each receive every event
-(broadcast -- postgres' default LISTEN/NOTIFY semantics).
+On a drop the supervisor releases the connection, waits the reconnect interval (2.0s by default), re-acquires and
+listens again. NOTIFYs sent while reconnecting are lost (LISTEN/NOTIFY is not durable); the worker's claim loop is the
+safety net for a missed wake.
 """
 
 from __future__ import annotations
@@ -98,16 +76,15 @@ class _PostgresSubscription(EventSubscription):
         on_close=None,
         on_event=None,
     ) -> None:
-        # ``on_event``: when given, a decoded event goes to it instead of this object's own queue. The bus uses ONE such supervisor per process as its
-        # shared listener and fans events out to its subscriptions in process.
+        # ``on_event``: when given, a decoded event goes to it instead of this object's own queue. The bus uses ONE such
+        # supervisor per process and fans events out to its subscriptions in process.
         self._on_event = on_event
         self._acquire = acquire
         self._release = release
         self._reconnect_seconds = reconnect_seconds
         self._on_reconnect = on_reconnect
-        # Called once on aclose so the parent bus can drop this subscription
-        # from its registry (prevents an unbounded _subs leak when many
-        # short-lived subscriptions open and close over the bus's lifetime).
+        # Called once on aclose so the parent bus can drop this subscription from its registry (an unbounded _subs leak
+        # otherwise).
         self._on_close = on_close
         self._queue: asyncio.Queue = asyncio.Queue()
         self._conn = None
@@ -138,9 +115,8 @@ class _PostgresSubscription(EventSubscription):
             return
         self._closed = True
         self._ready.set()
-        # Drop ourselves from the parent bus's registry so a long-lived bus
-        # doesn't accumulate dead subscriptions. Idempotent + guarded by the
-        # _closed flag above so a double aclose() only deregisters once.
+        # Drop ourselves from the parent bus's registry. Guarded by the _closed flag above, so a double aclose() only
+        # deregisters once.
         if self._on_close is not None:
             self._on_close(self)
         # Stop the supervisor; it drops the listener + releases the
@@ -175,25 +151,15 @@ class _PostgresSubscription(EventSubscription):
         self._queue.put_nowait(event)
 
     async def _safe_release(self, conn, on_termination=None) -> None:
-        """Release the LISTEN connection back to the pool; log + swallow
-        failures so a release error doesn't mask the original cause.
+        """Release the LISTEN connection back to the pool; log and swallow failures so a release error cannot mask the
+        original cause.
 
-        ``on_termination`` is this subscription's termination callback, taken
-        off the connection first: asyncpg leaves it attached when a healthy
-        connection goes back to the pool, so without this every subscription
-        (about one per session turn) would add one more to a hot pooled
-        connection until that connection is eventually closed, and then call
-        them all at once. A dropped connection has already released and
-        cleared everything, so there the removal fails and is only logged.
-
-        The release runs on EVERY exit, in a ``finally``. ``remove_listener`` is
-        an UNLISTEN round trip on a connection that is still alive, and a
-        further cancel landing there raises CancelledError, which is not an
-        ``Exception`` and so is not caught below. Without the ``finally`` that
-        skipped the release and stranded the connection: the pool kept it for
-        good and ``Pool.close()`` (which waits for every acquired connection,
-        with no timeout) hung shutdown. Same shape as the scheduler's
-        ``_close_listener``."""
+        ``on_termination`` is taken off the connection first: asyncpg leaves it attached when a healthy connection
+        returns to the pool, so every subscription would otherwise pile one callback onto a hot pooled connection (about
+        one per session turn) until the connection is closed. The release runs on EVERY exit in a ``finally``: a cancel
+        landing inside ``remove_listener`` raises CancelledError, which is not an ``Exception``, and without the
+        ``finally`` the stranded connection would hang ``Pool.close()`` at shutdown.
+        """
         if conn is None:
             return
         try:
@@ -221,18 +187,9 @@ class _PostgresSubscription(EventSubscription):
     async def _run(self) -> None:
         """Supervise the LISTEN connection, reconnecting on drop.
 
-        Mirrors PostgresScheduler._watch_channel's ``_iter`` loop:
-        acquire + LISTEN, then block on a sentinel that the connection's
-        termination listener trips (an ``asyncio.Event`` here; the scheduler
-        pushes a marker into its NOTIFY queue instead); on any drop, release,
-        back off, and loop to reconnect. Both also take their termination
-        callback off the connection when they release it, because asyncpg
-        leaves it attached across a release to the pool.
-
-        ``self._conn`` means "fully listening": it is set only once LISTEN has
-        succeeded. A connection that is acquired but not yet listening (or
-        whose LISTEN failed) is released by the arms around the LISTEN call,
-        not by the final cleanup.
+        Acquire + LISTEN, block on an ``asyncio.Event`` the termination listener trips; on any drop, release, back off
+        and loop. ``self._conn`` means "fully listening", set only once LISTEN succeeds; a connection acquired but not
+        yet listening is released by the arms around the LISTEN call, not by the final cleanup.
         """
         first_attempt = True
         # The current iteration's termination callback, kept here (not just in
@@ -245,18 +202,12 @@ class _PostgresSubscription(EventSubscription):
                     conn = await self._acquire()
                     await conn.add_listener(YIELD_EVENTS_CHANNEL, self._on_notify)
                 except asyncio.CancelledError:
-                    # Cancelled during acquire or the LISTEN round trip. The
-                    # connection is not published to self._conn until LISTEN
-                    # succeeds, so the final cleanup below cannot release it;
-                    # do it here (a no-op when acquire itself was cancelled,
-                    # as conn is still None). _safe_release swallows its own
-                    # failures, so nothing here can replace the cancellation.
+                    # self._conn is not set until LISTEN succeeds, so release here (a no-op when conn is still None);
+                    # _safe_release swallows its own failures, so nothing here replaces the cancellation.
                     await self._safe_release(conn)
                     raise
                 except Exception as exc:  # noqa: BLE001
-                    # LISTEN failed on a connection that may still be live (a
-                    # dropped one releases itself). Give it back before the
-                    # retry, or every attempt would strand one pooled
+                    # Give a possibly-live connection back before the retry, or every attempt would strand one pooled
                     # connection until the pool ran dry.
                     await self._safe_release(conn)
                     logger.warning(
@@ -273,19 +224,12 @@ class _PostgresSubscription(EventSubscription):
                 self._conn = conn
                 self._ready.set()
 
-                # Block until the connection drops. asyncpg fires
-                # termination listeners when the server connection is
-                # lost; we wake the supervisor via a private event and
-                # reconnect. A healthy connection simply parks here.
+                # Block until the connection drops; a healthy connection simply parks here. asyncpg fires termination
+                # listeners when the server connection is lost.
                 dropped: asyncio.Event = asyncio.Event()
 
-                # Bind this iteration's event via a default argument so the
-                # listener sets its OWN event, not whatever ``dropped`` is
-                # bound to in a later iteration. The callback is taken off the
-                # connection on release (see _safe_release), but if that
-                # removal ever fails a stale closure left on a pooled
-                # connection could otherwise fire against the current
-                # iteration's event and trip a spurious reconnect.
+                # Bind this iteration's event via a default argument so the listener sets its OWN event; a stale closure
+                # left on a pooled connection could otherwise trip a spurious reconnect.
                 def _on_termination(_conn, _ev: asyncio.Event = dropped) -> None:
                     _ev.set()
 
@@ -377,10 +321,8 @@ class _BusSubscription(EventSubscription):
 class PostgresEventBus(EventBus):
     """LISTEN/NOTIFY-backed bus piggybacking on the existing storage pool.
 
-    Constructor takes the :class:`PostgresStorageProvider` (already
-    holding the connection pool) so the bus doesn't need its own
-    config. Subscribers acquire dedicated connections from the pool
-    via :meth:`PostgresStorageProvider.pool.acquire`.
+    The constructor takes the :class:`PostgresStorageProvider` (already holding the connection pool) so the bus needs no
+    config of its own.
     """
 
     def __init__(
@@ -394,18 +336,14 @@ class PostgresEventBus(EventBus):
         self._reconnect_seconds = reconnect_seconds
         self._queue_maxsize = queue_maxsize
         self._closed = False
-        # Track live subscriptions so aclose can drop them. A set (not a list)
-        # so each subscription's aclose() can deregister itself in O(1) and a
-        # double aclose() is a harmless no-op -- without that deregistration
-        # the bus accumulated a dead _PostgresSubscription per subscribe()
-        # for its entire lifetime (an unbounded leak under high subscribe/
-        # close churn, e.g. one short-lived subscription per session turn).
+        # A set, not a list: each aclose() deregisters itself in O(1) and a double aclose() is a no-op. Without it the
+        # bus accumulated a dead subscription per subscribe() for its whole lifetime (one short-lived subscription per
+        # session turn).
         self._subs: set[_BusSubscription] = set()
         # Routing: subscriptions asking for one exact key, and the rest (all events, or a prefix), checked per event.
         self._by_key: dict[str, set[_BusSubscription]] = {}
         self._other: set[_BusSubscription] = set()
-        # The ONE LISTEN connection of this process (a supervised _PostgresSubscription in "fan-out" mode), started by the first subscription and
-        # released with the last. Before this every subscription (one per running turn) held its own pooled connection.
+        # The ONE LISTEN connection of this process, started by the first subscription and released with the last.
         self._listener: _PostgresSubscription | None = None
         # Metric: number of LISTEN reconnects of the shared listener.
         self._listen_reconnects_total: int = 0
@@ -483,14 +421,8 @@ class PostgresEventBus(EventBus):
             "event_key": event_key,
             "payload": payload or {},
         })
-        # Postgres NOTIFY caps payloads at 8000 bytes; beyond that asyncpg
-        # raises an opaque "payload string too long". Guard here so an
-        # oversized body surfaces as a clear domain error BEFORE we acquire a
-        # connection or hit the wire (BE10b). Yield payloads are meant to be
-        # small routing keys (large data is re-read from storage), so this
-        # only fires on a caller bug -- and we raise rather than silently
-        # dropping the payload, which could strip routing fields a subscriber
-        # depends on.
+        # Guard before the wire: an oversized body surfaces as a clear domain error, not asyncpg's opaque "payload
+        # string too long". Raise rather than silently drop, which could strip routing fields a subscriber depends on.
         encoded_len = len(body.encode("utf-8"))
         if encoded_len > MAX_NOTIFY_PAYLOAD_BYTES:
             raise ProviderError(
@@ -536,11 +468,9 @@ class PostgresEventBus(EventBus):
         return sub
 
     def metrics_snapshot(self) -> dict[str, Any]:
-        """Process-local bus counters.
-
-        ``primer_yield_bus_listen_reconnects_total`` mirrors the
-        scheduler's ``primer_scheduler_listen_reconnects_total`` so the
-        two LISTEN supervisors expose comparable reconnect telemetry."""
+        """Process-local bus counters; the reconnect total mirrors the scheduler's
+        ``primer_scheduler_listen_reconnects_total`` for comparable telemetry.
+        """
         return {
             "primer_yield_bus_listen_reconnects_total": (
                 self._listen_reconnects_total

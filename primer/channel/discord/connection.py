@@ -17,8 +17,8 @@ from primer.model.channel import (
 
 logger = logging.getLogger(__name__)
 
-#: How long a caller waits for the cleanup of a gateway start that did not finish (stopping the connect task, closing the logged-in
-#: client: an HTTP session and a websocket) before it carries on and leaves the cleanup running.
+#: How long a caller waits for the cleanup of a gateway start that did not finish (stopping the connect task, closing
+#: the logged-in client) before it carries on and leaves the cleanup running.
 _START_CLEANUP_WAIT_S = 10.0
 
 

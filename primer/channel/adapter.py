@@ -106,8 +106,8 @@ APPROVAL_ROUTED_NOTICE = (
     "Decide it in the console, as one of its approvers or an admin."
 )
 
-#: What a chat user is told when their click named an approval that has since been replaced by a newer one under the same tool call id
-#: (``ChannelInbox`` raises ``StaleGateError``, C-033). Nothing was decided. Under 200 characters, like the notice above.
+#: What a chat user is told when their click named an approval since replaced by a newer one under the same tool call id
+#: (``ChannelInbox`` raises ``StaleGateError``). Nothing was decided. Under 200 characters, like the notice above.
 APPROVAL_STALE_NOTICE = "This approval was replaced by a newer one, so nothing was decided. Use the newest approval request in this chat."
 
 #: Told when a Telegram button no longer resolves (its tag cache lost the entry): nothing was decided. Under 200 characters.
@@ -170,10 +170,10 @@ class ChannelAdapter(ABC):
     _workspace_registry: Any = None
     _scheduler: Any = None
     #: The app's speech-to-text registry (``app.state.stt_registry``), set by the channel registry when it builds the
-    #: adapter, so a voice message is transcribed through the cached adapter rather than a throwaway one (W56g).
+    #: adapter, so a voice message is transcribed through the cached adapter rather than a throwaway one.
     stt_registry: Any = None
-    #: False in a process that does not own inbound (a worker-only one, W7): ``initialize()`` takes a connection for
-    #: posting only, with no poller, gateway or socket. The factory sets it before ``initialize()``.
+    #: False in a process that does not own inbound (a worker-only one): ``initialize()`` takes a connection for posting
+    #: only, with no poller, gateway or socket. The factory sets it before ``initialize()``.
     owns_inbound: bool = True
 
     @abstractmethod

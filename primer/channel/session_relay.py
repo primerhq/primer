@@ -37,8 +37,8 @@ def _count_reached(results: list) -> int:
     )
 
 
-# "Work the binding out": the default for a caller that has not already resolved it. A sentinel and not None, because
-# None is a resolved answer ("this session has no binding") that a caller may pass in to say so and skip the lookup.
+# "Work the binding out": the default for a caller that has not already resolved it. A sentinel, not None, because None
+# is a resolved answer ("this session has no binding") a caller may pass in to skip the lookup.
 _RESOLVE = object()
 
 
@@ -134,8 +134,9 @@ def derive_session_final_text(records: list[dict]) -> str | None:
         )
         end_output_start = previous_graph_end + 1
         last_done = boundaries[-1] if boundaries else -1
-        # The new last boundary was not checked above: with ``on_failure: collect`` the worker that finishes last may have FAILED, and its partial text is not the graph's result. Then only an End
-        # output (the graph's own result, rendered after the nodes) counts, and a pass-through End relays nothing.
+        # The new last boundary was not checked above: with ``on_failure: collect`` the worker that finishes last may
+        # have FAILED, and its partial text is not the graph's result. Then only an End output (the graph's own result,
+        # rendered after the nodes) counts; a pass-through End relays nothing.
         end_only = last_done >= 0 and (records[last_done].get("kind") != "done" or (records[last_done].get("payload") or {}).get("stop_reason") == "error")
     # Text after the last terminal is a turn that never ended (its ``cancelled`` write is best-effort): no result then.
     # A graph End output (``assistant_token`` with ``end_node_id``, written after the last ``done``) IS the result. Only

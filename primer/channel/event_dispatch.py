@@ -110,8 +110,8 @@ def _artefacts(result) -> list[tuple[str, str | None]]:
 SESSION_STARTING_KINDS: frozenset[str] = frozenset({"agent_fresh_session", "graph_fresh_session"})
 
 
-#: Rooms whose session-starting bindings were dropped by :func:`_without_session_starts` and reported: the warning fires once per
-#: room and process, not once per event (round 2 of #932, item 4).
+#: Rooms whose session-starting bindings were dropped by :func:`_without_session_starts` and reported: the warning fires
+#: once per room and process, not once per event.
 _ROOM_DISABLED_REPORTED: set[str] = set()
 
 
@@ -138,8 +138,8 @@ def _without_session_starts(triggers: list, subscriptions: dict, *, event: Chann
             kept_triggers.append(trigger)
     if dropped:
         metrics.channel_events_skipped_total.labels(reason="room_disabled").inc()
-        # Once per room and process (round 2 of #932, item 4): the steady-state drop is expected, but the FIRST one must say the room
-        # and its triggers, so an operator who sees no session start can find the switch that stopped it.
+        # Once per room and process: the steady-state drop is expected, but the FIRST one must say the room and its
+        # triggers, so an operator who sees no session start can find the switch that stopped it.
         room_key = channel_id or (event.room_external_id or "?")
         if room_key not in _ROOM_DISABLED_REPORTED:
             _ROOM_DISABLED_REPORTED.add(room_key)
@@ -192,8 +192,8 @@ def outbound_binding(
         "channel_id": reply_target.channel_id,
         "anchor": reply_target.anchor,
         "quiet": quiet or bool(reply_target.quiet),
-        # The target's anchor is a SHARED one (round 2, finding 1): every session of this binding posts into the same thread,
-        # so an ask_user question opens the session's own thread and the anchor carries no thread-to-session row.
+        # The target's anchor is a SHARED one: every session of this binding posts into the same thread, so an ask_user
+        # question opens the session's own thread and the anchor carries no thread-to-session row.
         "shared_anchor": True,
     }
 
@@ -397,14 +397,14 @@ class ChannelEventRouter:
             triggers, subscriptions = _without_session_starts(triggers, subscriptions, event=event, channel_id=channel_id)
         claimed = False
         if claim and record is None and anchor is not None and channel_id is not None and triggers:
-            # The get-or-create of the conversation's session is a conditional insert, not this method's lookup (W6):
-            # losing it means another process is starting the session, so wait for it and steer into it.
+            # The get-or-create of the conversation's session is a conditional insert, not this method's lookup: losing
+            # it means another process is starting the session, so wait for it and steer into it.
             if not await self._correlation.claim_thread(channel_id=channel_id, anchor=anchor):
                 await self._await_claim(channel_id, anchor)
                 return await self._route(event=event, channel=channel, media_parts=media_parts, claim=False)
             claimed = True
         if media_parts:
-            # The created session's FIRST instruction references the same landed files the steer path composes (W9): the
+            # The created session's FIRST instruction references the same landed files the steer path composes: the
             # attachments land under media/<event id>/ in every workspace a binding about to fire starts a session in.
             event_payload["text"] = await self._steer_text(
                 event=event,

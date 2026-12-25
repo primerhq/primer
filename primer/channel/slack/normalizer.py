@@ -11,8 +11,8 @@ from primer.model.channel_event import (
 )
 
 
-#: Message subtypes that are a person's message: uploaded files, and a thread reply also sent to the channel (W56e).
-#: Every other subtype (edits, deletes, joins) is not routed.
+#: Message subtypes that are a person's message: uploaded files, and a thread reply also sent to the channel. Every
+#: other subtype (edits, deletes, joins) is not routed.
 _ROUTED_SUBTYPES = frozenset({"file_share", "thread_broadcast"})
 
 
