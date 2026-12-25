@@ -1,17 +1,14 @@
-"""A subagent runs as its parent run, never as the system principal (security review A-20, pivot P1).
+"""A subagent runs as its parent run, never as the system principal.
 
-``system__invoke_agent`` called with no run identity starts a subagent ranked as an ordinary user. ``invoke_agent`` is a ``user``-floor
-tool. Over the MCP endpoint the handler gets no ``ToolContext``, so it used to pass ``identity=None`` to
-:func:`primer.agent.invoke.run_subagent`, whose tool-manager builder fell back to the system principal, which clears every role floor: a
-``role=user`` MCP caller could invoke an agent whose tools include admin-only system tools and have them run. The handler now passes
+``system__invoke_agent`` called with no run identity starts a subagent ranked as an ordinary user. Over the MCP endpoint
+the handler gets no ``ToolContext``, so it used to pass ``identity=None`` to ``run_subagent``, whose tool-manager
+builder fell back to the system principal, which clears every role floor. The handler now passes
 :meth:`PrincipalRef.unattributed` when it has no identity.
 
-The builder (:func:`primer.agent.invoke.build_subagent_toolmanager`) kept that system fallback for a context that names no initiator, and a
-RESUME rebuilt the subagent's manager from the context stored in the park. A frame written before ``AgentResumeContext.initiated_by``
-existed names none, so the approved re-run of a gated tool inside it, and the rest of the resumed subagent's turn, ran as the system
-principal whatever the session's own rank. A resume now builds the subagent's manager with the principal its PARENT session runs as
-(``session.initiated_by``, else an unattributed user: the rule the session's own turn is built with), never one stored in the park, and a
-context that names no initiator, with no principal handed in, is an unattributed user.
+A RESUME rebuilt the subagent's manager from the context stored in the park; a frame written before
+``AgentResumeContext.initiated_by`` existed names none, so the resumed subagent ran as the system principal whatever the
+session's own rank. A resume now builds the manager with the principal its PARENT session runs as, never one stored in
+the park.
 """
 
 from __future__ import annotations

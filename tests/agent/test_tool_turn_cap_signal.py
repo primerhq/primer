@@ -2,12 +2,11 @@
 
 When ``max_tool_turns`` trips, the model's last event was ``Done(stop_reason="tool_use")``, so everything downstream
 read the turn as "a tool round the executor itself will continue": the dispatch mapped ``tool_use`` to RUNNING and
-released the lease, leaving a RUNNING row nothing re-arms. Boot recovery re-arms every RUNNING row, so after the cap
-fix made the persisted history valid, a restart resumed the model with NO user input, ran up to ``max_tool_turns - 1``
-more (possibly destructive) rounds, tripped the cap again and rested RUNNING again, on every restart.
+released the lease, leaving a RUNNING row nothing re-arms. Boot recovery re-arms every RUNNING row, so a restart resumed
+the model with NO user input and ran more rounds, on every restart.
 
-``run_agent_turn`` now reports the trip through ``capped_out`` (the same output-parameter shape as ``interrupted_out``),
-and ``WorkspaceAgentExecutor`` publishes it as ``last_done_reason == "tool_turn_cap"``.
+``run_agent_turn`` now reports the trip through ``capped_out``, and ``WorkspaceAgentExecutor`` publishes it as
+``last_done_reason == "tool_turn_cap"``.
 """
 
 from __future__ import annotations

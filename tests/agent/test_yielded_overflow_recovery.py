@@ -1,12 +1,12 @@
-"""An overflow delivered as a YIELDED ``Error`` is recovered like a raised one, and ends the turn with one terminal record.
+"""An overflow delivered as a YIELDED ``Error`` is recovered like a raised one, and ends the turn with one terminal
+record.
 
 Ollama and Gemini open the request lazily, so a prompt that does not fit arrives as a fatal ``Error`` event on the
 stream's first iteration instead of a raised ``BadRequestError``. Yielded, that event is streamed to subscribers and
-recorded as the turn's ERROR, a terminal record: a turn that then recovers (a forced compaction, a replay) would
-carry it and then end with a real terminal after it. The loop therefore holds an error-only overflow stream back when
-its caller recovers (``intercept_context_overflow``) and raises ``TurnStreamOverflow``; the executor turns that into
-the recovery a raised ``BadRequestError`` gets. Only an error-only stream is held back: content streamed before the
-error is already out, and a non-overflow error is not this recovery's.
+recorded as the turn's ERROR, a terminal record: a turn that then recovers would carry it and then end with a real
+terminal after it. The loop therefore holds an error-only overflow stream back when its caller recovers
+(``intercept_context_overflow``) and raises ``TurnStreamOverflow``. Only an error-only stream is held back: content
+streamed before the error is already out, and a non-overflow error is not this recovery's.
 """
 
 from __future__ import annotations

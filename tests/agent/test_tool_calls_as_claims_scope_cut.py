@@ -1,21 +1,15 @@
-"""tool_calls_as_claims_enabled is TOP-LEVEL ONLY.
+"""``tool_calls_as_claims_enabled`` is TOP-LEVEL ONLY.
 
-Unlike turn_no (pure bookkeeping, ambiguity-free to inherit), this flag
-ARMS machinery - specifically a tool_wait park, which is session-anchored
-(parked_state, the re-arm event, the resume coordinator all key off a
-session row). A nested subagent turn (system__invoke_agent) has no
-session row of its own to park on, so it must NEVER receive this flag -
-the same deliberate scope-cut class as artifact_storage's own cut for
-that exact surface (see run_agent_turn's docstring).
+This flag ARMS machinery: a tool_wait park, which is session-anchored (parked_state, the re-arm event, the resume
+coordinator all key off a session row). A nested subagent turn (system__invoke_agent) has no session row of its own to
+park on, so it must NEVER receive this flag. The standalone non-gated agent executor exists, but nested topology remains
+outside its supported surface. Two invariants are pinned here:
 
-The standalone non-gated agent executor exists, but nested topology remains
-outside its supported surface. Two nested-subagent invariants are pinned here:
+* Structural: run_subagent / resume_subagent don't even ACCEPT the flag as a parameter; the scope-cut is enforced by the
+  signature itself, not by a runtime check someone could bypass.
 
-* Structural: run_subagent / resume_subagent don't even ACCEPT the flag
-  as a parameter - the scope-cut is enforced by the signature itself,
-  not by a runtime check someone could accidentally bypass.
-These signature checks do not prove graph binding support. The graph binding
-executor remains unsupported, and subgraph children force the flag off.
+These signature checks do not prove graph binding support: the graph binding executor remains unsupported, and subgraph
+children force the flag off.
 """
 
 from __future__ import annotations

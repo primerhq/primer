@@ -1,20 +1,13 @@
 """Stop reaches the agent loop's LLM wait: the first token, and between chunks.
 
-Before this, ``run_agent_turn`` could be stopped only between the events its stream yielded, so
-a model that had not produced its first token (a cold load has no timeout by default) kept the
-turn running however many times the operator pressed Stop. The loop now races the interrupt
-event against every ``stream.__anext__()``.
+The loop races the interrupt event against every ``stream.__anext__()``, so a model that has not produced its first
+token can be stopped. A RUNNING call when a Stop lands: an interruptible one is CANCELLED and answered "interrupted:
+stopped by user ...", a non-interruptible one is waited for and keeps its real result, or is abandoned if it outlasts
+the grace. A call that finishes first or in the same wake-up keeps its real result; the batch calls that have not
+STARTED are refused; the turn stops at the next LLM wait.
 
-A tool call that is already RUNNING when a Stop lands: an interruptible call is CANCELLED and answered
-"interrupted: stopped by user ..." (``TestAStopInterruptsARunningCall``); one that is not (a file write) is waited for
-and keeps its real result, or is abandoned if it outlasts the grace (``TestANonInterruptibleCallIsWaitedFor``). A call
-that finishes first, or in the same wake-up as the Stop, always keeps its real result. The calls of the same batch that
-have not STARTED are refused ("not run: stopped by user") instead of running, and the turn stops at the next LLM wait.
-``TestAStopDuringACallStopsTheRestOfTheBatch`` and ``TestWhatAStopMeansForTheCallsAfterTheRunningOne`` pin the rest.
-
-What the caller gets back: the loop returns CLEANLY (it does not raise), appends True to
-``interrupted_out``, and leaves ``messages_out`` holding only COMPLETED rounds: the interrupted
-round's partial assistant text is never appended, so it never reaches the model's history.
+The loop returns CLEANLY, appends True to ``interrupted_out``, and leaves ``messages_out`` holding only COMPLETED
+rounds: the interrupted round's partial text never reaches the history.
 """
 
 from __future__ import annotations
@@ -602,10 +595,10 @@ class TestAStopDuringACallStopsTheRestOfTheBatch:
 
 
 class TestAStopInterruptsARunningCall:
-    """Stop slice B1: a call that is RUNNING when the Stop lands is cancelled (an exec's process group dies, a subagent
-    unwinds), unless the tool says it must not be (see ``TestANonInterruptibleCallIsWaitedFor``). It is answered with the
-    same "interrupted" wording a Stop at a park uses (the call may have had effects and its result was not recorded), the
-    rest of the batch is refused, and the turn ends as a Stop before the next model call."""
+    """A call that is RUNNING when the Stop lands is cancelled unless the tool says it must not be (see
+    ``TestANonInterruptibleCallIsWaitedFor``). It is answered with the "interrupted" wording a Stop at a park uses, the
+    rest of the batch is refused, and the turn ends as a Stop before the next model call.
+    """
 
     async def _stop_while_the_first_call_blocks(self, n_calls: int = 1, *, manager: _Manager | None = None):
         interrupt = asyncio.Event()
@@ -804,12 +797,14 @@ PARKED_STOP = "interrupted: stopped by user (the call may have run, and its resu
 
 
 class TestAStopThatLandsWhileACallAsksToPark:
-    """The call that is RUNNING when the Stop lands cannot be cancelled here (slice B), and it may then ask the session
-    to park (a timer, a trigger, a claimed ``tool_wait`` batch). The park exception used to leave the loop with the Stop
-    unseen: the session parked, the console then offered no Stop, and the timer later ran the work the user had tried
-    to stop. A park that waits on no human decision is now ended as a Stop instead: every call of the round is answered
-    (so the history stays valid), the loop returns cleanly and reports the interruption. A park that asks a PERSON
-    (an approval, an answer) still parks: what they answer later wins over the earlier Stop."""
+    """A park that waits on no human decision is ended as a Stop instead.
+
+    The call that is RUNNING when the Stop lands may then ask the session to park (a timer, a trigger, a claimed
+    ``tool_wait`` batch). The park exception used to leave the loop with the Stop unseen: the session parked and the
+    timer later ran the work the user had tried to stop. Every call of the round is answered (the history stays valid),
+    the loop returns cleanly and reports the interruption. A park that asks a PERSON (an approval, an answer) still
+    parks: what they answer later wins over the earlier Stop.
+    """
 
     async def _drive_parking(
         self, calls, parking: str, *, key_prefix: str = "timer:", stop: bool = True,

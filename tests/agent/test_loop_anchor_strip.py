@@ -1,11 +1,8 @@
-"""Anchors the model echoes are stripped from its output (compaction controls, task 3).
+"""Anchors the model echoes are stripped from its output.
 
-The runtime strips a leading or trailing ``[#<n>]`` from the model's text
-before it is stored or shown (the kept prompt, ``messages_out`` and the
-streamed ``TextDelta`` events alike), so anchors never reach the transcript.
-A mid-reply anchor (the model quoting one) is left alone. The stripping runs
-only for an agent with ``soft_compaction`` on: an agent without the setting
-streams and persists its text byte-identical to today.
+The runtime strips a leading or trailing ``[#<n>]`` from the model's text before it is stored or shown, so anchors never
+reach the transcript; a mid-reply anchor is left alone. The stripping runs only for an agent with ``soft_compaction``
+on: without it the text streams and persists byte-identical.
 """
 
 from __future__ import annotations

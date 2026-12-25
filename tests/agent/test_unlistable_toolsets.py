@@ -736,14 +736,14 @@ async def test_a_cancel_while_the_real_server_hangs_is_not_swallowed(silent_serv
 
 
 async def test_a_stop_during_a_subagents_turn_start_listing_ends_it_before_the_model(monkeypatch):
-    """End to end through the REAL stdio provider, the incident class of stop slice B1 (tests/agent/test_subagent_stop.py).
+    """End to end through the REAL stdio provider: a Stop during the turn-start listing ends the turn at once.
 
     The MCP stdio handshake answers a cancel by clearing every pending cancel on its task and raising ConfigError, so a
     listing run in the turn's own task would take the operator's Stop for a toolset that failed to list and carry on to
     the model. Here the server is a process that never answers ``initialize``, so it is the LISTING that hangs, at the
-    start of a subagent's turn; the Stop reaches it the way it does in production, as the cancel ``run_stoppable`` sends the
-    call's task. The subagent must end without a model call (and without running anything), and the launched server must
-    go down with the listing."""
+    start of a subagent's turn; the Stop reaches it as the cancel ``run_stoppable`` sends the call's task. The subagent
+    must end without a model call (and without running anything), and the launched server must go down with the listing.
+    """
     import primer.agent.invoke as invoke
     from primer.agent.invoke import run_subagent
     from primer.agent.stoppable_call import run_stoppable
@@ -799,12 +799,12 @@ async def test_a_stop_during_a_subagents_turn_start_listing_ends_it_before_the_m
         subagent_stop._kill_marked(marker)
 
 
-# ---- A Stop EVENT during the turn-start listing ends the turn at once ----------------------------------------------
+# A Stop EVENT during the turn-start listing ends the turn at once.
 #
-# A top-level turn is stopped by the session's Stop EVENT: dispatch binds it with ``bind_interrupt_event`` and sets it when the
-# operator presses Stop. Only the loop reads it, and the loop starts after the tools are listed, so a listing that hangs held the
-# Stop until its bound ran out unless the listing is inside the Stop scope. These tests drive the REAL executor and the REAL
-# manager and leave the bound at its default (60 s): a Stop that is only acted on when the bound runs out cannot pass them.
+# A top-level turn is stopped by the session's Stop EVENT: dispatch binds it with ``bind_interrupt_event`` and sets it
+# when the operator presses Stop. Only the loop reads it, and the loop starts after the tools are listed, so a listing
+# that hangs held the Stop until its bound ran out unless the listing is inside the Stop scope. These tests drive the
+# REAL executor and the REAL manager and leave the bound at its default (60 s).
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git CLI not available on PATH (StateRepo needs it)")
 

@@ -1,18 +1,14 @@
-"""R9 on a real executor and workspace: an ESCALATED compaction writes ONE marker, and the next turn's marker folds it.
+"""An ESCALATED compaction writes ONE marker, and the next turn's marker folds it.
 
-When the first summary plus the kept tail is still over the trigger, ``_tier2`` summarises the head again with only
-the protected part kept: one bounded escalation, in memory, text only. The strategy-level tests
-(``test_tier2_keeps_the_turn.py``) pin the two summariser calls, the text-only escalation and the bound. What they
-cannot pin is what reaches the disk and what the NEXT turn builds on it, which is where a chained marker can lose
-the question or keep a summary that was never the one returned:
+When the first summary plus the kept tail is still over the trigger, ``_tier2`` summarises the head again with only the
+protected part kept: one bounded escalation, in memory, text only. These tests pin what reaches the disk and what the
+NEXT turn builds on it:
 
-* exactly ONE ``compaction_marker`` line is written for the escalated compaction, carrying the ESCALATION's summary
-  (not the first pass's) and the floor tail (the question the turn answers);
-* the reader returns ``[summary, question, reply]`` for it, and the first pass's summary text is nowhere in the file;
-* the next turn's compaction folds that summary into its own: the reader returns ``[summary 2, ...]`` with summary 1
-  gone, the new question still the unanswered input, and the second summariser call was sent summary 1;
-* the escalation re-reads the WHOLE head, which can be more than the first pass read and over the window: its own
-  call is then recovered like any summariser call (text only, folded) and the compaction still writes ONE marker.
+* exactly ONE ``compaction_marker`` line is written, carrying the ESCALATION's summary and the floor tail;
+* the reader returns ``[summary, question, reply]`` for it, and the first pass's summary is nowhere in the file;
+* the next turn's compaction folds that summary into its own, and the second summariser call was sent summary 1;
+* the escalation re-reads the WHOLE head, which can be over the window: its own call is then recovered like any
+  summariser call.
 """
 
 from __future__ import annotations

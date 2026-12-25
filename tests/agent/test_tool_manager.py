@@ -307,9 +307,9 @@ class TestWorkspaceRouting:
 
     @pytest.mark.asyncio
     async def test_workspace_tool_metadata_reaches_the_result_part(self) -> None:
-        """UX reconcile wave 5: a workspace tool's own ToolResult.metadata
-        (grep's match_count/file_count, ...) used to be dropped here -
-        the model never needed it, but neither did anything downstream."""
+        """A workspace tool's own ToolResult.metadata (grep's match_count/file_count, ...) reaches the result part; it
+        used to be dropped here.
+        """
         from primer.workspace.tool import ToolResult
 
         class _MetaTool(_FakeWorkspaceTool):

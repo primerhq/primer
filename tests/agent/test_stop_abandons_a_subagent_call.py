@@ -2,17 +2,10 @@
 
 ``invoke_agent`` runs a REAL subagent inside the delegating turn and feeds every event it emits to the turn's
 ``DelegationRecorder``, stamped with the id of the call that asked for it. When a Stop cancels the call but the subagent
-does not unwind in time (here: it swallows the cancel and carries on), ``run_stoppable`` abandons the call.
+does not unwind in time, ``run_stoppable`` abandons the call. Abandonment follows the call's TASK TREE, not one id: a
+subagent that itself delegated tags its events with the INNER call's id, and those must be dropped too.
 
-A subagent is now given the turn's Stop event (``current_interrupt``), and one that is given it ends at its next check
-whatever its cancel did (``tests/agent/test_subagent_stop.py``), so it would not carry on emitting here. This file is about
-what the PARENT does with a call that does not stop, whatever the reason (a subagent resumed after a park still gets no
-event), so the Stop-path tests WITHHOLD the event from the subagent on purpose (``_stop_a_blocked_subagent``). Abandonment
-follows the call's TASK TREE, not one id: a subagent that itself delegated (``invoke_agent`` inside ``invoke_agent``) tags
-its events with the INNER call's id, and those must be dropped too, or the parent log would show the subagent continuing
-after the Stop's answer.
-
-These tests drive the real ``run_subagent`` (through a real ``ToolExecutionManager`` built internally from tiny fakes, as
+These tests drive the real ``run_subagent`` (through a real ``ToolExecutionManager`` built from tiny fakes, as
 ``tests/agent/test_run_subagent_yield.py`` does), the real ``run_agent_turn`` loop and the real ``DelegationRecorder``.
 """
 

@@ -1,8 +1,8 @@
-"""``approval_resume_metadata`` is the one builder of an approval park's resume_metadata (ticket 01a11b64, follow-up of #536).
+"""``approval_resume_metadata`` is the one builder of an approval park's resume_metadata.
 
-It carries the keys other code trusts: ``approvers`` (who may decide), ``policy_id``, ``approval_type``, ``gate_reason`` and ``original_call``.
-A site's own keys ride in ``extra``; an ``extra`` key that collides with one of those must not be able to overwrite it (a typo or a future
-site could otherwise replace the stamped approvers), so a collision is refused loudly.
+It carries ``approvers``, ``policy_id``, ``approval_type``, ``gate_reason`` and ``original_call``. A site's own keys
+ride in ``extra``; an ``extra`` key colliding with one of those is refused, so a typo cannot replace the stamped
+approvers.
 """
 
 from __future__ import annotations

@@ -1,28 +1,14 @@
-"""The Primer identity block and the render matrix of the rewritten prompt.
+"""The Primer identity block and the render matrix of the prompt.
 
-The block is a guarded Jinja section rendered per run by the existing
-mechanism (``render_system_prompt`` against the ``ExecutionContext``). The
-renderer is StrictUndefined and falls back to the RAW joined prompt on any
-render error, so an unguarded ``ctx.identity`` reference in a run whose
-identity is None (a system or unattributed run) would degrade the whole
-prompt to raw template text. The matrix pins the contract:
+The block is a guarded Jinja section rendered per run by ``render_system_prompt`` against the ``ExecutionContext``. The
+renderer is StrictUndefined and falls back to the RAW joined prompt on any render error, so an unguarded
+``ctx.identity`` reference in a run whose identity is None would degrade the whole prompt to raw template text. The
+matrix pins:
 
-* every identity branch (admin user, normal user, non-person actor, none)
-  times prime and non-prime renders with no Jinja marker left in the output
-  (a degraded raw fallback would leave them);
-* the prime-only management block ("You are in prime") appears in prime and
-  nowhere else;
-* the normal user's branch names the wiki's admin marks (the "Admin only"
-  step marker, "needs an admin") and names diagnose-and-repair only as
-  needing an admin, never as a flow to run (every read in it needs the
-  admin role);
-* the admin's branch reads start-here/admin;
-* neither branch leaves Jinja markers in the output.
-
-``ctx.identity`` is the session initiator's persisted projection
-(``PrincipalRef``, sourced from the session's ``initiated_by``): the block
-documents it as initiator-not-speaker; per-turn speaker tracking is an
-extension, not M1.
+* every identity branch (admin user, normal user, non-person actor, none) times prime and non-prime renders with no
+  Jinja marker left in the output;
+* the prime-only management block ("You are in prime") appears in prime and nowhere else;
+* the normal user's branch names the wiki's admin marks and names diagnose-and-repair only as needing an admin.
 """
 
 from __future__ import annotations

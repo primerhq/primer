@@ -1,7 +1,8 @@
-"""A compaction round's tool failure is fed back to the summariser without the credential its text carried (#676 review round 1, B3).
+"""A compaction round's tool failure is fed back to the summariser without the credential its text carried.
 
-Compaction runs its tool loop outside the turn's park machinery and swallows a tool's exception into an error result for the next round (and an event for
-the live tap). The exception text is a library's own and can quote the URL or header it was given.
+Compaction runs its tool loop outside the turn's park machinery and swallows a tool's exception into an error result for
+the next round. The exception text is a library's own and can quote the URL or header it was given, so it is redacted
+before it re-enters the prompt.
 """
 
 from __future__ import annotations

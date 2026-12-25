@@ -124,16 +124,9 @@ async def test_missing_usage_yields_null_token_counts():
 
 
 async def test_aggregated_resolved_model_does_not_crash_the_seam():
-    """01a067c4 gate finding (BLOCKER): run_agent_turn is the ONE
-    model-call seam every executor shares, and it unconditionally builds
-    an _LlmCall with provider_id/model straight off llm_model. Before
-    this fix, those fields were required non-optional str on _LlmCall,
-    so ruling 5's deliberate Nones for an aggregated ResolvedModel made
-    Pydantic raise here -- every aggregated-profile turn crashed, in the
-    one path the whole migration exists to make work. No prior test
-    reached this seam with an aggregated ResolvedModel at all
-    (test_aggregated_runtime.py stops at _resolve_agent_runtime, one
-    layer up) -- this is the missing end-to-end coverage.
+    """run_agent_turn is the one model-call seam every executor shares, and it builds an _LlmCall straight off
+    llm_model. An aggregated ResolvedModel carries deliberate Nones for provider_id/model, so these fields must stay
+    optional; this drives the seam end to end, which test_aggregated_runtime.py (one layer up) does not.
     """
     events = await _drain(
         _ScriptedLLM([[

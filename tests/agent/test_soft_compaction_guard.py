@@ -1,10 +1,8 @@
-"""The soft-compaction guard, the warning note and the composed guards (compaction controls, task 3).
+"""The soft-compaction guard, the warning note and the composed guards.
 
-The guard is the ``PromptGuard`` the executors install for an agent with
-``soft_compaction`` on: every call carries the anchors (always), and the
-warning note only while the estimate is at or above the soft trigger and
-below the hard trigger. It also answers the ``ctx__`` tools through its
-``ContextEditHandler`` face.
+The guard is the ``PromptGuard`` the executors install for an agent with ``soft_compaction`` on: every call carries the
+anchors, and the warning note only while the estimate is at or above the soft trigger and below the hard trigger. It
+also answers the ``ctx__`` tools through its ``ContextEditHandler`` face.
 """
 
 import pytest

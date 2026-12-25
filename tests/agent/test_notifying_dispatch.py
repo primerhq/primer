@@ -1,7 +1,7 @@
 """Notifying-class routing and dispatch through ToolExecutionManager.
 
-S3 spec section 3: a notifying call is answered by the runner itself with
-a successful synthetic tool_result; the park machinery is never entered.
+A notifying call is answered by the runner itself with a successful synthetic tool_result; the park machinery is never
+entered.
 """
 
 from __future__ import annotations
@@ -411,10 +411,8 @@ async def test_partition_notifying_all_notifying() -> None:
 
 
 async def test_api_caller_external_tools_are_never_notifying() -> None:
-    """Spec section 7 regression pin, scoped to S1's epoch-fenced park path.
-
-    Invoker-supplied tools stay STANDARD and stay yielding: registering a
-    notifying vocabulary must not reroute them out of the park protocol.
+    """Invoker-supplied tools stay STANDARD and stay yielding: registering a notifying vocabulary must not reroute them
+    out of the park protocol.
     """
     import pytest
 

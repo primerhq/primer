@@ -1,10 +1,9 @@
-"""The record of a turn that stopped at ``max_tool_turns`` says so (ticket 01a1095e, sub-point 2).
+"""The record of a turn that stopped at ``max_tool_turns`` says so.
 
-The capped round's terminal event was the MODEL's own ``Done(stop_reason="tool_use")``: the loop yielded it before it
-knew the round would cap, so the durable ``done`` record was the one a mid-chain tool round writes. Nothing in the log
-said "capped", the console hid it (a ``tool_use`` done is a tool round, not a turn), and ``closes_turn`` did not count it
-as a turn boundary, so the turn's window ran on into the NEXT turn and every later turn's ordinal pointed at another
-turn's envelope.
+The capped round's terminal event was the MODEL's own ``Done(stop_reason="tool_use")``, so the durable ``done`` record
+was the one a mid-chain tool round writes. Nothing in the log said "capped", the console hid it, and ``closes_turn`` did
+not count it as a turn boundary, so the turn's window ran on into the NEXT turn and every later turn's ordinal pointed
+at another turn's envelope.
 
 The loop now yields ``Done(stop_reason="tool_turn_cap", raw_reason=<the model's own>)`` for the capped round, decided
 before the Done is delivered and honoured after it (a Stop that lands while the consumer holds the Done does not

@@ -1,17 +1,15 @@
 """invoke's hard-overflow recovery fires on a real overflow and ONLY on a real overflow.
 
-The recovery force-compacts the history (a destructive rewrite: the persisted head becomes a summary) and
-replays the turn. Two defects made it wrong in both directions:
+The recovery force-compacts the history and replays the turn. Two defects made it wrong in both directions:
 
-* a bare ``max_tokens`` needle sent every Anthropic output-cap 400 ("max_tokens: N > M ... maximum allowed
-  number of output tokens") into the compaction, which then hit the same 400 on the replay, on EVERY turn;
-* Ollama and Gemini open the request lazily, so their overflow is YIELDED as ``Error(code="bad_request")``
-  and used to surface as a ``TurnStreamFailure``, which the ``except BadRequestError`` handler never saw.
-  The classifier recognises it and ``invoke`` now recovers it like a raised one: the loop holds the
-  ``Error`` back (a yielded one is a terminal record) and raises ``TurnStreamOverflow``. The tests below
-  pin that, and that an error that is NOT an overflow is still left alone.
+* a bare ``max_tokens`` needle sent every Anthropic output-cap 400 into the compaction, which then hit the same 400 on
+  the replay, on EVERY turn;
+* Ollama and Gemini open the request lazily, so their overflow is YIELDED as ``Error(code="bad_request")`` and used to
+  surface as a ``TurnStreamFailure``. The classifier recognises it and ``invoke`` recovers it like a raised one: the
+  loop holds the ``Error`` back and raises ``TurnStreamOverflow``.
 
-These tests drive the real executor with a scripted LLM and a spy compaction strategy.
+These tests drive the real executor with a scripted LLM and a spy compaction strategy, and pin that an error that is NOT
+an overflow is still left alone.
 """
 
 from __future__ import annotations

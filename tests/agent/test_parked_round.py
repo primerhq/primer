@@ -1,15 +1,14 @@
 """The tool round a park leaves unfinished, and the helper every resume finishes it with.
 
-A model asks for several tool calls in ONE round. The loop runs them one after another, and when one of them asks to wait (an approval gate, ``ask_user``)
-the park leaves in the middle of the round: the calls before it ran, the calls after it did not. These cases pin the three pieces the agent session and the
-graph agent node share:
+A model asks for several tool calls in ONE round; when one of them asks to wait (an approval gate, ``ask_user``) the
+park leaves in the middle of the round. These cases pin the three pieces the agent session and the graph agent node
+share:
 
-* ``_dispatch_tool_calls`` says, as the park leaves the batch, what finished before the call that asked to wait (``completed_results``) and which calls
-  come after it (``remaining_calls``);
-* ``run_agent_turn`` reports what finished (the client action of a delivered notifying call, the result of every finished call) before it lets the
-  park go, as the batch would have reported it had it finished, and keeps the round out of ``messages_out`` (the round is not answered yet);
-* ``finish_round`` runs the remaining calls in order with the resumed run's manager (each meets its own role floor and approval gate) and returns
-  every answer of the round once, in order; a call that pauses leaves with the round as it now stands.
+* ``_dispatch_tool_calls`` says what finished before the waiting call (``completed_results``) and which calls come after
+  it (``remaining_calls``);
+* ``run_agent_turn`` reports what finished before it lets the park go, and keeps the round out of ``messages_out``;
+* ``finish_round`` runs the remaining calls in order with the resumed run's manager and returns every answer of the
+  round once, in order.
 """
 
 from __future__ import annotations

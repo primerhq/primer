@@ -1,11 +1,8 @@
-"""Subagent soft compaction wiring (compaction controls task 5).
+"""Subagent soft compaction wiring.
 
-A subagent run with ``soft_compaction`` on gets the two ``ctx__`` tools
-and the anchored guard; its edits ride the parked context (the
-``AgentResumeContext`` inside the run's ``AgentFrame``) beside
-``llm_messages``, so they survive a park and resume (through the
-checkpoint JSON round-trip) and a re-park. The off-by-default half of
-the node/subagent unchanged pair lives here; the node half is in
+A subagent run with ``soft_compaction`` on gets the two ``ctx__`` tools and the anchored guard; its edits ride the
+parked context (the ``AgentResumeContext`` inside the run's ``AgentFrame``) beside ``llm_messages``, so they survive a
+park and resume (through the checkpoint JSON round-trip) and a re-park. The node half of the unchanged pair is in
 ``tests/graph/test_agent_node_soft_compaction.py``.
 """
 

@@ -1,24 +1,13 @@
-"""Task 2 of the non-blocking waits plan: the engine detaches, the blocking
-kinds keep parking.
+"""The engine detaches the waits that can run in the background; the blocking kinds keep parking.
 
-Every wait except ``system__ask_user``, an approval gate (``tool_name ==
-"_approval"``), a client tool (``EXTERNAL_PARK_TOOL_NAME``) and any call
-made inside a graph node returns at once: ``ToolExecutionManager._execute``
-catches the ``YieldToWorker`` the providers raise, ``is_detachable`` decides
-(spec 5.2 / decisions 1 and 3), a detachable one becomes a ``SessionWait``
-and an immediate ``wait_call_result`` answer; the rest re-raise and park as
-today. ``workspace_ext__invoke_graph`` is NOT converted (spec decision 7:
-it is not a yield at all).
+Every wait except ``system__ask_user``, an approval gate (``tool_name == "_approval"``), a client tool
+(``EXTERNAL_PARK_TOOL_NAME``) and any call made inside a graph node returns at once: ``_execute`` catches the
+``YieldToWorker``, ``is_detachable`` decides, a detachable one becomes a ``SessionWait`` and an immediate
+``wait_call_result`` answer; the rest re-raise and park. ``workspace_ext__invoke_graph`` is NOT converted.
 
-The workspace_ext kinds (sleep, watch_files, subscribe_to_trigger,
-subscribe_to_channel_event) run through the manager with their REAL handlers
-(the bare ``build_workspace_ext_toolset`` build); wait_for_event with its
-real handler; canvas_wait with the tool's own yield shape (its real handler
-needs a canvas drawn on the session first, and the kind's coverage is the
-engine's decision on that yield); the MCP-task and Python-toolset kinds are
-the plan's stubs (their providers' stamp-and-raise is the piece under test,
-and both stubs mirror the real providers' raises). The gate-then-detach test
-(Review Focus 5) parks on a first call and detaches the resumed one.
+The workspace_ext kinds run through the manager with their REAL handlers; wait_for_event with its real handler;
+canvas_wait with the tool's own yield shape; the MCP-task and Python-toolset kinds are stubs mirroring the real
+providers' stamp-and-raise.
 """
 
 from __future__ import annotations

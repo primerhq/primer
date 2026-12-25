@@ -311,9 +311,9 @@ class TestForce:
         assert out.added.omitted and not out.added.truncated
 
     def test_phase_two_never_truncates_a_result_phase_one_already_omitted(self) -> None:
-        """Phase 2 only considers what no earlier decision touched. Without that, the
-        old result phase 1 replaced by a placeholder would be re-decided as a
-        truncation of its RAW text and recorded twice (omitted AND truncated)."""
+        """Phase 2 only considers what no earlier decision touched: otherwise a result phase 1 replaced by a placeholder
+        would be re-decided as a truncation of its RAW text and recorded twice.
+        """
         msgs = _rounds(BIG, BIG, BIG)  # tool messages 2, 4, 6; the newest two are protected
         keys = result_keys(msgs)
         out = prune_prompt(msgs, shed_tokens=10**9, force=True, truncate_chars=4_000)

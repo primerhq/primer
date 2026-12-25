@@ -1,20 +1,15 @@
-"""resume_subagent rebuilds + continues a parked subagent turn.
+"""``resume_subagent`` rebuilds and continues a parked subagent turn.
 
-Task 4.2 of the unified nested-yield resume feature extracts two reusable
-pieces out of ``run_subagent``:
+Two reusable pieces are shared with ``run_subagent``:
 
-* ``build_subagent_toolmanager`` - builds the
-  :class:`~primer.agent.tool_manager.ToolExecutionManager` over an
-  :class:`~primer.worker.frames.AgentResumeContext`'s tool surface, with the
-  approval gate + provider_registry + ``_SubagentSession`` shim. Shared by
-  ``run_subagent`` (DRY) and ``resume_subagent``.
-* ``resume_subagent`` - rehydrates the parked turn's ``llm_messages``, appends
-  the now-completed child's tool result, and re-runs ``run_agent_turn`` so the
-  LLM continues past the tool call. Returns the final assistant text, or
-  re-parks (prepending a FRESH :class:`AgentFrame`) if the continuation yields.
+* ``build_subagent_toolmanager`` builds the ``ToolExecutionManager`` over an ``AgentResumeContext``'s tool surface, with
+  the approval gate + provider_registry + ``_SubagentSession`` shim;
+* ``resume_subagent`` rehydrates the parked turn's ``llm_messages``, appends the now-completed child's tool result, and
+  re-runs ``run_agent_turn`` so the LLM continues past the tool call. It returns the final assistant text, or re-parks
+  (prepending a FRESH ``AgentFrame``) if the continuation yields.
 
-These tests drive both helpers through a real ``ToolExecutionManager`` built
-from a tiny fake toolset provider, mirroring ``test_run_subagent_yield``.
+These tests drive both helpers through a real ``ToolExecutionManager`` built from a tiny fake toolset provider,
+mirroring ``test_run_subagent_yield``.
 """
 
 from __future__ import annotations
