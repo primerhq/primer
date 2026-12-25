@@ -1,15 +1,16 @@
 """Where the OAuth calls of an MCP toolset's sign-in may connect: the MCP server names most of these
 endpoints, so they are guarded.
 
-Direct: the MCP server's own host and port, and a configured token endpoint's. Anything else (another port of that host
-too) passes the private-destination policy at connect time and is dialled at the address that passed;
+The MCP server's own host and port, and a configured token endpoint's, follow the rule of the toolset's MCP calls:
+direct when an admin authored it, else through the egress guard. Anything else (another port of that host too) passes
+the private-destination policy at connect time and is dialled at the address that passed;
 ``PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES`` lets private and loopback through, never link-local or cloud metadata.
-Each route keeps its own pool, so a direct connection is never reused for another toolset.
+Each route keeps its own pool, so a direct connection is never reused for a toolset that is guarded.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -19,12 +20,20 @@ import httpx
 from primer.common import ssrf
 from primer.common.netguard import guarded_transport, transport_over
 
-__all__ = ["OAuthEgressTransport", "calls_for", "direct_endpoints", "oauth_http_client"]
+__all__ = ["OAuthEgressTransport", "calls_for", "oauth_http_client", "own_endpoints"]
 
 Endpoint = tuple[str, int]
+Trusted = Callable[[], Awaitable[bool]]
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-_DIRECT: ContextVar[frozenset[Endpoint]] = ContextVar("primer_mcp_oauth_direct_endpoints", default=frozenset())
+
+
+async def _nobody() -> bool:
+    return False
+
+
+#: The endpoints the toolset itself names, and whether its author may point them at an internal address.
+_OWN: ContextVar[tuple[frozenset[Endpoint], Trusted]] = ContextVar("primer_mcp_oauth_own_endpoints", default=(frozenset(), _nobody))
 
 
 def _endpoint_of(url: httpx.URL) -> Endpoint | None:
@@ -43,23 +52,23 @@ def _endpoint(url: str | None) -> Endpoint | None:
 
 
 @contextmanager
-def calls_for(server_url: str, *configured_urls: str | None) -> Iterator[None]:
-    """Requests inside this block to the host and port of ``server_url`` or a configured URL go out directly; every
-    other endpoint is vetted.
+def calls_for(server_url: str, *configured_urls: str | None, trusted: Trusted) -> Iterator[None]:
+    """Requests inside this block to the host and port of ``server_url`` or a configured URL go out directly when
+    ``trusted`` says so (asked for each request), else through the egress guard; every other endpoint is vetted.
 
     Per task (a context variable): other toolsets' calls keep their own set, and a task started inside inherits it.
     """
     endpoints = frozenset(endpoint for endpoint in (_endpoint(url) for url in (server_url, *configured_urls)) if endpoint)
-    token = _DIRECT.set(endpoints)
+    token = _OWN.set((endpoints, trusted))
     try:
         yield
     finally:
-        _DIRECT.reset(token)
+        _OWN.reset(token)
 
 
-def direct_endpoints() -> frozenset[Endpoint]:
-    """The ``(host, port)`` pairs the current call may reach without the guard."""
-    return _DIRECT.get()
+def own_endpoints() -> frozenset[Endpoint]:
+    """The ``(host, port)`` pairs the current call's toolset names itself."""
+    return _OWN.get()[0]
 
 
 async def _vet(host: str, port: int) -> list[str]:
@@ -71,18 +80,25 @@ async def _vet(host: str, port: int) -> list[str]:
 
 
 class OAuthEgressTransport(httpx.AsyncBaseTransport):
-    """Sends a request to one of :func:`direct_endpoints` directly and every other request through the private-destination guard."""
+    """Sends a request to one of :func:`own_endpoints` directly for a trusted author and through the egress guard for
+    any other, and every other request through the private-destination guard."""
 
     def __init__(self, network_backend: httpcore.AsyncNetworkBackend | None = None) -> None:
         self._direct = httpx.AsyncHTTPTransport() if network_backend is None else transport_over(network_backend)
+        self._guarded = guarded_transport(network_backend=network_backend)
         self._vetted = guarded_transport(network_backend=network_backend, vet=_vet)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        transport = self._direct if _endpoint_of(request.url) in direct_endpoints() else self._vetted
+        own, trusted = _OWN.get()
+        if _endpoint_of(request.url) not in own:
+            transport = self._vetted
+        else:
+            transport = self._direct if await trusted() else self._guarded
         return await transport.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self._direct.aclose()
+        await self._guarded.aclose()
         await self._vetted.aclose()
 
 

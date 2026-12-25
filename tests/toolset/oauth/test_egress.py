@@ -12,23 +12,39 @@ import httpx
 import pytest
 import respx
 
-from primer.common import ssrf
+from primer.common import netguard, ssrf
 from primer.common.secret_box import SecretBox
+from primer.model.access import Access
 from primer.model.except_ import BadRequestError
+from primer.model.provider import Toolset
+from primer.model.user import User
 from primer.toolset.oauth import egress
-from primer.toolset.oauth.egress import calls_for, oauth_http_client
+from primer.toolset.oauth.egress import oauth_http_client
 from primer.toolset.oauth.protocol import discover
 from primer.toolset.oauth.service import ToolsetOAuthService
 from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401 - the fixture
 from tests.common.test_netguard import _OK, _RecordingBackend
-from tests.toolset.oauth._service_helpers import make_toolset, target_of
+from tests.toolset.oauth._service_helpers import NOW, make_toolset, target_of
 
 PUBLIC = "93.184.216.34"
+
+
+async def _admin_made_it() -> bool:
+    return True
+
+
+async def _no_admin_made_it() -> bool:
+    return False
+
+
+def calls_for(server_url: str, *configured_urls: str | None, trusted: egress.Trusted = _admin_made_it):
+    return egress.calls_for(server_url, *configured_urls, trusted=trusted)
 
 
 @pytest.fixture(autouse=True)
 def _guard_on():
     ssrf.configure_allow_private_destinations(False)
+    netguard.configure_egress_allow([])
     yield
     ssrf.configure_allow_private_destinations(False)
 
@@ -45,6 +61,7 @@ def dns(monkeypatch) -> list[str]:
         return list(table.get(host, []))
 
     monkeypatch.setattr(ssrf, "_resolve", resolve)
+    monkeypatch.setattr(netguard, "_resolve", resolve)
     return looked_up
 
 
@@ -91,7 +108,7 @@ async def test_outside_any_toolset_nothing_is_direct(dns):
     async with client:
         with pytest.raises(ssrf.BlockedDestinationError):
             await client.get("http://127.0.0.1:9/mcp")
-    assert backend.log["connect"] == [] and egress.direct_endpoints() == frozenset()
+    assert backend.log["connect"] == [] and egress.own_endpoints() == frozenset()
 
 
 async def test_another_port_of_the_mcp_host_is_vetted(dns):
@@ -125,6 +142,25 @@ async def test_a_token_endpoint_the_toolset_configures_is_reached_directly(dns):
         with calls_for("https://mcp.example/mcp", "http://as.internal/token"):
             assert (await client.post("http://as.internal/token", data={"grant_type": "client_credentials"})).status_code == 200
     assert backend.log["connect"] == [("as.internal", 80)]
+
+
+@pytest.mark.parametrize("url", ["http://mcp.internal:8080/mcp", "http://127.0.0.1:9/mcp", "http://as.internal/token"])
+async def test_a_toolset_no_admin_made_does_not_reach_its_own_endpoints_on_a_private_address(dns, url):
+    client, backend = _client()
+    async with client:
+        with calls_for(url, "http://as.internal/token", trusted=_no_admin_made_it), pytest.raises(netguard.EgressRefused):
+            await client.post(url, data={"a": "b"})
+    assert backend.log["connect"] == []
+
+
+async def test_a_toolset_no_admin_made_reaches_its_public_server_and_never_shares_a_direct_connection(dns):
+    client, backend = _client()
+    async with client:
+        with calls_for("https://mcp.example/mcp"):
+            assert (await client.get("https://mcp.example/mcp")).status_code == 200
+        with calls_for("https://mcp.example/mcp", trusted=_no_admin_made_it):
+            assert (await client.get("https://mcp.example/mcp")).status_code == 200
+    assert backend.log["connect"] == [("mcp.example", 443), (PUBLIC, 443)], "the second goes to the address that was vetted"
 
 
 async def test_the_operators_opt_in_lets_private_addresses_through(dns):
@@ -171,3 +207,25 @@ async def test_a_sign_in_never_calls_server_named_endpoints_on_another_private_h
     finally:
         await service.aclose()
     assert mock_oauth_mcp.state.token_requests == [] and await service.store.get_tokens("kb") is None
+
+
+@pytest.mark.parametrize(("role", "saved", "calls"), [("user", True, 0), ("user", False, 0), ("admin", True, 1)])
+async def test_the_configured_token_endpoint_follows_the_role_of_the_toolsets_owner(fake_storage_provider, mock_oauth_mcp, role, saved, calls):
+    """The mock listens on loopback: a sign-in calls it only when an admin owns the toolset, also when the row is deleted meanwhile."""
+    toolset = make_toolset(f"{mock_oauth_mcp.base_url}/mcp", oauth={
+        "grant": "client_credentials", "token_endpoint": f"{mock_oauth_mcp.base_url}/as/token",
+        "static_client": {"client_id": "cc-client", "client_secret": "cc-secret"},
+    }).model_copy(update={"access": Access(owners=["u-1"])})
+    await fake_storage_provider.get_storage(User).create(User(id="u-1", username="u-1", role=role, created_at=NOW))
+    if saved:
+        await fake_storage_provider.get_storage(Toolset).create(toolset)
+    service = ToolsetOAuthService(storage_provider=fake_storage_provider, secret_box=SecretBox.from_key_material("egress-test-key-0123456789"))
+    try:
+        if calls:
+            await service.connect_client_credentials(target_of(toolset), connected_by="u-1")
+        else:
+            with pytest.raises(BadRequestError, match="only a toolset an admin owns"):
+                await service.connect_client_credentials(target_of(toolset), connected_by="u-1")
+    finally:
+        await service.aclose()
+    assert len(mock_oauth_mcp.state.token_requests) == calls

@@ -32,6 +32,7 @@ from primer.common.error_codes import safe_code
 from primer.common.origin import origin_of
 from primer.common.secret_box import SecretBox, SecretBoxError
 from primer.int.storage_provider import StorageProvider
+from primer.model.access import Access
 from primer.model.except_ import BadRequestError, ConfigError, ConflictError, PrimerError, ProviderError
 from primer.model.mcp_oauth import ClientAuthMethod, ClientSource, McpOAuthClient, McpOAuthPendingSignIn, McpOAuthTokenSet, McpSignInRequiredError
 from primer.model.provider import HttpConfig, McpConfig, OAuthConfig, Toolset, ToolsetProviderType, TransportType
@@ -101,21 +102,13 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-def _calls_for(target: OAuthTarget) -> AbstractContextManager[None]:
-    """OAuth calls for ``target``: its MCP host and configured token endpoint are reached directly; any other host the
-    server names passes the private-destination guard (:mod:`primer.toolset.oauth.egress`).
-    """
-    oauth = target.oauth
-    return egress.calls_for(target.server_url, oauth.token_endpoint if oauth.grant == "client_credentials" else None)
-
-
 def _for_its_target(method: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]:
-    """Run a service method whose first argument after ``self`` is an :class:`OAuthTarget` inside :func:`_calls_for` that target."""
+    """Run a service method whose first argument after ``self`` is an :class:`OAuthTarget` inside ``_calls_for`` that target."""
     @functools.wraps(method)
     async def run(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-        target = args[1]
-        assert isinstance(target, OAuthTarget)
-        with _calls_for(target):
+        service, target = args[0], args[1]
+        assert isinstance(service, ToolsetOAuthService) and isinstance(target, OAuthTarget)
+        with service._calls_for(target):
             return await method(*args, **kwargs)
     return run
 
@@ -144,6 +137,7 @@ class OAuthTarget:
     headers: dict[str, str]
     user_id: str | None = None
     key: str | None = None
+    access: Access | None = None
 
     @classmethod
     def from_toolset(cls, toolset: Toolset, person: Person) -> OAuthTarget | None:
@@ -156,7 +150,8 @@ class OAuthTarget:
         if http_config.oauth.grant == "authorization_code" and person.role != "system":
             user_id = person.user_id
             key = token_key(toolset.id, user_id) if user_id else None
-        return cls(toolset_id=toolset.id, server_url=str(http_config.url), oauth=http_config.oauth, headers=headers, user_id=user_id, key=key)
+        return cls(toolset_id=toolset.id, server_url=str(http_config.url), oauth=http_config.oauth, headers=headers, user_id=user_id, key=key,
+                   access=toolset.access)
 
     @property
     def per_user(self) -> bool:
@@ -301,6 +296,20 @@ class ToolsetOAuthService:
         """The store the service reads and writes (sealing with the service's key)."""
         return self._store
 
+    def _calls_for(self, target: OAuthTarget) -> AbstractContextManager[None]:
+        """OAuth calls for ``target``: its MCP host and configured token endpoint are reached the way its MCP calls are
+        (guarded unless an admin authored the toolset); any other host the server names passes the private-destination
+        guard (:mod:`primer.toolset.oauth.egress`).
+        """
+        async def trusted() -> bool:
+            from primer.toolset.mcp_egress import author_is_trusted
+
+            return await author_is_trusted(self._sp, target.toolset_id, target)
+
+        oauth = target.oauth
+        token_endpoint = oauth.token_endpoint if oauth.grant == "client_credentials" else None
+        return egress.calls_for(target.server_url, token_endpoint, trusted=trusted)
+
     async def aclose(self) -> None:
         """Let the refreshes in flight store their answers (bounded), then close the HTTP client the service made (one handed in is the caller's)."""
         if self._inflight:
@@ -425,7 +434,7 @@ class ToolsetOAuthService:
             logger.warning("MCP toolset %s: the pending sign-in cannot be read with the current encryption key", toolset_id)
             raise SignInError("exchange_failed", toolset_id) from None
         try:
-            with _calls_for(target):
+            with self._calls_for(target):
                 grant = await protocol.exchange_code(
                     token_endpoint=pending.token_endpoint, client=client, code=code, redirect_uri=pending.redirect_uri, code_verifier=verifier,
                     resource=pending.resource, http=self._http, now=now,
@@ -538,7 +547,7 @@ class ToolsetOAuthService:
             logger.info("MCP toolset %s: %d pending sign-in(s) ended by the disconnect", toolset.id, dropped)
         row = await self._row(target)
         if row is not None:
-            with _calls_for(target):
+            with self._calls_for(target):
                 revoked = await self._revoke(target, row)
             await self._store.delete_tokens(target.key)
             logger.info("MCP toolset %s: disconnected (revoked at the authorization server: %s)", toolset.id, revoked)
