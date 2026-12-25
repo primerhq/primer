@@ -127,7 +127,7 @@ class TestRegistry:
 
 
 class TestIsFreshInstall:
-    """Core review finding 5: "fresh" is decided from the data, never from the bootstrap marker alone (real SQLite)."""
+    """"fresh" is decided from the data, never from the bootstrap marker alone (real SQLite)."""
 
     async def test_an_empty_database_is_fresh(self, sp: StorageProvider) -> None:
         assert await is_fresh_install(sp) is True

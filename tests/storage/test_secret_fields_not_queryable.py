@@ -1,12 +1,13 @@
 """A field that holds a secret cannot be searched, sorted or sought through a cursor, on both backends.
 
-A row is stored with its secrets in clear (``dump_for_storage``) and served masked, so a predicate / sort key / cursor seek key on such a field
-compares against the clear value the read hides. The classifier that refuses those paths is :mod:`primer.storage.secret_fields`; these tests pin:
+A row is stored with its secrets in clear and served masked, so a predicate / sort key / cursor seek key on such a field
+compares against the clear value the read hides. The classifier that refuses those paths is
+:mod:`primer.storage.secret_fields`; these tests pin:
 
 * ``find`` with a predicate on a secret-bearing field is refused (422 ``validation-error``);
 * ``order_by`` on a secret-bearing field is refused;
-* a cursor from the server still pages every row once, and a cursor whose keys do not match the request's ``order_by`` is refused;
-* a cursor whose seek value has the wrong type for an allowed, non-secret key is refused as a bad cursor on both backends (not a Postgres 5xx);
+* a cursor whose seek value has the wrong type for an allowed, non-secret key is refused as a bad cursor on both
+  backends;
 * plain fields keep working, on SQLite and (when gated) Postgres.
 """
 

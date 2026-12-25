@@ -1,4 +1,4 @@
-"""Postgres: an event committed out of id order is delivered, not skipped (core review finding 2). Runs only against a live database.
+"""Postgres: an event committed out of id order is delivered, not skipped. Runs only against a live database.
 
 Event ids come from a sequence taken at INSERT. Transaction A inserts event N and stays open; transaction B inserts N+1 and commits; a dispatcher
 tick sees only N+1. The cursor must not pass N: when A commits, N is delivered before N+1.

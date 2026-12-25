@@ -167,7 +167,7 @@ async def test_atomic_upsert_inside_a_rolled_back_transaction_is_undone(
     self._sp.connection.commit() UNCONDITIONALLY, so an upsert issued
     inside an enclosing transaction() would commit itself immediately and
     survive that transaction's later rollback - a silent mis-commit
-    through the exact interleave 01a070ea describes. Post-fix, the
+    through the exact interleave the guard describes. Now the
     upsert defers to _write_guard's should_commit=False inside an owned
     transaction, so a rollback of the enclosing unit must undo it too."""
     store = CorrelationStore(provider)

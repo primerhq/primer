@@ -1,4 +1,4 @@
-"""The Postgres CRUD event writer names the acting person (access-control plan P5 Task 1, Decision 9): the twin of
+"""The Postgres CRUD event writer names the acting person: the twin of
 ``tests/events/test_event_attribution.py``'s SQLite cases.
 
 A create, update and delete under ``acting_as(person)`` append events whose actor is ``user:<user id>``; with nobody acting, or the system person,

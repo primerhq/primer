@@ -1,4 +1,4 @@
-"""``field IN IdsOf(model, where)``: the semi-join both SQL backends render (perf plan Task 4 stage B, finding H1).
+"""``field IN IdsOf(model, where)``: the semi-join both SQL backends render.
 
 ``IN (SELECT id FROM <model's table> WHERE <where>)``: the id set stays in the database, so SQLite binds no id (no bound-variable limit) and
 Postgres ships no id array. The binds of the subquery sit in text order among the others, in ``find`` (both page kinds and the COUNT),

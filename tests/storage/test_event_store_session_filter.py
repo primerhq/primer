@@ -1,4 +1,4 @@
-"""The event store's ``session_id`` filter on ``read_after`` (review 2026-11-23 X2.2, the L 2.8 follow-up).
+"""The event store's ``session_id`` filter on ``read_after``.
 
 The session-scoped scans are bounded by the session's own events (the ``(session_id, id)`` index), not by wall-clock
 time: every store applies the filter in SQL (or its in-memory equivalent), conjunctively with the other ``read_after``

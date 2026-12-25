@@ -1,6 +1,6 @@
 """Unit tests for the secret-field classifier (``primer/storage/secret_fields.py``).
 
-The rule (ticket 01a1212a, extended by the #721 review): a TOP-LEVEL field holds a secret when its type tree carries a masked type ANYWHERE
+The rule: a TOP-LEVEL field holds a secret when its type tree carries a masked type ANYWHERE
 (lists, dicts, nested models, unions, Optional), not only when the field itself is ``SecretStr`` / a masked URL. A masked type is a pydantic
 secret (``SecretStr`` / ``SecretBytes`` / ``Secret[...]``) or a value whose serializer reads the dump context (the masked URLs; a
 ``@field_serializer``; a self-serializing model). A serializer that cannot see the context serves what it stores, so it does not count.

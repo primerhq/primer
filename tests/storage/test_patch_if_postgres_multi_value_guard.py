@@ -1,13 +1,11 @@
 """A multi-valued ``patch_if`` guard is re-checked against the row a concurrent writer committed, on a live Postgres.
 
-Writer A moves the row inside an open transaction, so it holds the row lock; writer B's ``patch_if`` (through
-``patch_if_checked``, the drift tripwire) blocks on that lock; A commits. Under READ COMMITTED, Postgres then re-checks B's
-WHERE against A's committed version (EvalPlanQual) and applies or refuses B on THAT version. A ``where`` list compiled as
-``(data -> f) IN (SELECT jsonb_array_elements($n))`` is planned as a semi-join, and the re-check reuses the one list element
-the first pass matched instead of the whole list: a row A moved to ANOTHER allowed value was refused, and
-``patch_if_checked`` then logged an ERROR and counted ``storage_cas_drift_total`` (the signal for a guard that can never
-apply) for a write that should simply have applied. The in-memory fake and SQLite have no such re-check, so this runs on
-Postgres only (gate: ``PRIMER_TEST_POSTGRES_URL``, see ``tests/pg_gate.py``), with two real connections and a real row lock.
+Writer A moves the row inside an open transaction, so it holds the row lock; writer B's ``patch_if`` blocks on that
+lock; A commits. Under READ COMMITTED, Postgres re-checks B's WHERE against A's committed version (EvalPlanQual). A
+``where`` list compiled as ``(data -> f) IN (SELECT jsonb_array_elements($n))`` is planned as a semi-join, and the
+re-check reuses the one list element the first pass matched instead of the whole list: a row A moved to ANOTHER allowed
+value was refused. The in-memory fake and SQLite have no such re-check, so this runs on Postgres only (gate:
+``PRIMER_TEST_POSTGRES_URL``).
 """
 
 from __future__ import annotations

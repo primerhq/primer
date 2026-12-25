@@ -1,16 +1,13 @@
 """A stored row that no longer decodes into the model: classified, and never naming the stored values.
 
-Ticket 01a1261f-07e0: a stored row whose shape no longer validates (stored-shape drift, or a hand edit)
-raised a raw pydantic ``ValidationError`` out of the storage read paths -- escaping every error arm
-(a bare 500 with the generic detail) and naming the stored values (pydantic's text carries the input,
-and the input is the stored document: a Base URL with its password, a config with its key; the same
-leak the m008 migration's docstring records for the embedding-provider rows).
+A stored row whose shape no longer validates raised a raw pydantic ``ValidationError`` out of the storage read paths,
+escaping every error arm and naming the stored values (pydantic's text carries the input, and the input is the stored
+document: a Base URL with its password, a config with its key).
 
-The backends now classify the decode failure as ``primer.model.except_.RowDecodeError`` (a
-``PrimerError``: 500 ``/errors/internal`` through the base row). The message names the model and the
-row id and NEVER the stored values; the decode failure is kept on ``cause`` for the server-side
-traceback only. ``patch_if`` stays exempt: its unreadable document is the caller's own patch, reported
-as the raw ``ValidationError``, as itself (pinned by the patch error-type tests).
+The backends now classify the decode failure as ``primer.model.except_.RowDecodeError`` (a ``PrimerError``: 500
+``/errors/internal``). The message names the model and the row id and NEVER the stored values; the decode failure is
+kept on ``cause`` for the server-side traceback only. ``patch_if`` stays exempt: its unreadable document is the caller's
+own patch, reported as the raw ``ValidationError``.
 """
 
 from __future__ import annotations

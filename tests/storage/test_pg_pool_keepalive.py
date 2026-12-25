@@ -1,18 +1,13 @@
 """TCP keepalive for the asyncpg pools built from PoolConfig.
 
-An idle LISTEN connection sends no packets, so when its peer vanishes without a
-FIN or RST (a conntrack or NAT timeout, a partition) nothing ever notices: the
-socket never errors, asyncpg's termination listener never fires, and the
-watcher parks on a dead connection for good. Kernel keepalive turns that into an
-ordinary connection loss within ``idle + interval * count`` seconds, and its
-probes also keep a 24h conntrack entry alive.
+An idle LISTEN connection sends no packets, so when its peer vanishes without a FIN or RST nothing ever notices: the
+socket never errors and the watcher parks on a dead connection for good. Kernel keepalive turns that into an ordinary
+connection loss within ``idle + interval * count`` seconds.
 
-asyncpg exposes no keepalive option, so the pool's ``init`` hook sets the socket
-options through ``Connection._transport``. These tests drive that hook with a
-fake socket: the options it sets, and every way it must degrade (a platform
-without the options, a changed asyncpg, a failing setsockopt) without ever
-failing pool creation and while warning ONCE per pool. The real-socket
-read-back is in test_postgres_tcp_keepalive_live.py.
+asyncpg exposes no keepalive option, so the pool's ``init`` hook sets the socket options through
+``Connection._transport``. These tests drive that hook with a fake socket: the options it sets, and every way it must
+degrade without ever failing pool creation and while warning ONCE per pool. The real-socket read-back is in
+test_postgres_tcp_keepalive_live.py.
 """
 
 from __future__ import annotations

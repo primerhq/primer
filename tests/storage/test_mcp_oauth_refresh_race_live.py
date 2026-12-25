@@ -1,15 +1,13 @@
-"""Two server processes refresh one rotating refresh token at once, on a live Postgres (plan 07, Task 8; master Review Focus 3; plan Review Focus 1).
+"""Two server processes refresh one rotating refresh token at once, on a live Postgres.
 
-Each process is a ``ToolsetOAuthService`` over its own ``PostgresStorageProvider`` (its own connection pool) on one throwaway schema, with its own HTTP
-client and lease owner. The token endpoint is an ``httpx.MockTransport`` handler that rotates refresh tokens (each works once: a reused one answers
-``400 invalid_grant``), counts the exchanges and answers slowly, so the callers of both processes overlap for real. The in-memory fake of
-``tests/toolset/oauth/test_service_refresh.py`` never interleaves two awaits on the database; only this file shows the lease holds when the callers are
-different connections.
+Each process is a ``ToolsetOAuthService`` over its own ``PostgresStorageProvider`` (its own connection pool) on one
+throwaway schema. The token endpoint is an ``httpx.MockTransport`` handler that rotates refresh tokens (each works once:
+a reused one answers ``400 invalid_grant``) and answers slowly, so the callers overlap for real. The in-memory fake
+never interleaves two awaits on the database; only this file shows the lease holds when the callers are different
+connections.
 
-Expected, round after round: ONE exchange, every caller gets the new access token, the stored refresh token is the rotated one, the toolset stays
-connected and the lease is released.
-
-Gate: ``PRIMER_TEST_POSTGRES_URL`` (see ``tests/pg_gate.py``); the schema is a throwaway one, dropped afterwards.
+Expected, round after round: ONE exchange, every caller gets the new access token, the stored refresh token is the
+rotated one, the toolset stays connected and the lease is released. Gate: ``PRIMER_TEST_POSTGRES_URL``.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-"""The GIN index on the derived ``access.members`` tokens (access control, plan Task 4).
+"""The GIN index on the derived ``access.members`` tokens.
 
-The list queries filter on ``members CONTAINS <token>`` (Task 3's
+The list queries filter on ``members CONTAINS <token>`` the
 ``visible_predicate`` emits exactly this), so each of the five owned tables
 carries a GIN index on ``data->'access'->'members'``. Two layers, the shape of
 ``test_postgres_hot_indexes.py``:

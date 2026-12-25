@@ -1,27 +1,10 @@
 """Concurrency-safety tests for SQLite multi-write transactions.
 
-The SQLite backend uses ONE shared aiosqlite connection for every
-``Storage`` handle, the claim engine, the scheduler, and every concurrent
-request. ``SqliteStorageProvider.transaction()`` groups a multi-write unit
-(used by :class:`~primer.knowledge.document_service.DocumentService`) into
-one atomic BEGIN..COMMIT.
-
-These tests pin the invariants the transaction MUST satisfy on that shared
-connection:
-
-1. A successful transaction commits BOTH its writes.
-2. A failed transaction rolls back BOTH its writes.
-3. An UNRELATED write by another coroutine, interleaved between the
-   transaction's two writes, is NEVER (a) lost when the transaction rolls
-   back, (b) silently captured into the transaction, nor (c) made to raise
-   a spurious "not re-entrant" error. Unrelated writes keep their own
-   independent durability.
-4. Two concurrent transactional units do not corrupt each other or raise a
-   spurious re-entrancy error.
-
-The interleaving is made deterministic by pausing the transaction at an
-``await`` point between its first and second write (via an injected
-``asyncio.Event``) so the competing write is scheduled "in the middle".
+The SQLite backend uses ONE shared aiosqlite connection for every ``Storage`` handle. ``transaction()`` groups a
+multi-write unit into one atomic BEGIN..COMMIT. These tests pin: a successful transaction commits both writes; a failed
+one rolls back both; an unrelated interleaved write is never lost, captured or made to raise; two concurrent
+transactional units do not corrupt each other. The interleaving is made deterministic by pausing the transaction at an
+``await`` point between its two writes.
 """
 
 from __future__ import annotations
@@ -257,21 +240,11 @@ async def test_offset_count_and_page_are_one_snapshot(
     assert after.length == 7
 
 
-# ===========================================================================
-# 01a06cb3: a failed standalone write must not leave an implicit
-# transaction open on the shared connection.
+# A failed standalone write must not leave an implicit transaction open on the shared connection.
 #
-# aiosqlite's default isolation_level opens an IMPLICIT transaction on the
-# first DML statement. _write_guard's standalone branch used to yield the
-# caller straight through with no except: a write that failed before its
-# own commit() (a UNIQUE violation -> the expected ConflictError dedup
-# path, a plain bug, or a CancelledError landing between execute and
-# commit) left that implicit transaction open, untracked by _txn_task
-# (only transaction()/read_snapshot() set that). The very next
-# read_snapshot -- ANY unrelated paginated read on the shared connection,
-# not just a retry of the same write -- then failed its own BEGIN with
-# "cannot start a transaction within a transaction".
-# ===========================================================================
+# aiosqlite's default isolation_level opens an IMPLICIT transaction on the first DML statement. The standalone branch of
+# _write_guard used to yield straight through with no except: a write that failed before its own commit() left that
+# implicit transaction open, untracked. The very next read_snapshot then failed its own BEGIN.
 
 
 async def test_duplicate_create_conflict_does_not_wedge_the_connection(
@@ -397,23 +370,12 @@ async def test_failing_create_inside_transaction_rolls_back_cleanly(
 async def test_txn_catch_and_continue_keeps_the_prior_write_in_the_same_unit(
     provider: SqliteStorageProvider,
 ) -> None:
-    """Discriminates a CORRECT guard-level fix from a WRONG one that also
-    rolls back in the reentrant branch.
+    """Discriminates a CORRECT guard-level fix from a WRONG one that also rolls back in the reentrant branch.
 
-    The previous test (exception propagates out of the whole
-    transaction() block) can't tell the two apart: either way the
-    transaction rolls back once the exception escapes it, so both an
-    unscoped fix and a wrongly-reentrant one produce the same observable
-    result there. This test instead CATCHES the failing create()'s
-    ConflictError INSIDE the transaction body and continues -- exactly
-    the shape a caller doing conditional/idempotent writes inside one
-    atomic unit would use. If _write_guard's reentrant (yield False)
-    branch wrongly rolled back on its own, write A would be silently
-    destroyed the instant create() B fails, before the caller's except
-    even runs -- and the subsequent commit() would only ever have B to
-    commit. The correct fix leaves the reentrant branch untouched: the
-    failed statement's error surfaces to the caller, who decides what to
-    do with it, and the transaction commits whatever is left in it.
+    This test CATCHES the failing create()'s ConflictError INSIDE the transaction body and continues. If _write_guard's
+    reentrant branch wrongly rolled back on its own, write A would be silently destroyed the instant create() B fails.
+    The correct fix leaves the reentrant branch untouched: the failed statement's error surfaces to the caller, who
+    decides what to do, and the transaction commits whatever is left in it.
     """
     from primer.model.except_ import ConflictError
 

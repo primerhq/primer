@@ -1,20 +1,13 @@
-"""A click and a batch from two processes both land on a live Postgres (pivot P5, Task 8; plan Review Focus 5).
+"""A click and a batch from two processes both land on a live Postgres.
 
-Two pods write one session's canvas: an API pod records a user's click while a worker applies the agent's batch. Every write is a
-``patch_if`` fenced on the ``rev`` and ``event_seq`` it read, so whichever lands second is REJECTED by the database, reads the row the
-first one wrote and decides again. The in-memory fake serialises its writers (nothing it does yields between a read and the write), so
-only a real database shows that this holds: two ``PostgresStorageProvider``s on one throwaway schema stand for the two pods (two
-pools), and a barrier makes both read the row before either writes, so the collision is certain, not likely.
+Two pods write one session's canvas: an API pod records a user's click while a worker applies the agent's batch. Every
+write is a ``patch_if`` fenced on the ``rev`` and ``event_seq`` it read, so whichever lands second is REJECTED by the
+database and decides again. Two ``PostgresStorageProvider``s on one throwaway schema stand for the two pods, and a
+barrier makes both read the row before either writes.
 
-The record rule runs here too: an API pod's operator batch, written outside a turn, reserves the next seq of the
-session log on the ``WorkspaceSession`` row guarded on the turn NOT running, while a worker pod flips that row to running for a turn
-(``primer.session.dispatch._flip_to_running``, guarded on the status only). The database orders the two fenced writes: a flip first
-makes the reservation fail and the record is skipped; a reservation first leaves the flip to land on a row whose ``last_seq`` already
-holds the record's seq, so the turn numbers its records after it. In that order the record is appended after the turn began: the
-residual Task 24's canvas.md documents (a console tailing with ``after_seq`` meets it only when it refetches).
-
-Gate: ``PRIMER_TEST_POSTGRES_URL`` (see ``tests/pg_gate.py``). The tests skip without it and fail in the CI Postgres lane, where
-``PRIMER_REQUIRE_POSTGRES_TESTS=1``.
+The record rule runs here too: an API pod's operator batch reserves the next seq guarded on the turn NOT running, while
+a worker pod flips that row to running. The database orders the two fenced writes: a flip first makes the reservation
+fail; a reservation first leaves the flip to land on a row whose ``last_seq`` holds the seq.
 """
 
 from __future__ import annotations

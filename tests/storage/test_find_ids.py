@@ -1,4 +1,4 @@
-"""``Storage.find_ids``: ``(id, access)`` of every match, ordered by id, keyset-paged (perf plan Task 4, stage A)."""
+"""``Storage.find_ids``: ``(id, access)`` of every match, ordered by id, keyset-paged."""
 from __future__ import annotations
 
 import pytest
