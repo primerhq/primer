@@ -228,7 +228,7 @@ def gate_is_decided(session: Any, gate: dict[str, Any]) -> bool:
 
 def undecided_pending_gates(session: Any) -> list[dict[str, Any]]:
     """The pending entries of ``session``'s park that a person can still decide: :func:`enumerate_pending_gates` less every
-    :func:`gate_is_decided` one. What every pending read offers (ticket 01a16ca6).
+    :func:`gate_is_decided` one. What every pending read offers.
 
     An ended session offers none: an end without a worker keeps the park on the row."""
     if getattr(session, "status", None) == SessionStatus.ENDED:
