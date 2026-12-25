@@ -1,25 +1,8 @@
 """OpenRouter LLM adapter.
 
-OpenRouter (https://openrouter.ai) is a unified gateway to 300+ LLMs
-exposing a drop-in OpenAI-compatible /chat/completions endpoint. This
-adapter wraps the openai Python SDK with three OpenRouter-specific
-defaults:
-
-1. A fixed ``base_url`` pointing at https://openrouter.ai/api/v1.
-2. Optional ``X-Title`` and ``HTTP-Referer`` headers from the config
-   for OpenRouter's app attribution surface.
-3. The catalogue is fetched only by the discovery REST route (see
-   :func:`_discover_openrouter_models` below), never at agent dispatch;
-   which models are reachable is expressed by ModelProfile rows.
-
-Token counts are approximate. :meth:`OpenRouterLLM.count_tokens` falls
-back to ``tiktoken``'s ``cl100k_base`` (same as :class:`OpenChatLLM`).
-OpenRouter routes to many upstream providers whose native tokenisers
-differ; the counts are used in primer for context-window warning
-banners, not for billing, so the approximation is acceptable.
-
-Spec: docs/superpowers/specs/2026-06-04-openrouter-llm-provider-design.md
-"""
+OpenRouter (https://openrouter.ai) is a unified gateway to 300+ LLMs behind a
+drop-in OpenAI-compatible endpoint. This adapter wraps the openai SDK with a
+fixed ``base_url`` and optional attribution headers."""
 
 from __future__ import annotations
 
@@ -77,7 +60,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # What primer.llm._reasoning.openrouter_extended emits: OpenRouter's
 # ``reasoning`` object, which is not a parameter of the openai SDK's chat
-# ``create()``, so it travels in the request body. The wire's catalogue (Task 1)
+# ``create()``, so it travels in the request body. The wire's catalogue
 # names every accepted key; the shared Chat Completions keys are SDK parameters,
 # the extras below travel in ``extra_body``.
 _BODY_KEYS: frozenset[str] = frozenset(
@@ -112,10 +95,8 @@ def _extract_extended_kwargs(
 def _attribution_headers(config: OpenRouterConfig) -> dict[str, str]:
     """Build the OpenRouter attribution header dict from a config.
 
-    Returns an empty dict when neither attribution field is set so the
-    caller can pass ``headers or None`` to clients that treat empty
-    dicts as "send no extra headers".
-    """
+    Returns an empty dict when neither attribution field is set so the caller
+    can pass ``headers or None``."""
     headers: dict[str, str] = {}
     if config.app_name:
         headers["X-Title"] = config.app_name
@@ -189,11 +170,7 @@ class OpenRouterLLM(LLM):
         messages: list[Message],
         tools: list[Tool] | None = None,
     ) -> int:
-        """Approximate via tiktoken cl100k_base; same path OpenChatLLM uses.
-
-        Counts are approximate for non-OpenAI upstreams; used by primer
-        for context-window warning banners, not for billing.
-        """
+        """Approximate via tiktoken cl100k_base."""
         return (
             await self.count_tokens_detailed(
                 model=model, messages=messages, tools=tools,
@@ -378,10 +355,8 @@ class OpenRouterLLM(LLM):
     async def aclose(self) -> None:
         """Close the openai SDK client (httpx pool). Idempotent.
 
-        :class:`OpenChatLLM` does not close its client today; this
-        adapter explicitly does so the cached registry entry releases
-        its connection pool when invalidated.
-        """
+        This adapter explicitly closes it so the cached registry entry releases its
+        connection pool when invalidated."""
         if self._client is not None:
             await self._client.close()
             self._client = None
@@ -392,29 +367,11 @@ async def _discover_openrouter_models(
 ) -> list[dict[str, Any]]:
     """Probe OpenRouter's ``GET /api/v1/models`` with the draft credentials.
 
-    Used by the discovery REST route powering the UI's *Fetch Models*
-    button: the operator types an API key into the new-provider form,
-    the route calls this helper, and the response populates the model
-    picker.
-
-    Returns a list of dicts (one per upstream model) with:
-
-    - ``id``: the slug (e.g. ``anthropic/claude-3.5-sonnet``).
-    - ``name``: human-readable name; defaults to ``id`` if upstream omits.
-    - ``context_length``: context-window cap; ``None`` if upstream omits.
-    - ``input_price_per_million``: prompt cost per million tokens as a
-      string (OpenRouter's native shape); ``None`` if missing.
-    - ``output_price_per_million``: completion cost per million tokens
-      as a string; ``None`` if missing.
-    - ``modality``: e.g. ``"text"``, ``"text+image"``; defaults to
-      ``"text"`` (spec §6.2).
-
-    Uses a plain :class:`httpx.AsyncClient` rather than the openai SDK's
-    raw-GET path because the openai SDK requires a ``cast_to`` type and
-    can strip fields its strict typer does not recognise; the catalogue
-    payload carries OpenRouter-specific fields the SDK has never heard
-    of (``architecture``, ``pricing``, ``per_request_limits``, ...).
-    """
+    Live probe behind the UI's *Fetch Models* button. Returns one dict per model:
+    ``id``, ``name``, ``context_length`` (``None`` when omitted),
+    ``input_price_per_million`` / ``output_price_per_million`` (strings),
+    ``modality`` (defaults to ``"text"``). Uses a plain
+    :class:`httpx.AsyncClient`."""
     headers = {
         "Authorization": f"Bearer {draft_config.api_key.get_secret_value()}",
         **_attribution_headers(draft_config),

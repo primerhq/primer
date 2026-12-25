@@ -1,14 +1,10 @@
-"""The argv and the replayed-tail stdin of one claude CLI step (spec 6.2, 6.5).
+"""The argv and the replayed-tail stdin of one claude CLI step.
 
-Two pure builders; the adapter owns everything with a lifetime (the process,
-the bridge step, the timeouts):
-
-* :func:`build_argv` -- the stripped flag set, in the spec 6.2 argv order
-  (``--disable-slash-commands``: a message that is a known command name would
-  otherwise run it locally, never reaching the model).
-* :func:`tail_lines` -- the structured tail (the last user message, or the one
-  pending tool round) as stream-json lines for the CLI's stdin.
-"""
+Two pure builders; the adapter owns everything with a lifetime.
+:func:`build_argv`: the stripped flag set, in a fixed argv order
+(``--disable-slash-commands``: a message that is a known command name would
+otherwise run it locally, never reaching the model). :func:`tail_lines`: the
+structured tail as stream-json lines for the CLI's stdin."""
 
 from __future__ import annotations
 
@@ -59,8 +55,7 @@ def tail_lines(tail: Sequence[Message]) -> list[dict]:
     A user tail becomes one ``user`` line; a pending tool round becomes one
     ``assistant`` line (``tool_use`` blocks under the model-visible
     ``mcp__p__<alias>`` names, ids replayed through :func:`replay_tool_id`)
-    followed by one ``user`` line carrying every ``tool_result`` in call order.
-    """
+    followed by one ``user`` line carrying every ``tool_result`` in call order."""
     if tail and tail[0].role == "assistant":
         use_blocks: list[dict] = []
         for part in tail[0].parts:
@@ -105,15 +100,13 @@ def build_argv(
     effort: str | None,
     json_schema: dict | None,
 ) -> list[str]:
-    """The child's argv, in the spec 6.2 order.
+    """The child's argv, in a fixed order.
 
     The stripped flag set always (``--disable-slash-commands`` keeps a message
-    that is a known command name from running it locally instead of reaching
-    the model); then the bridge (when ``mcp_url`` is given: the MCP server
-    ``p`` at that URL, allowed by name), then the reasoning level (when
-    ``effort`` is set), then the structured-output schema (when ``json_schema``
-    is given).
-    """
+    that is a known command name from running it locally instead of reaching the
+    model); then the bridge (when ``mcp_url`` is given), then the reasoning level
+    (when ``effort`` is set), then the structured-output schema (when
+    ``json_schema`` is given)."""
     argv = [
         binary,
         "-p",

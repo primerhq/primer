@@ -1,11 +1,8 @@
 """Conservative character-heuristic token counter.
 
-Last-resort floor used when a provider-native counter is unavailable
-or fails. Roughly ``sum(len(text_serialisation)) / 4`` plus per-part
-overhead constants borrowed from
-:class:`primer.agent.compaction.CompactionStrategy._estimate_tokens`
-so the two estimators agree on order of magnitude.
-"""
+Last-resort floor used when a provider-native counter is unavailable or
+fails. Roughly ``sum(len(text_serialisation)) / 4`` plus per-part overhead
+constants."""
 
 from __future__ import annotations
 

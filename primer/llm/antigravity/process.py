@@ -1,36 +1,13 @@
 """The antigravity child process layer: one ``agy`` CLI run per model step.
 
-The child is spawned inside a private 0700 staging directory
-(``primer-ag-<worker pid>-*``) holding:
-
-* an isolated ``HOME`` (``home/``): only the operator's antigravity state is
-  staged into ``home/.gemini`` (the root files and the ``antigravity-cli``
-  files; a source that is not a regular file is refused, so a planted
-  symlink never leaves the staging), plus a fresh
-  ``.gemini/config/mcp_config.json`` that points the CLI's MCP server
-  ``p`` at this step's tool bridge;
-* a read-only working directory (``cwd/``, 0500): the step's agent markdown
-  (``.agents/agents/primer-step/agent.md``) and the tool gate
-  (``.agents/hooks.json``) are written there and chmod'd read-only BEFORE the
-  spawn, so the kernel backstops the child from mutating its own cwd. The
-  hook's deny marker (``$HOME/.primer-saw-tool``) is written inside the 0700
-  ``$HOME``, never the cwd;
-* ``stderr.log`` (a file, not a pipe: nobody drains it while the stream is
-  read) and ``child.json`` (``{"pid": int, "pgid": int}``) for the crash
-  sweep.
-
-``agy`` refreshes two staged files in place when it re-authenticates or
-re-resolves its state: ``oauth_creds.json`` and ``jetski_state.pbtxt``. On
-the way out, a CHANGED, non-empty regular file (a changed ``oauth_creds.json``
-must also still be valid JSON) is synced back to the operator's home, the
-same way the codex layer syncs a refreshed ``auth.json``; the original bytes
-are remembered at staging time.
-
-The child runs in its own session and process group (plus the Linux
-``prctl`` death signal when resolvable); the crash sweep
-(:func:`sweep_orphans`) owns only ``primer-ag`` directories and restores the
-0500 working directory to 0700 before the shared sweep removes it.
-"""
+The child runs in a private 0700 staging (``primer-ag-<worker pid>-*``): an
+isolated ``HOME`` (only the operator's antigravity state; a non-regular file
+is refused, so a planted symlink never leaves the staging), a fresh
+``mcp_config.json`` pointing MCP server ``p`` at the step's tool bridge, and
+a read-only 0500 ``cwd/`` with the agent markdown and the tool gate, chmod'd
+BEFORE the spawn. ``agy`` refreshes ``oauth_creds.json`` and
+``jetski_state.pbtxt`` in place; a CHANGED, non-empty regular file is synced
+back on the way out (a changed ``oauth_creds.json`` must also be valid JSON)."""
 
 from __future__ import annotations
 
@@ -123,19 +100,13 @@ def antigravity_child_env(
     *,
     fake_home: Path | None = None,
 ) -> dict[str, str]:
-    """The agy child environment: the shared scrubbed env, the OS keyring
-    D-Bus variables ``agy`` needs on Linux, and (when ``fake_home`` is
-    given) ``HOME`` pointed at the staging.
+    """The agy child environment: the shared scrubbed env, the OS keyring D-Bus
+    variables ``agy`` needs on Linux, and ``HOME`` pointed at the staging.
 
-    The OS keyring talks to the session bus over D-Bus; without the bus
-    address the CLI falls back to the keyring and hangs (or re-prompts)
-    mid-step. ``XDG_RUNTIME_DIR`` is forwarded when the worker has it, else
-    on Linux the canonical ``/run/user/<uid>`` is used when it exists and
-    belongs to this uid; ``DBUS_SESSION_BUS_ADDRESS`` is forwarded when set,
-    else derived from the runtime dir's ``bus`` socket when it exists.
-    Nothing else is invented: a child without a reachable bus runs
-    unauthenticated-free (the staged files are its credentials).
-    """
+    Without the session bus address the CLI falls back to the keyring and hangs
+    mid-step, so ``XDG_RUNTIME_DIR`` and ``DBUS_SESSION_BUS_ADDRESS`` are
+    forwarded when present, else derived from the canonical runtime dir when it
+    belongs to this uid."""
     extra: dict[str, str] = {}
     if "XDG_RUNTIME_DIR" in os.environ and os.environ["XDG_RUNTIME_DIR"]:
         extra["XDG_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
@@ -179,19 +150,11 @@ def _copy_regular(source: Path, destination: Path) -> bool:
 def build_step_hooks() -> dict[str, Any]:
     """The workspace ``.agents/hooks.json`` payload for one step.
 
-    Two hooks intercept every tool call cleanly without executing anything
-    inside ``agy``:
-
-    * ``PreToolUse`` (matcher ``*``): touches ``$HOME/.primer-saw-tool``
-      (the marker the PostInvocation hook reads; it lives in the 0700
-      ``$HOME``, never the read-only cwd) and answers the gate with
-      ``{"decision":"deny","reason":"primer"}`` -- the call is refused
-      inside the CLI, so no foreign tool ever executes;
-    * ``PostInvocation``: terminates the turn (``terminationBehavior:
-      terminate``) only when the marker exists, i.e. when a tool batch was
-      attempted; a turn with no tool call (non-tool text, a
-      ``--json-schema`` answer) finishes normally.
-    """
+    ``PreToolUse`` (matcher ``*``) touches ``$HOME/.primer-saw-tool`` (the
+    marker the PostInvocation hook reads; it lives in the 0700 ``$HOME``, never
+    the read-only cwd) and denies every call, so no foreign tool ever executes
+    inside the CLI. ``PostInvocation`` terminates the turn only when the marker
+    exists."""
     return {
         "primer-step-gate": {
             "PreToolUse": [
@@ -239,14 +202,9 @@ def build_step_agent_markdown(agent_markdown: str) -> str:
 def _sync_back(staged: Path, source: Path, initial_bytes: bytes | None, *, require_json: bool = False) -> None:
     """A file the CLI REFRESHED in place goes back to the operator's home.
 
-    Only when primer staged one (a home the CLI authenticated FROM: a
-    refresh the CLI performs is the operator's, not primer's), the staged
-    file is still there as a non-empty regular file (no symlink), its bytes
-    CHANGED and, for ``oauth_creds.json``, it still parses as JSON. The
-    write is atomic (a sibling temp file, ``os.replace``) and 0600; every
-    error is swallowed (the refresh then stays in the dead staging directory
-    and the next step re-stages the home as it is).
-    """
+    Only when primer staged one, the staged file is still there as a non-empty
+    regular file (no symlink), its bytes CHANGED and, for ``oauth_creds.json``,
+    it still parses as JSON."""
     if initial_bytes is None:
         return
     if staged.is_symlink() or not staged.is_file():
@@ -276,9 +234,7 @@ def _restore_cwd_modes(work_cwd: Path) -> None:
     """Best-effort 0700/0600 over ``work_cwd`` (and everything under it).
 
     A 0500 directory cannot be rmtree'd while it is still read-only (on any
-    platform), and neither can a 0400 file inside a non-writable directory:
-    the removal below only succeeds when the tree is writable again. Every
-    missing path is tolerated (the tree may already be gone)."""
+    platform), and neither can a 0400 file inside a non-writable directory."""
     for dirpath, _dirnames, filenames in os.walk(work_cwd):
         base = Path(dirpath)
         for name in filenames:
@@ -300,8 +256,8 @@ async def _cleanup(
     initial_jetski_bytes: bytes | None,
     initial_oauth_bytes: bytes | None,
 ) -> None:
-    """SIGKILL the child's group, sync the refreshed state files back to the
-    operator's home, and remove the staging directory."""
+    """SIGKILL the child's group, sync the refreshed state files back, and remove
+    the staging directory."""
     if proc is not None:
         await kill_process_group(proc)
     staged_gemini = tmp / "home" / ".gemini"
@@ -332,32 +288,16 @@ async def antigravity_step_process(
     pass_env: Sequence[str] = (),
     line_limit: int = _STREAM_LINE_LIMIT,
 ) -> AsyncIterator[tuple[asyncio.subprocess.Process, Path]]:
-    """Run one ``agy`` child for the lifetime of the ``async with`` block,
-    staged into a private 0700 directory.
+    """Run one ``agy`` child for the lifetime of the ``async with`` block, staged
+    into a private 0700 directory.
 
-    Creates ``tmp`` named ``primer-ag-<worker pid>-*`` holding ``home/``
-    (0700, the child's ``HOME``: the staged ``.gemini`` files, the fresh
-    ``config/mcp_config.json``) and ``cwd/`` (the child's working directory:
-    the ``.agents`` agent markdown and the tool gate, read-only 0500/0400 so
-    the child cannot write into it); resolves the operator's home with
-    :func:`resolve_source_gemini_home` and copies its root and
-    ``antigravity-cli`` files into the staging (0600 for the secrets, the
-    initial bytes of ``jetski_state.pbtxt`` and ``oauth_creds.json``
-    remembered); spawns ``argv`` in ``cwd`` in its own session and process
-    group (plus the Linux ``prctl`` death signal when resolvable) with the
-    scrubbed :func:`antigravity_child_env` environment (``HOME`` pointed at
-    the staging); and records ``child.json`` (``{"pid": int, "pgid":
-    int}``) for the crash sweep.
-
-    Yields ``(proc, tmp)``. On ANY way out of the block (normal return, an
-    error, a failed spawn, a cancel) the shielded cleanup SIGKILLs the whole
-    process group, syncs a refreshed ``oauth_creds.json`` (only: changed,
-    non-empty, valid JSON, staged FROM an existing one) and a refreshed
-    ``jetski_state.pbtxt`` (only: changed, non-empty) back to the operator's
-    home, restores the read-only ``cwd/`` to 0700 and removes ``tmp``.
-    ``line_limit`` is the child's stdout readline limit
-    (``_STREAM_LINE_LIMIT`` by default).
-    """
+    Stages the operator's files (0600 for the secrets, remembering initial bytes
+    of ``jetski_state.pbtxt`` and ``oauth_creds.json``), writes a fresh
+    ``config/mcp_config.json``, spawns ``argv`` in its own session and process
+    group with the scrubbed :func:`antigravity_child_env` environment, and yields
+    ``(proc, tmp)``. On ANY way out the shielded cleanup SIGKILLs the process
+    group, syncs the refreshed ``oauth_creds.json`` and ``jetski_state.pbtxt``
+    back, and removes ``tmp``."""
     tmp = Path(tempfile.mkdtemp(prefix=f"{TEMP_PREFIX}-{os.getpid()}-"))
     proc: asyncio.subprocess.Process | None = None
     source_home: Path | None = None
@@ -465,11 +405,8 @@ async def sweep_orphans(tmp_root: Path | None = None) -> int:
     """Clean up agy children of dead workers.
 
     Before the shared sweep removes a dead worker's ``primer-ag-<pid>-*``
-    directory, its read-only ``cwd`` tree (the 0500 directories and 0400
-    files) is restored to 0700/0600 (best effort, our uid only, no symlinks):
-    a read-only directory blocks the removal, and a leftover the sweep cannot
-    delete is a leak the next sweep retries.
-    """
+    directory, its read-only ``cwd`` tree (the 0500 directories and 0400 files)
+    is restored to 0700/0600 (best effort, our uid only, no symlinks)."""
     root = tmp_root if tmp_root is not None else Path(tempfile.gettempdir())
     try:
         entries = list(root.iterdir())

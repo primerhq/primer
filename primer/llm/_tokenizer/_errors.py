@@ -24,16 +24,10 @@ def promote_unclassified_4xx(error: PrimerError) -> PrimerError:
     """A bare ``ProviderError`` carrying a 4xx status is a rejected request.
 
     The SDK classifiers fall through to ``ProviderError`` for a status they have
-    no class for (413, 422, 402...). To the counter wrapper a bare ``ProviderError``
-    is an unexpected failure (``fallback_bug``, an ERROR with a traceback); a 4xx
-    is the request being refused, which is a deterministic rejection.
-
-    408 and 425 are the exception: they are not a refusal, they are "try again".
-    Left as rejections they would never be negative-cached and every count would
-    hit the endpoint again, so they map to the transient classes the wrapper
-    caches (``_RETRY_LATER``), whether they arrived bare or already filed under
-    ``BadRequestError``. An error of any other class is returned untouched.
-    """
+    no class for (413, 422, 402...); to the counter wrapper a 4xx is the request
+    being refused, a deterministic rejection. 408 and 425 are the exception:
+    "try again", mapped to the transient classes the wrapper caches
+    (``_RETRY_LATER``)."""
     status = getattr(error, "status_code", None)
     if type(error) not in (ProviderError, BadRequestError) or status is None:
         return error

@@ -5,10 +5,8 @@ interface (:mod:`primer.model.chat`) onto the Ollama ``client.chat``
 streaming surface.
 
 Targets local or remote Ollama HTTP servers. Supports text + inline
-images. Does not support tool_choice (Ollama doesn't expose one) —
+images. Does not support tool_choice (Ollama doesn't expose one):
 caller-supplied tool_choice is silently dropped with a DEBUG log.
-
-See spec at ``docs/superpowers/specs/2026-04-26-ollama-llm-design.md``.
 """
 
 from __future__ import annotations
@@ -281,11 +279,9 @@ def _build_options_and_kwargs(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build (options_dict, top_level_kwargs) for Ollama's chat().
 
-    The wire's catalogue (Task 1) names the accepted extended keys: the
-    options keys land in Ollama's ``options`` dict, the top-level ones
-    (``keep_alive``, ``think``) in the request itself. Dropped keys go
-    through ``warn_dropped``.
-    """
+    The wire's catalogue names the accepted extended keys: the options keys land
+    in Ollama's ``options`` dict, the top-level ones (``keep_alive``, ``think``)
+    in the request itself."""
     options: dict[str, Any] = {}
     if temperature is not None:
         options["temperature"] = temperature
@@ -484,11 +480,7 @@ class OllamaLLM(LLM):
         messages: list[Message],
         tools: list[Tool] | None = None,
     ) -> TokenCount:
-        """A local HF tokenizer when one is cached for this model, else it raises.
-
-        Runs on the dedicated counter executor, never the Hub (see
-        ``_tokenizer/hf.py``); ``exact=False``, the tokenizer is a stand-in.
-        """
+        """A local HF tokenizer when one is cached for this model, else it raises."""
         return await run_counter(
             count_tokens_hf_detailed, model=model, messages=messages, tools=tools,
         )

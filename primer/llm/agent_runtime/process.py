@@ -1,33 +1,10 @@
 """Generic agent-runtime child process layer.
 
 Helpers for adapters that run a CLI step in a short-lived child process. The
-adapter supplies its own directory prefix, files, environment and arguments.
-
-Three guarantees:
-
-1. The child gets a MINIMAL environment (:func:`child_env`): a fixed allowlist plus
-   the operator-named ``pass_env`` names plus the provider-named ``extra`` entries,
-   nothing else, so a worker holding database or proxy credentials does not leak
-   them to a process it shells out to.
-2. The child runs in its own session and process group (``primer.common.process_group``)
-   with its temp directory recorded, so normal exit, a Stop, a timeout or a cancel all
-   funnel into ONE cleanup: SIGKILL the whole group, then remove the directory. The
-   cleanup is shielded (``primer.common.shielded``), so it survives the caller being
-   cancelled a second time while it runs. On Linux the child also asks the kernel
-   (``prctl(PR_SET_PDEATHSIG, SIGKILL)``, when the parent could resolve ``prctl``)
-   to kill it if the WORKER dies first, without waiting for the crash sweep.
-3. A crashed worker (killed -9, power loss) leaves its temp directory behind.
-   :func:`sweep_orphans` is the backstop: at worker start it removes
-   ``<prefix>-<pid>-*`` directories whose worker pid is gone, killing the
-   process group the directory's ``child.json`` records when the record is
-   usable. It trusts only a directory it can verify is its own (a 0700
-   directory of the sweep's uid, no symlink): a directory WITHOUT a usable
-   record is still deleted (the normal crash-between-mkdtemp-and-write case),
-   while a directory with a TAMPERED record (a symlinked or foreign
-   ``child.json``, or a record pointing at the sweep's own group) is neither
-   killed nor deleted, so a name planted in the shared temp root cannot steer
-   the sweep at a foreign process group.
-"""
+child gets a MINIMAL environment (:func:`child_env`) so a worker holding
+credentials does not leak them, runs in its own session and process group so
+every exit funnels into ONE shielded cleanup, and asks the kernel (PDEATHSIG)
+to kill it if the worker dies first."""
 
 from __future__ import annotations
 
@@ -76,11 +53,8 @@ def _resolve_pdeathsig() -> Callable[[], None] | None:
     cannot be resolved (off Linux, or no ``prctl`` symbol).
 
     A forked child must not dlopen (unsafe mid-fork, and a named ``libc.so.6``
-    does not exist on musl), so ``ctypes.CDLL(None)`` -- the process's own global
-    handle -- is used here, in the parent. The returned hook calls only the
-    already-bound function and tolerates failure: a death signal that could not be
-    set is not fatal, the crash sweep is the backstop.
-    """
+    does not exist on musl), so ``ctypes.CDLL(None)`` is used here, in the
+    parent. The hook tolerates failure: the crash sweep is the backstop."""
     if not sys.platform.startswith("linux"):
         return None
     try:
@@ -139,24 +113,11 @@ async def child_process(
     """Run one agent-runtime child for the lifetime of the ``async with`` block.
 
     Creates a 0700 temp directory named ``<prefix>-<worker pid>-*`` holding the
-    ``files`` (name to text, e.g. the system prompt's ``system.md``) and, once
-    the child is up, ``child.json`` (``{"pid": int, "pgid": int}``); spawns
-    ``argv_without_tmp(tmp)`` IN THAT DIRECTORY (spec 6.2 step 2: the temp dir
-    is the child's working directory) in its own session and process group
-    (plus the Linux ``prctl`` death signal when resolvable); and, on ANY way out
-    of the block (normal return, an error, a failed spawn, a cancel), kills the
-    whole process group and removes the directory. The cleanup runs shielded, so
-    a second cancel of the caller cannot leave it half done. ``line_limit`` is
-    the child's stdout readline limit (``_STREAM_LINE_LIMIT`` by default).
-
-    The child's stderr goes to ``stderr.log`` in the temp dir (a file, not a
-    pipe): nobody drains pipes while a stream is being read, so a chatty child
-    would block after ~64 KiB; the file is quoted via :func:`read_stderr_tail`.
-    Stdin and stdout stay pipes; the provider reads stdout.
-
-    ``argv_without_tmp`` receives the temp directory so the caller can point its
-    ``--system-prompt-file`` (and any other path it needs) at it.
-    """
+    ``files`` and, once the child is up, ``child.json`` (``{"pid": int, "pgid":
+    int}``); spawns ``argv_without_tmp(tmp)`` IN THAT DIRECTORY in its own session
+    and process group; on ANY way out kills the whole process group and removes
+    the directory, shielded so a second cancel cannot leave it half done. The
+    child's stderr goes to ``stderr.log`` (a file, not a pipe)."""
     _require_leaf_name(prefix)
     tmp = Path(tempfile.mkdtemp(prefix=f"{prefix}-{os.getpid()}-"))
     proc: asyncio.subprocess.Process | None = None
@@ -206,9 +167,7 @@ async def child_process(
 def read_stderr_tail(proc_tmpdir: Path, limit: int = 4000) -> str:
     """The last ``limit`` bytes of the child's ``stderr.log`` ("" when missing).
 
-    The child's stderr goes to that file (see :func:`child_process`); a later
-    task quotes it in error messages. Decoded leniently: stderr may be anything.
-    """
+    Decoded leniently."""
     try:
         data = (proc_tmpdir / "stderr.log").read_bytes()
     except OSError:
@@ -219,10 +178,8 @@ def read_stderr_tail(proc_tmpdir: Path, limit: int = 4000) -> str:
 def _worker_pid_from_dir(name: str, prefix: str) -> int | None:
     """The worker pid encoded in a ``<prefix>-<pid>-<suffix>`` name, or ``None``.
 
-    A matching prefix is required, not just the shape: any directory with a numeric
-    dash-separated segment (``my-project-2024-backup``) would otherwise parse as
-    a worker pid, and a sweep would SIGKILL that group and rmtree the directory.
-    """
+    A matching prefix is required, not just the shape: any directory with a
+    numeric dash-separated segment would otherwise parse as a worker pid."""
     marker = f"{prefix}-"
     if name.startswith(marker):
         head = name[len(marker):].split("-")[0]
@@ -245,13 +202,11 @@ def _worker_is_alive(pid: int) -> bool:
 class _ChildRecord:
     """One dead worker's ``child.json``, tri-state: the sweep's decision.
 
-    ``pgid``: the process group to SIGKILL, or ``None`` when there is nothing
-    to kill (no record at all, an unusable one, or a group that must not be
+    ``pgid``: the process group to SIGKILL, or ``None`` when there is nothing to
+    kill (no record at all, an unusable one, or a group that must not be
     signalled). ``tampered``: a real tampering signal (a symlinked or foreign
     record, or a record pointing at our own group) -- the directory is LEFT
-    ALONE; otherwise the sweep removes it, with the kill only when ``pgid`` is
-    set.
-    """
+    ALONE."""
 
     pgid: int | None
     tampered: bool = False
@@ -261,15 +216,10 @@ def _child_pgid(child_json: Path) -> _ChildRecord:
     """Read ``child.json`` and decide the sweep's action for its directory.
 
     The file is opened with ``O_NOFOLLOW`` and inspected with ``fstat`` on the
-    open fd (one atomic check, not lstat-then-read): a SYMLINK or any file
-    that is not a regular file of this uid is a tampering signal (leave the
-    directory alone), as is a record pointing at THIS process's own group
-    (planted or corrupted, never one we wrote). A MISSING or unreadable file,
-    an unparseable record, or a recorded pgid that must not be signalled
-    (``killpg(0)`` means "our own group", 1 is init) is the
-    crash-between-mkdtemp-and-write / partial-write case: nothing is
-    signalled, but the directory is ours, so the sweep deletes it.
-    """
+    open fd (one atomic check): a SYMLINK or any non-regular file, or a record
+    pointing at THIS process's own group, is tampering (leave the directory
+    alone). A MISSING or unparseable record is the crash-between-mkdtemp case:
+    nothing is signalled, but the sweep deletes the directory."""
     try:
         fd = os.open(child_json, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError as exc:
@@ -300,30 +250,10 @@ async def sweep_orphans(
 ) -> int:
     """Kill and remove agent-runtime temp directories whose worker is dead.
 
-    Scans ``tmp_root`` (``tempfile.gettempdir()`` by default) for
-    ``<prefix>-<pid>-*`` directories of the calling provider. A directory is swept when the worker pid in
-    its name no longer exists (``os.kill(pid, 0)`` raising ``ProcessLookupError``)
-    and it is one the worker created itself (a real directory -- a symlink is not
-    one, checked with ``lstat`` -- owned by the sweep's uid with mode 0700).
-    Sweeping sends SIGKILL to the process group recorded in the directory's
-    ``child.json`` (``ProcessLookupError`` ignored: the group may already be gone)
-    and then removes the directory. A directory WITHOUT a usable record (no
-    ``child.json``, an unreadable or unparseable one, or a pgid that must not be
-    signalled) is removed WITHOUT a kill and still counted: that is the normal
-    crash-between-mkdtemp-and-write case. A directory with a TAMPERED record
-    (``child.json`` a symlink or not a regular file, a record of another uid, or
-    a record pointing at our own group) is NEITHER killed NOR deleted: the shared
-    temp root lets anyone plant a ``<prefix>-<deadpid>-*`` name, so such a
-    directory is only logged and skipped. Directories of a LIVE worker are left
-    alone. Returns how many it cleaned.
-
-    Accepted edges, the same class ``kill_process_group`` documents: (1) the
-    WORKER pid in a directory name could have been recycled to an unrelated
-    live process; the liveness check then treats the worker as alive and the
-    directory is left alone (a leaked directory, never a stray kill); (2) the
-    child pgid in ``child.json`` could in theory be recycled to an unrelated
-    group before the sweep runs; that needs a pid wrap around a dead group.
-    """
+    Scans ``tmp_root`` for ``<prefix>-<pid>-*`` directories whose worker pid is
+    gone and that are verifiably the worker's own (real directory, sweep's uid,
+    mode 0700). A usable ``child.json`` pgid gets SIGKILL first, then removal; a
+    TAMPERED record is neither killed nor deleted, only logged."""
     _require_leaf_name(prefix)
     root = tmp_root if tmp_root is not None else Path(tempfile.gettempdir())
     try:

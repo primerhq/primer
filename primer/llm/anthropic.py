@@ -1,11 +1,7 @@
-"""Anthropic LLM adapter — wraps anthropic.AsyncAnthropic.
+"""Anthropic LLM adapter - wraps anthropic.AsyncAnthropic.
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
-interface (:mod:`primer.model.chat`) onto the Anthropic Messages API
-streaming surface.
-
-See spec at ``docs/superpowers/specs/2026-04-26-anthropic-llm-design.md``.
-"""
+interface onto the Anthropic Messages API streaming surface."""
 
 from __future__ import annotations
 
@@ -234,17 +230,13 @@ def _response_format_to_emulation(
     has_tools: bool,
     has_tool_choice: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The ``structured_output`` emulation for ``response_format`` (Anthropic
-    has no JSON mode), as ``(synthetic_tool, tool_choice)``.
+    """The ``structured_output`` emulation for ``response_format`` (Anthropic has
+    no JSON mode), as ``(synthetic_tool, tool_choice)``.
 
-    With caller-supplied tools the synthetic tool is OFFERED ALONGSIDE them
-    and ``tool_choice`` is ``auto``: a call to it is the final structured
-    answer (the adapter streams its input JSON out as text), while calls to
-    real tools run normally (review 2026-11-23, finding 2.2 round 1: every
-    agent with a toolset or workspace session lists tools, so refusing the
-    combination died every such turn). Without real tools the synthetic tool
-    is the only one, so it is forced as before.
-    """
+    With caller-supplied tools the synthetic tool is OFFERED ALONGSIDE them and
+    ``tool_choice`` is ``auto``: a call to it is the final structured answer
+    (the adapter streams its input JSON out as text), while calls to real tools
+    run normally. Without real tools it is the only one, forced."""
     if fmt is None:
         return None
     if has_tool_choice:
@@ -308,13 +300,10 @@ def _extract_extended_kwargs(
     catalogue: Catalogue,
     provider_id: str,
 ) -> dict[str, Any]:
-    """Project the wire's catalogue (Task 1) onto Anthropic messages kwargs.
+    """Project the wire's catalogue onto Anthropic messages kwargs.
 
-    ``speed`` adds the fast-mode beta header whenever it is set (spec section
-    12); dropped keys go through ``warn_dropped``. (``top_k`` rides here too:
-    stream() moves it into ``extra_body`` because the locked SDK's
-    ``create()`` omits it from its signature.)
-    """
+    ``speed`` adds the fast-mode beta header whenever it is set; dropped keys go
+    through ``warn_dropped``."""
     if not extended:
         return {}
     out: dict[str, Any] = {}
@@ -358,26 +347,12 @@ def _fit_thinking(
 ) -> None:
     """Make a request that turns thinking on one the Messages API accepts, in place.
 
-    A profile's reasoning level becomes a ``thinking`` block
-    (:func:`primer.llm._reasoning.anthropic_extended`) on calls whose other
-    settings were chosen without it: the adapter's default ``max_tokens`` is
-    4096, a structured-output call forces a tool. Rather than fail such a
-    call, the request gives up what thinking cannot carry, and each kind of
-    adjustment is logged once at DEBUG:
-
-    * a call that forces a tool runs without thinking;
-    * manual thinking only: a call that continues a tool round (its last
-      message is a tool result) runs without thinking, because primer does
-      not send thinking blocks back in the history and a manual-thinking
-      continuation's final assistant turn must start with one;
-    * manual thinking only: a budget that is not below ``max_tokens`` is
-      lowered to half of it, so the answer keeps the other half, but not
-      under the 1024-token minimum; when even that does not fit, the call
-      runs without thinking.
-
-    Any other thinking block (``disabled``, ``between_tools``), or none, is
-    left alone. The sampling knobs are :func:`_fit_sampling`'s.
-    """
+    Rather than fail a call whose other settings were chosen without a
+    ``thinking`` block, the request gives up what thinking cannot carry (each
+    adjustment logged once at DEBUG): a forced-tool call runs without thinking; a
+    manual-thinking call continuing a tool round runs without thinking; a manual
+    budget not below ``max_tokens`` is lowered to half of it, never under the
+    1024-token minimum."""
     thinking = request.get("thinking")
     if not isinstance(thinking, dict) or thinking.get("type") not in _THINKING_ON:
         return
@@ -417,16 +392,12 @@ def _fit_thinking(
 def _fit_sampling(request: dict[str, Any], *, model: str, provider_id: str) -> None:
     """Drop, in place, the sampling knobs the model or its thinking refuses.
 
-    A model that takes no sampling knobs at all (Claude Opus 4.7 and later,
-    Sonnet 5 and later, Haiku 5.5, Fable, Mythos: see
-    :class:`primer.llm._reasoning.ClaudeTraits`) loses ``temperature``,
-    ``top_p`` and ``top_k`` on every call, whoever set them: compaction asks
-    for temperature 0, an agent may set its own, a profile's ``extended``
-    may pass ``top_k`` through. Every such call would otherwise be a 400.
-    While thinking is on (manual or adaptive), ``temperature`` other than 1,
-    ``top_k`` and ``top_p`` below 0.95 are dropped too. Each kind of drop is
-    logged once at DEBUG.
-    """
+    A model that takes no sampling knobs at all (Opus 4.7+, Sonnet 5+, Haiku
+    5.5, Fable, Mythos: see
+    :class:`primer.llm._reasoning.ClaudeTraits`) loses ``temperature``, ``top_p``
+    and ``top_k`` on every call, whoever set them; every such call would
+    otherwise be a 400. While thinking is on, ``temperature`` other than 1,
+    ``top_k`` and ``top_p`` below 0.95 are dropped too."""
     dropped: list[str] = []
     traits = claude_traits(model)
     if traits is not None and not traits.sampling:
@@ -460,10 +431,7 @@ def _fit_sampling(request: dict[str, Any], *, model: str, provider_id: str) -> N
 
 @dataclass
 class _StreamState:
-    """Per-stream mutable state used by :func:`_translate_event`.
-
-    A new instance is created at the top of every ``stream()`` call.
-    """
+    """Per-stream mutable state used by :func:`_translate_event`."""
 
     request_id: str | None = None
     sdk_model: str | None = None
@@ -498,15 +466,11 @@ _STOP_REASON_MAP: dict[str, StopReason] = {
 
 
 def _map_stop_reason(reason: str | None, state: _StreamState) -> StopReason:
-    """Map Anthropic ``stop_reason`` → universal :data:`StopReason`.
+    """Map Anthropic ``stop_reason`` -> universal :data:`StopReason`.
 
     ``end_turn`` collapses to ``tool_use`` when the stream emitted any
-    ``tool_use`` block (the model finished mid-tool-call), else ``stop``.
-    ``tool_use`` with no ``tool_use`` block is the structured_output
-    emulation (the forced synthetic choice; the answer streamed as text):
-    nothing queues a continuation for it, so the turn reads as ``stop``.
-    Unknown / missing reasons collapse to ``other``.
-    """
+    ``tool_use`` block, else ``stop``. ``tool_use`` with no ``tool_use`` block is
+    the structured_output emulation: the turn reads as ``stop``."""
     if reason is None:
         return "other"
     if reason == "end_turn":
@@ -521,9 +485,8 @@ def _citation_to_universal(citation: Any, index: int) -> Citation:
     """Translate one Anthropic citation payload to a :class:`Citation`.
 
     Anthropic exposes several citation shapes (``char_location``,
-    ``page_location``, ``content_block_location``, web/search-result
-    locations). We populate whichever fields are present.
-    """
+    ``page_location``, ``content_block_location``, web/search-result locations).
+    We populate whichever fields are present."""
     return Citation(
         source_url=getattr(citation, "url", None),
         source_title=getattr(citation, "title", None)
@@ -541,8 +504,7 @@ def _absorb_input_usage(state: "_StreamState", usage_obj: Any) -> None:
     """Record the input-side usage fields the API reported, whichever are present.
 
     ``message_start`` carries them; newer API versions repeat the cumulative
-    values on ``message_delta``, so a later report can only raise a figure.
-    """
+    values on ``message_delta``, so a later report can only raise a figure."""
     for attr, field_name in (
         ("input_tokens", "input_tokens"),
         ("cache_read_input_tokens", "cache_read_tokens"),
@@ -561,11 +523,8 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
 ) -> list[StreamEvent]:
     """Translate one Anthropic streaming event into universal events.
 
-    Pure function. Returns zero or more :data:`StreamEvent`s the adapter
-    should yield. Mutates ``state`` to track block kinds, tool-call
-    metadata, accumulated argument fragments, and final usage / stop
-    reason.
-    """
+    Pure function; mutates ``state`` to track block kinds, tool-call metadata,
+    accumulated argument fragments, and final usage / stop reason."""
     etype = getattr(event, "type", "")
 
     if etype == "message_start":
@@ -598,14 +557,13 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
             block_id = getattr(block, "id", "") or ""
             block_name = getattr(block, "name", "") or ""
             if block_name == _STRUCTURED_OUTPUT_TOOL and state.emulation_active:
-                # The response_format emulation block (the adapter offered it with the
-                # request's tools; the answer is the model's final structured answer,
-                # so it streams out as TEXT (input_json_delta below): no ToolCallStart,
-                # no argument accumulation, and ``saw_tool_use`` stays False so the
-                # turn's Done maps to stop (the answer is text, not a pending tool).
+                # The response_format emulation block is the model's final structured
+                # answer, so it streams out as TEXT (input_json_delta below): no
+                # ToolCallStart, no argument accumulation, and ``saw_tool_use`` stays
+                # False so the turn's Done maps to stop.
                 # Keyed on emulation_active, not on the name alone: a caller's REAL
                 # tool named "structured_output" without response_format takes the
-                # ordinary tool_use path (review 2026-11-23, finding 2.2 round 1).
+                # ordinary tool_use path.
                 state.block_kinds[idx] = "structured_text"
                 return []
             state.block_kinds[idx] = "tool_use"
@@ -693,8 +651,8 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
         if state.block_kinds.get(idx) != "tool_use":
             return []
         meta = state.tool_call_meta.get(idx, {})
-        # The shared settle (review 2026-11-23, 2.5 round 1): a blank stream
-        # is ``{}`` and a string holding a JSON object is decoded once more,
+        # The shared settle: a blank stream is ``{}`` and a string holding a
+        # JSON object is decoded once more,
         # exactly as primer.llm._openai_common does for the OpenAI adapters,
         # so a double-encoded call reaches the loop with its real arguments
         # instead of ``{}``.
@@ -824,9 +782,8 @@ class AnthropicLLM(LLM):
     ) -> TokenCount:
         """Anthropic's own count endpoint: exact, bounded, and it raises.
 
-        System text is sent as the endpoint's ``system`` parameter; media blocks
-        are estimated and reported, never sent. See ``_tokenizer/anthropic.py``.
-        """
+        System text is sent as the endpoint's ``system`` parameter; media blocks are
+        estimated and reported, never sent."""
         return await count_tokens_anthropic_detailed(
             client=self._get_client(), model=model, messages=messages, tools=tools,
             messages_to_wire=_messages_to_anthropic, tools_to_wire=_tools_to_anthropic,
@@ -853,10 +810,9 @@ class AnthropicLLM(LLM):
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:
-        """The thinking shape ``model`` takes (a budget on Claude 4.5 and
-        earlier, adaptive thinking and effort on 4.6 and later); see
-        :func:`_fit_thinking` and :func:`_fit_sampling` for what a request
-        gives up to carry it."""
+        """The thinking shape ``model`` takes (a budget on Claude 4.5 and earlier,
+        adaptive thinking and effort on 4.6 and later); see :func:`_fit_thinking`
+        and :func:`_fit_sampling`."""
         return anthropic_extended(config, model=model)
 
     async def stream(  # type: ignore[override]
@@ -905,10 +861,9 @@ class AnthropicLLM(LLM):
         if emulation is not None:
             # The emulation tool is offered ALONGSIDE the caller's tools
             # (never instead of them): a call to it is the final structured
-            # answer, a call to a real tool runs normally (review 2026-11-23,
-            # finding 2.2 round 1). ``auto`` lets the model choose either
-            # when real tools are present; with none, the synthetic tool is
-            # forced (the answer then streams out as text).
+            # answer, a call to a real tool runs normally. ``auto`` lets the
+            # model choose either when real tools are present; with none, the
+            # synthetic tool is forced (the answer then streams out as text).
             synthetic_tool, emulation_tool_choice = emulation
             real_tools = _tools_to_anthropic(tools) or []
             if any(t["name"] == _STRUCTURED_OUTPUT_TOOL for t in real_tools):
@@ -999,7 +954,7 @@ class AnthropicLLM(LLM):
                     # the text path for that tool is keyed on this flag,
                     # not on the name alone, so a caller's REAL tool named
                     # "structured_output" without response_format is never
-                    # swallowed (review 2026-11-23, finding 2.2 round 1).
+                    # swallowed.
                     state = _StreamState(emulation_active=emulation is not None)
                     timed_stream = _iter_with_timeout(
                         sdk_stream, self._request_timeout_seconds, self._total_timeout_seconds,
@@ -1079,29 +1034,9 @@ async def _discover_anthropic_models(
 ) -> list[dict[str, Any]]:
     """Probe Anthropic's ``GET /v1/models`` with the draft credentials.
 
-    Used by the discovery REST route powering the UI's *Discover models*
-    button: the operator types an API key into the new-provider form,
-    the route calls this helper, and the response populates the model
-    picker. Unlike the configured ModelProfile rows (which are the
-    stored row's static list, anomaly T0025), this is a live probe.
-
-    Returns a list of dicts (one per upstream model) with:
-
-    - ``name``: the model id (e.g. ``claude-opus-4-5``).
-    - ``display_name``: human-readable name; defaults to ``name`` if
-      upstream omits.
-
-    Anthropic's ``/v1/models`` paginates via ``has_more`` + ``last_id``;
-    this helper follows the cursor until the catalogue is exhausted.
-    The response does not carry a per-model context window, so callers
-    seed a default the operator can override in the form.
-
-    Uses a plain :class:`httpx.AsyncClient` rather than the anthropic
-    SDK so the discovery path has no dependency on SDK model typing and
-    mirrors :func:`primer.llm.openrouter._discover_openrouter_models`.
-    Raises :class:`httpx.HTTPStatusError` on an auth/HTTP failure (e.g.
-    a bad key → 401); the REST route wraps it into a 4xx response.
-    """
+    Live probe behind the UI's *Discover models* button. Returns one dict per
+    model: ``name`` and ``display_name`` (defaults to ``name``). Pagination is
+    ``has_more`` + ``last_id``."""
     headers = {
         "x-api-key": (
             draft_config.api_key.get_secret_value()

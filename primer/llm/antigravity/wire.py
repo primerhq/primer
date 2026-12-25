@@ -1,18 +1,10 @@
-"""The argv and the replayed-tail stdin of one agy step.
+"""The argv and the replayed-tail stdin of one agy CLI step.
 
-Two pure builders; the adapter owns everything with a lifetime (the
-process, the bridge step, the timeouts):
-
-* :func:`build_argv` -- the stripped flag set: the step's agent (the
-  markdown staged into the worker's ``.agents`` directory), the model, the
-  stream-json in/out contract and the print mode. ``--effort`` and
-  ``--json-schema`` are added only when given.
-* :func:`encode_step` -- the step's agent markdown (system text, the
-  ``<primer_tools>`` listing or the no-tools directive, the json_schema
-  directive) and the ONE stdin line that carries the structured tail (the
-  last user message, or the one pending tool round rendered as completed
-  tool calls and results the model continues from).
-"""
+Two pure builders; the adapter owns everything with a lifetime.
+:func:`build_argv`: the stripped flag set (the agent markdown staged into the
+worker's ``.agents`` directory, the model, the stream-json in/out contract,
+the print mode); ``--effort`` and ``--json-schema`` are added only when
+given. :func:`encode_step`: the agent markdown and the ONE stdin line."""
 
 from __future__ import annotations
 
@@ -44,10 +36,10 @@ def build_argv(
     effort: str | None = None,
     json_schema: dict[str, Any] | None = None,
 ) -> list[str]:
-    """The child's argv: the step's agent in print mode on stream-json
-    stdio, permissions skipped (the tool gate refuses every call anyway),
-    slash commands disabled (a message that is a known command name would
-    otherwise run it locally, never reaching the model)."""
+    """The child's argv: the step's agent in print mode on stream-json stdio,
+    permissions skipped (the tool gate refuses every call anyway), slash
+    commands disabled (a message that is a known command name would otherwise run
+    it locally)."""
     argv = [
         binary_path,
         "--agent", STEP_AGENT_NAME,
@@ -66,16 +58,15 @@ def build_argv(
 
 
 def _media_placeholder(kind: str, mime_type: str | None) -> str:
-    """A media placeholder naming the media type, e.g. ``[image: image/png]``;
-    just the kind (``[image]``) when no MIME type is recorded."""
+    """A media placeholder naming the media type, e.g. ``[image: image/png]``; just
+    the kind (``[image]``) when no MIME type is recorded."""
     return f"[{kind}: {mime_type}]" if mime_type else f"[{kind}]"
 
 
 def _user_prompt(tail: Sequence[Message]) -> str:
     """The stdin prompt of a USER tail: the joined text parts, with an
-    ``[image: <mime>]`` / ``[document: <mime>]`` (or ``[audio: ...]`` /
-    ``[video: ...]``) placeholder for every non-text part; ``""`` when the
-    tail carries no renderable content."""
+    ``[image: <mime>]`` / ``[document: <mime>]`` placeholder for every non-text
+    part."""
     renderings: list[str] = []
     for message in tail:
         if message.role != "user":
@@ -91,16 +82,14 @@ def _user_prompt(tail: Sequence[Message]) -> str:
             elif isinstance(part, ExtendedPart):
                 kind = "audio" if part.extended.type == "audio" else "video"
                 renderings.append(_media_placeholder(kind, part.extended.mime_type))
-            # else: a non-renderable part type is dropped (spec 6.4).
+            # else: a non-renderable part type is dropped.
     return "\n".join(renderings)
 
 
 def _tool_round_prompt(tail: Sequence[Message], aliases: Mapping[str, str]) -> str:
-    """The stdin prompt of a PENDING TOOL ROUND: the assistant message's
-    completed tool calls and the tool results after it, rendered the way
-    the history renderer does (call names through the step's aliases, a
-    result whose call id is unknown falling back to its raw id), with a
-    closing line that asks the model to continue from those results."""
+    """The stdin prompt of a PENDING TOOL ROUND: the assistant message's completed
+    tool calls and the tool results after it, rendered the way the history
+    renderer does."""
     assistant = tail[0]
     call_names: dict[str, str] = {
         part.id: part.name
@@ -134,27 +123,11 @@ def encode_step(
 ) -> tuple[str, dict[str, Any], list[Tool], dict[str, str]]:
     """The step's agent markdown and its one stdin line.
 
-    Resolves the step's tools from ``tool_choice``:
-
-    * ``tools`` empty or ``tool_choice == "none"`` -> no tools (the agent
-      markdown carries the no-tools directive);
-    * ``tool_choice in (None, "auto")`` -> every tool, no directive;
-    * ``tool_choice == "required"`` -> every tool, a MUST-call directive;
-    * ``tool_choice`` naming a tool -> that tool only, a MUST-call directive
-      naming its alias (a name no tool carries raises
-      :class:`BadRequestError`).
-
-    Then the replay plan (older history rendered into the system text, the
-    structured tail on stdin) is validated (it must end with a user or tool
-    message), the agent markdown is built (system text, the
-    ``<primer_tools>`` listing or the no-tools directive, the json_schema
-    directive) and the stdin line is the tail: the joined user text, or a
-    pending tool round rendered as completed calls and results the model
-    continues from.
-
-    Returns ``(agent_markdown, user_line, selected, aliases)`` where
-    ``aliases`` maps each step alias back to the scoped tool id.
-    """
+    Resolves the step's tools from ``tool_choice`` (``"none"`` -> no tools;
+    ``None``/``"auto"`` -> every tool; ``"required"`` -> every tool plus a
+    MUST-call directive; a named tool -> that tool only, and a name no tool
+    carries raises :class:`BadRequestError`). The replay plan must end with a
+    user or tool message; the stdin line is the tail."""
     all_tools = list(tools or [])
     tool_directive: str | None = None
     if not all_tools or tool_choice == "none":

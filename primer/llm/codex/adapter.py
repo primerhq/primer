@@ -1,14 +1,12 @@
 """CodexLLM: drive the operator's logged-in codex CLI as a model backend.
 
-One fresh ``codex app-server`` process per model step (the codex plan): the
-system text and the older history ride on the thread (``baseInstructions``,
-``thread/inject_items``), the pending tail rides on ``turn/start``, the
-step's tools ride on ``dynamicTools`` (listed under aliases), and the
-app-server's JSON-RPC stdout is translated onto primer stream events
-(translate.py). The process dies only via its process group (SIGKILL) and
-its staging directory is removed with it, so a step leaves no live process,
-no directory and no worker secret behind (process.py).
-"""
+One fresh ``codex app-server`` process per model step: the system text and
+older history ride on the thread (``baseInstructions``,
+``thread/inject_items``), the pending tail rides on ``turn/start``, the tools
+ride on ``dynamicTools`` (listed under aliases), and the app-server's
+JSON-RPC stdout is translated onto primer stream events (translate.py). The
+process dies only via its process group (SIGKILL) and its staging directory
+is removed with it."""
 
 from __future__ import annotations
 
@@ -458,15 +456,11 @@ class CodexLLM(LLM):
     ) -> AsyncIterator[dict[str, Any]]:
         """The app-server startup handshake, then the stream of its JSON lines.
 
-        Sends ``initialize`` -> (its response) -> ``initialized`` ->
-        ``thread/start`` -> (``thread/inject_items``) -> ``turn/start`` over
-        stdin, reading the response of each request from stdout; a
-        notification or server request that arrives while the handshake reads
-        is buffered and yielded first, so nothing the app-server said is lost.
-        A JSON-RPC error or an early EOF fails the open, and the connect
-        timeout bounds the whole handshake (the first pull of the returned
-        iterator performs it).
-        """
+        Sends ``initialize`` -> ``initialized`` -> ``thread/start`` ->
+        (``thread/inject_items``) -> ``turn/start`` over stdin, reading each response
+        from stdout; a notification or server request that arrives while the
+        handshake reads is buffered and yielded first. A JSON-RPC error or an early
+        EOF fails the open."""
         stdin = proc.stdin
         stdout = proc.stdout
         if stdin is None or stdout is None:
@@ -568,10 +562,8 @@ class CodexLLM(LLM):
     async def _next_line(stdout: asyncio.StreamReader) -> dict[str, Any] | None:
         """One parsed JSON-RPC object of the app-server's stdout, or None at EOF.
 
-        Blank and non-JSON lines are skipped: the app-server is the only
-        writer of a well-formed stream, and a torn line must not kill the
-        step.
-        """
+        Blank and non-JSON lines are skipped: the app-server is the only writer of a
+        well-formed stream, and a torn line must not kill the step."""
         while True:
             raw = await stdout.readline()
             if not raw:

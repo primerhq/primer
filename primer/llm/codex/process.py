@@ -1,38 +1,11 @@
 """The codex child process layer: one ``codex app-server`` per model step.
 
-The app-server speaks JSON-RPC over stdio and is a LONG-LIVED process, so each
-step gets its own isolated staging instead of the shared single-file child
-(``primer.llm.agent_runtime.process``):
-
-* an isolated ``HOME`` (``home/``): the app-server never sees the worker's
-  dotfiles, and status probes (``login status``) read only what primer staged;
-* an isolated ``CODEX_HOME`` (``codex_home/``): only ``auth.json``,
-  ``installation_id`` and ``models_cache.json`` are copied in (a source that
-  is not a regular file is refused, so a planted symlink never leaves the
-  staging), plus a fresh ``config.toml`` and the ``skills/.system`` marker
-  that keeps the app-server from unpacking its bundled ``.system`` skills
-  into the prompt;
-* a read-only working directory (``cwd/``, 0500): the step's sandbox
-  (``read-only``) is enforced by the app-server, and the 0500 directory is
-  the kernel-side backstop (the child cannot write to its own cwd);
-* when ``sanitize_catalog`` is on and a ``models_cache.json`` was staged, a
-  sanitised catalog (``catalog.json``: ``tool_mode = "direct"`` and the shell,
-  patch, image, skills, plugins, apps, hooks, multi-agent and browser surfaces
-  disabled) is written and pointed at by ``model_catalog_json``, so the
-  app-server advertises every model exactly the way primer talks to it.
-
-The child runs in its own session and process group (plus the Linux
-``prctl`` death signal when resolvable); the crash sweep (:func:`sweep_orphans`)
-owns only ``primer-cx`` directories and restores the 0500 working directory to
-0700 before the shared sweep removes it.
-
-``auth.json`` and ``models_cache.json`` are the two files the app-server
-refreshes in place (a login it performs, a catalog it downloads): on the way
-out, a CHANGED, still-valid ``auth.json`` is synced back to the operator's
-Codex home (the original bytes are remembered at staging time, and a file
-that is not valid JSON is never installed), and a ``models_cache.json`` the
-home did not have is copied back so the next step can build its catalog.
-"""
+Each step gets a private 0700 staging: an isolated ``HOME`` and ``CODEX_HOME``
+(only ``auth.json``, ``installation_id`` and ``models_cache.json`` copied in;
+a non-regular file is refused, so a planted symlink never leaves the
+staging), plus a fresh ``config.toml`` and the ``skills/.system`` marker.
+``cwd/`` is 0500: the kernel-side backstop under the app-server's sandbox. A
+CHANGED, still-valid ``auth.json`` is synced back on the way out."""
 
 from __future__ import annotations
 
@@ -134,8 +107,8 @@ def resolve_source_codex_home(
 
 
 def _copy_regular(source: Path, destination: Path) -> bool:
-    """Copy ``source`` to ``destination`` when it is a regular file (NOT a
-    symlink) readable by this uid; False when it is absent or unsafe."""
+    """Copy ``source`` to ``destination`` when it is a regular file (NOT a symlink)
+    readable by this uid; False when it is absent or unsafe."""
     if source.is_symlink() or not source.is_file():
         return False
     try:
@@ -152,14 +125,10 @@ def _copy_regular(source: Path, destination: Path) -> bool:
 def build_clean_catalog(models_cache_bytes: bytes) -> str | None:
     """The app-server's ``models_cache.json`` rewritten the way primer talks.
 
-    Every model entry is copied with the surfaces primer does not use forced
-    off (``tool_mode = "direct"``, no shell or patch tool, no experimental
-    tools, no multi-agent, no search, no skills/apps/plugins usage text, no
-    node REPL, no baked-in model messages or base instructions). Returns the
-    JSON text of ``{"models": [...]}``, or ``None`` when the bytes are not a
-    ``{"models": [dict, ...]}`` document (the caller keeps the catalog
-    out of the config in that case).
-    """
+    Every model entry is copied with the surfaces primer does not use forced off
+    (``tool_mode = "direct"``, no shell or patch tool, no experimental tools, no
+    search, no node REPL, no baked-in base instructions). Returns the JSON text
+    of ``{"models": [...]}``, or ``None`` when the bytes are not that shape."""
     try:
         data = json.loads(models_cache_bytes)
     except (ValueError, UnicodeDecodeError):
@@ -193,8 +162,8 @@ def build_clean_catalog(models_cache_bytes: bytes) -> str | None:
 
 
 def build_app_server_argv(binary_path: str) -> list[str]:
-    """The child's argv: the app-server on stdio, skill discovery off the host
-    and every :data:`DISABLE_FEATURES` flag disabled."""
+    """The child's argv: the app-server on stdio, skill discovery off and every
+    :data:`DISABLE_FEATURES` flag disabled."""
     return [
         binary_path,
         "app-server",
@@ -213,13 +182,9 @@ def _sync_back_auth(
 ) -> None:
     """A refreshed ``auth.json`` goes back to the operator's Codex home.
 
-    Only when primer staged one (a home the app-server authenticated FROM: a
-    login the app-server performs or revokes is the operator's, not primer's),
-    the staged file is still there, its bytes CHANGED and it still parses as
-    JSON. The write is atomic (a sibling temp file, ``os.replace``) and 0600;
-    every error is swallowed (the refresh then stays in the dead staging
-    directory and the next step re-stages the home as it is).
-    """
+    Only when primer staged one (a home the app-server authenticated FROM), the
+    staged file is still there, its bytes CHANGED and it still parses as JSON.
+    The write is atomic and 0600."""
     if initial_auth_bytes is None or source_home is None:
         return
     auth = staged_codex / "auth.json"
@@ -246,8 +211,8 @@ def _sync_back_auth(
 
 
 def _sync_back_cache(staged_codex: Path, source_home: Path | None, had_models_cache: bool) -> None:
-    """A ``models_cache.json`` the app-server DOWNLOADED (the home had none)
-    goes back, so the next step's catalog does not need a fresh probe."""
+    """A ``models_cache.json`` the app-server DOWNLOADED (the home had none) goes
+    back, so the next step's catalog does not need a fresh probe."""
     if had_models_cache or source_home is None or not source_home.is_dir():
         return
     cache = staged_codex / "models_cache.json"
@@ -267,8 +232,8 @@ async def _cleanup(
     initial_auth_bytes: bytes | None,
     had_models_cache: bool,
 ) -> None:
-    """SIGKILL the app-server's group, sync the refreshed files back to the
-    operator's home, and remove the staging directory."""
+    """SIGKILL the app-server's group, sync the refreshed files back, and remove
+    the staging directory."""
     if proc is not None:
         await kill_process_group(proc)
     staged_codex = tmp / "codex_home"
@@ -292,31 +257,16 @@ async def codex_step_process(
     sanitize_catalog: bool = True,
     line_limit: int = _STREAM_LINE_LIMIT,
 ) -> AsyncIterator[tuple[asyncio.subprocess.Process, Path]]:
-    """Run one ``codex app-server`` child for the lifetime of the ``async
-    with`` block, staged into a private 0700 directory.
+    """Run one ``codex app-server`` child for the lifetime of the ``async with``
+    block, staged into a private 0700 directory.
 
-    Creates ``tmp`` named ``primer-cx-<worker pid>-*`` holding ``home/``
-    (0700, the child's ``HOME``), ``codex_home/`` (0700, the child's
-    ``CODEX_HOME``: the staged files, the fresh ``config.toml`` and the
-    ``skills/.system`` marker) and ``cwd/`` (0500, the child's working
-    directory: empty and read-only, so the child cannot write into it);
-    resolves the operator's home with :func:`resolve_source_codex_home` and
-    copies its ``auth.json`` (0600), ``installation_id`` and
-    ``models_cache.json`` into the staging; spawns ``codex app-server --listen
-    stdio://`` (every :data:`DISABLE_FEATURES` flag disabled) in ``cwd`` in
-    its own session and process group (plus the Linux ``prctl`` death signal
-    when resolvable) with the scrubbed :func:`child_env` environment
-    (``HOME`` and ``CODEX_HOME`` pointing at the staging); and records
-    ``child.json`` (``{"pid": int, "pgid": int}``) for the crash sweep.
-
-    Yields ``(proc, tmp)``. On ANY way out of the block (normal return, an
-    error, a failed spawn, a cancel) the shielded cleanup SIGKILLs the whole
-    process group, syncs a refreshed ``auth.json`` (only: changed, valid
-    JSON, staged FROM an existing one) and a downloaded ``models_cache.json``
-    (only: the home had none) back to the operator's home, restores
-    ``cwd/`` to 0700 and removes ``tmp``. ``line_limit`` is the child's
-    stdout readline limit (``_STREAM_LINE_LIMIT`` by default).
-    """
+    Stages ``home/`` and ``codex_home/`` (the operator's ``auth.json``,
+    ``installation_id``, ``models_cache.json``; a non-regular file is refused),
+    spawns ``codex app-server --listen stdio://`` (every :data:`DISABLE_FEATURES`
+    flag disabled) in its own session and process group with the scrubbed
+    :func:`child_env` environment, and yields ``(proc, tmp)``. On ANY way out the
+    shielded cleanup SIGKILLs the process group, syncs the refreshed ``auth.json``
+    back, and removes ``tmp``."""
     tmp = Path(tempfile.mkdtemp(prefix=f"{TEMP_PREFIX}-{os.getpid()}-"))
     proc: asyncio.subprocess.Process | None = None
     source_home: Path | None = None
@@ -420,10 +370,7 @@ async def sweep_orphans(tmp_root: Path | None = None) -> int:
     """Clean up codex children of dead workers.
 
     Before the shared sweep removes a dead worker's ``primer-cx-<pid>-*``
-    directory, its 0500 ``cwd`` subdirectory is restored to 0700 (best effort,
-    our uid only): a read-only directory blocks the removal, and a leftover
-    the sweep cannot delete is a leak the next sweep retries.
-    """
+    directory, its 0500 ``cwd`` subdirectory is restored to 0700."""
     root = tmp_root if tmp_root is not None else Path(tempfile.gettempdir())
     try:
         entries = list(root.iterdir())

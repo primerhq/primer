@@ -1,10 +1,5 @@
-"""Shared helpers for the OpenAI-backed LLM adapters.
-
-The ``openresponses`` and ``openchat`` adapters both wrap the
-``openai.AsyncOpenAI`` SDK but target different wire formats. Anything
-that is identical between them lives here so we don't grow two copies
-that drift over time.
-"""
+"""Shared helpers for the OpenAI-backed LLM adapters (``openresponses`` and
+``openchat`` wrap the ``openai.AsyncOpenAI`` SDK)."""
 
 from __future__ import annotations
 
@@ -23,9 +18,9 @@ SamplingTarget = Literal["responses", "chat_completions"]
 def parse_tool_arguments(raw: str) -> dict[str, Any]:
     """A tool call's streamed arguments as the object ``ToolCallEnd`` requires.
 
-    Invalid JSON and a value that is not an object (``null``, a list, a number) become ``{}``, as on Anthropic, instead
-    of failing the whole stream; a string holding a JSON object (a double-encoded call) is decoded once more.
-    """
+    Invalid JSON and a non-object become ``{}`` instead of failing the whole
+    stream; a string holding a JSON object (a double-encoded call) is decoded
+    once more."""
     try:
         parsed = json.loads(raw or "{}")
         if isinstance(parsed, str):
@@ -45,16 +40,8 @@ def build_sampling_params(
 ) -> dict[str, Any]:
     """Forward the universal sampling knobs to a target wire format.
 
-    The two OpenAI wire formats differ in two ways:
-
-    * Token cap key - Responses uses ``max_output_tokens``; Chat
-      Completions uses ``max_tokens``.
-    * ``stop`` - Chat Completions accepts it natively; Responses does
-      not and we warn once when callers pass it.
-
-    Pass ``target="responses"`` from the openresponses adapter, or
-    ``target="chat_completions"`` from the openchat adapter.
-    """
+    ``stop`` is accepted natively only by Chat Completions; on Responses it is
+    dropped with a warning."""
     params: dict[str, Any] = {}
     if temperature is not None:
         params["temperature"] = temperature
@@ -77,13 +64,9 @@ def build_sampling_params(
     return params
 
 
-# The call's own sampling knobs an OpenAI reasoning model refuses. The rule is quoted from OpenAI's latest-model guide, the one
-# written for GPT-6: "When reasoning effort is not none, remove temperature, top_p, and top_logprobs". A true ``none`` exists only on
-# gpt-5.1 to 5.x (the GPT-5.1 guide makes it gpt-5.1's default effort), so the knobs are kept at ``none`` on those models alone
-# (:func:`primer.llm._reasoning.openai_has_none`, ticket 01a16b64 R3): every other reasoning family starts at ``minimal`` or ``low``
-# (pro takes only ``high``) and refuses them at every effort, a ``none`` from a profile's ``extended`` included. Only the call's own
-# sampling knobs are fitted here: a refused ``extended`` key (``top_logprobs``, ``logprobs``) is the profile's, and the stream-open
-# guard retries without the profile's settings when OpenAI refuses one, but it cannot take away a knob the call itself passed.
+# The call's own sampling knobs an OpenAI reasoning model refuses at every effort except a true ``none``, which exists
+# only on gpt-5.1 to 5.x (:func:`primer.llm._reasoning.openai_has_none`). Only the call's own knobs are fitted here: a
+# refused ``extended`` key is the profile's, and the stream-open guard retries without it.
 _REASONING_REFUSED_SAMPLING: tuple[str, ...] = ("temperature", "top_p")
 
 
@@ -97,26 +80,13 @@ def fit_openai_reasoning_request(
     model: str,
     log: logging.Logger | None = None,
 ) -> None:
-    """Fit, in place, a request for an OpenAI reasoning model to what OpenAI accepts (audit G2-02, G2-03, G2-04).
+    """Fit, in place, a request for an OpenAI reasoning model to what OpenAI accepts.
 
-    Only for the ``openai`` flavor, and decided from whether the model reasons (:func:`primer.llm._reasoning.openai_reasons`),
-    not from whether an effort was sent, nor from whether the model takes one: o-series, codex, gpt-5 and the later models
-    reason by default, so a call that sends no effort is refused for the same settings, and o1-mini and o1-preview, which take
-    no ``reasoning_effort`` at all, refuse them too (ticket 01a16b64 R1). For such a model:
-
-    * Chat Completions: ``max_tokens`` is sent as ``max_completion_tokens`` (the reasoning models refuse ``max_tokens``).
-    * Both wires: ``temperature`` and ``top_p`` are dropped, unless the request sets the effort to ``none`` on a model that
-      has a true ``none`` (gpt-5.1 to 5.x, :func:`primer.llm._reasoning.openai_has_none`; OpenAI accepts them only then, see
-      :data:`_REASONING_REFUSED_SAMPLING`). A call that sends no effort to gpt-5.1 to 5.x loses them too, on purpose (ticket
-      01a16b64 R2): those models default to ``none``, but a default the request did not send is the vendor's to change, and a
-      dropped knob costs only determinism where a refused one fails the call. A profile set to OFF sends ``none`` and keeps
-      them.
-
-    A model that does not reason (gpt-4o) is sent as shaped. A model the table does not know (a deployment name, a model on a
-    compatible server registered with the ``openai`` flavor) keeps the shape it had before the family rule: on Chat Completions
-    its ``temperature`` and ``top_p`` are dropped only when an effort other than ``none`` is sent, and ``max_tokens`` stays.
-    Each change is logged once at DEBUG per adapter, provider, model and change.
-    """
+    Only for the ``openai`` flavor, decided from whether the model reasons
+    (:func:`primer.llm._reasoning.openai_reasons`). For a reasoning model: Chat
+    Completions ``max_tokens`` is sent as ``max_completion_tokens``;
+    ``temperature`` and ``top_p`` are dropped on both wires, unless the effort is
+    ``none`` on a model with a true ``none``."""
     if flavor != "openai":
         return
     reasons = openai_reasons(model)

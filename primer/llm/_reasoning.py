@@ -1,27 +1,13 @@
 """Map the vendor-neutral :class:`ReasoningLevel` onto each vendor's wire.
 
-No two vendors expose the same reasoning control, so the profile carries a
-universal level and translation happens here, at the SDK boundary. This is
-the same shape the codebase already uses for stop reasons.
+The profile carries a universal level; translation happens here, at the SDK
+boundary. Where a vendor has no true "off", the closest setting is used and
+the approximation is stated; where there is no working control, the mapping
+returns nothing and says so once per process at DEBUG.
 
-Where a vendor has no true "off", the closest available setting is used and
-the approximation is stated rather than hidden. Where a vendor or model has
-NO working control at all, the mapping returns nothing and says so, once per
-process at DEBUG: the call goes ahead without the setting rather than
-failing, and the record is there for an operator who wonders why the
-setting did nothing.
-
-Every model call made under a profile (an agent turn, a compaction, a graph
-agent node) applies the profile's config in two steps. :func:`profile_extended`
-asks the adapter to translate it for its own wire AND the model the call names
-(:meth:`primer.int.llm.LLM.profile_extended`, which calls the mapping for its
-kind here): the right shape is a property of the model, not only of the
-provider. :func:`profile_stream` then sends the result as
-``stream(extended=...)``, and a provider that refuses those settings at stream
-open gets the call once more without them. A profile setting must never turn a
-call that works into one that fails. A call with no config, or a config that
-asks for nothing, is made exactly as before.
-"""
+A profile setting must never turn a call that works into one that fails:
+:func:`profile_stream` retries once without the knobs when the provider
+refuses at stream open."""
 
 from __future__ import annotations
 
@@ -43,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 # OpenAI, a model the table does not know: no true off, "minimal" the floor.
 # xhigh and max are not verified on this wire: both send what high sends
-# (spec section 4: presets clamp; a custom value is the unverified path).
+# (presets clamp; a custom value is the unverified path).
 _OPENAI_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.OFF: "minimal",
     ReasoningLevel.MINIMAL: "minimal",
@@ -78,11 +64,10 @@ _OPENAI_GPT = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
 
 
 def openai_family(model: str | None) -> str | None:
-    """The effort family of an OpenAI model id: ``"no-reasoning"`` (a model
-    that does not reason), ``"no-effort"`` (o1-mini and o1-preview, which
-    reason but predate ``reasoning_effort`` and take none), an effort family
-    of :data:`_OPENAI_EFFORT_BY_FAMILY`, or None when the table does not know
-    it (a deployment name, a self-hosted model)."""
+    """The effort family of an OpenAI model id: ``"no-reasoning"`` (a model that
+    does not reason), ``"no-effort"`` (o1-mini and o1-preview, which reason but
+    predate ``reasoning_effort`` and take none), an effort family of
+    :data:`_OPENAI_EFFORT_BY_FAMILY`, or None."""
     name = (model or "").lower()
     if name.startswith("ft:"):
         name = name[3:]
@@ -109,15 +94,9 @@ def openai_family(model: str | None) -> str | None:
 
 def openai_reasons(model: str | None) -> bool | None:
     """Whether ``model`` is an OpenAI reasoning model: True for every family
-    but ``"no-reasoning"`` (o1-mini and o1-preview included, although they
-    take no ``reasoning_effort``), False for a model that does not reason,
-    None when the table does not know it.
-
-    Separate from whether the model takes an effort (:func:`_openai_effort`):
-    a reasoning model refuses the request settings of one
-    (:func:`primer.llm._openai_common.fit_openai_reasoning_request`) whether
-    or not it takes the parameter.
-    """
+    but ``"no-reasoning"`` (o1-mini and o1-preview included, although they take
+    no ``reasoning_effort``), False for a non-reasoning model, None when the
+    table does not know it."""
     family = openai_family(model)
     if family is None:
         return None
@@ -126,13 +105,8 @@ def openai_reasons(model: str | None) -> bool | None:
 
 def openai_has_none(model: str | None) -> bool:
     """Whether ``model`` has a true ``none`` effort, the one effort at which an
-    OpenAI reasoning model takes ``temperature`` and ``top_p``: only gpt-5.1
-    to 5.x do, the one family of :data:`_OPENAI_EFFORT_BY_FAMILY` whose
-    efforts include it. Every other family starts at ``minimal`` or ``low``
-    (or takes only ``high``), so a ``none`` that reaches it from a profile's
-    ``extended`` is not an effort it has. False for a model the table does
-    not know.
-    """
+    OpenAI reasoning model takes ``temperature`` and ``top_p``: only gpt-5.1 to
+    5.x do."""
     efforts = _OPENAI_EFFORT_BY_FAMILY.get(openai_family(model) or "")
     return efforts is not None and "none" in efforts.values()
 
@@ -140,12 +114,9 @@ def openai_has_none(model: str | None) -> bool:
 def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, Any]:
     """``reasoning_effort`` for an OpenAI model, with the value the model takes.
 
-    A model that does not reason (gpt-4o, gpt-4.1, the chat models), and a
-    reasoning model that predates the parameter (o1-mini, o1-preview), refuse
-    it, so none is sent, logged once at DEBUG. A model the table does not know
-    gets the generic value; the stream-open guard retries once without it if
-    the model refuses.
-    """
+    A model that does not reason, and one that predates the parameter (o1-mini,
+    o1-preview), refuse it, so none is sent. An unknown model gets the generic
+    value."""
     level = config.reasoning
     assert level is not None
     family = openai_family(model)
@@ -243,17 +214,12 @@ _ANTHROPIC_EFFORT: dict[ReasoningLevel, str] = {
 class ClaudeTraits:
     """What one Claude model takes, from the Messages API's per-model table.
 
-    ``thinking``: ``"budget"`` (``{type: enabled, budget_tokens}``, Claude 4.5
-    and earlier), ``"adaptive"`` (``{type: adaptive}`` with
-    ``output_config.effort``, Claude 4.6 and later) or ``"none"`` (no
-    thinking control, Claude 3.5 and earlier). ``off``: what OFF sends:
-    ``"omit"`` (thinking is off when the parameter is absent), ``"disabled"``,
-    ``"between_tools"`` (Claude Sonnet 5.5, which refuses ``disabled``) or
-    ``"low_effort"`` (thinking cannot be turned off: omit it and ask for low
-    effort). ``sampling``: whether ``temperature``, ``top_p`` and ``top_k``
-    are taken at all (Claude Opus 4.7 and later, Sonnet 5 and later, Haiku
-    5.5, Fable and Mythos refuse them, or any but the default value).
-    """
+    ``thinking``: ``"budget"`` (4.5 and earlier), ``"adaptive"`` (4.6 and later,
+    with ``output_config.effort``) or ``"none"``. ``off``: what OFF sends
+    (``"omit"``, ``"disabled"``, ``"between_tools"`` on Sonnet 5.5, which refuses
+    ``disabled``, or ``"low_effort"`` where thinking cannot be turned off).
+    ``sampling``: whether ``temperature``, ``top_p`` and ``top_k`` are taken at
+    all."""
 
     thinking: str
     off: str
@@ -289,7 +255,7 @@ _CLAUDE_TABLE: dict[tuple[str, int, int], ClaudeTraits] = {
 }
 
 # The tops an adaptive model's output_config.effort records beyond high, per
-# model (spec section 4): opus 4.6 records max, opus 4.7 and later record
+# model: opus 4.6 records max, opus 4.7 and later record
 # both, every other model records neither -- its xhigh and max both send
 # high, and a custom value is the unverified path.
 _CLAUDE_TOP_EFFORT: dict[tuple[str, int, int], frozenset[str]] = {
@@ -345,8 +311,7 @@ def _adaptive_effort(level: ReasoningLevel, model: str | None) -> str:
     """The ``output_config.effort`` an adaptive model sends for a preset.
 
     xhigh and max go to the model's recorded top (:data:`_CLAUDE_TOP_EFFORT`)
-    where the table records it, and to high where it does not (spec section 4).
-    """
+    where the table records it, and to high where it does not."""
     if level is ReasoningLevel.XHIGH:
         return "xhigh" if "xhigh" in _claude_top_effort(model) else "high"
     if level is ReasoningLevel.MAX:
@@ -387,9 +352,7 @@ def claude_code_extended(config: ModelProfileConfig) -> dict[str, Any]:
     """Reasoning knobs for the claude_code runtime: the CLI's ``--effort`` level.
 
     The adapter reads ``effort`` from ``extended`` and passes it to
-    ``build_argv``; a profile without a reasoning level sends none, and the
-    CLI's default applies. A custom value is sent verbatim.
-    """
+    ``build_argv``."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -415,9 +378,7 @@ def codex_extended(config: ModelProfileConfig) -> dict[str, Any]:
     """Reasoning knobs for the codex runtime: the turn's reasoning ``effort``.
 
     The adapter reads ``effort`` from ``extended``; a profile without a
-    reasoning level sends none and codex's default applies. A custom value
-    is sent verbatim.
-    """
+    reasoning level sends none."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -444,12 +405,9 @@ _ANTIGRAVITY_EFFORT: dict[ReasoningLevel, str | None] = {
 def antigravity_extended(config: ModelProfileConfig, *, model: str | None = None) -> dict[str, Any]:
     """Reasoning knobs for the antigravity runtime: the CLI's ``--effort`` level.
 
-    The adapter reads ``effort`` from ``extended`` and passes it to the
-    ``agy`` child; a profile without a reasoning level sends none, and the
-    CLI's default applies. OFF sends none too (the CLI's default applies),
-    MINIMAL and LOW both send "low", and every level above has a name of its
-    own. A custom value is sent verbatim.
-    """
+    The adapter reads ``effort`` from ``extended`` and passes it to the ``agy``
+    child. OFF sends none (the CLI's default applies), MINIMAL and LOW both send
+    "low"."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -469,9 +427,8 @@ def debug_once(
 ) -> None:
     """Log ``message`` at DEBUG the first time ``key`` is seen in this process.
 
-    For a setting a call cannot honour: the call still runs, and the reason is
-    on record once rather than on every call of every turn.
-    """
+    For a setting a call cannot honour: the call still runs, and the reason is on
+    record once."""
     if key in _LOGGED_ONCE:
         return
     _LOGGED_ONCE.add(key)
@@ -493,11 +450,8 @@ def _at_path(dotted: str, value: Any) -> dict[str, Any]:
 
 
 def _custom_knobs(config: ModelProfileConfig, custom: CustomReasoning, wire: str) -> dict[str, Any]:
-    """The mapped knobs for a custom value on ``wire``.
-
-    Its value at the wire's ``custom_reasoning_key`` (the catalogue is the
-    single source of the target), deep-merged over the passthrough.
-    """
+    """The mapped knobs for a custom value on ``wire``: its value at the wire's
+    ``custom_reasoning_key``, deep-merged over the passthrough."""
     target = catalogue_for(wire).custom_reasoning_key
     return _merge(config, _at_path(target, custom.custom))
 
@@ -505,12 +459,8 @@ def _custom_knobs(config: ModelProfileConfig, custom: CustomReasoning, wire: str
 def _merge(config: ModelProfileConfig, mapped: dict[str, Any]) -> dict[str, Any]:
     """Deep-merge the mapped reasoning knobs into the profile's passthrough.
 
-    The level wins only on the leaf it sets (``chat_template_kwargs.enable_
-    thinking``, ``reasoning.effort``, ``output_config.effort``,
-    ``thinking.type`` and ``thinking.budget_tokens``): sibling keys in the
-    same object stay, and a key the level sets that the passthrough also
-    sets goes out with the level's value.
-    """
+    The level wins only on the leaf it sets; sibling keys in the same object
+    stay."""
     return _merge_dicts(dict(config.extended or {}), mapped)
 
 
@@ -530,15 +480,10 @@ def openresponses_extended(
 ) -> dict[str, Any]:
     """Reasoning knobs for the OpenAI Responses wire.
 
-    vLLM is the exception and it is a hard one: its Responses endpoint
-    ACCEPTS ``reasoning.effort``, ``chat_template_kwargs``,
-    ``extra_body.chat_template_kwargs`` and a top-level ``enable_thinking``,
-    and honours none of them (verified against a live server). There is no
-    knob to map, so this emits none and says so once per process at DEBUG,
-    rather than a knob that does nothing (or a warning on every call). An
-    operator who needs reasoning control against vLLM must use the
-    ``openchat`` provider type, where ``chat_template_kwargs`` does work.
-    """
+    vLLM's Responses endpoint ACCEPTS ``reasoning.effort`` and the
+    ``chat_template_kwargs`` forms and honours none of them (verified against a
+    live server): this emits no knob and says so once per process at DEBUG.
+    Reasoning control against vLLM needs the ``openchat`` provider type."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -554,7 +499,7 @@ def openresponses_extended(
     if isinstance(level, CustomReasoning):
         return _custom_knobs(config, level, wire_of("openresponses", flavor))
     if flavor == "strata":
-        # Strata's own levels (spec section 8): none is a true off, so the
+        # Strata's own levels: none is a true off, so the
         # OpenAI effort table (no true off) does not apply to it. A custom
         # value already went through the generic path above. The key is flat
         # like every other openresponses path: this wire's extractor folds
@@ -577,10 +522,10 @@ _OLLAMA_COMPAT_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.MAX: "high",
 }
 
-# Strata, a flavor of both OpenAI wires (spec section 8): its levels are the
-# ones its model was trained with (none, low, medium, high), none being a
-# true off. xhigh and max are not verified there: both send what high sends
-# (a custom value is the unverified path).
+# Strata, a flavor of both OpenAI wires: its levels are the ones its model
+# was trained with (none, low, medium, high), none being a true off. xhigh
+# and max are not verified there: both send what high sends (a custom value
+# is the unverified path).
 _STRATA_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.OFF: "none",
     ReasoningLevel.MINIMAL: "low",
@@ -598,19 +543,10 @@ def openchat_extended(
     """Reasoning knobs for the Chat Completions wire.
 
     vLLM (and the Qwen-family templates it serves) gates thinking through
-    ``chat_template_kwargs.enable_thinking``. VERIFIED working: with it
-    false the response carries ``reasoning: null`` and real content; without
-    it, reasoning is emitted and ``content`` is null.
-
-    Ollama's ``/v1`` takes ``reasoning_effort`` instead, ``none`` turning
-    thinking off (:data:`_OLLAMA_COMPAT_EFFORT`, audit G2-12): it ignores
-    ``chat_template_kwargs``, so a profile set to off kept thinking on.
-
-    Real OpenAI on this wire takes ``reasoning_effort``, with the value the
-    model takes, and none for a model that does not reason (see
-    :func:`_openai_effort`). A custom value is sent verbatim as
-    ``reasoning_effort`` on every openchat flavor, template switch included.
-    """
+    ``chat_template_kwargs.enable_thinking`` (verified: false gives
+    ``reasoning: null`` and real content). Ollama's ``/v1`` takes
+    ``reasoning_effort`` instead. Real OpenAI takes ``reasoning_effort``
+    (:func:`_openai_effort`)."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -619,7 +555,7 @@ def openchat_extended(
     if flavor == "ollama":
         return _merge(config, {"reasoning_effort": _OLLAMA_COMPAT_EFFORT[level]})
     if flavor == "strata":
-        # Strata's own levels (spec section 8): none is a true off, so it
+        # Strata's own levels: none is a true off, so it
         # does not fall through to the template switch or the OpenAI table.
         # A custom value already went through the generic path above.
         return _merge(config, {"reasoning_effort": _STRATA_EFFORT[level]})
@@ -637,22 +573,10 @@ def anthropic_extended(
 ) -> dict[str, Any]:
     """Reasoning knobs for the Anthropic Messages wire, shaped for ``model``.
 
-    Claude 4.5 and earlier take a thinking budget (never ``effort``); Claude
-    4.6 and later take adaptive thinking with ``output_config.effort``
-    (MINIMAL and LOW ask for low; xhigh and max ask for the model's recorded
-    top, high where the table records none). OFF is whatever the model
-    accepts: nothing where thinking is off by default, ``disabled``,
-    ``between_tools`` on Claude Sonnet 5.5, or, where thinking cannot be
-    turned off (Claude Opus 5.5, Fable, Mythos), no thinking parameter and
-    low effort. A model
-    the table does not know, or one with no thinking control, gets no
-    reasoning parameter at all, logged once at DEBUG, for a preset. A custom
-    value is written verbatim to ``output_config.effort`` and also carries
-    adaptive thinking on the models the table marks adaptive (a budget
-    thinking model gets the effort only). The adapter fits the
-    rest of the request to what thinking allows (``_fit_thinking`` and
-    ``_fit_sampling`` in :mod:`primer.llm.anthropic`).
-    """
+    Claude 4.5 and earlier take a thinking budget (never ``effort``); 4.6 and
+    later take adaptive thinking with ``output_config.effort`` (MINIMAL and LOW
+    ask for low; xhigh and max ask for the model's recorded top, high where the
+    table records none). OFF is whatever the model accepts."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -699,20 +623,10 @@ def gemini_extended(
 ) -> dict[str, Any]:
     """Reasoning knobs for the Gemini wire, shaped for ``model``.
 
-    Gemini 2.5 takes a thinking budget, kept within the model's range: 2.5
-    Pro cannot turn thinking off (a zero budget is a 400), so OFF sends its
-    lowest budget, 128, logged once at DEBUG. Gemini 3 and later take
-    ``thinking_level`` instead, never a budget and never both, clamped to
-    the levels the model documents (:data:`_GEMINI_LEVEL_SETS`): a level it
-    lacks becomes the nearest one it has, a tie going to the higher, so OFF
-    and MINIMAL ask for its lowest; each clamp is logged once. A Gemini 3+
-    model not in the table gets low, medium or high (an image model minimal
-    or high on Flash, high on Pro). A model with no thinking control (2.0
-    and earlier) or an id the adapter cannot read gets no reasoning
-    parameter, logged once; the stream-open guard covers anything else a
-    model refuses. A custom value is written verbatim to the wire's
-    ``thinking_level`` target, with no model clamping.
-    """
+    Gemini 2.5 takes a thinking budget kept within the model's range (2.5 Pro
+    cannot turn thinking off: a zero budget is a 400, so OFF sends its lowest
+    budget, 128). Gemini 3 and later take ``thinking_level`` instead, never both,
+    clamped to the model's documented levels (:data:`_GEMINI_LEVEL_SETS`)."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -799,15 +713,10 @@ def _gemini_level(level: ReasoningLevel, name: str, variant: str, model: str | N
 def ollama_extended(config: ModelProfileConfig) -> dict[str, Any]:
     """Reasoning knobs for Ollama, which takes a plain ``think`` boolean.
 
-    Ollama's native ``/api/chat`` answers ``think`` on a model without the
-    thinking capability with a 400 ("does not support thinking"), and which
-    pulled models can think is the server's to say. The adapter opens its
-    stream lazily, so that 400 arrives as the call's first event, and
-    :func:`profile_stream` makes the call once more without ``think``, logs
-    it once, and calls that model without it for the rest of the process.
-    A custom value is sent verbatim (the ``think`` setting is an open enum:
-    a boolean or a word the model takes).
-    """
+    Ollama answers ``think`` on a model without the thinking capability with
+    a 400, and which pulled models can think is the server's to say. The
+    adapter opens its stream lazily, so that 400 arrives as the call's first
+    event and :func:`profile_stream` retries without ``think``."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -819,16 +728,10 @@ def ollama_extended(config: ModelProfileConfig) -> dict[str, Any]:
 def openrouter_extended(config: ModelProfileConfig) -> dict[str, Any]:
     """Reasoning knobs for OpenRouter: its ``reasoning`` object.
 
-    OpenRouter routes one request to many upstreams and translates
-    ``reasoning.effort`` for each; ``"none"`` turns reasoning off. The object
-    is not a parameter of the openai SDK, so the adapter sends it in the
-    request body. Which upstream models make reasoning mandatory is
-    OpenRouter's to say, not a list primer can keep: such a model refuses
-    ``"none"`` with a 400 naming reasoning, and :func:`profile_stream` makes
-    the call once more without the object, logs it once, and calls that
-    model without it for the rest of the process. A custom value is sent
-    verbatim as ``reasoning.effort``.
-    """
+    OpenRouter translates ``reasoning.effort`` for the upstream each request
+    reaches; ``"none"`` turns reasoning off. The object is not an openai SDK
+    parameter, so the adapter sends it in the request body. A model that makes
+    reasoning mandatory refuses ``"none"`` with a 400 naming reasoning."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -843,9 +746,7 @@ def passthrough_extended(config: ModelProfileConfig, *, adapter: str) -> dict[st
     """What an adapter with no reasoning mapping takes from a profile.
 
     Its ``extended`` goes through as-is (the adapter's own whitelist still
-    applies). A reasoning level cannot be applied, so it is logged once at
-    DEBUG and the call goes ahead without it.
-    """
+    applies). A reasoning level cannot be applied, so it is logged once at DEBUG."""
     if config.reasoning is not None:
         debug_once(
             ("no-reasoning-mapping", adapter),
@@ -859,14 +760,11 @@ def passthrough_extended(config: ModelProfileConfig, *, adapter: str) -> dict[st
 def profile_extended(
     llm: Any, config: ModelProfileConfig | None, *, model: str | None = None,
 ) -> dict[str, Any]:
-    """The ``extended`` knobs a call to ``model`` under a profile's ``config`` sends through ``llm``.
+    """The ``extended`` knobs a call to ``model`` under a profile's ``config``
+    sends through ``llm``.
 
-    The adapter translates for its own wire and for ``model``
-    (:meth:`primer.int.llm.LLM.profile_extended`); an object without that
-    method (a duck-typed test double) gets the passthrough. ``None``, anything
-    that is not a :class:`ModelProfileConfig`, or a config that asks for
-    nothing gives ``{}`` without consulting the adapter.
-    """
+    The adapter translates for its own wire and for ``model``; an object without
+    that method gets the passthrough. A ``None`` or empty config gives ``{}``."""
     if not isinstance(config, ModelProfileConfig):
         return {}
     if config.reasoning is None and not config.extended:
@@ -929,8 +827,9 @@ def _remember_refusal(llm: Any, key: tuple[str, str]) -> bool:
 
 
 def _warn_remembered(llm: Any, model: str, knobs: dict[str, Any]) -> None:
-    """Say at WARNING that a model now runs without a profile's settings (audit G2-11c): which provider, which model, and the
-    NAMES of the settings dropped, never their values. The one-time DEBUG record before the retry quotes the refusal itself."""
+    """Say at WARNING that a model now runs without a profile's settings: which
+    provider, which model, and the NAMES of the settings dropped, never their
+    values."""
     provider_id = getattr(getattr(llm, "_provider", None), "id", None) or type(llm).__name__
     logger.warning(
         "LLM provider %s refused the profile's settings %s for model %s; the call was made without them, and this model is "
@@ -940,8 +839,8 @@ def _warn_remembered(llm: Any, model: str, knobs: dict[str, Any]) -> None:
 
 
 def _names_a_setting(message: str | None, knobs: dict[str, Any]) -> bool:
-    """Whether a refusal names one of the settings this call sent: its key,
-    its wire alias, or its own refusal wording, each as a whole word."""
+    """Whether a refusal names one of the settings this call sent: its key, its
+    wire alias, or its own refusal wording, each as a whole word."""
     text = (message or "").lower()
     for key in knobs:
         for word in (str(key).lower(), *_SETTING_WORDS.get(str(key), ())):
@@ -964,22 +863,11 @@ def profile_stream(llm: Any, knobs: dict[str, Any], **kwargs: Any) -> AsyncItera
     """``llm.stream(**kwargs)`` carrying a profile's translated ``knobs`` in ``extended``.
 
     A profile setting must never turn a call that works into one that fails.
-    When the provider refuses the call at stream open (a ``BadRequestError``
-    raised before the first event, or a fatal first event, which is how the
-    lazily-opened Ollama and Gemini adapters report a 400) and its message
-    names one of the settings this call sent (its key, its wire alias or its
-    own refusal wording, :data:`_SETTING_WORDS`), the call is made once more
-    exactly as it would be without the profile's settings, and the refusal is
-    logged once at DEBUG.
-    When that call works, the model is called without those settings for the
-    rest of the process, and that is logged at WARNING with the provider, the
-    model and the names of the settings (never their values). A failure after
-    the first event is never retried: output has already reached the consumer.
-
-    ``kwargs`` may carry the caller's own ``extended`` (an aggregated member's
-    call does): it rides on top of the profile's settings and stays on the
-    retry. No knobs: ``llm.stream(**kwargs)``, exactly as before.
-    """
+    When the provider refuses at stream open (a ``BadRequestError`` before the
+    first event, or a fatal first event) and its message names one of the
+    settings this call sent (:data:`_SETTING_WORDS`), the call is made once more
+    without them; when that works, the model is called without those settings for
+    the rest of the process, logged at WARNING with names, never values."""
     passed = "extended" in kwargs
     caller = kwargs.pop("extended", None)
     plain = dict(kwargs)

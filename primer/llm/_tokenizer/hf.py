@@ -1,29 +1,10 @@
 """HuggingFace ``transformers.AutoTokenizer`` counter for Ollama models.
 
-An exact-ish prompt count, locally, with no network on the turn path.
-
-This module RAISES :class:`~primer.model.except_.TokenCounterUnavailable`
-whenever it cannot count; ``primer.llm.counting.count_prompt_tokens`` is the one
-place that turns that into a labelled estimate. It used to return the character
-heuristic as a successful count (labelling an estimate native), and it called
-``AutoTokenizer.from_pretrained(<ollama model name>)`` on EVERY count: an Ollama
-name such as ``llama3.1:8b`` is not a Hub repo id, so that was a hub lookup per
-turn that failed, logged a WARNING and was never cached.
-
-Now:
-
-* only a name that looks like a Hub repo id (``org/name``) is tried at all; every
-  other name is unavailable, silently, and remembered;
-* the tokenizer is loaded with ``local_files_only=True``: an already-cached
-  tokenizer is used, the Hub is never contacted from a turn;
-* a failure (``transformers`` not installed, name not cached, load error) is
-  remembered for the life of the process, so it is neither retried nor logged per
-  turn.
-
-The result is ``exact=False``: the tokenizer is a stand-in for whatever checkpoint
-the Ollama model really is. ``transformers`` ships in the optional ``huggingface``
-extra and is imported lazily; the default slim image does not have it.
-"""
+An exact-ish prompt count, locally, with no network on the turn path; raises
+``TokenCounterUnavailable`` whenever it cannot count (``primer.llm.counting``
+turns that into a labelled estimate). Rules: only a Hub-repo-id-shaped name
+(``org/name``) is tried (an Ollama name such as ``llama3.1:8b`` would be a
+failing hub lookup per turn); the tokenizer loads ``local_files_only=True``."""
 
 from __future__ import annotations
 
@@ -133,10 +114,8 @@ def count_tokens_hf_detailed(
 ) -> TokenCount:
     """Token count via the model's local HF tokenizer (synchronous, CPU-bound).
 
-    Media blocks are not in the serialised text; they are estimated with the
-    shared constants and reported as an estimated component. Raises
-    :class:`TokenCounterUnavailable`; never returns a heuristic number.
-    """
+    Media blocks are estimated with the shared constants and reported as an
+    estimated component."""
     tok = _get_tokenizer(model)
     text = _serialise(messages, tools)
     media = sum(

@@ -1,26 +1,12 @@
 """The local MCP tool bridge for agent runtimes.
 
-Provider-neutral: a future Codex runtime reuses this module, so nothing here
-imports or mentions Claude in particular.
-
-Every agent-runtime step runs the CLI with an ``--mcp-config`` pointing its MCP
-client at a per-step path on THIS bridge. The bridge lists exactly the primer
-tools of the current step (under their alias names, with their own JSON
-schemas) and NEVER answers a call: when the CLI asks to run a tool, the step's
-call handler awaits the step's ``closed`` event, so the request stays pending.
-Primer reads the call from the CLI's output stream and kills the CLI process;
-closing the step sets ``closed`` (the CLI is already dead, so the handler may
-error) and stops the step's run task, which cancels the pending handler.
-
-One process serves one uvicorn on a loopback ephemeral port; each step gets its
-own path token, its own lowlevel ``Server`` (MCP server name ``p``, so the
-model sees ``mcp__p__<alias>``) and its own ``StreamableHTTPSessionManager``
-(stateless, JSON responses), so steps never see each other's tools.
-
-Each step's session manager runs in a bridge-owned task (``async with
-manager.run(): ...``), so the manager's cancel scope is entered and exited in
-the same task and ``close`` can be awaited from any task.
-"""
+Every agent-runtime step runs the CLI with an ``--mcp-config`` pointing at a
+per-step path on THIS bridge. The bridge lists exactly the step's primer
+tools (aliased, with their own JSON schemas) and NEVER answers a call: the
+handler awaits the step's ``closed`` event, so the request stays pending while
+Primer reads the call from the CLI's output stream and kills the CLI. Each
+step gets its own path token and stateless ``StreamableHTTPSessionManager``
+(MCP server name ``p``)."""
 
 from __future__ import annotations
 
@@ -61,8 +47,7 @@ class _NoSignalServer(uvicorn.Server):
 
     ``uvicorn.Server.serve()`` runs under ``capture_signals()``, which installs
     SIGINT/SIGTERM handlers for the whole process; running the bridge inside
-    primer would swallow primer's own shutdown signals, so make it a no-op.
-    """
+    primer would swallow primer's own shutdown signals."""
 
     @contextlib.contextmanager
     def capture_signals(self):
@@ -75,10 +60,7 @@ def alias_for(scoped_id: str) -> str:
     The shared agent-runtime rule (``primer.llm.agent_runtime.alias.tool_alias``)
     with the bridge's limits: short ids (``_ALIAS_MAX`` chars or fewer) pass
     through unchanged; longer ones become their first ``_ALIAS_HEAD`` chars, an
-    underscore, and the first 8 hex chars of the SHA-256 of the FULL id, so two
-    ids sharing a long prefix still get distinct aliases that map back to
-    their own id.
-    """
+    underscore, and the first 8 hex chars of the SHA-256 of the FULL id."""
     return tool_alias(scoped_id, max_len=_ALIAS_MAX, keep_len=_ALIAS_HEAD)
 
 
@@ -98,9 +80,8 @@ async def _send_404(send: Any) -> None:
 def _dispatch_app(steps: dict[str, "_Step"]) -> "Callable[[dict[str, Any], Any, Any], Awaitable[None]]":
     """The raw ASGI app: route ``/{token}/mcp`` (or ``/{token}/mcp/``) to that
     step's session manager; answer 404 for everything else, including unknown
-    tokens. The closure reads the shared steps dict, so registering a step is
-    visible to it without rebuilding the app. A plain function (not a bound
-    method): uvicorn treats those as ASGI3, bound methods as ASGI2."""
+    tokens. A plain function (not a bound method): uvicorn treats those as ASGI3,
+    bound methods as ASGI2."""
 
     async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -120,8 +101,7 @@ class BridgeStep:
     """One step's bridge path: its URL and the alias -> scoped id mapping.
 
     ``aliases`` maps each alias the step's tools are listed under back to the
-    scoped tool id, so primer can route a call the CLI made on the alias.
-    """
+    scoped tool id."""
 
     url: str
     aliases: dict[str, str]
@@ -138,12 +118,10 @@ class _Step:
     """Bridge-side state of one registered step.
 
     Its session manager runs in ``self._task`` (a bridge-owned task), so the
-    manager's cancel scope is entered and exited in that SAME task; ``close``
-    can therefore be awaited from any task. ``closed`` is what the never-answered
-    call handler awaits; ``stop`` tells the run task to exit ``manager.run()``
-    (which cancels the pending handler); ``started`` is set once the manager is
-    live.
-    """
+    manager's cancel scope is entered and exited in that SAME task; ``close`` can
+    therefore be awaited from any task. ``closed`` is what the never-answered
+    call handler awaits; ``stop`` tells the run task to exit ``manager.run()``;
+    ``started`` is set once the manager is live."""
 
     def __init__(
         self,
@@ -212,11 +190,7 @@ class ToolBridge:
         self._task = asyncio.get_running_loop().create_task(self._uvicorn.serve(sockets=[sock]))
 
     async def register(self, tools: Sequence[Tool]) -> BridgeStep:
-        """Serve exactly ``tools`` (under their alias names) at a fresh per-step URL.
-
-        The step's path token is random; unknown tokens get 404, and the step's
-        ``tools/call`` requests are never answered (see the module docstring).
-        """
+        """Serve exactly ``tools`` (under their alias names) at a fresh per-step URL."""
         await self._ensure_serving()
         token = secrets.token_urlsafe(16)
         tools_by_alias = {alias_for(t.id): t for t in tools}
@@ -309,10 +283,9 @@ _bridge_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _drop_stale_bridge(bridge: ToolBridge) -> None:
-    """Drop a bridge whose loop ended or whose serve task died, without
-    awaiting anything of it: close the listening socket synchronously, and
-    read every dropped task's outcome (a done callback that never raises), so
-    nothing leaks and no crash can log "exception was never retrieved"."""
+    """Drop a bridge whose loop ended or whose serve task died, without awaiting
+    anything of it: close the listening socket synchronously, and read every
+    dropped task's outcome."""
     sock = bridge._sock
     if sock is not None and sock.fileno() != -1:
         sock.close()
@@ -330,10 +303,7 @@ async def get_bridge() -> ToolBridge:
     """The process-wide bridge (lazy), bound to the running event loop.
 
     A bridge is only valid on the loop that started it: if the running loop
-    differs, or the bridge's serve task has died, a fresh bridge is built. A
-    replaced bridge is dropped without being awaited, but its socket is closed
-    and its tasks' outcomes read (see :func:`_drop_stale_bridge`).
-    """
+    differs, or the bridge's serve task has died, a fresh bridge is built."""
     global _bridge, _bridge_loop
     loop = asyncio.get_running_loop()
     if (
@@ -352,12 +322,8 @@ async def aclose_bridge() -> None:
     """Close the process-wide bridge (the provider registry's teardown hook).
 
     A no-op when no bridge was started yet. A bridge started on a loop that has
-    since ended is never awaited (its tasks were cancelled by that loop's
-    teardown, and awaiting them would raise their cancellation into the
-    caller): its listening socket is closed synchronously instead. Resets the
-    globals so a later :func:`get_bridge` on a live loop starts a fresh bridge
-    rather than reusing a closed one.
-    """
+    since ended is never awaited: its listening socket is closed synchronously
+    instead."""
     global _bridge, _bridge_loop
     if _bridge is not None:
         try:

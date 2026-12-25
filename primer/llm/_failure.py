@@ -1,22 +1,9 @@
-"""What a failed model call says: the provider by its configured id and kind, and the provider's own words (C-024).
+"""What a failed model call says: the provider's id and kind, and its own words.
 
-The shared classifiers (``primer.common.openai_errors`` and its siblings, ``_classify_ollama_exception``) choose the exception CLASS, the ``code``
-(``server_error``, ``rate_limit``, ``auth_error``, ``network_error``: what the console's failure words read) and the ``status_code``. Their messages
-were fixed labels naming a vendor ("OpenAI server error"), which dropped what the provider said and called every OpenAI-compatible endpoint (LM
-Studio, vLLM, a proxy) OpenAI. Each adapter now passes the classified error through :func:`describe_failure`, which keeps all of that and rewrites
-the MESSAGE of the four shapes that lost the provider's words:
-
-    Model provider 'lm-studio-box' (openchat/lmstudio) had a server error (HTTP 500): upstream exploded
-
-The provider text is the response body's ``error.message`` (else a bounded slice of the body), whitespace collapsed, with credentials masked and
-the result capped at :data:`UPSTREAM_TEXT_CAP` characters. A request the provider REJECTED (4xx) keeps the message the classifier gave it:
-``primer.common.context_overflow`` reads that message, and the SDK's text already carries the provider's words. It is only scrubbed.
-
-Masking is done BEFORE the cap, so a secret is never cut in half and left partly readable. What is masked: the provider's configured API key and
-Base URL password (exact values: the strongest rule, and the one that catches a key echoed back in a body), the ``Authorization: Basic`` token a Base
-URL with credentials is sent as, URL-borne credentials (``primer.common.log.redact_url_secrets``) and ``Bearer`` / ``Basic`` tokens. Control characters are
-stripped first, so a NUL inside an echoed key does not defeat the exact match.
-"""
+:func:`describe_failure` keeps the classified error (class, ``code``,
+``status_code``) and rewrites the message with the provider's words; a
+REJECTED (4xx) request keeps the classifier's message. Rules: mask BEFORE
+the cap, so a secret is never cut in half; strip control characters first."""
 
 from __future__ import annotations
 
@@ -45,8 +32,9 @@ __all__ = ["UPSTREAM_TEXT_CAP", "describe_failure", "provider_label", "scrub", "
 #: a whole HTML page).
 UPSTREAM_TEXT_CAP = 300
 
-#: Longest an UNTOUCHED message (a 4xx the provider rejected, a mid-stream provider error) may be after scrubbing: a multi-megabyte 400 body must not
-#: land whole in the session record. Generous, because ``primer.common.context_overflow`` reads these messages.
+#: Longest an UNTOUCHED message (a 4xx the provider rejected, a mid-stream provider error) may be after scrubbing:
+#: a multi-megabyte 400 body must not land whole in the session record. Generous, because
+#: ``primer.common.context_overflow`` reads these messages.
 _UNTOUCHED_MESSAGE_CAP = 4000
 #: Levels of ``{"error": {...}}`` the body walk follows before it falls back to a dump; a hostile body can nest to the recursion limit.
 _MAX_NESTING = 8
@@ -58,18 +46,19 @@ _ELLIPSIS = "..."
 _REDACTED = "[REDACTED]"
 #: A configured value shorter than this is not masked (a one-, two- or three-letter "key" would blank ordinary words everywhere).
 _MIN_SECRET_LENGTH = 4
-#: From here up a configured value is masked wherever it appears. Below it (4 to 7 characters) it is masked as a TOKEN only: where it is not part of a
-#: longer run of letters or digits, so a short key does not blank the numbers the context-overflow veto reads ("12345678" is not the key "1234").
+#: From here up a configured value is masked wherever it appears. Below it (4 to 7 characters) it is masked as a TOKEN
+#: only: where it is not part of a longer run of letters or digits, so a short key does not blank the numbers the
+#: context-overflow veto reads ("12345678" is not the key "1234").
 _EVERYWHERE_LENGTH = 8
-#: What a keyless local server is configured with, because the SDK insists on SOME key: masking these would blank ordinary words ("none of the results"),
-#: so they are never treated as secrets, whatever their length or case. Any other configured value of 4 or more characters is.
+#: What a keyless local server is configured with, because the SDK insists on SOME key: masking these would blank
+#: ordinary words ("none of the results"), so they are never treated as secrets, whatever their length or case. Any
+#: other configured value of 4 or more characters is.
 _KEYLESS_PLACEHOLDERS = frozenset({"empty", "none", "dummy", "ollama", "lm-studio", "no-key-required", "not-needed", "sk-no-key-required"})
-#: The scrub is run on at most this many characters of the NORMALISED text (the scrub is linear in what it is handed and a body can be tens of
-#: megabytes); the message shows at most ``UPSTREAM_TEXT_CAP`` of it (``_UNTOUCHED_MESSAGE_CAP`` for an untouched one), so nothing past the limit could be
-#: shown anyway.
+#: The scrub is run on at most this many characters of the NORMALISED text; the message shows far less
+#: (``UPSTREAM_TEXT_CAP`` or ``_UNTOUCHED_MESSAGE_CAP``), so nothing past the limit could be shown anyway.
 _SCAN_LIMIT = 64_000
-#: Control characters that are not whitespace (NUL, ESC, ...): a terminal or a log viewer acts on them. Stripped with ``str.translate``, which is linear and
-#: fast on a body of tens of megabytes (a regex substitution took seconds on a body of NULs).
+#: Control characters that are not whitespace (NUL, ESC, ...): a terminal or a log viewer acts on them. Stripped with
+#: ``str.translate``, which is linear and fast on a body of tens of megabytes.
 _CONTROL_TABLE = {code: None for code in (*range(0x00, 0x09), *range(0x0E, 0x1C), 0x7F)}
 #: Where a SHORT secret (4 to 7 characters) may begin: not inside a longer run of letters or digits, but after an escape it may: ``%XX`` and ``\uXXXX``
 #: (``Bearer%20sk-1234`` is a key after a space, not a longer token) and the escapes a Python ``repr`` of a body prints (``\n``, ``\t``, ``\x1b``).
@@ -85,7 +74,8 @@ _WHAT: tuple[tuple[type[PrimerError], str], ...] = (
 
 
 def provider_label(provider: Any) -> str:
-    """``Model provider 'lm-studio-box' (openchat/lmstudio)``: the configured id, the backend kind, and the flavor of an OpenAI-compatible one."""
+    """``Model provider 'lm-studio-box' (openchat/lmstudio)``: the configured id,
+    the backend kind, and the flavor of an OpenAI-compatible one."""
     kind = provider.provider.value
     flavor = getattr(provider.config, "flavor", None)
     if flavor is not None:
@@ -99,16 +89,16 @@ def _normalised(value: str) -> str:
 
 
 def _is_secret(value: str) -> bool:
-    """Whether a configured ``value`` is worth masking: long enough, and not the placeholder a keyless local server is configured with (compared
-    NORMALISED, so ``" none\\n"`` is the placeholder ``none`` and blanking the word would not corrupt ordinary prose)."""
+    """Whether a configured ``value`` is worth masking: long enough, and not a
+    keyless placeholder (compared NORMALISED, so ``" none\n"`` is the placeholder
+    ``none`` and blanking the word would not corrupt ordinary prose)."""
     return len(value) >= _MIN_SECRET_LENGTH and _normalised(value).casefold() not in _KEYLESS_PLACEHOLDERS
 
 
 def _forms(secret: str) -> set[str]:
-    """``secret`` as the text can show it: itself; its NORMALISED form (controls stripped, whitespace runs collapsed), because the provider's text is
-    normalised before it is scrubbed; its ESCAPED form (a tab as the two characters ``\\t``), because the SDK's message for a 4xx is the ``repr`` of the body;
-    and the form a ``repr`` or a JSON encoding gives a value that holds quotes (``a"b'c`` is shown as ``a"b\\'c`` by one and ``a\\"b'c`` by the other), once
-    and twice (a ``repr`` of a ``repr``)."""
+    """``secret`` as the text can show it: itself; its NORMALISED form; its
+    ESCAPED form (the SDK's 4xx message is the ``repr`` of the body); and the
+    ``repr`` / JSON encodings of a value that holds quotes, once and twice."""
     forms = {secret, secret.encode("unicode_escape").decode("ascii")}
     normalised = _normalised(secret)
     if len(normalised) >= _MIN_SECRET_LENGTH:
@@ -147,12 +137,8 @@ def _mask(text: str, secret: str) -> str:
 
 
 def mask_values(text: str, values: Iterable[str]) -> str:
-    """``text`` with each configured secret in ``values`` masked in every form the text can show it (see :func:`_forms`).
-
-    For a caller that has secrets but no model provider to hand to :func:`scrub`: an MCP toolset's header values, whose probe failures
-    (``LocalProtocolError: Illegal header value b'Bearer sk-...\\n'``) quote the value whole. A value that is too short, or is a keyless placeholder, is
-    not masked (it would blank ordinary words); a text without any of the values comes back as it was.
-    """
+    """``text`` with each configured secret in ``values`` masked in every form the
+    text can show it (see :func:`_forms`)."""
     forms: set[str] = set()
     for value in values:
         if _is_secret(value):
@@ -173,8 +159,8 @@ _WORD = re.compile(r"\S+")
 
 
 def _collapse(text: str, limit: int) -> str:
-    """``" ".join(text.split())`` cut to ``limit`` characters, read lazily: it stops after the words that fill the limit instead of splitting a body of
-    tens of megabytes into a list nobody will read past the first ``limit`` characters of."""
+    """``" ".join(text.split())`` cut to ``limit`` characters, read lazily: it stops
+    after the words that fill the limit."""
     words: list[str] = []
     size = 0
     for match in _WORD.finditer(text):
@@ -188,18 +174,17 @@ def _collapse(text: str, limit: int) -> str:
 def _clean(text: str, provider: Any, *, collapse: bool) -> str:
     """``text`` normalised, THEN cut to ``_SCAN_LIMIT``, THEN scrubbed.
 
-    Normalised first: control characters stripped (a NUL inside an echoed key must not defeat the exact match) and, for the provider's own text,
-    whitespace collapsed. The slice comes after, because the message shows the first characters of the NORMALISED text: cut first, a key echoed
-    behind padding that straddles the limit would be cut there and the collapse would then bring its first characters to the front, where the exact
-    match could no longer see them. After normalising, anything the message can show lies well inside the prefix that is scrubbed.
-    """
+    The order matters: cut before normalising, a key echoed behind padding that
+    straddles the limit would be cut there and the collapse would then bring its
+    first characters to the front."""
     text = text.translate(_CONTROL_TABLE)
     text = _collapse(text, _SCAN_LIMIT) if collapse else text[:_SCAN_LIMIT]
     return scrub(text, provider)
 
 
 def _clipped(value: object, depth: int = _DUMP_DEPTH) -> object:
-    """``value`` cut to ``_DUMP_DEPTH`` levels and ``_DUMP_ITEMS`` entries per container, so dumping it is bounded whatever the body nests to."""
+    """``value`` cut to ``_DUMP_DEPTH`` levels and ``_DUMP_ITEMS`` entries per
+    container, so dumping it is bounded."""
     if depth <= 0 and isinstance(value, (dict, list, tuple)):
         return "..."
     if isinstance(value, dict):
@@ -210,11 +195,10 @@ def _clipped(value: object, depth: int = _DUMP_DEPTH) -> object:
 
 
 def _body_message(body: object) -> str | None:
-    """The provider's sentence in a response body as the openai and anthropic SDKs give it: decoded JSON, or the raw text when it was not JSON.
-
-    Walks ``{"error": {...}}`` iteratively, at most ``_MAX_NESTING`` levels (a hostile body can nest to the recursion limit), then falls back to a
-    bounded dump of what it reached.
-    """
+    """The provider's sentence in a response body as the openai and anthropic SDKs
+    give it: decoded JSON, or the raw text when it was not JSON. Walks
+    ``{"error": {...}}`` iteratively, at most ``_MAX_NESTING`` levels, then falls
+    back to a bounded dump."""
     for _ in range(_MAX_NESTING):
         if body is None:
             return None
@@ -266,11 +250,8 @@ def _rebuilt(err: PrimerError, message: str) -> PrimerError:
 
 
 def scrubbed_event_text(text: str, provider: Any) -> str:
-    """The provider's own words as a stream ``Error`` EVENT carries them (no exception for :func:`describe_failure` to rewrite): normalised, scrubbed
-    with the same rules (the provider's configured credentials included) and capped like an untouched message.
-
-    Also what a draft ``_test`` route reports about a failed call (ticket 01a11eda-2031): ``provider`` is any object with a ``config`` (a draft row,
-    a stub). A key the HTTP library refuses as a header value is echoed whole by its error, whitespace and all."""
+    """The provider's own words as a stream ``Error`` EVENT carries them:
+    normalised, scrubbed and capped like an untouched message."""
     return _cap(_clean(text, provider, collapse=False), _UNTOUCHED_MESSAGE_CAP)
 
 
@@ -278,7 +259,8 @@ _BARE_STATUS_LABEL = re.compile(r"Error code: \d{3}")
 
 
 def describe_failure(err: PrimerError, exc: BaseException, provider: Any) -> PrimerError:
-    """``err`` (what the classifier made of ``exc``) with the message a person needs; class, ``code``, ``status_code`` and ``cause`` are kept."""
+    """``err`` (what the classifier made of ``exc``) with the message a person
+    needs; class, ``code``, ``status_code`` and ``cause`` are kept."""
     what = next((phrase for cls, phrase in _WHAT if isinstance(err, cls)), None)
     if what is None:
         message = _cap(_clean(err.message, provider, collapse=False), _UNTOUCHED_MESSAGE_CAP)

@@ -1,12 +1,10 @@
-"""Host-side status of the claude CLI for the claude_code provider (plan task 2).
+"""Host-side status of the claude CLI for the claude_code provider.
 
-The check runs the operator's own CLI the way a worker would reach it: a short,
-bounded, process-group-isolated subprocess. Only the facts a worker can verify
-locally come back -- installed, version, logged in, meets minimum. ``claude
-auth status`` also prints account details (email, org); those are dropped at
-the source, so nothing downstream (the API route, a tool, a log line) can
-carry them.
-"""
+The check runs the operator's own CLI the way a worker would reach it: a
+short, bounded, process-group-isolated subprocess. Only locally verifiable
+facts come back: installed, version, logged in, meets minimum. ``claude auth
+status`` also prints account details (email, org); those are dropped at the
+source."""
 
 from __future__ import annotations
 
@@ -38,8 +36,7 @@ class RuntimeStatus:
     """What the host can say about the claude CLI.
 
     Deliberately holds no account data: ``email``, org or any other field the
-    CLI's auth output prints is not read (see :func:`_parse_logged_in`).
-    """
+    CLI's auth output prints is not read."""
 
     host: str
     installed: bool
@@ -57,9 +54,7 @@ def _parse_version(text: str) -> str | None:
 def _parse_logged_in(text: str) -> bool:
     """The ``loggedIn`` boolean of the ``auth status`` JSON; False on any miss.
 
-    Nothing else is read from the output: the account fields are left on the
-    child's stdout and die with it.
-    """
+    Nothing else is read from the output."""
     try:
         return bool(json.loads(text).get("loggedIn"))
     except (json.JSONDecodeError, AttributeError):
@@ -69,12 +64,11 @@ def _parse_logged_in(text: str) -> bool:
 async def _run(binary_path: str, *args: str, env: Mapping[str, str]) -> str | None:
     """Run ``binary_path *args`` and return its stdout, or None when it cannot be used.
 
-    ``None`` when the binary is missing, it exits non-zero, or it does not
-    finish within the bound (its process group is then killed, so a hung CLI
-    leaves no residue). A cancel of the caller kills the group the same way,
-    before the cancellation propagates. ``env`` replaces the worker's
-    environment wholesale -- the caller builds it (e.g. ``process.child_env``).
-    """
+    ``None`` when the binary is missing, it exits non-zero, or it does not finish
+    within the bound (its process group is then killed, so a hung CLI leaves no
+    residue). A cancel of the caller kills the group the same way, before the
+    cancellation propagates. ``env`` replaces the worker's environment
+    wholesale."""
     try:
         proc = await asyncio.create_subprocess_exec(
             binary_path,
@@ -104,12 +98,8 @@ async def _run(binary_path: str, *args: str, env: Mapping[str, str]) -> str | No
 
 
 async def runtime_status(binary_path: str, *, env: Mapping[str, str]) -> RuntimeStatus:
-    """Check the claude CLI on THIS host: installed, at or above the minimum, logged in.
-
-    Runs ``<binary> --version`` and ``<binary> auth status`` in ``env``.
-    ``host`` is ``socket.gethostname()`` -- the worker answering, which is what
-    a "your CLI is not logged in ON <host>" error must name.
-    """
+    """Check the claude CLI on THIS host: installed, at or above the minimum,
+    logged in."""
     host = socket.gethostname()
     version_text = await _run(binary_path, "--version", env=env)
     version = _parse_version(version_text) if version_text is not None else None

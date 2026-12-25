@@ -1,25 +1,8 @@
 """The codex app-server wire: dynamic tools and the conversation encoding.
 
-Three pure builders; the adapter owns everything with a lifetime (the
-process, the timeouts):
-
-* :func:`alias_for` / :func:`call_id_for` -- tool and call ids on the wire.
-  Codex lists dynamic tools by a name of its own (sanitised to its character
-  set, 64 characters) and correlates a ``function_call`` with its
-  ``function_call_output`` by ``call_id``: both go through the same alias
-  rule, so a long or exotic Primer id is hashed to a safe form once and the
-  call and its output always match.
-* :func:`build_dynamic_tools` -- the ``dynamicTools`` specs (under the
-  aliases), the alias-to-scoped-id map the translator inverts, and the
-  developer instruction ``tool_choice`` needs (the app-server has no forced
-  tool surface: ``required`` and a named tool become an instruction the
-  model must obey).
-* :func:`encode_conversation` -- the history split the app-server takes:
-  the system text as ``baseInstructions``, the older history as
-  ``inject_items`` (``thread/inject_items``) and the pending tail as the
-  ``turn/start`` input (the last user message, or nothing when the tail is a
-  tool round: its results ride in the inject items).
-"""
+Three pure builders; the adapter owns everything with a lifetime.
+:func:`alias_for` / :func:`call_id_for`: ids on the wire through the SAME
+alias rule, so a call and its output always match."""
 
 from __future__ import annotations
 
@@ -46,8 +29,7 @@ def alias_for(scoped_id: str) -> str:
     """The name a scoped tool id is listed under on the codex wire.
 
     A valid ``[A-Za-z0-9_-]{1,64}`` id passes through unchanged; a longer or
-    exotic one is hashed to a safe form that still maps back to its id.
-    """
+    exotic one is hashed to a safe form that still maps back to its id."""
     return tool_alias(scoped_id, max_len=64, keep_len=55, sanitize=True)
 
 
@@ -59,8 +41,8 @@ def call_id_for(raw_id: str) -> str:
 
 
 def _tool_spec(tool: Tool) -> dict[str, Any]:
-    """One ``dynamicTools`` entry: the tool under its alias, with the schema
-    the app-server validates the arguments against."""
+    """One ``dynamicTools`` entry: the tool under its alias, with the schema the
+    app-server validates the arguments against."""
     return {
         "type": "function",
         "name": alias_for(tool.id),
@@ -73,17 +55,11 @@ def build_dynamic_tools(
     tools: Sequence[Tool] | None,
     tool_choice: ToolChoice | None,
 ) -> tuple[list[dict[str, Any]], dict[str, str], str]:
-    """The ``dynamicTools`` specs, the alias map and the developer
-    instruction.
+    """The ``dynamicTools`` specs, the alias map and the developer instruction.
 
     ``aliases`` maps every listed alias back to its scoped tool id (the
     translator inverts it to unalias a call); ``dev`` is the
-    ``developerInstructions`` text ``tool_choice`` needs -- empty without
-    tools, with ``"none"`` or with ``"auto"``; a must-call instruction for
-    ``"required"``; a forced-call instruction naming the tool's alias when
-    ``tool_choice`` names a specific tool (a name that matches no tool is a
-    caller error: :class:`BadRequestError`).
-    """
+    ``developerInstructions`` text ``tool_choice`` needs."""
     aliases: dict[str, str] = {alias_for(tool.id): tool.id for tool in (tools or [])}
     if not tools or tool_choice == "none":
         return [], aliases, ""
@@ -106,8 +82,8 @@ def build_dynamic_tools(
 
 
 def _image_url(part: ImagePart) -> str | None:
-    """The wire URL of an image part: a ``data:`` URI built from raw bytes,
-    else the part's own URL (a file-only source has neither: ``None``)."""
+    """The wire URL of an image part: a ``data:`` URI built from raw bytes, else
+    the part's own URL (a file-only source has neither: ``None``)."""
     if part.data is not None:
         return (
             f"data:{part.mime_type or 'image/png'};base64,"
@@ -118,8 +94,8 @@ def _image_url(part: ImagePart) -> str | None:
 
 def _turn_input(parts: Sequence) -> list[dict[str, Any]]:
     """The last user message as the ``turn/start`` input blocks: text and
-    images (a document renders as its one-line placeholder); an empty
-    message is one empty text block (the app-server wants at least one)."""
+    images (a document renders as its one-line placeholder); an empty message is
+    one empty text block."""
     blocks: list[dict[str, Any]] = []
     for part in parts:
         if isinstance(part, TextPart):
@@ -136,8 +112,8 @@ def _turn_input(parts: Sequence) -> list[dict[str, Any]]:
 
 
 def _user_inject(message: Message) -> list[dict[str, Any]]:
-    """One user message as an inject ``message`` item: text, images (by URL)
-    and the document placeholder; an empty message is one empty block."""
+    """One user message as an inject ``message`` item: text, images (by URL) and
+    the document placeholder."""
     content: list[dict[str, Any]] = []
     for part in message.parts:
         if isinstance(part, TextPart):
@@ -159,9 +135,9 @@ def _user_inject(message: Message) -> list[dict[str, Any]]:
 
 
 def _assistant_inject(message: Message) -> list[dict[str, Any]]:
-    """One assistant message as inject items: its texts as one
-    ``message`` item, then one ``function_call`` per tool call (ids and
-    names on the alias wire, arguments as a JSON string)."""
+    """One assistant message as inject items: its texts as one ``message`` item,
+    then one ``function_call`` per tool call (ids and names on the alias wire,
+    arguments as a JSON string)."""
     items: list[dict[str, Any]] = []
     texts = [part.text for part in message.parts if isinstance(part, TextPart)]
     if texts:
@@ -182,8 +158,8 @@ def _assistant_inject(message: Message) -> list[dict[str, Any]]:
 
 
 def _tool_inject(message: Message) -> list[dict[str, Any]]:
-    """One tool message as inject items: one ``function_call_output`` per
-    result (the failed ones carry the ``[error]`` prefix the model reads)."""
+    """One tool message as inject items: one ``function_call_output`` per result
+    (the failed ones carry the ``[error]`` prefix)."""
     items: list[dict[str, Any]] = []
     for part in message.parts:
         if isinstance(part, ToolResultPart):
@@ -206,17 +182,10 @@ def encode_conversation(
     """The history in the app-server's three surfaces:
     ``(base_instructions, inject_items, turn_input)``.
 
-    * ``base_instructions``: the ``system`` messages' text, in order, joined
-      with a blank line (the ``thread/start`` ``baseInstructions``).
-    * ``turn_input``: the last message's content when it is a ``user`` one
-      (the ``turn/start`` input), else ``[]`` (a ``tool`` tail: its results
-      are inject items, the turn starts with no new input). The history
-      MUST end with a ``user`` or ``tool`` message (anything else is a
-      caller error: :class:`BadRequestError`).
-    * ``inject_items``: every message before the tail (or the whole
-      conversation for a ``tool`` tail), encoded per role (see
-      :func:`_user_inject`, :func:`_assistant_inject`, :func:`_tool_inject`).
-    """
+    ``base_instructions``: the ``system`` messages' text, joined with a blank
+    line. ``turn_input``: the last message's content when it is a ``user`` one,
+    else ``[]`` (a ``tool`` tail: its results are inject items). The history MUST
+    end with a ``user`` or ``tool`` message."""
     base_instructions = "\n\n".join(
         part.text
         for message in messages

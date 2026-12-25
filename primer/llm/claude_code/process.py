@@ -2,9 +2,7 @@
 
 The shared agent-runtime helpers (``primer.llm.agent_runtime.process``) with
 claude_code's parameters: its temp-directory prefix (``primer-cc``) and its
-MCP tool bridge idle-timeout override. The public names are re-exported so the
-old import paths keep working. The crash sweep owns only ``primer-cc`` directories.
-"""
+MCP tool bridge idle-timeout override."""
 
 from __future__ import annotations
 
@@ -51,8 +49,8 @@ async def sweep_orphans(tmp_root: Path | None = None) -> int:
 
 
 def child_env(pass_env: Sequence[str]) -> dict[str, str]:
-    """The claude_code child environment: the shared scrubbed env plus the MCP
-    tool bridge idle-timeout override. Nothing else."""
+    """The claude_code child environment: the shared scrubbed env plus the MCP tool
+    bridge idle-timeout override."""
     return _shared_child_env(pass_env, extra={CHILD_IDLE_TIMEOUT_ENV: "0"})
 
 
@@ -63,11 +61,8 @@ async def child_process(
     env: dict[str, str],
     system_text: str,
 ) -> AsyncIterator[asyncio.subprocess.Process]:
-    """The claude_code child: the shared agent-runtime child with this
-    provider's temp-directory prefix and its ``system.md`` file (the system
-    prompt). See :func:`primer.llm.agent_runtime.process.child_process`. The
-    stdout readline limit is this module's ``_STREAM_LINE_LIMIT`` (read at
-    call time, so a test that patches it here takes effect)."""
+    """The claude_code child: the shared agent-runtime child with this provider's
+    temp-directory prefix and its ``system.md`` file."""
     async with _shared_child_process(
         argv_without_tmp, env=env, prefix=TMP_PREFIX, files={"system.md": system_text},
         line_limit=_STREAM_LINE_LIMIT,
