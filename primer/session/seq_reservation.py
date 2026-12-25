@@ -1,13 +1,13 @@
-"""Reserving the next seq of a session's message log before writing a record at it. A record appended to
-``messages.jsonl`` takes ``last_seq + 1``, and the session row's ``last_seq`` is what the next writer seeds from. A
-writer that reads the row, appends at the read value and writes the row back whole races every other writer: its record
-repeats a seq a steer just took. The protocol that closes that: 1. RESERVE: a guarded ``patch_if`` whose ``where``
-carries the caller's guard AND ``last_seq == old``; a rejection means the row changed since the caller read it and
-NOTHING has been written; 2. append the record with the reserved seq and flush; 3. finish with ONE more guarded
-``patch_if`` of the fields the record's meaning needs (the caller's own). The reservation is the ``last_seq`` write, so
-there is no later whole-row write. Callers hold ``session_lifecycle_lock`` (this module never takes it: the route
-callers already hold the non-reentrant lock). A step-1 rejection leaves nothing behind; a timeout after step 1 leaves a
-reserved gap in the seqs, which readers already tolerate.
+"""Reserve a session log's next seq before writing a record at it: appending at the read ``last_seq`` and writing the
+row back whole repeats a seq a steer just took.
+
+1. RESERVE: a guarded ``patch_if`` whose ``where`` carries the caller's guard and ``last_seq == old``; a rejection means
+   the row changed and NOTHING is written.
+2. Append the record with the reserved seq and flush.
+3. One more guarded ``patch_if`` of the fields the record needs; no later whole-row write.
+
+Callers hold ``session_lifecycle_lock``, which is not reentrant, so this module never takes it. A timeout after step 1
+leaves a seq gap, which readers tolerate.
 """
 
 from __future__ import annotations

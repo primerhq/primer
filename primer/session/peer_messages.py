@@ -1,22 +1,11 @@
-"""Messages from one session to another: the guards, the rate ledger and the send, behind
-``workspaces__message_session`` and the steer/restart tools called from inside a session.
+"""Messages from one session to another: guards, rate ledger and send. Delivery is
+:func:`primer.session.steer_delivery.deliver_steer` (a restart is ``restart_session``); a gate the session waits on is
+never answered by it.
 
-A message travels the shared delivery path (:func:`primer.session.steer_delivery.deliver_steer`): an idle or ended
-session starts a turn with it, a session with a turn open reads it at its next turn boundary, and a gate the session
-waits on is never answered by it. A restart is delivered by ``restart_session`` instead.
-
-The guards run in this order, and the first one that fails refuses with a :class:`PeerMessageRefused` and writes
-NOTHING. Before them all, an empty or over-``PEER_MESSAGE_MAX_CHARS`` text and a ``mode`` that is neither ``auto`` nor
-``if_idle`` are refused.
-
-1. the target is not the sender (``bad-request``);
-2. the sender is a session (``unsupported-surface``);
-3. the sender's person holds full on the target's workspace (below full: ``forbidden``; no level at all: ``not-found``);
-4. the chain of peer messages is shorter than ``MAX_PEER_HOPS`` (``hop-limit``);
-5. the sender has sent fewer than ``PEER_RATE_LIMIT`` messages in the last ``PEER_RATE_WINDOW`` (``rate-limited``);
-6. with ``mode="if_idle"``, the target would start a turn now (``conflict``);
-7. the target can take a message at all (``conflict``): the delivery decides, and refuses a target that cannot be
-   reopened, one an operator cancelled, and one whose queue of waiting messages is at its cap.
+An empty or over-long text and a ``mode`` other than ``auto`` or ``if_idle`` are refused first. Then the guards, in
+order, each raising :class:`PeerMessageRefused` and writing NOTHING: not the sender; the sender is a session; its person
+holds full on the target's workspace (else ``forbidden``, or ``not-found``); hops below ``MAX_PEER_HOPS``; rate below
+``PEER_RATE_LIMIT``; ``if_idle`` needs an idle target; the target can take a message.
 """
 
 from __future__ import annotations
@@ -81,7 +70,8 @@ PEER_MESSAGE_MAX_CHARS: int = 32_000
 PEER_PREFIX_AGENT = "[from session {session_id} (agent {agent_id})]"
 PEER_PREFIX_GRAPH = "[from session {session_id} (graph {graph_id})]"
 
-#: What a parked session waits on, by the prefix of its park key (the text before the first ``:``). A prefix not listed is named by itself.
+#: What a parked session waits on, by the prefix of its park key (the text before the first ``:``). A prefix not listed
+#: is named by itself.
 PARKED_ON_LABELS: dict[str, str] = {
     "ask_user": "ask_user",
     "tool_approval": "approval",
@@ -111,7 +101,8 @@ REFUSE_BUSY = "session {session_id!r} is {reason}; nothing was sent (mode if_idl
 REFUSE_ENDED = "session {session_id!r} has ended ({ended_reason}) and cannot take a message"  # conflict
 # The target's queue of waiting messages is at its cap, and a peer message never takes a person's place in it.
 REFUSE_QUEUE_FULL = "session {session_id!r} is busy and its queue of waiting messages is full; nothing was sent, retry later"  # conflict
-# The tool's argument model rejects these first; they keep the service safe for any other caller (an empty text would re-arm a session with nothing).
+# The tool's argument model rejects these first; they keep the service safe for any other caller (an empty text would
+# re-arm a session with nothing).
 REFUSE_TEXT = "a message is 1 to {limit} characters; write larger outputs to a file and send its path"  # bad-request
 # A restart from inside a session (``workspaces__restart_workspace_session``) is a message from that session, so it has
 # a text: the one the reopened session starts its new turn with. The first is the tool's own refusal of a call with no
@@ -164,8 +155,8 @@ def next_peer_hops(sender: WorkspaceSession) -> int:
     return sender.peer_hops + 1
 
 
-# The ledger is read newest first. ``id`` breaks a tie between two rows of the same instant, the same way on every read, so the rows the check
-# counts are the rows the trim keeps.
+# The ledger is read newest first. ``id`` breaks a tie between two rows of the same instant, the same way on every read,
+# so the rows the check counts are the rows the trim keeps.
 _NEWEST_FIRST = [OrderBy(field="sent_at", direction="desc"), OrderBy(field="id", direction="desc")]
 
 
@@ -224,7 +215,8 @@ async def record_peer_message(storage_provider: Any, message: PeerMessage) -> No
             logger.debug("peer ledger: row %s was already gone", row.id)
 
 
-#: The ledger is swept oldest first, a page at a time; the page count bounds one sweep (the next sweep goes on where this one stopped).
+#: The ledger is swept oldest first, a page at a time; the page count bounds one sweep (the next sweep goes on where
+#: this one stopped).
 _LEDGER_PAGE = 200
 _LEDGER_MAX_PAGES = 50
 _OLDEST_FIRST = [OrderBy(field="sent_at", direction="asc"), OrderBy(field="id", direction="asc")]
@@ -294,7 +286,9 @@ def parked_on(row: WorkspaceSession) -> str | None:
 
 
 def peer_prefix(sender: WorkspaceSession) -> str:
-    """The line that opens a peer message, so the target can tell it from a person: ``[from session <id> (agent <id>)]``, or ``(graph <id>)``."""
+    """The line that opens a peer message, so the target can tell it from a person: ``[from session <id> (agent
+    <id>)]``, or ``(graph <id>)``.
+    """
     binding = sender.binding
     if isinstance(binding, GraphSessionBinding):
         return PEER_PREFIX_GRAPH.format(session_id=sender.id, graph_id=binding.graph_id)
@@ -375,8 +369,9 @@ class PeerSendResult(BaseModel):
     note: str
 
 
-# One lock per sender, held from the rate check until the message is recorded, so the check and the write are one step. A session's turn runs in one
-# process (the claim lease), so a process-local lock is exact. Weakly held: a sender that is not sending has no lock.
+# One lock per sender, held from the rate check until the message is recorded, so the check and the write are one step.
+# A session's turn runs in one process (the claim lease), so a process-local lock is exact. Weakly held: a sender that
+# is not sending has no lock.
 _SENDER_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
@@ -413,9 +408,10 @@ def _busy_reason(row: WorkspaceSession) -> str | None:
 async def _refusal_for_missing(sessions: Any, target_session_id: str, delivery: SteerDelivery) -> PeerMessageRefused:
     """The refusal for a delivery that reported the session missing, in the words of the wake that said why.
 
-    ``delivery.conflict`` is an ENDED session that cannot take the message: one that cannot be reopened (``force_deleted``, a lost workspace that is
-    not back), or one an operator cancelled (a peer message does not reopen it); otherwise the row went away between the guards' read and the delivery,
-    or the workspace was removed under the write (``delivery.detail`` says which).
+    ``delivery.conflict`` is an ENDED session that cannot take the message: one that cannot be reopened
+    (``force_deleted``, a lost workspace that is not back), or one an operator cancelled (a peer message does not reopen
+    it); otherwise the row went away between the guards' read and the delivery, or the workspace was removed under the
+    write (``delivery.detail`` says which).
     """
     if delivery.conflict:
         current = await sessions.get(target_session_id)
@@ -444,7 +440,7 @@ async def _deliver_restart(
 
     The restart is ``restart_session``'s: ``reset_session`` reopens the row under the session's lifecycle lock, refusing
     one that has not ended, one that cannot be reopened, and a ``cancelled`` one: no person stands behind this restart.
-    A refusal is ``DELIVERED_MISSING`` with the reason.
+    A refusal is ``DELIVERED_MISSING`` with the reason; otherwise the answer is always ``woken``.
     """
     from primer.session.enqueue import SessionWakeDeps
 
@@ -490,28 +486,11 @@ async def send_peer_message(
     steered_on_every_delivery: bool = False,
     restart: bool = False,
 ) -> PeerSendResult:
-    """Deliver ``text`` from ``sender_session_id`` to ``target_session_id``, or raise :class:`PeerMessageRefused`.
-
-    The guards run in the order of the module docstring and each refusal writes nothing. The delivery goes through
-    :func:`~primer.session.steer_delivery.deliver_steer` as a message no person stands behind (``human_intent=False``):
-    a session paused on purpose stays paused and queues it, a session with a turn open reads it at its next turn
-    boundary, and a gate the session waits on is never answered by it.
-
-    The rate check, the delivery and the ledger write are one step under the sender's lock; the delivery reads the row
-    once more and is what decides, so a session that changed in the instant between is delivered to by its new state.
-
-    The delivery also refuses, with nothing written (``conflict``), a target an operator cancelled (the wake decides
-    under the session's lifecycle lock, so a Cancel that lands after the guards is seen) and one whose queue of waiting
-    messages is full; the queue's cap then drops the oldest PEER message, never a person's steer.
-
-    Once the message is delivered the call succeeds: a ledger row that cannot be written is logged, not raised, at the
-    price of one delivered message the rate limit does not count.
-
-    Two events follow a delivery: ``session.messaged`` always (it carries the attribution, never the text), and
-    ``session.steered`` too when the target had a turn open.
-
-    ``restart`` reopens only an ENDED session; one that has not ended, and one an operator cancelled, are refused
-    (``conflict``). The delivery is ``restart_session``'s (a reset, then a wake), so the answer is always ``woken``.
+    """Deliver ``text`` to the target, or raise :class:`PeerMessageRefused` (guards in the module docstring's order).
+    Delivery is ``human_intent=False``: a paused session stays paused and queues it. Rate check, delivery and ledger
+    write are one step under the sender's lock; a ledger row that cannot be written is logged, so that message is not
+    counted. ``session.messaged`` carries the attribution, never the text. ``restart`` needs an ENDED session an
+    operator did not cancel.
     """
     if not text or len(text) > PEER_MESSAGE_MAX_CHARS:
         raise PeerMessageRefused("bad-request", REFUSE_TEXT.format(limit=PEER_MESSAGE_MAX_CHARS))
@@ -541,8 +520,8 @@ async def send_peer_message(
     hops = next_peer_hops(sender)
 
     async with _sender_lock(sender.id):
-        # Taken here, not before the wait for the lock: a send that waited behind another send of the same sender is recorded when it was sent, and the
-        # rate window counts from the time on the row.
+        # Taken here, not before the wait for the lock: a send that waited behind another send of the same sender is
+        # recorded when it was sent, and the rate window counts from the time on the row.
         sent_at = _as_utc(now) if now is not None else datetime.now(UTC)
         await check_peer_rate(storage_provider, sender.id, now=sent_at)
         # Reach and rank were decided from the first read (its workspace and its creator never change). What STATE the
@@ -577,11 +556,11 @@ async def send_peer_message(
             message_id=message.id,
         )
         graph_target = isinstance(target.binding, GraphSessionBinding)
-        # A graph target keeps the raw text, with no prefix: the graph never reads it (NOTE_GRAPH), it is only recorded, and the record names
-        # the sender (``payload["peer"]``).
+        # A graph target keeps the raw text, with no prefix: the graph never reads it (NOTE_GRAPH), it is only recorded,
+        # and the record names the sender (``payload["peer"]``).
         body = text if graph_target else f"{peer_prefix(sender)}\n{text}"
-        # Older messages waiting in the target's queue make this one wait behind them (route_steer's ``queued``: first in, first out), as the
-        # delivery itself decides; the events and the note say so.
+        # Older messages waiting in the target's queue make this one wait behind them (route_steer's ``queued``: first
+        # in, first out), as the delivery itself decides; the events and the note say so.
         queued_behind = target.status not in (SessionStatus.ENDED, SessionStatus.PAUSED) and await has_queued_messages(
             storage_provider, target.id,
         )
@@ -623,8 +602,8 @@ async def send_peer_message(
             # The target had a turn open by the time the delivery looked (the guards saw it idle): nothing was stored.
             raise PeerMessageRefused("conflict", REFUSE_BUSY.format(session_id=target.id, reason="busy"))
         if delivery.outcome == DELIVERED_QUEUE_FULL:
-            # The target's queue of waiting messages is full (checked by the queue itself, under the delivery, for both ways a message is queued):
-            # nothing was stored, so no ledger row is written and the allowance is not spent.
+            # The target's queue of waiting messages is full (checked by the queue itself, under the delivery, for both
+            # ways a message is queued): nothing was stored, so no ledger row is written and the allowance is not spent.
             raise PeerMessageRefused("conflict", REFUSE_QUEUE_FULL.format(session_id=target.id))
         if delivery.outcome == DELIVERED_MISSING:
             raise await _refusal_for_missing(sessions, target.id, delivery)
@@ -632,8 +611,9 @@ async def send_peer_message(
         try:
             await record_peer_message(storage_provider, message.model_copy(update={"delivery": how}))
         except Exception:  # noqa: BLE001 -- the message is delivered; see below
-            # The message HAS been delivered. Failing the call now would make the sender send it again and the target read it twice; the price of
-            # answering is one delivered message the rate limit does not count. Loud, not silent.
+            # The message HAS been delivered. Failing the call now would make the sender send it again and the target
+            # read it twice; the price of answering is one delivered message the rate limit does not count. Loud, not
+            # silent.
             logger.exception(
                 "peer ledger: message %s from session %s to session %s was delivered but its ledger row was not written",
                 message.id, sender.id, target.id,

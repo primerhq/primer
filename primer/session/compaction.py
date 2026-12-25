@@ -1,14 +1,11 @@
-"""On-demand compaction for sessions: the guards and the marker write. The LLM call itself is injected rather than
-imported, so this module stays unit-testable without a provider.
+"""On-demand compaction for sessions: the guards and the marker write; the LLM call is injected, so this module tests
+without a provider.
 
-Compaction is append-only like everything else in the log: the marker carries the summary and the span it replaces, and
-the read-time walk folds the rows before it. Nothing is deleted, so the event history survives for audit while the
-prompt shrinks.
-
-The marker's seq is RESERVED, not seeded from a read: the summarising call takes seconds and a steer can land in that
-window, run a turn and park. The caller re-reads the row under the session's lifecycle lock and reserves ``last_seq +
-1`` with a guarded ``patch_if``; a rejection means the row moved, so NOTHING is written and the caller answers 409 (a
-retry re-summarises). The reservation is the row's ``last_seq`` write, so there is no later whole-row write.
+Append-only: the marker carries the summary and the span it replaces, and the read-time walk folds the rows before it,
+so nothing is deleted. The marker's seq is RESERVED, not seeded from a read, as the summarising call takes seconds and a
+steer can land, run a turn and park: the caller re-reads the row under the session's lifecycle lock and reserves
+``last_seq + 1`` with a guarded ``patch_if``. A rejection writes NOTHING (409; a retry re-summarises). That reservation
+is the ``last_seq`` write, so no later whole-row write.
 """
 
 from __future__ import annotations
@@ -115,17 +112,14 @@ async def append_compaction_marker(
     history: list,
     reload_history: Any = None,
 ) -> CompactionOutcome:
-    """The CALLER holding the session's lifecycle lock: reload the kept tail, reserve the marker's seq and append the
-    marker AT the reserved seq.
+    """The CALLER holds the session's lifecycle lock: reload the kept tail, reserve the marker's seq and append the
+    marker at it.
 
-    The summarising call takes seconds and a steer can land in that time, so ``reload_history`` (an async callable
-    returning the history as the reader sees it NOW) is read again just before the reservation and the Message lines
-    that are not in ``history`` are appended to the marker's kept tail.
-
-    The reservation fences on the route's own up-front guard (idle, unparked) plus ``last_seq ==`` the row the caller
-    read: a steer that ran a turn and parked in the window moved ``last_seq``, so the fence rejects it and NOTHING is
-    written instead of the marker reusing the steer's seq, and the caller answers 409. The reservation is the row's
-    ``last_seq`` write, so no row write follows the append.
+    ``reload_history`` (async, the history as the reader sees it NOW) is read again just before the reservation; Message
+    lines not in ``history`` join the kept tail. The reservation fences on the route's guard (idle, unparked) plus
+    ``last_seq`` as the caller read it: a steer that ran a turn and parked during the summarising call moved
+    ``last_seq``, so NOTHING is written (409) instead of the marker reusing its seq. It is the row's ``last_seq`` write,
+    so no row write follows.
     """
     kept_tail = list(getattr(result, "kept_tail", None) or [])
     summary_after = int(getattr(result, "summary_after", 0) or 0)

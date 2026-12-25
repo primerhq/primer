@@ -90,8 +90,9 @@ def gate_event_keys(gate: dict[str, Any]) -> list[str]:
 def unused_reply_key(gate: dict[str, Any], wakes: dict[str, Any]) -> str | None:
     """The first key ``gate`` waits on that has a reply this job has not used.
 
-    A reply stays on the job's row, so a key is used once: a resume that parked on it again would otherwise be answered by
-    the same reply for ever."""
+    A reply stays on the job's row, so a key is used once: a resume that parked on it again would otherwise be answered
+    by the same reply for ever.
+    """
     used = set(gate.get("answered_keys") or [])
     return next((key for key in gate_event_keys(gate) if key not in used and leaf_key_for(key) in wakes), None)
 
@@ -244,8 +245,8 @@ async def _hand_over(
 def park_again(session: "WorkspaceSession", *, handed: frozenset[str]) -> ReleaseOutcome:
     """The release of a resume that found jobs still open: the same park, without the replies it handed over.
 
-    ``parked_at`` stays, so a wake that names this park is still taken. The keys stay a list, so one that lands while the
-    row is resumable is stored and carried. The release's own transaction rebuilds the list of gates.
+    ``parked_at`` stays, so a wake that names this park is still taken. The keys stay a list, so one that lands while
+    the row is resumable is stored and carried. The release's own transaction rebuilds the list of gates.
     """
     state = session.parked_state or {}
     return ReleaseOutcome(

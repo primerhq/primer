@@ -1,25 +1,12 @@
-"""The mid-turn steer source: a running turn reads this session's queued messages at its round boundaries.
+"""A running turn reads this session's queued messages at its round boundaries (``docs/dev/subsystems/sessions.md``,
+"Mid-turn steering").
 
-A message sent while the agent works is stored as a ``PendingSessionMessage`` row behind the open turn.
 :class:`MidTurnSteers` implements :class:`primer.agent.loop.SteerSource`; ``run_agent_turn`` calls
-:meth:`MidTurnSteers.take` at the top of every round (the first included), appending what it returns to the prompt and
-the turn's messages.
-
-One delivery of one row:
-
-1. A ``SessionMessageKind.STEER`` record is written through the turn's OWN event-log writer, so its seq is allocated in
-   order with the turn's records. The payload carries the text, the attribution and the pending row id, which tells two
-   deliveries of one row apart.
-2. A ``user`` ``Message`` with the same text the wake would deliver (a peer message keeps its peer prefix, added at send
-   time) joins the prompt.
-3. For a peer row, the session row's ``peer_hops`` is raised to the row's hop count, so a reply the agent sends later in
-   this turn continues the chain instead of restarting it.
-
-The rows leave the queue once the turn's messages are durable (:meth:`MidTurnSteers.settle`, run by the executor after
-``_persist_turn`` commits and by the dispatch park exits after the parked state commits). A turn that ends without
-either (a failure, a crash) leaves them queued, so a later turn delivers them again: at-least-once, never lost.
-
-Which rows qualify is :func:`row_qualifies`; the end-of-turn drain is unchanged for whatever is left.
+:meth:`MidTurnSteers.take` at the top of every round and appends what it returns. A delivery writes a ``STEER`` record
+through the turn's OWN event-log writer (so its seq is in order; the payload's pending row id tells two deliveries
+apart), adds a ``user`` Message (a peer keeps its prefix) and raises ``peer_hops`` to a peer row's hop count, so a reply
+continues the chain. Rows leave the queue once the turn's messages or park are durable (:meth:`MidTurnSteers.settle`):
+at-least-once, never lost. The end-of-turn drain handles whatever :func:`row_qualifies` refuses.
 """
 
 from __future__ import annotations
@@ -73,17 +60,13 @@ def row_qualifies(
     turn_person: PrincipalRef | None,
     paused: bool,
 ) -> bool:
-    """Whether a queued row may be delivered into the turn that is running now.
+    """Whether a queued row may be delivered into the turn running now.
 
-    False when the session is paused (a pause holds delivery, as it holds a wake today), when the row carries a
-    responder proof outside the steer domains (an answer or a canvas click keeps its own path), when its attribution
-    carries a canvas event (the canvas wait tool consumes those), or when the identity the realized turn would run as
-    differs from the identity the running turn runs as (a row from another person stays queued and becomes its own turn
-    as today).
-
-    The identity is the row's attribution ``by`` when it is a well-formed :class:`PrincipalRef`, else the session's
-    existing ``turn_person``, because ``wake_session`` writes ``turn_person`` only when ``by`` is set: a legacy person
-    row with no ``by`` therefore always passes the identity check. A malformed ``by`` counts as absent.
+    False when the session is paused (a pause holds delivery, as it holds a wake), when the row has a responder proof
+    outside the steer domains (an answer or canvas click keeps its own path) or a canvas event (the canvas wait tool
+    consumes those), or when its identity differs from the running turn's. The identity is the attribution ``by`` when
+    it is a well-formed :class:`PrincipalRef`, else the session's ``turn_person`` (``wake_session`` writes it only when
+    ``by`` is set), so a legacy row with no ``by``, or a malformed one, always passes.
     """
     if paused:
         return False

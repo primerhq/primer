@@ -1,18 +1,11 @@
-"""Turn-pairing bookkeeping ported from chat's terminal counting.
+"""Turn pairing: every user message is closed by exactly one terminal record, and the next turn is found by COUNTING the
+pairs, never by a flag (a worker dying mid-turn would strand the session).
 
-Every user message is closed by exactly one terminal record, and the next turn is found by COUNTING those pairs, never
-by reading a flag: counting survives a worker dying mid-turn, where a flag would strand the session.
-
-On sessions the terminals are the DONE / ERROR / CANCELLED that ``terminals.closes_turn`` accepts: a model call that
-ended in a tool call (``done(tool_use)``) ends a round, and a subagent's terminal (``payload.delegated``) ends the
-subagent's turn, so neither closes the user's. A failed turn is one terminal however many error records it wrote (the
-extras are copies, ``terminals.TurnWindowScanner``). YIELDED is NOT terminal: a parked turn is still open, and the
-resumed continuation writes the closing record. The routing rule in the steer path keeps the pairing 1:1 by turning a
-steer that arrives while a turn is open into a PendingSessionMessage rather than a second USER_INPUT.
-
-The log is dual-format: SessionMessageRecord dumps interleave with plain role/parts Message lines. Only the record lines
-carry ``seq`` and ``kind``, so everything else is skipped, along with any partially written line a crash may have left
-behind.
+A terminal is a DONE / ERROR / CANCELLED that ``terminals.closes_turn`` accepts: not ``done(tool_use)``, not a
+subagent's, and a failed turn is one terminal however many error records it wrote. YIELDED is not terminal (a parked
+turn is open). A steer arriving while a turn is open becomes a PendingSessionMessage, not a second USER_INPUT, which
+keeps the pairing 1:1. The log mixes record lines and plain role/parts Message lines; only record lines carry ``seq``
+and ``kind``, so others, and half-written lines, are skipped.
 """
 
 from __future__ import annotations
@@ -80,11 +73,12 @@ _WINDOW_MARGIN = 128
 
 
 async def window_lines(read_tail, cursor: int) -> list[str] | None:
-    """The lines of the log's end that hold every record at ``seq >= cursor``, or ``None`` when the log cannot be read by range.
+    """The lines of the log's end that hold every record at ``seq >= cursor``, or ``None`` when the log cannot be read
+    by range.
 
-    ``read_tail(max_bytes)`` is the ranged read (``(bytes, is_whole_file)``); the tail is widened until it holds a record with
-    ``seq <= cursor - _WINDOW_MARGIN`` or is the whole file. :func:`count_turn_state` ignores records below the cursor, so its answer on these lines
-    is its answer on the whole log.
+    ``read_tail(max_bytes)`` is the ranged read (``(bytes, is_whole_file)``); the tail is widened until it holds a
+    record with ``seq <= cursor - _WINDOW_MARGIN`` or is the whole file. :func:`count_turn_state` ignores records below
+    the cursor, so its answer on these lines is its answer on the whole log.
     """
     from primer.workspace.tail_read import read_window
 

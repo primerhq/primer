@@ -1,8 +1,9 @@
-"""Deleting a session for good: the one cleanup the DELETE route, a workspace destroy and the retention sweep share (GR-6, ruling D16).
+"""Deleting a session for good: the one cleanup the DELETE route, a workspace destroy and the retention sweep share.
 
-A session's row is not the only thing it leaves: the slot ``.state/sessions/<sid>/`` in its workspace, the thread mappings that point at it, the
-ledger rows of the peer messages it sent, and its canvas. Each cleanup but the row delete is best effort (a failing one is logged and the row is
-still removed: a leftover holds no session and serves nothing). ``ToolApprovalRecord`` rows are left alone (they are the audit trail).
+A session's row is not the only thing it leaves: the slot ``.state/sessions/<sid>/`` in its workspace, the thread
+mappings that point at it, the ledger rows of the peer messages it sent, and its canvas. Each cleanup but the row delete
+is best effort (a failing one is logged and the row is still removed: a leftover holds no session and serves nothing).
+``ToolApprovalRecord`` rows are left alone (they are the audit trail).
 """
 
 from __future__ import annotations
@@ -30,12 +31,14 @@ async def delete_session_rows(
 ) -> None:
     """Remove ``session_id`` and everything that hangs off it.
 
-    With a ``workspace_registry`` and a ``workspace_id`` the session's slot in its (live) workspace is reaped too; a workspace that is gone has no slot.
-    The caller has already ended the session and resolved its pending external tool calls.
+    With a ``workspace_registry`` and a ``workspace_id`` the session's slot in its (live) workspace is reaped too; a
+    workspace that is gone has no slot. The caller has already ended the session and resolved its pending external tool
+    calls.
     """
     if workspace_registry is not None and workspace_id is not None:
-        # Each backend reaps its OWN slot inside remove_session (LocalWorkspace rmtrees .state/sessions/<sid>/; SandboxWorkspace git-rm's the slot in the
-        # pod's runtime state repo), so the persisted slot cannot rehydrate the deleted session on the next list.
+        # Each backend reaps its OWN slot inside remove_session (LocalWorkspace rmtrees .state/sessions/<sid>/;
+        # SandboxWorkspace git-rm's the slot in the pod's runtime state repo), so the persisted slot cannot rehydrate
+        # the deleted session on the next list.
         try:
             live_workspace = await workspace_registry.get_workspace(workspace_id)
             await live_workspace.remove_session(session_id)
@@ -51,7 +54,8 @@ async def delete_session_rows(
         await CorrelationStore(storage_provider).clear_for_session(session_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: correlation cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
-    # The peer-message ledger rows of the messages this session sent are its rate allowance, which nothing will ask about again (audit G7-15).
+    # The peer-message ledger rows of the messages this session sent are its rate allowance, which nothing will ask
+    # about again.
     try:
         from primer.session.peer_messages import delete_peer_ledger_of
 
@@ -115,8 +119,8 @@ async def _resolve_external_calls(storage_provider: Any, session_id: str, reason
 async def purge_workspace_sessions(storage_provider: Any, workspace_id: str) -> int:
     """Delete every session of a workspace that is being destroyed (they are ended by then); the number deleted.
 
-    Without this they are orphans: ``require_session`` answers a dangling workspace id with 404, so their owner can never delete them. The workspace
-    and its slots are already gone, so no slot is reaped.
+    Without this they are orphans: ``require_session`` answers a dangling workspace id with 404, so their owner can
+    never delete them. The workspace and its slots are already gone, so no slot is reaped.
     """
     storage = storage_provider.get_storage(WorkspaceSession)
     predicate = Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id))
@@ -136,10 +140,12 @@ async def purge_workspace_sessions(storage_provider: Any, workspace_id: str) -> 
 async def sweep_ended_sessions(
     storage_provider: Any, *, retention_days: int | None, batch: int = _PAGE, workspace_registry: Any = None, now: datetime | None = None,
 ) -> int:
-    """Delete up to ``batch`` ENDED sessions whose ``ended_at`` is older than ``retention_days``; the number deleted. ``None`` (the default) deletes nothing.
+    """Delete up to ``batch`` ENDED sessions whose ``ended_at`` is older than ``retention_days``; the number deleted.
+    ``None`` (the default) deletes nothing.
 
-    Read oldest first, so a page whose first row is inside the window ends the scan; a row with no ``ended_at`` is never eligible and is skipped.
-    A session on an offline machine is skipped too, and the next sweep tries it again: deleting its row would leave its messages on the machine.
+    Read oldest first, so a page whose first row is inside the window ends the scan; a row with no ``ended_at`` is never
+    eligible and is skipped. A session on an offline machine is skipped too, and the next sweep tries it again: deleting
+    its row would leave its messages on the machine.
     """
     if retention_days is None:
         return 0

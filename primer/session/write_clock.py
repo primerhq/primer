@@ -1,11 +1,10 @@
-"""Tells the message writer when a batch's request is actually sent. ``WorkspaceMessageWriter`` abandons a batch the
-workspace has not answered within its write bound. Measured from the moment the batch was handed over, that bound also
-counts the time the append spends waiting for the session's ``messages_lock``, which a turn persist holds across its
-read, its rewrite and its git commit: a slow commit would make the writer drop records and fail the turn although the
-workspace is healthy. The backends that take that lock say so here, and the writer starts its clock when the lock is
-taken (the request is sent); a backend that does not report keeps the old clock, from the hand-over. The writer binds a
-:class:`WriteClock` in the context of the task that runs the append. No clock bound, no effect. A leaf module on
-purpose: the workspace backends import it and must not pull in the session package's weight.
+"""Tells the message writer when a batch's request is actually sent.
+
+``WorkspaceMessageWriter`` abandons a batch not answered within its write bound; timed from the hand-over, that also
+counts the wait for the session's ``messages_lock``, which a turn persist holds across its read, rewrite and git commit,
+so a slow commit would fail the turn of a healthy workspace. Backends that take that lock report it, and the clock
+starts then; others keep the old clock. The writer binds a :class:`WriteClock` in the task that runs the append; with
+none bound, no effect. A leaf module on purpose: workspace backends import it without the session package.
 """
 
 from __future__ import annotations
@@ -17,7 +16,8 @@ from contextvars import ContextVar, Token
 
 
 class WriteClock:
-    """What a backend has reported about one batch's append: that it queued for its lock, and when the lock was taken."""
+    """What a backend has reported about one batch's append: that it queued for its lock, and when the lock was taken.
+    """
 
     __slots__ = ("queued", "sent_at")
 
@@ -30,7 +30,9 @@ _CURRENT: ContextVar[WriteClock | None] = ContextVar("message_write_clock", defa
 
 
 def bind(clock: WriteClock) -> Token[WriteClock | None]:
-    """Make ``clock`` the one :func:`locked_for_write` reports to, in the current context (and the tasks created from it)."""
+    """Make ``clock`` the one :func:`locked_for_write` reports to, in the current context (and the tasks created from
+    it).
+    """
     return _CURRENT.set(clock)
 
 
