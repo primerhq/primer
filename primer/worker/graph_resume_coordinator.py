@@ -246,7 +246,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
     if task_storage is not None and park_has_jobs(raw_state):
         handed = await forward_task_wakes(session, task_storage, engine=pool._engine)
         own = {gate["event_key"] for gate in park_gates(raw_state)}
-        replied = {entry.get("event_key") for entry in (raw_state.get("resume_event_payloads") or {}).values()}
+        stored = (raw_state.get("resume_event_payloads") or {}).values()
+        replied = {entry.get("event_key") for entry in stored if isinstance(entry, dict)}
         if not replied & own:
             ready, _tasks = await resolve_ready_graph_tool_waits(
                 task_storage, parked.graph_checkpoint.get("pending_tool_waits") or [],
@@ -321,7 +322,7 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
 
         kept: dict[str, dict] = {}
         for dict_key, entry in payloads_map.items():
-            entry = entry or {}
+            entry = entry if isinstance(entry, dict) else {}
             event_key = entry.get("event_key", "")
             if event_key.startswith("tool_wait:") or (own is not None and event_key not in own):
                 continue
