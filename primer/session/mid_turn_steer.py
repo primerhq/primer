@@ -115,7 +115,7 @@ class MidTurnSteers:
         self._delivered: list[str] = []
 
     async def take(self) -> list[Message]:
-        """Deliver the rows that qualify now, oldest first, as user messages (spec 5.2, 5.3)."""
+        """Deliver the rows that qualify now, oldest first, as user messages."""
         # One indexed check first. An empty queue answers without reading the
         # session row or listing anything (the loop calls this every round).
         if not await has_queued_messages(self._storage_provider, self._session_id):
