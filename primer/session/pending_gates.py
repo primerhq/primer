@@ -231,6 +231,14 @@ def undecided_pending_gates(session: Any) -> list[dict[str, Any]]:
     return [gate for gate in enumerate_pending_gates(getattr(session, "parked_state", None) or {}) if not gate_is_decided(session, gate)]
 
 
+_PERSON_KINDS = frozenset({"_approval", "ask_user"})
+
+
+def asks_a_person(session: Any) -> bool:
+    """Whether ``session``'s park holds an approval or a question that nobody has answered yet."""
+    return any(gate["kind"] in _PERSON_KINDS for gate in undecided_pending_gates(session))
+
+
 _KEY_FIELD_BY_LIST = {"pending_toolcalls": "parked_event_key", "pending_agent_yields": "event_key"}
 """The field of each checkpoint list that holds the event key an entry waits on."""
 
@@ -318,6 +326,7 @@ def resolve_pending_gate(
 __all__ = [
     "PENDING_TASK_GATES",
     "as_single_park",
+    "asks_a_person",
     "enumerate_pending_gates",
     "fired_key_names_a_pending_entry",
     "gate_is_decided",

@@ -158,8 +158,9 @@ from primer.workspace.template_secrets import restore_template_secrets
 from primer.bus.watch_notify import wake_watchers_best_effort
 from primer.session.mutation_lock import KeyedLock, session_lifecycle_lock
 from primer.model.yield_ import gate_id_of, with_wake_park
-from primer.session.pending_gates import gate_parked_at, undecided_pending_gates
+from primer.session.pending_gates import asks_a_person, gate_parked_at, undecided_pending_gates
 from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_infos
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.storage import raw_generation
 from primer.storage.secret_fields import refuse_secret_fields
 
@@ -2188,7 +2189,9 @@ async def switch_session_binding(
 
     An idle session switches immediately. A busy one queues the request
     and the drain checkpoint applies it before the next turn, so the
-    running turn finishes under the binding it started with.
+    running turn finishes under the binding it started with. A session
+    parked on a round of tool jobs queues it too; a round that waits for
+    an approval or an answer is also stopped, so the switch applies.
 
     Gated like a steer (G3-01 / ticket 01a16a35-a788): the switch
     re-points what the session's next turn runs, so the caller drives
@@ -2206,6 +2209,7 @@ async def switch_session_binding(
     from primer.worker.io_shim import _WorkspaceIOShim
 
     sessions = storage_provider.get_storage(WorkspaceSession)
+    app_state = request.app.state  # read now: ``request`` is re-bound to the switch request below
     row = await sessions.get(session_id)
     if row is None or row.workspace_id != workspace_id:
         raise NotFoundError(f"Session {session_id!r} does not exist")
@@ -2250,6 +2254,27 @@ async def switch_session_binding(
     async def _resolve(_binding):
         return target
 
+    if row.parked_status is not None and is_tool_wait_park(row.parked_state):
+        # A round of tool jobs: its jobs answer the old turn, so the switch waits for it. A round that asks a person
+        # would hold the switch until the answer, so it is stopped as well, as a switch closes a classic gate.
+        queued = await _queue_switch(
+            sessions, session_id, request,
+            where=lambda fresh: {"parked_status": ["parked", "resumable"], "turn_no": [fresh.turn_no]},
+        )
+        if not asks_a_person(queued):
+            return queued
+        from primer.workspace.session_factory import SessionInterruptDeps, interrupt_session as _stop
+
+        return await _stop(
+            workspace_id=workspace_id,
+            session_id=session_id,
+            deps=SessionInterruptDeps(
+                storage_provider=storage_provider,
+                event_bus=getattr(app_state, "event_bus", None),
+                claim_engine=getattr(app_state, "claim_engine", None),
+            ),
+        )
+
     if row.parked_status is not None:
         # A parked session waits on a human, and the gate belongs to the
         # OUTGOING agent. Queueing would leave the switch stuck behind a
@@ -2278,28 +2303,13 @@ async def switch_session_binding(
             )
 
     if row.turn_status in ("claimable", "running"):
-        # PR-12b: the queue write is a field-scoped patch_if of pending_binding_switch ALONE,
-        # under the lifecycle lock. Re-read the row under the lock, then write ONLY the queued
-        # switch, fenced on the guard the route just read (still busy) and the re-read last_seq
-        # (the shape reserve_seq uses). It never writes last_seq, the binding, or the park
-        # columns back from the pre-read snapshot, so a checkpoint that applied the
-        # previously-queued switch in between (reserving seq, writing its marker, closing with
-        # a higher last_seq) is not written back over and no longer regresses last_seq below
-        # the marker. If the row moved, the fence is refused -> 409, nothing written.
-        async with session_lifecycle_lock().acquire(session_id):
-            fresh = await sessions.get(session_id)
-            if fresh is None:
-                raise NotFoundError(f"Session {session_id!r} does not exist")
-            written = await sessions.patch_if(
-                session_id,
-                to_jsonable_python({"pending_binding_switch": request}),
-                where={"turn_status": ["claimable", "running"], "last_seq": [fresh.last_seq]},
-            )
-            if written is None:
-                raise ConflictError(
-                    f"session {session_id!r} changed while the switch was being queued; nothing was changed, retry"
-                )
-            return written
+        # The queue write is a field-scoped patch_if of pending_binding_switch ALONE, fenced on the guard the route just read (still
+        # busy) and the re-read last_seq. It never writes last_seq, the binding or the park columns back from the pre-read snapshot, so a
+        # checkpoint that applied the previously-queued switch in between is not written back over. If the row moved: 409, nothing written.
+        return await _queue_switch(
+            sessions, session_id, request,
+            where=lambda fresh: {"turn_status": ["claimable", "running"], "last_seq": [fresh.last_seq]},
+        )
 
     # An idle session switches under the lifecycle lock, from a row read INSIDE it, by the shared protocol (reserve the
     # marker's seq, append, one fenced write): a steer that took the next seq or armed a turn since the read above
@@ -2321,6 +2331,22 @@ async def switch_session_binding(
             changed="the session changed while the switch was being applied; nothing was changed, retry",
             timed_out="the workspace did not answer in time; the switch was not applied, retry",
         )
+
+
+async def _queue_switch(sessions, session_id: str, request: dict, *, where) -> WorkspaceSession:
+    """Queue ``request`` on a busy session under its lifecycle lock: one write, fenced on ``where(row read inside it)``."""
+    async with session_lifecycle_lock().acquire(session_id):
+        fresh = await sessions.get(session_id)
+        if fresh is None:
+            raise NotFoundError(f"Session {session_id!r} does not exist")
+        written = await sessions.patch_if(
+            session_id, to_jsonable_python({"pending_binding_switch": request}), where=where(fresh),
+        )
+        if written is None:
+            raise ConflictError(
+                f"session {session_id!r} changed while the switch was being queued; nothing was changed, retry"
+            )
+        return written
 
 
 async def _apply_switch_in_lock(

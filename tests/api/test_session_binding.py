@@ -200,6 +200,42 @@ async def test_parked_session_abandons_its_gate_then_switches(client, app):
     assert kinds == ["tool_result", "cancelled", "agent_marker"]
 
 
+def _gate(kind: str) -> dict:
+    return {"kind": kind, "tool_call_id": kind, "event_key": f"{kind}:b-round", "resume_metadata": {}, "node_id": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("gates", "stopped"),
+    [
+        ([], False),
+        ([_gate("sleep")], False),
+        ([_gate("_approval")], True),
+        ([_gate("ask_user")], True),
+        ([_gate("sleep"), _gate("_approval")], True),
+    ],
+    ids=["jobs running", "a job waiting", "an approval", "a question", "a waiting job and an approval"],
+)
+async def test_a_round_of_jobs_queues_the_switch_and_stops_only_when_a_person_is_asked(client, app, gates, stopped):
+    from primer.model.workspace_session import SessionStatus
+
+    await _seed(
+        app, "b-round", status=SessionStatus.RUNNING, parked_status="parked", parked_at=_now(),
+        parked_event_key="tool_wait:b-round:x:tool:0:1", parked_state={"kind": "tool_wait", "pending_task_gates": gates},
+    )
+
+    r = await client.post(
+        "/v1/workspaces/ws-1/sessions/b-round/binding",
+        json={"kind": "agent", "agent_id": "agent-b"},
+    )
+
+    assert r.status_code == 200, r.text
+    fresh = await _row(app, "b-round")
+    assert fresh.pending_binding_switch["agent_id"] == "agent-b"
+    assert fresh.binding.agent_id == "agent-a"  # the jobs still answer the old turn
+    assert (fresh.interrupt_requested, fresh.parked_status) == (stopped, "resumable" if stopped else "parked")
+
+
 @pytest.mark.asyncio
 async def test_kind_and_target_must_agree(client, app):
     await _seed(app, "b-bad")
