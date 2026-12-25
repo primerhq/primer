@@ -1,33 +1,6 @@
-"""``trigger`` internal toolset — mirrors the Trigger REST API.
+"""``trigger`` internal toolset: the tool twins of the ``/v1/triggers`` routes, through :mod:`primer.trigger.service`.
 
-Spec §11.1 (management tools) + §11.2 (yielding tool). Management
-tools delegate to :mod:`primer.trigger.service` so the toolset and
-the REST router share one mutation path.
-
-Management tools (one-to-one with ``/v1/triggers/*`` endpoints):
-
-* ``trigger__list`` — list with optional ``kind`` / ``enabled`` filters.
-* ``trigger__get`` — fetch one trigger by id.
-* ``trigger__create`` — create a delayed / scheduled trigger.
-* ``trigger__update`` — partial update.
-* ``trigger__delete`` — cascade-delete trigger + subscriptions.
-* ``trigger__fire_now`` — synchronous fire (testing aid).
-* ``trigger__list_subscriptions`` — list subs for a trigger.
-* ``trigger__get_subscription`` — fetch one sub.
-* ``trigger__create_subscription`` — create a non-``parked_session`` sub.
-* ``trigger__update_subscription`` — partial sub update.
-* ``trigger__delete_subscription`` — delete a sub.
-
-The yielding tool ``subscribe_to_trigger`` (Spec §9 / §11.2) - park
-the calling session until the trigger fires next, resuming with the
-fire context as the tool result - has MOVED to the ``workspace_ext``
-reserved toolset (it parks a workspace session, so it is kept out of
-chat context). Its descriptor and handler factory remain defined in
-this module and are imported by ``primer.toolset.workspace_ext``.
-
-Each tool translates typed service exceptions to ``ToolCallResult`` error
-envelopes using the spec §14 error codes. Argument validation errors
-(Pydantic) surface as ``type=validation-error``.
+The two yielding subscribe tools are built here but served by ``workspace_ext``, since they park a workspace session.
 """
 
 from __future__ import annotations
@@ -104,21 +77,11 @@ logger = logging.getLogger(__name__)
 TRIGGER_TOOLSET_ID = "trigger"
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _err_validation(exc: ValidationError) -> ToolCallResult:
     return _err(
         "argument validation failed: " + json.dumps(without_input(exc.errors()), default=str),
         error_type="validation-error",
     )
-
-
-# ---------------------------------------------------------------------------
-# Argument models
-# ---------------------------------------------------------------------------
 
 
 class _ListArgs(BaseModel):
@@ -203,11 +166,6 @@ class _SubscribeChannelArgs(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Tool descriptors
-# ---------------------------------------------------------------------------
-
-
 TOOL_LIST = make_tool(
     id="list",
     toolset_id=TRIGGER_TOOLSET_ID,
@@ -225,8 +183,8 @@ TOOL_GET = make_tool(
 TOOL_CREATE = make_tool(
     id="create",
     toolset_id=TRIGGER_TOOLSET_ID,
-    # The trigger row, then its claim (a separate lease write): a Stop that cancelled in between would leave a trigger
-    # that never fires. A Stop waits for the call (same for update, delete and fire_now below).
+    # A Stop waits for the call (also update, delete and fire_now): cancelled between the trigger row and its claim, a
+    # create would leave a trigger that never fires.
     interruptible=False,
     args_schema=_CreateArgs.model_json_schema(),
     required_role="user",
@@ -291,12 +249,8 @@ TOOL_DELETE_SUB = make_tool(
     required_role="user",
 )
 
-# The two subscribe tools park a workspace session, so they live in the
-# ``workspace_ext`` toolset, not the trigger one: the descriptor is built here
-# (the handler factories and resume hook stay in this module) under the
-# literal id because importing the constant from
-# ``primer.toolset.workspace_ext`` would be a cycle (it imports this module
-# for TOOL_SUBSCRIBE). ``workspace_ext`` re-homes them onto its own handlers.
+# The subscribe tools park a workspace session, so ``workspace_ext`` owns them and re-homes these descriptors onto its
+# own handlers. The id is a literal: importing its constant is a cycle.
 TOOL_SUBSCRIBE = make_tool(
     id="subscribe_to_trigger",
     toolset_id="workspace_ext",
@@ -312,11 +266,6 @@ TOOL_SUBSCRIBE_CHANNEL = make_tool(
     yields=True,
     required_role="user",
 )
-
-
-# ---------------------------------------------------------------------------
-# Handler factories
-# ---------------------------------------------------------------------------
 
 
 def _make_deps(
@@ -347,7 +296,7 @@ def _make_list_handler(
         items = await list_triggers(
             kind=args.kind, enabled=args.enabled, person=person_for_tool(ctx), deps=deps,
         )
-        # The webhook token only for its owner or an admin (A-20 round 2).
+        # The webhook token only for its owner or an admin.
         caller = _caller(ctx)
         return _ok([await view_for(t, caller, storage_provider) for t in items])
 
@@ -355,11 +304,11 @@ def _make_list_handler(
 
 
 def _caller(ctx: ToolContext | None) -> "PrincipalRef | None":
-    """The caller's identity, recorded as the owner of the trigger or subscription it saves (security review A-20, ticket 01a16ee4).
+    """The owner recorded on what the caller saves.
 
-    A call with a ``ToolContext`` records the run's principal. A call with no context and no delegated run is the MCP endpoint's own: it records
-    the MCP person's actor (``current_actor``), so what it saves fires at most at the person's rank. A call inside a delegated run (``primer.agent.invoke._RUN_ID`` is set, a subagent started over MCP) records no owner: the
-    run is unattributed, and what it saves fires as an ordinary user (fail closed).
+    With a context, the run's principal; without one, the MCP endpoint's actor (so it fires at most at that
+    rank). A delegated run (a subagent started over MCP) records nobody, and what it saves fires as an
+    ordinary user (fail closed).
     """
     if ctx is not None:
         return ctx.initiated_by
@@ -392,7 +341,7 @@ def _make_get_handler(
             trigger = await get_trigger(trigger_id=args.id, person=person_for_tool(ctx), deps=deps)
         except TriggerNotFound as exc:
             return _err(str(exc), error_type="trigger_not_found")
-        # The webhook token only for its owner or an admin (A-20 round 2).
+        # The webhook token only for its owner or an admin.
         return _ok(await view_for(trigger, _caller(ctx), storage_provider))
 
     return _handler
@@ -411,16 +360,15 @@ def _make_create_handler(
             args = _CreateArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        # A webhook hmac_secret may only name a secret the saver can use (spec 5.2), on the args so the refusal
-        # names config.hmac_secret exactly as the REST door does (routers/triggers.py); the crud twins call
-        # this handler, so they inherit the check.
+        # An hmac_secret may only name a secret the saver can use; checked on the args so the refusal names
+        # config.hmac_secret as the REST door does. The crud twins call this handler and inherit it.
         try:
             await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
             return _err(exc.tool_message(), error_type=exc.tool_error_type)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
         try:
-            # The channel the trigger fires from must be readable by its saver (access P3, decision 5).
+            # The channel the trigger fires from must be readable by its saver.
             await require_channel_trigger_access(storage_provider, person_for_tool(ctx), args.config)
             trigger = await create_trigger(
                 slug=args.slug,
@@ -430,7 +378,7 @@ def _make_create_handler(
                 enabled=args.enabled,
                 owner=_caller(ctx),
                 person=person_for_tool(ctx),
-                # The referrer stamp (spec 5.4), the same diff the REST door runs: a reference entering the row records the saver.
+                # A reference entering the row records the saver, as the REST door does.
                 secret_referrer=secret_referrer_after_write(args, None, person_for_tool(ctx).user_id),
                 deps=deps,
             )
@@ -462,16 +410,15 @@ def _make_update_handler(
             args = _UpdateArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        # A re-written webhook hmac_secret may only name a secret the saver can use (spec 5.2); a None config
-        # carries no credential field and re-checks nothing, as the REST door does.
+        # The same check for a re-written hmac_secret; a None config has no credential field.
         try:
             await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
             return _err(exc.tool_message(), error_type=exc.tool_error_type)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
-        # Full on the trigger (P3 Decision 3), asked in the service; the saver becomes its run-as owner.
+        # Full on the trigger is asked in the service; the saver becomes its run-as owner.
         try:
-            # The channel a re-pointed config fires from must be readable by the saver (access P3, decision 5); a None config re-checks nothing.
+            # The channel a re-pointed config fires from must be readable by the saver; a None config re-checks nothing.
             await require_channel_trigger_access(storage_provider, person_for_tool(ctx), args.config)
             existing = await storage_provider.get_storage(Trigger).get(args.id)
             trigger = await update_trigger(
@@ -482,10 +429,10 @@ def _make_update_handler(
                 config=args.config,
                 owner=_caller(ctx),
                 person=person_for_tool(ctx),
-                # The referrer stamp (spec 5.4), the same diff the REST door runs against the stored row: a new or
-                # changed reference records the saver, an unchanged one (a config=None update writes none) keeps the recorded person.
+                # Diffed against the stored row: a new or changed reference records the saver, else
+                # the recorded person stays.
                 secret_referrer=secret_referrer_after_write(args, existing, person_for_tool(ctx).user_id),
-                # From a session outside prime: refused as an unknown trigger when a subscription of it reaches outside (review of #874, B1).
+                # From a session outside prime: refused as unknown when a subscription of it reaches outside.
                 reach=caller_scope(ctx),
                 deps=deps,
             )
@@ -521,7 +468,7 @@ def _make_delete_handler(
         except ValidationError as exc:
             return _err_validation(exc)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
-        # Owner on the trigger (P3 Decision 3), asked in the service; a refusal deletes nothing.
+        # Owner on the trigger, asked in the service; a refusal deletes nothing.
         try:
             await delete_trigger(trigger_id=args.id, person=person_for_tool(ctx), reach=caller_scope(ctx), deps=deps)
         except TriggerNotFound as exc:
@@ -545,9 +492,8 @@ def _make_fire_now_handler(
             args = _IdArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        # The one call here that DISPATCHES: it fires through service.fire_now with what POST /v1/triggers/{id}/fire_now passes (the claim engine,
-        # the event bus, the scheduler and the workspace registry), so a fresh-session or session_append subscription is delivered from the tool
-        # as from the route. Without the registry every one of them answered dispatch_failed (ticket 01a16ddb, ruling 1).
+        # The one call here that DISPATCHES: it needs what the REST fire_now passes (claim engine, bus, scheduler,
+        # workspace registry), or fresh-session and session_append subscriptions answer dispatch_failed.
         deps = ServiceDeps(
             storage_provider=storage_provider,
             claim_engine=claim_engine,
@@ -555,7 +501,7 @@ def _make_fire_now_handler(
             scheduler=scheduler,
             workspace_registry=workspace_registry,
         )
-        # Full on the trigger (P3 Decision 3), then reach (an out-of-reach trigger is unknown); a refusal fires nothing.
+        # Full on the trigger, then reach (an out-of-reach trigger is unknown); a refusal fires nothing.
         try:
             result = await fire_now(trigger_id=args.id, person=person_for_tool(ctx), reach=caller_scope(ctx), deps=deps)
         except TriggerNotFound as exc:
@@ -590,11 +536,11 @@ def _make_list_subs_handler(
             await get_trigger(trigger_id=args.trigger_id, person=person_for_tool(ctx), deps=deps)
         except TriggerNotFound as exc:
             return _err(str(exc), error_type="trigger_not_found")
-        # From a session outside prime, a subscription whose target is out of reach is left out (ticket 01a16c22).
+        # From a session outside prime, a subscription whose target is out of reach is left out.
         items = await list_subscriptions(
             trigger_id=args.trigger_id, reach=caller_scope(ctx), deps=deps,
         )
-        # A non-manager sees only the owner's display and role (A-20).
+        # A non-manager sees only the owner's display and role.
         caller = _caller(ctx)
         return _ok([await view_for(s, caller, storage_provider) for s in items])
 
@@ -618,7 +564,7 @@ def _make_get_sub_handler(
             sub = await get_subscription(
                 trigger_id=args.trigger_id,
                 subscription_id=args.subscription_id,
-                # Out of the caller's reach answers as an unknown subscription (ticket 01a16c22).
+                # Out of the caller's reach answers as an unknown subscription.
                 reach=caller_scope(ctx),
                 person=person_for_tool(ctx),
                 deps=deps,
@@ -696,9 +642,8 @@ def _make_update_sub_handler(
         except ValidationError as exc:
             return _err_validation(exc)
         deps = _make_deps(storage_provider, claim_engine, event_bus)
-        # Only forward fields the caller actually supplied so missing
-        # keys don't clobber existing values with None. Mirrors the
-        # router's ``model_fields_set`` handling.
+        # Forward only the fields the caller set, so a missing one is not cleared (the router
+        # uses model_fields_set too).
         sent = args.model_fields_set
         kwargs: dict[str, Any] = {}
         if "payload_template" in sent:
@@ -714,7 +659,7 @@ def _make_update_sub_handler(
                 trigger_id=args.trigger_id,
                 subscription_id=args.subscription_id,
                 owner=_caller(ctx),
-                # A subscription whose target is out of the caller's reach answers as an unknown one (review of #874, C1).
+                # A subscription whose target is out of reach answers as an unknown one.
                 reach=caller_scope(ctx),
                 person=person_for_tool(ctx),
                 deps=deps,
@@ -746,7 +691,7 @@ def _make_delete_sub_handler(
             await delete_subscription(
                 trigger_id=args.trigger_id,
                 subscription_id=args.subscription_id,
-                # Out of the caller's reach answers as an unknown subscription and deletes nothing (ticket 01a16c22).
+                # Out of the caller's reach answers as an unknown subscription and deletes nothing.
                 reach=caller_scope(ctx),
                 person=person_for_tool(ctx),
                 deps=deps,
@@ -763,18 +708,14 @@ def _make_delete_sub_handler(
 
 
 def _trigger_wake_key(session_id: str, trigger_id: str) -> str:
-    """The event key a session parked on a trigger subscription waits on: ``trigger:{session_id}:{trigger_id}``.
-
-    The key used to be ``trigger:{trigger_id}``, shared by every session subscribed to that trigger. The park stamp fences a single park, but a graph park is
-    exempt from it, so one session's fire woke another session's graph park with the first one's payload, past the second's own subscription checks (the A-20
-    rank guard, a channel subscription's matcher). The dispatcher publishes the key the park STORED, so a park in flight keeps the key it has (ticket
-    01a1208d, #702 review B1).
+    """``trigger:{session_id}:{trigger_id}``. Keep it per session: a graph park is exempt from the park-stamp fence, so
+    a shared key would let one session's fire wake another's park. The dispatcher publishes the key the park stored.
     """
     return f"trigger:{session_id}:{trigger_id}"
 
 
 async def _park_refusal(storage_provider: Any, ctx: ToolContext) -> ToolCallResult | None:
-    """``forbidden`` when the calling person holds no full on the session they would park (access-control P2 T6), as a saved subscription's owner must."""
+    """``forbidden`` when the calling person holds no full on the session they would park, as a saved subscription's owner must."""
     if person_for_tool(ctx).is_admin:
         return None  # an admin holds every level, the calling session's workspace row included (as at fire time)
     config = ParkedSessionSubConfig(session_id=ctx.session_id, tool_call_id=ctx.tool_call_id, parked_at=datetime.now(timezone.utc))
@@ -783,11 +724,9 @@ async def _park_refusal(storage_provider: Any, ctx: ToolContext) -> ToolCallResu
 
 
 def _no_session_to_park(tool: str, ctx: ToolContext | None) -> ToolCallResult | None:
-    """``unsupported-surface`` for a call with no session to park (a chat, or no context), else ``None``; asked before the trigger is looked up.
-
-    As ``system__wait_for_event`` answers it. It used to be ``trigger_not_found_or_disabled``, the answer to an unknown trigger, and was asked
-    after the lookup, so an unknown trigger and a chat read alike (ticket 01a16ddb, ruling 6). Nothing is written: a row with no session to wake
-    would only be skipped by the next fire.
+    """``unsupported-surface`` for a call with no session to park, else ``None``; asked before the trigger
+    lookup, so it never reads like an unknown trigger. Nothing is written: the next fire would only skip a row
+    with no session to wake.
     """
     if ctx is not None and ctx.session_id is not None:
         return None
@@ -800,19 +739,9 @@ def _no_session_to_park(tool: str, ctx: ToolContext | None) -> ToolCallResult | 
 def _make_subscribe_handler(
     storage_provider: "StorageProvider",
 ) -> ToolHandler:
-    """Yielding-tool handler for ``subscribe_to_trigger``.
-
-    The :class:`InternalToolsetProvider` injects a :class:`ToolContext`
-    because this handler declares ``ctx`` as a keyword argument. We
-    use ``ctx.session_id`` + ``ctx.tool_call_id`` to populate the
-    ``parked_session`` Subscription config — those identify which park
-    the dispatcher will reach on fire.
-
-    The Subscription row is written BEFORE returning :class:`Yielded`
-    so a fire racing the park still finds the row. The dispatcher's
-    park-state check then guards against a stale fire (it verifies the
-    target session is actually parked on the matching tool_call_id
-    before publishing the resume payload).
+    """Handler of ``subscribe_to_trigger``. The Subscription row, keyed by session and tool call, is
+    written BEFORE :class:`Yielded`, so a fire racing the park finds it; the dispatcher publishes only to a
+    session still parked on it.
     """
 
     async def _handler(
@@ -829,9 +758,9 @@ def _make_subscribe_handler(
 
         trigger_storage = storage_provider.get_storage(Trigger)
         trigger = await trigger_storage.get(args.trigger_id)
-        # Parking needs read on the trigger (P3 Decision 4): one the caller cannot read answers as one that does not exist.
+        # Parking needs read on the trigger: one the caller cannot read answers as one that does not exist.
         person = person_for_tool(ctx)
-        # A channel trigger also needs READ on its channel (a provider-wide one is admin-only), as subscribe_to_channel_event asks (final review F7).
+        # A channel trigger also needs READ on its channel (a provider-wide one is admin-only).
         if (
             trigger is None
             or not trigger.enabled
@@ -878,19 +807,9 @@ def _make_subscribe_handler(
 def _make_subscribe_channel_handler(
     storage_provider: "StorageProvider",
 ) -> ToolHandler:
-    """Yielding-tool handler for ``subscribe_to_channel_event``.
-
-    Generalizes :func:`_make_subscribe_handler` to a channel trigger gated
-    by an :class:`EventMatcher`. The session parks and only a matching
-    channel event resumes it via the existing ``parked_session`` dispatcher
-    path; the matcher is stored on the one-shot :class:`Subscription` so the
-    channel dispatch loop can honour it before resuming.
-
-    The resume key (``trigger:<session_id>:<id>``) and ``resume_metadata`` shape match
-    ``subscribe_to_trigger`` so the existing resume bridge works unchanged.
-
-    The Subscription row is written BEFORE returning :class:`Yielded` so a
-    fire racing the park still finds the row.
+    """Handler of ``subscribe_to_channel_event``: :func:`_make_subscribe_handler` for a channel trigger,
+    gated by the :class:`EventMatcher` stored on the one-shot Subscription for the channel dispatch loop;
+    same key and metadata shape.
     """
 
     async def _handler(
@@ -919,8 +838,8 @@ def _make_subscribe_channel_handler(
             trigger is None
             or not trigger.enabled
             or trigger.config.kind != TriggerKind.CHANNEL.value
-            or level_of(person_for_tool(ctx), trigger.access) is None  # parking needs read on the trigger (P3 Decision 4)
-            or not await _may_read_trigger_channel(storage_provider, person_for_tool(ctx), trigger)  # and on its channel (P3 SEC, finding 6)
+            or level_of(person_for_tool(ctx), trigger.access) is None  # parking needs read on the trigger
+            or not await _may_read_trigger_channel(storage_provider, person_for_tool(ctx), trigger)  # and on its channel
         ):
             return _err(
                 f"channel trigger {args.trigger_id!r} does not exist, is "
@@ -966,18 +885,12 @@ def subscribe_resume(
     event_payload: Any,
     ctx: Any,
 ) -> ToolCallResult:
-    """Format the woken park of ``subscribe_to_trigger`` and ``subscribe_to_channel_event``, as ``wait_for_event_resume`` does (ticket 01a16ddb, ruling 2).
+    """Format the woken park of the two subscribe tools, as ``wait_for_event_resume`` does.
 
-    * a fire: what the ``parked_session`` dispatcher delivered, ``{ok, fire_context, payload}`` (a channel trigger's ``fire_context`` carries
-      its ``event``; with no ``payload_template`` the payload is the fire context);
-    * the yield cap: ``{timed_out: true, elapsed_seconds, trigger_id}``;
-    * a cancel: ``{cancelled: true, cancel_reason}``.
-
-    Storage-free, as ``wait_for_event_resume`` is: a fire deletes its one-shot ``parked_session`` subscription, and one a timeout or a cancel
-    left behind is skipped and deleted as an orphan by the next fire that reaches it (the trigger's next fire; for a channel subscription, the
-    next event its matcher matches); a disabled trigger keeps it until the trigger is deleted. A wake that reaches the park's
-    key from the event log carries an event envelope, not a fire: it is masked as ``wait_for_event_resume`` masks one (stored secrets masked, a
-    ``canvas.event``'s ``value`` and ``data`` removed: the input never leaves its session, #872).
+    A fire gives ``{ok, fire_context, payload}``, the yield cap ``{timed_out, elapsed_seconds, trigger_id}``, a
+    cancel ``{cancelled, cancel_reason}``. Storage-free: an orphaned one-shot subscription is deleted by the next
+    fire that reaches it. A wake from the event log is an envelope, masked as ``wait_for_event_resume`` masks one:
+    input never leaves its session.
     """
     del ctx  # the result needs nothing beyond the wake and the park's metadata
     from primer.events.redaction import redact_payload
@@ -1010,11 +923,6 @@ register_resume_hook("subscribe_to_trigger", subscribe_resume)
 register_resume_hook("subscribe_to_channel_event", subscribe_resume)
 
 
-# ---------------------------------------------------------------------------
-# Public factory
-# ---------------------------------------------------------------------------
-
-
 def build_trigger_toolset_provider(
     *,
     storage_provider: "StorageProvider",
@@ -1025,11 +933,8 @@ def build_trigger_toolset_provider(
     toolset_id: str = TRIGGER_TOOLSET_ID,
     secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
-    """Construct the ``trigger`` internal toolset.
-
-    ``scheduler`` and ``workspace_registry`` are used only by ``fire_now``, which dispatches: the fresh-session and ``session_append``
-    dispatchers need the registry to reach a session's on-disk slot. The lifespan passes what the REST ``fire_now`` route reads from
-    ``app.state``; without them those subscriptions answer ``dispatch_failed`` from the tool.
+    """Construct the ``trigger`` toolset. ``scheduler`` and ``workspace_registry`` serve ``fire_now`` only; without them
+    the fresh-session and ``session_append`` subscriptions answer ``dispatch_failed``.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {
         "list": (
@@ -1076,14 +981,10 @@ def build_trigger_toolset_provider(
             TOOL_DELETE_SUB,
             _make_delete_sub_handler(storage_provider, claim_engine, event_bus),
         ),
-        # NOTE: ``subscribe_to_trigger`` moved to the ``workspace_ext``
-        # reserved toolset (it parks a workspace session; keep it out of
-        # chat context). Its descriptor (TOOL_SUBSCRIBE) + handler factory
-        # (_make_subscribe_handler) remain defined in this module and are
-        # imported by ``primer.toolset.workspace_ext``.
+        # subscribe_to_trigger is served by ``workspace_ext``; its descriptor and handler factory live here.
     }
-    # create, update and delete ship a seeded-disabled gate like the crud tools they twin (audit G6-1), so their approval cards show what the crud
-    # tools' cards show. Function-local: primer.toolset.crud imports this module.
+    # create, update and delete ship seeded-disabled gates like their crud twins, for the same approval card.
+    # Function-local: primer.toolset.crud imports this module.
     from primer.toolset.crud import apply_twin_previews
 
     apply_twin_previews(TRIGGER_TOOLSET_ID, registry)

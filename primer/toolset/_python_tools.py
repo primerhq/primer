@@ -1,13 +1,6 @@
-"""The python-toolset management tools, factored out of ``system.py``.
+"""The python-toolset management tools: registering python is running python, so the mutators are admin-gated.
 
-These three tools are the escalation path the python runner's isolation
-exists to contain: a tool that registers arbitrary python is, by
-construction, a tool that runs arbitrary python. The mutators are
-admin-gated so a default agent cannot reach them.
-
-Factored out of :func:`primer.toolset.system.build_system_toolset` so the
-S5 ``crud`` toolset can register the same tools under its own scope
-without duplicating the handlers (the misc -> workspace_ext precedent).
+Kept out of ``system.py`` so the ``crud`` toolset registers the same handlers under its own scope.
 """
 
 from __future__ import annotations
@@ -36,10 +29,9 @@ if TYPE_CHECKING:
     from primer.int.storage_provider import StorageProvider
 
 
-# What the three tools answer when a registry doc does not own the scope: the same shapes the
-# registry doc under the ``crud`` scope pins (``tests/toolset/test_python_toolset_tool_handlers.py``
-# compares them with a real result). Each entry of ``tools`` is what ``_derived`` builds: ``args``
-# is the list of the tool's argument NAMES, not its schema.
+# What the three tools answer when a registry doc does not own the scope: the shapes the ``crud`` doc pins,
+# compared with a real result by ``tests/toolset/test_python_toolset_tool_handlers.py``. ``args`` lists
+# argument NAMES, not a schema.
 _TOOLS_SHAPE = "tools: [{id, yields, timeout_seconds, args}]"
 _TOOLS_NOTE = (
     "Each entry of ``tools`` is one tool the source derives: ``yields`` says whether it "
@@ -91,8 +83,9 @@ class _ListPythonToolsArgs(BaseModel):
 
 
 def _refuse_unless_python(existing) -> ToolCallResult | None:
-    """The answer for a stored toolset that is not a Python toolset (ticket 01a16f1d ruling 3): its config has no ``source``, so reading one used to
-    raise ``AttributeError`` out of the handler. ``None`` for a Python toolset."""
+    """The answer for a stored toolset that is not a Python toolset (its config has no ``source``), or
+    ``None`` for one that is.
+    """
     from primer.model.providers.toolset import ToolsetProviderType
 
     if existing.provider == ToolsetProviderType.PYTHON:
@@ -126,12 +119,11 @@ def build_python_toolset_tools(
 ) -> dict[str, tuple[Tool, ToolHandler]]:
     """Build the three python-toolset management tools under ``toolset_id``.
 
-    These tools write Toolset rows directly, so they carry the toolset router's guards themselves (the shared
-    :func:`~primer.toolset._system_guards.toolset_guards`): a reserved scope id cannot be created, and a toolset id that is not a Python toolset's
-    is refused, both answered as typed errors (``validation-error``). Registration failures and an unknown id keep their untyped ``{"ok": false, ...}`` answers. An update keeps
-    ``source_version`` when the source is unchanged, as the REST route does (``toolset_checks.own_python_source_version``).
-    ``provider_registry`` is the registry whose cached adapter an update must evict (the toolset router does it on every update):
-    ``None`` (standalone builds) skips it; the app wiring always passes it.
+    They write Toolset rows directly, so they apply the toolset router's guards
+    (:func:`~primer.toolset._system_guards.toolset_guards`): a reserved scope id cannot be created and a toolset that is
+    not a Python toolset is refused (``validation-error``); registration failures and unknown ids keep their untyped
+    ``{"ok": false, ...}`` answers. An unchanged source keeps ``source_version``, as the REST route does. An update
+    evicts the adapter cached in ``provider_registry``; ``None`` only in standalone builds.
     """
     guards = toolset_guards()
 
@@ -156,8 +148,7 @@ def build_python_toolset_tools(
                 default_timeout_seconds=args.default_timeout_seconds,
             ),
         )
-        # The run's initiator owns the new row; an identity-less run (admin / system)
-        # stores the row admin-managed (access-control Phase 1).
+        # The run's initiator owns the new row; an identity-less run (admin / system) stores it admin-managed.
         person = person_for_tool(ctx)
         row.access = Access.owned_by(person.user_id) if person.user_id is not None else Access()
         # Refused BEFORE registration: no code of a refused toolset is parsed.
@@ -189,8 +180,8 @@ def build_python_toolset_tools(
         existing = await store.get(args.toolset_id)
         if existing is None:
             return _ok({"ok": False, "error": "not-found"})
-        # A row the caller holds no level on answers exactly as a missing one, and a level
-        # below full is refused before the toolset is judged (access-control Phase 1).
+        # A row the caller holds no level on answers exactly as a missing one, and a level below full is refused
+        # before the toolset is judged.
         person = person_for_tool(ctx)
         try:
             require(person, existing.access, AccessLevel.FULL, what=f"toolset {args.toolset_id!r}")
@@ -214,8 +205,8 @@ def build_python_toolset_tools(
             )
         updated = existing.model_copy(deep=True)
         updated.config.source = args.source
-        # The REST route's rule, through the same helper: the version moves when the source does and stays when it does not, so an update that
-        # sends the stored source again leaves a parked call resumable (ticket 01a16f1d ruling 5).
+        # The REST route's rule, through the same helper: the version moves only when the source does, so a
+        # parked call stays resumable.
         own_python_source_version(updated, existing)
         try:
             # Guarded on the stored sharing's rev (a share changed meanwhile is a conflict, never a resurrected grant).
@@ -249,7 +240,7 @@ def build_python_toolset_tools(
         )
         if existing is None:
             return _ok({"ok": False, "error": "not-found"})
-        # A row the caller may not read answers exactly as a missing one (access-control Phase 1).
+        # A row the caller may not read answers exactly as a missing one.
         person = person_for_tool(ctx)
         try:
             require(person, existing.access, AccessLevel.READ, what=f"toolset {args.toolset_id!r}")

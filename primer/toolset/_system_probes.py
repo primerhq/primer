@@ -89,7 +89,8 @@ def _test_embedding_provider_tool(secret_provider: Any | None = None) -> tuple[s
         from primer.access.person import person_for_tool
         from primer.api.routers.providers import embedding_draft_test
 
-        # Spec 2.4: a ${secret:NAME} the draft names is resolved as the call's acting person (the REST draft route resolves as its caller) before the probe: the upstream gets the key, and a refused name is the same error the REST path gives (naming the secret) with nothing sent upstream.
+        # A ``${secret:NAME}`` the draft names is resolved as the call's acting person, as the REST draft route resolves
+        # as its caller, before the probe; a refused name errors as on the REST path, with nothing sent upstream.
         try:
             return _ok(await embedding_draft_test(
                 args.model_dump(exclude_none=True),
@@ -142,7 +143,9 @@ def _test_cross_encoder_provider_tool(secret_provider: Any | None = None) -> tup
 def probe_tools(secret_provider: Any | None = None) -> dict[str, tuple[Tool, ToolHandler]]:
     """The probe tools, keyed by tool id, ready for ``build_system_toolset`` to register.
 
-    ``secret_provider`` wires the draft configs' ``${secret:NAME}`` resolution (spec 2.4): a draft probed through the tools is resolved as the call's acting person, the same identity the REST draft routes take from their request. ``None`` (standalone/test builders without a secret store) leaves a placeholder unresolved, as the REST route does without a provider.
+    ``secret_provider`` resolves a draft config's ``${secret:NAME}`` as the call's acting person, the identity the REST
+    draft routes take from their request. ``None`` (standalone and test builders) leaves a placeholder unresolved, as
+    the REST route does without a provider.
     """
     return dict(
         [

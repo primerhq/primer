@@ -1,17 +1,8 @@
-"""Where a python tool actually runs, and what that buys.
+"""Where a python tool runs: in the workspace's sandbox, or in a hardened local subprocess.
 
-Two runners: the container-backed one (real namespaces, via the Sandbox the
-workspace subsystem already ships) and a hardened local subprocess.
-
-The local one deliberately does NOT run under primer's interpreter. ``-I -S``
-with no PYTHONPATH keeps primer's site-packages off ``sys.path``, because a
-function that can ``import primer.storage`` reaches the database with ambient
-credentials and no rlimit or syscall filter touches that.
-
-The achieved isolation level is reported rather than assumed. ``rlimit-only``
-is a real level with a real gap - it bounds CPU and memory but stops neither
-filesystem reads nor egress - and the console says so instead of showing a
-generic "sandboxed" badge.
+The local one runs under ``-I -S`` with no PYTHONPATH, never primer's site-packages: a tool that can ``import
+primer.storage`` has primer's database credentials. The isolation level achieved is reported, never assumed
+(``rlimit-only`` stops neither file reads nor egress).
 """
 
 from __future__ import annotations
@@ -53,15 +44,11 @@ def _escape_sbpl_literal(value: str) -> str:
 
 
 def _macos_sandbox_profile(scratch: str) -> str:
-    """A seatbelt profile scoped to one call's scratch dir.
+    """A seatbelt profile that denies by default and lets one call write only its scratch dir and ``/dev/null`` (a
+    redirect to it needs that).
 
-    Write access is limited to the resolved scratch dir and ``/dev/null``
-    (a shell redirect like ``cmd > /dev/null`` otherwise dies with EPERM);
-    every other write stays denied by the default. ``scratch`` is resolved
-    before it is quoted in: seatbelt matches a ``subpath`` rule against the
-    RESOLVED target, and this host's temp dir is itself a symlink (``/var``
-    into ``/private/var``), so an unresolved path would not match what the
-    tool actually writes to.
+    ``scratch`` is resolved first: seatbelt matches ``subpath`` against the RESOLVED target, and macOS's temp dir
+    is a symlink (``/var``).
     """
     resolved = _escape_sbpl_literal(os.path.realpath(scratch))
     return (
@@ -110,9 +97,8 @@ def detect_landlock_abi() -> int:
         return 0
 
 
-# Read-only for a tool under Landlock (a missing path is skipped): system libraries (extension modules and the libraries they load),
-# name resolution and TLS trust files, zone data, and the two device files a tool may use. The interpreter's stdlib prefixes and the
-# certificate paths this host's ssl module reports are added by _landlock_read_paths.
+# Readable by a tool under Landlock (a missing path is skipped): system libraries, name resolution and TLS files, zone
+# data, ``/dev/urandom``. ``_landlock_read_paths`` adds the interpreter's stdlib and the ssl module's certificate paths.
 _LANDLOCK_READ = (
     "/usr/lib", "/usr/lib64", "/usr/local/lib", "/lib", "/lib64", "/etc/ld.so.cache",
     "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf", "/etc/host.conf", "/etc/localtime",
@@ -144,10 +130,8 @@ def detect_local_isolation() -> IsolationLevel:
         # Landlock confines file access (the shim applies it before the tool loads); with libseccomp the tool also gets the syscall filter.
         if detect_landlock_abi() >= 1:
             return IsolationLevel.LANDLOCK
-        # libseccomp is a SYSTEM library reached through ctypes, not a Python
-        # package. It has to be: the shim runs under -I -S, so no
-        # site-package is importable there and a pip dependency would never
-        # load.
+        # A system library reached through ctypes, because the shim runs under -I -S, where a pip
+        # package could never load.
         if ctypes.util.find_library("seccomp"):
             return IsolationLevel.SECCOMP
         return IsolationLevel.RLIMIT_ONLY
@@ -155,7 +139,7 @@ def detect_local_isolation() -> IsolationLevel:
 
 
 def warn_if_unconfined(level: IsolationLevel) -> None:
-    """Startup note: the local runner cannot confine file access without Landlock (D17); tools still run, and the badge says what they get."""
+    """Warn at startup when nothing confines a tool's file reads (no Landlock, no container); tools still run."""
     if level in (IsolationLevel.LANDLOCK, IsolationLevel.CONTAINER):
         return
     logger.warning(
@@ -168,13 +152,11 @@ _seccomp_note_done = False
 
 
 def _note_seccomp_best_effort(level: IsolationLevel) -> None:
-    """One per process: without libseccomp the shim installs no syscall filter, so the network deny is best effort.
+    """Warn once per process that without libseccomp the network deny is best effort (the shim
+    installs no syscall filter).
 
-    Per host type: on macOS there is nothing to warn about, because the
-    sandbox-exec profile already carries (deny network*), so the network
-    deny is enforced there without libseccomp. The note therefore only fires
-    on Linux levels where no other layer bounds egress (landlock and
-    rlimit-only)."""
+    Not on macOS, where the sandbox-exec profile already denies the network.
+    """
     global _seccomp_note_done
     if _seccomp_note_done or level is IsolationLevel.SANDBOX_EXEC:
         return
@@ -213,9 +195,10 @@ def _output_too_large_error() -> ShimResponse:
 async def _communicate_capped(
     proc: asyncio.subprocess.Process, data: bytes
 ) -> tuple[bytes | None, bytes]:
-    """``proc.communicate(data)`` that holds at most :data:`STDOUT_CAP_BYTES` of stdout and the last
-    :data:`STDERR_TAIL_BYTES` of stderr. A pipe has no RLIMIT_FSIZE, so a printing loop would otherwise fill API memory.
-    Returns ``(None, b"")`` as soon as stdout passes the cap; the caller kills the group."""
+    """``proc.communicate(data)`` holding at most :data:`STDOUT_CAP_BYTES` of stdout and :data:`STDERR_TAIL_BYTES` of
+    stderr (a pipe has no RLIMIT_FSIZE, so a printing loop would fill API memory). Returns ``(None, b"")`` once stdout
+    passes the cap; the caller must kill the group.
+    """
     async def feed() -> None:
         try:
             proc.stdin.write(data)
@@ -285,10 +268,8 @@ class LocalHardenedRunner(Runner):
     async def run(
         self, request: dict[str, Any], *, timeout_seconds: float
     ) -> ShimResponse:
-        # One scratch dir per call: the tool's cwd and TMPDIR, the only place Landlock lets it write.
-        # Resolved once here, so TMPDIR, cwd and the sandbox profile all agree on the same string;
-        # left raw, a host whose temp dir is itself a symlink (this Mac's /var into /private/var)
-        # would report a getcwd() that disagrees with TMPDIR.
+        # One scratch dir per call: the tool's cwd, TMPDIR and only writable place. Resolved once here, so these and the
+        # sandbox profile name one path even where the temp dir is a symlink (macOS /var).
         with tempfile.TemporaryDirectory(prefix="primer-tool-") as scratch:
             return await self._run_in(os.path.realpath(scratch), request, timeout_seconds)
 
@@ -299,8 +280,8 @@ class LocalHardenedRunner(Runner):
             request = {**request, "landlock": {
                 "read": _landlock_read_paths(), "read_write": [p for p in _LANDLOCK_READ_WRITE if os.path.exists(p)], "scratch": scratch,
             }}
-        # Its own session, so a timeout or a cancel kills the shim's whole process group (primer.common.process_group):
-        # anything the shim started goes with it. A process the tool deliberately detached (setsid) does not.
+        # Its own session, so a timeout or cancel kills the shim's whole process group; a process the tool
+        # detached (setsid) survives.
         proc = await asyncio.create_subprocess_exec(
             *self._argv(scratch),
             stdin=asyncio.subprocess.PIPE,
@@ -321,13 +302,10 @@ class LocalHardenedRunner(Runner):
                 return _output_too_large_error()
             finished = True
         except TimeoutError:
-            # The wall clock is the real guarantee; RLIMIT_CPU only catches
-            # CPU-bound work, so a tool sleeping forever needs this kill (the finally below).
+            # RLIMIT_CPU catches only CPU-bound work: a sleeping tool needs this wall-clock kill (the finally below).
             return _timeout_error()
         finally:
-            # Any way out of the wait that is not the shim finishing: the timeout, a cancel (the hard Cancel, a
-            # shutdown, a Stop that cancels the call: the wait_for above was the only thing enforcing the wall
-            # clock, and it is gone), or anything else.
+            # Any exit but the shim finishing (timeout, cancel, error): nothing enforces the wall clock any more.
             if not finished:
                 await kill_process_group(proc)
 
@@ -344,18 +322,11 @@ class LocalHardenedRunner(Runner):
 
 
 class SandboxRunner(Runner):
-    """Runs the shim inside a container/k8s Sandbox.
+    """Runs the shim in a container or k8s Sandbox, whose ``exec`` kills on timeout (``TimeoutError``).
 
-    Sandbox.exec already kills on timeout and raises TimeoutError, so the
-    wall-clock guarantee is the sandbox's rather than ours.
-
-    ``level`` names what the sandbox actually enforces when it is not a
-    container: a workspace on a remote machine whose runner reported its
-    confinement level (the machine's ``report.sandbox``), or the word the
-    backend put there for a local workspace it cannot name (``unavailable``).
-    A container or k8s sandbox carries none and keeps claiming ``container``;
-    a level primer does not know is not a level it can claim, and the label
-    must never claim more than is true, so it answers ``unavailable``.
+    ``level`` names what a sandbox that is not a container enforces (a remote machine's reported confinement, or
+    ``unavailable``). The label must never claim more than is true: an unknown level reads ``unavailable``, and no level
+    at all reads ``container``.
     """
 
     def __init__(
@@ -367,11 +338,9 @@ class SandboxRunner(Runner):
 
     @property
     def isolation_level(self) -> IsolationLevel:
-        """What the sandbox actually enforces: the level the sandbox carries
-        when it is one the machine's confinement (a remote workspace's local
-        sandbox does), a level primer knows; a level primer does not know is
-        ``unavailable`` (it cannot claim what it cannot verify); a container
-        or k8s sandbox (no level) claims ``container``."""
+        """What the sandbox enforces: the level it carries, ``unavailable`` for one primer does not know, ``container``
+        when it carries none.
+        """
         if self._level is not None:
             try:
                 return IsolationLevel(self._level)
@@ -381,11 +350,13 @@ class SandboxRunner(Runner):
 
     @property
     def gone(self) -> bool:
-        """The sandbox's self-eviction flag (``WSSandbox.gone``): once set, the handle is dead and the provider re-resolves the workspace's runner. Sandboxes without the flag never go stale here."""
+        """The sandbox's ``gone`` flag: once set the handle is dead and the provider re-resolves the runner."""
         return bool(getattr(self._sandbox, "gone", False))
 
     async def aclose(self) -> None:
-        """Close the sandbox handle (the provider's LRU eviction calls it when a GONE runner is evicted and the handle would otherwise keep its aiohttp session for the process's life)."""
+        """Close the sandbox handle; evicting a GONE runner calls this, or its aiohttp session lives
+        as long as the process.
+        """
         close = getattr(self._sandbox, "aclose", None)
         if close is not None:
             await close()

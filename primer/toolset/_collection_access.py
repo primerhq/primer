@@ -1,10 +1,10 @@
-"""Collection access for the tools that touch collections and their documents (access-control plan P3 Task 2, Decision 6).
+"""Collection access for the tools that touch collections and their documents, the tool twin of the REST
+``_require_collection``.
 
-The tool twin of the REST ``_require_collection``: ``read`` reads, lists and searches a collection's documents, ``full``
-writes them, ``owner`` deletes the collection, shares it and changes its search. A collection the caller holds no level on
-answers exactly like a missing one (``type=not-found``); too low a level answers ``type=forbidden``; any write to a
-``system`` collection is refused (``type=forbidden``), whoever asks. Documents carry no access of their own: they inherit
-their collection's, and the lists of documents only reach the collections the caller can read.
+``read`` reads, lists and searches documents, ``full`` writes them, ``owner`` deletes the collection, shares it
+and changes its search. A collection the caller holds no level on answers like a missing one
+(``type=not-found``), too low a level is ``type=forbidden``, and so is any write to a ``system`` collection.
+Documents inherit their collection's access.
 """
 
 from __future__ import annotations
@@ -34,13 +34,10 @@ async def collection_for(
 ) -> tuple[Collection | None, ToolCallResult | None]:
     """Load ``collection_id`` and enforce ``need`` on it for ``person``: ``(row, None)``, or ``(None, refusal)``.
 
-    ``what`` names the thing a refusal is about (a document inherits its collection's access, so a refused document read
-    says the DOCUMENT does not exist). ``dangling_ok`` lets an admin through when the collection is gone (``(None, None)``),
-    so a document row left behind by it can still be read or removed.
-
-    ``git_read_only_guard`` (default True) applies the spec 3.2 read-only refusal on the FULL doors. The sync door passes
-    False: sync is the sync engine applying the remote tree, not a user document write (the REST router's sync door does
-    the same).
+    ``what`` names the thing a refusal is about (a refused document read says the DOCUMENT does not exist).
+    ``dangling_ok`` lets an admin through when the collection is gone (``(None, None)``), so a document row left behind
+    can still be read or removed. ``git_read_only_guard`` applies the read-only refusal of a git collection on the FULL
+    doors; only the sync door passes False, as it applies the remote tree.
     """
     what = what or f"Collection {collection_id!r}"
     coll = await collections.get(collection_id)
@@ -58,9 +55,9 @@ async def collection_for(
     if need is not AccessLevel.READ and coll.system:
         return None, err(f"collection {collection_id!r} is system-owned and read-only", error_type="forbidden")
     if need is AccessLevel.FULL and git_read_only_guard and is_git_read_only(coll):
-        # The git read-only refusal (spec 3.2), on the document doors only (their level is FULL): search management
-        # (OWNER) and the collection CRUD tools (which run through ``_access_for``, not here) stay open, as the REST
-        # router keeps the source settings editable (spec 3.1).
+        # A git collection is read-only on the document doors (their level is FULL); search management (OWNER)
+        # and the collection CRUD tools (through ``_access_for``) stay open, as the REST router keeps the
+        # source settings editable.
         return None, err(f"{GIT_COLLECTION_READ_ONLY}: {git_read_only_message()}", error_type="forbidden")
     return coll, None
 

@@ -1,11 +1,9 @@
-"""The MCP client's HTTP connections for a toolset an admin did not author go through the egress guard (review of workspaces, W25).
+"""The MCP HTTP connections of a toolset no admin authored go through the egress guard.
 
-``mcp``'s transports take an ``httpx2.AsyncClient`` (``streamable_http_client(http_client=)``) or a factory for one (``sse_client(httpx_client_factory=)``).
-:func:`guarded_mcp_http_client` is :func:`mcp.shared._httpx_utils.create_mcp_http_client` with a transport whose every connection is vetted by
-:class:`primer.common.netguard.GuardedNetworkBackend`: the host is resolved, any internal answer is refused (so a name re-bound after the save is
-refused too, :class:`~primer.common.netguard.EgressRefused`), and the connection goes to the address that passed. ``PRIMER_EGRESS_ALLOW`` still opts
-internal servers in. The pool swap is the one :func:`primer.common.netguard.transport_over` makes for plain httpx; ``mcp`` runs on ``httpx2``,
-whose pool is ``httpcore2``'s: the guard vets, and ``httpcore2``'s own backend opens the connection.
+:func:`guarded_mcp_http_client` vets every connection (:class:`~primer.common.netguard.GuardedNetworkBackend`): the host
+is resolved, any internal answer is refused (so a name re-bound after the save is too), and it connects to the address
+that passed. ``PRIMER_EGRESS_ALLOW`` opts internal servers in. ``mcp`` runs on ``httpx2``, so its ``httpcore2`` backend
+opens the connection; the pool swap mirrors ``netguard.transport_over``.
 """
 
 from __future__ import annotations
@@ -57,9 +55,11 @@ def guarded_mcp_http_client(
 
 
 async def author_is_trusted(storage_provider: Any, toolset: Any) -> bool:
-    """Whether an admin authored ``toolset`` (so its server may be an internal one): any of its owners is an enabled admin, or it has no owner (a
-    platform-seeded row). The row is read again so a change of owners or of the owner's
-    role applies on the next dispatch. A toolset owned only by non-admins is guarded."""
+    """Whether an admin authored ``toolset`` (its server may then be internal): any owner is an enabled admin, or it
+    has none (platform-seeded).
+
+    The row is read again, so a change of owners or of an owner's role applies on the next dispatch.
+    """
     from primer.model.provider import Toolset
     from primer.model.user import User
 

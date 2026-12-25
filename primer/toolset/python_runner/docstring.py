@@ -58,9 +58,8 @@ def _split_sections(body: str) -> tuple[str, dict[str, list[str]]]:
 def _parse_args(lines: list[str]) -> dict[str, str]:
     """Parse an ``Args:`` block into {name: description}.
 
-    A line indented past the names continues the previous description, which is
-    how Google style wraps a long one. The names' indent is the first line's: a
-    docstring cleaned by ``ast.get_docstring`` puts them at 4, a raw one at 8 (GX-11).
+    A line indented past the names continues the previous description. The names' indent is the first line's:
+    ``ast.get_docstring`` cleans it to 4, a raw docstring has 8.
     """
     out: dict[str, str] = {}
     name: str | None = None

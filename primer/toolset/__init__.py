@@ -1,21 +1,8 @@
-"""Concrete ToolsetProvider implementations.
+"""Concrete ``ToolsetProvider`` implementations, and the built-in internal toolsets (immutable, no config
+row), one factory per module.
 
-Each implementation subclasses :class:`primer.int.ToolsetProvider` and
-exposes one source of tools to the application.
-
-The framework also ships **built-in internal toolsets** assembled from
-the Python implementation here. They are immutable (no config row to
-delete), and each is constructed by a factory in its
-``primer.toolset.<name>`` module:
-
-* ``build_web_toolset`` (``web_search``, ``web_fetch``,
-  ``http_request``, and ``download``, which is ``requires_workspace`` and is
-  registered only with a ``workspace_registry``, hence rejected from MCP by
-  ``is_exposable`` (``needs_workspace``, ``primer/mcp/safety.py``)).
-* ``build_system_toolset``, ``build_crud_toolset``,
-  ``build_canvas_toolset``, ``build_collections_toolset``,
-  ``build_misc_toolset``, ``build_trigger_toolset_provider``, ``build_workspace_ext_toolset`` and
-  ``build_workspaces_toolset``.
+``web``'s ``download`` is registered only with a ``workspace_registry`` and is ``requires_workspace``, so
+``is_exposable`` keeps it off MCP.
 """
 
 from primer.toolset.internal import InternalToolsetProvider

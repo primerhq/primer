@@ -1,29 +1,10 @@
-"""Where the OAuth calls of an MCP toolset's sign-in may connect (audit G4-08).
+"""Where the OAuth calls of an MCP toolset's sign-in may connect: the MCP server names most of these
+endpoints, so they are guarded.
 
-The MCP server names most of what primer calls during a sign-in and a refresh: the protected-resource document of its 401 challenge, its
-authorization server, and that server's metadata, token, registration and revocation endpoints. The toolset itself is user-creatable, so an admin's
-Connect (and every refresh after it) would otherwise make primer call link-local, loopback and private addresses of the MCP server's choosing.
-
-So the service's HTTP client (:func:`oauth_http_client`) routes each request by its host AND port (the port the scheme defaults to when the URL names
-none):
-
-* a request to the MCP server's OWN host and port, or to the host and port of a token endpoint the toolset configures, goes out as before. The MCP
-  URL itself is not guarded (the toolset's author chose it, and the MCP client connects to it anyway), and an authorization server served from the
-  same host and port stays reachable;
-* a request to ANY OTHER host, or to another port of the same host (another service on that machine), passes :mod:`primer.common.ssrf`'s private-destination policy at connect time
-  (:func:`primer.common.ssrf.public_addresses`, through :class:`primer.common.netguard.GuardedNetworkBackend`), and connects to the address that
-  passed, so a name re-bound between the check and the connect cannot slip through. A refused destination raises
-  :class:`primer.common.ssrf.BlockedDestinationError`, which :mod:`primer.toolset.oauth.protocol` turns into a refusal naming the endpoint.
-
-The operator's opt-in for that policy, ``workspace_allow_private_url_sources`` (``PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES``), lets private
-and loopback addresses through here too (never link-local or cloud-metadata ones, ruling D19); no other setting exists for it.
-
-The endpoints a request may reach directly are those of the toolset the call is FOR: :func:`calls_for` sets them for the code inside it (a context
-variable, so the concurrent calls of other toolsets keep their own, and a task started inside it inherits them). Outside any toolset nothing is
-direct. Each route keeps its own connection pool, so a connection opened directly to one toolset's MCP endpoint is never reused for another
-toolset's request to it, which goes through the guard.
-
-Like the web tools' guarded client, an explicit transport means httpx does not apply the ``HTTP(S)_PROXY`` environment to these calls.
+Direct: the MCP server's own host and port, and a configured token endpoint's. Anything else (another port of that host
+too) passes the private-destination policy at connect time and is dialled at the address that passed;
+``PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES`` lets private and loopback through, never link-local or cloud metadata.
+Each route keeps its own pool, so a direct connection is never reused for another toolset.
 """
 
 from __future__ import annotations
@@ -63,8 +44,11 @@ def _endpoint(url: str | None) -> Endpoint | None:
 
 @contextmanager
 def calls_for(server_url: str, *configured_urls: str | None) -> Iterator[None]:
-    """Inside this block, requests to the host and port of ``server_url`` (the toolset's MCP URL) and of each configured URL (a token endpoint the
-    toolset names) go out directly; every other endpoint is vetted."""
+    """Requests inside this block to the host and port of ``server_url`` or a configured URL go out directly; every
+    other endpoint is vetted.
+
+    Per task (a context variable): other toolsets' calls keep their own set, and a task started inside inherits it.
+    """
     endpoints = frozenset(endpoint for endpoint in (_endpoint(url) for url in (server_url, *configured_urls)) if endpoint)
     token = _DIRECT.set(endpoints)
     try:
@@ -103,6 +87,8 @@ class OAuthEgressTransport(httpx.AsyncBaseTransport):
 
 
 def oauth_http_client(*, timeout: float, network_backend: httpcore.AsyncNetworkBackend | None = None) -> httpx.AsyncClient:
-    """The OAuth client of :class:`~primer.toolset.oauth.service.ToolsetOAuthService`: redirects are never followed, every request is routed by
-    :class:`OAuthEgressTransport`. ``network_backend`` is for tests (an httpcore mock under both routes)."""
+    """The OAuth client of :class:`~primer.toolset.oauth.service.ToolsetOAuthService`: redirects are never followed,
+    every request is routed by :class:`OAuthEgressTransport` and ``HTTP(S)_PROXY`` does not apply.
+    ``network_backend`` is for tests.
+    """
     return httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=OAuthEgressTransport(network_backend))

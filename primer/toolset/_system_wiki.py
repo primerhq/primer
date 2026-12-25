@@ -1,13 +1,7 @@
-"""The platform wiki agent tools: wiki_read and wiki_search (pivot P1, task 12).
+"""The platform wiki agent tools, ``wiki_read`` and ``wiki_search``, over the ``system`` collection.
 
-The system collection holds the platform wiki (task 11): the table of
-contents at ``index``, the hand-written pages, the generated reference layer
-and the live install map under ``this-install/``. These two tools are how an
-agent run navigates it: read one page by path (its title, summary, kind,
-audience, body and children, or just one of its sections, a line window or
-its matching lines), or search it through the collections ``search`` tool.
-Both are user-role and non-pausing, so they are part of the core kit
-(``primer/toolset/core_kit.py``).
+An agent reads one page by path (or a section, a line window or matching lines) or searches it through the collections
+``search`` tool. Both are user-role and non-pausing, so they are in the core kit (``primer/toolset/core_kit.py``).
 """
 
 from __future__ import annotations
@@ -148,7 +142,7 @@ def _wiki_read_tool(
             args = _WikiReadArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The caller reads the wiki with their own access; it works for everyone because ``system`` is public (P3 Decision 7).
+        # The caller reads the wiki with their own access; it works for everyone because ``system`` is public.
         _, denied = await collection_for(collections, person_for_tool(ctx), SYSTEM_COLLECTION_ID, AccessLevel.READ)
         if denied is not None:
             return denied
@@ -182,8 +176,7 @@ def _wiki_read_tool(
             nodes = res.children
         children = []
         for node in nodes:
-            # The node carries the title; the summary lives on the child
-            # document's meta (task 11 writes it there).
+            # The node carries the title; the summary lives on the child document's meta.
             child = await docs.get(node.document_id)
             cmeta = (child.meta if child is not None else None) or {}
             children.append({
@@ -288,7 +281,7 @@ def _wiki_search_tool(
         fetch_limit = (
             args.limit if include_live else min(100, max(args.limit * 5, 50))
         )
-        # The caller's context travels on: the collections search acts with their access (P3 Decision 7).
+        # The caller's context travels on: the collections search acts with their access.
         res = await collections.call(
             tool_name="search",
             arguments={
@@ -350,5 +343,3 @@ def _wiki_search_tool(
         ),
         _handler,
     )
-
-

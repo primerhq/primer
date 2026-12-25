@@ -1,31 +1,8 @@
-"""Discovery and the OAuth calls of an MCP toolset's shared sign-in: pure HTTP, no storage (plan 07, Task 6; design 12.3, 12.4 and 12.5).
+"""Discovery and the OAuth calls of an MCP toolset's sign-in: pure HTTP, no storage.
 
-What :mod:`primer.toolset.oauth.service` builds a sign-in from:
-
-* **Discovery** (:func:`discover`). The RFC 9728 protected-resource metadata is looked up at the ``resource_metadata`` URL of the server's
-  ``WWW-Authenticate`` challenge, then path-aware, then at the root (:func:`protected_resource_urls`); the first 200 JSON object that holds
-  ``authorization_servers`` wins, and it must describe this server (:func:`is_resource_of`, RFC 9728 section 3.3): a document for another resource is
-  refused. The authorization server is the first one it names, and its metadata is looked up path-aware through RFC 8414 and
-  then OpenID discovery (:func:`auth_server_metadata_urls`). A server that publishes no protected-resource metadata has the 2025-03-26 shape: its
-  authorization server is the MCP server's own origin, and no resource indicator is sent.
-  A metadata document is used only when every endpoint in it is an http(s) URL with a host and no credentials (an authorization endpoint is opened by
-  the console, where a ``javascript:`` URL would run), and when its ``issuer`` is the one it was looked up for (RFC 8414 section 3.3, OpenID
-  Discovery 4.3; a trailing ``/`` aside).
-* **PKCE S256** (:func:`pkce_pair`, :func:`require_s256`): an authorization server that does not advertise S256 is refused, as MCP requires.
-* **The resource indicator** (:func:`canonical_resource`): the MCP server's full URL, not its origin.
-* **The calls**: dynamic client registration (RFC 7591), the authorization-code, refresh-token and client-credentials grants, and revocation
-  (RFC 7009), with the client authenticated as :func:`client_auth_for` decides.
-
-Errors. A token endpoint that refuses (any 4xx but 408 and 429) raises :class:`TokenEndpointRejected`, a refusing registration endpoint a
-:class:`~primer.model.except_.BadRequestError`. A 5xx, a 408, any other status, or a success that holds no token raises
-:class:`~primer.model.except_.ServerError`; a 429 :class:`~primer.model.except_.RateLimitError`; a call that got no answer
-:class:`~primer.model.except_.NetworkError`. Only :class:`TokenEndpointRejected` means "this grant is dead": a caller keeps its refresh token on every
-other failure. Every error text carries the HTTP status and the RFC 6749 ``error`` and ``error_description`` fields only, as printable ASCII, cut to
-200 characters, with each secret the request carried masked even when the server echoes it: never the response body. Nothing here logs.
-
-Answer bodies (a discovery document, a token or registration answer) are streamed and read to :data:`MAX_BODY_BYTES` before anything is parsed; a
-larger one is not used. A revocation answer's body is never read. A destination the service's client refuses (a server-named endpoint on a private
-address, :mod:`primer.toolset.oauth.egress`) is a :class:`~primer.model.except_.BadRequestError` naming the endpoint.
+Only :class:`TokenEndpointRejected` means "this grant is dead": every other failure keeps the refresh token. Error texts
+carry the status and the RFC 6749 error fields only, secrets masked, never a response body; nothing here logs. Answers
+are read to :data:`MAX_BODY_BYTES`, and a revocation answer is not read.
 """
 
 from __future__ import annotations
@@ -83,9 +60,8 @@ __all__ = [
 
 #: The longest error text a failed OAuth call produces.
 ERROR_TEXT_LIMIT = 200
-#: The most of an answer body read from a discovery document, a token endpoint or a registration endpoint (audit G4-15). These servers are named by
-#: the MCP server's metadata, so one could answer with a body of any size inside the timeout; the body is streamed and reading stops past the cap,
-#: before anything is parsed. A larger body is not used (a document is not usable, a grant or a registration answer is a server error).
+#: Cap on a discovery, token or registration answer: the MCP server's metadata names these hosts,
+#: which could send any size.
 MAX_BODY_BYTES = 1024 * 1024
 
 #: 4xx answers that say "not now" rather than "never": a refresh that meets one keeps its refresh token.
@@ -102,11 +78,11 @@ _INITIALIZE = {
 _TOKEN_CHARS = frozenset("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 
 
-# ---- URLs ------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
 def _http_url_problem(value: object) -> str | None:
-    """Why ``value`` is not an absolute http(s) URL with a host and no credentials, or ``None`` when it is one."""
+    """Why ``value`` is not an http(s) URL with a host and no credentials, or ``None``.
+
+    The console opens an authorization endpoint, where a ``javascript:`` URL would run.
+    """
     if not isinstance(value, str) or not value or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return "must be an http or https URL"
     try:
@@ -131,16 +107,13 @@ def _origin(url: str) -> str:
 
 
 def _same_issuer(found: str, expected: str) -> bool:
-    """RFC 8414 section 3.3 compares issuers as strings; a trailing ``/`` (``https://as.example/`` and ``https://as.example``) is the one difference forgiven."""
+    """RFC 8414 section 3.3: issuers compare as strings; only a trailing ``/`` is forgiven."""
     return found == expected or found.rstrip("/") == expected.rstrip("/")
 
 
 def protected_resource_urls(server_url: str, resource_metadata: str | None) -> list[str]:
-    """Where the RFC 9728 protected-resource metadata of ``server_url`` may be, in the order they are tried.
-
-    The ``resource_metadata`` URL of the server's challenge (when it is an http(s) URL), then the path-aware document
-    (``{origin}/.well-known/oauth-protected-resource{path}``, when the server URL has a path), then the root document. No URL is listed twice, and none
-    carries the server URL's query or credentials.
+    """The RFC 9728 metadata URLs in the order tried: the challenge's ``resource_metadata`` if http(s), path-aware,
+    root. None is listed twice or carries the server URL's query or credentials.
     """
     urls: list[str] = []
     if resource_metadata and _http_url_problem(resource_metadata) is None:
@@ -154,9 +127,8 @@ def protected_resource_urls(server_url: str, resource_metadata: str | None) -> l
 
 
 def auth_server_metadata_urls(issuer: str) -> list[str]:
-    """Where the metadata of the authorization server ``issuer`` may be, in the order they are tried.
-
-    With a path: RFC 8414 path-aware, OpenID path-inserted, OpenID path-appended. Without one: the RFC 8414 root document, then OpenID's.
+    """The metadata URLs for ``issuer`` in the order tried: RFC 8414 then OpenID, path-aware
+    first when it has a path.
     """
     origin = _origin(issuer)
     path = urlsplit(issuer).path.rstrip("/")
@@ -170,14 +142,10 @@ def auth_server_metadata_urls(issuer: str) -> list[str]:
 
 
 def is_resource_of(resource: str | None, server_url: str, *, configured: str | None = None) -> bool:
-    """Whether a protected-resource document whose ``resource`` is ``resource`` describes the MCP server at ``server_url`` (RFC 9728 section 3.3,
-    audit G4-07).
+    """Whether a document naming ``resource`` describes the server at ``server_url`` (RFC 9728 section 3.3).
 
-    It does when its resource is the server's own URL (:func:`canonical_resource`, so ``HTTPS://M.example/mcp/`` is ``https://m.example/mcp``), the
-    toolset's configured ``resource_uri``, or a parent of the server's URL on the same origin (``https://m.example`` or ``https://m.example/a`` for
-    ``https://m.example/a/mcp``: a document that covers the whole origin, as many servers publish; the MCP SDK's client accepts the same,
-    ``mcp.shared.auth_utils.check_resource_allowed``). Any other resource (another host, scheme or port, a sibling path, another query) or none is
-    another server's metadata, which a 401 can point at: it is not used.
+    The server's own URL, the configured ``resource_uri`` or a parent of the server URL on its origin (without a query)
+    counts, as the MCP SDK accepts. Anything else is another server's metadata, which a 401 can point at.
     """
     if not resource:
         return False
@@ -194,15 +162,13 @@ def is_resource_of(resource: str | None, server_url: str, *, configured: str | N
 
 
 def canonical_resource(server_url: str) -> str:
-    """The RFC 8707 resource indicator for ``server_url``: its full URL with the scheme and host lowercased, the port, path and query kept, the fragment
-    and one trailing ``/`` dropped. Credentials in the URL are dropped too: they never go to an authorization server."""
+    """The RFC 8707 indicator: the full URL, scheme and host lowercased, without fragment, one trailing ``/`` or
+    credentials (which never go to an authorization server).
+    """
     parts = urlsplit(server_url.strip())
     path = parts.path[:-1] if parts.path.endswith("/") else parts.path
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{_host_port(server_url.strip())}{path}{query}"
-
-
-# ---- the documents -------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
 class AuthServerMetadata(BaseModel):
@@ -294,19 +260,14 @@ class TokenGrant:
 
 
 class TokenEndpointRejected(BadRequestError):
-    """The token endpoint refused the grant (a 4xx other than 408 and 429): the code, refresh token or client credentials will not work again.
-
-    ``error`` is the RFC 6749 error code it answered (cleaned), ``status`` the HTTP status. The message is ``token endpoint answered <status>: <error>:
-    <error_description>``, cut to 200 characters; it never holds the response body. No ``status_code`` is set, so ``str()`` is the message.
+    """The token endpoint refused the grant (a 4xx but 408 and 429): it will not work again. ``error`` is the cleaned
+    RFC 6749 code and ``status`` the HTTP status; no ``status_code`` is set, so ``str()`` is the message.
     """
 
     def __init__(self, message: str, *, error: str | None, status: int) -> None:
         super().__init__(message)
         self.error = error
         self.status = status
-
-
-# ---- parsing the challenge -----------------------------------------------------------------------------------------------------------------------------------------------
 
 
 def _quoted_string(header: str, start: int) -> tuple[str, int]:
@@ -327,10 +288,8 @@ def _quoted_string(header: str, start: int) -> tuple[str, int]:
 
 
 def parse_www_authenticate(header: str | None) -> dict[str, str]:
-    """The parameters of the ``Bearer`` challenge in a ``WWW-Authenticate`` value, names lowercased; ``{}`` when there is none.
-
-    ``Bearer resource_metadata="https://m/prm", scope="a b"`` gives ``{"resource_metadata": "https://m/prm", "scope": "a b"}``. Other challenges in the
-    same value (``Basic realm="x", Bearer ...``) are stepped over; quoted values are unescaped; the first value of a repeated name wins.
+    """The ``Bearer`` challenge's parameters, names lowercased; ``{}`` if none. Other challenges are stepped over,
+    quoted values unescaped, and the first of a repeated name wins.
     """
     if not header:
         return {}
@@ -370,9 +329,6 @@ def parse_www_authenticate(header: str | None) -> dict[str, str]:
     return params
 
 
-# ---- discovery -----------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
 def _cut(text: str, limit: int = ERROR_TEXT_LIMIT) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
@@ -393,8 +349,7 @@ def _first_problem(exc: ValidationError) -> str:
 
 @dataclass(frozen=True)
 class _Answer:
-    """An answer whose body was read to :data:`MAX_BODY_BYTES`. ``body`` is ``None`` when it was larger (``too_large``) or did not decode within the
-    bound (an encoding :func:`~primer.common.bounded_read.read_capped` cannot bound, a broken compressed stream)."""
+    """An answer read to :data:`MAX_BODY_BYTES`; ``body`` is ``None`` when larger (``too_large``) or not decodable."""
 
     status: int
     body: bytes | None
@@ -402,8 +357,9 @@ class _Answer:
 
 
 async def _send(http: httpx.AsyncClient, method: str, url: str, *, headers: Mapping[str, str], **kwargs: Any) -> _Answer:
-    """Send one request and read its answer body, streamed, to :data:`MAX_BODY_BYTES` (decoded bytes, each decode step bounded). Transport failures
-    raise as the client raises them."""
+    """Send one request and read its body, streamed and bounded by :data:`MAX_BODY_BYTES`;
+    transport errors propagate.
+    """
     sent = {**headers, "Accept-Encoding": ACCEPT_ENCODING}
     async with http.stream(method, url, headers=sent, **kwargs) as response:
         try:
@@ -439,8 +395,7 @@ def _json_object(body: bytes | None) -> dict[str, Any] | None:
 
 
 def _refused_destination(what: str, url: str) -> BadRequestError:
-    """A server-named endpoint the private-destination guard refused (:mod:`primer.toolset.oauth.egress`, audit G4-08). The text names the URL, never
-    the address it resolved to."""
+    """The error for an endpoint the private-destination guard refused; it names the URL, never the resolved address."""
     return BadRequestError(
         f"{what} {_shown(url)} is not a public address and is on another host than the MCP server, so it is not called (an operator can allow "
         "private addresses with PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES)"
@@ -452,9 +407,9 @@ def _over_the_cap(what: str, status: int) -> ServerError:
 
 
 async def probe_challenge(server_url: str, *, headers: Mapping[str, str], http: httpx.AsyncClient) -> str | None:
-    """POST an MCP ``initialize`` to ``server_url`` without a token and return the ``WWW-Authenticate`` of a 401 answer; ``None`` for any other answer
-    or when the server cannot be reached. ``headers`` are the toolset's own headers (an ``Authorization`` among them is not sent); the body of the answer
-    is never read."""
+    """POST an MCP ``initialize`` without a token (``Authorization`` is not sent): a 401's ``WWW-Authenticate``, else
+    ``None``. The body is never read.
+    """
     try:
         request_headers = httpx.Headers({name: value for name, value in headers.items() if name.lower() != "authorization"})
         request_headers["Accept"] = "application/json, text/event-stream"
@@ -469,13 +424,12 @@ async def probe_challenge(server_url: str, *, headers: Mapping[str, str], http: 
 
 
 async def discover(server_url: str, *, www_authenticate: str | None, http: httpx.AsyncClient, resource_uri: str | None = None) -> Discovery:
-    """Find the authorization server of the MCP server at ``server_url`` and its metadata (see the module docstring for the order).
+    """Find the authorization server of the MCP server at ``server_url`` and its metadata.
 
-    A protected-resource document is used only when it describes this server (:func:`is_resource_of`, with ``resource_uri`` the toolset's configured
-    resource): one for another resource is refused, so a 401 cannot steer the sign-in to another server's authorization server.
-
-    Raises :class:`~primer.model.except_.BadRequestError` when no usable metadata is found, the protected-resource document is for another resource
-    or a document names another issuer, and :class:`~primer.model.except_.NetworkError` when the authorization server answered none of the requests.
+    Protected-resource metadata is tried from the challenge, path-aware, then root; without it (2025-03-26 shape) the
+    server's own origin is the issuer. Then RFC 8414 and OpenID discovery. A document for another resource or issuer is
+    refused, so a 401 cannot steer the sign-in elsewhere. Raises ``BadRequestError`` when nothing is usable,
+    ``NetworkError`` when the authorization server answered nothing.
     """
     challenge = parse_www_authenticate(www_authenticate)
     protected: ProtectedResource | None = None
@@ -521,7 +475,7 @@ async def discover(server_url: str, *, www_authenticate: str | None, http: httpx
 
 
 def require_s256(metadata: AuthServerMetadata) -> None:
-    """Refuse an authorization server that does not advertise PKCE S256 (MCP 2025-11-25: a client must refuse when PKCE support is not advertised)."""
+    """Refuse a server that does not advertise PKCE S256, as MCP 2025-11-25 requires of a client."""
     if "S256" not in (metadata.code_challenge_methods_supported or []):
         raise BadRequestError(
             f"the authorization server {_shown(metadata.issuer)} does not advertise PKCE S256 (code_challenge_methods_supported), which MCP requires"
@@ -545,9 +499,9 @@ def authorization_url(
     code_challenge: str,
     resource: str | None,
 ) -> str:
-    """The URL a person opens to sign in: the authorization endpoint with ``response_type=code``, the client, the redirect URI, ``state``, the S256 challenge,
-    the scopes (space-separated, left out when there are none) and the resource (left out when ``None``). A query the endpoint already has is kept, except
-    for the fields this sets."""
+    """The sign-in URL with PKCE S256; empty ``scope`` and ``resource`` are left out, and the endpoint's own query is
+    kept except for the fields set here.
+    """
     if not metadata.authorization_endpoint:
         raise BadRequestError(f"the authorization server {_shown(metadata.issuer)} has no authorization endpoint, so a browser sign-in cannot start")
     params = [
@@ -568,12 +522,10 @@ def authorization_url(
     return urlunsplit(parts._replace(query=urlencode(kept + params), fragment=""))
 
 
-# ---- the calls -----------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
 def _call_failed(exc: Exception, what: str) -> PrimerError:
-    """A call that got no usable answer: a :class:`NetworkError` when :func:`classify_mcp_exception` reads it as one (no connection, a timeout), else a
-    :class:`ProviderError`. The text names the exception class, never the library's message (which can quote the request)."""
+    """The error for a call with no usable answer; it names the exception class, never its message (which
+    can quote the request).
+    """
     kind = type(exc).__name__
     if isinstance(classify_mcp_exception(exc), NetworkError):
         return NetworkError(f"{what} did not answer ({kind})", code="network_error", cause=exc)
@@ -590,8 +542,9 @@ def _masked(text: str, secrets_sent: Iterable[str | None]) -> str:
 
 
 def _clean_field(value: object, secrets_sent: tuple[str | None, ...]) -> str | None:
-    """An RFC 6749 ``error`` / ``error_description`` value as an error text may carry it: printable ASCII on one line, the request's secrets and any
-    bearer-shaped credential masked, cut to 200 characters. ``None`` for a missing or non-text value."""
+    """An ``error`` field as an error text may carry it: printable ASCII on one line, secrets and bearer-shaped text
+    masked, cut to 200 characters; ``None`` if missing or not text.
+    """
     if not isinstance(value, str):
         return None
     text = _masked(value, secrets_sent)
@@ -622,8 +575,9 @@ def _temporary(message: str, status: int) -> ProviderError:
 
 
 def client_auth_for(metadata: AuthServerMetadata | None, client_id: str, client_secret: str | None) -> ClientAuth:
-    """How ``client_id`` authenticates: ``none`` without a secret; with one, ``client_secret_basic`` (which RFC 6749 makes every server support), unless the
-    metadata lists methods that leave Basic out and include ``client_secret_post``."""
+    """``none`` without a secret; else ``client_secret_basic`` (every server supports it) unless the metadata lists
+    ``client_secret_post`` and not Basic.
+    """
     if not client_secret:
         return ClientAuth(client_id=client_id, client_secret=None, method="none")
     methods = metadata.token_endpoint_auth_methods_supported if metadata is not None else None
@@ -796,8 +750,9 @@ async def register_client(*, metadata: AuthServerMetadata, redirect_uri: str, cl
 
 
 async def revoke(*, revocation_endpoint: str, client: ClientAuth, token: str, token_type_hint: str, http: httpx.AsyncClient) -> bool:
-    """RFC 7009 revocation of ``token``, best effort: ``True`` when the server answered 2xx, ``False`` for any other answer or failure. It never raises
-    (a cancellation still propagates). Only the status is read: the answer body is never read at all."""
+    """Best-effort RFC 7009 revocation: ``True`` on a 2xx; never raises (a cancellation propagates).
+    The body is never read.
+    """
     try:
         body = {"token": token, "token_type_hint": token_type_hint}
         headers = dict(_JSON_ACCEPT)
