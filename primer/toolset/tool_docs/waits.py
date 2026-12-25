@@ -35,27 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "first; each row carries its id, what it waits for (`on`), its "
             "deadline and its state."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the session does not exist, or the caller holds no "
-                    "access to its workspace (the session's missing-row "
-                    "text)"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "the caller holds read (below full) on the session's "
-                    "workspace"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-1"},
@@ -63,13 +42,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"wait-1e2f","on":"waiting for a '
                     'timer (sleep)","deadline":"2026-12-11T10:00:00+00:00",'
                     '"state":"waiting"}]}'
-                ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-1", "state": "cancelled"},
-                returns=(
-                    'error forbidden: the caller holds read on workspace '
-                    "'ws-1'; full is needed to read this session's waits"
                 ),
             ),
         ),
@@ -95,30 +67,11 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such wait of the session (another session's wait or "
-                    "an unknown id), or the session does not exist / the "
-                    "caller holds no access to its workspace"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the wait is not waiting any more (it fired, timed out "
                     "or was cancelled first); its state is kept"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "the caller holds read (below full) on the session's "
-                    "workspace"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while cancelling the wait",
             ),
         ),
         examples=(
@@ -131,13 +84,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"id":"wait-1e2f","state":"cancelled",'
                     '"end_note":"the event is no longer of interest",...}'
-                ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-1", "wait_id": "wait-3c4d"},
-                returns=(
-                    "error conflict: the wait is not waiting any more (it "
-                    "fired, timed out or was cancelled first)"
                 ),
             ),
         ),

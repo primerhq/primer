@@ -32,16 +32,6 @@ DOCS: dict[str, ToolDoc] = {
             "offset mode, ``{next_cursor, items}`` in cursor mode; each row carries its "
             "``provider`` discriminator and its discriminated ``config``."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page, a predicate or order_by the schema refuses, or a field "
-                    "that holds a secret (a connection credential) in either"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -55,10 +45,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the Kubernetes providers",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "cursor"}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -77,19 +63,10 @@ DOCS: dict[str, ToolDoc] = {
             "non-admin on a use-grant resource, ``owners`` and ``grants`` are empty, "
             "``public_tools`` is empty and ``rev`` is 0."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such provider, or you hold no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the provider"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the row"),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "k3s-1"},
                 returns="the sharing view (a non-admin sees your_level and public only)",
-            ),
-            ToolExample(
-                args={"entity_id": "nope"},
-                returns="error not-found: WorkspaceProvider 'nope' does not exist",
             ),
         ),
     ),
@@ -112,10 +89,6 @@ DOCS: dict[str, ToolDoc] = {
                     "read, or public tools (a use-grant resource has none)"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(type="not-found", meaning="no such provider, or the caller holds no level on it"),
-            ToolErrorDoc(type="conflict", meaning="``rev`` is stale, or the sharing changed under the call"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -124,13 +97,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"owners": [], "grants": {"user-1": "read"}, "public": False, "rev": 3},
                 },
                 returns="the updated sharing view",
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "k3s-1",
-                    "body": {"owners": [], "grants": {"user-1": "write"}},
-                },
-                returns="error validation-error: body.grants: input is not a valid level (use grants are read only)",
             ),
         ),
     ),
@@ -156,9 +122,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(type="forbidden", meaning="the id is reserved (a built-in provider)"),
-            ToolErrorDoc(type="conflict", meaning="the path id and the body id differ, or the row's sharing changed under the call"),
-            ToolErrorDoc(type="not-found", meaning="no such provider"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -171,13 +134,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated provider row",
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "nope",
-                    "body": {"id": "nope", "provider": "local", "config": {"kind": "local"}},
-                },
-                returns="error not-found: WorkspaceProvider 'nope' does not exist",
             ),
         ),
     ),

@@ -38,11 +38,6 @@ DOCS: dict[str, ToolDoc] = {
                     "full http(s) URL, or an enabled provider cannot be reached"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the explicit id already exists",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
         ),
         examples=(
             ToolExample(
@@ -62,15 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"scopes":["openid","email","profile"],"enabled":true}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "name": "Okta EU",
-                        "client_id": "0oa1b2c3d4e5f6g7h8",
-                    }
-                },
-                returns="error validation-error: body.discovery_url: field required",
-            ),
         ),
     ),
     "get": ToolDoc(
@@ -83,17 +69,6 @@ DOCS: dict[str, ToolDoc] = {
             "only. Listing every provider is oidc_providers__list."
         ),
         returns=_ROW + ": the row, with client_secret masked as ten asterisks.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no provider has that id",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the provider; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "oidc-provider-8d2f1a0b3c4e"},
@@ -102,13 +77,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"discovery_url":"https://login.example.com/.well-known/openid-configuration",'
                     '"client_id":"0oa1b2c3d4e5f6g7h8","client_secret":"**********",'
                     '"scopes":["openid","email","profile"],"enabled":true}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "oidc-provider-000000000000"},
-                returns=(
-                    "error not-found: OidcProvider 'oidc-provider-000000000000' "
-                    "does not exist"
                 ),
             ),
         ),
@@ -127,21 +95,6 @@ DOCS: dict[str, ToolDoc] = {
             "each as get returns it; length is the rows actually returned "
             "and total the match count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 200",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor are both given",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the providers; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
@@ -153,10 +106,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"scopes":["openid","email","profile"],"enabled":true}],'
                     '"total":1}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be greater than or equal to 1",
             ),
         ),
     ),
@@ -174,17 +123,6 @@ DOCS: dict[str, ToolDoc] = {
             "A page, the same `{kind, offset, length, items, total}` shape as "
             "list, with each row as get returns it."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body lacks the required page, or the predicate is malformed",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while querying the providers; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -197,10 +135,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"oidc-provider-8d2f1a0b3c4e","name":"Okta EU",'
                     '"client_secret":"**********","enabled":true}],"total":1}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns="error validation-error: body.page: field required",
             ),
         ),
     ),
@@ -219,10 +153,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=_ROW + ": the updated row, with client_secret masked.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no provider has that id",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "a required field is missing, the discovery URL is "
@@ -230,7 +160,6 @@ DOCS: dict[str, ToolDoc] = {
                     "re-entered after the discovery origin changed"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
         ),
         examples=(
             ToolExample(
@@ -251,22 +180,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"scopes":["openid","email","profile"],"enabled":true}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": "oidc-provider-000000000000",
-                    "body": {
-                        "name": "Okta EU (prod)",
-                        "discovery_url": "https://login.example.com/.well-known/openid-configuration",
-                        "client_id": "0oa1b2c3d4e5f6g7h8",
-                        "scopes": ["openid", "email", "profile"],
-                        "enabled": True,
-                    },
-                },
-                returns=(
-                    "error not-found: OidcProvider 'oidc-provider-000000000000' "
-                    "does not exist"
-                ),
-            ),
         ),
     ),
     "delete": ToolDoc(
@@ -277,28 +190,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         when="Use when an admin removes an identity provider. Admins only.",
         returns="Nothing: an empty response means the provider is deleted.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no provider has that id",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while deleting the provider; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "oidc-provider-8d2f1a0b3c4e"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"entity_id": "oidc-provider-000000000000"},
-                returns=(
-                    "error not-found: OidcProvider 'oidc-provider-000000000000' "
-                    "does not exist"
-                ),
             ),
         ),
     ),

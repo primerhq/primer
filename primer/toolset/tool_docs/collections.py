@@ -37,30 +37,12 @@ DOCS: dict[str, ToolDoc] = {
             "rung offered (\"semantic\" or \"fulltext\") and `system` "
             "marks the platform-owned, read-only rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning=(
-                    "an internal failure: a backend storage fault while "
-                    "reading the rows. The toolset surfaces its internal "
-                    "faults as untyped error text (no stamped type), so "
-                    "this is the closest glossary name; retry"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns=(
                     '{"collections":[{"id":"kb-1","description":"Team wiki",'
                     '"system":false,"search":"fulltext"}]}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error backend-error: the collection storage backend "
-                    "could not be reached"
                 ),
             ),
         ),
@@ -77,23 +59,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{nodes: [...]}`: one `{path, slug, title, document_id, "
             "has_children}` per child of the parent, in slug order."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the collection argument is missing, or depth is outside 1 to 10",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, the caller cannot read "
-                    "it, or the parent path holds no document"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level on the collection that is below read",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection": "kb-1", "parent": "", "depth": 2},
@@ -102,10 +67,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"title":"Guides","document_id":"document-a1b2c3d4e5f6",'
                     '"has_children":true}]}'
                 ),
-            ),
-            ToolExample(
-                args={"collection": "kb-1", "depth": 40},
-                returns="error validation-error: depth must be between 1 and 10",
             ),
         ),
     ),
@@ -120,23 +81,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{path, title, body, children}`: the body text, the display "
             "title (the slug when unset), and the child nodes as collection_tree lists them."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the path argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller, or no document lives at the path"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level on the collection that is below read",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection": "kb-1", "path": "guides/intro"},
@@ -144,10 +88,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"path":"guides/intro","title":"Intro",'
                     '"body":"# Intro\\nThe first page.","children":[]}'
                 ),
-            ),
-            ToolExample(
-                args={"collection": "kb-1"},
-                returns="error validation-error: the path argument is required",
             ),
         ),
     ),
@@ -179,13 +119,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "an explicit mode names a rung the collection does not "
@@ -200,13 +133,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"hits":[{"path":"guides/refunds","excerpt":"refunds '
                     'are processed within..."}],"truncated":false,'
                     '"mode_used":"fulltext"}'
-                ),
-            ),
-            ToolExample(
-                args={"collection": "kb-1", "query": "x", "mode": "vector"},
-                returns=(
-                    "error validation-error: mode must be one of auto, "
-                    "semantic, fulltext, literal, regex"
                 ),
             ),
         ),
@@ -231,13 +157,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller, or the parent path holds no document"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a document already lives at the path; the answer names the siblings",
             ),
@@ -253,10 +172,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"collection": "kb-1", "parent": "guides", "slug": "intro", "body": "# Intro"},
                 returns='{"path":"guides/intro","document_id":"document-a1b2c3d4e5f6"}',
-            ),
-            ToolExample(
-                args={"collection": "kb-1", "slug": "intro"},
-                returns="error validation-error: the body argument is required",
             ),
         ),
     ),
@@ -279,13 +194,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller, or no document lives at the path"
-                ),
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning=(
                     "the collection is system-owned and read-only, or the "
@@ -297,10 +205,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"collection": "kb-1", "path": "guides/intro", "body": "# New"},
                 returns='{"path":"guides/intro","document_id":"document-a1b2c3d4e5f6"}',
-            ),
-            ToolExample(
-                args={"collection": "kb-1"},
-                returns="error validation-error: the path argument is required",
             ),
         ),
     ),
@@ -324,14 +228,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller, the path holds no document, or the new parent "
-                    "path is missing"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "a document already lives at the destination path, or "
@@ -351,10 +247,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"collection": "kb-1", "path": "intro", "new_parent": "guides"},
                 returns='{"path":"guides/intro","document_id":"document-a1b2c3d4e5f6"}',
             ),
-            ToolExample(
-                args={"collection": "kb-1", "new_parent": "guides"},
-                returns="error validation-error: the path argument is required",
-            ),
         ),
     ),
     "delete_document": ToolDoc(
@@ -368,17 +260,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{deleted: [...]}`: the document ids removed, the node first."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the path argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist or is unreadable to the "
-                    "caller, or no document lives at the path"
-                ),
-            ),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -401,10 +282,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"deleted":["document-a1b2c3d4e5f6",'
                     '"document-b2c3d4e5f6a7"]}'
                 ),
-            ),
-            ToolExample(
-                args={"collection": "kb-1"},
-                returns="error validation-error: the path argument is required",
             ),
         ),
     ),

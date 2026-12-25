@@ -47,14 +47,6 @@ DOCS: dict[str, ToolDoc] = {
                     "credential (re-enter the secret)"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (creates are the write tier)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while writing the row",
-            ),
         ),
         examples=(
             ToolExample(
@@ -70,19 +62,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config":{"type":"jina","api_key":"**********"}}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "id": "local",
-                        "provider_type": "local",
-                        "config": {"type": "local"},
-                    }
-                },
-                returns=(
-                    "error conflict: id 'local' is reserved for the "
-                    "bootstrap-managed provider; choose a different id"
-                ),
-            ),
         ),
     ),
     "get": ToolDoc(
@@ -96,29 +75,12 @@ DOCS: dict[str, ToolDoc] = {
             "re-enter it."
         ),
         returns="the row: id, provider_type and config, with every secret masked.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no web fetch provider row has that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "jina-fast"},
                 returns=(
                     '{"id":"jina-fast","provider_type":"jina",'
                     '"config":{"type":"jina","api_key":"**********"}}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "no-such-fetcher"},
-                returns=(
-                    "error not-found: WebFetchProvider 'no-such-fetcher' "
-                    "does not exist"
                 ),
             ),
         ),
@@ -138,14 +100,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="the stored row, with every secret masked.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no web fetch provider row has that id",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the id in the body differs from the id in the path",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body is invalid: a missing field, config.type "
@@ -153,10 +107,6 @@ DOCS: dict[str, ToolDoc] = {
                     "left in the config of a changed provider_type, which "
                     "is refused (re-enter the secret)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (updates are the write tier)",
             ),
         ),
         examples=(
@@ -174,20 +124,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config":{"type":"jina","api_key":"**********"}}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": "jina-fast",
-                    "body": {
-                        "id": "other-id",
-                        "provider_type": "jina",
-                        "config": {"type": "jina", "api_key": "jina_live_new789"},
-                    },
-                },
-                returns=(
-                    "error conflict: path id 'jina-fast' does not match "
-                    "body id 'other-id'"
-                ),
-            ),
         ),
     ),
     "delete": ToolDoc(
@@ -200,10 +136,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="nothing on success (an empty answer); the row is gone.",
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no web fetch provider row has that id",
-            ),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -222,20 +154,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(args={"entity_id": "jina-fast"}, returns="null"),
-            ToolExample(
-                args={"entity_id": "local"},
-                returns=(
-                    "error forbidden: id 'local' is reserved; the "
-                    "bootstrap-managed provider cannot be deleted"
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "jina-fast"},
-                returns=(
-                    "error conflict: currently referenced by the active "
-                    "web fetch config; update the active config first"
-                ),
-            ),
         ),
     ),
     "list": ToolDoc(
@@ -254,27 +172,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page `{offset, length, total, items}`: the rows on the "
             "page (secrets masked) and the total row count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a query parameter does not match its type (a "
-                    "non-numeric limit or offset), or a page size or "
-                    "offset is out of range"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are given together, or a sort "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while reading the page",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "offset": 0, "order_by": ["id:asc"]},
@@ -285,10 +182,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"local","provider_type":"local",'
                     '"config":{"type":"local"}}]}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit must be at least 1",
             ),
         ),
     ),
@@ -308,21 +201,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page `{offset, length, total, items}` of the matching "
             "rows, secrets masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page request, the predicate "
-                    "is malformed, a sort direction is not asc or desc, "
-                    "or the predicate or the sort touches a secret field, "
-                    "which is refused"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (finds keep the write tier)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -340,22 +218,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"offset":0,"length":1,"total":1,"items":['
                     '{"id":"jina-fast","provider_type":"jina",'
                     '"config":{"type":"jina","api_key":"**********"}}]}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "predicate": {
-                            "kind": "predicate",
-                            "left": {"kind": "field", "name": "provider_type"},
-                            "op": "=",
-                            "right": {"kind": "value", "value": "jina"},
-                        }
-                    }
-                },
-                returns=(
-                    "error validation-error: the find body is missing its "
-                    "page request (offset or cursor, with a length)"
                 ),
             ),
         ),

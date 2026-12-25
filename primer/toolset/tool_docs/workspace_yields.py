@@ -14,7 +14,7 @@ catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 #: What one item of a pending-yield list carries, shared by the workspace and the
 #: session routes.
@@ -45,15 +45,6 @@ DOCS: dict[str, ToolDoc] = {
             "as an unknown id does; a level below read answers type=forbidden."
         ),
         returns=_ITEM_SHAPE,
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such workspace, or you hold no read access to it",
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold below read access on the workspace"
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1"},
@@ -62,10 +53,6 @@ DOCS: dict[str, ToolDoc] = {
                     "prompt: \"Proceed with the deploy?\", tool_call_id: call-9, "
                     "gate_id: gate-7, parked_at: \"2026-12-04T09:12:00Z\"}]}"
                 ),
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-9"},
-                returns="error not-found: Workspace 'ws-9' does not exist",
             ),
         ),
     ),
@@ -93,12 +80,6 @@ DOCS: dict[str, ToolDoc] = {
             "parked rows: the question or the wait, cut to 240 characters)}; "
             "total counts everything matching, not just the page."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error", meaning="limit is outside 1 to 500"
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 50},
@@ -108,10 +89,6 @@ DOCS: dict[str, ToolDoc] = {
                     "{tool_name: \"workspace__exec\", argument_keys: ["
                     "\"command\"]}, gate_id: gate-7}], total: 3}"
                 ),
-            ),
-            ToolExample(
-                args={"limit": 501},
-                returns="error validation-error: limit must be between 1 and 500",
             ),
         ),
     ),
@@ -135,19 +112,6 @@ DOCS: dict[str, ToolDoc] = {
             + " Empty when nothing is undecided (the session is not parked, or "
             "every gate of its park is already decided)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session on that workspace, or you hold no read "
-                    "access to the workspace (a stranger reads like an unknown "
-                    "one)"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold below read access on the workspace"
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-3f9a1c8d2b7e"},
@@ -155,13 +119,6 @@ DOCS: dict[str, ToolDoc] = {
                     "{items: [{session_id: sess-3f9a1c8d2b7e, kind: approval, "
                     "prompt: \"Run rm -rf build/\", tool_call_id: call-9, "
                     "gate_id: gate-7}]}"
-                ),
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-missing"},
-                returns=(
-                    "error not-found: Session 'sess-missing' does not exist on "
-                    "workspace 'ws-1'"
                 ),
             ),
         ),

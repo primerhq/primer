@@ -33,28 +33,6 @@ DOCS: dict[str, ToolDoc] = {
             "collections, each as the full stored row (including its "
             "search block and its sharing)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page request, length is "
-                    "outside 1 to 200, the predicate is malformed, a sort "
-                    "direction is not asc or desc, or the predicate or "
-                    "the sort touches a field the route refuses"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the cursor does not belong to this request, or the "
-                    "predicate cannot be translated to a query"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -68,10 +46,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items":[{"id":"collection-a1b2c3d4",'
                     '"description":"Team wiki"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns="error validation-error: the body is missing its page request",
             ),
         ),
     ),
@@ -89,16 +63,6 @@ DOCS: dict[str, ToolDoc] = {
             "grant, whether every signed-in caller may read, and rev, the "
             "number put_access must match."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist, or the caller holds no read level on it",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the sharing; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "collection-a1b2c3d4"},
@@ -106,13 +70,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-1a2b3c4d","username":"amara"}],'
                     '"grants":[{"id":"user-5e6f7a8b","username":"ben","level":"read"}],'
                     '"public":false,"public_tools":[],"rev":3,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "collection-000000000000"},
-                returns=(
-                    "error not-found: Collection 'collection-000000000000' "
-                    "does not exist"
                 ),
             ),
         ),
@@ -130,21 +87,6 @@ DOCS: dict[str, ToolDoc] = {
             "incremented."
         ),
         errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an owner of the collection",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the sent rev no longer matches, or the sharing "
-                    "changed meanwhile; reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -170,13 +112,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"public":false,"public_tools":[],"rev":4,"your_level":"full"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": "collection-a1b2c3d4",
-                    "body": {"grants": {}},
-                },
-                returns="error validation-error: the body is missing its owners list",
-            ),
         ),
     ),
     "delete_collection_document": ToolDoc(
@@ -193,29 +128,11 @@ DOCS: dict[str, ToolDoc] = {
                 type="forbidden",
                 meaning="the collection is system-owned, or the caller holds a level below the write level",
             ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or no document lives "
-                    "at the path"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while deleting; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1", "path": "old/draft"},
                 returns="the document is gone (204, no body)",
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "path": "no/such/page"},
-                returns=(
-                    "error not-found: no document at path 'no/such/page' in "
-                    "collection 'kb-1'"
-                ),
             ),
         ),
     ),
@@ -228,28 +145,10 @@ DOCS: dict[str, ToolDoc] = {
             "the state afterwards, use get_collection_search_status."
         ),
         returns="nothing: the route answers 204 once the search block is off.",
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an owner of the collection",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while dropping the vectors; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1"},
                 returns="search is off (204, no body)",
-            ),
-            ToolExample(
-                args={"collection_id": "kb-0"},
-                returns="error not-found: Collection 'kb-0' does not exist",
             ),
         ),
     ),
@@ -276,14 +175,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an owner of the collection",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "an embedder, vector store or cross-encoder provider "
@@ -292,10 +183,6 @@ DOCS: dict[str, ToolDoc] = {
                     "collection with a different config (disable search "
                     "first to stop it)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing its embedder or vector store provider",
             ),
         ),
         examples=(
@@ -315,10 +202,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"error":null}}'
                 ),
             ),
-            ToolExample(
-                args={"collection_id": "kb-1"},
-                returns="error validation-error: the body is missing its search config",
-            ),
         ),
     ),
     "get_collection_search_status": ToolDoc(
@@ -333,19 +216,6 @@ DOCS: dict[str, ToolDoc] = {
             "state (ready, indexing, error or disabled), a hint when the "
             "state is error, and the indexed-document counts."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller cannot "
-                    "read it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the state; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1"},
@@ -353,10 +223,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"state":"ready","error":null,"documents_total":120,'
                     '"documents_indexed":120}'
                 ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-0"},
-                returns="error not-found: Collection 'kb-0' does not exist",
             ),
         ),
     ),
@@ -375,23 +241,11 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the pattern argument is missing, or max_results is outside 1 to 500",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the regex pattern is invalid, or the match budget "
                     "ran out mid-scan"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level on the collection that is below read",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
             ),
         ),
         examples=(
@@ -402,10 +256,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"excerpt":"TODO: link the refund page"}],'
                     '"truncated":false}'
                 ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "q": "["},
-                returns="error bad-request: the regex pattern is invalid",
             ),
         ),
     ),
@@ -437,13 +287,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the upload is not a zip archive, is empty, or an "
-                    "entry cannot be read"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "conflict is fail and a path already exists; the "
@@ -470,10 +313,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"rejected":[],"index_failed":false}'
                 ),
             ),
-            ToolExample(
-                args={"collection_id": "kb-1", "body": {"file": ""}},
-                returns="error bad-request: uploaded archive is empty",
-            ),
         ),
     ),
     "list_indexed_documents": ToolDoc(
@@ -499,18 +338,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 500, or offset is negative",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level on the collection that is below read",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
-            ),
-            ToolErrorDoc(
                 type="provider-error",
                 meaning=(
                     "the vector store provider the collection's search "
@@ -527,13 +354,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"chunk_id":"c1","text":"Refunds are processed...",'
                     '"meta":{"path":"guides/refunds"}}],'
                     '"total":1,"offset":0,"limit":10,"truncated":false}'
-                ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1"},
-                returns=(
-                    "error conflict: semantic search is not enabled on "
-                    "collection 'kb-1'; enable it with PUT search first"
                 ),
             ),
         ),

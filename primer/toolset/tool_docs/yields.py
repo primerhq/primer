@@ -49,9 +49,6 @@ DOCS: dict[str, ToolDoc] = {
                     "answer is already stamped, or its park is malformed)"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold below read access on the session's workspace"
-            ),
         ),
         examples=(
             ToolExample(
@@ -60,13 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                     "{tool_call_id: call-9, prompt: \"Proceed with the deploy?\", "
                     "response_schema: {type: string, enum: [yes, no]}, gate_id: "
                     "gate-7, parked_at: \"2026-12-04T09:12:00Z\"}"
-                ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-running"},
-                returns=(
-                    "error not-found: Session 'sess-running' is parked on a "
-                    "different tool"
                 ),
             ),
         ),
@@ -101,9 +91,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="forbidden", meaning="you hold below full access on the session's workspace"
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the named gate is no longer the pending one (code "
@@ -131,13 +118,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="{status: \"accepted\"}",
-            ),
-            ToolExample(
-                args={
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"response": "yes, go ahead"},
-                },
-                returns="error validation-error: body.tool_call_id: field required",
             ),
         ),
     ),
@@ -187,13 +167,6 @@ DOCS: dict[str, ToolDoc] = {
                     "what is parked (code approval_stale)"
                 ),
             ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "gate_id does not match the gate id pattern, expected_tool_name "
-                    "is over 128 characters, or reason is over 1024 characters"
-                ),
-            ),
         ),
         examples=(
             ToolExample(
@@ -203,17 +176,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"expected_tool_name": "sleep", "reason": "operator skipped the wait"},
                 },
                 returns="{status: \"accepted\"}",
-            ),
-            ToolExample(
-                args={
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "tool_call_id": "call-9",
-                    "body": {"gate_id": "0123456789abcdef0123456789abcdef", "expected_tool_name": "sleep"},
-                },
-                returns=(
-                    "error conflict: the named gate is no longer what is parked "
-                    "(code approval_stale)"
-                ),
             ),
         ),
     ),

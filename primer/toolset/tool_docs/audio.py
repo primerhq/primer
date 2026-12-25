@@ -43,17 +43,6 @@ DOCS: dict[str, ToolDoc] = {
                     "row no longer exists"
                 ),
             ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning=(
-                    "the provider refused the synthesis, or it produced no "
-                    "audio at all"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the input text is missing, empty, or over 100000 characters",
-            ),
         ),
         examples=(
             ToolExample(
@@ -66,17 +55,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"content_type":"audio/mpeg","body_base64":'
                     '"SUQzBAAAAAAAI1VTUFNVVVNQAADIi9bI0dHfAAABSkxh..."}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "input": "Good evening, this is the primer health check.",
-                    }
-                },
-                returns=(
-                    "error unavailable: no text-to-speech provider is "
-                    "active; set one in the provider catalog"
                 ),
             ),
         ),
@@ -98,14 +76,6 @@ DOCS: dict[str, ToolDoc] = {
                     "row no longer exists"
                 ),
             ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the provider refused the transcription or failed on the audio",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the audio file is missing from the request",
-            ),
         ),
         examples=(
             ToolExample(
@@ -116,19 +86,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"text":"Good evening, this is the primer health check."}',
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "file": "UklGRiQAAABXQVZFZm10IBAAAAABAAEAgI"
-                        "yAIAAxAEAREWQ...",
-                        "language": "en",
-                    }
-                },
-                returns=(
-                    "error unavailable: no speech-to-text provider is "
-                    "active; set one in the provider catalog"
-                ),
             ),
         ),
     ),
@@ -144,18 +101,11 @@ DOCS: dict[str, ToolDoc] = {
             "an empty list when a family has no active provider, or when "
             "its probe failed."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probes",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"stt":["whisper-1","whisper-large"],"tts":["kokoro"]}',
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "list_audio_voices": ToolDoc(
@@ -171,22 +121,11 @@ DOCS: dict[str, ToolDoc] = {
             "when no provider is active, when the named row does not "
             "exist, or when the probe failed."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"voices":["af_heart","af_bella","am_michael"]}',
             ),
-            ToolExample(
-                args={"provider_id": "tts-provider-c4d5e6"},
-                returns='{"voices":["af_heart","af_bella"]}',
-            ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
 }

@@ -39,18 +39,6 @@ DOCS: dict[str, ToolDoc] = {
                     "description, profile or tool checks; nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="an agent with that id already exists; choose a different id",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity argument is missing",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage write failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -62,10 +50,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the stored Agent row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "code-reviewer"}},
-                returns="error validation-error: the body is missing description and model",
             ),
         ),
     ),
@@ -88,31 +72,12 @@ DOCS: dict[str, ToolDoc] = {
         returns="The updated Agent row; the stored sharing is kept whatever the body sent.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no agent, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write; reload and retry"
-                ),
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body fails the model or the pre-write checks (a "
                     "newly named profile or tool is missing, or the "
                     "description goes blank)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the row",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -126,10 +91,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated Agent row",
-            ),
-            ToolExample(
-                args={"id": "code-reviewer", "entity": {"id": "code-reviewer"}},
-                returns="error validation-error: the body is missing description and model",
             ),
         ),
     ),
@@ -158,18 +119,6 @@ DOCS: dict[str, ToolDoc] = {
                     "missing or unusable; nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a graph with that id already exists; choose a different id",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity argument is missing",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage write failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -185,10 +134,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the stored Graph row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "incident-pipeline"}},
-                returns="error validation-error: the body is missing description",
             ),
         ),
     ),
@@ -206,31 +151,12 @@ DOCS: dict[str, ToolDoc] = {
         returns="The updated Graph row; the stored sharing is kept whatever the body sent.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no graph, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write; reload and retry"
-                ),
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body fails the model, the id is not a valid slug, "
                     "or a newly named agent-node profile is missing or "
                     "unusable"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the row",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -248,10 +174,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated Graph row",
-            ),
-            ToolExample(
-                args={"id": "incident-pipeline", "entity": {"id": "incident-pipeline"}},
-                returns="error validation-error: the body is missing description",
             ),
         ),
     ),
@@ -277,14 +199,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the arguments do not match: the slug pattern, the config shape, or a missing field",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="a channel provider or channel the config references does not exist",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller cannot read the channel a channel-bound config references",
             ),
@@ -301,14 +215,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"name":"Nightly digest","enabled":true}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "slug": "Nightly_Digest",
-                    "name": "Nightly digest",
-                    "config": {"kind": "delayed", "fire_at": "2026-12-05T02:00:00Z"},
-                },
-                returns="error validation-error: the slug must be a lowercase letter, then lowercase letters, digits or hyphens",
-            ),
         ),
     ),
     "update_trigger": ToolDoc(
@@ -324,10 +230,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="The updated Trigger row.",
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the arguments do not match the schema",
-            ),
-            ToolErrorDoc(
                 type="not-found",
                 meaning="a channel the new config references does not exist (an unknown trigger id answers with its own in-band trigger_not_found type)",
             ),
@@ -338,10 +240,6 @@ DOCS: dict[str, ToolDoc] = {
                     "cannot read the channel a new config references"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the sharing changed while the update was written; reload it and retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -350,10 +248,6 @@ DOCS: dict[str, ToolDoc] = {
                     'the updated trigger: {"id":"tr-9f2c4a7e1b03","slug":"nightly-digest",'
                     '"enabled":false}'
                 ),
-            ),
-            ToolExample(
-                args={"enabled": False},
-                returns="error validation-error: the id is required",
             ),
         ),
     ),
@@ -381,10 +275,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the arguments do not match the schema",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the toolset id is reserved (a built-in scope) and cannot be created",
             ),
@@ -407,10 +297,6 @@ DOCS: dict[str, ToolDoc] = {
                     "``{ok: true, toolset_id, tools: [{id, yields, "
                     "timeout_seconds, args}]}``"
                 ),
-            ),
-            ToolExample(
-                args={"toolset_id": "csv-extras"},
-                returns="error validation-error: the source is required",
             ),
         ),
     ),
@@ -444,14 +330,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning="the arguments do not match, or the toolset is not a Python toolset",
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds no full access to the toolset row",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the sharing changed while the update was written; reload it and retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -471,10 +349,6 @@ DOCS: dict[str, ToolDoc] = {
                     "``{ok: true, toolset_id, source_version, tools: [{id, "
                     "yields, timeout_seconds, args}]}``"
                 ),
-            ),
-            ToolExample(
-                args={"toolset_id": "csv-extras"},
-                returns="error validation-error: the source is required",
             ),
         ),
     ),
@@ -511,10 +385,6 @@ DOCS: dict[str, ToolDoc] = {
                     "``{ok: true, toolset_id, tools: [{id, yields, "
                     "timeout_seconds, args}]}``"
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error validation-error: the toolset_id is required",
             ),
         ),
     ),

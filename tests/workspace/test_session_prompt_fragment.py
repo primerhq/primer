@@ -5,6 +5,7 @@ peer message's ``[from session <id> (agent <agent_id>)]`` prefix (it is the othe
 the session id alone, so the test renders it directly.
 """
 
+from primer.common.tool_errors import COMMON_TOOL_ERRORS
 from primer.workspace.session import workspace_system_prompt_fragment
 
 
@@ -15,6 +16,12 @@ def test_the_fragment_tells_the_agent_how_to_reach_other_sessions():
     assert "A user message that starts with [from session <id> (agent <agent_id>)] was sent by the agent in that session, not by the user." in text
     assert "Use `.state/shared/` to coordinate if you need to." in text
     assert "session `ses-1`" in text
+
+
+def test_the_fragment_explains_the_errors_every_tool_can_answer():
+    text = workspace_system_prompt_fragment("ses-1")
+    assert text.count(COMMON_TOOL_ERRORS) == 1
+    assert "not-found = no row with that id, or you hold no access to it" in COMMON_TOOL_ERRORS
 
 
 def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():

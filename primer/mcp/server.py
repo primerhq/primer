@@ -30,6 +30,7 @@ from mcp.types import (
 )
 
 from primer.common.bounded_jsonschema import validate_bounded_off_loop
+from primer.common.tool_errors import COMMON_TOOL_ERRORS
 from primer.mcp.audit import log_invoke
 from primer.mcp.exposure import ExposureDeps
 from primer.mcp.meta_tools import (
@@ -241,7 +242,7 @@ def build_mcp_server(deps_factory: Callable[[], ExposureDeps]) -> Server:
                 },
             )
 
-    return Server("primer", on_list_tools=_list, on_call_tool=_call)
+    return Server("primer", instructions=COMMON_TOOL_ERRORS, on_list_tools=_list, on_call_tool=_call)
 
 
 __all__ = [

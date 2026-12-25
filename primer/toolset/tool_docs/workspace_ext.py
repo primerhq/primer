@@ -43,10 +43,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="seconds is missing, not a number, or below 0",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning="a hold past 60 seconds; use mode wake",
             ),
@@ -56,10 +52,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"seconds": 5},
                 returns="{requested_seconds: 5, elapsed_seconds: 5.0}",
                 note="mode hold: the turn waits in place",
-            ),
-            ToolExample(
-                args={"seconds": -1},
-                returns="error validation-error: seconds must be at least 0",
             ),
         ),
     ),
@@ -88,13 +80,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "paths is missing or empty, holds more than 200 entries, or "
-                    "timeout_seconds is not above 0"
-                ),
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning="a path is absolute or carries a .. segment (no traversal out of the workspace)",
             ),
@@ -104,10 +89,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"paths": ["src/main.py"]},
                 returns="{timed_out: false, changes: [{path: \"src/main.py\", event_type: \"modified\", mtime_after: \"2026-12-04T09:00:00Z\"}]}",
                 note="yielding; parks until a watched path changes",
-            ),
-            ToolExample(
-                args={"paths": ["/etc/passwd"]},
-                returns="error bad-request: absolute paths not allowed: '/etc/passwd'",
             ),
         ),
     ),
@@ -132,9 +113,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error", meaning="graph_id or input is missing or empty"
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the graph does not exist or its input is malformed, the "
@@ -148,10 +126,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"graph_id": "graph-review", "input": "Review the diff."},
                 returns="{output: \"<the graph's output text>\"}",
                 note="can park the session on an approval inside the graph",
-            ),
-            ToolExample(
-                args={"graph_id": "graph-missing", "input": "Run."},
-                returns="error bad-request: graph 'graph-missing' does not exist",
             ),
         ),
     ),
@@ -182,15 +156,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error", meaning="trigger_id is missing or empty"
-            ),
-            ToolErrorDoc(
                 type="unsupported-surface",
                 meaning="there is no session to park (the call came from a chat or with no context)",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds no full on the session they would park",
             ),
         ),
         examples=(
@@ -198,14 +165,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"trigger_id": "tr-s"},
                 returns="{ok: true, fire_context: {trigger_id: tr-s, fired_at: \"2026-12-04T09:00:00Z\"}, payload: {...}}",
                 note="yielding; parked until the trigger fires",
-            ),
-            ToolExample(
-                args={"trigger_id": "tr-s"},
-                returns=(
-                    "error unsupported-surface: subscribe_to_trigger needs a "
-                    "workspace session to park; it is not available on this "
-                    "surface"
-                ),
             ),
         ),
     ),
@@ -246,10 +205,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="unsupported-surface",
                 meaning="there is no session to park (the call came from a chat or with no context)",
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds no full on the session they would park",
-            ),
         ),
         examples=(
             ToolExample(
@@ -259,13 +214,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="{ok: true, fire_context: {event: {type: message.posted, ...}}, payload: {...}}",
                 note="yielding; parked until a matching event fires the trigger",
-            ),
-            ToolExample(
-                args={
-                    "trigger_id": "tr-s",
-                    "event_matcher": {"text_pattern": "/deploy"},
-                },
-                returns="error validation-error: event_matcher.event_type: field required",
             ),
         ),
     ),

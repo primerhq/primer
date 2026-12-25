@@ -27,12 +27,6 @@ DOCS: dict[str, ToolDoc] = {
             "status active, draining or dead; in_flight is null when the "
             "worker has never reported a load, which is unknown, not idle."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the worker registry; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -42,10 +36,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"last_heartbeat":"2026-12-03T09:59:58Z","status":"active",'
                     '"in_flight":2}]}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -65,12 +55,6 @@ DOCS: dict[str, ToolDoc] = {
             "combination, `{worker, kind, status, tasks, "
             "duration_sum_seconds, duration_count}`."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while collecting the instruments; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -78,10 +62,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"worker":"worker-api-1","kind":"turn","status":"ok",'
                     '"tasks":142.0,"duration_sum_seconds":388.4,"duration_count":142.0}]}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -100,21 +80,10 @@ DOCS: dict[str, ToolDoc] = {
             "Nothing: an empty response means the worker is marked draining "
             "(or the id is unknown, which is the same no-op)."
         ),
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while marking the worker; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"worker_id": "worker-api-1"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"worker_id": "worker-api-1"},
-                returns="error forbidden: Your role does not allow this.",
             ),
         ),
     ),
@@ -129,21 +98,10 @@ DOCS: dict[str, ToolDoc] = {
             "specific dead worker, use workers__delete_worker."
         ),
         returns="`{removed}`: the number of dead worker rows removed.",
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while removing the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"removed":3}',
-            ),
-            ToolExample(
-                args={},
-                returns="error forbidden: Your role does not allow this.",
             ),
         ),
     ),
@@ -162,27 +120,14 @@ DOCS: dict[str, ToolDoc] = {
         returns="Nothing: an empty response means the worker is removed.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no registered worker has that id",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the worker is active or draining, not dead",
             ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
         ),
         examples=(
             ToolExample(
                 args={"worker_id": "worker-api-2"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"worker_id": "worker-api-1"},
-                returns=(
-                    "error conflict: Worker 'worker-api-1' is 'active', not dead; "
-                    "only dead workers can be removed. Drain it and let it be "
-                    "reaped first."
-                ),
             ),
         ),
     ),

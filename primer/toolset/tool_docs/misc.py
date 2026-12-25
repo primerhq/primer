@@ -32,10 +32,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the expression argument is missing or over 1024 characters",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the expression does not parse, or names a function or "
@@ -48,10 +44,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"expression": "(100 - 32) * 5 / 9"},
                 returns='{"expression":"(100 - 32) * 5 / 9","result":37.77777777777778}',
-            ),
-            ToolExample(
-                args={"expression": "2 +"},
-                returns="error bad-request: syntax error in expression",
             ),
         ),
     ),
@@ -69,26 +61,12 @@ DOCS: dict[str, ToolDoc] = {
             "name in effect (UTC when none is given), and the Unix epoch "
             "seconds."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the timezone argument is not a string",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the timezone name is not a known IANA zone",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"timezone": "America/New_York"},
                 returns=(
                     '{"datetime":"2026-12-03T09:00:00-05:00","timezone":"America/New_York","unix":1796306400.0}'
                 ),
-            ),
-            ToolExample(
-                args={"timezone": "Mars/Olympus_Mons"},
-                returns="error bad-request: unknown timezone",
             ),
         ),
     ),
@@ -106,25 +84,12 @@ DOCS: dict[str, ToolDoc] = {
             "`{algorithm, hex_digest}`: the algorithm used and the "
             "lowercase hex digest of the UTF-8 encoded input."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the input is missing, or the algorithm is not one of "
-                    "sha256, sha1 or md5"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"input": "primer tool docs"},
                 returns=(
                     '{"algorithm":"sha256","hex_digest":"f5fc4c00d70129b5c7541eccedb6e26d56f4a887ade0458a073df083fee7166c"}'
                 ),
-            ),
-            ToolExample(
-                args={"input": "primer tool docs", "algorithm": "sha512"},
-                returns="error validation-error: the algorithm must be sha256, sha1 or md5",
             ),
         ),
     ),
@@ -155,10 +120,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"message": "Migration started; first of three tables done."},
                 returns='{"delivered_to": 1}',
             ),
-            ToolExample(
-                args={"message": ""},
-                returns="error validation-error: the message must not be empty",
-            ),
         ),
     ),
     "uuid_v4": ToolDoc(
@@ -175,22 +136,12 @@ DOCS: dict[str, ToolDoc] = {
             "`{uuids: [...]}`: the generated UUIDv4 strings, in request "
             "order."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="count is outside 1 to 100",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"count": 2},
                 returns=(
                     '{"uuids":["9b2f4c7e-1a3d-4e5f-8b6a-2c4d6e8f0a1b","c7e9a3b5-4f6d-4a8c-b0e2-9d1f3a5b7c9e"]}'
                 ),
-            ),
-            ToolExample(
-                args={"count": 0},
-                returns="error validation-error: count must be between 1 and 100",
             ),
         ),
     ),

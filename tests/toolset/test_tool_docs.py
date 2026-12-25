@@ -3,21 +3,20 @@
 Three jobs:
 
 * the layout: :func:`primer.toolset.tool_docs.render_doc` renders purpose,
-  ``Use when``, ``Returns:``, ``Errors:`` and the ``Example:`` lines in that
-  order, with the examples in the ``render_description`` line format;
+  ``Use when``, ``Returns:``, ``Errors:`` (when the doc has any) and the
+  ``Example:`` lines in that order, with the examples in the ``render_description`` line format;
 * the builders: a tool whose registry doc exists gets the rendered doc as its
   description and the doc's examples (validated against its args_schema), and
   the same tool cannot also carry inline text;
-* the guard over the live catalogue: every tool not in ``PENDING`` has a
-  complete doc, ``PENDING`` lists exactly the tools without docs, no doc
+* the guard over the live catalogue: every tool has a complete doc, no doc
   names a tool that does not exist, and the three MCP meta tools follow the
   same rule with their own in-band error codes.
 """
 
 from __future__ import annotations
 
-import re
 import types
+from dataclasses import replace
 
 import pytest
 
@@ -32,7 +31,6 @@ from primer.toolset.tool_docs import (
     render_doc,
 )
 from tests.docs._live_toolsets import reserved_tools
-from tests.toolset._tool_docs_pending import PENDING
 
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 
@@ -70,28 +68,13 @@ KNOWN_ERROR_TYPES = frozenset({
     "route-tool-timeout",
 })
 
-# The tools whose pinned facts are what an agent needs to call them correctly,
-# so the cap bends rather than the facts: they render longer than the 2000
-# default. The three workspace-creation tools carry their provider notes
-# (the four provider kinds, admin-only fields, placement, caps, env-name rule,
-# docker 503 rule); the toolset create/update tools carry the
-# ``${secret:NAME}`` reference facts (stored as-is, served as itself on reads,
-# resolved as the row's recorded referrer, the unusable-reference refusal);
-# the pinned facts are what an agent needs to call them correctly, so the cap
-# bends rather than the facts.
+# The tools whose pinned facts are what an agent needs to call them correctly, so the 2000 default bends rather than the
+# facts: the workspace tools carry their provider notes, the toolset tool the ``${secret:NAME}`` rules.
 _LONG_DOC_CAPS = {
-    # The four-kind note and the provider notes: the three
-    # workspace tools render 3124 / 3009 / 3091; the cap covers the largest.
-    "workspaces__create_workspace": 3200,
-    "workspaces__create_workspace_template": 3200,
-    "workspaces__update_workspace_template": 3200,
-    "workspaces__create_workspace_session": 3000,
-    "workspaces__steer_workspace_session": 3000,
-    "system__create_toolset": 3000,
-    "system__update_toolset": 3000,
-    # The report-back target's save and fire rules (report_to_session_id) are
-    # part of the config's contract; the description grew with them.
-    "trigger__create_subscription": 3000,
+    "workspaces__create_workspace": 3000,
+    "workspaces__create_workspace_template": 3000,
+    "workspaces__update_workspace_template": 3000,
+    "system__create_toolset": 2200,
 }
 
 # The MCP meta tools answer with fixed in-band codes instead; those join the
@@ -103,9 +86,6 @@ META_ERROR_TYPES = KNOWN_ERROR_TYPES | frozenset({
     "tool_failed",
     "invalid_cursor",
 })
-
-# An error example's ``returns`` starts with ``error <type>:``.
-_ERROR_EXAMPLE_RE = re.compile(r"^error [a-z0-9_-]+:")
 
 
 def _sample_doc() -> ToolDoc:
@@ -146,6 +126,8 @@ def test_render_doc_layout():
     # the example lines are the render_description format, not a second spelling
     assert lines[5:] == render_description("", list(doc.examples)).splitlines()[1:]
     assert "error bad-request:" in lines[6]
+    # a doc without errors of its own has no Errors line
+    assert "Errors:" not in render_doc(replace(doc, errors=()))
 
 
 # ---- the builders -----------------------------------------------------------
@@ -431,33 +413,20 @@ def _assert_complete(doc: ToolDoc, scoped_id: str, *, error_types: frozenset[str
     assert "REST operation is needed" not in rendered, (
         f"{scoped_id}: the generated fallback phrase was copied into the doc"
     )
-    assert len(doc.errors) >= 1, f"{scoped_id}: no errors declared"
     unknown = [e.type for e in doc.errors if e.type not in error_types]
     assert not unknown, f"{scoped_id}: unknown error types {sorted(unknown)}"
-    assert len(doc.examples) >= 2, f"{scoped_id}: needs at least two examples"
-    assert any(_ERROR_EXAMPLE_RE.match(ex.returns or "") for ex in doc.examples), (
-        f"{scoped_id}: no example shows an error result"
-    )
+    assert doc.examples, f"{scoped_id}: needs an example"
     cap = _LONG_DOC_CAPS.get(scoped_id, 2000)
     assert len(rendered) <= cap, (
         f"{scoped_id}: rendered description is {len(rendered)} chars (cap {cap})"
     )
 
 
-def test_every_tool_has_a_complete_doc_or_is_pending():
-    for scoped_id in sorted(_live_scoped_ids() - PENDING):
+def test_every_tool_has_a_complete_doc():
+    for scoped_id in sorted(_live_scoped_ids()):
         doc = _doc_for_scoped(scoped_id)
-        assert doc is not None, f"{scoped_id} is not pending and has no registry doc"
+        assert doc is not None, f"{scoped_id} has no registry doc"
         _assert_complete(doc, scoped_id, error_types=KNOWN_ERROR_TYPES)
-
-
-def test_pending_lists_exactly_the_tools_without_docs():
-    universe = _live_scoped_ids() | _meta_scoped_ids()
-    without_docs = universe - _doc_scoped_ids()
-    assert PENDING == without_docs, (
-        f"PENDING drifted from the registry: only in PENDING {sorted(PENDING - without_docs)[:5]}..."
-        f"; only without a doc {sorted(without_docs - PENDING)[:5]}..."
-    )
 
 
 def test_no_doc_for_a_tool_that_does_not_exist():
@@ -465,14 +434,11 @@ def test_no_doc_for_a_tool_that_does_not_exist():
     assert not stale, f"docs for tools that do not exist: {sorted(stale)}"
 
 
-def test_meta_tool_docs_follow_pending():
+def test_every_meta_tool_has_a_complete_doc():
     for name in META_TOOL_NAMES:
         scoped_id = f"mcp_endpoint__{name}"
         doc = doc_for("mcp_endpoint", name)
-        if scoped_id in PENDING:
-            assert doc is None, f"{scoped_id} is pending but has a doc"
-            continue
-        assert doc is not None, f"{scoped_id} is not pending but has no doc"
+        assert doc is not None, f"{scoped_id} has no registry doc"
         _assert_complete(doc, scoped_id, error_types=META_ERROR_TYPES)
 
 

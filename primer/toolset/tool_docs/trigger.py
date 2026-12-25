@@ -33,12 +33,6 @@ DOCS: dict[str, ToolDoc] = {
             "created_at, owner}; a webhook trigger's token is only visible to "
             "its owner or an admin."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the kind or enabled filter argument is not a string or a boolean",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"kind": "scheduled", "enabled": True},
@@ -47,13 +41,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"name":"Nightly digest","config":{"kind":"scheduled",'
                     '"cron":"0 2 * * *","timezone":"UTC","catchup":"one"},'
                     '"enabled":true}]'
-                ),
-            ),
-            ToolExample(
-                args={"kind": 42},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "kind must be a string or null"
                 ),
             ),
         ),
@@ -71,16 +58,6 @@ DOCS: dict[str, ToolDoc] = {
             "next_fire_at, last_fired_at, last_fire_error, created_at, "
             "owner}; a non-owner sees a webhook trigger's token masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no read access to the trigger",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "trg-9f2c7a41d0be"},
@@ -89,12 +66,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"name":"Nightly digest","config":{"kind":"scheduled",'
                     '"cron":"0 2 * * *","timezone":"UTC","catchup":"one"},'
                     '"enabled":true,"next_fire_at":"2026-12-04T02:00:00Z"}'
-                ),
-            ),
-            ToolExample(
-                args={"id": "trg-3d81c4a9e2f7"},
-                returns=(
-                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist"
                 ),
             ),
         ),
@@ -118,10 +89,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the created Trigger row.",
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema (a bad slug shape, a missing field)",
-            ),
             ToolErrorDoc(
                 type="conflict",
                 meaning="a trigger with the same slug already exists",
@@ -155,20 +122,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"name":"Nightly digest","enabled":true}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "slug": "nightly",
-                    "name": "Nightly digest",
-                    "config": {
-                        "kind": "scheduled",
-                        "cron": "99 99 * * *",
-                    },
-                },
-                returns=(
-                    "error bad-request: invalid cron expression "
-                    "'99 99 * * *'"
-                ),
-            ),
         ),
     ),
     "update": ToolDoc(
@@ -195,10 +148,6 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the id is unknown, or the caller holds no access to the trigger (or its subscriptions reach out of reach)",
             ),
             ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; the update needs full",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the update attempted to change the trigger's config.kind "
@@ -210,26 +159,12 @@ DOCS: dict[str, ToolDoc] = {
                 type="bad-request",
                 meaning="the new config's cron or timezone is invalid",
             ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "trg-9f2c7a41d0be", "enabled": False},
                 returns=(
                     '{"id":"trg-9f2c7a41d0be","slug":"nightly","enabled":false}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "id": "trg-9f2c7a41d0be",
-                    "config": {"kind": "delayed", "fire_at": "2026-12-04T02:00:00Z"},
-                },
-                returns=(
-                    "error conflict: the trigger's kind cannot be changed; "
-                    "delete it and create a new one"
                 ),
             ),
         ),
@@ -247,30 +182,10 @@ DOCS: dict[str, ToolDoc] = {
             "read answers ``type=trigger_not_found``."
         ),
         returns="``{ok: true}``.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no access to the trigger",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not the trigger's owner (and not an admin)",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "trg-9f2c7a41d0be"},
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={"id": "trg-3d81c4a9e2f7"},
-                returns=(
-                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist"
-                ),
             ),
         ),
     ),
@@ -294,20 +209,6 @@ DOCS: dict[str, ToolDoc] = {
             "artefact_id - the session it started or fed); skipped is true "
             "with an empty results list when the trigger is disabled."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no access to the trigger",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; firing needs full",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "trg-9f2c7a41d0be"},
@@ -315,13 +216,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"skipped":false,"fire_id":"fire-trg-9f2c7a41d0be-0851",'
                     '"results":[{"subscription_id":"sb-4e1d2c3b9a08",'
                     '"ok":true,"skipped":false,"artefact_id":"ses-7c3e9b2a8f4d"}]}'
-                ),
-            ),
-            ToolExample(
-                args={"id": "trg-3d81c4a9e2f7"},
-                returns=(
-                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist "
-                    "(no fire; nothing is skipped)"
                 ),
             ),
         ),
@@ -341,16 +235,6 @@ DOCS: dict[str, ToolDoc] = {
             "last_fired_at, created_at, owner); a non-manager sees only the "
             "owner's display name and role."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the parent trigger is unknown, or the caller holds no read access to it",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the trigger_id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"trigger_id": "trg-9f2c7a41d0be"},
@@ -359,12 +243,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config":{"kind":"agent_fresh_session",'
                     '"workspace_id":"ws-7c3e9b2a8f4d","agent_id":"digest-writer"},'
                     '"enabled":true}]'
-                ),
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-3d81c4a9e2f7"},
-                returns=(
-                    "error not-found: trigger 'trg-3d81c4a9e2f7' does not exist"
                 ),
             ),
         ),
@@ -384,16 +262,6 @@ DOCS: dict[str, ToolDoc] = {
             "enabled, description, last_fired_at, last_fire_error, "
             "created_at, owner, reach (legacy, null on new rows)}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger is unknown, or the subscription does not belong to it or is out of the caller's reach",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the trigger_id or subscription_id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"trigger_id": "trg-9f2c7a41d0be", "subscription_id": "sb-4e1d2c3b9a08"},
@@ -402,13 +270,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config":{"kind":"agent_fresh_session",'
                     '"workspace_id":"ws-7c3e9b2a8f4d","agent_id":"digest-writer"},'
                     '"parallelism":"skip","enabled":true}'
-                ),
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-9f2c7a41d0be", "subscription_id": "sb-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: subscription 'sb-0f1e2d3c4b5a' does not "
-                    "belong to trigger 'trg-9f2c7a41d0be'"
                 ),
             ),
         ),
@@ -449,10 +310,6 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the trigger is unknown, the target workspace or session is out of the caller's reach, or a named runbook page is not stored",
             ),
             ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; creating a subscription needs full on the trigger",
-            ),
-            ToolErrorDoc(
                 type="unsupported-surface",
                 meaning="a parked_session config on this create path; only the subscribe_to_trigger yielding tool creates those rows",
             ),
@@ -474,21 +331,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"enabled":true,"parallelism":"skip"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "trigger_id": "trg-9f2c7a41d0be",
-                    "config": {
-                        "kind": "parked_session",
-                        "session_id": "ses-7c3e9b2a8f4d",
-                        "tool_call_id": "tool-9a08b7c6d5e4",
-                        "parked_at": "2026-12-03T10:00:00Z",
-                    },
-                },
-                returns=(
-                    "error unsupported-surface: parked_session subscriptions "
-                    "are only created by the subscribe_to_trigger yielding tool"
-                ),
-            ),
         ),
     ),
     "update_subscription": ToolDoc(
@@ -503,20 +345,6 @@ DOCS: dict[str, ToolDoc] = {
             "of the caller's reach answers as one that does not exist."
         ),
         returns="the updated Subscription row.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger is unknown, or the subscription does not belong to it or is out of reach",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; updating a subscription needs full on the trigger",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -526,17 +354,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns=(
                     '{"id":"sb-4e1d2c3b9a08","enabled":false}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "trigger_id": "trg-9f2c7a41d0be",
-                    "subscription_id": "sb-0f1e2d3c4b5a",
-                    "enabled": False,
-                },
-                returns=(
-                    "error not-found: subscription 'sb-0f1e2d3c4b5a' does not "
-                    "belong to trigger 'trg-9f2c7a41d0be'"
                 ),
             ),
         ),
@@ -555,26 +372,11 @@ DOCS: dict[str, ToolDoc] = {
                 type="not-found",
                 meaning="the trigger is unknown, or the subscription does not belong to it or is out of reach",
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; deleting a subscription needs full on the trigger",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the trigger_id or subscription_id argument is missing or empty",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"trigger_id": "trg-9f2c7a41d0be", "subscription_id": "sb-4e1d2c3b9a08"},
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-9f2c7a41d0be", "subscription_id": "sb-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: subscription 'sb-0f1e2d3c4b5a' does not "
-                    "belong to trigger 'trg-9f2c7a41d0be'"
-                ),
             ),
         ),
     ),

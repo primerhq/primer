@@ -40,20 +40,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the named workspace does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning="a non-admin read without workspace_id, or before_id combined with after_id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the log; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -64,13 +52,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"entity_kind":"session","entity_id":"ses-7c3e9b2a8f4d",'
                     '"workspace_id":"ws-7c3e9b2a8f4d",'
                     '"payload":{"phase":"ended"}}],"max_id":1042}'
-                ),
-            ),
-            ToolExample(
-                args={"limit": 20, "workspace_id": "ws-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: Workspace 'ws-0f1e2d3c4b5a' does not "
-                    "exist"
                 ),
             ),
         ),
@@ -86,24 +67,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the updated EventSubscription row, its paused flag as set."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the subscription does not exist",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (event subscriptions are admin-managed)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while writing the flag; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -113,16 +76,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"id":"evsub-7c3e9b2a8f4d","paused":true,'
                     '"managed_by":"system"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "subscription_id": "evsub-0f1e2d3c4b5a",
-                    "body": {"paused": False},
-                },
-                returns=(
-                    "error not-found: event subscription 'evsub-0f1e2d3c4b5a' "
-                    "does not exist"
                 ),
             ),
         ),

@@ -36,31 +36,10 @@ DOCS: dict[str, ToolDoc] = {
             "`{offset, length, total, items}` in offset mode, `{next_cursor, "
             "items}` in cursor mode: WorkspaceSession rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page (both offset and cursor, or limit outside 1 to "
-                    "200) or a filter value outside its vocabulary"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "a filter the storage backend cannot express (the nested "
-                    "agent_id or graph_id path on a backend without nested paths), "
-                    "or an order_by direction that is not asc or desc"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 10, "workspace_id": "ws-1", "order_by": ["created_at:desc"]},
                 returns="a page of WorkspaceSession rows, newest first",
-            ),
-            ToolExample(
-                args={"limit": 500},
-                returns="error validation-error: limit must be between 1 and 200",
             ),
         ),
     ),
@@ -80,19 +59,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page of WorkspaceSession rows: `{offset, length, total, items}` in "
             "offset mode, `{next_cursor, items}` in cursor mode."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page, a predicate or order_by the schema refuses, or a "
-                    "field that holds a secret (the runtime's token) in either"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the storage backend cannot express the predicate",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -107,10 +73,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the sessions on workspace ws-1",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -135,10 +97,6 @@ DOCS: dict[str, ToolDoc] = {
             "agent_id is set for an agent-bound session, graph_ref for a "
             "graph-bound one."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="limit is outside 1 to 100"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 5},
@@ -148,10 +106,6 @@ DOCS: dict[str, ToolDoc] = {
                     "session_state: running, last_activity_at: "
                     "\"2026-12-04T09:30:00Z\"}]}"
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit must be between 1 and 100",
             ),
         ),
     ),
@@ -175,23 +129,10 @@ DOCS: dict[str, ToolDoc] = {
             "edit must name) and `parked_priority_max`, `usage` (token totals) "
             "and `context_length` (the model's context window, when resolvable)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session, or you hold no read access to its workspace",
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold a level below read on the session's workspace"
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-3f9a1c8d2b7e"},
                 returns="the session row with its pending messages and priority token",
-            ),
-            ToolExample(
-                args={"session_id": "sess-missing"},
-                returns="error not-found: Session 'sess-missing' does not exist",
             ),
         ),
     ),
@@ -213,27 +154,10 @@ DOCS: dict[str, ToolDoc] = {
             "`{items, total, offset, limit}`: the turn-log event lines as parsed "
             "objects, oldest first."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session, or you hold no read access to its workspace",
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold a level below read on the session's workspace"
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 1000, or offset is negative",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-3f9a1c8d2b7e", "limit": 50, "since_seq": 120},
                 returns="the turn events with seq above 120",
-            ),
-            ToolExample(
-                args={"session_id": "sess-3f9a1c8d2b7e", "limit": 2000},
-                returns="error validation-error: limit must be between 1 and 1000",
             ),
         ),
     ),
@@ -255,19 +179,6 @@ DOCS: dict[str, ToolDoc] = {
             "duration_ms, waits, children}`: the turn's envelope and its segments, "
             "with the terminal seq echoed for re-resolution."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session, its workspace is gone, or the session has no "
-                    "turn at that ordinal"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold a level below read on the session's workspace"
-            ),
-            ToolErrorDoc(type="validation-error", meaning="turn_no is negative"),
-        ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-3f9a1c8d2b7e", "turn_no": 0},
@@ -275,10 +186,6 @@ DOCS: dict[str, ToolDoc] = {
                     "{session_id: sess-3f9a1c8d2b7e, turn_no: 0, terminal_seq: 42, "
                     "status: ok, duration_ms: 8100, children: [...]}"
                 ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-3f9a1c8d2b7e", "turn_no": -1},
-                returns="error validation-error: turn_no must be at least 0",
             ),
         ),
     ),
@@ -302,10 +209,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, or the workspace is gone or terminating",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning=(
                     "you hold below full access on the session's workspace, or the "
@@ -317,13 +220,6 @@ DOCS: dict[str, ToolDoc] = {
                 meaning=(
                     "the generation does not match the current park (read the "
                     "session again), or the calling session changed during the edit"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "generation is not the 64-character hex token, priority is "
-                    "outside 0 to 1000000, or the body carries an extra field"
                 ),
             ),
         ),
@@ -338,14 +234,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated session row (priority 50)",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"priority": 50, "generation": "abc"},
-                },
-                returns="error validation-error: body.generation: the token must be 64 hex characters",
             ),
         ),
     ),

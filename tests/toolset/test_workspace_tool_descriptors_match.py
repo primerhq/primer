@@ -119,13 +119,9 @@ async def test_a_workspace_the_deployment_refuses_is_a_conflict(system) -> None:
 # ---- the session tools -----------------------------------------------------------------------------------------------------------------------
 
 
-def test_message_session_says_no_access_is_not_found_and_where_ids_come_from(tools) -> None:
+def test_message_session_says_where_ids_come_from(tools) -> None:
     tool = tools["message_session"]
-    # The refusal facts sit once, on the Errors line (the "Use when" paragraph no longer repeats them).
-    errors_line = tool.description.split("Errors:", 1)[1]
-
     assert "no such session in your workspace" not in tool.description
-    assert "no such session, or you hold no access to its workspace" in errors_line
     session_id = tool.args_schema["properties"]["session_id"]["description"]
     assert "list_my_sessions" in session_id and "find_sessions" in session_id and "full access" in session_id
 

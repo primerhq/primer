@@ -36,27 +36,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "search_provider_id does not refer to a known "
-                    "semantic search provider row"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the body changes a vector-space field while the "
                     "subsystem is active; deactivate first, then "
                     "re-configure and re-bootstrap"
                 ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing its embedding provider, model or search provider",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while storing the row; retry",
             ),
         ),
         examples=(
@@ -74,13 +59,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"embedding_model":"text-embedding-3-small",'
                     '"search_provider_id":"pgv-5e6f7a8b","cross_encoder":null,'
                     '"activated_at":null}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {"embedding_provider_id": "emb-1a2b3c4d"}},
-                returns=(
-                    "error validation-error: the body is missing its "
-                    "embedding model and search provider"
                 ),
             ),
         ),
@@ -103,22 +81,11 @@ DOCS: dict[str, ToolDoc] = {
                 type="not-found",
                 meaning="the subsystem is not configured and allow_missing is not set",
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"allow_missing": True},
                 returns='{"configured": false}',
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error not-found: internal collections subsystem is "
-                    "not configured; PUT the config to activate"
-                ),
             ),
         ),
     ),
@@ -140,22 +107,11 @@ DOCS: dict[str, ToolDoc] = {
                 type="not-found",
                 meaning="the subsystem is not configured; nothing to delete",
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while clearing; the config stays in place, so a retry is safe",
-            ),
         ),
         examples=(
             ToolExample(
                 args={},
                 returns="the config is cleared (204, no body)",
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error not-found: internal collections subsystem is "
-                    "not configured; nothing to delete"
-                ),
             ),
         ),
     ),
@@ -199,10 +155,6 @@ DOCS: dict[str, ToolDoc] = {
                     "bootstrap_status for the outcome"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while enabling or indexing; retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -211,13 +163,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"status":"running","state":"indexing",'
                     '"collection_id":"system","error":null,'
                     '"search":{"state":"indexing","error":null}}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error not-found: internal collections subsystem is "
-                    "not configured; PUT the config first"
                 ),
             ),
         ),
@@ -239,12 +184,6 @@ DOCS: dict[str, ToolDoc] = {
             "mirror (succeeded, running, failed or idle), an error hint "
             "when in error, and the indexed-document counts."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the state; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -252,10 +191,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"state":"ready","status":"succeeded","error":null,'
                     '"documents_total":34,"documents_indexed":34}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),

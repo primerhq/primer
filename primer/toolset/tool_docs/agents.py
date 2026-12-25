@@ -35,24 +35,10 @@ DOCS: dict[str, ToolDoc] = {
             "profile the caller may not use), and warnings flag a cap that "
             "would fill the model's context window."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the agent id is unknown, or the caller cannot read the agent",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal failure while resolving the references",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"agent_id": "code-reviewer"},
                 returns='{"ok":true,"issues":[],"warnings":[]}',
-            ),
-            ToolExample(
-                args={"agent_id": "no-such-agent"},
-                returns="error not-found: Agent 'no-such-agent' does not exist",
             ),
         ),
     ),
@@ -73,28 +59,6 @@ DOCS: dict[str, ToolDoc] = {
             "a cursor page {kind, items, next_cursor}; total is null when "
             "the backend cannot count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body fails its model: a malformed predicate shape, "
-                    "a page outside its bounds, or a secret field in the "
-                    "predicate or order_by"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the query cannot run: a cursor that does not belong "
-                    "to this request, or a predicate the backend cannot "
-                    "translate"
-                ),
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="the storage query failed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -112,10 +76,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"kind":"offset","offset":0,"length":1,"total":1,'
                     '"items":[{"id":"code-reviewer","description":"Reviews diffs"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -136,16 +96,6 @@ DOCS: dict[str, ToolDoc] = {
             "your_level is the caller's own level (null after the caller "
             "gave their own access away)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the agent id is unknown, or the caller cannot read it",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal failure while reading the sharing",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "code-reviewer"},
@@ -154,10 +104,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"grants":[],"public":false,"public_tools":[],'
                     '"rev":3,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={"entity_id": "no-such-agent"},
-                returns="error not-found: Agent 'no-such-agent' does not exist",
             ),
         ),
     ),
@@ -177,21 +123,6 @@ DOCS: dict[str, ToolDoc] = {
             "rev, your_level}, with rev advanced by one."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the agent id is unknown, or the caller cannot read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller does not hold the owner level on the row",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the sharing changed between the read and the write (a "
-                    "stale rev, or a concurrent edit); reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -217,10 +148,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"grants":[{"user":{"id":"u-51c2e0","username":"lena"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":4,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={"entity_id": "code-reviewer", "body": {}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),

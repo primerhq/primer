@@ -35,12 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "unknown); patches lists every applied patch as `{id, "
             "created_at, version, files, verification, session_id, state}`."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="tool-error",
-                meaning="the facts could not be described (for example the patch store is unreadable); check the server logs",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -49,10 +43,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"upstream_repo":"primerhq/primer","clone_ref":"v2.14.0",'
                     '"data_dir":"/app/data"},"patches":[]}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error tool-error: the installation could not be described: the patch manifest is unreadable",
             ),
         ),
     ),
@@ -75,12 +65,6 @@ DOCS: dict[str, ToolDoc] = {
             "message, session_id, trace_id}` plus `exception` when the "
             "record carried one; newest first, at most 1000 records."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a filter was unusable (an unknown level name, a since that is not ISO 8601, or a limit that is not a positive integer); fix the argument and retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"min_level": "ERROR", "limit": 50},
@@ -89,10 +73,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"message":"the patch could not be applied",'
                     '"session_id":"sess-1"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit must be an integer of at least 1",
             ),
         ),
     ),
@@ -112,12 +92,6 @@ DOCS: dict[str, ToolDoc] = {
             "exposition names (llm_tokens_total); at most `limit` samples "
             "(capped at 1000)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="tool-error",
-                meaning="the in-process registry could not be read; check the server logs",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"name_prefix": "llm_tokens", "labels": {"provider": "openai"}},
@@ -126,10 +100,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"labels":{"provider":"openai","direction":"in"},'
                     '"value":152340.0}]}'
                 ),
-            ),
-            ToolExample(
-                args={"name_prefix": "claim_"},
-                returns="error tool-error: the in-process metrics could not be read",
             ),
         ),
     ),
@@ -150,12 +120,6 @@ DOCS: dict[str, ToolDoc] = {
             "status, start, end, attributes}`; at most `limit` spans "
             "(capped at 1000), the most recently ended first."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="since is not an ISO 8601 timestamp; fix the argument and retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"errors_only": True, "name_prefix": "turn"},
@@ -163,10 +127,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"spans":[{"name":"turn","status":"ERROR",'
                     '"parent_id":null,"attributes":{"error":"boom"}}]}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit must be an integer of at least 1",
             ),
         ),
     ),
@@ -217,13 +177,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"patch_id":"patch-2f91","files":["toolset/misc.py"],"state":"live"}',
             ),
-            ToolExample(
-                args={
-                    "diff": "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-A\n+B\n",
-                    "verification": {},
-                },
-                returns="error validation-error: a verification record is required: the workspace, the test command and its result that proved the fix",
-            ),
         ),
     ),
     "revert_patch": ToolDoc(
@@ -252,10 +205,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"patch_id": "patch-2f91"},
                 returns='{"patch_id":"patch-2f91","state":"reverted"}',
-            ),
-            ToolExample(
-                args={"patch_id": "nope"},
-                returns="error not-found: unknown patch id 'nope'",
             ),
         ),
     ),
@@ -297,10 +246,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"reason":"apply the patch to toolset/misc.py","pid":42}'
                 ),
             ),
-            ToolExample(
-                args={"reason": ""},
-                returns="error validation-error: a reason is required",
-            ),
         ),
     ),
     "github_status": ToolDoc(
@@ -334,10 +279,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"gh_login":"octo","git_credential":false,"git_login":null}'
                 ),
             ),
-            ToolExample(
-                args={},
-                returns="error tool-error: the GitHub login situation could not be read: git not found",
-            ),
         ),
     ),
     "remote_preference": ToolDoc(
@@ -362,10 +303,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(args={}, returns='{"remote_action":"ask"}'),
-            ToolExample(
-                args={},
-                returns="error unavailable: the self-repair remote-action preference row is missing; the bootstrap creates it at startup",
-            ),
         ),
     ),
     "set_remote_preference": ToolDoc(
@@ -380,24 +317,10 @@ DOCS: dict[str, ToolDoc] = {
             "stored value, never on a fresh ask."
         ),
         returns="`{remote_action}`: the stored value.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="remote_action is not one of ask, fork_pull_request, issue or none",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the row could not be written; the previous value is still stored",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"remote_action": "issue"},
                 returns='{"remote_action":"issue"}',
-            ),
-            ToolExample(
-                args={"remote_action": "anything"},
-                returns="error validation-error: remote_action must be one of ask, fork_pull_request, issue or none",
             ),
         ),
     ),
@@ -438,15 +361,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"url":"https://github.com/primerhq/primer/pull/482"}',
             ),
-            ToolExample(
-                args={
-                    "diff": "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-A\n+B\n",
-                    "branch": "fix/x",
-                    "title": "Fix",
-                    "body": "b",
-                },
-                returns="error provider-error: no GitHub credential is stored; run gh auth login or store one",
-            ),
         ),
     ),
     "open_issue": ToolDoc(
@@ -475,10 +389,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": "Root cause: ..., evidence: ..., diff: ...",
                 },
                 returns='{"url":"https://github.com/primerhq/primer/issues/91"}',
-            ),
-            ToolExample(
-                args={"title": "t", "body": "b"},
-                returns="error provider-error: no GitHub credential is stored; run gh auth login or store one",
             ),
         ),
     ),
@@ -510,10 +420,6 @@ DOCS: dict[str, ToolDoc] = {
                     'title=...&body=..."}'
                 ),
             ),
-            ToolExample(
-                args={"title": "t", "body": "b"},
-                returns="error tool-error: the upstream repository must be an owner/repo pair: 'primerhq primer'",
-            ),
         ),
     ),
     "copy_installation": ToolDoc(
@@ -535,10 +441,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="`{files, removed}`: the number of files written and removed.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the workspace does not exist; check its id (workspace listing tools)",
-            ),
-            ToolErrorDoc(
                 type="tool-error",
                 meaning="the installation could not be copied into the workspace (a write was refused, or the workspace went away); the message names the cause and that re-running the tool repairs the partial copy",
             ),
@@ -547,10 +449,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"workspace_id": "ws-1", "path": "."},
                 returns='{"files":4128,"removed":0}',
-            ),
-            ToolExample(
-                args={"workspace_id": "missing", "path": "."},
-                returns="error not-found: workspace 'missing' not found",
             ),
         ),
     ),

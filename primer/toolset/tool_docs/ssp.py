@@ -33,28 +33,10 @@ DOCS: dict[str, ToolDoc] = {
             "sees your_level and public with owners, grants and public_tools "
             "empty and rev 0; an admin sees every grant and the current rev."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no semantic-search provider with that id, or the "
-                    "caller holds no access to it: both answers read as the "
-                    "same not-found"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "semantic-search-provider-3e4f5a"},
                 returns=_VIEW,
-            ),
-            ToolExample(
-                args={"entity_id": "semantic-search-provider-0b1c2d"},
-                returns="error not-found: SemanticSearchProvider 'semantic-search-provider-0b1c2d' does not exist",
             ),
         ),
     ),
@@ -71,21 +53,6 @@ DOCS: dict[str, ToolDoc] = {
             "incremented; pass the rev you read back to guard a race."
         ),
         errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin; only admins change a provider's use grants",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no semantic-search provider with that id",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the rev you passed is stale: the sharing changed after "
-                    "you read it, so reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -108,16 +75,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"owners":[],"grants":[{"user":{"id":"u_9c8b7a6d","username":"sam.okafor"},'
                     '"level":"read"}],"public":false,"public_tools":[],"rev":3,"your_level":"owner"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "semantic-search-provider-3e4f5a",
-                    "body": {"owners": [], "grants": {"u_9c8b7a6d": "read"}, "rev": 9},
-                },
-                returns=(
-                    "error conflict: the sharing of SemanticSearchProvider "
-                    "'semantic-search-provider-3e4f5a' changed since rev 9; reload it"
                 ),
             ),
         ),

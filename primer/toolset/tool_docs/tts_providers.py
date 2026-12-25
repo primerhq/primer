@@ -41,31 +41,10 @@ DOCS: dict[str, ToolDoc] = {
             "`{id, provider, default_model, default_voice, config, limits}` "
             "with the api key masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor were supplied, or an order_by "
-                    "entry has a direction other than asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 200 (it defaults to 20), or offset is past the page bound",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 50, "order_by": ["id:asc"]},
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "tts-page-2"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -79,22 +58,8 @@ DOCS: dict[str, ToolDoc] = {
             "the row: {id, provider, default_model, default_voice, config "
             "with the api key masked, limits}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no text-to-speech provider row has that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(args={"entity_id": "tts-provider-c4d5e6"}, returns=_ROW),
-            ToolExample(
-                args={"entity_id": "tts-provider-7a8b9c"},
-                returns="error not-found: TextToSpeechProvider 'tts-provider-7a8b9c' does not exist",
-            ),
         ),
     ),
     "find": ToolDoc(
@@ -104,19 +69,6 @@ DOCS: dict[str, ToolDoc] = {
             "them; for an unfiltered page, use list. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -132,10 +84,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
             ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "create": ToolDoc(
@@ -147,24 +95,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the created row (201): {id, provider, default_model, "
             "default_voice, config with the api key masked, limits}."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a row with the same id already exists",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a required field is missing (default_model, "
-                    "default_voice, config.url, limits.max_concurrency) or a "
-                    "value is out of range"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the row",
-            ),
         ),
         examples=(
             ToolExample(
@@ -180,18 +110,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns=_ROW,
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "id": "tts-provider-c4d5e6",
-                        "provider": "openai",
-                        "default_model": "kokoro",
-                        "default_voice": "af_heart",
-                        "config": {"url": "http://tts.local:8004/v1"},
-                    }
-                },
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "update": ToolDoc(
@@ -203,20 +121,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the replaced row: {id, provider, default_model, default_voice, "
             "config with the api key masked, limits}."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no text-to-speech provider row has that id",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the body's id differs from the id in the path",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the row's shape",
-            ),
         ),
         examples=(
             ToolExample(
@@ -238,20 +142,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"limits":{"max_concurrency":2,"request_timeout_seconds":300.0}}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": 42,
-                    "body": {
-                        "id": "tts-provider-c4d5e6",
-                        "provider": "openai",
-                        "default_model": "kokoro",
-                        "default_voice": "af_heart",
-                        "config": {"url": "http://tts.local:8004/v1"},
-                        "limits": {"max_concurrency": 2},
-                    },
-                },
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "delete": ToolDoc(
@@ -264,27 +154,15 @@ DOCS: dict[str, ToolDoc] = {
         returns="nothing: the row is gone, the answer is an empty result.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no text-to-speech provider row has that id",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the active speech config still references the provider; "
                     "point it elsewhere first"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while deleting the row",
-            ),
         ),
         examples=(
             ToolExample(args={"entity_id": "tts-provider-c4d5e6"}, returns="null"),
-            ToolExample(
-                args={"entity_id": "tts-provider-7a8b9c"},
-                returns="error not-found: TextToSpeechProvider 'tts-provider-7a8b9c' does not exist",
-            ),
         ),
     ),
 }

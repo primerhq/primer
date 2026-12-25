@@ -36,20 +36,6 @@ DOCS: dict[str, ToolDoc] = {
             "``\"***\"``, ``fingerprint``, ``last_used_at``, ``created_at`` "
             "and ``updated_at``; the value itself never comes back."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="both ``offset`` and ``cursor`` were given, or an ``order_by`` entry is malformed",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="``order_by`` names a secret field, or the cursor is not one this install issued",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to read the page",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20, "order_by": ["name:asc"]},
@@ -57,10 +43,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"kind":"offset","items":[{"id":"secret-1","name":"deploy_key",'
                     '"value":"***","fingerprint":"9f86d081"}],"length":1,"total":1}'
                 ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "Y3Vyc29yLTIw", "limit": 20},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -82,10 +64,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the ``entity`` argument is missing",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body is malformed (a ``name`` outside letters, digits "
@@ -96,10 +74,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="conflict",
                 meaning="the ``id`` or the ``name`` another row already holds",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to write the row",
             ),
         ),
         examples=(
@@ -113,17 +87,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"14966595"}',
-            ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "secret-2",
-                        "name": "deploy_key",
-                        "description": "A second key under a taken name",
-                        "value": "sk-8d4b2e77",
-                    }
-                },
-                returns="error conflict: secret name 'deploy_key' is already taken (by 'secret-1')",
             ),
         ),
     ),
@@ -145,18 +108,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the ``id`` or ``entity`` argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such secret exists, or the caller may not read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than full on the row",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the path and body ids disagree, a writer moved the row "
@@ -166,10 +117,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="validation-error",
                 meaning="the body is malformed, or the ``value`` is sealed",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to write the row",
             ),
         ),
         examples=(
@@ -185,18 +132,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"id":"secret-1","name":"deploy_key","value":"***","fingerprint":"e30c00bd"}',
             ),
-            ToolExample(
-                args={
-                    "id": "secret-9",
-                    "entity": {
-                        "id": "secret-9",
-                        "name": "deploy_key",
-                        "description": "A row that is gone",
-                        "value": "sk-1a2b3c4d",
-                    },
-                },
-                returns="error not-found: Secret 'secret-9' does not exist",
-            ),
         ),
     ),
     "delete_secret": ToolDoc(
@@ -207,32 +142,10 @@ DOCS: dict[str, ToolDoc] = {
             "use ``update_secret``."
         ),
         returns="`{deleted, id}`: the confirmation and the id that went.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the ``id`` argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such secret exists, or the caller may not read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not the row's owner",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the store backend failed to delete the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "secret-1"},
                 returns='{"deleted":true,"id":"secret-1"}',
-            ),
-            ToolExample(
-                args={"id": "secret-9"},
-                returns="error not-found: Secret 'secret-9' does not exist",
             ),
         ),
     ),

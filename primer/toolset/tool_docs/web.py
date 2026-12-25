@@ -32,25 +32,6 @@ DOCS: dict[str, ToolDoc] = {
             "``count`` (default 5, at most 25); the engine may return "
             "fewer, and ``snippet`` may be empty."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments do not match the schema: an empty "
-                    "query, a count outside 1 to 25, or a safe_search "
-                    "that is not off, moderate or strict"
-                ),
-            ),
-            ToolErrorDoc(
-                type="search-error",
-                meaning=(
-                    "the search backend could not answer: the active "
-                    "provider is misconfigured (the answer says "
-                    "\"web-search not available\") or every provider in "
-                    "the aggregated chain failed (\"web-search failed\")"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"query": "python 3.13 release notes"},
@@ -59,24 +40,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"url":"https://docs.python.org/3/whatsnew/3.13.html",'
                     '"snippet":"The 3.13 series: a free-threaded build, a '
                     'fresh interpreter and a new parser."}]'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "query": "kubernetes horizontal pod autoscaler",
-                    "count": 10,
-                    "safe_search": "strict",
-                },
-                returns=(
-                    "error search-error: web-search failed: every web "
-                    "search provider failed the query"
-                ),
-            ),
-            ToolExample(
-                args={"query": ""},
-                returns=(
-                    "error validation-error: web-search: invalid "
-                    "arguments: the query must not be empty"
                 ),
             ),
         ),
@@ -99,15 +62,6 @@ DOCS: dict[str, ToolDoc] = {
             "cut."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments do not match the schema: a url that is "
-                    "not absolute http or https, a method outside the "
-                    "seven HTTP verbs, headers that are not string pairs, "
-                    "or a timeout_seconds outside 0 to 300"
-                ),
-            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -138,25 +92,6 @@ DOCS: dict[str, ToolDoc] = {
                     'charset=utf-8"},"body":"{\\"full_name\\":\\"python/cpython\\",\\"stargazers_count\\":71000}","truncated":false}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "url": "https://hooks.example.com/deploy",
-                    "method": "POST",
-                    "body": '{"ref": "main"}',
-                    "timeout_seconds": 10,
-                },
-                returns=(
-                    '{"status":202,"headers":{"content-length":"0"},"body":"","truncated":false}'
-                ),
-            ),
-            ToolExample(
-                args={"url": "http://10.20.0.8/internal/metrics", "timeout_seconds": 5},
-                returns=(
-                    "error bad-request: http-request refused: 10.20.0.8 "
-                    "resolves to a private address (10.20.0.8); an "
-                    "operator can allow it with the egress allowlist"
-                ),
-            ),
         ),
     ),
     "web_fetch": ToolDoc(
@@ -179,14 +114,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments do not match the schema: a url that is "
-                    "not absolute http or https, or a max_chars or "
-                    "max_lines that is not a positive integer"
-                ),
-            ),
-            ToolErrorDoc(
                 type="provider-error",
                 meaning=(
                     "the fetch provider could not answer: the active "
@@ -204,20 +131,6 @@ DOCS: dict[str, ToolDoc] = {
                     "a markdown document: a title header, "
                     "'Source: https://docs.python.org/3/whatsnew/3.13.html', "
                     "then the first ~4000 characters of the page's sections"
-                ),
-            ),
-            ToolExample(
-                args={"url": "https://example.com/"},
-                returns=(
-                    "error provider-error: web-fetch failed: every web "
-                    "fetch provider failed the fetch"
-                ),
-            ),
-            ToolExample(
-                args={"url": "https://example.com/", "max_lines": 0},
-                returns=(
-                    "error validation-error: web-fetch: invalid arguments: "
-                    "max_lines must be greater than 0"
                 ),
             ),
         ),
@@ -239,14 +152,6 @@ DOCS: dict[str, ToolDoc] = {
             "the number of bytes stored, and the source url."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments do not match the schema: a url that is "
-                    "not absolute http or https, or a max_bytes that is "
-                    "not a positive integer"
-                ),
-            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -284,23 +189,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"path":"src/v3.13.0.tar.gz","bytes":21543210,'
                     '"url":"https://github.com/python/cpython/archive/refs/tags/v3.13.0.tar.gz"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "url": "https://releases.ubuntu.com/24.04.2/ubuntu-24.04.2-desktop-amd64.iso",
-                    "max_bytes": 1048576,
-                },
-                returns=(
-                    "error bad-request: download: file exceeds the "
-                    "maximum of 1048576 bytes; nothing was written"
-                ),
-            ),
-            ToolExample(
-                args={"url": "https://example.com/"},
-                returns=(
-                    "error unsupported-surface: download requires a "
-                    "workspace session (no workspace is bound to this turn)"
                 ),
             ),
         ),

@@ -70,22 +70,13 @@ META_TOOL_SCHEMAS = {
 #: module ``primer/toolset/tool_docs/mcp_endpoint.py``).
 META_TOOLSET_ID = "mcp_endpoint"
 
-# The fixed text a meta tool carries until its batch lands its registry doc.
-_META_FALLBACK_DESCRIPTIONS = {
-    "list_tools": "List the Primer tools this caller may use, with deterministic filters and pagination.",
-    "find_tools": "Find Primer tools this caller may use by purpose or stable identifier.",
-    "call_tool": "Call one authorized Primer tool by its stable scoped identifier.",
-}
-
 
 def _meta_tool_description(name: str) -> str:
-    """The registry doc's rendered text when the meta tool has one, else the fixed text."""
     from primer.toolset.tool_docs import doc_for, render_doc
 
     doc = doc_for(META_TOOLSET_ID, name)
-    if doc is not None:
-        return render_doc(doc)
-    return _META_FALLBACK_DESCRIPTIONS[name]
+    assert doc is not None, f"{name} has no registry doc"
+    return render_doc(doc)
 
 
 META_TOOL_DESCRIPTIONS = {

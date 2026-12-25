@@ -39,15 +39,8 @@ DOCS: dict[str, ToolDoc] = {
             "provider ids active for transcription and synthesis (null "
             "when unset) and the install-wide default voice."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(args={}, returns=_CONFIG),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "put_active_speech_config": ToolDoc(
@@ -69,10 +62,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the body does not match the config's shape"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the row",
-            ),
         ),
         examples=(
             ToolExample(
@@ -84,16 +73,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns=_CONFIG,
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "stt_provider_id": 42,
-                        "tts_provider_id": None,
-                        "tts_voice": None,
-                    }
-                },
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -110,16 +89,6 @@ DOCS: dict[str, ToolDoc] = {
             "answers; a draft without a usable url, or a server that "
             "refuses, answers {ok: false, error}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing or is not an object",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -129,18 +98,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"ok":true,"models":["whisper-1","whisper-large"]}',
-            ),
-            ToolExample(
-                args={"body": {"config": {}}},
-                returns=(
-                    '{"ok":false,"error":"invalid draft: 1 validation error '
-                    'for SpeechToTextConfig\\nurl\\n  Field required '
-                    '[type=missing, input_type=dict]"}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns=_INTERNAL_500,
             ),
         ),
     ),
@@ -157,16 +114,6 @@ DOCS: dict[str, ToolDoc] = {
             "without a usable url, or a server that refuses, answers "
             "{ok: false, error}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing or is not an object",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -176,18 +123,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"ok":true,"voices":["af_heart","af_bella","am_michael"]}',
-            ),
-            ToolExample(
-                args={"body": {"config": {}}},
-                returns=(
-                    '{"ok":false,"error":"invalid draft: 1 validation error '
-                    'for TextToSpeechConfig\\nurl\\n  Field required '
-                    '[type=missing, input_type=dict]"}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns=_INTERNAL_500,
             ),
         ),
     ),
@@ -204,12 +139,6 @@ DOCS: dict[str, ToolDoc] = {
             "type and required flag; limits flags that every row carries a "
             "limits block."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -221,7 +150,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"required":true}],"discoverable":false,"limits":true}}'
                 ),
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "list_tts_types": ToolDoc(
@@ -237,12 +165,6 @@ DOCS: dict[str, ToolDoc] = {
             "type and required flag; limits flags that every row carries a "
             "limits block."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -255,7 +177,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"required":true}],"discoverable":false,"limits":true}}'
                 ),
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
 }

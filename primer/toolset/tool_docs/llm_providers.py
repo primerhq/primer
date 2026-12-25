@@ -42,19 +42,6 @@ DOCS: dict[str, ToolDoc] = {
             "list_llm_providers. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -70,10 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
             ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "get_access": ToolDoc(
@@ -88,25 +71,8 @@ DOCS: dict[str, ToolDoc] = {
             "sees your_level and public with owners, grants and public_tools "
             "empty and rev 0; an admin sees every grant and the current rev."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no LLM provider with that id, or the caller holds no "
-                    "access to it: both answers read as the same not-found"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(args={"entity_id": "llm-provider-7f3a9c"}, returns=_VIEW),
-            ToolExample(
-                args={"entity_id": "llm-provider-4d2e1a"},
-                returns="error not-found: LLMProvider 'llm-provider-4d2e1a' does not exist",
-            ),
         ),
     ),
     "put_access": ToolDoc(
@@ -122,14 +88,6 @@ DOCS: dict[str, ToolDoc] = {
             "incremented; pass the rev you read back to guard a race."
         ),
         errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin; only admins change a provider's use grants",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no LLM provider with that id",
-            ),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -161,13 +119,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"level":"read"}],"public":false,"public_tools":[],"rev":4,"your_level":"owner"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": "llm-provider-7f3a9c",
-                    "body": {"owners": [], "grants": {"u_9c8b7a6d": "read"}, "rev": 9},
-                },
-                returns="error conflict: the sharing of LLMProvider 'llm-provider-7f3a9c' changed since rev 9; reload it",
-            ),
         ),
     ),
     "discover_llm_models": ToolDoc(
@@ -195,10 +146,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning="provider or config is missing from the body",
-            ),
-            ToolErrorDoc(
                 type="route-tool-timeout",
                 meaning="the probe of a slow upstream took too long and the dispatch gave up",
             ),
@@ -219,18 +166,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"name":"gpt-4o"}]}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "ollama",
-                        "config": {"url": "http://ollama.local:11434"},
-                    }
-                },
-                returns=(
-                    "error bad-request: ollama probe failed: "
-                    "ConnectError: [Errno -3] Temporary failure in name resolution"
-                ),
-            ),
         ),
     ),
     "discover_saved_llm_models": ToolDoc(
@@ -246,10 +181,6 @@ DOCS: dict[str, ToolDoc] = {
             "last_probe_at, last_probe_ok and last_error."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no LLM provider with that id",
-            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -268,10 +199,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"provider_id": "llm-provider-7f3a9c"},
                 returns='{"models":[{"name":"gpt-4o-mini","context_length":128000}]}'
             ),
-            ToolExample(
-                args={"provider_id": "llm-provider-4d2e1a"},
-                returns="error not-found: LLMProvider 'llm-provider-4d2e1a' does not exist",
-            ),
         ),
     ),
     "get_llm_provider_models": ToolDoc(
@@ -286,24 +213,10 @@ DOCS: dict[str, ToolDoc] = {
             "the provider's profiles; an empty list when the provider exists "
             "but has no profiles yet."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no LLM provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the profiles",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "llm-provider-7f3a9c"},
                 returns='{"models":["gpt-4o","gpt-4o-mini"]}',
-            ),
-            ToolExample(
-                args={"provider_id": "llm-provider-4d2e1a"},
-                returns="error not-found: LLMProvider 'llm-provider-4d2e1a' does not exist",
             ),
         ),
     ),
@@ -320,16 +233,6 @@ DOCS: dict[str, ToolDoc] = {
             "the provider's wire (its type plus flavor), each setting with "
             "its key, type, wire path and allowed values."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no LLM provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the catalogue",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "llm-provider-7f3a9c"},
@@ -344,10 +247,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"custom_reasoning":{"key":"reasoning_effort","wire_path":"reasoning.effort",'
                     '"suggestions":["low","medium","high"]}}'
                 ),
-            ),
-            ToolExample(
-                args={"provider_id": "llm-provider-4d2e1a"},
-                returns="error not-found: LLMProvider 'llm-provider-4d2e1a' does not exist",
             ),
         ),
     ),
@@ -371,10 +270,6 @@ DOCS: dict[str, ToolDoc] = {
                     "an agent-runtime kind"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while checking the CLI",
-            ),
         ),
         examples=(
             ToolExample(
@@ -383,10 +278,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"host":"worker-1","installed":true,"version":"1.0.42",'
                     '"logged_in":true,"meets_minimum":true}'
                 ),
-            ),
-            ToolExample(
-                args={"provider_id": "llm-provider-4d2e1a"},
-                returns="error not-found: LLMProvider 'llm-provider-4d2e1a' does not exist",
             ),
         ),
     ),
@@ -399,20 +290,10 @@ DOCS: dict[str, ToolDoc] = {
             "invalidate tools. Admin only."
         ),
         returns="nothing: the cached adapter is dropped, the answer is an empty result.",
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while dropping the cache entry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "llm-provider-7f3a9c"},
                 returns="null",
-            ),
-            ToolExample(
-                args={"provider_id": "llm-provider-8e9d2b"},
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
             ),
         ),
     ),

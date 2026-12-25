@@ -34,19 +34,6 @@ DOCS: dict[str, ToolDoc] = {
             "list_artifact_storage_providers. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -61,10 +48,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -81,12 +64,6 @@ DOCS: dict[str, ToolDoc] = {
             "discoverable}, each config field with its key, label, type, "
             "required flag and help text."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -98,10 +75,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"label":"Root directory","type":"text","required":true}],'
                     '"row_fields":[],"discoverable":false}}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
             ),
         ),
     ),
@@ -133,10 +106,6 @@ DOCS: dict[str, ToolDoc] = {
                     "selection"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the selection",
-            ),
         ),
         examples=(
             ToolExample(
@@ -145,10 +114,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"_active_artifact_storage_config",'
                     '"provider_id":"artifact-storage-provider-6b7c8d"}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -168,16 +133,6 @@ DOCS: dict[str, ToolDoc] = {
             "draft that cannot be a row answers {ok: false, error: "
             "\"invalid draft: ...\"}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing or is not an object",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -187,31 +142,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "s3",
-                        "config": {
-                            "bucket": "primer-artifacts",
-                            "endpoint_url": "https://s3.example.com",
-                            "region": "eu-west-1",
-                            "access_key": "AKIA-4f3e2d1c0b9a",
-                            "secret_key": "9f8e7d6c5b4a3z2y1x0w",
-                        },
-                    }
-                },
-                returns=(
-                    '{"ok":false,"step":"put","error":"ClientError: An '
-                    'error occurred (AccessDenied) when calling the '
-                    'PutObject operation: Access Denied"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {"provider": "db"},
-                },
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
             ),
         ),
     ),
@@ -227,24 +157,10 @@ DOCS: dict[str, ToolDoc] = {
             "{ok: true} when the round trip succeeds; a failure answers "
             "{ok: false, step, error}, naming the step that failed."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no artifact-storage provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "artifact-storage-provider-6b7c8d"},
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={"provider_id": "artifact-storage-0f9e8d"},
-                returns="error not-found: ArtifactStorageProvider 'artifact-storage-0f9e8d' does not exist",
             ),
         ),
     ),

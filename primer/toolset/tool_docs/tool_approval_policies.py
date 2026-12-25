@@ -35,13 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page of ToolApprovalPolicy rows: ``{offset, length, total, "
             "items}`` in offset mode, ``{next_cursor, items}`` in cursor mode."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a body, predicate or page the schema refuses",
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -56,10 +49,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the policies that gate a system toolset tool",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -90,17 +79,11 @@ DOCS: dict[str, ToolDoc] = {
                     "way), or the session has no pending tool-approval gate"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace the session lives in"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the session"),
         ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-3f9a1c8d2b7e"},
                 returns="{tool_call_id, tool_name: delete_agent, arguments, policy_id, gate_id, parked_at, status: pending}",
-            ),
-            ToolExample(
-                args={"session_id": "sess-missing"},
-                returns="error not-found: 'sess-missing' has no pending tool_approval",
             ),
         ),
     ),
@@ -153,7 +136,6 @@ DOCS: dict[str, ToolDoc] = {
                     "hex id"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the decision"),
         ),
         examples=(
             ToolExample(
@@ -162,13 +144,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"tool_call_id": "tc-9", "gate_id": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "decision": "approved"},
                 },
                 returns="202 accepted (the approval re-runs the gated call)",
-            ),
-            ToolExample(
-                args={
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"tool_call_id": "tc-9", "decision": "maybe"},
-                },
-                returns="error validation-error: body.decision: input is not 'approved' or 'rejected'",
             ),
         ),
     ),
@@ -182,18 +157,10 @@ DOCS: dict[str, ToolDoc] = {
             "accepted and fanned out to the processes that hold the cache."
         ),
         returns="``{status: accepted}`` (a 202).",
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a failure while invalidating the cache"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while fanning the invalidation out"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{status: accepted}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the approval cache could not be invalidated",
             ),
         ),
     ),
@@ -217,21 +184,10 @@ DOCS: dict[str, ToolDoc] = {
             "tool_name, arguments, decision, reason, decided_by, decided_at, "
             "gate_event_key, the gated original call), newest first."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the status is not one of all, approved, rejected, timeout or cancelled, or length is outside 1 to 200",
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={"status": "approved", "length": 20},
                 returns="a page of the approved decisions, newest first",
-            ),
-            ToolExample(
-                args={"length": 500},
-                returns="error validation-error: length: input should be less than or equal to 200",
             ),
         ),
     ),

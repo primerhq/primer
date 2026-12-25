@@ -35,28 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "[ModelProfile]} or a cursor page {kind, items, next_cursor}; "
             "total is null when the backend cannot count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body fails its model: a malformed predicate shape, "
-                    "a page outside its bounds, or a secret field in the "
-                    "predicate or order_by"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the query cannot run: a cursor that does not belong "
-                    "to this request, or a predicate the backend cannot "
-                    "translate"
-                ),
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="the storage query failed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -75,10 +53,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items":[{"id":"anthropic-1--claude-sonnet-4-6",'
                     '"model_name":"claude-sonnet-4-6"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -99,16 +73,6 @@ DOCS: dict[str, ToolDoc] = {
             "(an empty grants list and rev 0); for an admin, grants lists "
             "the read (use) grants."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the profile id is unknown, or the caller cannot read it",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal failure while reading the sharing",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "anthropic-1--claude-sonnet-4-6"},
@@ -116,10 +80,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[],"grants":[{"user":{"id":"u-7f3a91","username":"usman"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":2,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={"entity_id": "no-such-profile"},
-                returns="error not-found: ModelProfile 'no-such-profile' does not exist",
             ),
         ),
     ),
@@ -140,21 +100,6 @@ DOCS: dict[str, ToolDoc] = {
             "rev, your_level}, with rev advanced by one."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the profile id is unknown, or the caller cannot read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (a profile's sharing is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the sharing changed between the read and the write (a "
-                    "stale rev, or a concurrent edit); reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -179,13 +124,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[],"grants":[{"user":{"id":"u-7f3a91","username":"usman"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":3,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "anthropic-1--claude-sonnet-4-6",
-                    "body": {"grants": {}, "public": False},
-                },
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),

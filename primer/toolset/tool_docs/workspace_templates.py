@@ -39,16 +39,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page of WorkspaceTemplate rows: ``{offset, length, total, items}`` in "
             "offset mode, ``{next_cursor, items}`` in cursor mode."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page, a predicate or order_by the schema refuses, or a field "
-                    "that holds a secret (a file-source password) in either"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -62,10 +52,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of WorkspaceTemplate rows",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "cursor"}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -82,19 +68,10 @@ DOCS: dict[str, ToolDoc] = {
             "grants as user refs, the public flag, and the caller's own level (null after "
             "they gave their own access away)."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such template, or you hold no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the template"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the row"),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "py-base"},
                 returns="the sharing view",
-            ),
-            ToolExample(
-                args={"entity_id": "nope"},
-                returns="error not-found: WorkspaceTemplate 'nope' does not exist",
             ),
         ),
     ),
@@ -119,10 +96,6 @@ DOCS: dict[str, ToolDoc] = {
                     "restricted, disabled or missing"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below owner access on the template"),
-            ToolErrorDoc(type="not-found", meaning="no such template, or you hold no level on it"),
-            ToolErrorDoc(type="conflict", meaning="``rev`` is stale, or the sharing changed under the call"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -136,13 +109,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated sharing view",
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "py-base",
-                    "body": {"owners": ["user-1"], "grants": {"user-2": "write"}},
-                },
-                returns="error validation-error: body.grants: input is not a valid level",
             ),
         ),
     ),

@@ -61,14 +61,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={},
                 returns="{workspace_id, path, bytes, shadows}",
             ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error forbidden: reset_prime_instructions needs full "
-                    "access to the default workspace (prime); nothing was "
-                    "written"
-                ),
-            ),
         ),
     ),
 }

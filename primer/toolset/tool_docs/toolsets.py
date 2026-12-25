@@ -35,16 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "``{offset, length, total, items}`` in offset mode, "
             "``{next_cursor, items}`` in cursor mode."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a body, predicate or page the schema refuses, or one "
-                    "that names a secret field"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -59,10 +49,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the mcp toolset rows",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -80,18 +66,10 @@ DOCS: dict[str, ToolDoc] = {
             "rev, your_level}`` (your_level is null after you gave your own "
             "access away)."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or you hold no level on it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the row"),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "github-mcp"},
                 returns="{owners: [alice], grants: {bob: read}, public: false, public_tools: [], rev: 3, your_level: owner}",
-            ),
-            ToolExample(
-                args={"entity_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -110,17 +88,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the new sharing view (the same shape get_access answers).",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or you hold no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below owner access on the toolset"),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the rev is stale",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning="the body is not an object, or it leaves the toolset without an owner",
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the sharing"),
         ),
         examples=(
             ToolExample(
@@ -129,13 +100,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"owners": ["alice"], "grants": {"bob": "read"}, "rev": 3},
                 },
                 returns="the new sharing view",
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "github-mcp",
-                    "body": {"owners": ["alice"], "grants": {"bob": "admin"}},
-                },
-                returns="error validation-error: body.grants: a grant is read or full",
             ),
         ),
     ),
@@ -163,17 +127,11 @@ DOCS: dict[str, ToolDoc] = {
                     "while its tools are off"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="you hold a level below read on the user-defined row"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the row"),
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "system"},
                 returns="the synthesised built-in row (provider internal, builtin true)",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -192,18 +150,10 @@ DOCS: dict[str, ToolDoc] = {
             "every listed built-in card (the collections one adds "
             "internal_search)."
         ),
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the install state"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while building the cards"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{items: [the built-in toolset cards]}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the install state could not be read",
             ),
         ),
     ),
@@ -220,18 +170,10 @@ DOCS: dict[str, ToolDoc] = {
             "no-op that still answers."
         ),
         returns="nothing (a 204 No Content; the cache is dropped).",
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the toolset"),
-            ToolErrorDoc(type="storage-error", meaning="a failure while dropping the cached provider"),
-        ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp"},
                 returns="204 No Content (the cached provider is dropped)",
-            ),
-            ToolExample(
-                args={"toolset_id": "github-mcp"},
-                returns="error forbidden: full access on the toolset is required",
             ),
         ),
     ),
@@ -252,22 +194,10 @@ DOCS: dict[str, ToolDoc] = {
             "tools, registration_error}``: the derived tools as listed, "
             "each with its capability badges."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such toolset, or you hold no level on it",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold a level below read on the toolset"),
-            ToolErrorDoc(type="storage-error", meaning="a failure while reading the row or listing the tools"),
-        ),
         examples=(
             ToolExample(
                 args={"toolset_id": "py-tools"},
                 returns="{toolset_id, isolation_level: rlimit-only, container_isolation: false, image, tools: [...], registration_error: null}",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -291,11 +221,6 @@ DOCS: dict[str, ToolDoc] = {
             "dangling resume reference) when there is one; tools the "
             "per-tool verdicts."
         ),
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the stored toolset"),
-            ToolErrorDoc(type="validation-error", meaning="the source is over the registrar's size cap, or not an object body"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the stored row"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -305,10 +230,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="{ok: true, error: null, tools: [{id: say_hi, ...}]}",
-            ),
-            ToolExample(
-                args={"toolset_id": "py-tools", "body": {}},
-                returns="error validation-error: body.source: field required",
             ),
         ),
     ),

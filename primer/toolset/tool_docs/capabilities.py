@@ -8,7 +8,7 @@ from provider storage, not from the extras.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "get_capabilities": ToolDoc(
@@ -30,19 +30,6 @@ DOCS: dict[str, ToolDoc] = {
             "speech is `{stt_configured, tts_configured}`, true when at "
             "least one provider row exists."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning=(
-                    "an internal failure while reading the speech provider "
-                    "rows; retry"
-                ),
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the in-process dispatch timed out; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -56,10 +43,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"s3":{"installed":false,"platforms":null}},'
                     '"speech":{"stt_configured":true,"tts_configured":false}}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),

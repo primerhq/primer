@@ -106,14 +106,8 @@ DOCS: dict[str, ToolDoc] = {
             "``items``, ``length``, ``total`` (offset mode) or ``next_cursor`` "
             "(cursor mode) of WorkspaceProvider rows with their discriminated config."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments, a secret field in order_by, or a bad cursor"),
-            ToolErrorDoc(type="bad-request", meaning="an unparseable order_by entry"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while listing"),
-        ),
         examples=(
             ToolExample(args={"limit": 50, "order_by": ["id:asc"]}, returns="page of WorkspaceProvider rows"),
-            ToolExample(args={"order_by": ["id:up"]}, returns="error bad-request: invalid order_by direction 'up' in 'id:up'"),
         ),
     ),
     "get_workspace_provider": ToolDoc(
@@ -123,13 +117,8 @@ DOCS: dict[str, ToolDoc] = {
             "listing all of them (use ``list_workspace_providers``). Admins only."
         ),
         returns="the provider row with its discriminated config.",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
-            ToolErrorDoc(type="not-found", meaning="no provider with that id"),
-        ),
         examples=(
             ToolExample(args={"id": "local-1"}, returns="the WorkspaceProvider row"),
-            ToolExample(args={"id": "nope"}, returns="error not-found: WorkspaceProvider 'nope' does not exist"),
         ),
     ),
     "get_remote_machine": ToolDoc(
@@ -145,12 +134,6 @@ DOCS: dict[str, ToolDoc] = {
             "reason when it cannot) and the ids of its workspaces. A machine that never joined has only ``status`` and "
             "``machine_name``."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
-            ToolErrorDoc(type="forbidden", meaning="you are not an admin"),
-            ToolErrorDoc(type="not-found", meaning="no provider with that id, or it is not a remote machine"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "office-pc"},
@@ -158,10 +141,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"status": "online", "machine_name": "office-pc", '
                     '"last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "local"},
-                returns="error not-found: workspace provider 'local' is not a remote machine",
             ),
         ),
     ),
@@ -178,18 +157,12 @@ DOCS: dict[str, ToolDoc] = {
             "with the ``provider`` discriminator and the matching ``config``."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the body is not a valid WorkspaceProvider"),
             ToolErrorDoc(type="conflict", meaning="the id is reserved (the built-in providers)"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while creating"),
         ),
         examples=(
             ToolExample(
                 args={"entity": {"id": "local-1", "provider": "local", "config": {"kind": "local"}}},
                 returns="the stored provider row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "local", "provider": "local", "config": {"kind": "local"}}},
-                returns="error conflict: id 'local' is reserved and cannot be created",
             ),
         ),
     ),
@@ -202,15 +175,11 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id: ...}",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
             ToolErrorDoc(type="forbidden", meaning="the id is reserved (the built-in providers)"),
-            ToolErrorDoc(type="not-found", meaning="no provider with that id"),
             ToolErrorDoc(type="conflict", meaning="a template or workspace still references the provider"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while deleting"),
         ),
         examples=(
             ToolExample(args={"id": "local-1"}, returns="{deleted: true, id: 'local-1'}"),
-            ToolExample(args={"id": "docker-1"}, returns="error conflict: a template still references this provider"),
         ),
     ),
     "list_workspace_provider_choices": ToolDoc(
@@ -233,16 +202,11 @@ DOCS: dict[str, ToolDoc] = {
             "would not offer one that is off); a machine that never joined reads "
             "``machine_kinds=null, online=false``. Never returns a provider's configuration."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="unexpected arguments were sent"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while listing"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns=f'{{"items": [{{"id": "docker-1", "kind": "container", "label": "Docker", "default_image": "{DOCKER_RUNTIME_IMAGE}"}}]}}',
             ),
-            ToolExample(args={}, returns="error storage-error: the provider store is unavailable"),
         ),
     ),
     "list_workspace_templates": ToolDoc(
@@ -255,14 +219,8 @@ DOCS: dict[str, ToolDoc] = {
             "``items``, ``length``, ``total`` (offset mode) or ``next_cursor`` "
             "(cursor mode) of WorkspaceTemplate rows."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments, a secret field in order_by, or a bad cursor"),
-            ToolErrorDoc(type="bad-request", meaning="an unparseable order_by entry"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while listing"),
-        ),
         examples=(
             ToolExample(args={"limit": 10}, returns="page of WorkspaceTemplate rows"),
-            ToolExample(args={"order_by": ["created_at:down"]}, returns="error bad-request: invalid order_by direction 'down' in 'created_at:down'"),
         ),
     ),
     "get_workspace_template": ToolDoc(
@@ -273,13 +231,8 @@ DOCS: dict[str, ToolDoc] = {
             "access to answers as a missing one."
         ),
         returns="the template row (file-source passwords and env values served masked).",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
-            ToolErrorDoc(type="not-found", meaning="no such template, or you hold no access to it"),
-        ),
         examples=(
             ToolExample(args={"id": "py-base"}, returns="the WorkspaceTemplate row"),
-            ToolExample(args={"id": "nope"}, returns="error not-found: WorkspaceTemplate 'nope' does not exist"),
         ),
     ),
     "delete_workspace_template": ToolDoc(
@@ -293,14 +246,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id: ...}",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
             ToolErrorDoc(type="forbidden", meaning="you hold below owner, it holds admin-only settings, or it is a built-in template"),
-            ToolErrorDoc(type="not-found", meaning="no such template, or you hold no level on it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while deleting"),
         ),
         examples=(
             ToolExample(args={"id": "py-base"}, returns="{deleted: true, id: 'py-base'}"),
-            ToolExample(args={"id": "local-default"}, returns="error forbidden: id 'local-default' is a reserved workspace_template and cannot be deleted"),
         ),
     ),
     "list_workspaces": ToolDoc(
@@ -319,15 +268,8 @@ DOCS: dict[str, ToolDoc] = {
             "workspace (prime), and ``exec_isolation``: the level a command in it "
             "achieves (null where the platform sandbox does not apply)."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments, a secret field in order_by, or a bad cursor"),
-            ToolErrorDoc(type="bad-request", meaning="an unparseable order_by entry"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while listing"),
-        ),
         examples=(
             ToolExample(args={"limit": 20}, returns="page of Workspace rows"),
-            ToolExample(args={"retention": "kept", "q": "research"}, returns="page of Workspace rows"),
-            ToolExample(args={"order_by": ["id:up"]}, returns="error bad-request: invalid order_by direction 'up' in 'id:up'"),
         ),
     ),
     "get_workspace": ToolDoc(
@@ -337,13 +279,8 @@ DOCS: dict[str, ToolDoc] = {
             "for listing all of them (use ``list_workspaces``)." + _ACCESS
         ),
         returns="the Workspace row, with ``is_default``: true for the default workspace (prime), and ``exec_isolation``: the level a command in it achieves (``privileged``, ``sandbox-exec``, ``bwrap``, ``unavailable``; null where the platform sandbox does not apply).",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-        ),
         examples=(
             ToolExample(args={"id": "ws-1"}, returns="the Workspace row"),
-            ToolExample(args={"id": "nope"}, returns="error not-found: Workspace 'nope' does not exist"),
         ),
     ),
     "update_workspace": ToolDoc(
@@ -359,16 +296,12 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated Workspace row, with ``is_default`` and ``exec_isolation`` as ``get_workspace`` serves them.",
         errors=(
             ToolErrorDoc(type="validation-error", meaning="bad arguments, or purpose over 500 characters"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
                 args={"id": "ws-1", "purpose": "Investing research", "retention": "kept"},
                 returns="the updated Workspace row",
             ),
-            ToolExample(args={"id": "nope", "name": "x"}, returns="error not-found: Workspace 'nope' does not exist"),
         ),
     ),
     "delete_workspace": ToolDoc(
@@ -391,14 +324,11 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id: ...}",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or empty"),
             ToolErrorDoc(type="forbidden", meaning="you hold below owner, or it is the default workspace (prime)"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no level on it"),
             ToolErrorDoc(type="backend-error", meaning="the teardown failed part way (phase=failed), or the machine is offline (nothing changed)"),
         ),
         examples=(
             ToolExample(args={"id": "ws-1"}, returns="{deleted: true, id: 'ws-1'}"),
-            ToolExample(args={"id": "nope"}, returns="error not-found: the workspace does not exist"),
         ),
     ),
     "create_workspace_session": ToolDoc(
@@ -419,7 +349,6 @@ DOCS: dict[str, ToolDoc] = {
             "``auto_start`` false stores the session without starting it."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments, or the binding/inputs are invalid for the backend"),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -427,8 +356,6 @@ DOCS: dict[str, ToolDoc] = {
                     "call is not made from a session"
                 ),
             ),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
             ToolErrorDoc(
                 type="not-found",
                 meaning=(
@@ -437,7 +364,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(type="conflict", meaning="the session could not be created in the current state"),
-            ToolErrorDoc(type="backend-error", meaning="the workspace backend failed to start the session"),
         ),
         examples=(
             ToolExample(
@@ -449,36 +375,6 @@ DOCS: dict[str, ToolDoc] = {
                     "auto_start": True,
                 },
                 returns="the session, on prof-fast, e.g. {id, status: \"running\"}",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "binding": {"kind": "agent", "agent_id": "primer"},
-                    "base_runbook": "runbooks/plan-a-large-task",
-                    "name": "Plan the release cut",
-                    "initial_instructions": "Plan the release cut.",
-                    "auto_start": True,
-                },
-                returns="the created session, seeded with the runbook page stored at the head of its base prompt and recorded as its base_runbook",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "binding": {"kind": "agent", "agent_id": "code-reviewer"},
-                    "name": "Summarise the README",
-                    "initial_instructions": "Summarise README.md",
-                    "auto_start": True,
-                    "report_back": True,
-                },
-                returns=(
-                    "the session; when it ends, this session gets a message naming its end "
-                    "reason and its final answer (the new session's row records this session "
-                    "as its parent)"
-                ),
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "binding": {"kind": "agent"}},
-                returns="error validation-error: a binding of kind agent needs its agent_id",
             ),
         ),
     ),
@@ -492,20 +388,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns='the session, now {status: "ended", ended_reason: "cancelled"}.',
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the workspace or session id is missing"),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session"),
             ToolErrorDoc(type="conflict", meaning="the session cannot be cancelled in its current state"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "ses-1"},
                 returns='the session, now {status: "ended", ended_reason: "cancelled"}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -529,19 +417,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the session row, with ``interrupt_requested`` set to whether a Stop was recorded.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the workspace or session id is missing"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session"),
             ToolErrorDoc(type="conflict", meaning="the session has ended or is parked waiting on a gate"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "ses-1"},
                 returns="the session, with {interrupt_requested: true} when a turn was running and the Stop is recorded",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -557,14 +438,8 @@ DOCS: dict[str, ToolDoc] = {
             "durable session row), with ``offset``, ``length`` and ``total`` (the "
             "full count)."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or it is not available"),
-        ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1"}, returns="page of SessionInfo objects"),
-            ToolExample(args={"workspace_id": "nope"}, returns="error not-found: the workspace does not exist"),
         ),
     ),
     "find_sessions": ToolDoc(
@@ -592,21 +467,9 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(type="validation-error", meaning="bad arguments, including a time that is not ISO 8601"),
-            ToolErrorDoc(type="not-found", meaning="the named workspace is unknown or you hold no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="a level below read is held on the named workspace"),
         ),
         examples=(
             ToolExample(args={"agent_id": "code-reviewer", "limit": 5}, returns="the matching session rows, newest first"),
-            ToolExample(args={
-                "ended_after": "2026-12-01T00:00:00Z",
-                "ended_before": "2026-12-07T00:00:00Z",
-                "limit": 100,
-            }, returns="the sessions that ended inside the window, newest end time first"),
-            ToolExample(args={
-                "ended_after": "2026-12-01T00:00:00Z",
-                "limit": 200, "offset": 200,
-            }, returns="the rows beyond the first 200 of the same window"),
-            ToolExample(args={"workspace_id": "nope", "state": "running"}, returns="error not-found: the workspace does not exist"),
         ),
     ),
     "get_workspace_session": ToolDoc(
@@ -624,17 +487,8 @@ DOCS: dict[str, ToolDoc] = {
             "the workspace." + _ACCESS
         ),
         returns="``{info, status}``.",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the workspace or session id is missing"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session on it"),
-        ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "session_id": "sess-1"}, returns="{info, status}"),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: Session 'nope' does not exist on workspace 'ws-1'",
-            ),
         ),
     ),
     "read_workspace_session_messages": ToolDoc(
@@ -652,20 +506,10 @@ DOCS: dict[str, ToolDoc] = {
             "tool_result, done, error, ...). ``tail`` returns the most recent records "
             "instead of the oldest."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session, or the workspace is not available"),
-            ToolErrorDoc(type="unavailable", meaning="the workspace could not serve the log"),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-1", "after_seq": 4},
                 returns="{items: [records with seq > 4], total, offset, limit}",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: Session 'nope' does not exist on workspace 'ws-1'",
             ),
         ),
     ),
@@ -688,19 +532,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the session row.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the workspace or session id is missing"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session"),
             ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-1"},
                 returns='the session, {status: "paused"} or {status: "running", pause_requested: true}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -717,20 +554,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the session row.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the workspace or session id is missing"),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace or session"),
             ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-1"},
                 returns='the session, now {status: "running"}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope"},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -753,10 +582,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns='the session row plus {delivery: "woken"} or {delivery: "queued"}.',
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the instruction is missing"),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the named or the target's workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such session on the workspace, or you hold no access to the target's workspace"),
             ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
             ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="an ended session cannot take a message, or the operator cancelled it"),
@@ -769,10 +594,6 @@ DOCS: dict[str, ToolDoc] = {
                     "instruction": "Focus on the failing test first.",
                 },
                 returns='the session row plus {delivery: "woken"}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope", "instruction": "Focus on the failing test first."},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -799,11 +620,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the re-armed session.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="the ids are missing"),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
             ToolErrorDoc(type="bad-request", meaning="a restart from a session with no input"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access to the workspace, or to the target's workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such session, or you hold no access to the target's workspace"),
             ToolErrorDoc(type="conflict", meaning="a cancelled session, or one that cannot be re-opened"),
         ),
         examples=(
@@ -814,10 +631,6 @@ DOCS: dict[str, ToolDoc] = {
                     "input": "run again with the new config",
                 },
                 returns='the re-armed session {status: "running"}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "nope", "input": "run again"},
-                returns="error not-found: the session does not exist on the workspace",
             ),
         ),
     ),
@@ -838,21 +651,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(type="unsupported-surface", meaning="there is no calling workspace session"),
-            ToolErrorDoc(type="validation-error", meaning="a bad state or limit argument"),
             ToolErrorDoc(type="not-found", meaning="your person lost read access to its own workspace since the session started"),
         ),
         examples=(
             ToolExample(
                 args={},
                 returns="{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, last_activity_at, self}], total}",
-            ),
-            ToolExample(
-                args={"state": "running", "limit": 10},
-                returns='{workspace_id, items: [{id, title, agent_id, status, state: "running", parked_on, self}], total: 2}',
-            ),
-            ToolExample(
-                args={"state": "bogus", "limit": 10},
-                returns="error validation-error: state must be waiting, running, parked or ended",
             ),
         ),
     ),
@@ -874,11 +678,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(type="unsupported-surface", meaning="there is no calling workspace session"),
-            ToolErrorDoc(type="unavailable", meaning="the session engine is not wired in this deployment"),
             ToolErrorDoc(type="validation-error", meaning="the text is missing or over 32,000 characters"),
             ToolErrorDoc(type="bad-request", meaning="messaging yourself"),
-            ToolErrorDoc(type="not-found", meaning="no such session, or you hold no access to its workspace"),
-            ToolErrorDoc(type="forbidden", meaning="you hold less than full access to the target's workspace"),
             ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
             ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="mode if_idle and the session is busy, or an ended session that cannot reopen"),
@@ -887,10 +688,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."},
                 returns='{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}',
-            ),
-            ToolExample(
-                args={"session_id": "ses-9", "text": "ping"},
-                returns="error not-found: session 'ses-9' does not exist (or you hold no access to its workspace)",
             ),
         ),
     ),
@@ -910,17 +707,10 @@ DOCS: dict[str, ToolDoc] = {
             "with ``offset``, ``length``, ``total`` and the requested ``path``."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
             ToolErrorDoc(type="forbidden", meaning="you hold below read access, or the path is in a reserved tree and you are not an admin"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or the path does not exist"),
-            ToolErrorDoc(type="bad-request", meaning="the path escapes the workspace"),
         ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "path": "src", "recursive": True}, returns="the FileEntry objects under src"),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": ".state"},
-                returns="error forbidden: '.state' is inside the workspace runtime's reserved '.state' tree; only an admin may read it",
-            ),
         ),
     ),
     "get_workspace_file_info": ToolDoc(
@@ -933,17 +723,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the FileEntry.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
             ToolErrorDoc(type="forbidden", meaning="you hold below read access, or the path is in a reserved tree and you are not an admin"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or the path does not exist"),
-            ToolErrorDoc(type="bad-request", meaning="the path escapes the workspace"),
         ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "path": "src/main.py"}, returns="the FileEntry"),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "../outside"},
-                returns="error bad-request: the path resolves outside the workspace",
-            ),
         ),
     ),
     "read_workspace_file": ToolDoc(
@@ -957,19 +740,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="``{path, encoding, content, size_bytes}``.",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
-            ToolErrorDoc(type="bad-request", meaning="an unknown encoding, a file that is not valid UTF-8 in text mode, or a path escape"),
             ToolErrorDoc(type="forbidden", meaning="you hold below read access, or the path is in a reserved tree and you are not an admin"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or the file does not exist"),
         ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "path": "README.md"}, returns="{path, encoding, content, size_bytes}"),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "logo.png", "encoding": "base64"},
-                returns="{path, encoding: \"base64\", content: \"iVBORw...\", size_bytes}",
-                note="use base64 for binary files",
-            ),
-            ToolExample(args={"workspace_id": "ws-1", "path": "nope"}, returns="error not-found: the file does not exist"),
         ),
     ),
     "delete_workspace_file": ToolDoc(
@@ -982,17 +756,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, path: ...}",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or the path does not exist"),
             ToolErrorDoc(type="bad-request", meaning="the path is the workspace root, inside a reserved tree, or escapes the workspace"),
         ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "path": "tmp/scratch.txt"}, returns="{deleted: true, path: 'tmp/scratch.txt'}"),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "nope"},
-                returns="error not-found: the path does not exist",
-            ),
         ),
     ),
     "write_workspace_file": ToolDoc(
@@ -1007,19 +774,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{path, size_bytes}",
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
             ToolErrorDoc(type="bad-request", meaning="an unknown or invalid base64 encoding, overwriting a directory, or a reserved-tree path"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "path": "notes.txt", "content": "hello world"},
                 returns="{path: 'notes.txt', size_bytes: 11}",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": ".state/scratch", "content": "x"},
-                returns="error bad-request: the reserved .state tree is not writable",
             ),
         ),
     ),
@@ -1035,15 +795,8 @@ DOCS: dict[str, ToolDoc] = {
             "carrying the parsed ``X-Primer-*`` trailers (workspace, session, agent, "
             "op, tool, call) for structured rendering."
         ),
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or it is not available"),
-            ToolErrorDoc(type="backend-error", meaning="the backend could not read the state repo"),
-        ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "limit": 10}, returns="{commits: [CommitInfo, ...]}"),
-            ToolExample(args={"workspace_id": "nope"}, returns="error not-found: the workspace does not exist"),
         ),
     ),
     "workspace_tap": ToolDoc(
@@ -1067,17 +820,10 @@ DOCS: dict[str, ToolDoc] = {
             "``sessions`` filter) never set or rely on it."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="bad arguments"),
             ToolErrorDoc(type="bad-request", meaning="a malformed selector, a LIKE pattern over the cap, or the selector's match budget ran out"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or it is not available"),
         ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1"}, returns='{events: [...], next_cursor: "<token>"}'),
-            ToolExample(
-                args={"workspace_id": "ws-1", "selector": {"events": "not a predicate"}},
-                returns="error bad-request: invalid selector (the events predicate is not a predicate object)",
-            ),
         ),
     ),
     "create_workspace": ToolDoc(
@@ -1117,10 +863,6 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(type="conflict", meaning="a workspace with the given ``id`` already exists"),
             ToolErrorDoc(type="not-implemented", meaning="a Kubernetes template with ``variant: agent_sandbox`` (no backend builds it yet)"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the backend refuses the workspace, or its runtime does not answer in time",
-            ),
         ),
         examples=(
             ToolExample(args={"template_id": "py-base"}, returns="the stored Workspace row"),
@@ -1131,10 +873,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the stored Workspace row",
                 note="sizes this one Kubernetes workspace; on Docker leave out disk_bytes",
-            ),
-            ToolExample(
-                args={"template_id": "no-such-template"},
-                returns="error not-found: WorkspaceTemplate 'no-such-template' does not exist",
             ),
         ),
     ),
@@ -1170,10 +908,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the stored template row",
             ),
-            ToolExample(
-                args={"entity": {"id": "py-base", "provider_id": "local-1", "backend": {"kind": "local"}}},
-                returns="error validation-error: the body needs a description",
-            ),
         ),
     ),
     "update_workspace_template": ToolDoc(
@@ -1185,13 +919,8 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated row (``id`` must match the path; sharing kept)",
         errors=(
             ToolErrorDoc(type="validation-error", meaning=_TEMPLATE_VALIDATION + ", or an unrestorable masked value"),
-            ToolErrorDoc(type="conflict", meaning="the body ``id`` differs from the path ``id``, or the sharing changed"),
             ToolErrorDoc(
                 type="forbidden", meaning="a reserved id, a non-admin on an admin-only field, below full access"
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="an unknown or inaccessible template, an unusable ``provider_id``, an unreadable source",
             ),
         ),
         examples=(
@@ -1213,10 +942,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated row",
-            ),
-            ToolExample(
-                args={"id": "nope", "entity": {"id": "nope", "backend": {"kind": "local"}}},
-                returns="error validation-error: the body needs a description and a provider_id",
             ),
         ),
     ),

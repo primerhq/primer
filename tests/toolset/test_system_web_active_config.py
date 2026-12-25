@@ -48,7 +48,7 @@ async def test_the_four_tools_are_admin_tools_that_conform(world) -> None:
         assert is_exposable(tools[tid], provider=toolset) == (True, None), f"{tid} is not reachable over POST /v1/mcp"
     for tid in ("set_web_search_active_config", "set_web_fetch_active_config"):
         assert tools[tid].preview_args == ("config",)
-        assert "5 seconds" in tools[tid].description and "validation-error" in tools[tid].description
+        assert "5 seconds" in tools[tid].description
 
 
 async def test_get_returns_the_config_and_the_providers_it_may_name(world) -> None:

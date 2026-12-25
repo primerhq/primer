@@ -41,21 +41,10 @@ DOCS: dict[str, ToolDoc] = {
             "the main session row with `created` (true on first creation): a "
             "WorkspaceSession row."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such workspace, or you hold no access to it",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1"},
                 returns="201: the caller's main session row with created: true",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-9"},
-                returns="error not-found: Workspace 'ws-9' does not exist",
             ),
         ),
     ),
@@ -71,20 +60,6 @@ DOCS: dict[str, ToolDoc] = {
             "workspace must be the session's own." + _FULL
         ),
         returns="the updated session info (the name set, or null when cleared).",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session, it is on another workspace, or you hold no "
-                    "access to it (a stranger reads like an unknown one)"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the name is not a string or null, or holds a control character inside it",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -93,14 +68,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"name": "Refactor sandbox"},
                 },
                 returns="the updated session info (name: \"Refactor sandbox\")",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"name": 42},
-                },
-                returns="error validation-error: body.name: input should be a valid string (send null to clear it)",
             ),
         ),
     ),
@@ -157,13 +124,6 @@ DOCS: dict[str, ToolDoc] = {
                     "tokens_after: 9400}"
                 ),
             ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-running"},
-                returns=(
-                    "error conflict: session 'sess-running' has a turn in flight; "
-                    "compact it once it is idle"
-                ),
-            ),
         ),
     ),
     "switch_session_binding": ToolDoc(
@@ -189,27 +149,11 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session on that workspace, or the target agent or "
-                    "graph does not exist or is not readable by you, or the "
-                    "profile does not exist or you cannot use it"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the session has ended (reopen it first), or it changed while "
                     "the switch was queued or applied (a turn started in the "
                     "window): retry"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "kind is not agent or graph, or kind agent with no agent_id, "
-                    "or kind graph with no graph_id"
                 ),
             ),
         ),
@@ -221,25 +165,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"kind": "agent", "agent_id": "agent-review"},
                 },
                 returns="the updated session row, running agent-review from its next turn",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {
-                        "kind": "agent", "agent_id": "agent-review",
-                        "profile_id": "prof-fast",
-                    },
-                },
-                returns="the updated session row, on the prof-fast model from its next turn",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"kind": "banana"},
-                },
-                returns="error validation-error: body.kind: 'banana' is not one of agent or graph",
             ),
         ),
     ),
@@ -258,16 +183,8 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated session row (response_format set, or null when cleared).",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, or you hold no access to it",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a turn is in flight: set the format once the current one finishes",
-            ),
-            ToolErrorDoc(
-                type="validation-error", meaning="the schema is not a valid JSON Schema"
             ),
         ),
         examples=(
@@ -284,18 +201,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated session row (response_format set)",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-running",
-                    "body": {"response_format": None},
-                },
-                returns=(
-                    "error conflict: session has a turn in flight; response_format "
-                    "applies from the next turn, so set it once the current one "
-                    "finishes"
-                ),
             ),
         ),
     ),
@@ -318,11 +223,6 @@ DOCS: dict[str, ToolDoc] = {
             "rewind marker that implements it."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, its workspace is unavailable, or you hold no access to it",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -348,14 +248,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="{session_id: sess-3f9a1c8d2b7e, to_seq: 7, marker_seq: 31}",
             ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"to_seq": 0},
-                },
-                returns="error validation-error: to_seq must be at least 1",
-            ),
         ),
     ),
     "restart_session": ToolDoc(
@@ -377,11 +269,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, or you hold no access to it (a stranger reads like an unknown one)",
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the session is not ENDED, it ended in a way that cannot be "
@@ -398,17 +285,6 @@ DOCS: dict[str, ToolDoc] = {
                     "body": {"input": "Pick up where we left off."},
                 },
                 returns="the re-opened session row (status: created, the wake queued)",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-running",
-                    "body": {},
-                },
-                returns=(
-                    "error conflict: session 'sess-running' is not ENDED (status "
-                    "running); reset only re-opens ended sessions"
-                ),
             ),
         ),
     ),
@@ -429,14 +305,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="204: nothing; the session is gone.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session on that workspace, or you hold no access to "
-                    "it (a stranger reads like an unknown one)"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the session is RUNNING and force is not set: cancel it first",
             ),
@@ -449,17 +317,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-3f9a1c8d2b7e"},
                 returns="204 (the session is deleted)",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-running",
-                    "force": False,
-                },
-                returns=(
-                    "error conflict: session 'sess-running' is RUNNING; cancel it "
-                    "first, or pass force=true to evict it"
-                ),
             ),
         ),
     ),
@@ -476,17 +333,6 @@ DOCS: dict[str, ToolDoc] = {
             "session you name. " + _FULL
         ),
         returns="204: nothing; the steer will not run.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such session, it is on another workspace, the pending "
-                    "message does not exist or belongs to another session (a "
-                    "stranger reads like an unknown one)"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the session's workspace"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -495,18 +341,6 @@ DOCS: dict[str, ToolDoc] = {
                     "pending_id": "sess-3f9a1c8d2b7e:pending:2026-12-04T10:00:00:0",
                 },
                 returns="204 (the queued steer is dropped)",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "pending_id": "sess-other:pending:2026-12-04T10:00:00:0",
-                },
-                returns=(
-                    "error not-found: Pending message "
-                    "'sess-other:pending:2026-12-04T10:00:00:0' does not exist on "
-                    "session 'sess-3f9a1c8d2b7e'"
-                ),
             ),
         ),
     ),
