@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from primer.bus.scheduler_tasks import _BackgroundTask, _iter_parks
+from primer.bus.scheduler_tasks import _BackgroundTask, _iter_waits
 from primer.bus.ws_watch_probe import Change, WatchProbe
 from primer.int.coordinator import ROLE_WATCHER_MANAGER
 from primer.int.event_bus import EventBus
@@ -170,7 +170,7 @@ class WatcherManager(_BackgroundTask):
     """Lifecycle owner for :class:`EventDrivenWatcher` instances.
 
     Each scan: ask the scheduler for ``watch:*`` parks, start watchers for new ones, stop the rest. A watcher that fires
-    publishes the change batch on the event bus under the park's key; the bus listener flips the row to resumable and
+    publishes the change batch on the event bus under the wait's key; the bus listener flips the row to resumable and
     the worker resumes the turn.
     """
 
@@ -322,23 +322,20 @@ class WatcherManager(_BackgroundTask):
 
 
 async def _find_active_watch_parks(scheduler) -> list[dict]:
-    """Return descriptors (``event_key``, ``workspace_id``, ``paths``, ``batch_window_ms``) for sessions parked on
-    ``watch:*`` keys.
+    """Return descriptors (``event_key``, ``workspace_id``, ``paths``, ``batch_window_ms``) for each open
+    ``watch:*`` wait of a parked session, its park's own or one of its tool jobs'.
 
-    Parks in ``parked`` state only: once a row flips to ``resumable`` the manager drops the watcher (the resume rebuilds
+    A park of its own is read in ``parked`` state only: once a row flips to ``resumable`` the manager drops the watcher (the resume rebuilds
     it if the worker re-parks).
     """
     # Parks live in session storage on every backend (the in-memory scheduler keeps none of its own), so one paged read serves both.
-    return [_extract_park_dict(sess) async for sess in _iter_parks(scheduler, "watch:")]
+    return [_extract_park_dict(*wait) async for wait in _iter_waits(scheduler, "watch:")]
 
 
-def _extract_park_dict(sess) -> dict:
-    """Pull the watch-park descriptor out of an in-memory Session."""
-    blob = sess.parked_state or {}
-    yielded = blob.get("yielded") or {}
-    meta = yielded.get("resume_metadata") or {}
+def _extract_park_dict(sess, event_key: str, meta: dict) -> dict:
+    """The watch descriptor of one open wait of ``sess``."""
     return {
-        "event_key": sess.parked_event_key,
+        "event_key": event_key,
         "workspace_id": sess.workspace_id,
         "paths": list(meta.get("paths") or []),
         "batch_window_ms": int(

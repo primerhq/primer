@@ -28,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic_core import to_jsonable_python
 
@@ -48,6 +48,7 @@ from primer.model.except_ import NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import SessionStatus
 from primer.storage import raw_generation
+from primer.storage.q import Q
 from primer.worker.yield_runtime import make_timeout_payload
 
 if TYPE_CHECKING:
@@ -1516,6 +1517,29 @@ async def _iter_parks(scheduler: Any, prefix: str):
     )
     async for sess in _page_parked(provider.get_storage(WorkspaceSession), predicate):
         yield sess
+
+
+async def _iter_waits(scheduler: Any, prefix: str):
+    """Yield ``(session, event_key, resume_metadata)`` for each open wait of a parked session whose key starts with ``prefix``.
+
+    A park's own wait is found by its primary key. A park that waits for tool jobs lists their waits on the row, so those
+    parks (marked by ``parked_tool_batches``, which is indexed) are read whatever their key."""
+    async for sess in _iter_parks(scheduler, prefix):
+        if not sess.parked_tool_batches:
+            yield sess, sess.parked_event_key, ((sess.parked_state or {}).get("yielded") or {}).get("resume_metadata") or {}
+    provider = getattr(scheduler, "_storage", None)
+    if provider is None:
+        return
+    from primer.model.workspace_session import WorkspaceSession
+    from primer.session.pending_gates import undecided_pending_gates
+
+    with_jobs = (
+        Q(WorkspaceSession).where_not_null("parked_tool_batches").where_in("parked_status", ["parked", "resumable"]).build()
+    )
+    async for sess in _page_parked(provider.get_storage(WorkspaceSession), with_jobs):
+        for gate in undecided_pending_gates(sess):
+            if (gate["event_key"] or "").startswith(prefix):
+                yield sess, gate["event_key"], gate["resume_metadata"]
 
 
 async def _find_due_timer_keys(session_storage: Storage) -> list[str]:

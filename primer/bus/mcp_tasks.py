@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from primer.access.acting import acting_as
 from primer.access.person import person_from_ref
 from primer.access.tools import user_may_use_toolset
-from primer.bus.scheduler_tasks import _BackgroundTask, _iter_parks
+from primer.bus.scheduler_tasks import _BackgroundTask, _iter_waits
 from primer.common.log import redact_credentials
 from primer.int.coordinator import ROLE_MCP_BRIDGE
 from primer.int.event_bus import EventBus
@@ -196,11 +196,12 @@ def _masked_strings(value: Any) -> Any:
 
 
 async def _find_parked_mcp_task_keys(scheduler) -> list[dict]:
-    """Return descriptors (``event_key``, ``toolset_id``, ``task_id``) for sessions parked on ``mcp_task:*`` keys.
+    """Return descriptors (``event_key``, ``toolset_id``, ``task_id``) for each open ``mcp_task:*`` wait of a
+    parked session, its park's own or one of its tool jobs'.
 
-    Resumable rows are skipped: they were already published once; the worker pool claims them.
+    A resumable park of its own is skipped: it was already published once; the worker pool claims it.
     """
-    return [_extract_mcp_park(sess) async for sess in _iter_parks(scheduler, "mcp_task:")]
+    return [_extract_mcp_park(*wait) async for wait in _iter_waits(scheduler, "mcp_task:")]
 
 
 async def _find_waiting_mcp_task_waits(storage_provider) -> list[dict]:
@@ -233,12 +234,10 @@ async def _find_waiting_mcp_task_waits(storage_provider) -> list[dict]:
     return out
 
 
-def _extract_mcp_park(sess) -> dict:
-    blob = sess.parked_state or {}
-    yielded = blob.get("yielded") or {}
-    meta = yielded.get("resume_metadata") or {}
+def _extract_mcp_park(sess, event_key: str, meta: dict) -> dict:
+    """The MCP task descriptor of one open wait of ``sess``."""
     return {
-        "event_key": sess.parked_event_key,
+        "event_key": event_key,
         "toolset_id": meta.get("toolset_id"),
         "task_id": meta.get("task_id"),
         "person": _run_person(getattr(sess, "turn_person", None), getattr(sess, "initiated_by", None)),
