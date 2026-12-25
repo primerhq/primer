@@ -1,9 +1,6 @@
-"""Resolve / cancel invoker-supplied tool calls for the session surface.
-
-The steer endpoint delegates here so the chat surface and graph parks
-can share the same atomic-validate-then-apply core. The park slot stays
-the execution source of truth; the ``ExternalToolCall`` rows are the
-API-facing record and are kept in lockstep by these helpers.
+"""Resolve / cancel invoker-supplied tool calls for the session surface. The steer endpoint delegates here so the chat
+surface and graph parks can share the same atomic-validate-then-apply core. The park slot stays the execution source of
+truth; the ``ExternalToolCall`` rows are the API-facing record and are kept in lockstep by these helpers.
 """
 
 from __future__ import annotations
@@ -33,18 +30,12 @@ class AlreadyDecidedError(ConflictError):
 
 
 def _pending_targets(session: Any) -> dict[str, tuple[str, str | None]]:
-    """Map tool_call_id -> (event_key, call row id) for every external call
-    parked on this session (single-agent park OR graph checkpoint entries).
-    The row id is the ``external_call_row_id`` the pending entry names
-    (``None`` for an entry that names none).
-
-    01a0518f: two concurrent fan-out siblings can share a raw provider
-    tool_call_id; this dict collapses to whichever entry is written last,
-    same as ``apply_tool_results``'s own ``rows``/``targets`` matching
-    below (the ``ExternalToolResultIn`` wire contract has no other field
-    to disambiguate - a full fix needs the delivered external id scoped
-    and mapped back to the raw id server-side, tracked as a follow-up).
-    Logged here so a real collision is visible instead of silent.
+    """Map tool_call_id -> (event_key, call row id) for every external call parked on this session (single-agent park OR
+    graph checkpoint entries). The row id is the ``external_call_row_id`` the pending entry names (``None`` for an entry
+    that names none). Two concurrent fan-out siblings can share a raw provider tool_call_id; this dict collapses to
+    whichever entry is written last, same as ``apply_tool_results``'s own ``rows``/``targets`` matching below (the
+    ``ExternalToolResultIn`` wire contract has no other field to disambiguate). Logged here so a real collision is
+    visible instead of silent.
     """
     out: dict[str, tuple[str, str | None]] = {}
     if getattr(session, "parked_status", None) not in ("parked", "resumable"):
@@ -133,24 +124,16 @@ async def apply_tool_results(
     storage_provider: Any = None,
     by: Any = None,
 ) -> int:
-    """Validate ALL ids, then wake each matched park. 409-atomic. ``by`` (the submitter) becomes the resumed turn's person, as a steer's.
-
-    Raises :class:`ConflictError` before any state change if ANY id is
-    unknown or already resolved: a call whose pending entry names a row
-    that is no longer pending is resolved, whatever other pending row
-    shares its raw id. Returns the number of applied results.
-
-    Each result first takes the park through the guarded flip
-    (:func:`durably_wake_session`), the transition the yield cancel uses
-    too, so the first decision wins (GS-6). Only a result the park took
-    marks its row ``completed``; one the park refused (a cancel or another
-    result decided it after the validation) writes nothing and the call
-    ends with :class:`AlreadyDecidedError` (results applied before it in
-    the same request stay applied). The row write is the guarded
-    :func:`resolve_external_row`, so a row that left ``pending`` meanwhile
-    keeps the status it reached. The row is the one the pending entry
-    names (its ``external_call_row_id``), not whichever pending row of the
-    raw id the lookup kept.
+    """Validate ALL ids, then wake each matched park. 409-atomic. ``by`` (the submitter) becomes the resumed turn's
+    person, as a steer's. Raises :class:`ConflictError` before any state change if ANY id is unknown or already
+    resolved: a call whose pending entry names a row that is no longer pending is resolved, whatever other pending row
+    shares its raw id. Returns the number of applied results. Each result first takes the park through the guarded flip
+    (:func:`durably_wake_session`), the transition the yield cancel uses too, so the first decision wins (GS-6). Only a
+    result the park took marks its row ``completed``; one the park refused (a cancel or another result decided it after
+    the validation) writes nothing and the call ends with :class:`AlreadyDecidedError` (results applied before it in the
+    same request stay applied). The row write is the guarded :func:`resolve_external_row`, so a row that left
+    ``pending`` meanwhile keeps the status it reached. The row is the one the pending entry names (its
+    ``external_call_row_id``), not whichever pending row of the raw id the lookup kept.
     """
     targets = _pending_targets(session)
     rows, pending_ids = await _rows_by_tcid(call_storage, session_id=session.id)
@@ -246,22 +229,13 @@ async def cancel_pending_external(
     tool_call_ids: Collection[str] | None = None,
     created_before: datetime | None = None,
 ) -> list[str]:
-    """Cancel the owner's pending rows; return the tool_call_ids cancelled.
-
-    Each row is cancelled by the guarded :func:`resolve_external_row`, so
-    a row that left ``pending`` in the meantime (its result landed, or
-    another cancel or the lazy timeout won) keeps its status and is not
-    in the returned list: the list holds exactly the ids whose
-    ``cancelled`` write landed.
-
-    ``tool_call_ids`` restricts the cancel to those calls. ``created_before``
-    (an aware datetime; a naive one raises ``ValueError`` before anything
-    is read) restricts it to rows created strictly earlier, compared in
-    Python; a row with no ``created_at`` is then spared.
-
-    Row-side only: waking the park with the synthetic cancelled payload
-    (so the turn resumes and pairs the call) is the caller's job, via
-    the same wake helpers the results path uses.
+    """Cancel the owner's pending rows; return the tool_call_ids cancelled. Each row is cancelled by the guarded
+    :func:`resolve_external_row`, so a row that left ``pending`` in the meantime keeps its status and is not in the
+    returned list: the list holds exactly the ids whose ``cancelled`` write landed. ``tool_call_ids`` restricts the
+    cancel to those calls. ``created_before`` (an aware datetime; a naive one raises ``ValueError`` before anything is
+    read) restricts it to rows created strictly earlier, compared in Python; a row with no ``created_at`` is then
+    spared. Row-side only: waking the park with the synthetic cancelled payload (so the turn resumes and pairs the call)
+    is the caller's job, via the same wake helpers the results path uses.
     """
     if created_before is not None and created_before.utcoffset() is None:
         raise ValueError(

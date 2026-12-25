@@ -1,12 +1,10 @@
-"""What a decision says about WHICH gate it answers (console review C-033, ticket 01a11f52-9d98).
-
-The REST respond routes (``primer.api.gate_fence``) and the channel inbox share three things, kept here so neither layer imports the other:
-
-* :class:`StaleGateError`, raised for a decision that names a gate which is no longer the pending one (the REST face is a 409 ``approval_stale``);
-* :func:`gate_token_matches`, how a token is judged against the pending gate's id. A full id (32 hex characters) must be equal; a platform that can
-  carry only a prefix (Discord's 100-character custom id) sends the first :data:`SHORT_GATE_TOKEN_LEN`, which matches by prefix;
-* :func:`count_gate_token`, the ``gate_respond_total{kind,gate_token}`` counter and the one INFO line for a decision that named none (a client that
-  predates the token), so the flip to refusing those can be scheduled once the count is zero.
+"""What a decision says about WHICH gate it answers. The REST respond routes (``primer.api.gate_fence``) and the channel
+inbox share three things, kept here so neither layer imports the other: :class:`StaleGateError`, raised for a decision
+that names a gate which is no longer the pending one (the REST face is a 409 ``approval_stale``);
+:func:`gate_token_matches`, how a token is judged against the pending gate's id: a full id (32 hex characters) must be
+equal, a platform that can carry only a prefix sends the first :data:`SHORT_GATE_TOKEN_LEN`, which matches by prefix;
+:func:`count_gate_token`, the ``gate_respond_total{kind,gate_token}`` counter and the one INFO line for a decision that
+named none (a client that predates the token), so the flip to refusing those can be scheduled once the count is zero.
 """
 
 from __future__ import annotations

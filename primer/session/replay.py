@@ -1,21 +1,10 @@
-"""Read-time reconstruction of what a session log currently shows.
-
-The log is append-only: compaction and rewind never delete a line, they
-append a marker describing what a reader should now see. That keeps the
-event history intact for audit while letting the conversation be folded
-or cut back.
-
-Visibility is therefore computed, not stored. Walk the log in append
-order maintaining a visible set:
-
-* a ``compaction_marker`` folds everything CURRENTLY visible before it
-  into itself, so the marker stands in for the span it summarises;
-* a ``rewind_marker`` drops every currently visible row whose seq is
-  greater than its ``to_seq``.
-
-Both rules act on the visible set rather than on raw file order, which
-is what makes them compose. Rewind, continue, rewind again nests
-correctly, and a compaction that lived inside a rewound span stays
+"""Read-time reconstruction of what a session log currently shows. The log is append-only: compaction and rewind never
+delete a line, they append a marker describing what a reader should now see. That keeps the event history intact for
+audit while letting the conversation be folded or cut back. Visibility is therefore computed, not stored. Walk the log
+in append order maintaining a visible set: a ``compaction_marker`` folds everything CURRENTLY visible before it into
+itself, so the marker stands in for the span it summarises; a ``rewind_marker`` drops every currently visible row whose
+seq is greater than its ``to_seq``. Both rules act on the visible set rather than on raw file order, which is what makes
+them compose: rewind, continue, rewind again nests correctly, and a compaction that lived inside a rewound span stays
 hidden instead of resurfacing as an orphan summary.
 """
 
@@ -47,12 +36,9 @@ def _parse(raw_lines: list[str]) -> list[dict[str, Any]]:
 
 
 def visible_records(raw_lines: list[str]) -> list[dict[str, Any]]:
-    """Return the records a reader should currently see, in seq order.
-
-    Structural markers are consumed by the walk and never returned:
-    a rewind marker is an instruction, not content. A compaction marker
-    IS returned, because it carries the summary standing in for the
-    span it folded.
+    """Return the records a reader should currently see, in seq order. Structural markers are consumed by the walk and
+    never returned: a rewind marker is an instruction, not content. A compaction marker IS returned, because it carries
+    the summary standing in for the span it folded.
     """
     visible: list[dict[str, Any]] = []
     for rec in _parse(raw_lines):

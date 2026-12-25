@@ -1,14 +1,12 @@
-"""Applying a binding switch that was requested while a turn was running.
-
-A running turn owns its binding, so a switch cannot take effect the moment it is asked for. It is queued on the row and
-applied at the next drain checkpoint, before any queued steer is realized, so a follow-up that was waiting behind the
-turn runs under the INCOMING binding. Every caller funnels through :func:`apply_binding_switch`, so the epoch bump, the
-re-snapshot and the attribution marker are written in exactly one place and cannot drift apart.
-
-The switch is one protocol for every caller, under ``session_lifecycle_lock`` (held by the CALLER: this module never
-takes the non-reentrant lock): RESERVE the marker's seq with a guarded ``patch_if``, append the marker with the reserved
-seq, then ONE fenced ``patch_if`` of the binding fields. A rejected reservation writes nothing; the old whole-row write
-from a stale read repeated a seq a steer had just taken and erased the steer's ``last_seq`` and armed turn.
+"""Applying a binding switch that was requested while a turn was running. A running turn owns its binding, so a switch
+cannot take effect the moment it is asked for. It is queued on the row and applied at the next drain checkpoint, before
+any queued steer is realized, so a follow-up that was waiting behind the turn runs under the INCOMING binding. Every
+caller funnels through :func:`apply_binding_switch`, so the epoch bump, the re-snapshot and the attribution marker are
+written in exactly one place and cannot drift apart. The switch is one protocol for every caller, under
+``session_lifecycle_lock`` (held by the CALLER: this module never takes the non-reentrant lock): RESERVE the marker's
+seq with a guarded ``patch_if``, append the marker with the reserved seq, then ONE fenced ``patch_if`` of the binding
+fields. A rejected reservation writes nothing; the old whole-row write from a stale read repeated a seq a steer had just
+taken and erased the steer's ``last_seq`` and armed turn.
 """
 
 from __future__ import annotations

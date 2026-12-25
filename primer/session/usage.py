@@ -1,13 +1,8 @@
-"""Per-session token accounting, folded from the record ledger.
-
-The DONE records already carry a usage envelope, so they are the
-ledger. Keeping a counter column on the row would add a second source
-of truth that has to be reconciled on every rewind and compaction.
-
-Folding the VISIBLE set instead means both come out right for free:
-rewound turns stop counting, and a compaction folds the usage of the
-turns it replaced along with their text. A counter column could express
-neither without a compensating write.
+"""Per-session token accounting, folded from the record ledger. The DONE records already carry a usage envelope, so they
+are the ledger. Keeping a counter column on the row would add a second source of truth that has to be reconciled on
+every rewind and compaction. Folding the VISIBLE set instead means both come out right for free: rewound turns stop
+counting, and a compaction folds the usage of the turns it replaced along with their text. A counter column could
+express neither without a compensating write.
 """
 
 from __future__ import annotations
@@ -23,18 +18,16 @@ _DONE = SessionMessageKind.DONE.value
 
 @dataclass(frozen=True)
 class SessionUsage:
-    """Token totals, and the turn and model-call counts, for what is currently visible in a session.
-
-    ``turns`` is the number of turns IN VIEW: the visible records that end a turn by the shared rule
-    (:class:`primer.session.terminals.TurnWindowScanner`: a failed turn is one, however many error records it wrote), so it equals the trace's turn ordinals. A compaction folds the turns it
-    replaced away and a rewind drops the rewound ones, so after either it is NOT the session's lifetime count (that is the
-    row's ``turn_no``). A ``done`` followed by the ``cancelled`` of a Stop that landed after the model finished counts as two,
-    exactly as the trace splits it into two windows.
-
-    ``model_calls`` is the number of visible ``done`` records: every model call, tool rounds and delegated (subagent) runs
-    included, a graph node's too, but not the graph's own end (:func:`primer.session.terminals.is_graph_end`: it ends the run, it calls no model).
-    It is the population ``total_*`` and ``last_*`` are folded over (a ``done`` with no usage envelope still counts).
-    Before 01a1138d this number was reported as ``turns``.
+    """Token totals, and the turn and model-call counts, for what is currently visible in a session. ``turns`` is the
+    number of turns IN VIEW: the visible records that end a turn by the shared rule
+    (:class:`primer.session.terminals.TurnWindowScanner`: a failed turn is one, however many error records it wrote), so
+    it equals the trace's turn ordinals. A compaction folds the turns it replaced away and a rewind drops the rewound
+    ones, so after either it is NOT the session's lifetime count (that is the row's ``turn_no``). A ``done`` followed by
+    the ``cancelled`` of a Stop that landed after the model finished counts as two, exactly as the trace splits it into
+    two windows. ``model_calls`` is the number of visible ``done`` records: every model call, tool rounds and delegated
+    (subagent) runs included, a graph node's too, but not the graph's own end
+    (:func:`primer.session.terminals.is_graph_end`: it ends the run, it calls no model). It is the population
+    ``total_*`` and ``last_*`` are folded over (a ``done`` with no usage envelope still counts).
     """
 
     turns: int = 0
@@ -81,12 +74,12 @@ def session_usage(raw_lines: list[str]) -> SessionUsage:
 
 
 class UsageFold:
-    """:func:`session_usage` as state that goes on from where it stopped: feed it the lines appended since, in file order.
-
-    ``visible_records`` is a walk in file order, so for a log that only gains lines the fold is additive; a compaction marker replaces everything
-    before it (the fold starts over at the marker), and a rewind marker cannot be undone from totals: :meth:`feed` then returns False and
-    the caller folds the whole log with :func:`session_usage`. ``consumed`` and ``guard`` are the reader's bookkeeping (bytes of the log folded
-    so far and the last bytes of them, to tell that the log still starts with what was folded).
+    """:func:`session_usage` as state that goes on from where it stopped: feed it the lines appended since, in file
+    order. ``visible_records`` is a walk in file order, so for a log that only gains lines the fold is additive; a
+    compaction marker replaces everything before it (the fold starts over at the marker), and a rewind marker cannot be
+    undone from totals: :meth:`feed` then returns False and the caller folds the whole log with :func:`session_usage`.
+    ``consumed`` and ``guard`` are the reader's bookkeeping (bytes of the log folded so far and the last bytes of them,
+    to tell that the log still starts with what was folded).
     """
 
     def __init__(self) -> None:

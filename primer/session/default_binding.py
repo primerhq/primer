@@ -1,13 +1,7 @@
-"""Resolving the binding a session starts on.
-
-Naming an agent at create time stops being mandatory: a session created
-without one runs the system default, which is what lets someone open
-the console and simply start talking.
-
-With no default configured the create is REJECTED rather than resolved
-to whichever agent happens to exist. Guessing there is how a workspace
-ends up running something nobody chose, and the failure is trivially
-fixable by configuring the default.
+"""Resolving the binding a session starts on. Naming an agent at create time stops being mandatory: a session created
+without one runs the system default, which is what lets someone open the console and simply start talking. With no
+default configured the create is REJECTED rather than resolved to whichever agent happens to exist. Guessing there is
+how a workspace ends up running something nobody chose, and the failure is trivially fixable by configuring the default.
 """
 
 from __future__ import annotations

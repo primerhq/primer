@@ -1,17 +1,11 @@
-"""The stored wait's core functions (non-blocking waits, Task 1).
-
-A wait is stored by ``create_wait`` when a tool's yield detaches instead of
-parking the turn (Task 2's engine decision); ``fire_wait`` fires it exactly
-once - one conditional write ``waiting -> fired|timed_out`` - runs the tool's
-resume hook the way the park resume does, and delivers the result to the
-session as a machine message through ``deliver_steer``. ``fire_waits_for_key``
-is what the wake routes call (Task 3); ``cancel_wait``/``drop_session_waits``
-end waits without a message; ``list_waits`` reads a session's waits.
-
-Delivery follows the wake path's own refusals: a session ended as ``cancelled``
-(or an end that is not restartable) refuses a machine message, so such a wait
-ends ``cancelled`` with the reason and is never retried; any other delivery
-failure leaves ``delivered`` False for the sweeper's retry (Task 3).
+"""The stored wait's core functions (non-blocking waits, Task 1). A wait is stored by ``create_wait`` when a tool's
+yield detaches instead of parking the turn (Task 2's engine decision); ``fire_wait`` fires it exactly once - one
+conditional write ``waiting -> fired|timed_out`` - runs the tool's resume hook the way the park resume does, and
+delivers the result to the session as a machine message through ``deliver_steer``. ``fire_waits_for_key`` is what the
+wake routes call (Task 3); ``cancel_wait``/``drop_session_waits`` end waits without a message; ``list_waits`` reads a
+session's waits. Delivery follows the wake path's own refusals: a session ended as ``cancelled`` (or an end that is not
+restartable) refuses a machine message, so such a wait ends ``cancelled`` with the reason and is never retried; any
+other delivery failure leaves ``delivered`` False for the sweeper's retry (Task 3).
 """
 
 from __future__ import annotations
@@ -126,21 +120,16 @@ def wait_message_text(wait: SessionWait, result: Any, *, timed_out: bool) -> str
 
 
 async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_out: bool) -> bool:
-    """Fire one wait: the conditional write ``waiting -> fired|timed_out``
-    storing the raw payload (None for a timeout fire: the timeout is the
-    row's state and stamps) - False when another firing won, the only
-    single-winner gate, so the resume hook, user code for a Python-toolset
-    or MCP resume, runs exactly once - then the hook, then the hook's
-    result stored in a second write, then the delivery. The hook runs the
-    way the park resume builds it (``primer/worker/session_resume_coordinator``):
-    the tool's registered hook, the resume metadata, the payload (or
-    ``YieldTimeout`` when the deadline fired) and a ``ResumeContext`` naming
-    the call, with ``resolve_provider`` from ``WaitDeps`` (the app's
-    provider registry) - a hook that needs it gets it, and one that does
-    not may say so, as ``ResumeContext`` allows. The result is a second
-    write after the hook: a crash between the two writes loses only the
-    result, and the retry re-runs the hook with the stored payload rather
-    than guessing."""
+    """Fire one wait: the conditional write ``waiting -> fired|timed_out`` storing the raw payload (None for a timeout
+    fire: the timeout is the row's state and stamps) - False when another firing won, the only single-winner gate, so
+    the resume hook, user code for a Python-toolset or MCP resume, runs exactly once - then the hook, then the hook's
+    result stored in a second write, then the delivery. The hook runs the way the park resume builds it
+    (``primer/worker/session_resume_coordinator``): the tool's registered hook, the resume metadata, the payload (or
+    ``YieldTimeout`` when the deadline fired) and a ``ResumeContext`` naming the call, with ``resolve_provider`` from
+    ``WaitDeps`` - a hook that needs it gets it, and one that does not may say so, as ``ResumeContext`` allows. The
+    result is a second write after the hook: a crash between the two writes loses only the result, and the retry re-runs
+    the hook with the stored payload rather than guessing.
+    """
     from primer.model.yield_ import YieldTimeout
     from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
 
@@ -196,18 +185,14 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
 
 
 async def deliver_wait(deps: WaitDeps, wait: SessionWait, result: Any, *, timed_out: bool) -> None:
-    """Deliver a fired wait's result to its session as a machine message
-    (``human_intent=False``): an idle session starts its turn with it, a busy
-    one takes it at its next round, an ended one reopens unless the wake path
-    refuses. A refusal the wake path makes for every machine message (a
-    session ended as ``cancelled``, an end that is not restartable) ends the
-    wait ``cancelled`` with the reason - never retried. Any other failure
-    leaves ``delivered`` False for Task 3's retry.
-
-    ``deliver_steer`` answers a refusal as an outcome, not an exception (the
-    steer route remaps it for its own caller), so the delivery is read from
-    the outcome: ``woken``/``queued`` delivered, ``missing`` with a conflict
-    is the reopen refusal, everything else is a failure to retry."""
+    """Deliver a fired wait's result to its session as a machine message (``human_intent=False``): an idle session
+    starts its turn with it, a busy one takes it at its next round, an ended one reopens unless the wake path refuses. A
+    refusal the wake path makes for every machine message (a session ended as ``cancelled``, an end that is not
+    restartable) ends the wait ``cancelled`` with the reason - never retried. Any other failure leaves ``delivered``
+    False for Task 3's retry. ``deliver_steer`` answers a refusal as an outcome, not an exception, so the delivery is
+    read from the outcome: ``woken``/``queued`` delivered, ``missing`` with a conflict is the reopen refusal, everything
+    else is a failure to retry.
+    """
     from primer.session.steer_delivery import (
         DELIVERED_MISSING,
         DELIVERED_QUEUED,
@@ -268,14 +253,11 @@ async def deliver_wait(deps: WaitDeps, wait: SessionWait, result: Any, *, timed_
 
 
 async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) -> int:
-    """Fire every waiting wait whose keys include ``event_key``; returns how
-    many this call fired (a wait another caller fired counts as 0).
-
-    The query is the key (``state == waiting`` AND ``event_keys CONTAINS the
-    key``), not a page through the whole waiting set: a firing moves its row
-    out of the waiting filter, so offsetting over the unfiltered set while
-    firing inside the loop skips rows that were never read. The matches are
-    collected first (the filter is stable while nothing fires), then fired.
+    """Fire every waiting wait whose keys include ``event_key``; returns how many this call fired (a wait another caller
+    fired counts as 0). The query is the key (``state == waiting`` AND ``event_keys CONTAINS the key``), not a page
+    through the whole waiting set: a firing moves its row out of the waiting filter, so offsetting over the unfiltered
+    set while firing inside the loop skips rows that were never read. The matches are collected first (the filter is
+    stable while nothing fires), then fired.
     """
     waits = _waits(deps.storage_provider)
     predicate = Predicate(
