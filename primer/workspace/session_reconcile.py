@@ -23,6 +23,7 @@ from primer.events.recorder import recorder_for
 from primer.model.except_ import NotFoundError, PrimerError
 from primer.model.storage import CursorPage, FieldRef, Op, Predicate, Value
 from primer.model.workspace_session import NON_ENDED_STATUSES, SessionStatus, WorkspaceSession
+from primer.session.end_jobs import end_jobs_of_ended_session
 
 if TYPE_CHECKING:
     from primer.int.storage_provider import StorageProvider
@@ -212,6 +213,7 @@ async def reconcile_sessions_to_workspace_lost(
             continue
         if written is not None:
             reconciled += 1
+            await end_jobs_of_ended_session(sp, sess.id)
             if recorder is not None:
                 try:
                     await recorder.emit(

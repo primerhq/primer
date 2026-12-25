@@ -881,7 +881,7 @@ async def cancel_session(
 
                 await publish_session_ended(
                     storage_provider=deps.storage_provider, event_bus=deps.event_bus,
-                    session=ended, ended_reason="cancelled",
+                    session=ended, ended_reason="cancelled", claim_engine=deps.claim_engine,
                 )
                 # Drop the lease -- session is gone, no point claiming it.
                 if deps.claim_engine is not None:

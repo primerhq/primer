@@ -610,7 +610,7 @@ async def delete_session(
 
             event_id = await publish_session_ended(
                 storage_provider=storage_provider, event_bus=event_bus, session=s,
-                ended_reason="force_deleted",
+                ended_reason="force_deleted", claim_engine=engine,
             )
             if event_id is not None:
                 report_end = ("force_deleted", event_id)
@@ -631,7 +631,7 @@ async def delete_session(
 
             event_id = await publish_session_ended(
                 storage_provider=storage_provider, event_bus=event_bus, session=s,
-                ended_reason="cancelled",
+                ended_reason="cancelled", claim_engine=engine,
             )
             if event_id is not None:
                 report_end = ("cancelled", event_id)

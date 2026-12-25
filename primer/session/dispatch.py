@@ -68,6 +68,7 @@ from primer.model.turn_log import (
 from primer.model.yield_ import CANCEL_REASON_PREEMPTED, YIELD_KIND_PREFIXES, ToolWaitPark, YieldToWorker
 from primer.authz import PROFILE_UNUSABLE_CODE, RUN_REFUSED_CODE, RUN_REFUSED_MESSAGE, ProfileUnusable, RunRefused
 from primer.session.autonomy import session_is_autonomous
+from primer.session.end_jobs import end_jobs_of_ended_session
 from primer.session.enqueue import SessionWakeDeps
 from primer.session.delegation import (
     DelegationRecorder,
@@ -3322,6 +3323,7 @@ async def _publish_terminal(
     """
     session_id = session.id
     if status == SessionStatus.ENDED:
+        await end_jobs_of_ended_session(deps.storage_provider, session_id, claim_engine=getattr(deps, "claim_engine", None))
         await _event_recorder(deps).emit(
             "session.ended",
             workspace_id=session.workspace_id,
@@ -3343,7 +3345,7 @@ async def _publish_terminal(
 
 
 async def publish_session_ended(
-    *, storage_provider: Any, event_bus: Any, session: "WorkspaceSession", ended_reason: str,
+    *, storage_provider: Any, event_bus: Any, session: "WorkspaceSession", ended_reason: str, claim_engine: Any = None,
 ) -> int | None:
     """Land the durable ``session.ended`` for a session end that never passes through a worker's terminal transition.
 
@@ -3358,6 +3360,7 @@ async def publish_session_ended(
     """
     from primer.events.recorder import recorder_for
 
+    await end_jobs_of_ended_session(storage_provider, session.id, claim_engine=claim_engine)
     return await recorder_for(storage_provider, event_bus).emit(
         "session.ended",
         workspace_id=session.workspace_id,
