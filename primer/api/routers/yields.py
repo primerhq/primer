@@ -60,7 +60,6 @@ from primer.model.yield_ import (
     GATE_ID_PATTERN,
     entry_id_of,
     gate_id_of,
-    wake_gate_id_of,
     with_wake_entry,
     with_wake_gate,
     with_wake_park,
@@ -75,8 +74,7 @@ from primer.session.pending_gates import (
     undecided_pending_gates,
 )
 from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs
-from primer.session.responder_attribution import classic_gate_responder_decision
-from primer.session.yields import durably_wake_session
+from primer.session.yields import wake_with_answer
 from primer.worker.yield_runtime import make_cancelled_payload
 
 
@@ -266,7 +264,7 @@ async def _durable_wake(
     best-effort immediate wake: durability is already guaranteed, so a bus
     hiccup must not fail an otherwise-accepted reply.
 
-    Uses :func:`durably_wake_session`, which acts on the flip helper's bool:
+    Uses :func:`wake_with_answer`, which acts on the flip helper's bool:
     a guard-rejected row that is already ``resumable`` gets its claim lease
     re-armed, and a retry of the SAME reply after a half-applied flip (row
     stamped, lease lost) is answered as landed with its lease re-armed,
@@ -278,27 +276,15 @@ async def _durable_wake(
     and the caller answers 202 having changed nothing. Returns True when the
     row holds this reply.
     """
-    decision_person = person_ref(by) if by is not None else None
-    responder_decision = (
-        classic_gate_responder_decision(
-            session,
-            domain=decision_domain,
-            event_key=event_key,
-            gate_id=wake_gate_id_of(payload),
-            payload=payload,
-            person=decision_person,
-        )
-        if decision_domain is not None and decision_person is not None
-        else None
-    )
-    did = await durably_wake_session(
+    did = await wake_with_answer(
         session,
         event_key=event_key,
         payload=payload,
         session_storage=session_storage,
-        engine=engine,  # type: ignore[arg-type]
+        engine=engine,
+        domain=decision_domain,
+        person=person_ref(by) if by is not None else None,
         by=by if decision_domain is None else None,
-        responder_decision=responder_decision,
     )
     if not did:
         if accept_decided:

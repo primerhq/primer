@@ -46,7 +46,7 @@ async def _answer(storage) -> HTTPException:
 
 @pytest.mark.asyncio
 async def test_an_approval_answer_after_a_cancel_flip_names_the_cancel(monkeypatch) -> None:
-    monkeypatch.setattr(tool_approval_mod, "durably_wake_session", _refused_flip)
+    monkeypatch.setattr(tool_approval_mod, "wake_with_answer", _refused_flip)
     exc = await _answer(_Storage(SimpleNamespace(cancel_requested=True)))
     assert exc.status_code == 409
     assert exc.detail["code"] == "already_decided"
@@ -56,7 +56,7 @@ async def test_an_approval_answer_after_a_cancel_flip_names_the_cancel(monkeypat
 
 @pytest.mark.asyncio
 async def test_an_answer_refused_for_another_reason_keeps_the_generic_409(monkeypatch) -> None:
-    monkeypatch.setattr(tool_approval_mod, "durably_wake_session", _refused_flip)
+    monkeypatch.setattr(tool_approval_mod, "wake_with_answer", _refused_flip)
     exc = await _answer(_Storage(SimpleNamespace(cancel_requested=False)))
     assert exc.status_code == 409
     assert exc.detail["code"] == "already_decided"

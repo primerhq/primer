@@ -27,6 +27,7 @@ from primer.session.responder_attribution import (
     AUDIT_ONLY_RESPONDER_DOMAINS,
     ReservationFences,
     ResponderDecision,
+    classic_gate_responder_decision,
 )
 from primer.session.tool_wait_batches import park_has_jobs
 from primer.storage import raw_generation
@@ -583,6 +584,53 @@ async def durably_wake_session(
     )
     await engine.mark_resumable(ClaimKind.SESSION, session.id)
     return did
+
+
+# How many parks a person's answer follows its gate onto before it is refused.
+_ANSWER_ATTEMPTS = 3
+
+
+async def wake_with_answer(
+    session: WorkspaceSession,
+    *,
+    event_key: str,
+    payload: dict[str, Any],
+    session_storage: "Storage[WorkspaceSession]",
+    engine: "ClaimEngine | None",
+    domain: str | None = None,
+    person: "PrincipalRef | None" = None,
+    by: "PrincipalRef | None" = None,
+) -> bool:
+    """:func:`durably_wake_session` for a person's answer to a gate, or their cancel of it; ``domain`` with ``person``
+    records it as their decision. A graph parks again whenever one of its nodes goes on, with its other gates still
+    open, so an answer that read the old park is refused although nobody decided the gate. It is given to the park the
+    row has now while the gate its payload names is open there and the session is not cancelled. False means 409
+    ``already_decided``.
+    """
+    from primer.model.yield_ import gate_id_of, wake_gate_id_of
+    from primer.session.pending_gates import undecided_pending_gates
+
+    gate_id = wake_gate_id_of(payload)
+    for _ in range(_ANSWER_ATTEMPTS):
+        decision = None
+        if domain is not None and person is not None:
+            decision = classic_gate_responder_decision(
+                session, domain=domain, event_key=event_key, gate_id=gate_id, payload=payload, person=person,
+            )
+        did = await durably_wake_session(
+            session, event_key=event_key, payload=payload, session_storage=session_storage, engine=engine,
+            by=by, responder_decision=decision,
+        )
+        if did or gate_id is None:
+            return did
+        fresh = await session_storage.get(session.id)
+        if fresh is None or fresh.cancel_requested or not any(
+            gate["event_key"] == event_key and gate_id_of(gate["resume_metadata"]) == gate_id
+            for gate in undecided_pending_gates(fresh)
+        ):
+            return False
+        session = fresh
+    return False
 
 
 @dataclass

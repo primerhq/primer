@@ -49,9 +49,8 @@ from primer.session.pending_gates import (
     undecided_pending_gates,
 )
 from primer.session.tool_wait_batches import is_tool_wait_park
-from primer.session.responder_attribution import classic_gate_responder_decision
 from primer.model.yield_ import GATE_ID_PATTERN, gate_id_of, with_wake_gate
-from primer.session.yields import durably_wake_session
+from primer.session.yields import wake_with_answer
 from primer.model.storage import OffsetPage, OffsetPageResponse, Op, OrderBy, Predicate
 from primer.storage.q import Q
 from primer.model.tool_approval import (
@@ -320,7 +319,7 @@ async def _publish_decision(
     the row is, and the claim loop admits ``resumable`` rows without any bus.
     The publish that follows is a best-effort immediate wake only.
 
-    Uses :func:`durably_wake_session`, which acts on the flip helper's bool:
+    Uses :func:`wake_with_answer`, which acts on the flip helper's bool:
     a guard-rejected row that is already ``resumable`` gets its claim lease
     re-armed, and a retry of the SAME decision after a half-applied flip (row
     stamped, lease lost) is answered as landed with its lease re-armed, so the
@@ -342,25 +341,14 @@ async def _publish_decision(
         {"decision": body.decision, "reason": body.reason, "decided_by": decided_by},
         gate_id_of(gate.get("resume_metadata")),
     )
-    responder_decision = (
-        classic_gate_responder_decision(
-            sess,
-            domain="tool_approval",
-            event_key=event_key,
-            gate_id=gate_id_of(gate.get("resume_metadata")),
-            payload=payload,
-            person=decided_person,
-        )
-        if decided_person is not None
-        else None
-    )
-    did = await durably_wake_session(
+    did = await wake_with_answer(
         sess,
         event_key=event_key,
         payload=payload,
         session_storage=session_storage,
         engine=engine,
-        responder_decision=responder_decision,
+        domain="tool_approval",
+        person=decided_person,
     )
     if not did:
         # The gate already holds a decision (or the park moved on): this one was not applied, so nothing is recorded or published. Recording it
