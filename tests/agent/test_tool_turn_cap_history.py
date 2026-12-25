@@ -1,14 +1,12 @@
 """Hitting ``max_tool_turns`` must leave a history a provider will accept.
 
-The loop appends the assistant message (with its tool_use) BEFORE checking the cap, and used to return
-at the cap without dispatching it, so ``_run_loop`` persisted a history ending in a tool_use that no
-tool_result answers. Anthropic then rejects every later request with a 400 (``tool_use`` ids without
-matching ``tool_result`` blocks) and OpenAI chat rejects an assistant ``tool_calls`` that no tool message
-follows: the session is wedged, and since it is not an overflow nothing recovers.
+The loop appends the assistant message (with its tool_use) BEFORE checking the cap, and used to return at the cap
+without dispatching it, so ``_run_loop`` persisted a history ending in a tool_use that no tool_result answers. Anthropic
+then rejects every later request with a 400 and OpenAI chat rejects an assistant ``tool_calls`` that no tool message
+follows: the session is wedged, and nothing recovers it.
 
-The undispatched calls are now answered with a synthetic ERROR tool_result ("not executed: tool-turn cap
-reached"). That keeps the model informed (the alternative, dropping the tool_use, would let it believe
-it never asked), and the same result is yielded as an event, so the durable log is paired too.
+The undispatched calls are now answered with a synthetic ERROR tool_result ("not executed: tool-turn cap reached"), and
+the same result is yielded as an event, so the durable log is paired too.
 """
 
 from __future__ import annotations

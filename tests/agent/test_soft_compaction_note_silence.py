@@ -1,16 +1,10 @@
-"""The soft-compaction note stops once a context edit frees nothing (the
-unbounded-loop finding, owner ruling 2026-12-10: option 1, "stop the nagging").
+"""The soft-compaction note stops once a context edit frees nothing.
 
-The loop re-prompts after every tool round, a refused ``ctx__`` dispatch among
-them (the scripted fn3 model in tests/agent/test_soft_compaction_steer_overflow.py
-is re-asked whatever the round's outcome), so a model that repeats a failing
-context edit re-crosses the soft trigger on every round and the note nags it
-again and again, one model call per round. The ruling: within a turn, once a
-context edit frees nothing (it is refused, or the estimate after it is not
-lower than before it), the guard stops adding the note for the rest of that
-turn; a successful edit that frees context keeps the note's normal behaviour;
-nothing ends the turn (no breaker, no cap), and the next turn starts with the
-note armed again (the guard is constructed per turn).
+The loop re-prompts after every tool round, so a model that repeats a failing context edit re-crosses the soft trigger
+on every round and the note nags it again and again, one model call per round. The rule: within a turn, once a context
+edit frees nothing (it is refused, or the estimate after it is not lower than before it), the guard stops adding the
+note for the rest of that turn; a successful edit that frees context keeps the note's normal behaviour; nothing ends the
+turn, and the next turn starts with the note armed again (the guard is constructed per turn).
 """
 
 from __future__ import annotations

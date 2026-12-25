@@ -1,26 +1,15 @@
-"""Context-overflow recovery on the real executor and a real workspace: what it did, and what it does now.
+"""Context-overflow recovery on the real executor and a real workspace.
 
-When a turn's own LLM call is rejected as a context overflow, ``invoke`` force-compacts and replays. The
-characterisation tests of #318 pinned the old behaviour as limitations (tools run again, nothing recorded on a
-second overflow, a summariser overflow failing the turn); these tests pin the recovery that replaced it:
+When a turn's own LLM call is rejected as a context overflow, ``invoke`` force-compacts and replays. These tests pin the
+recovery:
 
-* the replay CONTINUES the turn: the rounds the rejected attempt completed are folded into the history the
-  compaction works on (reduced, with ALREADY RAN placeholders) and written by its marker, so no tool runs twice
-  and the record shows each executed call once. A REACTIVE model (it emits a tool call only while no result for
-  it is in its prompt) is what can tell this from a replay that starts over: a scripted one replays its list
-  whatever it is asked;
+* the replay CONTINUES the turn: the rounds the rejected attempt completed are folded into the history the compaction
+  works on (reduced, with ALREADY RAN placeholders) and written by its marker, so no tool runs twice;
 * the turn keeps its ``max_tool_turns`` budget across the replay;
-* ONE chokepoint persists a turn's completed rounds on every exit that is not a park or a normal finish, in the
-  reduced form the model last saw: a second overflow, a replay that fails otherwise, a failure of the first
-  attempt, the generator closed, a hard cancel. The raw output stays in the event log; persisting it raw would
-  let the next turn overflow on it again;
-* a second overflow ends the turn with ``ContextOverflowUnrecoverable`` (typed code and extensions);
-* steers written while the compaction ran are in the replay's input;
-* a compaction marker takes its seq from the turn's event-log writer when there is one.
-
-(The overflow classifier and the cap results of ``max_tool_turns`` are other units: tasks 01a108b1-2480 and
-01a108b1-47d7. The summariser's own overflow is recovered inside the compaction, and is covered by
-``test_summariser_overflow_recovery.py``.)
+* ONE chokepoint persists a turn's completed rounds on every exit that is not a park or a normal finish, in the reduced
+  form the model last saw;
+* a second overflow ends the turn with ``ContextOverflowUnrecoverable``;
+* steers written while the compaction ran are in the replay's input.
 """
 
 from __future__ import annotations
@@ -1520,10 +1509,10 @@ class TestAHardCancelDuringTheMarkerCommit:
         """One turn whose marker commit runs inside the real lock and the cancels a worker delivers, in order.
 
         ``cancels`` is ``[(seconds to wait first, reason or None), ...]``, sent until the turn has ended. ``commit`` is
-        ``hangs`` (never finishes until the test is over), ``lands`` or ``fails`` (released ``release_after`` seconds after
-        the first cancel). Returns the exception the turn ended with (None if it was still running 4s after the last
-        cancel), the seconds from the last cancel sent to the end of the turn, the history once the commit has had time to
-        finish, the markers, and the executor's compacting flag."""
+        ``hangs``, ``lands`` or ``fails`` (released ``release_after`` seconds after the first cancel). Returns the
+        exception the turn ended with, the seconds from the last cancel sent to the end of the turn, the history once
+        the commit has had time to finish, the markers, and the executor's compacting flag.
+        """
         import primer.agent.base as base
 
         monkeypatch.setattr(base, "_MARKER_COMMIT_GRACE_S", grace)
@@ -1649,11 +1638,11 @@ class TestAHardCancelDuringTheMarkerCommit:
     ) -> None:
         """The path where only the sticky flag protects the history. A steer arrives while the summariser runs, so it is
         deferred (the compaction window is open). The lost lease is delivered AS the marker commit completes, so the
-        handler finds the commit done and the ``finally`` really does close the window, which applies the deferred steer
-        through ``commit_state``; the drain timeout's cancel lands there and replaces the exception. Without
+        handler finds the commit done and the ``finally`` closes the window, which applies the deferred steer through
+        ``commit_state``; the drain timeout's cancel lands there and replaces the exception. Without
         ``record.lease_lost`` the chokepoint sees a plain cancel and writes the rounds after the marker already holds
-        them: every tool id twice, written by a worker that no longer owns the session. Parametrized so both places
-        that set the flag (the first cancel and the one that arrives while an earlier one waits) are pinned."""
+        them: every tool id twice, written by a worker that no longer owns the session.
+        """
         from primer.model.yield_ import CANCEL_REASON_PREEMPTED as LOST
 
         backend, workspace, session = await open_session(tmp_path)

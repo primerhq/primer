@@ -1,10 +1,7 @@
-"""invoke_one helper — Spec §9.
+"""``invoke_one`` is the dispatch + metrics tail of ``ToolExecutionManager._execute_inner``.
 
-The MCP server endpoint calls tools directly without an agent context, so
-``invoke_one`` extracts only the dispatch + metrics tail of
-``ToolExecutionManager._execute_inner``: no per-agent allowlist, no
-approval gate, no workspace-tool branch. These tests pin down that
-behavioural contract.
+The MCP server endpoint calls tools directly without an agent context: no per-agent allowlist, no approval gate, no
+workspace-tool branch. These tests pin that contract.
 """
 
 from __future__ import annotations

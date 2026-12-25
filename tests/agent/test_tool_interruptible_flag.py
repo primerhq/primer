@@ -1,4 +1,4 @@
-"""The ``interruptible`` flag (stop slice B1): which tool calls a Stop may CANCEL.
+"""The ``interruptible`` flag: which tool calls a Stop may CANCEL.
 
 A tool that is not interruptible (a file write: cancelling it releases the scope lock while its background thread still
 writes, so a concurrent edit can lose an update) is waited for on a Stop instead of cancelled. The flag lives where each

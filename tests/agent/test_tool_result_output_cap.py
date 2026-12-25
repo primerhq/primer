@@ -1,26 +1,13 @@
-"""Review 2026-11-23 findings 2.6 + 5.4: every tool result the model sees
-must fit the 50 KiB / 2000-line envelope.
+"""Every tool result the model sees must fit the 50 KiB / 2000-line envelope.
 
-Toolset results (MCP and internal) previously had no cap at all, and the
-workspace cap was skipped when the tool itself reported ``truncated``
-(a partial read of a 3,000-line file with 10 KiB lines returned 20 MB).
-The cap sits at the single point in ``ToolExecutionManager`` every
-result passes through (``_execute``), reuses the existing constants,
-spills to the session's tmp cache when a session is bound, and reduces
-to a byte-bounded head and tail otherwise. A preview is bounded in BYTES
-as well as lines (a single 5 MiB line must not become the whole preview).
+Toolset results (MCP and internal) had no cap at all, and the workspace cap was skipped when the tool itself reported
+``truncated``. The cap sits at the single point in ``ToolExecutionManager`` every result passes through (``_execute``),
+reuses the existing constants, spills to the session's tmp cache when a session is bound, and reduces to a byte-bounded
+head and tail otherwise. A preview is bounded in BYTES as well as lines.
 
-Round 1 (review 2026-11-23, 2.6 round 1):
-
-* error results are capped with the SAME head+tail/spill treatment (a
-  megabyte of error text is as much context as one of output), keeping
-  ``error=True`` -- round 0 left them raw and its rebuild flipped the
-  flag to ``False``;
-* a workspace tool that bounded its own output (read/exec self-cap to
-  ``TOOL_RESULT_CAP_BYTES``, ``truncated=True``) opts out WITH a hard
-  ceiling (2 x the tool budget + 4 KiB): re-capping would spill what the
-  tool deliberately kept (read's window note, exec's stderr tail);
-  anything above the ceiling is capped whatever the flag says.
+* error results are capped with the SAME head+tail/spill treatment, keeping ``error=True``;
+* a workspace tool that bounded its own output (``truncated=True``) opts out WITH a hard ceiling (2 x the tool budget +
+  4 KiB): anything above the ceiling is capped whatever the flag says.
 """
 
 from __future__ import annotations
@@ -45,9 +32,7 @@ _SYSTEM = PrincipalRef(type="system", id="test", display="test", source="local")
 NOTES = "[the tool succeeded but the output was truncated]"
 NOTES_ERROR = "[the tool failed and the error output was truncated]"
 
-#: The self-capped opt-out ceiling: 2 x the tool's own budget + room for
-#: its truncation note (the reviewer's formula, review 2026-11-23, 2.6
-#: round 1).
+#: The self-capped opt-out ceiling: 2 x the tool's own budget + room for its truncation note.
 _CEILING = 2 * TOOL_RESULT_CAP_BYTES + 4 * 1024
 
 

@@ -1,15 +1,9 @@
-"""``run_agent_turn``'s claims-seam ignition (Phase 3 stage 7a, 01a0518b,
-7a gate verdict item 5) - direct tests for the ACTUAL routing gate
-(``_dispatch_tool_calls``) and ``_dispatch_as_claims``' own body.
+"""Direct tests for the claims-seam routing gate (``_dispatch_tool_calls``) and ``_dispatch_as_claims``.
 
-Every existing park test across this arc hand-raises ``ToolWaitPark``
-directly (a fake LLM/executor layer raising it, or the exception
-constructed by hand) - the gate condition itself
-(``tool_calls_as_claims_enabled and resolve_scoped_call is not None``,
-further gated on the batch having at least one CLAIMABLE call) and
-``_dispatch_as_claims``' own per-call contract (barrier-once,
-resolver-for-every-call, scoped notifying-result ids) had never
-actually been exercised through the real code that implements them.
+Every other park test hand-raises ``ToolWaitPark``; the gate condition itself (``tool_calls_as_claims_enabled and
+resolve_scoped_call is not None``, plus at least one CLAIMABLE call) and ``_dispatch_as_claims``' per-call contract
+(barrier-once, resolver-for-every-call, scoped notifying-result ids) had never been exercised through the real code that
+implements them.
 """
 
 from __future__ import annotations

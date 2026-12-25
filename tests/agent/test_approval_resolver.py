@@ -82,14 +82,12 @@ async def test_resolver_invalidate_clears_cache():
     assert storage.find_calls == 2
 
 
-# ---- duplicate enabled policies for one (toolset_id, tool_name) ----------------------------------------------
+# ---- duplicate enabled policies for one tool ----------------------------------------------
 #
-# Uniqueness is refused at write time (REST and the system tools share ``check_policy_unique``) but is not a storage constraint, so a
-# raced pair of creates or a row that predates the check can leave two ENABLED policies for one tool. The resolver took the first row
-# of an unordered ``find(length=1)``: which policy gated the call depended on the backend's row order, a weaker duplicate could shadow
-# a strict one, and the winner could change with no edit (an update or a vacuum moves rows). Now every enabled candidate is read and
-# the choice depends on the SET, never the order: an unconditional gate wins; two conditional policies cannot be compared without the
-# call, so the resolver gates unconditionally (fail closed) and logs the ids until the operator deletes one.
+# Uniqueness is refused at write time but not a storage constraint, so raced creates can leave two ENABLED policies for
+# one tool. The resolver took the first row of an unordered ``find(length=1)``, so the gating policy depended on row
+# order. Now every enabled candidate is read and the choice depends on the SET: an unconditional gate wins; two
+# conditional policies cannot be compared, so it gates unconditionally.
 
 
 def _policy(pid: str, approval, **fields) -> ToolApprovalPolicy:
@@ -217,10 +215,10 @@ async def test_on_real_storage_a_raced_duplicate_never_weakens_the_gate(tmp_path
 
 # ---- who may decide: a duplicate must not widen it -------------------------------------------------------------
 #
-# A conditional policy can route a call to specific approvers PER CALL (the verdict's `approvers`), and a row has its own `approvers`.
-# Failing closed on the gate by replacing the approval with `required` discards the per-call routing, and a duplicate with
-# approvers=None would let ANY user decide what a single row restricted to alice. Whenever the choice is made among duplicates and
-# they are not all unconditional with one identical approver spec, only an admin (always admitted, whatever the spec) may decide.
+# A conditional policy routes a call to specific approvers PER CALL; a row has its own `approvers`. Failing closed by
+# replacing the approval with `required` discards that routing, and a duplicate with approvers=None would let ANY user
+# decide what a row restricted to one person. Among duplicates not all unconditional with one identical approver spec,
+# only an admin may decide.
 
 
 async def _may_decide(chosen, username: str, role: str) -> bool:
@@ -308,12 +306,12 @@ async def test_the_gate_reason_names_the_duplicate_fallback():
     assert "admin" in verdict.reason, "it should say who may decide it"
 
 
-# ---- one toolset, several spellings (security: the approval-gate bypass through a toolset-id alias) ---------------------------------
+# ---- one toolset, several spellings (the approval-gate bypass through a toolset-id alias) -------------------
 #
-# The registry runs the SAME provider for ``_system`` and ``system``, so a policy has to gate a call whichever way either is spelled. The lookup keyed on the id as
-# written: a policy on ``system::list_llm_providers`` did not gate ``_system::list_llm_providers`` (a bypass), and a policy written for ``_system`` (the model
-# accepts any string, and its field description names the underscore ids) did not gate ``system`` (the same bypass the other way). The resolver now reads every spelling
-# of the toolset it is asked for and keys its cache on the current id.
+# The registry runs the SAME provider for ``_system`` and ``system``, so a policy has to gate a call whichever way
+# either is spelled. The lookup keyed on the id as written: a policy on ``system::list_llm_providers`` did not gate
+# ``_system::list_llm_providers`` (a bypass), and vice versa. The resolver now reads every spelling of the toolset it is
+# asked for and keys its cache on the current id.
 
 ALIASES = sorted(TOOLSET_ID_ALIASES.items())
 

@@ -1,14 +1,14 @@
-"""Every writer of an approval park's ``original_call`` is settled (design note 01a11cd3-66b0, slice 1 condition (a)).
+"""Every writer of an approval park's ``original_call`` is settled.
 
-The Inbox card's allowlist is stamped into the same metadata as ``original_call`` (``resume_metadata["preview"]``). A site that writes ``original_call`` and forgets the stamp
-leaves its card on the default rule (which hides all text), so every writer must be on this list with its reason, and a new one fails here until somebody settles it:
+The Inbox card's allowlist is stamped into the same metadata as ``original_call`` (``resume_metadata["preview"]``). A
+site that writes ``original_call`` and forgets the stamp leaves its card on the default rule (which hides all text), so
+every writer must be on this list with its reason:
 
-* ``approval_resume_metadata`` is THE builder: it takes the stamp as a parameter and every gate in the codebase calls it.
-* the graph checkpoint's two blocks rebuild the metadata of a suspended TOOL_CALL node; they pass the stamp on from the pending call.
-* the external-tool park is exempt: ``ExternalToolsetProvider`` is invocation-scoped and never gated (``ToolExecutionManager`` skips the external toolset), its park is
-  ``external_call``, not ``_approval``, and has no card.
-* the two "show all" routes (``list_pending_yields``, ``list_session_pending_yields``) re-emit a parked call whole in their RESPONSE: they write no park, and returning the
-  whole call is their job (they are the access-controlled way to read what a card withholds).
+* ``approval_resume_metadata`` is THE builder: it takes the stamp as a parameter and every gate calls it.
+* the graph checkpoint's two blocks rebuild the metadata of a suspended TOOL_CALL node.
+* the external-tool park is exempt: it is invocation-scoped, never gated, its park is ``external_call``, and has no
+  card.
+* the two "show all" routes re-emit a parked call whole in their RESPONSE; they write no park.
 """
 
 from __future__ import annotations

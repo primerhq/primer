@@ -1,22 +1,16 @@
-"""The Primer prompt (spec 2026-12-11, eight parts): the parts render in order, the manager
-part only in the prime workspace, and the wiki entry point by role.
+"""The Primer prompt: the parts render in order, the manager part only in the prime workspace, and the wiki entry point
+by role.
 
-The prompt is rendered per run by the existing mechanism (``render_system_prompt_or_raw``
-against the ``ExecutionContext``). The renderer is StrictUndefined and falls back to the RAW
-joined prompt on any render error, so an unguarded reference (a ``ctx.identity.role`` read
-when identity is None, a ``ctx.workspace_is_prime`` miss) would degrade the whole prompt to
-raw template text. The branches are pinned here:
+The renderer is StrictUndefined and falls back to the RAW joined prompt on any render error, so an unguarded reference
+would degrade the whole prompt to raw template text. The branches are pinned here:
 
-* the manager part renders only when ``workspace_is_prime`` is true (the flag the
-  ``build_execution_context`` caller sets from ``SystemState.default_workspace_id``);
-* the subagent prompt builder (the delegated-run site) computes the flag the same
-  way, so a delegated run in the prime workspace renders the manager part and one
-  in another workspace does not;
-* the wiki entry point is ``start-here/admin`` (after ``start-here/user``) for an admin
-  identity; every other identity (a normal user, a non-person initiator, no identity)
-  is pointed at ``start-here/user`` and never at the admin page;
-* neither branch leaves Jinja markers in the output (a degraded raw fallback would);
-* the eight parts appear in spec order.
+* the manager part renders only when ``workspace_is_prime`` is true;
+* the subagent prompt builder computes the flag the same way, so a delegated run in the prime workspace renders the
+  manager part and one in another workspace does not;
+* the wiki entry point is ``start-here/admin`` for an admin identity; every other identity is pointed at
+  ``start-here/user`` and never at the admin page;
+* neither branch leaves Jinja markers in the output;
+* the eight parts appear in order.
 """
 
 from __future__ import annotations

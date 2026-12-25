@@ -1,15 +1,9 @@
-"""Chat/workspace-surface ToolWaitPark ``llm_messages`` stamp (Phase 3
-stage 7a, 01a0518b, 7a gate verdict item 6) - direct test for
-``_BaseAgentExecutor._run_loop``'s ``except ToolWaitPark`` stamp slice.
+"""Direct test for ``_BaseAgentExecutor._run_loop``'s ``except ToolWaitPark`` stamp.
 
-``_dispatch_as_claims`` leaves ``ToolWaitPark.llm_messages`` unset at
-raise time by contract; ``_run_loop`` is the "one layer up" that stamps
-the in-progress turn's own produced messages onto the exception before
-it propagates to the worker's park-write path, mirroring the existing
-``except YieldToWorker`` arm exactly. Had no test of its own before this
-- breaking the slice (e.g. stamping the WRONG slice, or not stamping at
-all) would leave the suite green while a resumed turn injects tool
-results with no paired assistant message to pair them against.
+``_dispatch_as_claims`` leaves ``ToolWaitPark.llm_messages`` unset at raise time by contract; ``_run_loop`` stamps the
+in-progress turn's own produced messages onto the exception before it propagates to the worker's park-write path,
+mirroring the ``except YieldToWorker`` arm. Breaking the slice would leave the suite green while a resumed turn injects
+tool results with no paired assistant message.
 """
 
 from __future__ import annotations
@@ -85,14 +79,11 @@ async def test_run_loop_stamps_llm_messages_on_tool_wait_park(
 async def test_run_loop_does_not_overwrite_an_already_stamped_park(
     tmp_path: Path, monkeypatch,
 ) -> None:
-    """Mirrors the YieldToWorker arm's own convention (never actually
-    exercised for ToolWaitPark before): if the raiser already stamped
-    llm_messages (loop.py's own contract says it never does today, but
-    the stamp code itself has no such assumption baked in - it always
-    overwrites unconditionally, unlike the YieldToWorker arm elsewhere
-    which is written the same way), this pins the current, unconditional
-    behavior so a future change is a deliberate decision, not a
-    surprise."""
+    """Mirrors the YieldToWorker arm's convention: the stamp is unconditional.
+
+    The raiser never stamps ``llm_messages`` today, but the stamp code has no such assumption baked in; this pins the
+    current unconditional behaviour so a future change is a deliberate decision.
+    """
     _backend, _workspace, session = await _build_session(tmp_path)
     mgr = ToolExecutionManager.for_workspace(toolset_providers={}, session=session)
     ex = WorkspaceAgentExecutor(

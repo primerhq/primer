@@ -1,13 +1,13 @@
-"""Every record a delegated (subagent) run writes carries the id of the RUN, its parent run and its depth.
+"""Every record a delegated (subagent) run writes carries the run's own id, its parent's and its depth.
 
-The recorder stamped only ``delegate_tool_call_id``, the delegating call's RAW provider id, and raw ids are not unique: providers
-that synthesise them (Gemini, Ollama: ``call_{idx}``) restart the numbering every stream, so a child's own call and its
-parent's are the same string, and a grandchild run is stamped with the child's call id, which can equal the child's own delegate
-id. The timeline nested by raw id (the last entry wins) and the analysis script keyed a run by it, so nested runs with colliding
-ids were indistinguishable. ``run_subagent`` now mints a run id (kept in the resume context across a park), reads its parent's
-from the run it is made inside, and the recorder stamps ``delegate_run_id``, ``delegate_parent_run_id`` and ``delegate_depth``.
+The recorder stamped only ``delegate_tool_call_id``, the delegating call's RAW provider id, and raw ids are not unique:
+providers that synthesise them restart the numbering every stream, so nested runs with colliding ids were
+indistinguishable. ``run_subagent`` now mints a run id (kept in the resume context across a park), reads its parent's
+from the run it is made inside, and the recorder stamps ``delegate_run_id``, ``delegate_parent_run_id`` and
+``delegate_depth``.
 
-These drive ``run_subagent`` / ``resume_subagent`` through the real tool manager with the fakes of ``test_run_subagent_yield``.
+These drive ``run_subagent`` / ``resume_subagent`` through the real tool manager with the fakes of
+``test_run_subagent_yield``.
 """
 
 from __future__ import annotations

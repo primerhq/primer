@@ -1,26 +1,13 @@
 """The summariser's closing instruction must never become a user goal.
 
-The incident: the compaction's closing instruction was sent as a plain trailing user message,
-and the compaction prompt tells the summariser to preserve the user's goals verbatim - so a small
-model summarised the instruction as the user's newest goal, and the agent's next turn obeyed it.
+The compaction's closing instruction was sent as a plain trailing user message, and the compaction prompt tells the
+summariser to preserve the user's goals verbatim, so a small model summarised the instruction as the user's newest goal
+and the agent's next turn obeyed it.
 
-The fix, applied at the one construction site so every summariser path gets it: the request must
-still END with a user-role message (a request ending in an assistant message is a prefill on
-Anthropic and confuses some local chat templates), but that message is marked unmistakably as
-the runtime's - the conversation has ended, the message is the runtime's request and not the
-user's, and it must never be quoted or treated as a goal - and the summariser's system prompt
-states the same boundary. The marked request carries none of the instruction's wording (the
-format clause stands in the system message), so even a summariser that parrots the last
-user-role message it was given cannot echo the instruction into the stored summary.
-
-The scrub, applied at the one funnel every summariser path's text passes through before it is
-stored: the stored summary is stripped of the marker's and the boundary's text. A summariser
-that echoes nothing but the runtime's request leaves nothing to store, and the turn takes the
-existing empty-summary path (the marker is never stored as the summary).
-
-The scripted summarisers here do the worst cases: one answers a summary call by echoing the
-LAST user-role message it was sent (the pure echo), one answers with that echo followed by the
-real summary it wrote.
+The fix, at the one construction site: the request must still END with a user-role message (ending in an assistant
+message is a prefill on Anthropic), but that message is marked unmistakably as the runtime's, and the summariser's
+system prompt states the same boundary. The marked request carries none of the instruction's wording, so a summariser
+that parrots the last user-role message cannot echo the instruction into the summary.
 """
 from __future__ import annotations
 

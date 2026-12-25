@@ -1,17 +1,15 @@
-"""``run_stoppable``: one tool call that a Stop can reach (stop slice B1).
+"""``run_stoppable``: one tool call that a Stop can reach.
 
-Before, the loop awaited ``tool_manager.execute`` inline, so a Stop that landed while a call ran could only wait for it.
-Now the call runs as its own task and the Stop races it. The rules, each pinned below:
+The call runs as its own task and the Stop races it. The rules, each pinned below:
 
-* a call that finishes (before the Stop, or in the same wake-up, or during the grace) and succeeds gives its REAL result;
-* "interrupted" is decided by whether the Stop fired, not by the exception type (an MCP handshake turns a cancel into a
-  ConfigError; an auth error or a park raised after the Stop is a Stop);
-* an interruptible call is cancelled and given a bounded wait to unwind, so its own cleanup (the process-group kill) and
-  any records it writes land BEFORE the answer; a non-interruptible one (a file write) is not cancelled, only waited for;
+* a call that finishes (before the Stop, or in the same wake-up, or during the grace) and succeeds gives its REAL
+  result;
+* "interrupted" is decided by whether the Stop fired, not by the exception type;
+* an interruptible call is cancelled and given a bounded wait to unwind, so its own cleanup and any records it writes
+  land BEFORE the answer; a non-interruptible one is only waited for;
 * a call that will not go is ABANDONED: a strong reference keeps it from being collected mid-flight, a done-callback
-  retrieves its exception, and its scope is flipped before the answer is recorded (the delegation recorder then drops
-  whatever the call, and every subagent it started, still emits);
-* a hard Cancel of the turn cancels the call, waits for it (shielded, bounded) and re-raises: it is never swallowed.
+  retrieves its exception, and its scope is flipped before the answer is recorded;
+* a hard Cancel of the turn cancels the call, waits for it and re-raises.
 """
 
 from __future__ import annotations
@@ -51,11 +49,9 @@ async def _forever() -> None:
 async def _no_leftovers():
     yield
     # every abandoned task is let go and awaited, and no helper task may outlive the test. The wait is BOUNDED, so this
-    # fixture cannot hang on a stubborn call and the test's own failure is reported. That is all it does: a call that
-    # swallows every cancel only ends when its test releases it, and one still running when the test ends would then hang
-    # the Runner's close (it cancels and gathers every task), which is why EVERY such test releases it in a ``finally``.
-    # If one is somehow still stubborn here it is dropped from the set and skipped by the checks below, but it is NOT
-    # stopped: that is a bug in the test, which the finally prevents.
+    # fixture cannot hang on a stubborn call and the test's own failure is reported. A call that swallows every cancel
+    # only ends when its test releases it, and one still running when the test ends would hang the Runner's close (it
+    # cancels and gathers every task), which is why EVERY such test releases it in a ``finally``.
     abandoned = list(sc._ABANDONED)
     for task in abandoned:
         task.cancel()

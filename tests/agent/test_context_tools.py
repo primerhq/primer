@@ -1,9 +1,7 @@
-"""The two runtime context-edit tools and their tool-manager dispatch (compaction controls, task 3).
+"""The two runtime context-edit tools and their tool-manager dispatch.
 
-The tools are runtime-owned: registered in every call of a soft-compaction
-agent and in no other agent's calls, never in the catalogue, never gated by
-the allowlist or approval, and answered by the manager's
-``context_edit_handler`` before any tool record.
+The tools are runtime-owned: registered in every call of a soft-compaction agent and no other's, never in the catalogue,
+never gated by the allowlist or approval, and answered by the manager's ``context_edit_handler`` before any tool record.
 """
 
 import pytest

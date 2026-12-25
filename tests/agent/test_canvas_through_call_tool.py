@@ -1,24 +1,13 @@
 """The canvas tools work through ``call_tool``: round-trip pins.
 
-The canvas toolset and the ``call_tool`` door are both merged, so a
-USER-role run whose only tool is ``system__call_tool`` reaches the canvas tools and, through them, the
-caller's own session:
+A USER-role run whose only tool is ``system__call_tool`` reaches the canvas tools and, through them, the caller's own
+session: ``canvas_apply`` writes the CALLING session's canvas, because ``call_tool`` hands the inner tool the caller's
+own ``ToolContext``; ``canvas_wait`` parks the turn under the ``call_tool`` call's id, and the wake comes back to that
+same call.
 
-* ``canvas_apply`` writes the CALLING session's canvas: ``call_tool`` hands the inner tool the caller's
-  own ``ToolContext``, so the canvas is the one of the run, not of some other session;
-* ``canvas_wait`` parks the turn under the ``call_tool`` call's id, the way the other pausing tools do
-  through the same path (P1 task 3, ``tests/agent/test_call_tool_pauses.py``): the inner provider stamps
-  the inner tool's name on the ``Yielded``, and the ``YieldToWorker`` carries the outer call's id, so the
-  park is written under ``call-outer`` and the wake comes back to that same ``call_tool`` call.
-
-These are pins: no production change is expected (if one fails, report it rather than changing code). The
-manager is wired the way P1 task 3 wires it: a real ``ProviderRegistry`` with the system and canvas
-toolsets, over the in-memory storage provider (which has an event store, which ``canvas_wait`` needs).
-
-The wait pin names the element ``ok``, the way the canvas test world of
-``tests/toolset/test_canvas_wait.py`` holds it: a wait on an id the canvas does not hold is refused at
-once (pinned there), so the pin gives the canvas that element first (a fixture precondition, not a
-production change).
+The manager is wired the way test_call_tool_pauses wires it: a real ``ProviderRegistry`` with the system and canvas
+toolsets over the in-memory storage provider (which has the event store ``canvas_wait`` needs). The wait pin names the
+element ``ok`` first, the way ``tests/toolset/test_canvas_wait.py`` holds it.
 """
 
 from __future__ import annotations

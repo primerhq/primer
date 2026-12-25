@@ -1,8 +1,9 @@
-"""The text of a failed tool call carries no credential, in the result the model reads (security ticket 01a11fbc-d6de).
+"""The text of a failed tool call carries no credential, in the result the model reads.
 
-The text goes back into the parent model's context as the tool result, is recorded, and (for an exposed tool) is returned over MCP. httpx prints the
-request URL whole, a child agent's or graph's failure body is interpolated into the parent's result, and every one of those is built with ``str(exc)``.
-Every error result is now redacted where it is made (URL credentials, Bearer and Basic tokens); a successful result is data and is returned as it was.
+The text goes back into the parent model's context as the tool result, is recorded, and (for an exposed tool) is
+returned over MCP. httpx prints the request URL whole, a child agent's or graph's failure body is interpolated into the
+parent's result, and every one of those is built with ``str(exc)``. Every error result is redacted where it is made (URL
+credentials, Bearer and Basic tokens); a successful result is data and is returned as it was.
 """
 
 from __future__ import annotations

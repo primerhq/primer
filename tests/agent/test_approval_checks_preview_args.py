@@ -1,12 +1,9 @@
-"""A policy's ``preview_args`` must name arguments of THE TOOL it gates (design note 01a11cd3-66b0, slice 1 condition (c)).
+"""A policy's ``preview_args`` must name arguments of the tool it gates.
 
-``ToolApprovalPolicy.preview_args`` is checked for shape by the model; whether each path names an argument of the tool needs the tool's schema, so it is the shared
-pre-write check (``primer/agent/approval_checks.py``), the one the REST router and the system ``create_`` / ``update_tool_approval_policy`` tools both call. A path that
-names nothing is a typo and a typo hides more than the operator meant, silently; a policy on a tool that cannot be found at write time cannot be checked, and the
-operator is told so rather than trusted.
-
-``find_tool_schema`` (``primer/agent/tool_schemas.py``) is how the checks reach a schema: through the provider registry for every toolset it holds (reserved or user-made),
-and from the workspace tools' argument models for the ``workspace`` toolset, which no registry holds (they exist per workspace session).
+The model checks the shape; only the tool's schema can say whether a path names an argument, so the check is the shared
+pre-write one (``primer/agent/approval_checks.py``) that both the REST router and the system policy tools call.
+``find_tool_schema`` reaches a schema through the provider registry, and from the workspace tools' argument models for
+the ``workspace`` toolset, which no registry holds.
 """
 
 from __future__ import annotations

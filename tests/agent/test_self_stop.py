@@ -1,16 +1,13 @@
-"""A session that stops ITSELF through ``interrupt_workspace_session`` (task 01a10871, ruling D4).
+"""A session that stops ITSELF through ``interrupt_workspace_session``.
 
-The tool can be called by the very turn it stops, and by a subagent running inside that turn (a subagent shares the outer session's id).
-What each does is the loop's, not the tool's, so this drives the REAL pieces from the tool down: the real ``workspaces`` toolset and its
-real interrupt tool, the real shared helper over an in-memory session row, the real ``ToolExecutionManager`` (role floor, allowlist,
-``ToolContext``), ``run_stoppable`` and ``run_agent_turn``; for the subagent case also the real ``run_subagent``. Only the model is
-scripted, and the bus stands in for the worker's ``_cancel_watcher``: publishing ``session:{sid}:cancel`` sets the turn's Stop event, which is
-all the watcher does with that key.
+The tool can be called by the very turn it stops, and by a subagent running inside that turn (a subagent shares the
+outer session's id). What each does is the loop's, not the tool's, so this drives the REAL pieces from the tool down:
+the real ``workspaces`` toolset and its interrupt tool, the real shared helper over an in-memory session row, the real
+``ToolExecutionManager``, ``run_stoppable`` and ``run_agent_turn``. Only the model is scripted.
 
-What it pins: the interrupt call keeps its REAL result (the Stop never throws a real result away), the calls after it in the same round
-are answered "not run: stopped by user" and never run, the turn ends as a Stop before the next model call, the history stays valid for both
-providers; from inside a subagent, no later call of the subagent runs either, and the PARENT's ``invoke_agent`` call is answered
-"interrupted: stopped by user" (the subagent ended on the Stop and said so).
+What it pins: the interrupt call keeps its REAL result, the calls after it in the same round are answered "not run:
+stopped by user" and never run, the turn ends as a Stop before the next model call; from inside a subagent, no later
+call of the subagent runs either.
 """
 
 from __future__ import annotations
@@ -312,9 +309,10 @@ async def _run_the_self_stopping_subagent(fake_storage_provider, *, watching: bo
 async def test_a_subagent_that_stops_the_session_it_runs_in_ends_and_the_parents_call_is_answered_interrupted(
     fake_storage_provider,
 ) -> None:
-    """Task 01a10871 ruling D4: the self-stop from inside an invoke_agent subagent. The subagent shares the outer session id, so the
-    row it stops is the parent's; it holds the parent turn's Stop event, so its own later calls do not run, and the parent's call to it
-    is answered "interrupted: stopped by user" because it ended on the Stop."""
+    """The self-stop from inside an invoke_agent subagent. The subagent shares the outer session id, so the row it stops
+    is the parent's; it holds the parent turn's Stop event, so its own later calls do not run, and the parent's call to
+    it is answered "interrupted: stopped by user".
+    """
     bus, recorder, sub_llm, parent_llm, messages_out, interrupted = await _run_the_self_stopping_subagent(
         fake_storage_provider, watching=True,
     )

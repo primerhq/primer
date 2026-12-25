@@ -1,18 +1,10 @@
-"""The session's immutable base prompt is out of soft compaction's reach (Wiki First W4, pinned).
+"""The session's immutable base prompt is out of soft compaction's reach.
 
-``base_prompt`` is written once at session create and assembled into the
-SYSTEM message on every turn. Soft compaction leaves the system messages
-unanchored and its edit handlers (``ctx__delete`` / ``ctx__replace``) plan
-against the anchored view alone, so nothing the soft layer does can name or
-hide the base prompt. That holds by construction today and no test pinned
-it: if the base prompt ever moved into a user message, soft compaction
-could delete it and nothing would fail. These pins keep that failing
-loudly: the outgoing system message holds the base prompt byte-identical
-and carries no anchor, the note's "Largest messages" never names it, and it
-survives a turn in which the model edits EVERY anchor it was shown (the
-next call's and the next turn's system message keep it byte-identical).
-The graph half of the pin lives in
-``tests/graph/test_agent_node_soft_compaction.py``.
+``base_prompt`` is written once at session create and assembled into the SYSTEM message on every turn. Soft compaction
+leaves system messages unanchored and its edit handlers plan against the anchored view alone, so the base prompt cannot
+be deleted or hidden by a soft edit. The pins fail loudly if that changes: the outgoing system message holds the base
+prompt byte-identical with no anchor, the note's "Largest messages" never names it, and it survives a turn in which the
+model edits every anchor it was shown.
 """
 
 from __future__ import annotations

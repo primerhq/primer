@@ -1,17 +1,11 @@
-"""The workspace session's soft-compaction wiring (compaction controls, task 4).
+"""The workspace session's soft-compaction wiring.
 
-On a real workspace session and the real ``WorkspaceAgentExecutor``: an agent
-with ``soft_compaction`` gets the two ``ctx__`` tools on every call, the
-history's anchors on every history message (and no warning note while the
-estimate is below the soft trigger), and a ``history_edit`` record plus the
-``session.history_edited`` figures (``count``, ``tokens_before``,
-``tokens_after``) when an edit lands. Without the setting every path is
-exactly as before: no ctx__ tools, no anchors, no records. The hard trigger
-measures the EDITED history: a turn whose raw history is over the trigger
-but whose recorded edits bring it under runs without a compaction marker.
-The soft guard composes with the overflow replay's guard: the replayed call
-is the guarded view (anchors, tools, the turn's own edit applied) reduced by
-the replay guard.
+On a real workspace session and the real ``WorkspaceAgentExecutor``: an agent with ``soft_compaction`` gets the two
+``ctx__`` tools on every call, the history's anchors on every history message (and no warning note while the estimate is
+below the soft trigger), and a ``history_edit`` record plus the ``session.history_edited`` figures when an edit lands.
+Without the setting every path is exactly as before. The hard trigger measures the EDITED history: a turn whose raw
+history is over the trigger but whose recorded edits bring it under runs without a compaction marker. The soft guard
+composes with the overflow replay's guard: the replayed call is the guarded view reduced by the replay guard.
 """
 
 from __future__ import annotations
@@ -539,11 +533,10 @@ async def test_the_turns_second_call_anchors_its_own_round(tmp_path) -> None:
 async def test_same_turn_delete_hides_its_own_round_in_the_log_and_on_replay(
     tmp_path,
 ) -> None:
-    """Same-turn delete (spec sections 4.3 + 4.6): the model deletes its own
-    call and result (#N, #N+1) in the same turn; the next call omits them; the
-    log holds message N, message N+1, the delete record, then the turn's later
-    messages; the next turn's first call hides N and N+1 and shows the later
-    messages with the numbers turn 1 showed."""
+    """Same-turn delete: the model deletes its own call and result (#N, #N+1) in the same turn; the next call omits
+    them; the log holds message N, message N+1, the delete record, then the turn's later messages; the next turn's first
+    call hides N and N+1 and shows the later messages with the numbers turn 1 showed.
+    """
     backend, workspace, session = await open_session(tmp_path)
     try:
         await append_messages(workspace, session, *tool_round(0))  # 1, 2: N = 3

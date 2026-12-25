@@ -1,17 +1,13 @@
-"""A subagent cut off where a cancel is swallowed does nothing more after the Stop (stop slice B1 follow-up 01a10e58).
+"""A subagent cut off where a cancel is swallowed does nothing more after the Stop.
 
-A subagent's own tool calls run inline: ``run_subagent`` runs ``run_agent_turn`` for it WITHOUT the turn's Stop event, so a
-Stop reaches it only through the parent's call task being cancelled (``run_stoppable``). If that cancel lands where it is
-swallowed, nothing else stops the subagent. The place found in review of #373 is the MCP stdio handshake
-(``McpToolsetProvider._enter_stdio_session``): a cancel during it clears every pending cancel and raises ``ConfigError``,
-``ToolExecutionManager`` turns that into an error result, and the subagent's loop carries on with its next model call and
-its next tools (an ``exec``, a write) after the operator pressed Stop. The parent abandons the call and hides its records
-(``CallScope``), but the side effects are real.
+``run_subagent`` runs ``run_agent_turn`` for the subagent WITHOUT the turn's Stop event, so a Stop reaches it only
+through the parent's call task being cancelled (``run_stoppable``). If that cancel lands where it is swallowed, nothing
+else stops the subagent. The place this happens is the MCP stdio handshake: a cancel during it clears every pending
+cancel and raises ``ConfigError``, and the subagent's loop carries on with its next model call after the operator
+pressed Stop.
 
-This drives the real pieces end to end: the REAL stdio provider (``call`` -> ``_open_session`` -> ``_enter_stdio_session``)
-pointed at a launched process that is not an MCP server (so the handshake never completes), the real ``run_subagent``
-and ``run_agent_turn``, the real ``ToolExecutionManager`` and the real ``run_stoppable``. Only the model is scripted: the
-round after the handshake call asks for an ``exec`` tool that records that it ran.
+This drives the real pieces end to end: the REAL stdio provider pointed at a launched process that is not an MCP server
+(so the handshake never completes), the real ``run_subagent`` and ``run_agent_turn``.
 """
 
 from __future__ import annotations
@@ -270,15 +266,14 @@ async def test_a_subagent_outside_any_call_is_given_no_stop_event(monkeypatch) -
 
 async def test_a_subagent_that_ends_on_the_stop_check_does_not_return_what_it_had_produced(monkeypatch) -> None:
     """``run_subagent`` returns ``_final_assistant_text(produced)`` for a turn that ENDED. A turn that ended because the
-    Stop was set has produced something (here: round 1's assistant message, text plus a fast tool call), and returning it
-    would hand the parent a stopped subagent's partial answer as the call's REAL result (a call that finishes after the
-    Stop with a value is used as it is). It must raise instead, so the call ends cancelled and is answered "interrupted".
+    Stop was set has produced something, and returning it would hand the parent a stopped subagent's partial answer as
+    the call's REAL result. It must raise instead, so the call ends cancelled and is answered "interrupted".
 
-    The Stop lands DURING the tool call, which then finishes (a call that finishes in the same wake-up as the Stop keeps its
-    real result), so the subagent reaches the loop's top-of-round Stop check with no cancel arriving: that check, and not a
-    cancel propagating through the subagent's own ``run_stoppable``, is what ends the turn. The call runs in a task that is
-    bound to a scope carrying the event, as ``run_stoppable`` would, but nobody cancels it, so what ``run_subagent`` does
-    with an ended-by-the-Stop turn is the only thing under test."""
+    The Stop lands DURING the tool call, which then finishes, so the subagent reaches the loop's top-of-round Stop check
+    with no cancel arriving: that check, and not a cancel propagating through the subagent's own ``run_stoppable``, is
+    what ends the turn. The call runs in a task bound to a scope carrying the event, as ``run_stoppable`` would, but
+    nobody cancels it, so what ``run_subagent`` does with an ended-by-the-Stop turn is the only thing under test.
+    """
     from primer.agent.call_scope import CallScope, bind_call_scope
 
     stop = asyncio.Event()

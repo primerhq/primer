@@ -1,28 +1,12 @@
-"""Review 2026-11-23 finding 2.5: a tool call whose streamed argument JSON was
-truncated or malformed must NOT run.
+"""A tool call whose streamed argument JSON was truncated or malformed must NOT run.
 
-The adapters (Anthropic's content_block_stop, primer.llm._openai_common
-``parse_tool_arguments`` used by the OpenAI adapters) settle a broken
-argument stream on ``{}`` so the stream survives; the loop used to run the
-call on that fallback anyway. The loop now re-derives the validity from the
-raw ``ToolCallDelta`` fragments it already buffers: a call whose fragments
-do not parse as a JSON object is answered with an error result naming the
-parse failure, and only the remaining calls dispatch.
+The adapters settle a broken argument stream on ``{}`` so the stream survives; the loop used to run the call on that
+fallback anyway. The loop now re-derives validity from the raw ``ToolCallDelta`` fragments it already buffers: a call
+whose fragments do not parse as a JSON object is answered with an error result naming the parse failure, and only the
+remaining calls dispatch.
 
-Covered here: a truncated JSON fragment and a valid-JSON-but-not-an-object
-one, through the loop (the mechanism, with a duck-typed LLM) and end to end
-with the REAL Anthropic and OpenResponses adapters and fake SDK clients.
-The benign cases -- well-formed arguments, a double-encoded string holding
-a JSON object (which the adapters decode twice and accept), and a
-no-argument call (a single BLANK fragment, Anthropic's documented shape) --
-must still run.
-
-Round 1 (review 2026-11-23, 2.5 round 1): a round whose calls are ALL
-malformed continues to the next model round instead of ending the turn, the
-refusal reaches the model's next prompt as the tool_result of the refused
-call in the SAME tool message as the dispatched results (one message, call
-order, or Anthropic 400s the unbalanced history), and the adapters settle a
-double-encoded argument stream on its real arguments.
+Covered through the loop (duck-typed LLM) and end to end with the REAL Anthropic and OpenResponses adapters. The benign
+cases (well-formed arguments, a double-encoded string holding a JSON object, a no-argument call) must still run.
 """
 
 from __future__ import annotations
@@ -285,10 +269,9 @@ def _openresponses_text_events(text: str = "ok, retrying") -> list[NS]:
 
 
 class _ResendLLM:
-    """Three rounds: round 1 a single MALFORMED call (the whole round is
-    refused), round 2 the valid resend, round 3 a text answer. The turn must
-    run all three: an all-malformed round ends the turn on the old loop
-    (review 2026-11-23, 2.5 round 1)."""
+    """Three rounds: round 1 a single MALFORMED call (the whole round is refused), round 2 the valid resend, round 3 a
+    text answer. The turn must run all three: an all-malformed round ends the turn on the old loop.
+    """
 
     def __init__(self) -> None:
         self._round = 0

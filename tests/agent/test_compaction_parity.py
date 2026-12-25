@@ -1,28 +1,9 @@
-"""Auto-compaction trigger parity between the chat and session paths.
+"""Auto-compaction trigger values, pinned so the chat/session divergence stays deliberate.
 
-S1 P2 Task 15, an AUDIT that gates P7: chat's _maybe_compact_history
-cannot be deleted until it is clear whether the session path fires on
-the same triggers.
-
-FINDING: they do NOT. The ratio matches, the reserved-output allowance
-does not, and the two count tokens differently:
-
-  chat     should_compact(...)          reserved 2000, llm.count_tokens
-  session  CompactionStrategy           reserved 8192, _estimate_tokens
-
-On a 128k model that is a trigger at ~113.4k versus ~107.8k, so a
-session compacts earlier than the same conversation would have as a
-chat.
-
-The divergence is left in place deliberately. The session strategy's
-8192 carries a documented clamp (min(8192, context // 2)) that stops a
-small-context model collapsing to a zero budget and compacting on every
-turn, which the flat 2000 does not. Chat is being deleted, so its
-constant does not survive the programme; retuning the surviving path to
-match a dying one would change when every session compacts.
-
-These tests pin the values so the difference stays deliberate and a
-later edit to either side fails loudly.
+The two paths fire on different triggers: the chat path reserves 2000 tokens and counts with ``llm.count_tokens``; the
+session path reserves 8192 (clamped to ``min(8192, context // 2)`` so a small-context model cannot collapse to a zero
+budget) and counts with ``_estimate_tokens``. On a 128k model that is a trigger at ~113.4k versus ~107.8k. The clamp is
+why the divergence is left in place. These tests pin the values, so a later edit to either side fails loudly.
 """
 
 from primer.agent.compaction import CompactionStrategy

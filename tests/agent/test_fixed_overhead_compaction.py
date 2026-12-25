@@ -1,12 +1,10 @@
 """The fixed part of a prompt (system prompt + tool schemas) counts against the compaction trigger.
 
-It goes out on every call and no history can give it back, so a trigger that compares only the history with
-the budget fires late on a small-context model and thrashes when the fixed part alone nearly fills it. These
-tests pin: the estimate, that the trigger / the tail budget / the re-measure count it, the budget rules
-(unreducible when nothing can fit, skipped when the trigger cannot be reached but the prompt fits, allowed
-whenever the prompt does not fit), the live dogfood shape (the builder agent: a fixed part of 22,013 tokens
-against a 32,000 window), and that the executor fails a forced compaction that cannot shrink the prompt with a
-named error instead of replaying it unchanged. Task 01a10914.
+It goes out on every call and no history can give it back, so a trigger that compares only the history fires late on a
+small-context model. These tests pin the estimate, the trigger, the tail budget and the re-measure counting it, the
+budget rules (unreducible when nothing can fit, skipped when the trigger cannot be reached but the prompt fits), the
+live dogfood shape (22,013 fixed tokens against a 32,000 window), and that a forced compaction that cannot shrink the
+prompt fails with a named error instead of replaying.
 """
 
 from __future__ import annotations

@@ -1,14 +1,13 @@
-"""The approval park stamps WHICH arguments its card may show (design note 01a11cd3-66b0, rulings D1, D2 and D5, slice 1).
+"""The approval park stamps which arguments its card may show.
 
-``GET /v1/yields/pending`` is polled by every open console and reads only the parked blob: it has no catalogue and no policy cache. So the effective allowlist is
-RESOLVED where the tool and the policy are both in hand, in ``ToolExecutionManager`` just before the park, and stamped into the metadata by the one shared builder
-(``approval_resume_metadata``):
+``GET /v1/yields/pending`` reads only the parked blob, so the effective allowlist is resolved where the tool and the
+policy are both in hand and stamped by the one shared builder (``approval_resume_metadata``):
 
     resume_metadata["preview"] = {"paths": [...], "source": "policy" | "tool" | "default"}
 
-Precedence: the operator's policy list, else the tool's own declaration, else the default rule: the top-level arguments whose schema is a closed set
-(boolean, integer, number, null, enum, const), taken from the tool's schema NOW so the route needs none. A policy list of ``[]`` and a tool declaration of ``()``
-are declarations: show no value.
+Precedence: the operator's policy list, else the tool's own declaration, else the default rule (top-level arguments
+whose schema is a closed set, taken from the tool's schema now). An empty policy list or an empty tool declaration is a
+declaration: show no value.
 """
 
 from __future__ import annotations

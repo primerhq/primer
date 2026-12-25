@@ -1,17 +1,11 @@
 """Every model call of an agent turn and a compaction applies the profile's config.
 
-A model profile carries ``config: {reasoning, extended}``. Nothing used to
-apply it: ``run_agent_turn`` and both compaction summarisers called
-``llm.stream`` with no ``extended`` (conflict C1). Each call now sends the
-resolved profile's config, translated for the adapter's wire and the call's
-model (:func:`primer.llm._reasoning.profile_extended`, sent through
-:func:`primer.llm._reasoning.profile_stream`), and a call with no config
-(``None``) or an empty one is made exactly as before: no ``extended`` keyword
-at all.
+A model profile carries ``config: {reasoning, extended}``. Each call sends the resolved profile's config, translated for
+the adapter's wire and the call's model (``primer.llm._reasoning.profile_extended`` through ``profile_stream``); a call
+with no config (``None``) or an empty one is made exactly as before: no ``extended`` keyword at all.
 
-The fake adapter below translates with Ollama's mapping, so "translated" is
-observable: the profile says ``reasoning: off`` and the call carries
-``think: False``. The graph agent-node call site is pinned in
+The fake adapter translates with Ollama's mapping, so "translated" is observable: the profile says ``reasoning: off``
+and the call carries ``think: False``. The graph agent-node call site is pinned in
 ``tests/graph/test_agent_node_profile_config.py``.
 """
 

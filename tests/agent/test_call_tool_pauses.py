@@ -1,16 +1,11 @@
-"""A tool that pauses the turn works through ``call_tool``, and its answer lands on the ``call_tool`` call.
+"""A tool that pauses the turn works through ``call_tool``, and its answer lands on that call.
 
-``system__call_tool`` hands the inner tool the caller's OWN ``ToolContext``, so the tools that pause a turn (``system__ask_user``,
-``system__wait_for_event``, ``workspace_ext__sleep``) can be reached through it:
-
-* the inner provider stamps the INNER tool's name on the ``Yielded`` it raises, and the ``YieldToWorker`` carries the ``call_tool`` call's id
-  (the ``tool_use`` the model is waiting on), so the park is written under that id and the session's own;
-* the resume path (``primer.worker.yield_resume_registry``) finds the hook by the inner tool's name, and what the hook returns is delivered to
-  that same ``call_tool`` call.
-
-Before the pivot the handler passed no context and ``call_tool`` was refused to every user-role run, so a pausing inner tool could not run at
-all. These tests drive the real tool manager and the real system, misc and workspace_ext toolsets, as an agent's turn does, for a USER-role
-run. The approved re-run of a gated pausing tool is pinned in ``tests/worker/test_call_tool_approval_rerun.py``.
+``system__call_tool`` hands the inner tool the caller's OWN ``ToolContext``, so the pausing tools (``system__ask_user``,
+``system__wait_for_event``, ``workspace_ext__sleep``) are reachable through it: the inner provider stamps the INNER
+tool's name on the ``Yielded``, and the ``YieldToWorker`` carries the ``call_tool`` call's id, so the park is written
+under that id and the resume hook's return is delivered to the same call. These tests drive the real tool manager and
+the real system, misc and workspace_ext toolsets, as an agent's turn does, for a USER-role run. The approved re-run of a
+gated pausing tool is pinned in ``tests/worker/test_call_tool_approval_rerun.py``.
 """
 
 from __future__ import annotations
@@ -91,10 +86,8 @@ async def test_ask_user_through_call_tool_parks_under_the_call_tool_call_id(mgr:
 
 
 async def test_sleep_through_call_tool_parks_on_the_session(mgr: ToolExecutionManager) -> None:
-    # Task 2 of the non-blocking waits: sleep HOLDS by default - it returns
-    # inline, holding the turn, and no park is written; mode wake still
-    # yields (the engine detaches it wherever storage is wired - the detach
-    # itself is pinned in tests/agent/test_detached_waits.py).
+    # sleep HOLDS by default: it returns inline, holding the turn, and no park is written; mode wake still yields (the
+    # engine detaches it wherever storage is wired, pinned in test_detached_waits.py).
     held = await mgr.execute(_outer("workspace_ext", "sleep", {"seconds": 5}))
     assert held.error is False
     assert json.loads(held.output)["requested_seconds"] == 5.0

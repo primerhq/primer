@@ -126,9 +126,9 @@ async def test_reasoning_only_stream_fails_the_turn() -> None:
 
 @pytest.mark.asyncio
 async def test_rounds_completed_counts_only_prior_clean_rounds() -> None:
-    """01a070d6 sec 3: emptiness/failure is evaluated per-LLM-call-attempt.
-    A later round's failure must report how many EARLIER rounds
-    completed cleanly, not conflate the whole turn."""
+    """Emptiness/failure is evaluated per-LLM-call-attempt. A later round's failure must report how many EARLIER rounds
+    completed cleanly, not conflate the whole turn.
+    """
     from primer.model.chat import ToolCallEnd, ToolCallStart
 
     err = Error(code=None, message="dropped", fatal=True)

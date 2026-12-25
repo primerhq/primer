@@ -1,13 +1,10 @@
 """The ``compacting`` flag belongs to the window that set it.
 
-``begin_compaction`` / ``end_compaction`` were a plain bool per session. A cancelled turn whose marker commit outlasts its
-grace chains the close of its window to the commit's completion (``_close_the_window_when_done``); if the commit then lands
-after a LATER turn on the same session has opened its own window (the later turn queued for the messages lock first), the
-stale close cleared the later turn's flag. A steer sent while that later turn compacts was then committed at once instead of
-deferred behind its marker. What the flag protects is the deferral invariant: a steer sent while a window is open is applied AFTER
-that window's marker, FIFO among the steers deferred, and not committed ahead of it (the marker's kept-tail carry of lines
-written after its snapshot is a backstop, not a guarantee). The flag is now owned by a token: a close that is not the open
-window's is a no-op, and it leaves the steers deferred under the window that is still open alone (the next close applies them).
+``begin_compaction`` / ``end_compaction`` were a plain bool per session. A cancelled turn whose marker commit outlasts
+its grace chains its window's close to the commit's completion; if the commit lands after a LATER turn has opened its
+own window, the stale close cleared the later turn's flag and its steers were committed at once instead of deferred
+behind the marker. The flag is now owned by a token: a close that is not the open window's is a no-op, leaving the
+steers deferred under the window still open alone.
 """
 
 from __future__ import annotations

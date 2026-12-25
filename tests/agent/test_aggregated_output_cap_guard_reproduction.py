@@ -1,23 +1,11 @@
-"""The output-cap guard once read the MIN member window of an aggregated profile, which was wrong under some
-failover policies; these regressions pin the per-member fix for 01a10c6b item 1.
+"""An output cap that alone is not below the member window stops the overflow guard from compacting.
 
-``_recover_from_overflow`` refuses to compact when ``output_cap_never_fits(max_output_tokens, context_length)``: an
-output cap that alone is not below the window means no history fits beside it, so a compaction could only rewrite the
-persisted history into a summary and the replay would be rejected the same way. For an aggregated profile
-``resolve_model`` reports ``context_length = min(member windows)``, and that is the number the guard compares the cap
-with. Whether the min is the right window depends on which member's rejection the executor is looking at, and that
-depends on the pool's failover policy (``AggregatedLLM.stream``):
-
-* ``TRANSIENT_AND_CONFIG``: a member's prompt-overflow 400 is eligible, so the pool goes on to the next member and the
-  executor sees a rejection only when EVERY member rejected. With ``min < cap < max`` the larger member rejected
-  because the HISTORY did not fit beside the cap in ITS window, so a compaction can fix it. The guard vetoes it. WRONG.
-* strict ``TRANSIENT``: a 400 is not eligible, so the FIRST member's rejection is raised at once and the rest are never
-  tried. The right window is that first member's. If it is the small one the veto is right; if it is a larger one the
-  veto is wrong.
-
-Per wrong case there is a plain scenario test (the harness really created the situation: which members were asked, that
-the oversized history fits none, and that a compacted prompt WOULD have been answered) and a behaviour test of what a
-correct fix must do. Two plain pins hold the cases where the veto is right today and must stay so.
+``_recover_from_overflow`` vetoes the compaction when ``output_cap_never_fits(max_output_tokens, context_length)``: no
+history fits beside such a cap, so a rewrite could only be rejected the same way again. For an aggregated profile the
+guard sees the MIN member window. Under the ``TRANSIENT_AND_CONFIG`` failover a rejection reaches the executor only when
+every member rejected, so with ``min < cap < max`` the compaction could fix the larger member's rejection and the veto
+is wrong; under strict ``TRANSIENT`` the first member's rejection decides and the veto is right when that member is the
+small one.
 """
 
 from __future__ import annotations

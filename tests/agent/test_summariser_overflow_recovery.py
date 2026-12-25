@@ -1,20 +1,15 @@
-"""The compaction's own summariser call overflows: one bounded recovery, then a failure that names it (A.4, R8).
+"""The compaction's own summariser call overflows: one bounded recovery, then a failure that names it.
 
-The summariser is a model call like any other and is sent the head the compaction replaces. A head over the
-model's window used to fail the turn with the provider's 400 (the characterisation test in
-``test_overflow_replay_characterisation`` pinned that). The recovery lives in ``_full_compact``, so the
-proactive compaction, the forced one (after a turn overflow) and the manual route all get it:
+The summariser is a model call sent the head the compaction replaces. A head over the model's window used to fail the
+turn with the provider's 400. The recovery lives in ``_full_compact``, so every route gets it:
 
-* the call is made again TEXT ONLY (no tools: no tool runs twice, and the tool schemas stop counting) on an
-  input reduced to what fits: tool results left out, then a bounded rolling fold, then a single unit cut;
-* the marker records what was done (``summary_input_reduced``), and only when something overflowed;
-* a head the bounded fold cannot hold, or a retry that overflows too, is :class:`SummariserOverflow`, which
-  names the summariser; nothing is tried a second time;
-* a tool-enabled summariser that overflows in a LATER round ends with the summary it already wrote and never
-  starts its tool loop again.
+* the call is made again TEXT ONLY on an input reduced to what fits: tool results left out, then a bounded rolling fold,
+  then a single unit cut;
+* the marker records what was done (``summary_input_reduced``), only when something overflowed;
+* a head the bounded fold cannot hold, or a retry that overflows too, is ``SummariserOverflow``;
+* a tool-enabled summariser that overflows in a LATER round ends with the summary it already wrote.
 
-These run the real ``WorkspaceAgentExecutor`` over a real local workspace; the model is a small window that
-rejects any call over it, as a provider does.
+These run the real ``WorkspaceAgentExecutor``.
 """
 
 from __future__ import annotations

@@ -109,10 +109,12 @@ class TestTheHeuristic:
         assert CompactionStrategy._estimate_tokens([document]) == 8 + DOCUMENT_TOKENS
 
     def test_it_measures_messages_only_never_the_system_prompt_or_the_tool_schemas(self) -> None:
-        """The estimate counts messages only, by design. FIXED (task 01a10914, R2): the fixed part of a prompt (system
-        prompt + tool schemas, about 3k tokens for a workspace agent) used to be invisible to the trigger, so a
-        small-context model overflowed while 'under' it. It now enters through ``fixed_overhead`` on ``maybe_compact``
-        and ``force_compact``, added to every measure (``test_fixed_overhead_compaction.py``)."""
+        """The estimate counts messages only; the fixed part of a prompt enters through ``fixed_overhead``.
+
+        The fixed part (system prompt + tool schemas) is invisible to a history-only measure, so a small-context model
+        overflowed while 'under' it; it now enters ``maybe_compact`` and ``force_compact`` (see
+        ``test_fixed_overhead_compaction.py``).
+        """
         assert list(inspect.signature(CompactionStrategy._estimate_tokens).parameters) == ["messages"]
         assert "tools" not in inspect.signature(CompactionStrategy.maybe_compact).parameters
         assert "fixed_overhead" in inspect.signature(CompactionStrategy.maybe_compact).parameters
@@ -213,8 +215,9 @@ class TestTierOneRule:
         assert pruned[0] is history[0], "messages without a pruned result are passed through untouched"
 
     def test_the_decision_depends_only_on_the_totals_now_so_it_flips_back_when_they_shrink(self) -> None:
-        """LIMITATION pinned (N1; the prompt-budget work's sticky prune, task 01a10685-84cb): nothing is remembered. The same raw results are pruned while the total is
-        over the threshold and sent whole once it is not, which is why a send-time record is needed."""
+        """LIMITATION pinned: nothing is remembered between decisions. The same raw results are pruned while the total
+        is over the threshold and sent whole once it is not, which is why a send-time record is needed.
+        """
         big = _history(*[30_000] * 12)
         assert self._prune(big)[1] == 4
         smaller = _history(*[3_000] * 12)  # 36_000 tokens, under the 40_000 total

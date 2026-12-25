@@ -1,18 +1,10 @@
-"""End-to-end guard (Task 6, Spec §8.4): the COMPOSITE workspace system
-prompt — the base :class:`Agent`'s ``system_prompt`` fragments PLUS the
-session's ``system_prompt_fragment`` — renders as a whole through the
-identity-aware :func:`render_system_prompt_or_raw`, not just the base
-fragment alone.
+"""End-to-end guard: the COMPOSITE workspace system prompt renders as a whole.
 
-``WorkspaceAgentExecutor.__init__`` (``primer/agent/workspace_executor.py``
-:72-99) rebuilds a ``composite_agent`` whose ``system_prompt`` is
-``list(agent.system_prompt) + [session.system_prompt_fragment]`` and hands
-it to ``_BaseAgentExecutor.__init__``; ``_BaseAgentExecutor._build_prompt``
-(``primer/agent/base.py``:337) then renders ``self._agent.system_prompt``
-(the WHOLE composite) against ``self._execution_context``, which carries
-``identity``. This test drives one real ``invoke()`` turn and inspects
-the system message the (fake) LLM actually received, proving both halves of
-the composite made it through the identity-carrying render together.
+The composite is the base :class:`Agent`'s ``system_prompt`` fragments PLUS the session's ``system_prompt_fragment``.
+``WorkspaceAgentExecutor.__init__`` rebuilds a ``composite_agent`` with that combined list;
+``_BaseAgentExecutor._build_prompt`` then renders the WHOLE composite against ``self._execution_context``, which carries
+``identity``. This test drives one real ``invoke()`` turn and inspects the system message the (fake) LLM actually
+received, proving both halves of the composite made it through the identity-carrying render together.
 """
 
 from __future__ import annotations

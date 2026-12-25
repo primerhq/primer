@@ -1,16 +1,13 @@
-"""A subagent that stops at its agent's ``max_tool_turns`` answers its caller with an ERROR that carries what it had
-(01a1095e, PR-C).
+"""A subagent that stops at its agent's ``max_tool_turns`` answers its caller with an ERROR that carries what it had.
 
 ``run_subagent`` and ``resume_subagent`` called ``run_agent_turn`` without ``capped_out``, so a subagent whose turn
-tripped the cap returned the text of its last round as the call's result: ``invoke_agent`` answered
-``{"output": "working on step 2"}`` as a SUCCESS and the parent model took a half-done answer for a finished one (the same
-class as #414 and #423: a silent success). Now the call fails: ``invoke_agent`` returns an error result that names the
-cap and carries the partial text, on the live path (the tool handler) and on the resume path (``AgentFrame.resume``,
-which completes the frame as an error ``ToolResultPart``).
+tripped the cap returned the text of its last round as the call's result: ``invoke_agent`` answered ``{"output":
+"working on step 2"}`` as a SUCCESS and the parent model took a half-done answer for a finished one. Now the call fails:
+``invoke_agent`` returns an error result that names the cap and carries the partial text, on the live path and on the
+resume path (``AgentFrame.resume``).
 
 Driven through the real ``run_subagent`` / ``resume_subagent`` and the real loop, with the fakes of
-``test_run_subagent_yield`` (storage rows, provider registry, a toolset whose one tool always works) and an LLM that asks
-for that tool on every call.
+``test_run_subagent_yield`` and an LLM that asks for a working tool on every call.
 """
 
 from __future__ import annotations

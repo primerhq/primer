@@ -1,18 +1,11 @@
 """The turn-continuation gate (Agent.turn_continuation_steps).
 
-When the model ends the turn with a final message (no tool calls) and the
-agent's step budget has a step left, the loop makes one more model call in the
-SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE)
-asking for the task's completion condition and the in-conversation evidence
-that it is met. The check runs on an autonomous turn and on a chat that has
-run a tool round (``autonomous or tool_round > 0``); a chat that has run no
-tool round makes exactly one model call. A step is a normal round of the
-turn: it cannot extend any cap, the deadline and a Stop still win.
-``continuation_exhausted`` marks only a turn that went back to work (a tool
-round) after its last check; a turn whose last check was followed by a plain
-reply ends on the model's own stop reason. Off by default: field 0/absent
-and a chat with no tool round take exactly the path the model-stop exit had
-before this.
+When the model ends the turn with a final message (no tool calls) and the agent's step budget has a step left, the loop
+makes one more model call in the SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE) asking for
+the task's completion condition and the evidence that it is met. The check runs on an autonomous turn and on a chat that
+has run a tool round; a chat that has run no tool round makes exactly one model call. A step is a normal round of the
+turn: it cannot extend any cap, the deadline and a Stop still win. ``continuation_exhausted`` marks only a turn that
+went back to work (a tool round) after its last check. Off by default.
 """
 
 from __future__ import annotations
@@ -401,15 +394,10 @@ async def test_a_reasoning_only_retry_of_a_gate_round_resends_the_same_notice() 
 
 @pytest.mark.asyncio
 async def test_both_notices_share_one_round_and_neither_is_persisted() -> None:
-    # The gate's continuation round is a normal round that does NOT advance
-    # tool_round (only a dispatched tool round does), so with max_tool_turns=2
-    # the continuation round sits at tool_round 0 - the same slot as the
-    # last-round note's round (tool_round + 1 == max_tool_turns - 1). The model
-    # final-messages at tool_round 0 (the gate spends a step, the last-round
-    # note is on that round's outgoing prompt), and the continuation round that
-    # follows carries BOTH notices on its outgoing prompt. Each is outgoing-only
-    # - the persisted history carries neither - and the turn still ends at the
-    # cap (the gate's step did not extend it), appending no count.
+    # The gate's continuation round is a normal round that does NOT advance tool_round (only a dispatched tool round
+    # does), so with max_tool_turns=2 the continuation round sits at tool_round 0 - the same slot as the last-round
+    # note's round. The continuation round that follows carries BOTH notices on its outgoing prompt. Each is
+    # outgoing-only - the persisted history carries neither - and the turn still ends at the cap, appending no count.
     llm = _RecordingLLM(
         _answer_round("one"),
         _tool_round(1),

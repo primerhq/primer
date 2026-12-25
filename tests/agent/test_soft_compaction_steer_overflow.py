@@ -1,29 +1,15 @@
-"""A steer that lands mid-turn before an overflow keeps every anchor unique
-(compaction anchors, review F1/F2).
+"""A steer that lands mid-turn before an overflow keeps every anchor unique.
 
-A soft-compaction agent (trigger 0.5) has a turn in flight when a steer is
-appended to the log (outside any compaction window); the turn's second call
-then overflows, so the overflow recovery force-compacts and writes its marker
-mid-turn, with the steer already in the log before the turn's commit.
+A soft-compaction agent (trigger 0.5) has a turn in flight when a steer is appended to the log; the turn's second call
+then overflows, so the overflow recovery force-compacts and writes its marker mid-turn, with the steer already in the
+log before the turn's commit.
 
-The marker's kept tail is the compacted kept whole (the head user run and the
-newest rounds, the turn's own round among them) plus the carried steer. The
-steer physically precedes the turn's commit, so in the log's anchor stream it
-takes the next number after the pre-turn history and the turn's rounds number
-PAST it (the same translation the queued records get) -- not the guard's live
-numbers, which were assigned at the turn's start, before the steer existed.
-And the head user run's anchors are its TRUE pre-turn positions, not the
-snapshot's tail. So no number repeats, and from the next turn on
-the steer shows first and the turn's messages one higher (per steer).
+The steer physically precedes the turn's commit, so in the log's anchor stream it takes the next number after the
+pre-turn history and the turn's rounds number PAST it.
 
-Fix round 3 adds the edit-after-recovery seam: a turn that
-overflows and recovers through the mid-turn marker, then calls ``ctx__delete``
-or ``ctx__replace`` in the SAME turn. The rebase moves the guard's counter
-onto the log's anchor coordinates (the marker's anchors are the log's true
-positions, the turn's new lines counted past them), so a record made after
-the recovery must NOT be translated up by the steers written while the turn
-ran -- the pre-recovery records are cleared by the marker, so every record a
-rebased guard's commit interleaves is already in log coordinates.
+The edit-after-recovery seam: a turn that overflows, recovers through the mid-turn marker, then calls ``ctx__delete`` or
+``ctx__replace``. The rebase moves the guard's counter onto the log's anchor coordinates, so a record made after the
+recovery is not translated up by the steers of that turn.
 """
 
 from __future__ import annotations
@@ -378,23 +364,11 @@ async def test_a_replace_after_an_overflow_recovery_anchors_its_summary_in_the_r
         await backend.aclose()
 
 
-# The tail trim that summarises the turn's own earlier
-# rounds, and a park after a mid-turn overflow rebase.
+# The tail trim that summarises the turn's own earlier rounds, and a park after a mid-turn overflow rebase.
 #
-# M1: the forced compaction's pending-suffix trim summarises the turn's EARLIER rounds
-# (the tail keeps only the opening user run and the newest round, the summary placed
-# after the user run). The marker's kept tail is then the turn's own [user run, newest
-# round], and its anchors are the user run's live numbers AND the newest round's own
-# live numbers (the guard's live tail's last unit, the middle rounds summarised) -- not
-# the run of live numbers after the user run, which is the summarised round's. The
-# rebase's floor lands past the newest round, so a post-recovery edit aimed at a
-# remembered number names the true line.
-#
-# M3: a turn that overflows, recovers through the mid-turn marker (the rebase moves the
-# guard's counter onto the log's anchor coordinates), and then PARKS: the floor rides
-# the park's soft_state, and the resume's commit writes the queued record under the
-# numbers the guard showed (the next turn's fold shows the same anchors; the edit hides
-# what it named).
+# The forced compaction's pending-suffix trim summarises the turn's EARLIER rounds. The marker's kept tail is then the
+# turn's own [user run, newest round], and its anchors are the user run's live numbers AND the newest round's own live
+# numbers.
 
 # About 90k characters (roughly 22.5k tokens, like off_golden's TOOL_RESULT_CHARS):
 # [user run, newest round] alone then overruns the tail budget, so the pending-suffix

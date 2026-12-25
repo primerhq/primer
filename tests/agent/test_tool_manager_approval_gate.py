@@ -308,8 +308,9 @@ async def test_concurrent_fanout_siblings_sharing_a_raw_id_get_distinct_event_ke
     ids=["none", "users", "roles"],
 )
 async def test_the_agent_loop_park_stamps_the_policys_approvers(tool_manager_with_test_tools, approvers):
-    """Ticket 01a11b64 (f): the stamp the respond route and the channel inbox enforce is written by the agent loop's own park, for every
-    spec the policy can carry, and as an explicit None when it carries none (the key is always present)."""
+    """The stamp the respond route and the channel inbox enforce is written by the agent loop's own park, for every spec
+    the policy can carry, and as an explicit None when it carries none (the key is always present).
+    """
     tm = tool_manager_with_test_tools
     tm._approval_resolver = _PoliciesOnlyResolver([
         ToolApprovalPolicy(id="p", toolset_id="_test", tool_name="echo", approval=RequiredApprovalConfig(), approvers=approvers),

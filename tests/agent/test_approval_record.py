@@ -221,14 +221,10 @@ class _StorageWithExistingRecord:
 
 @pytest.mark.asyncio
 async def test_write_approval_record_warns_loudly_on_a_real_disagreement(caplog):
-    """01a06b82 gate-review R1: warn_on_decision_mismatch=True is what a
-    resume-time TERMINAL synthesis (timeout/cancel) passes. If the record
-    that already won the gate_event_key race disagrees with the true
-    terminal outcome computed here, that is NOT an ordinary benign dedup
-    race (a channel reply's "approved" write whose publish never actually
-    landed, followed by the gate genuinely timing out) -- it must be
-    logged loudly (ERROR, both values) rather than silently swallowed at
-    DEBUG like an everyday duplicate."""
+    """warn_on_decision_mismatch=True is what a resume-time terminal synthesis (timeout/cancel) passes. When the record
+    that already won the gate_event_key race disagrees with the true terminal outcome, it is not an ordinary benign
+    dedup race, so it is logged loudly (ERROR, both values) instead of swallowed at DEBUG.
+    """
     import logging
 
     existing = ToolApprovalRecord(

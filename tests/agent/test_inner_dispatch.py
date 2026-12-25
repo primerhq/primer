@@ -205,7 +205,7 @@ async def test_a_primer_error_from_the_inner_tool_propagates():
         await dispatch_inner_tool(provider=_Failing(), toolset_id="t", tool_name="boom", arguments={}, ctx=_ctx(USER))
 
 
-# ---- secret placeholders (spec 2.4: a tool reached through call_tool) ------------------------------------------------
+# ---- secret placeholders (a tool reached through call_tool) ------------------------------------------------
 
 
 class _SecretProvider(SecretProvider):

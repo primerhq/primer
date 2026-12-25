@@ -1,11 +1,10 @@
-"""A gate's audit record is deduplicated on the GATE, not on the raw provider tool_call_id (console review C-033 PR 2, ticket 01a11f52-9d98).
+"""A gate's audit record is deduplicated on the GATE, not on the provider's tool_call_id.
 
-``ToolApprovalRecord.gate_event_key`` carries a unique index so the respond-time write and the resume-time fallback write of ONE gate collapse into
-one row. The key was the park's event key, which is built from the provider's tool_call_id, and a provider repeats that id across rounds: the second
-approval of ``call_0`` in one session collided with the first and its audit record was silently dropped (append-only, so the trail then claimed the
-first decision for both). The key is now ``<event_key>@<gate_id>`` for a park that has a gate id (``record_from_parked_blob`` derives it from the gate's
-own ``resume_metadata``, the one place every writer goes through), so two gates write two records and a retried write for one gate is still a no-op.
-A park from before gates had ids keeps ``event_key`` as its key.
+``ToolApprovalRecord.gate_event_key`` carries a unique index, so the respond-time write and the resume-time fallback
+write of one gate collapse into one row. The key was built from the provider's tool_call_id, and a provider repeats that
+id across rounds: the second approval of ``call_0`` collided with the first and its record was dropped. The key is now
+``<event_key>@<gate_id>`` where a gate id exists (``record_from_parked_blob`` derives it), so two gates write two
+records and a retried write is a no-op. A park from before gates had ids keeps ``event_key``.
 """
 
 from __future__ import annotations

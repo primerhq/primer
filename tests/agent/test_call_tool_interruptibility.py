@@ -1,11 +1,8 @@
-"""``call_tool`` is a pass-through: a Stop decides what it may cancel by the tool it WRAPS (task 01a10e2f, decision A4).
+"""``call_tool`` is a pass-through: a Stop decides what it may cancel by the tool it WRAPS.
 
-The loop used to ask ``tool_manager.is_interruptible(call.name)`` for the OUTER tool only, so ``system__call_tool`` (declared
-interruptible, being a pass-through) was cancelled even when it wrapped a tool declared ``interruptible=False``
-(``call_tool(system, put_document)`` was cancelled mid-write). Every declaration was bypassable through it.
-
-Now ``ToolExecutionManager.is_interruptible_call(call)`` looks through ``call_tool`` to the wrapped (toolset_id, tool_name),
-and the loop asks it for every call.
+The loop asked ``is_interruptible`` of the OUTER tool only, so ``system__call_tool`` was cancelled even when it wrapped
+a non-interruptible tool (a put_document cancelled mid-write). ``ToolExecutionManager.is_interruptible_call(call)`` now
+looks through ``call_tool`` to the wrapped (toolset_id, tool_name), and the loop asks it for every call.
 """
 
 from __future__ import annotations
