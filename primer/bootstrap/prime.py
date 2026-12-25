@@ -1,46 +1,10 @@
-"""Prime: the default workspace.
+"""The default workspace: its id, adopting an old install's row, each user's main primer session and ``agents.md``.
 
-Every rule about the default workspace lives in this module (pivot plan P2): which id it has (below), adopting an existing
-install's legacy row, the caller's main primer session (per user, made on demand by the ensure route), seeding its
-``agents.md`` and the reset of that file.
+The default is the workspace a person meets on first login and is never deleted. Its id is not a constant (``prime`` on
+a fresh install, ``primer`` on an older one): ask :func:`resolve_default_workspace_id`, never compare against a literal.
 
-The default workspace is the one a person meets on first login, and it can never be deleted. Its id is not a
-constant: a fresh install creates ``prime``, while an install that predates ``SystemState.default_workspace_id``
-keeps the id it already has (``primer``). Code therefore asks :func:`resolve_default_workspace_id` and never compares
-against a literal.
-
-Fresh install versus existing install
---------------------------------------
-
-The ensure pass (``primer/bootstrap/seed.py::ensure_default_workspace``) applies one rule to a new database and to one
-that does not record its default yet:
-
-* an id is already recorded: it is the default, whatever else exists;
-* nothing is recorded and a ``primer`` row exists: :func:`adopt_legacy_default_workspace` records that id and names the
-  row ``prime`` for display. The id is kept (the k3s deployment's workspace, its sessions and its files are keyed by it);
-* nothing is recorded and there is no ``primer`` row: a fresh install. The pass creates ``prime`` (or adopts a workspace
-  somebody already called ``prime``) and records it.
-
-There is exactly one recorded id, so there can never be two default workspaces: an install that has both a ``primer`` and
-a ``prime`` row records ``primer`` and leaves ``prime`` an ordinary workspace.
-
-The main primer session
---------------------------
-
-The default workspace's main primer session is NOT seeded at boot: each user has their own, made on demand by
-``POST /v1/workspaces/{id}/main_session`` (:func:`ensure_main_primer_session`) and created as the caller, so it runs at
-exactly the caller's rank. The id is :func:`main_session_id`.
-
-Prime's agents.md
------------------
-
-The platform ships ``primer/bootstrap/prime_agents.md`` (:func:`shipped_prime_agents_md`). The ensure pass writes it to the
-default workspace's root as ``agents.md`` only when neither ``agents.md`` nor ``AGENTS.md`` is there
-(:func:`ensure_prime_agents_md`), so a boot never overwrites a file a person edited, and never shadows an ``AGENTS.md`` (the
-loader, :mod:`primer.workspace.instructions`, reads ``AGENTS.md`` only while ``agents.md`` is absent). A deleted file comes back
-at the next boot, as every ensured object does; an EMPTY file is kept and adds nothing to a prompt. Only the explicit reset
-(:func:`reset_prime_agents_md`: ``POST /v1/setup/reset_prime_instructions`` and the admin tool
-``system__reset_prime_instructions``) rewrites an existing file.
+The id is recorded once, so there is never a second default. A boot writes ``agents.md`` only when neither ``agents.md``
+nor ``AGENTS.md`` is there, so it never overwrites or shadows a person's file.
 """
 
 from __future__ import annotations
@@ -70,15 +34,13 @@ _USER_DEFAULT_LOCKS: dict[str, asyncio.Lock] = {}
 #: The name prime's shipped instructions are written under: the name the loader reads first (``AGENTS_MD_NAMES[0]``).
 PRIME_AGENTS_MD: str = "agents.md"
 
-#: How long, in seconds, each of the two backend steps of the seed and of the reset may take: reaching the default workspace
-#: (``WorkspaceRegistry.get_workspace``, which re-attaches to its backend and on Kubernetes can wait for a Pending pod) together
-#: with the check for ``agents.md`` and ``AGENTS.md``, and then the write. The ensure pass runs before the server serves, so a
-#: stuck backend must not hold the boot: past either bound the seed logs one WARNING and answers ``False`` (the next boot tries
-#: again), and the reset raises ``WorkspaceUnreachableError`` (503). A write given up on may still land afterwards; it writes
-#: the same shipped bytes. Read when each step runs, so a test can shorten it.
+#: Seconds each backend step of the seed and of the reset may take (reach the workspace and check, then write). The
+#: ensure pass runs before the server serves, so a stuck backend must not hold the boot: the seed warns and answers
+#: ``False``, the reset raises 503. A write given up on may still land (same bytes). Read at each step, so a test can
+#: shorten it.
 PRIME_AGENTS_MD_CHECK_TIMEOUT_S: float = 10.0
 
-#: The display name a created main session carries (task 14 finds it by this name).
+#: The display name of a created main session.
 MAIN_SESSION_NAME: str = "main"
 
 #: The most open primer sessions of ONE caller on one workspace the lookup reads (one query, filtered in storage). A caller has one in
@@ -89,17 +51,9 @@ _MAIN_SESSION_PAGE: int = 200
 async def resolve_default_workspace_id(storage_provider: Any, person: "Person | None" = None) -> str | None:
     """The id of the default workspace, or ``None`` when there is none yet.
 
-    With a ``person`` that names a user (``user_id`` set), the answer is that user's own default workspace
-    (``User.default_workspace_id``), or ``None`` while they have none. Without one, or for a person with no id (an
-    auth-disabled system principal, an id-less admin), it is the install-wide default below.
-
-    The recorded ``SystemState.default_workspace_id`` wins. While it is unset (an install that predates the field,
-    before the ensure pass records it) the default is the legacy ``primer`` workspace, but only
-    if that row exists: a missing legacy row means there is no default yet, never an invented one. No other row is
-    ever taken for the default, whatever it is called, until the id is recorded.
-
-    The recorded id is returned even when its row is gone: naming the default is this function's job; re-creating a
-    missing row is the ensure pass's.
+    For a ``person`` with a ``user_id``: their own ``User.default_workspace_id``, or ``None``. Otherwise the recorded
+    ``SystemState.default_workspace_id`` (even when its row is gone), or while unset the legacy ``primer`` row if it
+    exists. No other row is ever taken for the default.
     """
     if person is not None and person.user_id is not None:
         user = await storage_provider.get_storage(User).get(person.user_id)
@@ -114,7 +68,7 @@ async def resolve_default_workspace_id(storage_provider: Any, person: "Person | 
 
 
 async def is_user_default_workspace(storage_provider: Any, workspace_id: str) -> bool:
-    """Whether ``workspace_id`` is some user's default workspace (access-control spec 6.7): such a workspace is never deleted."""
+    """Whether ``workspace_id`` is some user's default workspace; such a workspace is never deleted."""
     from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
 
     page = await storage_provider.get_storage(User).find(
@@ -125,14 +79,9 @@ async def is_user_default_workspace(storage_provider: Any, workspace_id: str) ->
 
 
 async def record_default_workspace_id(storage_provider: Any, workspace_id: str) -> None:
-    """Record ``workspace_id`` as the default workspace, unless an id is already recorded.
+    """Record ``workspace_id`` as the default unless one is recorded: a second recorder never replaces it.
 
-    The recorded id is the one fact "which workspace is the default" rests on, so a second recorder (another process
-    running the same pass) never replaces it: two processes that chose differently would otherwise leave the install
-    with whichever wrote last. The state is read again here, not trusted from the caller's earlier read, to keep the
-    window in which that could happen as small as a singleton write allows. Both processes choose the same id on every
-    install the pass knows how to handle (the fresh-install id, or the legacy row they both see), so in practice the
-    second write is skipped or writes the same value.
+    The state is read again here, not taken from the caller's earlier read, to keep the race window small.
     """
     state = await storage_provider.get_system_state()
     if getattr(state, "default_workspace_id", None):
@@ -141,22 +90,11 @@ async def record_default_workspace_id(storage_provider: Any, workspace_id: str) 
 
 
 async def adopt_legacy_default_workspace(storage_provider: Any) -> str | None:
-    """Adopt an existing install's ``primer`` workspace as the default; the id it returns is the one now recorded.
+    """Adopt an old install's ``primer`` workspace as the default, once: rename it ``prime``, then record its id.
 
-    Acts only while no id is recorded AND a ``primer`` row exists, and then once: it names the row ``prime`` for display
-    and records the id. Once an id is recorded this never acts again, so a person who later renames the workspace
-    keeps their name.
-
-    * **The rename is field-scoped.** One ``patch_if`` of ``name`` alone, guarded on the name as read. The workspace probe
-      task rewrites ``phase`` and the ``last_probe_*`` fields of this row on every tick, so a whole-document update from the
-      snapshot read here would put stale values back. A guard that no longer matches means a person renamed the workspace
-      since the read: their name stays, and the id is still recorded.
-    * **The order is rename, then record.** A pass that dies between the two leaves an unrecorded install whose row already
-      reads ``prime``, so the next pass writes no name and records the id. The other order would record first and then, on a
-      failed rename, never retry it (the id is recorded), stranding the old display name for good.
-
-    Returns ``None`` when there is nothing to adopt (an id is recorded, or there is no ``primer`` row, or the row was deleted
-    while the pass was adopting it; in that case nothing is recorded).
+    Acts only while no id is recorded. The rename is a ``patch_if`` of ``name`` alone, guarded on the name as read (the
+    probe task writes other fields of this row, and a person's rename wins). Rename comes first, so a crash between is
+    retried. Returns the recorded id, or ``None`` when there is nothing to adopt (or the row was deleted meanwhile).
     """
     state = await storage_provider.get_system_state()
     if getattr(state, "default_workspace_id", None):
@@ -194,8 +132,9 @@ def user_default_workspace_id(user_id: str) -> str:
 
 
 async def is_reserved_user_default_id(storage_provider: Any, workspace_id: str) -> bool:
-    """Whether a client-chosen workspace id is in the per-user default id space (final access review F2): any ``ws-user-...`` id
-    (every account id is ``user-<hex>``, so this covers users not created yet) or ``ws-<an existing user's id>``."""
+    """Whether a client-chosen workspace id is in the per-user default id space: any ``ws-user-...`` id (this covers
+    accounts not created yet) or ``ws-<an existing user's id>``.
+    """
     if not workspace_id.startswith("ws-"):
         return False
     return workspace_id.startswith(user_default_workspace_id("user-")) or await storage_provider.get_storage(User).get(workspace_id[3:]) is not None
@@ -209,21 +148,12 @@ async def ensure_user_default_workspace(
     template_id: str | None = None,
     session_deps: "SessionFactoryDeps | None" = None,
 ) -> str:
-    """The user's private default workspace id, created (with the primer session on it) when they have none (access-control spec 6.7).
+    """The user's private default workspace id, created with its primer session when they have none.
 
-    Only a full user (role ``user`` or ``admin``, not disabled) has one: any other raises ``ValueError``, so a restricted user
-    gets none until promoted, and the first full sign-in after the promotion creates it. The workspace is ``ws-<user id>`` from the
-    deployment's default template (``template_id``, else ``local-default``), owned by the user and private. The first admin with no default
-    adopts the install-wide default (``prime``, or the legacy ``primer``) when it still has no owner, so a fresh install's admin lands in
-    prime.
-
-    Idempotent, and one workspace under concurrent sign-ins: the id is fixed, the work runs under a per-user lock, and a lost create race
-    (another process) reads as success. Returns the id; the primer session is ensured on every call.
-
-    While the reserved primer agent is not seeded yet, the workspace is still created and recorded; only the main-session step is
-    deferred (one info line, no raise): a fresh install defers agent seeding until the setup wizard adds a model profile, and the
-    console creates the workspace's main session on demand when it opens (POST /v1/workspaces/{id}/main_session), so a recorded
-    workspace without its session is not a dead end. The next sign-in or probe after the seeding ensures the session.
+    Only an enabled ``user`` or ``admin`` has one (others raise ``ValueError``). It is ``ws-<user id>`` from
+    ``template_id`` (else ``local-default``), owned by the user and private; the first admin with no default adopts the
+    install-wide one if it has no owner. Idempotent, under a per-user lock; a lost create race reads as success. While
+    the primer agent is not seeded, only the main session is deferred.
     """
     from primer.access.person import Person
     from primer.auth.user_writes import write_user_fields
@@ -242,9 +172,9 @@ async def ensure_user_default_workspace(
             workspace_id = await _create_user_default(storage_provider, workspace_registry, user, workspace_id, template_id)
         if stored is not None and stored.default_workspace_id != workspace_id:
             await write_user_fields(users, user.id, {"default_workspace_id": workspace_id}, bump_epoch=False)
-        # The main session is the one step deferred until the roster is seeded: the console creates it on demand when the
-        # workspace opens (POST /v1/workspaces/{id}/main_session), so recording the workspace without it is safe. The
-        # ensure itself still raises AgentNotSeededError if the agent is removed between this check and the create.
+        # Only the main session waits for the seeded roster: the console creates it on demand, so the workspace may be
+        # recorded without it. The ensure still raises AgentNotSeededError if the agent is removed between this check
+        # and the create.
         if await storage_provider.get_storage(Agent).get(RESERVED_PRIMER_AGENT) is None:
             logger.info(
                 "prime: the primer agent is not seeded yet; user %s's default workspace is recorded without its main session, "
@@ -292,10 +222,9 @@ def _is_users_own(row: Workspace, user: User) -> bool:
 async def _create_user_default(
     storage_provider: Any, workspace_registry: Any, user: User, workspace_id: str, template_id: str | None,
 ) -> str:
-    """Materialise ``workspace_id`` and write its row owned by ``user``; returns the id used.
+    """Create ``workspace_id`` and its row owned by ``user``; returns the id used.
 
-    A row that already exists is adopted only when it is the user's alone and private (adopted install default, or a concurrent creator's):
-    anything else (a squat made before the id space was reserved, final access review F2) is left as it is, and ``-1``, ``-2``... is tried.
+    An existing row is adopted only when it is the user's alone and private; otherwise ``-1``, ``-2``... is tried.
     """
     from primer.access.person import Person
     from primer.api.registries.workspace_registry import new_workspace_row
@@ -340,11 +269,8 @@ async def _create_user_default(
 
 
 def main_session_id(workspace_id: str, n: int) -> str:
-    """The deterministic id of the n-th main primer session on the workspace.
-
-    ``sess-<workspace id>-main-<n>``: it never collides with a route-made ``sess-<12 hex>`` id, and two concurrent
-    callers pick the same id for the same slot, so at most one of them wins the create; the other's ``ConflictError`` is
-    the signal that the slot is taken.
+    """``sess-<workspace id>-main-<n>``: never a route-made id, and concurrent callers pick the same one, so only one
+    wins the create and the other's ``ConflictError`` says the slot is taken.
     """
     return f"sess-{workspace_id}-main-{n}"
 
@@ -356,32 +282,14 @@ async def ensure_main_primer_session(
     initiated_by: "PrincipalRef",
     session_deps: "SessionFactoryDeps | None" = None,
 ) -> tuple["WorkspaceSession", bool]:
-    """The caller's own main primer session on the workspace, created as the caller when they have none.
+    """The caller's own open primer session on the workspace, created as the caller when they have none.
 
-    Returns ``(row, created)``; ``created`` is True only when THIS call made the row. Raises
-    :class:`AgentNotSeededError` (a :class:`NotFoundError`, so the REST surface answers 404) while the reserved
-    primer agent is not seeded yet.
+    Returns ``(row, created)``; raises :class:`AgentNotSeededError` (404) while the primer agent is not seeded.
 
-    * **The lookup is the caller's own.** The caller's open (status not ``ended``) sessions on the workspace bound to
-      the ``primer`` agent; when more than one is open, the most recently active wins, so a person lands in the
-      conversation they were in, never a fresh one. Another user's session, a non-primer binding and an ended session
-      never qualify. "The caller's" is the principal's type and id and nothing else (lead ruling 4 of the G7 fixes, audit
-      G7-12): a new display name, another login source (password or SSO) or a role change keeps the same session; an API
-      token is its own principal. One query, filtered in storage on the workspace, ``initiated_by.id``,
-      ``binding.agent_id`` and the status, reads them: never a scan of the workspace's sessions.
-    * **A role change keeps the session, demotion included.** A demoted admin gets their OWN main session back (driving
-      it needs full on the workspace, like any session: access-control Phase 2), and its runs execute at their current
-      role, which caps the recorded admin rank (``resolve_run_principal``). A promotion keeps it too; it runs at the rank
-      it was created with.
-    * **A created session is named ``main`` and runs as the caller.** ``initiated_by`` carries the caller's role, so the
-      session clears exactly the caller's role floor (A-20): an admin's main session can call the admin tools through
-      the primer agent, a user's cannot. It is made exactly as the workspace-create seed makes its ``main`` (the plain
-      ``create_session`` with ``auto_start=False``) and gets its on-disk slot at once when the deps carry a workspace registry; otherwise
-      the slot is allocated when its first turn is built.
-    * **One main session under concurrency.** The id is :func:`main_session_id` with the smallest free ``n`` and the
-      create is the claim: a concurrent caller that picks the same id loses the insert and re-reads the row; it returns
-      the row only when it is this caller's open primer session, and takes the next free ``n`` otherwise (an ended
-      main or another user's main does not belong to this caller).
+    * "The caller" is the principal's type and id only; of their open primer sessions the most recently active wins.
+    * A role change keeps the session, and its runs execute at the current role, which caps the recorded rank.
+    * A new session is named ``main`` and ``initiated_by`` the caller with their role, so it clears exactly their rank.
+    * The create of :func:`main_session_id` is the claim: a concurrent loser re-reads and takes the next free ``n``.
     """
     from primer.model.agent import Agent
     from primer.model.except_ import ConflictError
@@ -460,10 +368,9 @@ async def ensure_main_primer_session(
 
 
 async def _allocate_main_slot(storage_provider: Any, deps: Any, row: Any) -> None:
-    """Give the new main session its on-disk slot, as every other session has from its creation (a turn is built from it).
-
-    Not fatal: with no workspace registry (a seed that runs before the workspaces exist) or a workspace that cannot be reached now, the row stands and the
-    slot is allocated when its first turn is built (``ensure_agent_slot``)."""
+    """Give the new main session its on-disk slot now. Not fatal: with no registry or an unreachable workspace, the slot
+    is allocated when its first turn is built.
+    """
     from primer.model.agent import Agent
     from primer.workspace.session_factory import ensure_agent_slot
 
@@ -484,10 +391,8 @@ def shipped_prime_agents_md() -> bytes:
 
 
 async def _has_instructions_file(workspace: Any) -> bool:
-    """Whether ``agents.md`` or ``AGENTS.md`` is at the workspace's root, as an entry of any kind.
-
-    Only :class:`NotFoundError` means absent. Any other failure propagates: a name that cannot be checked may be there, and
-    writing ``agents.md`` beside an ``AGENTS.md`` would shadow it.
+    """Whether ``agents.md`` or ``AGENTS.md`` is at the root, as any kind of entry. Only :class:`NotFoundError` means
+    absent; other failures propagate, since writing beside an unseen ``AGENTS.md`` would shadow it.
     """
     from primer.workspace.instructions import AGENTS_MD_NAMES
 
@@ -501,26 +406,12 @@ async def _has_instructions_file(workspace: Any) -> bool:
 
 
 async def ensure_prime_agents_md(storage_provider: Any, *, workspace_registry: Any) -> bool:
-    """Write the shipped instructions to the default workspace as ``agents.md`` when it has neither instructions file.
+    """Write the shipped instructions as the default workspace's ``agents.md`` when it has neither instructions file.
 
-    Returns ``True`` only when this call wrote the file. ``False``, with nothing written, when there is no registry or no default
-    workspace yet, when the default workspace's row is missing (the default-workspace step deferred or failed; the pass that
-    creates the row seeds the file), when the backend cannot find the workspace, and when ``agents.md`` or ``AGENTS.md`` is
-    already there, whatever it holds (an edited file, an empty one, a directory): the boot never overwrites or shadows what a
-    person put there. Only :func:`reset_prime_agents_md` rewrites an existing file.
-
-    Reaching the workspace and the check share one bound, :data:`PRIME_AGENTS_MD_CHECK_TIMEOUT_S`, and the write has its own of the
-    same length, so a stuck backend cannot hold the boot: past either bound this logs one WARNING (no traceback) and answers
-    ``False``, nothing more is written by this boot, and the next boot tries again. A write given up on may still land afterwards;
-    it writes the same shipped bytes. A check that times out never reads as "absent".
-
-    A platform error (a :class:`PrimerError`: an ``AGENTS.md`` link out of the root is a ``BadRequestError``, a refused workspace a
-    ``WorkspaceRefusedError``) is a known answer: one WARNING without a traceback, ``False``, and the next boot tries again. Any other
-    exception (a local workspace's ``RuntimeError`` for a symlink loop) propagates, so the ensure pass records it under its step with
-    its traceback. Either way a check that fails never reads as "absent", and nothing is written.
-
-    Two processes seeding at once both see no file and write the same bytes, so the result is the same file. A person writing
-    the file between the check and the write is the one window this leaves; the pass runs at boot and on the setup seed only.
+    ``True`` only when this call wrote it. ``False``, with nothing written, when there is no registry, default
+    workspace, row or backend, when either file is there, and on a platform error or timeout (one WARNING; the next boot
+    tries again). Other exceptions propagate. A check that fails or times out never reads as "absent". Each step is
+    bounded by :data:`PRIME_AGENTS_MD_CHECK_TIMEOUT_S`.
     """
     if workspace_registry is None:
         return False
@@ -578,10 +469,8 @@ async def ensure_prime_agents_md(storage_provider: Any, *, workspace_registry: A
 
 
 async def _upper_case_beside(workspace: Any) -> str | None:
-    """``"AGENTS.md"`` when an entry of that name is at the workspace's root, else ``None``.
-
-    An entry the backend refuses to describe (a link out of the root, a socket: ``BadRequestError``) is there too. Any other failure
-    propagates, so a reset that cannot tell writes nothing.
+    """``"AGENTS.md"`` when such an entry is at the root (one the backend refuses to describe counts too), else
+    ``None``. Other failures propagate, so a reset that cannot tell writes nothing.
     """
     from primer.model.except_ import BadRequestError
     from primer.workspace.instructions import AGENTS_MD_NAMES
@@ -597,23 +486,14 @@ async def _upper_case_beside(workspace: Any) -> str | None:
 
 
 async def reset_prime_agents_md(storage_provider: Any, *, workspace_registry: Any) -> dict[str, object]:
-    """Overwrite ``agents.md`` in the default workspace with the shipped instructions: the one path that rewrites an existing file.
+    """Overwrite the default workspace's ``agents.md`` with the shipped instructions: the one path that rewrites it.
 
-    Behind ``POST /v1/setup/reset_prime_instructions`` and the admin tool ``system__reset_prime_instructions``; who may call it is
-    their concern (both are admin-only, and the tool refuses a session outside the default workspace). The bytes are always
-    :func:`shipped_prime_agents_md`, never a caller's, and only ``agents.md`` is written: an ``AGENTS.md`` beside it stays where it is
-    (the loader reads it only while ``agents.md`` is absent).
+    Admin-only at the callers (the tool also refuses a session outside the default workspace). Only the shipped bytes
+    and only ``agents.md`` are written. Both backend steps are bounded; past that it raises
+    :class:`WorkspaceUnreachableError` (503).
 
-    Reaching the workspace and the write are each bounded by :data:`PRIME_AGENTS_MD_CHECK_TIMEOUT_S`; past either bound this raises
-    :class:`WorkspaceUnreachableError` (503), and a write given up on may still land afterwards with the same shipped bytes.
-
-    Returns ``{"workspace_id", "path", "bytes", "shadows"}``. ``shadows`` is ``"AGENTS.md"`` when an ``AGENTS.md`` is beside the
-    written ``agents.md`` (the loader no longer reads it), else ``None``; it is checked with reaching the workspace, before the write.
-    Raises :class:`NotFoundError` ``"no default workspace is recorded"`` when there is
-    no default workspace, :class:`WorkspaceUnreachableError` on its own timeouts (above), and otherwise whatever the registry or the
-    backend raises: ``NotFoundError`` for a missing row or a backend that cannot re-attach it, ``BadRequestError`` for a directory
-    called ``agents.md``, ``WorkspaceRefusedError`` for a workspace the deployment refuses, and any other exception as it comes (a
-    local workspace raises ``RuntimeError`` for a symlink loop at ``agents.md``), which REST answers 500.
+    Returns ``{"workspace_id", "path", "bytes", "shadows"}``; ``shadows`` names an ``AGENTS.md`` the loader now ignores.
+    Raises :class:`NotFoundError` when there is no default workspace; other backend errors propagate.
     """
     workspace_id = await resolve_default_workspace_id(storage_provider)
     if workspace_id is None:

@@ -1,12 +1,7 @@
-"""S5 ensure pass: the idempotent, marker-independent seeding of the
-agent-first world.
+"""Ensure pass: idempotent seeding of the agent-first world.
 
-Unlike :class:`primer.bootstrap.runner.BootstrapRunner` (which stamps
-``system_state.bootstrap_completed_at`` and skips itself afterwards), this
-pass runs at EVERY startup and is additionally invoked by the setup
-wizard's completion step. Ensure means create-when-absent: a row an
-operator has edited is never overwritten, and a row that went missing is
-repaired on the next boot.
+Runs at EVERY startup and again at the setup wizard's completion. Ensure means create-when-absent: a row an operator
+edited is never overwritten, and a missing row is repaired on the next boot.
 """
 
 from __future__ import annotations
@@ -46,10 +41,8 @@ def crud_policy_id(tool_name: str) -> str:
 
 
 async def policy_rows_for(store, toolset_id: str, tool_name: str, *, length: int = 50) -> list:
-    """Every stored approval policy of ``(toolset_id, tool_name)``, enabled or not, under every spelling of the toolset id (``_system`` is ``system``).
-
-    The key the gate reads (``ApprovalResolver.find``) and the one the uniqueness check refuses a second row for, so a row found here is the tool's
-    policy whatever its id: the ensure pass seeds nothing beside it.
+    """Every approval policy of ``(toolset_id, tool_name)``, enabled or not, under every spelling of the toolset id: the
+    key the gate reads and the uniqueness check refuses a second row for.
     """
     rows: dict[str, object] = {}
     for spelling in toolset_id_spellings(toolset_id):
@@ -60,27 +53,12 @@ async def policy_rows_for(store, toolset_id: str, tool_name: str, *, length: int
 
 
 async def ensure_crud_approval_policies(storage_provider) -> list[str]:
-    """Ensure one approval policy per default-gated tool (``DEFAULT_GATED_TOOLS``), the gate ``shipped_gate`` names.
+    """Ensure one approval policy per default-gated tool (``DEFAULT_GATED_TOOLS``), with the gate ``shipped_gate``
+    names.
 
-    No tool is approval-gated by default: every row this pass creates is
-    seeded ``enabled=False``, so every call is approved until an operator
-    turns a row on (the Approvals page, or ``system__update_tool_approval_policy``);
-    the stored gate is the tuned one (``shipped_gate``), so an operator who
-    enables a row gets the gate the platform tuned for that write. The
-    gated tools are the crud writes (every crud tool but the read
-    ``list_python_tools``, ``CRUD_GATED_TOOL_NAMES``) AND their twins (``CRUD_TWINS``: the
-    system and trigger tools that make the same writes, and delete
-    agents, graphs and triggers), because ``system__call_tool`` reaches
-    every one of them (audit G6-1), and the admin-tier writes a run at an
-    admin's rank could otherwise make (``admin_gates``: the tool
-    approval policy writes, the toolset writes whose body runs code on the
-    server host; ticket 01a16a29). Every gate is ``required`` but the toolset writes', a Rego
-    policy that lets an http, sse or internal toolset through, and the
-    admin-tier gates are decided by an admin only (``shipped_approvers``). The rows
-    are ordinary storage rows, so an operator can enable or retune any
-    of them and this pass will leave that choice alone; a tool that
-    already has a policy under another id (an operator's own) gets no
-    second one.
+    Every row is created ``enabled=False``: no tool is gated until an operator turns a row on. Covered are the crud
+    writes, their system and trigger twins (``system__call_tool`` reaches each of them) and the admin-tier writes, whose
+    gates only an admin decides. A row an operator enabled or retuned, or their own under another id, is left alone.
     """
     store = storage_provider.get_storage(ToolApprovalPolicy)
     created: list[str] = []
@@ -89,8 +67,8 @@ async def ensure_crud_approval_policies(storage_provider) -> list[str]:
         if await store.get(policy_id) is not None:
             continue
         if await policy_rows_for(store, toolset_id, tool_name, length=1):
-            # The tool's gate is a row the operator wrote: a seeded twin of it would be a duplicate, which the gate reads as
-            # unconditional and decided by an admin only (``primer.agent.approval._choose_policy``).
+            # A tool the operator already has a row for gets no seeded twin: the gate reads a duplicate as unconditional
+            # and decided by an admin only.
             continue
         try:
             await store.create(
@@ -116,10 +94,9 @@ async def ensure_crud_approval_policies(storage_provider) -> list[str]:
 async def ensure_default_workspace(
     storage_provider, *, workspace_registry, template_id: str | None = None,
 ) -> str | None:
-    """Ensure the default workspace (prime) exists; the id when THIS call created it, else ``None`` (:func:`_ensure_default_workspace` has the rules).
+    """Ensure the default workspace exists; the id when THIS call created it, else ``None``.
 
-    A boot that finds another boot holding the claim to create it logs a WARNING and returns ``None``; :func:`run_ensure_pass` then schedules the
-    bounded retry (:func:`start_default_workspace_retry`).
+    A boot that finds another holding the claim warns and returns ``None``; :func:`run_ensure_pass` schedules a retry.
     """
     created, _deferred = await _ensure_default_workspace(storage_provider, workspace_registry=workspace_registry, template_id=template_id)
     return created
@@ -128,34 +105,14 @@ async def ensure_default_workspace(
 async def _ensure_default_workspace(
     storage_provider, *, workspace_registry, template_id: str | None = None,
 ) -> tuple[str | None, bool]:
-    """Ensure the default workspace (prime) exists and is recorded in system state.
+    """Ensure the default workspace exists and is recorded. Its id is the recorded one, else an old ``primer`` row's
+    (adopted, never duplicated), else ``prime``; an existing row is recorded, not recreated.
 
-    Which id it has, in order (the module docstring of :mod:`primer.bootstrap.prime` has the full rule):
+    The id is recorded BEFORE the backend is materialised and the row written: otherwise a delete in between would not
+    be refused as the default. A pass that cannot create anything records nothing.
 
-    1. the id already recorded in ``SystemState.default_workspace_id``;
-    2. else an existing install's ``primer`` row, which is ADOPTED (recorded and named ``prime`` for display, never
-       duplicated). A database that never recorded its default workspace needs this;
-    3. else ``prime``, the fresh-install id.
-
-    If the row for that id exists, nothing is created: the id is recorded when it was not (a workspace a person already
-    called ``prime`` is adopted, not duplicated) and ``None`` is returned. Otherwise the workspace is materialised from the
-    deployment's template (``template_id``, else the reserved ``local-default``) and the durable row is built exactly as
-    ``POST /v1/workspaces`` and the ``create_workspace`` tool build theirs
-    (:func:`~primer.api.registries.workspace_registry.new_workspace_row`: ``phase`` is ``pending`` until the probe's first good ping,
-    ticket 01a16d72 ruling 2).
-
-    **The id is recorded BEFORE the backend is materialised and the row written.** The row is written last, so a record made
-    after it would leave an instant in which the row exists and :func:`~primer.bootstrap.prime.resolve_default_workspace_id`
-    still answers ``None``: ``WorkspaceRegistry.destroy("prime")`` would not be refused then (the guard names the default
-    through that resolver) and a delete landing in the gap could remove the default workspace. A pass that records and then
-    fails (the backend is down) leaves a recorded id with no row, and the next pass creates the row under the recorded id.
-    A pass that cannot create anything (no registry, template absent) records nothing: it never names a default it could not
-    make.
-
-    Returns ``(id, deferred)``: the id only when THIS call created the row (a concurrent creator's ``ConflictError`` is not an error and
-    returns ``None``), and ``deferred`` True when another boot holds the claim to create it and this one stepped aside (the row may not exist
-    yet: the holder may have died, so the caller retries until the row exists or the claim goes stale). The workspace's main primer session is not seeded here: it is per user, made on request by
-    ``POST /v1/workspaces/{id}/main_session`` (see :func:`ensure_main_primer_session`).
+    Returns ``(id, deferred)``: ``id`` only when this call created the row, ``deferred`` when another boot holds the
+    claim.
     """
     from primer.api.registries.workspace_registry import new_workspace_row
     from primer.bootstrap.defaults import (
@@ -179,11 +136,9 @@ async def _ensure_default_workspace(
     if workspace_registry is None:
         logger.info("seed: no workspace registry; default workspace deferred")
         return None, False
-    # The deployment declares which template the default workspace comes
-    # from (config: default_workspace_template). The reserved local
-    # template stays the fallback for bare installs, but a k8s deployment
-    # must name a durable provider's template or its default workspace
-    # dies at the first pod replacement.
+    # The deployment names the default workspace's template (``default_workspace_template``); the reserved local one is
+    # the fallback. A Kubernetes deployment must name a durable provider's, or the workspace dies at the first pod
+    # replacement.
     wanted = template_id or RESERVED_LOCAL_WORKSPACE_TEMPLATE
     template = await storage_provider.get_storage(WorkspaceTemplate).get(wanted)
     if template is None:
@@ -193,9 +148,8 @@ async def _ensure_default_workspace(
         )
         return None, False
     await record_default_workspace_id(storage_provider, workspace_id)
-    # Claim before materialising: two boots on one fresh database (api and worker on one host) both miss the row, and a local backend ADOPTS an
-    # existing directory, so both would run the init commands in it and the loser's failure cleanup could remove the winner's directory. The claim
-    # row's create is the claim; only the winner materialises.
+    # Claim before materialising: two boots on one database both miss the row, and a local backend adopts an existing
+    # directory, so both would run the init commands in it and the loser's cleanup could remove the winner's.
     claims = storage_provider.get_storage(SeedMarker)
     claim_id = f"default-workspace-{workspace_id}"
     generation, held_for = await _claim_default_workspace(claims, claim_id)
@@ -214,7 +168,7 @@ async def _ensure_default_workspace(
             template=template, workspace_id=workspace_id,
         )
         try:
-            # The row every create door writes (the same first phase too); runtime_meta comes straight off the live handle.
+            # The row every create door writes; runtime_meta comes straight off the live handle.
             await workspaces.create(
                 new_workspace_row(
                     workspace_id=workspace_id, template=template, overrides=None, live=live, name=PRIME_WORKSPACE_NAME,
@@ -244,16 +198,16 @@ class SeedMarker(Identifiable):
     claimed_at: datetime | None = None
 
 
-#: A claim older than this is a boot that died mid-materialise; the next boot takes it over. Longer than any init command's timeout chain is
-#: likely to run, and a live claim is never stolen by a boot that merely started later.
+#: A claim older than this is a boot that died mid-materialise and is taken over. It is longer than init commands should
+#: take, so a later boot does not take a live claim.
 DEFAULT_WORKSPACE_CLAIM_TTL = timedelta(minutes=10)
 
 
 async def _claim_default_workspace(claims: "Storage[SeedMarker]", claim_id: str) -> tuple[Any, timedelta | None]:
-    """``(generation, None)`` when this boot now holds the claim, else ``(None, age of the claim that is held)``.
+    """``(generation, None)`` when this boot now holds the claim, else ``(None, age of the held claim)``.
 
-    The create is the claim, and a claim older than the TTL (its holder died) is taken over with one guarded write. ``generation`` is the stored
-    spelling of this holder's own ``claimed_at``: :func:`_release_claim` deletes the claim only while it still carries it.
+    The create is the claim; one older than the TTL is taken over with one guarded write. ``generation`` is the stored
+    spelling of this holder's ``claimed_at``, and :func:`_release_claim` deletes only a claim that still carries it.
     """
     try:
         created = await claims.create(SeedMarker(id=claim_id, claimed_at=datetime.now(timezone.utc)))
@@ -296,11 +250,10 @@ async def _close_live(live: Any) -> None:
 
 
 async def default_profile_id(storage_provider) -> str | None:
-    """Id of the profile seeded agents bind to, or None when none exists.
+    """Id of the profile seeded agents bind to, or ``None`` when there is none.
 
-    On a fresh install the wizard has made exactly one profile, so the first row is unambiguous. Once a seeded agent exists the profile is the one
-    the install's seeded agents already run on (the ``primer`` agent's, else any seeded agent's): a re-created agent must not land on whichever
-    profile an admin added since, which may list first and be private (GI-2).
+    Once a seeded agent exists it is theirs (the ``primer`` agent's first), so a re-created agent never lands on a
+    profile an admin added since, which may be private.
     """
     from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
     from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
@@ -319,12 +272,9 @@ async def default_profile_id(storage_provider) -> str | None:
 
 
 async def publish_default_profile(storage_provider, profile_id: str) -> None:
-    """Make the profile the public seeded agents run on, and what it resolves to, public (access-control P4 Task 3).
-
-    A new profile or provider is private (an admin opts a costly model in), but the seeded primer is a public agent bound
-    to this profile: without a public profile a new user's primer session could not run. The ensure pass calls it only while it writes
-    the seeded roster for the first time (the install's setup). Only a row no admin ever shared (``rev`` 0) is touched, so it never undoes
-    an admin's deliberate choice, and the write is fenced on that rev.
+    """Make the seeded agents' profile, and what it resolves to, public: the public primer agent could not run on a
+    private one. Called only while the roster is first written, and only on a row no admin shared (``rev`` 0), fenced on
+    that rev.
     """
     from primer.model.access import Access
     from primer.model.model_profile import ModelProfile
@@ -351,14 +301,10 @@ async def publish_default_profile(storage_provider, profile_id: str) -> None:
 
 
 async def ensure_seeded_agents(storage_provider) -> list[str]:
-    """Ensure the seeded agents' rows, then stamp default_agent_id.
+    """Ensure the seeded agents' rows, then stamp ``default_agent_id``.
 
-    The roster is ``SEEDED_AGENT_FACTORIES``, the one mapping the
-    setup reset iterates too. No-op while no
-    ModelProfile exists (amendment C3): the wizard creates one, and the
-    next pass repairs the agents. Existing rows are NEVER overwritten
-    here; POST /v1/setup/reset_agents is the explicit, admin-only way
-    back to these defaults.
+    No-op while no ModelProfile exists (the wizard creates one). Existing rows are never overwritten here; ``POST
+    /v1/setup/reset_agents`` is the explicit, admin-only way back to the defaults.
     """
     from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
     from primer.bootstrap.primer_defaults import SEEDED_AGENT_FACTORIES
@@ -369,10 +315,9 @@ async def ensure_seeded_agents(storage_provider) -> list[str]:
         logger.info("seed: no model profile yet; agent seeding deferred")
         return []
     agents = storage_provider.get_storage(Agent)
-    # Only the install's setup publishes: the pass about to write the whole seeded roster for the first time (a fresh install, the wizard's
-    # seed), tracked by a marker the first pass writes, so an admin who deletes the roster to start over publishes nothing (GI-2). A later boot or
-    # seed re-run publishes nothing, so a private profile an admin adds (which may list first) stays private (security review 1). An install that
-    # was seeded before the marker existed has agents, so it gets the marker without publishing.
+    # Publish only when the roster is first written (tracked by a marker), so a later boot or seed, or an admin who
+    # deleted the roster, publishes nothing and a private profile stays private. An older install gets the marker
+    # without publishing.
     markers = storage_provider.get_storage(SeedMarker)
     if await markers.get(ROSTER_MARKER_ID) is None:
         if all([await agents.get(agent_id) is None for agent_id in SEEDED_AGENT_FACTORIES]):
@@ -401,12 +346,7 @@ async def ensure_seeded_agents(storage_provider) -> list[str]:
 
 @dataclass
 class EnsureResult:
-    """Outcome of one :func:`run_ensure_pass` call.
-
-    ``errors`` carries ``(step, repr(exception))`` pairs. Unlike
-    BootstrapRunner there is no marker to withhold: the next boot simply
-    runs the pass again.
-    """
+    """Outcome of one :func:`run_ensure_pass`; ``errors`` holds ``(step, repr(exception))`` pairs, retried next boot."""
 
     created: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -420,10 +360,8 @@ _retry_tasks: set["asyncio.Task[None]"] = set()
 
 
 async def _retry_default_workspace(storage_provider, *, workspace_registry, template_id: str | None, interval: timedelta) -> None:
-    """Re-run the default-workspace ensure until the row exists or the claim has had time to go stale and be taken over (then give up, loudly).
-
-    Covers a boot that died holding the claim, and a holder whose materialise failed (it released the claim, but this boot had already stepped
-    aside). Bounded: the claim TTL plus two intervals.
+    """Re-run the default-workspace ensure until the row exists or the claim could have gone stale, then give up loudly.
+    Bounded by the claim TTL plus two intervals.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + (DEFAULT_WORKSPACE_CLAIM_TTL + 2 * interval).total_seconds()
@@ -469,16 +407,10 @@ SYSTEM_FLIP_SUBSCRIPTION = "system-session-flip"
 
 
 async def ensure_system_event_subscriptions(storage_provider) -> list[str]:
-    """Seed (and repair) the two system event subscriptions.
+    """Seed and repair the two system event subscriptions: ``system-cdc`` (exactly the kinds ``converge_entity``
+    handles, so page writes never re-enter the sink) and ``system-logger`` (every event but ``tool.called``).
 
-    * ``system-cdc``: converges the system collection on every agent /
-      graph / collection event - exactly the kinds ``converge_entity``
-      handles, so page writes (document events) never re-enter the sink.
-    * ``system-logger``: one structured log line per platform event,
-      minus the high-volume ``tool.called``.
-
-    Same contract as the seeded agents: absent rows are recreated,
-    present rows are left alone (operators may pause them).
+    Absent rows are recreated. Present ones get the shipped config, and keep the operator's paused switch.
     """
     from primer.model.event import (
         ConvergeSink,
@@ -540,9 +472,8 @@ async def ensure_system_event_subscriptions(storage_provider) -> list[str]:
     for row in wanted:
         existing = await subs.get(row.id)
         if existing is not None:
-            # Converge system-owned config (filter / sink / description)
-            # so a shipped default change reaches existing installs;
-            # the operator's paused switch is theirs and is preserved.
+            # Converge the system-owned filter, sink and description so a shipped change reaches installs; ``paused`` is
+            # the operator's and is kept.
             if (
                 existing.filter != row.filter
                 or existing.sink != row.sink
@@ -570,20 +501,11 @@ async def run_ensure_pass(
     default_workspace_template: str | None = None,
     seed_system_collection: bool = True,
 ) -> EnsureResult:
-    """Run every S5 ensure step. Idempotent, marker-independent.
+    """Run every ensure step; idempotent. Called at every startup and by the setup wizard's completion, since the agents
+    need a model profile that exists only after it.
 
-    Called at every startup AND explicitly by the setup wizard's completion
-    step, which is what closes amendment C3's ordering hole: the agents
-    need a model profile that only exists after the wizard, so the wizard
-    re-runs the pass the moment it has created one.
-
-    Each step is independent: a failure is recorded and the others still
-    run, mirroring :class:`primer.bootstrap.runner.BootstrapRunner`.
-
-    Reduced-surface worker/serving lifespans opt out of the system collection:
-    their partial generated catalog must not replace the shared API wiki.
-    All other ensure steps still run. Full API and explicit setup callers keep
-    the default, including normal version/stamp and degraded-build guards.
+    A failing step is recorded and the others still run. ``seed_system_collection=False`` (reduced-surface worker and
+    serving lifespans) skips the system collection: their partial tool catalogue must not replace the shared API wiki.
     """
     from primer.bootstrap.defaults import (
         RESERVED_PRIMER_AGENT,
@@ -610,9 +532,7 @@ async def run_ensure_pass(
         "seeded_agents", lambda: ensure_seeded_agents(storage_provider),
     )
     result.created.extend(created_agents or [])
-    # `skipped` means DEFERRED, not "nothing to do": an already-seeded
-    # install creates nothing and is not skipped. The only deferral is
-    # amendment C3's, and its cause is the absent profile.
+    # ``skipped`` means deferred, not "nothing to do": the only deferral is an absent model profile.
     if await default_profile_id(storage_provider) is None:
         result.skipped.extend([RESERVED_PRIMER_AGENT])
 
@@ -637,8 +557,7 @@ async def run_ensure_pass(
     if workspace_deferred:
         start_default_workspace_retry(storage_provider, workspace_registry=workspace_registry, template_id=default_workspace_template)
 
-    # Prime's shipped instructions, written only when the default workspace has neither agents.md nor AGENTS.md (pivot P2):
-    # after the workspace step, which may have just created the workspace, so a fresh install gets the file on its first boot.
+    # After the workspace step, which may just have created it, so a fresh install gets ``agents.md`` on its first boot.
     from primer.bootstrap.prime import ensure_prime_agents_md
 
     await _step(
@@ -646,9 +565,7 @@ async def run_ensure_pass(
         lambda: ensure_prime_agents_md(storage_provider, workspace_registry=workspace_registry),
     )
 
-    # The registries let regeneration re-index the documents it rewrites,
-    # so a platform change shows up in search without a re-bootstrap. It
-    # writes only what actually differs, so the cost tracks the diff.
+    # The registries let regeneration re-index the documents it rewrites; it writes only what differs.
     if seed_system_collection:
         written = await _step(
             "system_collection",
@@ -667,16 +584,9 @@ async def run_ensure_pass(
 
 
 async def builtin_toolset_providers(provider_registry) -> dict[str, ToolsetProvider]:
-    """The toolset providers of every built-in toolset, from the live registry.
-
-    The S5 world is regenerated in two places - the boot ensure pass and the
-    setup seed route - and both must cover every built-in toolset, so the map
-    is built here, once, instead of each caller carrying its own copy. A
-    toolset the registry cannot build raises a PrimerError; it is logged with
-    its id and skipped so one missing toolset does not drop the rest. A
-    toolset the install has switched off on purpose (``canvas`` while
-    ``canvas.agent_tools_enabled`` is off, audit G8-02) is left out at INFO:
-    it is not a failure, and the wiki build expects it absent too.
+    """The providers of every built-in toolset, built once here for the boot pass and the setup seed route, which must
+    both cover all of them. One the registry cannot build is logged and skipped; one switched off on purpose
+    (``canvas``) is left out at INFO.
     """
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
     from primer.model.except_ import PrimerError

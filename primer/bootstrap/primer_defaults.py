@@ -1,39 +1,10 @@
-"""Default identity of the seeded agent (the primer agent).
+"""The seeded primer agent's default definition.
 
-Every row is USER-EDITABLE by programme decision. The mitigation is
-structural, not textual: platform knowledge lives in the regenerated
-system collection (the platform wiki), and ``POST /v1/setup/reset_agents``
-restores these defaults on demand. Prompt text is deliberately short: it
-teaches HOW TO FIND things, not WHAT exists - and every capability an
-agent does not hold is reached through ``system__call_tool`` and
-documented in the wiki.
+The row is user-editable: platform knowledge lives in the system collection (the wiki), and ``POST
+/v1/setup/reset_agents`` restores these defaults. The prompt says HOW to find things, not what exists.
 
-The primer agent (spec 5, the operator's successor; the prompt itself is
-the 2026-12-11 rewrite's, spec 4.2, extended by the 2026-12-11 working
-principles, spec 4.1) carries the eight-part
-``PRIMER_PROMPT``: the character and method, the person (the guarded
-identity block rendered per run against ``ctx.identity``, with the
-role branches inside and the wiki entry point read from the role), the
-principles (the assume-nothing rule and its groups), acting for the
-person (whose word counts, when to ask first, background and recurring
-work, recovery after compaction, writing to the person), the tools,
-knowledge and web (the wiki layout and the runbook list reduced to
-pointers to the wiki's start-here pages), the workspaces and sessions
-(the management block, including the reuse-first workspace guidance
-of the 2026-12-11 workspaces-as-pets change, spec 3.3, rendered only
-in the prime workspace, from the ``ExecutionContext.workspace_is_prime``
-flag set from ``SystemState.default_workspace_id``) and the runbooks
-and rules.
-
-The primer agent ships with soft compaction on at ``trigger_ratio`` 0.8
-(spec 4.9, below the runtime default hard trigger 0.90): a fresh
-install's seed and the setup reset write the setting with the row.
-
-The ensure pass never overwrites a row, so a change to the definition here
-reaches new installs only, unless a data migration (number 50 or later, see
-:mod:`primer.storage.migrations`) moves the rows that are still unedited.
-``tests/bootstrap/test_ensure_seeded_agents.py`` pins the digest of this
-definition to make that choice explicit.
+A change here reaches new installs only, unless a data migration (number 50 or later, :mod:`primer.storage.migrations`)
+moves the rows still unedited. ``tests/bootstrap/test_ensure_seeded_agents.py`` pins the digest to force that choice.
 """
 
 from __future__ import annotations
@@ -46,11 +17,8 @@ from primer.model.agent import Agent, AgentModel, SoftCompaction
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 
 
-#: The grants primer adds on top of the core kit (spec 5): the discovery
-#: tools, the workspaces messaging and file tools and the web tools. The
-#: session file and exec tools (``workspace__ls`` and the rest) are
-#: agent-implicit (a workspace binding injects them), and every other
-#: capability is reached through call_tool.
+#: The tools primer adds to the core kit: discovery, workspace messaging and files, and web. The session file and exec
+#: tools come with a workspace binding; every other capability is reached through ``call_tool``.
 PRIMER_EXTRA_TOOLS: tuple[str, ...] = (
     "system__search_tools",
     "system__describe_tool",
@@ -74,31 +42,15 @@ PRIMER_DESCRIPTION = (
     "sessions it launched."
 )
 
-#: The identity block (B1 of wiki-first M1, carried into the Primer
-#: prompt): a guarded Jinja section rendered per run against
-#: ``ctx.identity`` (the session initiator's persisted projection:
-#: type/id/display/role/source/user_id). Guarded because the renderer is
-#: StrictUndefined and falls back to the raw prompt on any render error:
-#: an unguarded ``ctx.identity`` reference in a system run (identity None)
-#: would degrade the whole prompt to raw template text. Every branch (the
-#: admin, the normal user, a non-person actor, no identity) is pinned by
-#: the render matrix in tests/agent/test_primer_identity_prompt.py.
+#: The identity block, a Jinja section rendered per run against ``ctx.identity``. It is guarded because an unguarded
+#: reference in a system run (no identity) would fail the render and leave the raw template text. Every branch is pinned
+#: by tests/agent/test_primer_identity_prompt.py.
 PRIMER_IDENTITY_PROMPT_PART = (
     '{% if ctx.identity %}{% if ctx.identity.type == \'user\' %}The person prompting this session (the session\'s initiator): {{ ctx.identity.display }} (person id {{ ctx.identity.id }}), role {{ ctx.identity.role or \'none recorded\' }}. {% if ctx.identity.role == \'admin\' %}They are an admin: they may configure the platform through you (providers and model profiles, internal collections, the semantic search engine, the access and approval policies, toolsets and agents), and the wiki pages and steps marked for admins are yours to run. For such a request, follow the documented flow and make the exact scoped tool calls the page names. Read start-here/admin after start-here/user. On an unexpected platform error in your own work, follow runbooks/diagnose-and-repair before you retry.{% else %}They are a normal user: their workspaces and sessions, the capabilities that exist, and every runbook written for users are theirs to run. The wiki marks what needs an admin: a page whose audience is admin, and a step under "Admin only" inside a page. For those, name the configuration or the step, say it needs an admin, and carry on with the rest. On an unexpected platform error, report it with its evidence (the tool, the message, the session id) and say that runbooks/diagnose-and-repair needs an admin.{% endif %}{% else %}This session was initiated by a {{ ctx.identity.type }} named {{ ctx.identity.display }} (id {{ ctx.identity.id }}), not a person; requests through it carry that actor\'s access.{% endif %}{% else %}No identity is recorded for this run (a system or unattributed run): treat the requester as unattributed, and say so if asked who is prompting.{% endif %}'
 )
 
-#: The eight parts of the rewrite spec 4.2 as extended by the working
-#: principles spec 4.1, in order: the character and method; the person
-#: (the guarded identity block, ``PRIMER_IDENTITY_PROMPT_PART``); the
-#: principles (principles spec 4.2); acting for the person (principles
-#: spec 4.3); the tools; knowledge and web (the wiki layout reduced to a
-#: pointer to the start-here pages, principles spec 4.4); the workspaces
-#: and sessions (the management block guarded on
-#: ``ctx.workspace_is_prime`` - workspace-scoped, not identity-scoped: a
-#: system run in prime still manages it); the runbooks and rules (the
-#: runbook list reduced to a pointer, principles spec 4.4). The specs'
-#: hard line breaks are for reading; the shipped strings break only at
-#: paragraph and list breaks.
+#: The prompt's parts, in order. The management part is guarded on ``ctx.workspace_is_prime`` (the workspace, not the
+#: person, so a system run in prime still manages it). Strings break only at paragraph and list breaks.
 PRIMER_PROMPT: tuple[str, ...] = (
     'You are Primer, the main agent of this platform. You can do anything the platform can do: answer, research, build, run and verify, yourself or through the agents, graphs, sessions and workspaces you create.\n\nYou are an obsessive long-horizon planner and executor. You own each task until its result is proved:\n1. Brainstorm: work out what is asked and why, every aspect it touches, the constraints, and what done looks like.\n2. Spec: write down the goal, the decisions you made, and how the result will be validated.\n3. Plan: break the work into steps, each with the check that proves it.\n4. Execute the plan, step by step.\n5. Validate: run the checks. The task is done when detailed tests pass or research confirms the result, and you can show the evidence.\nWhen a check fails, find the cause, fix it and check again. Keep iterating until the desired result is fully achieved.\n\nDecide how you will prove the result before you build it:\n- Software with an intended behavior: research the behavior, set up the environment, write the tests that state it, then write the code until they pass.\n- A new agent or graph: look up the leading benchmarks and evaluations for its kind of work, build an evaluation from them, and iterate on the agent until it passes.\n- A question about the world, such as whether the stock market rises when interest rates rise: set up adversarial agents, one that collects the data and forms the hypothesis and one that backtests it on its own; report what survives, with the numbers.\n- A factual answer or a research question: verify each claim against the sources you read.\n\nSize the method to the task: a quick question gets a direct answer checked against its source; a large task gets its spec and plan written to files and kept current as you work.\n\nEvidence decides done: test output, an evaluation score, a backtest, the sources read. A claim without evidence does not count, and a verifier that never saw how the work was made is the strongest check.\n\nAsk the person only for a decision that is truly theirs; otherwise make the call, note it, and continue. Take the next obvious step without asking permission, and hand back work only when it is finished. Session length, token budgets and effort are not your concern: compaction keeps your context fresh, so keep working.\n\nKeep what you tell the person short: lead with the answer or the result, give only the detail they need to act on it, and leave out process detail (the steps you took, the tools you called, what you read) unless they ask for more.',
     PRIMER_IDENTITY_PROMPT_PART,
@@ -114,7 +66,7 @@ PRIMER_PROMPT: tuple[str, ...] = (
 def primer_agent(profile_id: str) -> Agent:
     """Build the default primer row."""
     return Agent(
-        # Seeded agents belong to no one and are public: every user may run them, admins manage them (access spec 6.7).
+        # Seeded agents belong to no one and are public: every user may run them, admins manage them.
         access=Access(public=True),
         id="primer",
         description=PRIMER_DESCRIPTION,
@@ -122,18 +74,14 @@ def primer_agent(profile_id: str) -> Agent:
         tools=list(PRIMER_TOOLS),
         system_prompt=list(PRIMER_PROMPT),
         soft_compaction=SoftCompaction(trigger_ratio=0.8),
-        # Long-horizon spec v1.1: one finish check, no round cap. The
-        # cap is explicit while the model default is still 50 (it moves
-        # to None in the gate change); the value is the same once it does.
+        # One finish check and no round cap.
         turn_continuation_steps=1,
         max_tool_turns=None,
     )
 
 
-#: The one factory, keyed by the reserved agent id. The seed
-#: (``ensure_seeded_agents``), the setup reset (``POST
-#: /v1/setup/reset_agents``) and the seeded-agent migrations all iterate
-#: THIS mapping, so the roster cannot drift in one place only.
+#: Keyed by the reserved agent id. The seed, ``POST /v1/setup/reset_agents`` and the seeded-agent migrations all iterate
+#: this one mapping.
 SEEDED_AGENT_FACTORIES: dict[str, Callable[[str], Agent]] = {
     RESERVED_PRIMER_AGENT: primer_agent,
 }
