@@ -1,8 +1,7 @@
-"""One collection query, for every rung of the search ladder (semantic, full-text, literal, regex).
-
-The collections ``search`` tool and agent memory's lookup share this code, so a collection answers the same way however it is asked. The ladder is the
-tool's own: ``auto`` takes the best rung the collection offers right now (semantic when its index is ready and the person may use its providers, else
-full-text); a named rung that is not available is a ``ConflictError``. Failures of the stores are ``PrimerError`` for the caller to map.
+"""One collection query for every rung of the search ladder (semantic, full-text, literal, regex), shared by the
+``search`` tool and agent memory, so a collection answers the same way however it is asked. ``auto`` takes the best rung
+available now (semantic when its index is ready and the person may use its providers, else full-text); a named rung that
+is not available is a ``ConflictError``. A store's failure is a ``PrimerError`` for the caller to map.
 """
 
 from __future__ import annotations
@@ -18,7 +17,9 @@ from primer.model.except_ import ConflictError
 
 @dataclass(frozen=True)
 class QueryHit:
-    """One hit as a caller that only needs where and how well sees it; ``score`` is a semantic score, or None (full-text and grep scores are not comparable)."""
+    """One hit as a caller that only needs where and how well sees it; ``score`` is a semantic score, or None (full-text
+    and grep scores are not comparable).
+    """
 
     path: str
     excerpt: str
@@ -27,8 +28,9 @@ class QueryHit:
 
 @dataclass
 class QueryOutcome:
-    """What the ladder answered, as the ``search`` tool reports it: the hits as the wire dicts of the rung used, the rung, whether the cap cut the
-    list, and the note ``auto`` adds when it fell back."""
+    """What the ladder answered, as the ``search`` tool reports it: the hits as the wire dicts of the rung used, the
+    rung, whether the cap cut the list, and the note ``auto`` adds when it fell back.
+    """
 
     hits: list[dict[str, Any]]
     mode_used: str

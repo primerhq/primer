@@ -1,29 +1,7 @@
-"""Tavily-backed WebSearchAdapter.
-
-Wraps Tavily's REST ``POST /search`` endpoint over httpx.AsyncClient.
-
-Error mapping (see spec §5.3 for the full table):
-
-================  ========================================
-Tavily response   Adapter raises
-================  ========================================
-200 + valid JSON  returns list[SearchHit]
-401 / 403         WebSearchProviderError("tavily auth failed")
-429               WebSearchUnavailable("tavily rate-limited")
-5xx               WebSearchUnavailable("tavily server error")
-other non-200     WebSearchProviderError("tavily unexpected status")
-transport error   WebSearchUnavailable("tavily transport")
-non-JSON body     WebSearchProviderError("tavily returned non-JSON")
-================  ========================================
-
-Safe-search mapping is lossy: Tavily exposes a boolean, so
-``off → false`` and ``moderate / strict → true``. The tool's
-three-tier enum is preserved at the tool boundary; the collapse
-happens inside this adapter.
-
-The Tavily response shape is
-``{"results": [{"title", "url", "content", ...}, ...]}``. The
-``content`` field maps to ``SearchHit.snippet``.
+"""Tavily-backed WebSearchAdapter: wraps Tavily's REST ``POST /search`` over httpx.AsyncClient. Error mapping: 401/403
+-> auth failed; 429 -> rate-limited; 5xx -> server error (WebSearchUnavailable); other non-200 -> unexpected status;
+transport / non-JSON body -> WebSearchUnavailable / WebSearchProviderError. Safe-search mapping is lossy: Tavily exposes
+a boolean, so ``off -> false`` and ``moderate / strict -> true``. The ``content`` field maps to ``SearchHit.snippet``.
 """
 
 from __future__ import annotations

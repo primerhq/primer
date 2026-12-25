@@ -1,20 +1,8 @@
-"""WebSearchService — singleton dispatch + active-config cache.
-
-The service is the single object the ``web__web_search`` tool handler
-depends on. It reads the active-config singleton row (with a short
-TTL cache), then dispatches the search call:
-
-* single mode -> one adapter; errors propagate.
-* aggregated mode -> walk provider_ids in order; skip on
-  WebSearchUnavailable / WebSearchProviderError / NotFoundError;
-  surface an aggregated WebSearchUnavailable iff every provider
-  raises a known class. Unknown exception classes propagate
-  immediately (bugs aren't silently swallowed).
-
-The PUT route for the singleton calls :meth:`invalidate_active_config`
-on success so edits take effect on the next call. The 5s TTL is the
-safety net for distributed deployments where the cache-invalidation
-call didn't reach this process.
+"""WebSearchService: singleton dispatch + active-config cache. Single mode -> one adapter, errors propagate. Aggregated
+mode -> walk provider_ids in order; skip on WebSearchUnavailable / WebSearchProviderError / NotFoundError; surface an
+aggregated WebSearchUnavailable iff every provider raises a known class. Unknown exception classes propagate
+immediately. The PUT route calls
+:meth:`invalidate_active_config` on success; the 5s TTL is the safety net for distributed deployments.
 """
 
 from __future__ import annotations

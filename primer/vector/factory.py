@@ -11,22 +11,14 @@ from primer.model.provider import (
 
 
 class VectorStoreProviderFactory:
-    """Construct a :class:`VectorStoreProvider` from a discriminated config.
-
-    Three backends are supported: pgvector, pgvectorscale, and lance
-    (LanceDB embedded). The first two share the per-collection HNSW
-    table layout on Postgres; lance persists every collection as a
-    Lance dataset under a single directory. Adding a new backend
-    means adding a new :class:`VectorStoreProviderType` enum value,
-    a new ``*Config`` Pydantic model, and a new branch here.
+    """Construct a :class:`VectorStoreProvider` from a discriminated config. Three backends: pgvector, pgvectorscale and
+    lance. Adding a new backend means a new enum value, a new ``*Config`` model and a new branch here.
     """
 
     @staticmethod
     def create(config: VectorStoreProviderConfig) -> VectorStoreProvider:
-        """Return an un-initialised provider matching ``config.provider``.
-
-        Caller is responsible for ``await provider.initialize()`` before
-        using it and ``await provider.aclose()`` at shutdown.
+        """Return an un-initialised provider matching ``config.provider``. The caller is responsible for ``await
+        provider.initialize()`` before using it and ``await provider.aclose()`` at shutdown.
         """
         if config.provider == VectorStoreProviderType.PGVECTOR:
             from primer.vector.pgvector import PgVectorStoreProvider

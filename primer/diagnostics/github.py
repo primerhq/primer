@@ -1,20 +1,7 @@
-"""GitHub helpers for the self-repair loop (spec 5.5, plan Task 5).
-
-``github_status`` reports whether ``gh`` is installed and logged in and
-whether git has a stored credential for github.com. ``open_pull_request``
-forks the upstream repository under the logged-in account, makes a shallow
-clone of the fork at the base ref in a temporary directory on the server,
-applies the verified diff, commits and pushes the branch, and opens a pull
-request against upstream. ``open_issue`` opens an issue on the upstream
-repository. ``issue_link`` needs no login and returns a prefilled
-``issues/new`` URL.
-
-The push always happens from a temporary clone on the server, never from a
-workspace (spec 10.4). ``gh`` is used when logged in; otherwise the stored
-git credential goes through the GitHub API with the credential kept in the
-``Authorization`` header only. Every body is redacted with ``redact_text``
-before it leaves the process, and every subprocess runs with prompts
-disabled and a timeout.
+"""GitHub helpers for the self-repair loop (spec 5.5). ``github_status`` reports whether ``gh`` is installed and logged
+in and whether git has a stored credential for github.com. ``open_pull_request`` forks the upstream repository, applies
+the verified diff on a shallow clone and opens a pull request. The push always happens from a temporary clone on the
+server.
 """
 
 from __future__ import annotations
@@ -58,8 +45,8 @@ class GitHubStatus:
 
 
 def github_status() -> GitHubStatus:
-    """Whether ``gh`` is installed and logged in, and whether git has a
-    stored credential for github.com. Returns login names, never a token.
+    """Whether ``gh`` is installed and logged in, and whether git has a stored credential for github.com. Returns login
+    names, never a token.
     """
     gh_installed = shutil.which("gh") is not None
     gh_logged_in = False
@@ -93,12 +80,9 @@ async def open_pull_request(
     title: str,
     body: str,
 ) -> str:
-    """Fork, apply ``diff`` on a shallow clone of the fork, push ``branch``
-    and open a pull request against ``upstream``. Returns the PR URL.
-
-    Uses ``gh`` when logged in (the push goes through ``gh auth
-    git-credential``); otherwise the stored git credential through the
-    GitHub API, where it stays in the ``Authorization`` header only.
+    """Fork, apply ``diff`` on a shallow clone of the fork at ``base_ref``, commit, push and open a pull request against
+    upstream. ``gh`` is used when logged in; otherwise the stored git credential goes through the GitHub API, kept in
+    the ``Authorization`` header only.
     """
     owner, repo = _split_upstream(upstream)
     title = redact_text(title)
@@ -165,11 +149,8 @@ async def open_issue(*, upstream: str, title: str, body: str) -> str:
 
 
 def issue_link(*, upstream: str, title: str, body: str) -> str:
-    """A prefilled ``issues/new`` URL for the person to open (no login).
-
-    The URL stays at most ``_ISSUE_LINK_LIMIT`` characters, fully UTF-8
-    percent-encoded; when the body is cut, a ``(trimmed)`` note is appended
-    to it.
+    """A prefilled ``issues/new`` URL for the person to open (no login), at most ``_ISSUE_LINK_LIMIT`` characters, fully
+    UTF-8 percent-encoded.
     """
     title = redact_text(title)
     body = redact_text(body)
@@ -177,8 +158,7 @@ def issue_link(*, upstream: str, title: str, body: str) -> str:
     body_key = "&body="
     note_enc = quote(_TRIM_NOTE, safe="")
     title_enc = quote(title, safe="")
-    # A pathologically long title leaves no room even for the note; shrink
-    # the title so the minimum shell fits the limit.
+    # A pathologically long title leaves no room even for the note; shrink it so the minimum shell fits the limit.
     if len(prefix) + len(title_enc) + len(body_key) + len(note_enc) > _ISSUE_LINK_LIMIT:
         room = _ISSUE_LINK_LIMIT - len(prefix) - len(body_key) - len(note_enc)
         title_enc = quote(title[:_fit_length(title, room)], safe="")
@@ -258,8 +238,7 @@ def _run_checked(
     result = _run(args, timeout=timeout, cwd=cwd, input=input)
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
-        # stderr text reaches tool results and logs; the detail is redacted
-        # the same way as every other outgoing string.
+        # stderr text reaches tool results and logs; the detail is redacted like every other outgoing string.
         first = redact_text(detail[0]) if detail else f"exit {result.returncode}"
         raise ProviderError(f"{what} failed: {first}")
     return result
@@ -285,10 +264,8 @@ def _gh_login_name() -> str | None:
 
 
 def _git_credential() -> tuple[str | None, str | None]:
-    """The ``(username, password)`` git has stored for github.com, or
-    ``(None, None)``. The request is piped to ``git credential fill`` with
-    prompts off and the password read in-process from the child's stdout,
-    so it never rides an argv or a file.
+    """The ``(username, password)`` git has stored for github.com, or ``(None, None)``; the password is read in-process
+    from the child's stdout, never riding an argv or a file.
     """
     result = _run(
         ["git", "credential", "fill"],
@@ -328,9 +305,8 @@ def _prepare_and_push(
     *,
     gh_credential: bool,
 ) -> None:
-    """Shallow-clone the fork at ``base_ref``, apply ``diff``, commit and
-    push ``branch``. The push uses ``gh auth git-credential`` when
-    ``gh_credential``, else the stored credential.
+    """Shallow-clone the fork at ``base_ref``, apply ``diff``, commit and push ``branch``; the push uses ``gh auth
+    git-credential`` when ``gh_credential``, else the stored credential.
     """
     work = Path(tmp) / "work"
     _run_checked(
@@ -415,9 +391,8 @@ def _headers(token: str) -> dict[str, str]:
 
 
 async def _fork_via_api(owner: str, repo: str, login: str, token: str) -> None:
-    """POST ``/repos/{owner}/{repo}/forks`` (an existing fork is fine); a
-    pending fork is polled until it is ready. The token rides only the
-    Authorization header.
+    """POST ``/repos/{owner}/{repo}/forks`` (an existing fork is fine); a pending fork is polled until ready. The token
+    rides only the Authorization header.
     """
     async with httpx.AsyncClient(timeout=_GH_TIMEOUT) as client:
         resp = await client.post(
@@ -429,8 +404,7 @@ async def _fork_via_api(owner: str, repo: str, login: str, token: str) -> None:
             return
         if resp.status_code != 202:
             raise ProviderError(f"the forge refused the fork: HTTP {resp.status_code}")
-        # GitHub reports a just-requested fork as pending for a few seconds.
-        # shortcut: ten one-second polls; raise the bound if real forks time out
+        # GitHub reports a just-requested fork as pending for a few seconds: ten one-second polls.
         for _ in range(10):
             await asyncio.sleep(1.0)
             get = await client.get(

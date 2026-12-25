@@ -1,10 +1,6 @@
-"""Gemini embedder adapter — wraps google-genai's embed_content.
-
-Subclasses :class:`primer.int.Embedder`. Honors task_type, title,
-auto_truncate, document_ocr, audio_track_extraction from
-:class:`ExtendedEmbeddingConfig`. Reuses GoogleConfig from sub-project
-#4 (LLM side) and classify_google_exception from
-primer.common.google_errors.
+"""Gemini embedder adapter -- wraps google-genai's embed_content. Honors task_type, title, auto_truncate, document_ocr
+and audio_track_extraction from
+:class:`ExtendedEmbeddingConfig`.
 """
 
 from __future__ import annotations
@@ -69,10 +65,7 @@ _TASK_TYPE_MAP: dict[str, str] = {
 
 
 def _part_to_text(part: EmbeddingPart) -> str:
-    """Translate one universal :class:`EmbeddingPart` into a text string.
-
-    Gemini text embedder is text-only — every other modality raises.
-    """
+    """Translate one universal :class:`EmbeddingPart` into a text string. Text-only -- every other modality raises."""
     if isinstance(part, TextPart):
         return part.text
     if isinstance(part, ImagePart):
@@ -176,10 +169,8 @@ class GeminiEmbedder(Embedder):
             raise ConfigError(
                 "GeminiEmbedder requires GoogleConfig in provider.config"
             )
-        # api_key is optional on the config so operators can register
-        # endpoints fronted by an auth-injecting proxy; the real
-        # Gemini API will surface 401 at call time if the key is
-        # actually required.
+        # api_key is optional so operators can register endpoints fronted by an auth-injecting proxy; the real Gemini
+        # API surfaces 401 at call time if the key is required.
 
         self._provider = provider
         self._config: GoogleConfig = provider.config
@@ -211,8 +202,7 @@ class GeminiEmbedder(Embedder):
                 if self._config.api_key is not None
                 else ""
             )
-            # Same v1beta pin as the LLM's client (one shared constant, so the
-            # list and generation endpoints cannot drift apart).
+            # Same v1beta pin as the LLM's client (one shared constant, so the endpoints cannot drift).
             self._client = genai.Client(
                 api_key=key,
                 http_options=gtypes.HttpOptions(api_version=GEMINI_API_VERSION),
@@ -250,10 +240,8 @@ class GeminiEmbedder(Embedder):
 
         from primer.llm._timeout import _open_with_connect_timeout
 
-        # The row's retry policy, replayed here: no wrapper sits above an
-        # embedder (RetryingLLM is the LLM side's). A concurrency slot is
-        # held ONLY for the attempt itself - released before the backoff
-        # sleep - so a max_concurrency=1 provider can retry on its own
+        # The row's retry policy, replayed here: no wrapper sits above an embedder. A concurrency slot is held ONLY for
+        # the attempt itself - released before the backoff sleep - so a max_concurrency=1 provider can retry on its own
         # slot.
         limits = self._provider.limits
         max_retries = limits.max_retries
@@ -299,9 +287,8 @@ class GeminiEmbedder(Embedder):
                         if final is exc:
                             raise
                         raise final from exc
-                    # A transport failure (connect, timeout, 5xx, 429):
-                    # replay it. The slot releases on the `async with` exit,
-                    # before the sleep below.
+                    # A transport failure (connect, timeout, 5xx, 429): replay it; the slot releases before the sleep
+                    # below.
                     logger.warning(
                         "Gemini embed hit a transport error; retrying",
                         extra={

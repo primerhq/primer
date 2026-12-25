@@ -1,18 +1,9 @@
-"""Pre-write checks for :class:`~primer.model.model_profile.ModelProfile`, shared by the REST router and the system tools (task
-01a111d1, D5 phase 2b).
-
-Moved out of ``primer/api/routers/model_profiles.py``, where they were bound to a ``Request``: one function per check over
-``(entity, storage_provider)`` raising :class:`~primer.common.entity_checks.EntityCheckError` with the router's own ``code`` and
-``field``. The router's hooks re-raise the exact ``HTTPException(422, detail={error, field, message})`` they always raised; the
-system ``create_`` / ``update_model_profile`` tools answer ``validation-error``.
-
-The checks (see the router's module docstring for the aggregation directive):
-
-* a single profile's ``provider_id`` names a stored LLMProvider;
-* an aggregated profile names two or more distinct, existing, single members, and not itself;
-* a single profile's ``config.extended`` names only settings its provider's wire takes: an unknown key, a value the wire refuses, or a reserved ``body`` field is refused (``invalid_model_setting``);
-* on an update, the profile's kind is unchanged (GX-16: single and aggregated are not interconvertible, which is also why a listed member can
-  never become an aggregate).
+"""Pre-write checks for :class:`~primer.model.model_profile.ModelProfile`, shared by the REST router and the system
+tools: one function per check over ``(entity, storage_provider)`` raising
+:class:`~primer.common.entity_checks.EntityCheckError` with the router's ``code`` and ``field``. The checks: a single
+profile's ``provider_id`` names a stored LLMProvider; an aggregated profile names two or more distinct, existing, single
+members and not itself; ``config.extended`` names only settings the provider's wire takes; on an update the profile's
+kind is unchanged (GX-16: single and aggregated are not interconvertible).
 """
 
 from __future__ import annotations

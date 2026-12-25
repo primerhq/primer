@@ -1,25 +1,10 @@
 """LanceDB-backed :class:`VectorStoreProvider` and :class:`VectorStore`.
 
-Embedded-mode vector store: one ``lancedb.AsyncConnection`` per
-provider, one Lance table per collection. The provider owns a
-catalogue (``_primer_collections``) that tracks every collection's
-table name, dimensions, distance metric, and whether an ANN index
-has been built — so :meth:`maintain_indexes` can enumerate managed
-tables without scanning the filesystem and so collection metadata
-survives restart.
-
-Search is brute-force until a collection accumulates
-``LanceConfig.index_min_rows`` rows; at that point :meth:`put` lazily
-triggers ``create_index`` (one-shot, idempotent) and updates the
-catalogue. The HNSW index variant LanceDB exposes is ``IVF_HNSW_SQ``.
-
-Storage layout: ``meta`` is persisted as a JSON-serialised utf8
-column rather than a struct because Arrow cannot represent
-open-ended object schemas. ``search_by_meta`` deserialises every
-candidate row and matches in Python (LanceDB 0.30.2's SQL
-``json_extract`` requires a ``LargeBinary`` column type that our
-utf8 layout doesn't satisfy; the Python-side fallback preserves
-contract semantics at the cost of a linear scan).
+Embedded-mode vector store: one ``lancedb.AsyncConnection`` per provider, one Lance table per collection; the provider
+owns a catalogue (``_primer_collections``) tracking table name, dimensions, distance metric and whether an ANN index has
+been built. Search is brute-force until a collection accumulates ``LanceConfig.index_min_rows`` rows; :meth:`put` then
+lazily triggers ``create_index`` (one-shot, idempotent). ``meta`` is a JSON-serialised utf8 column (Arrow cannot
+represent open-ended object schemas); ``search_by_meta`` matches in Python.
 """
 
 from __future__ import annotations
@@ -54,17 +39,13 @@ from primer.vector.names import table_name_for_collection
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
 # Module-level helpers
-# ---------------------------------------------------------------------------
 
 
 def _similarity(distance_metric: str, raw_distance: float) -> float:
-    """Map LanceDB's ``_distance`` to a similarity (higher = more similar), for a query made WITH the collection's own distance type (KN-11, D4).
-
-    Every query names the catalogue's metric (``distance_type``), so the raw value is that metric's distance whatever the vectors' norm and whether or
-    not the index exists: ``cosine`` returns ``1 - cos`` (similarity ``cos``), ``l2`` the squared L2 distance (similarity ``1 / (1 + d)``), ``dot``
-    ``1 - <a, b>`` (similarity the inner product). The score of the same pair therefore does not change when the index is built.
+    """Map LanceDB's ``_distance`` to a similarity (higher = more similar), for a query made WITH the collection's own
+    distance type (KN-11, D4). The raw value is that metric's distance whatever the vectors' norm and whether or not the
+    index exists.
     """
     if distance_metric == "cosine":
         return 1.0 - float(raw_distance)
@@ -76,8 +57,7 @@ def _similarity(distance_metric: str, raw_distance: float) -> float:
 
 
 def _meta_matches(row_meta_json: str, filter_meta: dict[str, Any]) -> bool:
-    """Return True if ``row_meta_json`` (JSON string) contains every
-    key/value pair in ``filter_meta`` (supports nested dicts)."""
+    """Return True if ``row_meta_json`` contains every key/value pair in ``filter_meta`` (supports nested dicts)."""
     if not filter_meta:
         return True
     try:
@@ -100,12 +80,8 @@ def _meta_deep_match(row: Any, pattern: Any) -> bool:
 
 
 def _escape_sql_string(value: str) -> str:
-    """Escape a string for safe single-quoted SQL literal use.
-
-    LanceDB's filter API does not (as of 0.30.2) expose parameterised
-    queries on the AsyncTable surface — only inline SQL expressions.
-    Use SQL-standard single-quote doubling to neutralise apostrophes
-    in user-supplied identifiers like document_id.
+    """Escape a string for safe single-quoted SQL literal use. LanceDB's filter API (as of 0.30.2) does not expose
+    parameterised queries on the AsyncTable surface -- only inline SQL expressions.
     """
     return value.replace("'", "''")
 
@@ -121,7 +97,7 @@ _DISTANCE_LANCE: dict[str, str] = {
 
 
 def _table_name_for_collection(collection_id: str) -> str:
-    """The Lance table name of a NEW collection (:func:`primer.vector.names.table_name_for_collection`); an existing one keeps its stored name."""
+    """The Lance table name of a NEW collection; an existing one keeps its stored name."""
     return table_name_for_collection(collection_id)
 
 
@@ -146,9 +122,7 @@ def _record_schema(dimensions: int) -> pa.Schema:
 
 
 class LanceVectorStoreProvider(VectorStoreProvider):
-    """LanceDB embedded :class:`VectorStoreProvider`.
-
-    One ``lancedb.AsyncConnection`` per provider; one Lance table per
+    """LanceDB embedded :class:`VectorStoreProvider`. One ``lancedb.AsyncConnection`` per provider; one Lance table per
     collection. Persistent across restart via the on-disk Lance format.
     """
 
@@ -156,12 +130,8 @@ class LanceVectorStoreProvider(VectorStoreProvider):
         self._config = config
         self._db: lancedb.AsyncConnection | None = None
         self._store: "LanceVectorStore | None" = None
-        # Single-flight creation locks keyed by table (a collection id, or the
-        # catalogue). The check-then-create sequences below must not interleave:
-        # the loser of a create race either overwrites the winner's table
-        # (wiping rows already written into it) or panics the Rust side of a
-        # concurrent dataset create. Embedded LanceDB is single-process, so an
-        # in-process lock is the right scope.
+        # Single-flight creation locks keyed by table: the check-then-create sequences below must not interleave; the
+        # loser of a create race overwrites the winner's table or panics the Rust side.
         self._create_locks: dict[str, asyncio.Lock] = {}
         self._create_locks_guard = asyncio.Lock()
 
@@ -203,8 +173,8 @@ class LanceVectorStoreProvider(VectorStoreProvider):
         if self._db is None:
             return
         try:
-            # AsyncConnection has no explicit close() in current lancedb;
-            # dropping the reference closes the underlying handles.
+            # AsyncConnection has no explicit close() in current lancedb; dropping the reference closes the underlying
+            # handles.
             close_coro = getattr(self._db, "close", None)
             if close_coro is not None:
                 result = close_coro()
@@ -236,10 +206,8 @@ class LanceVectorStoreProvider(VectorStoreProvider):
             names = response.tables
             if _CATALOGUE_TABLE in names:
                 return await self.db.open_table(_CATALOGUE_TABLE)
-            # AsyncConnection.create_table accepts either `data` (any
-            # Arrow-compatible payload) or `schema` (when the table is
-            # initially empty). Passing the schema avoids constructing an
-            # empty pyarrow.Table.
+            # AsyncConnection.create_table accepts either `data` or `schema` (when the table is initially empty).
+            # Passing the schema avoids constructing an empty pyarrow.Table.
             return await self.db.create_table(
                 _CATALOGUE_TABLE, schema=_catalogue_schema()
             )
@@ -278,8 +246,7 @@ class LanceVectorStoreProvider(VectorStoreProvider):
 
     async def _catalogue_mark_indexed(self, collection_id: str) -> None:
         tbl = await self._open_catalogue()
-        # AsyncTable.update signature on lancedb 0.15+:
-        # `update(updates: dict, where: str | None = None)`.
+        # AsyncTable.update signature on lancedb 0.15+: ``update(updates: dict, where: str | None = None)``.
         await tbl.update(
             updates={"indexed": True},
             where=f"collection_id = '{_escape_sql_string(collection_id)}'",
@@ -316,9 +283,8 @@ class LanceVectorStoreProvider(VectorStoreProvider):
                 except Exception:
                     n_live = None
                 if indexed:
-                    # LanceDB's optimize() combines compaction + index
-                    # rewrite. Fast on small tables, idempotent.
-                    # On lancedb 0.30.2 AsyncTable.optimize() is a coroutine.
+                    # LanceDB's optimize() combines compaction + index rewrite; on lancedb 0.30.2 AsyncTable.optimize()
+                    # is a coroutine.
                     try:
                         await table.optimize()
                     except Exception as opt_exc:  # noqa: BLE001 - best-effort
@@ -378,25 +344,17 @@ class LanceVectorStore(VectorStore):
         collection_id: str,
         distance_metric: str,
     ) -> None:
-        """Build the best available ANN index, falling back through
-        available types if a given type is rejected by this LanceDB build.
-
-        LanceDB 0.30.2 API: ``create_index(column, *, config=<IndexConfig>)``
-        where ``column`` is the vector column name and ``config`` is an
-        instance from ``lancedb.index`` (HnswSq, HnswPq, IvfPq, …).
-
-        ``IVF_HNSW_SQ`` from the plan corresponds to ``HnswSq`` here;
-        ``IVF_PQ`` corresponds to ``IvfPq``.
+        """Build the best available ANN index, falling back through available types if a given type is rejected by this
+        LanceDB build. ``IVF_HNSW_SQ`` corresponds to ``HnswSq``; ``IVF_PQ`` to ``IvfPq``.
         """
         from lancedb.index import HnswSq, HnswPq, IvfPq  # local import — optional dep
 
-        # Map our distance vocabulary to what lancedb.index expects.
-        # lancedb accepts "l2", "cosine", "dot".
+        # Map our distance vocabulary to what lancedb.index expects: "l2", "cosine", "dot".
         dist = distance_metric  # already in lancedb's vocabulary
         cfg = self._provider.config
 
-        # HnswSq and HnswPq both accept m= and ef_construction= kwargs
-        # (confirmed on lancedb 0.30.2). IvfPq does not expose these params.
+        # HnswSq and HnswPq both accept m= and ef_construction= kwargs (lancedb 0.30.2); IvfPq does not expose these
+        # params.
         index_configs = [
             HnswSq(
                 distance_type=dist,
@@ -424,17 +382,14 @@ class LanceVectorStore(VectorStore):
                 )
                 continue
         else:
-            # Every index type failed; log + leave indexed=false so we
-            # retry on the next put past the threshold.
+            # Every index type failed; log + leave indexed=false so we retry on the next put.
             logger.warning(
                 "LanceDB index build failed on %s; will retry", collection_id
             )
             return
         await self._provider._catalogue_mark_indexed(collection_id)
 
-    # All abstract methods filled in subsequent tasks. Provide stubs so
-    # the file imports cleanly; tests for each method live in the same
-    # task that fills it in.
+    # Stubs so the file imports cleanly; tests live with each method's task.
 
     async def create_collection(
         self,
@@ -443,10 +398,9 @@ class LanceVectorStore(VectorStore):
         dimensions: int,
         distance: str | None = None,
     ) -> None:
-        # An omitted distance resolves to the provider's configured metric
-        # (deferred X2.4): NEW collections take it, an EXISTING one keeps its
-        # stored metric (the drift check below raises ConflictError, which
-        # the indexing path treats as "keep going under the stored metric").
+        # An omitted distance resolves to the provider's configured metric (deferred X2.4): NEW collections take it, an
+        # EXISTING one keeps its stored metric (the drift check below raises ConflictError; the indexing path treats
+        # that as keep going).
         if distance is None:
             distance = self._provider.config.distance_metric
         if distance not in _DISTANCE_LANCE:
@@ -457,10 +411,8 @@ class LanceVectorStore(VectorStore):
         lance_distance = _DISTANCE_LANCE[distance]
         table_name = _table_name_for_collection(collection_id)
 
-        # Single-flight per collection: a concurrent creator that slipped in
-        # between the catalogue check and the create would ``overwrite``-wipe
-        # the winner's table (losing rows already written into it), and a
-        # concurrent dataset create can panic the Rust side of LanceDB.
+        # Single-flight per collection: a concurrent creator that slipped in between the catalogue check and the create
+        # would overwrite-wipe the winner's table, and a concurrent dataset create can panic the Rust side of LanceDB.
         async with await self._provider._lock_for(collection_id):
             existing = await self._provider._catalogue_get(collection_id)
             if existing is not None:
@@ -478,12 +430,12 @@ class LanceVectorStore(VectorStore):
                     )
                 return  # idempotent no-op
 
-            # Create the per-collection table from the bare schema. Lance
-            # materialises an empty dataset; rows arrive via put().
+            # Create the per-collection table from the bare schema; Lance materialises an empty dataset, rows arrive via
+            # put().
             schema = _record_schema(dimensions)
             try:
-                # No catalogue row says this collection does not exist, so a table of that name is an orphan of a crash between the create and the catalogue
-                # insert: replace it (an empty one holds nothing, and rows of a collection nobody can reach are lost anyway) instead of failing forever (KN-14).
+                # No catalogue row says this collection does not exist, so a table of that name is an orphan of a crash
+                # between the create and the catalogue insert: replace it (KN-14) instead of failing.
                 await self._provider.db.create_table(table_name, schema=schema, mode="overwrite")
             except Exception as exc:
                 raise ProviderError(
@@ -529,9 +481,8 @@ class LanceVectorStore(VectorStore):
                 cause=exc,
             ) from exc
 
-        # Lazy ANN-index build: build once when row-count crosses
-        # config.index_min_rows. Idempotent at the catalogue level via
-        # the `indexed` flag.
+        # Lazy ANN-index build: build once when row-count crosses config.index_min_rows; idempotent via the catalogue
+        # `indexed` flag.
         if not cat.get("indexed", False):
             try:
                 row_count = await table.count_rows()
@@ -643,12 +594,10 @@ class LanceVectorStore(VectorStore):
         *,
         stored_count: int | None = None,
     ) -> None:
-        """Replace the document's chunks: the destructive step (one delete) runs only when the new
-        set is shorter than the stored one, and the put is the same single merge_insert put_many
-        uses. LanceDB has no cross-operation transaction, so a failed put after the delete leaves
-        the document unsearchable until the next pass - the narrowest window the backend allows.
-        ``stored_count`` is accepted for the ABC signature and ignored: the shrink check counts the
-        table's own rows."""
+        """Replace the document's chunks: the destructive step (one delete) runs only when the new set is shorter than
+        the stored one. LanceDB has no cross-operation transaction, so a failed put after the delete leaves the document
+        unsearchable until the next pass. ``stored_count`` is ignored.
+        """
         records = list(records or [])
         table = await self._open_table(collection_id)
         cat = await self._provider._catalogue_get(collection_id)
@@ -722,9 +671,8 @@ class LanceVectorStore(VectorStore):
                 f"collection {collection_id!r} dimensions={expected_dim}"
             )
         try:
-            # NOTE: table.search() in lancedb 0.30.2 is async (a coroutine);
-            # table.vector_search() is synchronous and returns a builder
-            # directly. Use vector_search() to avoid needing two awaits.
+            # NOTE: table.search() in lancedb 0.30.2 is a coroutine; table.vector_search() is synchronous and returns a
+            # builder directly. Use vector_search() to avoid two awaits.
             rows = await (
                 table.vector_search([float(x) for x in vector])
                 .distance_type(cat["distance"])      # the collection's metric, not Lance's default L2 (KN-11)
@@ -748,15 +696,13 @@ class LanceVectorStore(VectorStore):
         return results
 
     async def drop_collection(self, collection_id: str) -> None:
-        # Look up the catalogue row to find the underlying Lance table.
-        # Missing catalogue row → already dropped (idempotent no-op).
+        # Look up the catalogue row for the Lance table; a missing row means already dropped (idempotent no-op).
         cat = await self._provider._catalogue_get(collection_id)
         if cat is None:
             return
         table_name = cat["table_name"]
-        # Drop the table first so a half-broken state has no catalogue
-        # row pointing to a missing table. ignore_missing=True for
-        # idempotency in case the table was already removed manually.
+        # Drop the table first so a half-broken state has no catalogue row pointing to a missing table;
+        # ignore_missing=True for idempotency.
         try:
             await self._provider.db.drop_table(
                 table_name, ignore_missing=True,
@@ -775,9 +721,8 @@ class LanceVectorStore(VectorStore):
         meta: dict[str, Any],
     ) -> list[EmbeddingRecord]:
         table = await self._open_table(collection_id)
-        # NOTE: LanceDB 0.30.2's json_extract() only accepts LargeBinary
-        # columns; the 'meta' column is utf8. SQL-level filtering is
-        # therefore not available. We fetch all rows and filter in Python.
+        # NOTE: LanceDB 0.30.2's json_extract() only accepts LargeBinary columns; the 'meta' column is utf8. SQL-level
+        # filtering is not available, so we fetch all rows and filter in Python.
         try:
             rows = await table.query().to_list()
         except Exception as exc:
@@ -792,8 +737,7 @@ class LanceVectorStore(VectorStore):
 
     async def count_documents(self, collection_id: str) -> int:
         table = await self._open_table(collection_id)
-        # Projected scan: document_id only, so the count never pulls
-        # vectors / text / meta the way search_by_meta does.
+        # Projected scan: document_id only, so the count never pulls vectors / text / meta.
         try:
             rows = await table.query().select(["document_id"]).to_list()
         except Exception as exc:

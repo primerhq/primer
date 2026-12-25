@@ -1,14 +1,7 @@
-"""HuggingFace cross-encoder adapter — wraps sentence-transformers locally.
-
-Subclasses :class:`primer.int.CrossEncoder`. Mirrors the shape of
-:class:`primer.embedder.huggingface.HuggingFaceEmbedder`: bound to a
-configured :class:`CrossEncoderProvider` at construction time, lazy-
-loads each requested model on first call, runs the synchronous
-:class:`sentence_transformers.CrossEncoder.predict` inside
-:func:`asyncio.to_thread` so the event loop stays unblocked.
-
-Score scale is the model's raw logit (no sigmoid). Higher = more
-relevant. Callers must treat scores as backend-relative.
+"""HuggingFace cross-encoder adapter: wraps sentence-transformers locally. Mirrors
+:class:`primer.embedder.huggingface.HuggingFaceEmbedder`: bound to a configured :class:`CrossEncoderProvider`,
+lazy-loads each requested model on first call, runs the synchronous :class:`CrossEncoder.predict` inside
+:func:`asyncio.to_thread`. Scores are the model's raw logit (no sigmoid).
 """
 
 from __future__ import annotations
@@ -41,11 +34,8 @@ logger = logging.getLogger(__name__)
 
 
 def _classify_hf_exception(exc: Exception) -> PrimerError:
-    """Inline classifier mirroring the embedder's pattern.
-
-    sentence-transformers / huggingface_hub don't share a common
-    exception base, so we string-match on the most common error
-    surfaces and fall back to ``ProviderError``.
+    """Inline classifier mirroring the embedder's pattern: string-match the most common error surfaces, fall back to
+    ``ProviderError``.
     """
     msg = str(exc)
     type_name = type(exc).__name__
@@ -76,18 +66,10 @@ def _predict_sync(
     pairs: list[tuple[str, str]],
     batch_size: int,
 ) -> list[float]:
-    """Sync wrapper around CrossEncoder.predict — runs in asyncio.to_thread.
-
-    Returns scores as a plain Python list. ``predict`` returns either a
-    numpy array or a list depending on configuration; ``.tolist()``
-    handles both cases via numpy's protocol, falling back to ``list()``
-    for plain lists.
-    """
-    # torch (and its MPS backend) is not thread-safe: asyncio.to_thread can
-    # run two predicts of the SAME model on two threads at once and SIGSEGV
-    # the MPS kernels. _load creates this lock on the model at load time;
-    # taking it HERE - inside the worker thread, never across an await - makes
-    # concurrent scoring queue instead of overlapping.
+    """Sync wrapper around CrossEncoder.predict: runs in asyncio.to_thread, returns scores as a plain Python list."""
+    # torch (and its MPS backend) is not thread-safe: two predicts of the SAME model on two threads at once SIGSEGV the
+    # MPS kernels. _load creates this lock at load time; taking it HERE - inside the worker thread, never across an
+    # await - makes concurrent scoring queue.
     lock = getattr(model, "_primer_predict_lock", None)
     if lock is None:  # defensive: a model that bypassed _load
         lock = threading.Lock()
@@ -131,8 +113,7 @@ class HuggingFaceCrossEncoder(CrossEncoder):
         self._rate_limiter = rate_limiter
         self._rate_limit_key = f"cross_encoder:{provider.id}"
         self._max_concurrency = provider.limits.max_concurrency
-        # Resolve max_pair_length per-model from the provider's catalogue
-        # so we can pass it to predict if the user set it.
+        # Resolve max_pair_length per-model from the provider's catalogue.
         self._max_pair_length: dict[str, int | None] = {
             m.name: m.max_pair_length for m in provider.models
         }
@@ -157,8 +138,8 @@ class HuggingFaceCrossEncoder(CrossEncoder):
             )
         if name in self._models:
             return self._models[name]
-        # Concurrent cold calls share one load (the registry caches one adapter per provider); a shielded wait keeps one caller's
-        # cancellation from cancelling the others, and a failed load is not kept, so the next call retries.
+        # Concurrent cold calls share one load; a shielded wait keeps one caller's cancellation from cancelling the
+        # others, and a failed load is not kept, so the next call retries.
         task = self._loading.get(name)
         if task is None:
             task = asyncio.create_task(self._load(name))
@@ -183,8 +164,7 @@ class HuggingFaceCrossEncoder(CrossEncoder):
                 )
             except Exception as exc:  # noqa: BLE001
                 raise _classify_hf_exception(exc) from exc
-            # Serialize predict per loaded model (see _predict_sync): the lock
-            # lives on the model, created once at load time.
+            # Serialize predict per loaded model (see _predict_sync): the lock lives on the model.
             model._primer_predict_lock = threading.Lock()
             self._models[name] = model
             return model

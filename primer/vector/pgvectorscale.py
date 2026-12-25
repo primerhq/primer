@@ -1,24 +1,7 @@
-"""pgvectorscale-backed VectorStore.
-
-Extends :class:`primer.vector.pgvector.PgVectorStoreProvider` with the
-``vectorscale`` Postgres extension installed alongside ``vector``.
-pgvectorscale is layered on top of pgvector and adds the
-StreamingDiskANN index plus Statistical Binary Quantization (SBQ).
-
-Two index modes are supported, gated by
-:attr:`primer.model.provider.PgVectorScaleConfig.enable_diskann`:
-
-* ``enable_diskann = False`` -- per-collection tables get an HNSW
-  index (identical layout to the plain pgvector provider). The
-  ``vectorscale`` extension is still installed for opportunistic
-  use by future features.
-* ``enable_diskann = True`` -- per-collection tables get a
-  ``StreamingDiskANN`` index with parameters from the
-  ``diskann_*`` config fields. The query-time
-  ``diskann.query_search_list_size`` GUC is set on every pooled
-  connection. Maintenance (vacuum / analyze / reindex) works
-  identically; the bloat heuristic uses a smaller per-row footprint
-  estimate to reflect DiskANN's compact graph.
+"""pgvectorscale-backed VectorStore: extends :class:`primer.vector.pgvector.PgVectorStoreProvider` with the
+``vectorscale`` extension alongside ``vector``, adding the StreamingDiskANN index plus Statistical Binary Quantization
+(SBQ). ``enable_diskann`` False -> per-collection HNSW index; True -> a ``StreamingDiskANN`` index with parameters from
+the ``diskann_*`` config fields. The bloat heuristic uses a smaller per-row footprint estimate for DiskANN.
 """
 
 from __future__ import annotations
@@ -36,22 +19,17 @@ logger = logging.getLogger(__name__)
 
 
 class PgVectorScaleStoreProvider(PgVectorStoreProvider):
-    """VectorStore provider backed by pgvectorscale on Postgres.
-
-    Same per-collection table layout and same :meth:`maintain_indexes`
-    workflow as :class:`PgVectorStoreProvider`. The ``vectorscale``
-    extension is installed in addition to ``vector`` during
-    ``initialize``. When ``enable_diskann`` is set, the per-collection
-    ANN index is StreamingDiskANN; otherwise it is HNSW.
+    """VectorStore provider backed by pgvectorscale on Postgres. Same per-collection table layout and
+    :meth:`maintain_indexes` workflow as :class:`PgVectorStoreProvider`; ``enable_diskann`` selects StreamingDiskANN,
+    otherwise HNSW.
     """
 
     _required_extensions: ClassVar[tuple[str, ...]] = ("vector", "vectorscale")
 
     def __init__(self, config: PgVectorScaleConfig) -> None:
         super().__init__(config)
-        # Re-bind ``self._config`` with the more specific subtype so
-        # downstream methods can see the diskann_* fields without an
-        # isinstance check.
+        # Re-bind ``self._config`` with the more specific subtype so downstream methods see the diskann_* fields without
+        # an isinstance check.
         self._config: PgVectorScaleConfig = config
 
     @property
@@ -81,20 +59,13 @@ class PgVectorScaleStoreProvider(PgVectorStoreProvider):
         index_kind: str,
         n_rows: int,
     ) -> int:
-        """Per-index-kind size estimate for the maintenance heuristic.
-
-        DiskANN with ``memory_optimized`` storage stores SBQ-quantised
-        vectors plus a graph; the per-row footprint is dominated by
-        ``num_neighbors`` pointers (~ 8 bytes each) and a small
-        per-dimension byte count for SBQ. The conservative estimate
-        below intentionally over-shoots so we don't reindex too
-        eagerly.
+        """Per-index-kind size estimate for the maintenance heuristic. DiskANN with ``memory_optimized`` storage stores
+        SBQ-quantised vectors plus a graph; the per-row footprint is dominated by ``num_neighbors`` pointers (~8 bytes
+        each). The estimate over-shoots so we don't reindex too eagerly.
         """
         if index_kind == "diskann":
-            # ~ 8 bytes per neighbour edge + a small amortised per-row
-            # SBQ payload. Doesn't account for dimensions (which we
-            # don't easily have here); treats SBQ as a flat ~32 byte
-            # adder per row.
+            # ~8 bytes per neighbour edge + a small amortised per-row SBQ payload (flat ~32 byte adder); dimensions are
+            # not easily available here.
             return n_rows * (
                 self._config.diskann_num_neighbors * 8 + 32
             )
@@ -104,11 +75,9 @@ class PgVectorScaleStoreProvider(PgVectorStoreProvider):
 
 
 class PgVectorScaleStore(PgVectorStore):
-    """pgvectorscale-backed :class:`VectorStore`.
-
-    Reuses every read/write path from :class:`PgVectorStore`.
-    Overrides only the ANN index DDL and the catalogue-stored index
-    kind / suffix when ``enable_diskann`` is True.
+    """pgvectorscale-backed :class:`VectorStore`. Reuses every read/write path from
+    :class:`PgVectorStore`; overrides only the ANN index DDL and the catalogue-stored index kind/suffix when
+    ``enable_diskann`` is True.
     """
 
     def _index_kind(self) -> str:

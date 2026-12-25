@@ -1,18 +1,6 @@
-"""Audit logging for MCP-driven tool invocations.
-
-Spec §12. One log line per ``tools/call`` request, regardless of
-outcome. Operators feed the ``primer.mcp.audit`` logger to wherever
-their compliance pipeline expects MCP usage records.
-
-Why a dedicated logger?
-
-The agent-driven path already emits OTel spans + Prometheus counters
-under :mod:`primer.agent.tool_manager`; the MCP path inherits those
-through :func:`primer.agent.tool_manager.invoke_one`. The extra log
-line here is the operator-visible audit trail — who called what, was
-it allowed, how long did it take — and lives on its own logger so
-operators can route / level it independently of the rest of
-``primer.mcp``.
+"""Audit logging for MCP-driven tool invocations. One log line per ``tools/call`` request, regardless of outcome. The
+extra log line is the operator-visible audit trail -- who called what, was it allowed, how long did it take -- and lives
+on its own logger so operators can route it independently.
 """
 
 from __future__ import annotations

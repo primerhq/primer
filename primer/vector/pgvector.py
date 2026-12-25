@@ -1,27 +1,11 @@
 """pgvector-backed :class:`VectorStoreProvider` and :class:`VectorStore`.
 
-One vector table per collection (``<schema>.embeddings_<slug>_<hash>``)
-with an HNSW index on the vector column (default) and a GIN index on
-the ``meta`` JSONB column for fast metadata-containment queries. The
-collection catalogue (``<schema>.primer_collections``) records the
-table name, index name, index kind, dimensions, and distance metric
-for each collection so the provider can re-create handles after
-restart and so :meth:`maintain_indexes` can enumerate every managed
-table without scanning ``pg_class``.
-
-Subclasses (e.g. :class:`primer.vector.pgvectorscale.PgVectorScaleStore`)
-override :meth:`PgVectorStore._index_kind`,
-:meth:`PgVectorStore._render_index_ddl`, and
-:meth:`PgVectorStoreProvider._apply_search_guc` to swap in a different
-ANN index type (DiskANN). All other code paths -- catalogue, table
-DDL, put/search/get/delete, maintenance heuristic -- are shared.
-
-HNSW maintenance (:meth:`PgVectorStoreProvider.maintain_indexes`)
-inspects every catalogued table and applies ``ANALYZE``,
-``VACUUM ANALYZE``, or ``REINDEX INDEX CONCURRENTLY`` based on the
-heuristic documented on
-:meth:`primer.int.VectorStoreProvider.maintain_indexes`. All forms
-run non-blocking to readers and writers.
+One vector table per collection (``<schema>.embeddings_<slug>_<hash>``) with an HNSW index and a GIN index on the
+``meta`` JSONB column; the catalogue records the table name, index kind, dimensions and distance metric. Subclasses
+override the index hooks (:meth:`PgVectorStore._index_kind`,
+:meth:`PgVectorStore._render_index_ddl`, :meth:`PgVectorStoreProvider._apply_search_guc`) to swap in another ANN index
+type (DiskANN). Maintenance applies ``ANALYZE``, ``VACUUM ANALYZE`` or ``REINDEX INDEX CONCURRENTLY`` per the heuristic
+on :meth:`primer.int.VectorStoreProvider.maintain_indexes`, all forms non-blocking.
 """
 
 from __future__ import annotations
@@ -68,14 +52,8 @@ _MAINTENANCE_TIMEOUT_SECONDS = 6 * 3600.0
 
 
 async def probe_postgres_reachable(config: PgVectorConfig) -> None:
-    """Open a bare asyncpg connection and run a trivial query.
-
-    No CREATE SCHEMA, no CREATE EXTENSION -- those are
-    ``VectorStoreProvider.initialize()``'s job when the operator actually
-    saves and uses the provider. Used by the ``/v1/ssp`` probe endpoint
-    and by bootstrap (the pgvector provider seed and the legacy
-    ``vector_store`` migration) to turn "the backend is unavailable" into
-    an actionable error instead of a silently broken row.
+    """Open a bare asyncpg connection and run a trivial query. No CREATE SCHEMA, no CREATE EXTENSION -- those are
+    ``VectorStoreProvider.initialize()``'s job. Used by the ``/v1/ssp`` probe endpoint and by bootstrap.
     """
     conn = await asyncpg.connect(
         host=config.hostname,
@@ -92,10 +70,8 @@ async def probe_postgres_reachable(config: PgVectorConfig) -> None:
 
 
 async def catalogue_has_collections(config: PgVectorConfig) -> bool:
-    """Whether ``<config.db_schema>.primer_collections`` exists and lists a collection: whether vector tables live under that schema.
-
-    Bootstrap asks before it moves the reserved pgvector provider to another schema, so a move never orphans vector tables. A bare connection,
-    nothing is created.
+    """Whether vector tables live under ``config.db_schema`` (its catalogue exists and lists a collection). Bootstrap
+    asks before it moves the reserved provider to another schema, so a move never orphans them. Creates nothing.
     """
     schema = _sanitize_schema(config.db_schema)
     conn = await asyncpg.connect(
@@ -125,11 +101,9 @@ def _sanitize_schema(name: str) -> str:
 
 
 def _catalogue_lock_key(schema: str) -> int:
-    """A stable bigint for the per-schema advisory lock that serialises the
-    pool-open DDL: the identity of what is being created (the catalogue
-    namespace and the schema) folded into one signed 64-bit int, the shape
-    ``pg_advisory_xact_lock`` takes. Stable across processes and restarts,
-    so every store on a given schema takes the same lock."""
+    """A stable bigint for the per-schema advisory lock that serialises the pool-open DDL, the shape
+    ``pg_advisory_xact_lock`` takes. Stable across processes and restarts.
+    """
     digest = hashlib.sha256(
         f"primer.pgvector.catalogue:{schema}".encode()
     ).digest()
@@ -137,7 +111,7 @@ def _catalogue_lock_key(schema: str) -> int:
 
 
 def _table_name_for_collection(collection_id: str) -> str:
-    """The table name of a NEW collection (:func:`primer.vector.names.table_name_for_collection`); an existing one keeps its stored name."""
+    """The table name of a NEW collection; an existing one keeps its stored name."""
     return table_name_for_collection(collection_id)
 
 
@@ -158,9 +132,8 @@ _DISTANCE_OPERATOR: dict[str, str] = {
 VECTOR_MAX_DIMS = 2000
 HALFVEC_MAX_DIMS = 4000
 
-# opclass per (distance, vector_type). The opclass NAME is identical for the
-# HNSW (pgvector) and DiskANN (pgvectorscale) access methods; each store's
-# _render_index_ddl plugs it into its own ``USING <method> (vector <opclass>)``.
+# opclass per (distance, vector_type). The NAME is identical for the HNSW (pgvector) and DiskANN (pgvectorscale) access
+# methods; each store's _render_index_ddl plugs it into its own USING clause.
 _VECTOR_OPCLASS: dict[tuple[str, str], str] = {
     ("cosine", "vector"): "vector_cosine_ops",
     ("l2", "vector"): "vector_l2_ops",
@@ -182,11 +155,8 @@ def _opclass_for(distance: str, vector_type: str) -> str:
 
 
 def _validate_dimensions(dimensions: int, *, use_halfvec: bool) -> None:
-    """Raise BadRequestError when dimensions exceed the column type's ceiling.
-
-    The standard ``vector`` type caps at 2000 dims; ``halfvec`` at 4000.
-    Surfaces an actionable error before any DDL runs (replacing pgvector's
-    raw 'cannot have more than N dimensions' error).
+    """Raise BadRequestError when dimensions exceed the column type's ceiling: the standard ``vector`` type caps at 2000
+    dims, ``halfvec`` at 4000. Surfaces an actionable error before any DDL runs.
     """
     if not use_halfvec and dimensions > VECTOR_MAX_DIMS:
         raise BadRequestError(
@@ -202,8 +172,7 @@ def _validate_dimensions(dimensions: int, *, use_halfvec: bool) -> None:
 
 
 def _vec_to_list(value: Any) -> list[float]:
-    """Normalise a vector read back from pg (list, Vector, or HalfVector)
-    into a plain list of floats. HalfVector/Vector expose ``to_list``."""
+    """Normalise a vector read back from pg (list, Vector, or HalfVector) into a plain list of floats."""
     if value is None:
         return []
     if hasattr(value, "to_list"):
@@ -211,21 +180,16 @@ def _vec_to_list(value: Any) -> list[float]:
     return list(value)
 
 
-# ===========================================================================
 # Provider
-# ===========================================================================
 
 
 class PgVectorStoreProvider(VectorStoreProvider):
-    """VectorStore provider backed by pgvector on Postgres.
-
-    Owns the asyncpg pool, ensures the ``vector`` extension is
-    installed, materialises the catalogue table, and yields the
-    single :class:`PgVectorStore` handle.
+    """VectorStore provider backed by pgvector on Postgres. Owns the asyncpg pool, ensures the ``vector`` extension is
+    installed, materialises the catalogue table, and yields the single
+    :class:`PgVectorStore` handle.
     """
 
-    # Subclasses (e.g. :class:`PgVectorScaleStoreProvider`) override this
-    # to install additional extensions in ``initialize``.
+    # Subclasses override this to install additional extensions in ``initialize``.
     _required_extensions: ClassVar[tuple[str, ...]] = ("vector",)
 
     def __init__(self, config: PgVectorConfig) -> None:
@@ -254,9 +218,8 @@ class PgVectorStoreProvider(VectorStoreProvider):
         if self._pool is not None:
             return
         cfg = self._config
-        # PoolConfig is shared with the storage provider, so its tcp_keepalive_*
-        # fields apply to this pool too: a half-open idle connection would
-        # otherwise be handed out and hang until command_timeout.
+        # PoolConfig is shared with the storage provider, so its tcp_keepalive_* fields apply here too: a half-open idle
+        # connection would otherwise hang until command_timeout.
         keepalive = keepalive_init_hook(cfg.pool, pool_name="pgvector")
         warn_unenforced_pool_options(cfg.pool, pool_name="pgvector")
 
@@ -266,9 +229,8 @@ class PgVectorStoreProvider(VectorStoreProvider):
             await self._init_connection(conn)
 
         try:
-            # The pool is wrapped so that every acquire() without its own
-            # timeout is bounded by the configured acquire_timeout (an
-            # unbounded acquire waits forever on a saturated pool).
+            # The pool is wrapped so every acquire() without its own timeout is bounded by the configured
+            # acquire_timeout (an unbounded acquire waits forever on a saturated pool).
             self._pool = BoundedPool(
                 await asyncpg.create_pool(
                     host=cfg.hostname,
@@ -293,13 +255,8 @@ class PgVectorStoreProvider(VectorStoreProvider):
             ) from exc
 
         async with self._pool.acquire() as conn:
-            # One transaction under a per-schema advisory lock. CREATE ...
-            # IF NOT EXISTS is not concurrency-safe: two stores on the same
-            # database initialising at once (two background backfills, or
-            # two providers on one schema) would otherwise race in the
-            # catalogue and one dies with a duplicate pg_type entry for
-            # primer_collections. The lock serialises the DDL per schema
-            # and releases at commit.
+            # One transaction under a per-schema advisory lock: CREATE ... IF NOT EXISTS is not concurrency-safe (two
+            # stores initialising at once would race in the catalogue).
             async with conn.transaction():
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock($1)",
@@ -308,8 +265,8 @@ class PgVectorStoreProvider(VectorStoreProvider):
                 await conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{self._schema}"')
                 for ext in self._required_extensions:
                     await conn.execute(f'CREATE EXTENSION IF NOT EXISTS "{ext}"')
-                # Re-register the vector codec on the pooled connection
-                # (the extension may not have existed when init ran).
+                # Re-register the vector codec on the pooled connection (the extension may not have existed when init
+                # ran).
                 await register_vector(conn)
                 await conn.execute(
                     f'CREATE TABLE IF NOT EXISTS "{self._schema}".primer_collections ('
@@ -323,8 +280,8 @@ class PgVectorStoreProvider(VectorStoreProvider):
                     'created_at timestamptz NOT NULL DEFAULT now()'
                     ')'
                 )
-                # Idempotent migration for catalogues created before the
-                # halfvec feature: backfill the vector_type column.
+                # Idempotent migration for catalogues created before the halfvec feature: backfill the vector_type
+                # column.
                 await conn.execute(
                     f'ALTER TABLE "{self._schema}".primer_collections '
                     "ADD COLUMN IF NOT EXISTS vector_type text NOT NULL "
@@ -346,36 +303,28 @@ class PgVectorStoreProvider(VectorStoreProvider):
         )
 
     async def _init_connection(self, conn: asyncpg.Connection) -> None:
-        """asyncpg pool ``init`` hook: register the vector codec.
-
-        Called for every freshly opened connection. The first call may
-        race the ``CREATE EXTENSION`` -- if so it is a no-op and
-        ``initialize`` re-registers afterwards.
+        """asyncpg pool ``init`` hook: register the vector codec for every freshly opened connection. The first call may
+        race the ``CREATE EXTENSION`` -- if so it is a no-op and ``initialize`` re-registers afterwards.
         """
         try:
             await register_vector(conn)
         except Exception:
-            # Extension may not exist yet on first connection. The
-            # ``initialize`` body re-registers explicitly.
+            # Extension may not exist yet on first connection; the ``initialize`` body re-registers.
             return
 
     def candidate_list_sql(self, k: int) -> str | None:
-        """The statement that lets one query return ``k`` rows from the HNSW index (``SET LOCAL``, so it ends with the query's transaction), or ``None``
-        when ``k`` is within the configured ``hnsw.ef_search``. Capped at pgvector's 1000. A provider on another index type overrides this."""
+        """The statement that lets one query return ``k`` rows from the HNSW index (``SET LOCAL``), or ``None`` when
+        ``k`` is within the configured ``hnsw.ef_search``. Capped at pgvector's 1000.
+        """
         configured = int(self._config.hnsw_ef_search)
         if k <= configured:
             return None
         return f"SET LOCAL hnsw.ef_search = {min(int(k), 1000)}"
 
     async def _apply_search_guc(self, conn: asyncpg.Connection) -> None:
-        """Set the query-time index search-list size GUC for this session.
-
-        Runs as the pool ``setup`` hook, i.e. on every acquire: asyncpg's
-        release ``RESET ALL``s a used connection, so a one-time ``init``
-        setting is gone after the connection's first use (review 3.2).
-        Default implementation sets ``hnsw.ef_search``. Subclasses
-        that use a different index type (DiskANN) override to set
-        their own GUC.
+        """Set the query-time index search-list size GUC for this session. Runs as the pool ``setup`` hook: asyncpg's
+        release ``RESET ALL``s a used connection, so a one-time ``init`` setting is gone after first use. Default sets
+        ``hnsw.ef_search``; DiskANN subclasses override.
         """
         await conn.execute(
             f"SET hnsw.ef_search = {int(self._config.hnsw_ef_search)}"
@@ -542,14 +491,9 @@ class PgVectorStoreProvider(VectorStoreProvider):
         index_kind: str,
         n_rows: int,
     ) -> int:
-        """Estimate the expected ANN index size for ``n_rows``.
-
-        Used as the denominator of the bloat heuristic: when the
-        actual index is more than 1.5x larger than expected (and at
-        least 8 MiB), maintenance triggers a ``REINDEX``.
-
-        Default formula: HNSW ~ ``n_rows * m * 16`` bytes (graph
-        edges). Subclasses override for other index types.
+        """Estimate the expected ANN index size for ``n_rows``: the denominator of the bloat heuristic (when the actual
+        index is more than 1.5x larger and at least 8 MiB, maintenance triggers a ``REINDEX``). Default: HNSW ~ ``n_rows
+        * m * 16`` bytes; subclasses override for other index types.
         """
         if index_kind == "hnsw":
             return n_rows * self._config.hnsw_m * 16
@@ -567,9 +511,9 @@ class PgVectorStoreProvider(VectorStoreProvider):
         qualified_index = f'"{self._schema}"."{index_name}"'
 
         async with self._pool.acquire() as conn:
-            # The pool's command_timeout is the 30 s ``acquire_timeout``; a VACUUM or a concurrent REINDEX of a large table takes far longer, and a
-            # reindex cancelled part way leaves an INVALID ``_ccnew`` index behind that still slows every write (GI-28). So these statements get
-            # their own, generous, limit.
+            # The pool's command_timeout is the 30 s ``acquire_timeout``; a VACUUM or REINDEX of a large table takes far
+            # longer, and a reindex cancelled part way leaves an INVALID ``_ccnew`` index that slows every write
+            # (GI-28). These statements get their own, generous, limit.
             timeout = _MAINTENANCE_TIMEOUT_SECONDS
             if action == "analyze":
                 await conn.execute(f"ANALYZE {qualified_table}", timeout=timeout)
@@ -585,7 +529,9 @@ class PgVectorStoreProvider(VectorStoreProvider):
                 raise ConfigError(f"unknown maintenance action {action!r}")
 
     async def _drop_invalid_reindex_leftovers(self, index_name: str) -> None:
-        """Drop the INVALID ``<index>_ccnew*`` indexes a failed ``REINDEX ... CONCURRENTLY`` leaves (they are maintained on every write and never used)."""
+        """Drop the INVALID ``<index>_ccnew*`` indexes a failed ``REINDEX ... CONCURRENTLY`` leaves (they are maintained
+        on every write and never used).
+        """
         try:
             async with self._pool.acquire() as conn:
                 leftovers = await conn.fetch(
@@ -600,13 +546,13 @@ class PgVectorStoreProvider(VectorStoreProvider):
             logger.warning("could not drop leftover %s_ccnew indexes", index_name, exc_info=True)
 
 
-# ===========================================================================
 # VectorStore
-# ===========================================================================
 
 
 class _DimensionMismatch(BadRequestError):
-    """A vector's width differs from the (cached) collection's: either the caller is wrong, or another process re-created the collection at another width."""
+    """A vector's width differs from the (cached) collection's: either the caller is wrong, or another process
+    re-created the collection at another width.
+    """
 
 
 def _collection_ids(args: tuple[Any, ...], kwargs: dict[str, Any]) -> set[str]:
@@ -621,11 +567,9 @@ def _collection_ids(args: tuple[Any, ...], kwargs: dict[str, Any]) -> set[str]:
 
 
 def _recreated_elsewhere(method: Any) -> Any:
-    """Run a store call; if it fails because this process's cached catalogue entry is stale, evict it and run the call once more (KN-18).
-
-    Another process may drop and re-create a collection (here the table name is a function of the id, so it comes back under the same name, perhaps at
-    another width). This process then holds the old width, or the table is briefly missing: ``_DimensionMismatch`` or an undefined-table error. One
-    re-resolve against the catalogue row decides it; a caller that is really wrong gets the same error the second time.
+    """Run a store call; if it fails because this process's cached catalogue entry is stale, evict it and run the call
+    once more (KN-18). Another process may drop and re-create a collection under the same name, perhaps at another
+    width.
     """
 
     @functools.wraps(method)
@@ -644,18 +588,8 @@ def _recreated_elsewhere(method: Any) -> Any:
 
 
 class PgVectorStore(VectorStore):
-    """pgvector-backed :class:`VectorStore` with per-collection HNSW tables.
-
-    Subclassing hooks for swapping the index type:
-
-    * :meth:`_index_kind` -- short tag stored in the catalogue (``"hnsw"``).
-    * :meth:`_index_suffix` -- suffix added to the table name to form
-      the index name (``"hnsw"`` -> ``embeddings_foo_hnsw``).
-    * :meth:`_render_index_ddl` -- the full ``CREATE INDEX`` statement.
-
-    All three default to HNSW. Subclasses (pgvectorscale + DiskANN)
-    override to emit the appropriate DDL while reusing every other
-    code path.
+    """pgvector-backed :class:`VectorStore` with per-collection HNSW tables. Subclassing hooks for swapping the index
+    type: :meth:`_index_kind`, :meth:`_index_suffix` and :meth:`_render_index_ddl`; all three default to HNSW.
     """
 
     def __init__(self, provider: PgVectorStoreProvider) -> None:
@@ -699,11 +633,9 @@ class PgVectorStore(VectorStore):
         dimensions: int,
         distance: Literal["cosine", "l2", "ip"] | None = None,
     ) -> None:
-        # An omitted distance resolves to the provider's configured metric
-        # (deferred X2.4): NEW collections take it, an EXISTING one keeps its
-        # stored metric (the _adopt below raises ConflictError on a drift,
-        # which the indexing path treats as "keep going under the stored
-        # metric").
+        # An omitted distance resolves to the provider's configured metric (deferred X2.4): NEW collections take it, an
+        # EXISTING one keeps its stored metric (the _adopt below raises ConflictError on a drift; the indexing path
+        # treats that as keep going).
         if distance is None:
             distance = self._provider.config.distance_metric
         if dimensions < 1:
@@ -718,11 +650,8 @@ class PgVectorStore(VectorStore):
 
         try:
             async with self._provider.pool.acquire() as conn:
-                # Catalogue lookup first to surface ConflictError on
-                # dimension/distance drift before we attempt DDL. An existing
-                # collection keeps its stored vector_type regardless of the
-                # provider's current use_halfvec flag, so dimension validation
-                # (which depends on that flag) only applies to NEW collections.
+                # Catalogue lookup first to surface ConflictError on dimension/distance drift before DDL. An existing
+                # collection keeps its stored vector_type, so dimension validation only applies to NEW collections.
                 existing = await conn.fetchrow(
                     f'SELECT table_name, index_name, dimensions, distance, vector_type FROM '
                     f'"{self._schema}".primer_collections '
@@ -784,8 +713,8 @@ class PgVectorStore(VectorStore):
                             vector_type,
                         )
                 except (asyncpg.UniqueViolationError, asyncpg.DuplicateTableError):
-                    # A peer creating the same new collection committed first (the concurrent-DDL race, or the catalogue's primary key): read its row
-                    # and use it. Only a row of ANOTHER shape is a conflict; with no row behind the violation it is a real failure (GI-27).
+                    # A peer creating the same new collection committed first: read its row and use it. Only a row of
+                    # ANOTHER shape is a conflict; with no row behind the violation it is a real failure (GI-27).
                     peer = await conn.fetchrow(
                         f'SELECT table_name, index_name, dimensions, distance, vector_type FROM '
                         f'"{self._schema}".primer_collections WHERE collection_id = $1',
@@ -821,7 +750,9 @@ class PgVectorStore(VectorStore):
         )
 
     def _adopt(self, collection_id: str, row: Any, dimensions: int, distance: str) -> None:
-        """Use the catalogue row of a collection that already exists: ``ConflictError`` when it is another shape than the one asked for."""
+        """Use the catalogue row of a collection that already exists: ``ConflictError`` when it is another shape than
+        the one asked for.
+        """
         if int(row["dimensions"]) != dimensions or row["distance"] != distance:
             raise ConflictError(
                 f"collection {collection_id!r} already exists with "
@@ -830,7 +761,8 @@ class PgVectorStore(VectorStore):
                 f"requested dimensions={dimensions}, "
                 f"distance={distance!r}"
             )
-        # The names the catalogue STORED, not freshly computed ones: a collection made under an older naming keeps its table.
+        # The names the catalogue STORED, not freshly computed ones: a collection made under an older naming keeps its
+        # table.
         self._collections[collection_id] = _CollectionMeta(
             table_name=row["table_name"],
             index_name=row["index_name"],
@@ -948,10 +880,9 @@ class PgVectorStore(VectorStore):
         *,
         stored_count: int | None = None,
     ) -> None:
-        """Replace the document's chunks in ONE transaction (delete + upsert): a failed replace
-        rolls back to the old chunks, so a shrunken re-index has no window in which the document
-        is unsearchable (the M3 residual). ``stored_count`` is accepted for the ABC signature
-        and ignored: the replace deletes unconditionally, so no stored count is consulted."""
+        """Replace the document's chunks in ONE transaction (delete + upsert): a failed replace rolls back to the old
+        chunks, so a shrunken re-index has no window in which the document is unsearchable.
+        """
         records = list(records or [])
         try:
             meta = await self._resolve(collection_id)
@@ -1029,8 +960,7 @@ class PgVectorStore(VectorStore):
         op = _DISTANCE_OPERATOR[meta.distance]
         # Normalise to "higher = more similar" regardless of native metric.
         if meta.distance == "ip":
-            # pgvector's <#> returns negative dot product (lower better);
-            # flip sign to expose a similarity score.
+            # pgvector's <#> returns negative dot product (lower better); flip sign to expose a similarity score.
             score_expr = f"-(vector {op} $1)"
         else:
             # Cosine distance and L2 -- bounded similarity 1 / (1 + d).
@@ -1079,9 +1009,8 @@ class PgVectorStore(VectorStore):
         meta: dict[str, Any],
     ) -> list[EmbeddingRecord]:
         col = await self._resolve(collection_id)
-        # Containment query: ``meta @> $1`` returns rows whose meta
-        # JSON contains the supplied JSON. The GIN index on meta with
-        # the jsonb_path_ops opclass makes this index-supported.
+        # Containment query: ``meta @> $1`` returns rows whose meta JSON contains the supplied JSON. The GIN index on
+        # meta with jsonb_path_ops makes this index-supported.
         sql = (
             f'SELECT document_id, chunk_id, text, vector, meta '
             f'FROM "{self._schema}"."{col.table_name}" '
@@ -1109,9 +1038,7 @@ class PgVectorStore(VectorStore):
     @_recreated_elsewhere
     async def count_documents(self, collection_id: str) -> int:
         col = await self._resolve(collection_id)
-        # Distinct-document count over the whole namespace: the same row
-        # set search_by_meta(meta={}) would return, counted not fetched
-        # (no LIMIT, no vector decode).
+        # Distinct-document count over the whole namespace: counted not fetched (no LIMIT, no vector decode).
         sql = (
             f'SELECT count(DISTINCT document_id) '
             f'FROM "{self._schema}"."{col.table_name}"'
@@ -1160,8 +1087,7 @@ class PgVectorStore(VectorStore):
         collection_id: str,
         document_id: str,
     ) -> None:
-        # Per the VectorStore contract, delete is idempotent. If the
-        # collection doesn't exist we still return cleanly.
+        # Per the VectorStore contract, delete is idempotent: a missing collection still returns cleanly.
         try:
             meta = await self._resolve(collection_id)
         except BadRequestError:
@@ -1177,17 +1103,14 @@ class PgVectorStore(VectorStore):
             raise self._wrap_db_error(exc) from exc
 
     async def drop_collection(self, collection_id: str) -> None:
-        # Resolve via the catalogue (in-memory cache first, then row).
-        # If the collection has no catalogue row, it was already dropped
-        # — idempotent no-op.
+        # Resolve via the catalogue (cache first, then row); a collection with no catalogue row was already dropped:
+        # idempotent no-op.
         try:
             meta = await self._resolve(collection_id)
         except BadRequestError:
             return
-        # DROP TABLE cascades to indexes on that table (HNSW, doc index,
-        # meta GIN); IF EXISTS makes the SQL idempotent even if a prior
-        # partial drop already removed the table. Then remove the
-        # catalogue row, then evict the in-memory cache entry.
+        # DROP TABLE cascades to indexes; IF EXISTS makes the SQL idempotent. Then remove the catalogue row, then evict
+        # the cache entry.
         try:
             async with self._provider.pool.acquire() as conn:
                 async with conn.transaction():
@@ -1212,9 +1135,7 @@ class PgVectorStore(VectorStore):
         return ProviderError(f"vector store backend error: {exc}", cause=exc)
 
 
-# ===========================================================================
 # Internal types
-# ===========================================================================
 
 
 class _CollectionMeta:

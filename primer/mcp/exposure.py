@@ -1,24 +1,8 @@
-"""Service layer for :class:`McpExposure` CRUD + tool availability enrichment.
-
-Implements the spec §6 service contract: callers (the REST router in
-Phase 6 and the dispatch layer in Phase 4) interact with the singleton
-row exclusively through this module, never poking storage directly.
-
-Responsibilities:
-
-* :func:`get_exposure` -- lazy-create + return the singleton row.
-* :func:`update_exposure` -- mutate ``enabled`` / ``allowed_tools`` with
-  audit stamping and full validation of each scoped id against the live
-  toolset catalogue.
-* :func:`list_available_tools` -- enrich every catalogue tool with
-  exposability + currently-allowed flags so the UI table can render
-  green/red dots without a second round-trip.
-
-The catalogue iteration mirrors :mod:`primer.api.routers.tools` (built-in
-toolset ids first, then user-defined Toolset rows paginated) so the two
-endpoints stay in step. Toolsets that fail to enumerate are logged and
-skipped, never propagated -- a single broken provider must not blank the
-allowlist UI.
+"""Service layer for :class:`McpExposure` CRUD + tool availability enrichment. Callers interact with the singleton row
+exclusively through this module, never poking storage directly. The catalogue iteration mirrors
+:mod:`primer.api.routers.tools` (built-in toolset ids first, then user-defined Toolset rows paginated) so the two
+endpoints stay in step. Toolsets that fail to enumerate are logged and skipped, never propagated -- a single broken
+provider must not blank the allowlist UI.
 """
 
 from __future__ import annotations
@@ -50,25 +34,10 @@ def _utcnow() -> datetime:
 
 @dataclass
 class ExposureDeps:
-    """Bundle the collaborators the service needs.
-
-    Defined as a dataclass so callers (the router, tests) can construct
-    the dependency bag explicitly without threading kwargs through every
-    helper.
-
-    ``approval_resolver`` is the singleton
-    :class:`primer.agent.approval.ApprovalResolver` wired in the
-    lifespan. The dispatch path (:func:`invoke_exposed`) consults it to
-    refuse approval-gated tools, which MCP v1 cannot park for a human
-    decision. It is optional (``None``) only for the few callers that
-    never dispatch (the CRUD router, exposure-listing tests); the
-    production lifespan always supplies it.
-
-    ``max_body_bytes`` is the app's request-body cap
-    (``limits.max_body_bytes``) the MCP mount was installed with: the
-    argument-validation size bound of the meta-tools, so a body the
-    body-cap middleware admits (up to this cap) validates and dispatches
-    instead of being refused at the historical 1 MiB default.
+    """Bundle the collaborators the service needs. ``approval_resolver`` is the singleton
+    :class:`primer.agent.approval.ApprovalResolver`; it is optional (``None``) only for callers that never dispatch.
+    ``max_body_bytes`` is the app's request-body cap the MCP mount was installed with: the argument-validation size
+    bound of the meta-tools.
     """
 
     storage_provider: Any
@@ -120,16 +89,9 @@ def _person_for_actor(actor: Any) -> Any:
 
 
 async def statically_required(deps: ExposureDeps, *, toolset_id: str, tool_name: str) -> bool:
-    """Return True when the tool's effective approval policy is the ``required`` type.
-
-    This is the one approval-gate decision discovery can make without a
-    model call: a ``required`` policy refuses every call, so its tools are
-    withheld from the catalogue (advertising one could only answer
-    tool_unavailable). An LLM judge or a Rego policy is deliberately not
-    covered: it decides per call in the dispatch path, where a model call
-    is allowed. With no resolver wired (narrow non-dispatch test setups)
-    nothing is withheld, mirroring the dispatch no-op; the resolver lookup
-    itself is cached.
+    """Return True when the tool's effective approval policy is the ``required`` type: the one approval-gate decision
+    discovery can make without a model call. An LLM judge or Rego policy is deliberately not covered: it decides per
+    call in the dispatch path.
     """
     from primer.model.tool_approval import RequiredApprovalConfig
 
@@ -154,15 +116,8 @@ async def _withhold_reason(
     provider: Any,
     required_role: str,
 ) -> str | None:
-    """Return why ``tool`` is withheld from ``actor``'s catalogue, or ``None``.
-
-    Runs the per-tool discovery checks in :func:`authorized_catalogue`'s
-    order (allowlist, exposable, role floor, static approval gate) and
-    reports the FIRST check that withholds the tool: that outermost check
-    is why the caller never sees it. ``None`` means every check passed.
-    Only the static gate is a reason worth recording (``"approval_required"``);
-    the other withholdings return their check name, and
-    :func:`hidden_rejection_reason` folds them back to ``None``.
+    """Return why ``tool`` is withheld from ``actor``'s catalogue, or ``None``. Runs the per-tool discovery checks in
+    :func:`authorized_catalogue`'s order and reports the FIRST check that withholds the tool.
     """
     from primer.authz import _role_allows
 
@@ -186,17 +141,10 @@ async def hidden_rejection_reason(
     api_token_scopes: list[str] | None,
     scoped_id: str,
 ) -> str | None:
-    """Return the audit reason for a target the catalogue does not show.
-
-    ``call_tool`` answers the fixed ``tool_unavailable`` envelope for any
-    target it cannot resolve. The audit trail records the cause when the
-    cause is the static approval gate: a ``required``-gated tool clears the
-    caller's allowlist, exposable and role-floor checks but is withheld by
-    the gate, and the refusal is recorded as ``approval_required`` (the
-    contract in ``skills/using-primer-over-mcp.md``). A target that is
-    unknown, or withheld by any earlier check (exposure off, no mcp scope,
-    allowlist, exposable, role floor), has no recoverable reason and
-    returns ``None``.
+    """Return the audit reason for a target the catalogue does not show. ``call_tool`` answers the fixed
+    ``tool_unavailable`` envelope for any target it cannot resolve. The audit trail records the cause when it is the
+    static approval gate (``approval_required``); a target that is unknown, or withheld by any earlier check, has no
+    recoverable reason and returns ``None``.
     """
     from primer.model.api_token import SCOPE_MCP
 
@@ -242,16 +190,10 @@ async def authorized_catalogue(
     principal: str | None,
     api_token_scopes: list[str] | None,
 ) -> list[AuthorizedTool]:
-    """Return the reserved catalogue visible to one MCP caller.
-
-    This is the single discovery authorization seam. It applies the global
-    switch, legacy allowlist or RBAC mode, MCP bearer scope, exposability,
-    role floor, the approval gate's static rule (a tool whose effective
-    policy is the ``required`` type is withheld: it refuses every call, so
-    advertising it could only answer tool_unavailable; LLM and Rego policies
-    are NOT evaluated here -- a listing must never trigger a model call --
-    and the dispatch path keeps deciding them per call), and per-person
-    toolset use before an identifier is projected.
+    """Return the reserved catalogue visible to one MCP caller. This is the single discovery authorization seam: it
+    applies the global switch, allowlist or RBAC mode, MCP bearer scope, exposability, role floor, the approval gate's
+    static rule (a ``required``-type tool is withheld: it refuses every call; LLM and Rego policies are NOT evaluated
+    here -- a listing must never trigger a model call), and per-person toolset use before an identifier is projected.
     User-created toolsets are never walked.
     """
     from primer.access.tools import toolset_use
@@ -293,13 +235,8 @@ async def authorized_catalogue(
 
 
 async def get_exposure(deps: ExposureDeps) -> McpExposure:
-    """Return the singleton row, lazily creating it on first call.
-
-    A fresh install has no row in storage; the first GET / PUT creates
-    one with ``enabled=False`` and ``allowed_tools=[]`` -- the safe
-    default. The create is racy against parallel workers, so a
-    ``ConflictError`` falls back to reading the row the other worker
-    just wrote.
+    """Return the singleton row, created on first use. Two workers may race to create it: the loser reads the other's
+    row.
     """
     storage = deps.storage_provider.get_storage(McpExposure)
     row = await storage.get("singleton")
@@ -322,22 +259,10 @@ async def _iter_catalogue(
     reserved_only: bool = False,
     principal: str | None = None,
 ) -> AsyncIterator[tuple[Tool, Any]]:
-    """Yield ``(Tool, ToolsetProvider)`` for every reachable tool.
-
-    Mirrors :func:`primer.api.routers.tools.list_tools`: built-in
-    toolsets (resolved by the registry without a storage row) come
-    first, then the user-defined :class:`Toolset` rows are paginated.
-    Duplicates across providers are deduped by scoped id so the first
-    emitter wins, matching the catalogue endpoint's behaviour.
-
-    Toolsets that fail to resolve or enumerate are logged at WARNING
-    and skipped -- one broken provider must not bring down the
-    exposure UI.
-
-    ``reserved_only`` stops after the built-ins. primer's own MCP server
-    (tools/list, tools/call) walks only those: a user toolset's tools are
-    never exposable (``not_system_toolset``), and enumerating one starts its
-    external server, which can hang /v1/mcp (W10).
+    """Yield ``(Tool, ToolsetProvider)`` for every reachable tool. Built-in toolsets come first, then user-defined
+    :class:`Toolset` rows are paginated; duplicates across providers are deduped by scoped id. Toolsets that fail to
+    resolve are logged at WARNING and skipped. ``reserved_only`` stops after the built-ins: a user toolset's tools are
+    never exposable, and enumerating one starts its external server, which can hang /v1/mcp (W10).
     """
     registry = deps.provider_registry
     storage_provider = deps.storage_provider
@@ -408,21 +333,14 @@ async def _iter_catalogue(
         )
 
 
-# Process-level cache for the dispatch routing map, keyed on the
-# McpExposure singleton's ``updated_at`` stamp. The map is otherwise
-# rebuilt on every ``tools/call`` (a full catalogue enumeration). Caching
-# it is safe because a tool is only DISPATCHABLE when it is in the
-# allowlist, and the allowlist can only change through
-# :func:`update_exposure`, which bumps ``updated_at`` -- so any change
-# that could make a new scoped id routable also invalidates this cache.
-# (A toolset added WITHOUT an exposure edit is not yet in the allowlist,
-# so its absence from a stale map never affects a real dispatch.)
+# Process-level cache for the dispatch routing map, keyed on the ``updated_at`` stamp. Safe because a tool is only
+# DISPATCHABLE when in the allowlist, and the allowlist can only change through :func:`update_exposure`, which bumps
+# ``updated_at`` -- so any change that could make a new scoped id routable also invalidates this cache.
 _ROUTING_CACHE: dict[str, tuple[datetime, dict[str, tuple[str, str]]]] = {}
 
 
 def _routing_cache_key(deps: ExposureDeps, reserved_only: bool) -> str:
-    """Key the cache per storage provider so two providers (e.g. distinct
-    test instances) never share a routing map, and per catalogue walked."""
+    """One key per storage provider, so two providers never share a routing map, and per catalogue walked."""
     return f"{id(deps.storage_provider)}:{reserved_only}"
 
 
@@ -437,23 +355,11 @@ async def build_routing_map(
     use_cache: bool = True,
     reserved_only: bool = False,
 ) -> dict[str, tuple[str, str]]:
-    """Return ``{scoped_id: (toolset_id, bare_tool_name)}`` for the catalogue.
-
-    The keys are the exact scoped ids :func:`list_exposed_tools` advertises
-    (computed via :func:`tool_scoped_id`), so the inverse mapping back to
-    ``(toolset_id, bare_name)`` is exact regardless of how many ``__``
-    separators a scoped id contains. This is the authoritative resolver the
-    dispatch path uses instead of string-splitting: a toolset whose id
-    itself contains ``__`` (e.g. ``acme__ts``) resolves
-    correctly, where a first- or last-``__`` split cannot.
-
-    The result is memoized per storage provider and keyed on the
-    :class:`McpExposure` row's ``updated_at`` stamp: a hit returns the cached
-    map without re-enumerating the catalogue; a miss (first call, or the
-    stamp moved because the operator edited the allowlist) rebuilds it. Pass
-    ``use_cache=False`` to force a fresh build (used by the validation path,
-    which must see in-flight catalogue changes). ``reserved_only`` maps the
-    built-in toolsets only (see :func:`_iter_catalogue`).
+    """Return ``{scoped_id: (toolset_id, bare_tool_name)}`` for the catalogue. The keys are the exact scoped ids
+    :func:`list_exposed_tools` advertises, so the inverse mapping is exact regardless of how many ``__`` separators a
+    scoped id contains -- the authoritative resolver the dispatch path uses instead of string-splitting. Memoized per
+    storage provider and keyed on the
+    :class:`McpExposure` row's ``updated_at`` stamp; ``use_cache=False`` forces a fresh build.
     """
     if use_cache:
         exposure = await get_exposure(deps)
@@ -474,13 +380,8 @@ async def build_routing_map(
 async def _validate_allowed_tools(
     allowed: list[str], deps: ExposureDeps,
 ) -> None:
-    """Raise :class:`ToolUnknown` or :class:`ToolNotExposable` on bad ids.
-
-    Builds the catalogue once, then probes every requested scoped id.
-    The probe consults :func:`is_exposable` so the runtime constraints
-    (yielding tools, workspace tools needing an AgentSession) surface
-    uniformly at write time. Defence in depth: the dispatcher re-runs
-    the same check on every call.
+    """Raise :class:`ToolUnknown` or :class:`ToolNotExposable` on bad ids. The probe consults
+    :func:`is_exposable` so the runtime constraints surface uniformly at write time.
     """
     catalogue: dict[str, tuple[Tool, Any]] = {}
     async for tool, provider in _iter_catalogue(deps):
@@ -503,13 +404,8 @@ async def update_exposure(
     updated_by: str | None,
     deps: ExposureDeps,
 ) -> McpExposure:
-    """Mutate the singleton row and persist it.
-
-    ``None`` fields mean "leave alone" so the PATCH-shaped router body
-    maps cleanly. ``allowed_tools`` is deduped + sorted so storage stays
-    canonical (UI diffs and audit logs stay sensible). Every mutation
-    bumps ``updated_at`` and stamps ``updated_by`` even if the caller
-    only flipped ``enabled``.
+    """Change the singleton row and store it; ``None`` leaves a field alone. ``allowed_tools`` is checked against the
+    live catalogue, deduped and sorted. Every call stamps ``updated_at`` and ``updated_by``.
     """
     row = await get_exposure(deps)
     if enabled is not None:
@@ -533,26 +429,11 @@ async def update_exposure(
 
 
 async def list_available_tools(deps: ExposureDeps) -> list[dict]:
-    """Return the UI table: every catalogue tool with availability flags.
-
-    Each dict carries:
-
-    * ``scoped_id`` -- wire-level ``toolset_id__tool_id`` identifier.
-    * ``toolset_id`` -- the owning toolset for grouping in the UI.
-    * ``description`` -- the tool's free-form description (may be empty).
-    * ``exposable`` -- :func:`is_exposable` verdict.
-    * ``reason`` -- denial reason string (``None`` when ``exposable``).
-    * ``currently_allowed`` -- membership in the live allowlist.
-    * ``yields`` / ``requires_workspace`` / ``tool_class`` / ``required_role`` /
-      ``interruptible`` -- the same y/w/r/n capability badges (and the
-      ``interruptible`` flag a Stop consults) every other "list tools"
-      route re-adds via :func:`~primer.model.chat.tool_catalogue_flags`;
-      this was the one catalogue consumer that omitted them (platform
-      wave P2, #28) -- an operator building the MCP allowlist could not
-      tell a workspace-only or yielding tool apart from a plain one
-      before deciding to expose it.
-
-    The shape feeds the Phase 8 console table directly.
+    """Return the UI table: every catalogue tool with availability flags. Each dict carries ``scoped_id``,
+    ``toolset_id``, ``description``, ``exposable``, ``reason`` (denial reason, ``None`` when exposable),
+    ``currently_allowed`` (membership in the live allowlist), and the y/w/r/n capability badges every other "list tools"
+    route re-adds via
+    :func:`~primer.model.chat.tool_catalogue_flags`.
     """
     exposure = await get_exposure(deps)
     allowed_set = set(exposure.allowed_tools)

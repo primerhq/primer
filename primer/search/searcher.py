@@ -1,25 +1,6 @@
-"""End-to-end search orchestrator for one :class:`Collection`.
-
-The :class:`CollectionSearcher` ties together the three handles a
-real RAG query needs — :class:`Embedder` (to vectorise the query),
-:class:`VectorStore` (to retrieve candidates), and optionally
-:class:`CrossEncoder` (to rerank) - and runs the
-:attr:`Collection.search` config on top of the result.
-
-Pipeline:
-
-1. Resolve fetch size ``N``. No cross-encoder → ``N = k``; with one →
-   ``N = max(k, cer.top_n)``.
-2. Embed the query.
-3. Retrieve ``N`` candidates from the vector store.
-4. Rerank (if configured): score the first ``top_n`` candidates'
-   text against the query, replace ``SearchResult.score`` with the
-   cross-encoder logit, re-sort descending. When ``k > top_n`` the
-   remaining candidates follow in vector order with ``score=None``.
-5. Return the top-``k`` hits.
-
-MMR was dropped in S2: its config was unreachable once the Collection
-moved to :class:`CollectionSearchConfig`.
+"""End-to-end search orchestrator for one :class:`Collection`: embed the query, retrieve N candidates (N = k, or max(k,
+cer.top_n) with a cross-encoder), rerank if configured (replace ``SearchResult.score`` with the cross-encoder logit,
+re-sort; when k > top_n the remaining candidates follow in vector order with ``score=None``), return the top-k hits.
 """
 
 from __future__ import annotations
@@ -45,13 +26,10 @@ logger = logging.getLogger(__name__)
 
 
 class CollectionSearcher:
-    """End-to-end semantic-search orchestrator for one :class:`Collection`.
-
-    Constructed against live :class:`Embedder` / :class:`VectorStore`
-    handles plus an optional :class:`CrossEncoder`. The cross-encoder
-    is required iff ``collection.search.cer`` is set; this is checked
-    eagerly so misconfiguration surfaces at construction, not on the
-    first query.
+    """End-to-end semantic-search orchestrator for one :class:`Collection`, built against live :class:`Embedder` /
+    :class:`VectorStore` handles plus an optional
+    :class:`CrossEncoder`. The cross-encoder is required iff ``collection.search.cer`` is set; checked eagerly so
+    misconfiguration surfaces at construction, not on the first query.
     """
 
     def __init__(
@@ -75,9 +53,8 @@ class CollectionSearcher:
                 "CollectionSearcher; pass `cross_encoder=` or remove "
                 "`collection.search.cross_encoder`"
             )
-        # The model normally comes from the collection's search block.
-        # System collections (the semantic catalog, internal collections)
-        # carry no such block and pass their configured model explicitly.
+        # The model normally comes from the collection's search block; system collections pass their configured model
+        # explicitly.
         if embedding_model is None:
             if search_cfg is None:
                 raise ConfigError(
@@ -125,7 +102,7 @@ class CollectionSearcher:
         # Stage 4: trim to top-k.
         return candidates[:k]
 
-    # ---- Stages -----------------------------------------------------------
+    # Stages
 
     @staticmethod
     def _resolve_fetch_size(
@@ -153,9 +130,8 @@ class CollectionSearcher:
         candidates: list[SearchResult],
         cer: "CollectionCrossEncoder",
     ) -> list[SearchResult]:
-        # Trim before scoring so the cross-encoder only sees ``top_n``
-        # candidates even if the vector store returned more (e.g. when
-        # MMR's larger fetch_k drove the retrieval).
+        # Trim before scoring so the cross-encoder only sees ``top_n`` candidates even if the vector store returned
+        # more.
         pool = candidates[: cer.top_n]
         documents = [hit.record.text for hit in pool]
         assert self._cross_encoder is not None  # invariant from __init__
@@ -175,5 +151,5 @@ class CollectionSearcher:
             for hit, score in zip(pool, scores, strict=True)
         ]
         rescored.sort(key=lambda h: h.score if h.score is not None else float("-inf"), reverse=True)
-        # k > top_n fetched k candidates: the ones past the pool follow in vector order, unscored (their similarity is not a logit).
+        # k > top_n: the ones past the pool follow in vector order, unscored (their similarity is not a logit).
         return rescored + [SearchResult(record=hit.record, score=None) for hit in candidates[cer.top_n:]]

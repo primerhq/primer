@@ -1,23 +1,8 @@
-"""Resolve a model profile to the concrete facts a call needs.
-
-The single seam every executor-build path goes through. It replaces the
-former "``get_llm(provider_id)``, then scan ``provider.models`` for a
-matching name" lookup that was duplicated across five call sites.
-
-Takes ids rather than an :class:`~primer.model.agent.Agent` so the
-precedence rule lives in exactly one place and the resolver stays
-independent of the agent model's shape.
-
-Two entry points:
-
-* :func:`resolve_model` -- facts only, no adapter construction. Used by
-  callers that never build an ``LLM`` (e.g. a context-length lookup for
-  compaction).
-* :func:`resolve_llm` -- the (LLM, ResolvedModel) pair every execution
-  path needs (matches the ``llm_resolver`` interface already declared at
-  ``primer/graph/base.py:175``). Every caller that used to do the old
-  ``resolve_model`` then ``provider_registry.get_llm(resolved.
-  provider_id)`` two-step goes through this instead.
+"""Resolve a model profile to the concrete facts a call needs: the single seam every executor-build path goes through,
+taking ids rather than an
+:class:`~primer.model.agent.Agent` so the precedence rule lives in one place. Two entry points: :func:`resolve_model`
+(facts only, no adapter) and
+:func:`resolve_llm` (the (LLM, ResolvedModel) pair every execution path needs).
 """
 
 from __future__ import annotations
@@ -39,23 +24,10 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ResolvedModel:
-    """Everything a turn needs to make a call, flattened from a profile.
-
-    Frozen because it is threaded through executor construction and read
-    at several layers; a mutable carrier here would make it unclear which
-    layer owned the values.
-
-    For an aggregated profile (``kind == "aggregated"``), ``provider_id``
-    and ``model_name`` are ``None`` -- there is no single provider/model
-    to report, and fabricating one would misrepresent which member
-    actually served a call. This is deliberate: a caller that only goes
-    through :func:`resolve_model` (not :func:`resolve_llm`) and then
-    tries to build an adapter from ``provider_id`` fails loud at
-    ``get_llm(None)`` rather than silently resolving one arbitrary
-    member. ``context_length`` is always a concrete int: for "single" it
-    is the profile's own value; for "aggregated" it is the MIN over the
-    resolved members' context lengths, so a caller never overpromises the
-    window.
+    """Everything a turn needs to make a call, flattened from a profile. Frozen because it is threaded through executor
+    construction. For an aggregated profile ``provider_id`` and ``model_name`` are ``None`` (fabricating one would
+    misrepresent which member served a call); ``context_length`` is always concrete: for "single" the profile's own
+    value, for "aggregated" the MIN over the resolved members' context lengths.
     """
 
     profile_id: str
@@ -114,18 +86,9 @@ async def resolve_model(
     default_profile_id: str,
     override_profile_id: str | None = None,
 ) -> ResolvedModel:
-    """Resolve the profile a turn should run under, facts only.
-
-    ``override_profile_id`` wins when set; otherwise the agent's own
-    default applies. An override naming a profile that does not exist is
-    an error rather than a silent fallback to the default: the caller
-    asked for a specific model and quietly running a different one would
-    be worse than failing.
-
-    Raises :class:`~primer.model.except_.NotFoundError` when the resolved
-    profile (or, for an aggregated profile, any of its members) is
-    absent, which the REST layer renders as 404 and the executor-build
-    path surfaces as a failed turn.
+    """Resolve the profile a turn should run under, facts only. ``override_profile_id`` wins when set; an override
+    naming a profile that does not exist is an error rather than a silent fallback. Raises
+    :class:`~primer.model.except_.NotFoundError` when the resolved profile (or any aggregated member) is absent.
     """
     profile_id = override_profile_id or default_profile_id
     storage = storage_provider.get_storage(ModelProfile)
@@ -136,12 +99,9 @@ async def resolve_model(
 
 
 async def require_profile_use(storage_provider: StorageProvider, person: Person, row: ModelProfile) -> None:
-    """Raise :class:`~primer.authz.ProfileUnusable` unless ``person`` may use ``row`` AND every LLM provider it resolves to.
-
-    The use grant is on the profile the run names (a grant on an aggregate covers its members; a grant on a member never covers the aggregate,
-    plan Decision 6) and, separately, on each LLM provider behind it: the provider of a single profile, the providers of every member of an
-    aggregated one (access-control P4 Task 4, lead answer 1). A member or provider that does not exist is left to the resolver's own
-    not-found. Admins and the system principal use everything.
+    """Raise :class:`~primer.authz.ProfileUnusable` unless ``person`` may use ``row`` AND every LLM provider it resolves
+    to. The use grant is on the profile the run names: a grant on an aggregate covers its members; a grant on a member
+    never covers the aggregate (plan Decision 6).
     """
     from primer.authz import ProfileUnusable
 
@@ -192,29 +152,13 @@ async def resolve_llm(
     override_profile_id: str | None = None,
     person: Person | None = None,
 ) -> tuple["LLM", ResolvedModel]:
-    """Resolve both the adapter and the model facts for one turn.
-
-    ``person`` (the person the turn runs as) makes the call a USE: the profile it names and the LLM providers behind it must be usable by
-    them (:func:`require_profile_use`), else ``ProfileUnusable``. The member recursion below carries no person: the aggregate's grant covers
-    its members, and their providers were checked here. ``None`` checks nothing (internal callers, tests).
-
-    ``kind == "single"`` delegates to ``provider_registry.get_llm(
-    profile.provider_id)``. ``kind == "aggregated"`` delegates to
-    ``provider_registry.get_aggregated_llm(profile_id, ...)``, which
-    returns the SAME :class:`~primer.llm.aggregated.AggregatedLLM`
-    instance on every call for a given profile id (cached, keyed by
-    profile id, re-fetched by the registry itself after it samples its
-    cache generation -- not the row this function already fetched above,
-    which no eviction guard covers; see get_aggregated_llm's own docstring for why
-    that distinction is load-bearing) -- NOT a fresh one per call. A
-    fresh instance every call would reset ``AggregatedLLM._cursor`` to 0
-    each time, so ROUND_ROBIN routing would never actually rotate past
-    member[0] (SEQUENTIAL is unaffected -- it always starts at
-    members[0] by design). This matches the old ``aggregated``
-    LLMProvider's own behaviour, where ``ProviderRegistry._llm_cache``
-    made the instance process-wide. ``resolve_member`` recurses by
-    member PROFILE id through this same function, rather than by
-    provider id through ``provider_registry.get_llm`` directly.
+    """Resolve both the adapter and the model facts for one turn. ``person`` makes the call a USE: the profile it names
+    and the LLM providers behind it must be usable by them (:func:`require_profile_use`), else ``ProfileUnusable``.
+    ``kind == "single"`` delegates to ``provider_registry.get_llm``; ``kind == "aggregated"`` delegates to
+    ``get_aggregated_llm``, which returns the SAME :class:`~primer.llm.aggregated.AggregatedLLM` instance for a given
+    profile id: a fresh instance every call would reset ``AggregatedLLM._cursor`` to 0, so ROUND_ROBIN routing would
+    never rotate past member[0].
+    :func:`resolve_member` recurses by member PROFILE id through this function.
     """
     profile_id = override_profile_id or default_profile_id
     storage = storage_provider.get_storage(ModelProfile)

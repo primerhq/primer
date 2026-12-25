@@ -1,12 +1,6 @@
-"""Resolve artifact-backed chat parts to inline bytes.
-
-Split out of ``primer.channel.media`` (which re-exports these two names for
-backward compatibility): the logic here touches only ``Message``/``Part``
-and the ``ArtifactStorage`` interface, so it belongs below ``primer.channel``
-in the dependency graph rather than behind it -- the agent turn loop needs
-it too, and agent/worker may not import primer.channel (see the
-"agent/worker reach channel only through sanctioned dispatch seams"
-import-linter contract).
+"""Resolve artifact-backed chat parts to inline bytes. Split out of ``primer.channel.media``: the logic touches only
+``Message``/``Part`` and the ``ArtifactStorage`` interface, so it belongs below ``primer.channel`` in the dependency
+graph -- agent/worker may not import primer.channel.
 """
 
 from __future__ import annotations
@@ -25,10 +19,9 @@ _FETCH_CONCURRENCY = 8
 
 
 async def hydrate_part(artifact_storage: ArtifactStorage, part: Part) -> Part:
-    """Return a copy of ``part`` with inline ``data`` populated from its
-    ``artifact_id`` (when set and ``data`` is empty). Clears ``artifact_id`` on
-    the copy so downstream consumers see only ``data``. Parts without an
-    ``artifact_id`` (or that already carry ``data``) pass through unchanged."""
+    """Return a copy of ``part`` with inline ``data`` populated from its ``artifact_id`` (when set and ``data`` is
+    empty), clearing ``artifact_id`` on the copy. Parts without an ``artifact_id`` pass through unchanged.
+    """
     aid = getattr(part, "artifact_id", None)
     if not aid or getattr(part, "data", None):
         return part
@@ -45,21 +38,14 @@ async def hydrate_part(artifact_storage: ArtifactStorage, part: Part) -> Part:
 async def hydrate_prompt_parts(
     artifact_storage: ArtifactStorage | None, messages: list[Message],
 ) -> list[Message]:
-    """Resolve every part's ``artifact_id`` to inline ``data`` across a
-    whole prompt, so an LLM adapter (which only reads ``data``/``url``/
-    ``file_id``, never ``artifact_id``) sees real bytes for any
-    artifact-backed part in history or the turn's new messages.
-
-    ``artifact_storage=None`` returns ``messages`` unchanged (no-op) --
-    callers that never resolve a store (tests, surfaces with no
-    ArtifactStorage wired) keep today's behaviour exactly. Messages with
-    no binary parts are returned as the SAME object (no copy), so this is
-    cheap to call unconditionally on every turn.
+    """Resolve every part's ``artifact_id`` to inline ``data`` across a whole prompt, so an LLM adapter (which only
+    reads ``data``/``url``/``file_id``) sees real bytes. ``artifact_storage=None`` returns ``messages`` unchanged;
+    messages with no binary parts are returned as the SAME object, so this is cheap to call unconditionally.
     """
     if artifact_storage is None:
         return messages
-    # Every distinct artifact the prompt names is fetched once, all at once (bounded), instead of one after another per part (L5). A part
-    # whose artifact is not found, and that has no url or file_id either, is replaced in this copy by a note naming its type (GX-8).
+    # Every distinct artifact the prompt names is fetched once, all at once (bounded) (L5). A part whose artifact is not
+    # found and has no url or file_id is replaced by a type-naming note (GX-8).
     wanted = list(dict.fromkeys(
         aid
         for msg in messages
@@ -94,7 +80,8 @@ def _with_blob(part: Part, blobs: dict[str, object]) -> Part:
         logger.warning("hydrate_part: artifact %s not found", aid)
         if getattr(part, "url", None) or getattr(part, "file_id", None):
             return part
-        # A part with no source left is refused by the provider, on this turn and every later one of the session (GX-8): tell the model instead.
+        # A part with no source left is refused by the provider every turn of the session (GX-8): tell the model
+        # instead.
         return TextPart(text=f"[attachment unavailable: {getattr(part, 'mime_type', None) or part.type}]")
     update: dict = {"data": blob.data, "artifact_id": None}  # type: ignore[attr-defined]
     if getattr(part, "mime_type", None) is None:

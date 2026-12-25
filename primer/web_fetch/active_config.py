@@ -1,12 +1,6 @@
-"""The web fetch active-config check and write, shared by the REST PUT route and the system tools.
-
-``PUT /v1/web_fetch_active_config`` (``primer/api/routers/web_fetch.py``) and the ``set_web_fetch_active_config`` tool
-(``primer/toolset/_system_web.py``) store the same singleton row. Both run :func:`unknown_provider_ids` before the write and
-:func:`save_active_config` to write it, so a tool cannot store what the route refuses, and the refusal reads the same
-(:func:`unknown_ids_message`).
-
-Neither function touches the ``WebFetchService`` active-config cache. The route drops it after a write; a tool does not (the cache is
-local to one process and a tool may run in another), so the new choice reaches every process within the cache's 5 second TTL.
+"""The web fetch active-config check and write, shared by the REST PUT route and the system tools: both run
+:func:`unknown_provider_ids` before the write and
+:func:`save_active_config` to write it, so a tool cannot store what the route refuses.
 """
 
 from __future__ import annotations

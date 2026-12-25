@@ -1,22 +1,8 @@
 """Pre-write checks for :class:`~primer.model.collection.Collection`, shared by the REST router and the system tools.
-
-``Collection.system`` marks a collection the platform regenerates from its own state (the system map, the catalog, the internal
-collections). The platform writes those rows straight to storage, never through the generic CRUD routes or the ``create_collection`` /
-``update_collection`` tools, so the flag is not the client's to set: ``DELETE`` refuses a system collection, and while ``system`` was an
-ordinary body field a client cleared it with a PUT and then deleted the collection, which the delete cascade empties.
-
-The rule: a create may not set the flag, and an update may not change it (a body that omits it counts as clearing it, because the model
-default is false). An update that leaves the flag as it was is fine, so a client that reads a row and writes it back keeps working. The
-REST hooks answer 403 and the tools ``type=forbidden``, as for the other platform-owned rules.
-
-The platform's own ids are reserved the same way (ticket 01a16cad): a new collection may not take an id that starts with ``_internal_``
-(the internal collections, :data:`primer.model.internal.INTERNAL_COLLECTION_IDS`) or the platform wiki's id
-(:data:`primer.knowledge.system_collection.SYSTEM_COLLECTION_ID`), because the boot writes those rows itself and would otherwise meet a
-client's row under its id. :func:`check_collection_id` refuses it on create (REST 422 ``collection_id_reserved`` at ``body.id``, tool
-``type=validation-error``). Ids are immutable, so an update cannot plant one, and a row an older install already stores under a reserved
-id is left alone.
+``Collection.system`` marks a collection the platform regenerates from its own state: ``DELETE`` refuses it, a create
+may not set the flag and an update may not change it (a body that omits it counts as clearing it). Platform ids
+(``_internal_*`` and the platform wiki's id) are reserved.
 """
-
 from __future__ import annotations
 
 import re
@@ -47,10 +33,8 @@ def is_reserved_collection_id(cid: str) -> bool:
 
 
 def check_collection_id(entity: Collection) -> None:
-    """Refuse a new collection whose id is not a valid slug ([a-z0-9._-]+, not '.' or '..') or is reserved for the platform.
-
-    Runs on create only, in the client doors (the REST create hook and the system ``create_collection`` tool). The platform's own
-    collections are written straight to storage and never pass through it.
+    """Refuse a new collection whose id is not a valid slug or is reserved for the platform. Runs on create only, in the
+    client doors.
     """
     cid = entity.id or ""
     if not _is_valid_slug_id(cid):
@@ -108,14 +92,10 @@ WIKI_LAYOUT_RESERVED = "wiki_layout_reserved"
 
 
 def check_wiki_layout_reserved(entity: Collection) -> None:
-    """Refuse a client write that gives a non-system collection a wiki-layout source (fix round 2, HIGH).
-
-    A sync of a wiki-layout source rebuilds the SYSTEM collection (the boot's own regeneration, injected into the
-    syncer), so a user collection with such a source is a platform-wide prompt injection by an unprivileged user:
-    only the platform wiki (the system collection) may carry the layout. Runs on create and update, in the client
-    doors (the REST hooks and the system tools); the platform writes the system row straight to storage and never
-    passes through it, and the syncer re-refuses a stored wiki-layout source of any other collection before any
-    git call as the second guard.
+    """Refuse a client write that gives a non-system collection a wiki-layout source: a sync of a wiki-layout source
+    rebuilds the SYSTEM collection, so a user collection with such a source is a platform-wide prompt injection by an
+    unprivileged user. The syncer re-refuses a stored wiki-layout source of any other collection before any git call as
+    the second guard.
     """
     if (
         entity.source is not None
@@ -147,11 +127,9 @@ def git_read_only_message() -> str:
 
 
 def is_git_read_only(coll: Collection) -> bool:
-    """A git-backed collection whose source is not writable: its documents mirror the
-    repository, so the user document doors refuse them (spec 3.2). The platform's own
-    paths (the sync engine, the push, the collection CRUD) do not consult this: only
-    the ``full`` document doors do. ``getattr`` because the tool door also carries
-    Graph rows, which have no ``source``."""
+    """A git-backed collection whose source is not writable: its documents mirror the repository, so the user document
+    doors refuse them. Only the ``full`` document doors consult this.
+    """
     source = getattr(coll, "source", None)
     return source is not None and not source.writable
 
@@ -162,11 +140,8 @@ NEXT_FIRE_AT_PROTECTED = "next_fire_at_protected"
 
 
 def check_collection_next_fire(entity: Collection, existing: Collection | None = None) -> None:
-    """Refuse a client create that sets ``next_fire_at`` (spec 3.2): the schedule pointer is minted by the platform when the
-    lease is armed. An update may carry the field as it reads it back (the whole-row PUT pattern) and may even nudge the
-    pointer: the pointer only times a sync of the collection's own source, which the client already edits through
-    ``source.refresh_minutes`` -- so it is not protected the way ``system`` is, and a PUT that omits the field (the model
-    default is null) does not 403 a scheduled collection.
+    """Refuse a client create that sets ``next_fire_at``: the schedule pointer is minted by the platform when the lease
+    is armed. An update may carry the field as it reads it back and may nudge the pointer.
     """
     if existing is None and entity.next_fire_at is not None:
         raise EntityCheckError(
@@ -177,10 +152,8 @@ def check_collection_next_fire(entity: Collection, existing: Collection | None =
 
 
 def arm_collection_next_fire(entity: Collection, existing: Collection | None = None) -> None:
-    """Arm ``next_fire_at`` from the schedule (brief ruling 3), the platform's own write: now plus the period when the
-    schedule is set or changed, null when it is removed or the source dropped, and the existing pointer preserved when
-    the schedule is unchanged (the whole-row PUT would otherwise null a platform-armed pointer). ``existing`` is the
-    prior row on an update, None on a create.
+    """Arm ``next_fire_at`` from the schedule: now plus the period when the schedule is set or changed, null when it is
+    removed or the source dropped, and the existing pointer preserved when unchanged.
     """
     from datetime import datetime, timedelta, timezone
 
@@ -204,11 +177,9 @@ def arm_collection_next_fire(entity: Collection, existing: Collection | None = N
 
 
 def strip_source_state(entity: Collection, existing: Collection | None = None) -> None:
-    """The git source's ``state`` is platform-managed (fix round 1, M1): the client may read it, never
-    set it. A create drops the body's copy (the default state stands until the first sync); an update
-    keeps the stored one (the whole-row PUT would otherwise let a FULL writer seed a forged status,
-    error message, last commit or pending count). The platform's own writes go through ``patch_if``
-    set-paths and are untouched.
+    """The git source's ``state`` is platform-managed: the client may read it, never set it. A create drops the body's
+    copy; an update keeps the stored one (a whole-row PUT would otherwise let a FULL writer seed a forged status, error
+    message, last commit or pending count).
     """
     if entity.source is None:
         return
@@ -221,12 +192,9 @@ _SEARCH_LIFECYCLE = {"state", "error"}
 
 
 def check_collection_search_unchanged(entity: Collection, existing: Collection) -> None:
-    """Refuse a whole-row update that changes ``search``, and keep the stored block (access-control plan P3, Decision 6).
-
-    Search is turned on, reconfigured and off only through ``PUT`` / ``DELETE /v1/collections/{id}/search``: owner-only, and
-    the enable validates the providers and backfills the index, which a whole-row write would skip. A body that sends the
-    stored configuration back passes, whatever lifecycle (``state``, ``error``) it echoes: the stored block is what is
-    written, never the body's copy.
+    """Refuse a whole-row update that changes ``search``, and keep the stored block. Search is turned on, reconfigured
+    and off only through the search routes: owner-only, and the enable validates the providers and backfills the index,
+    which a whole-row write would skip. A body that sends the stored configuration back passes.
     """
 
     def _config(search) -> dict | None:
@@ -245,9 +213,9 @@ def check_collection_search_unchanged(entity: Collection, existing: Collection) 
 
 
 async def check_collection_search_use(entity: Collection, *, storage_provider: Any, person: Any) -> None:
-    """Refuse a create whose ``search`` names a provider the saver may not use, with the not-registered answer ``enable_search`` gives
-    (security review of P4, finding 2): the same use check, so a body cannot carry what the enable route refuses. A provider that does
-    not exist is not this check's (no person: internal callers, unchecked)."""
+    """Refuse a create whose ``search`` names a provider the saver may not use, with the not-registered answer
+    ``enable_search`` gives. A provider that does not exist is not this check's.
+    """
     from primer.knowledge.lifecycle import validate_search_config
     from primer.knowledge.search_use import unusable_search_provider
 

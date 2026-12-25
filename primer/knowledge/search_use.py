@@ -1,9 +1,6 @@
-"""Who may USE a collection's search providers (access-control P4 Task 6, plan Decision 5).
-
-A collection's search names an embedding provider, a vector store (semantic search) provider and, optionally, a cross-encoder provider. The
-owner enabling search must be able to use all of them, and so must every person who searches. A provider that exists but that the person holds no
-use grant on (and that is not public) is unusable; admins use any. Indexing writes by full users are not a use of their own: the owner's check at enable
-time covers them (lead answer 4).
+"""Who may USE a collection's search providers (embedding, vector store and, optionally, cross-encoder). The owner who
+enables search must be able to use all of them, and so must every person who searches. A provider the person holds no
+use grant on, and that is not public, is unusable; admins use any. The owner's check covers indexing.
 """
 
 from __future__ import annotations
@@ -30,8 +27,9 @@ def _providers(cfg: CollectionSearchConfig) -> list[tuple[type, str]]:
 
 
 async def unusable_search_provider(storage_provider: Any, person: Person, cfg: CollectionSearchConfig) -> tuple[type, str] | None:
-    """The first provider of ``cfg`` (model class and id) that exists but that ``person`` may not use, else ``None``. A missing provider is not
-    this check's: the existing not-registered answers cover it."""
+    """The first provider of ``cfg`` (model class and id) that exists but that ``person`` may not use, else ``None``. A
+    missing provider is not this check's: the existing not-registered answers cover it.
+    """
     for model, provider_id in _providers(cfg):
         row = await storage_provider.get_storage(model).get(provider_id)
         if row is not None and level_of(person, row.access) is None:
@@ -40,9 +38,9 @@ async def unusable_search_provider(storage_provider: Any, person: Person, cfg: C
 
 
 async def owners_may_use(storage_provider: Any, collection: Collection) -> bool:
-    """Whether some owner of ``collection`` may use every provider its search names. Indexing spends them on the owners' behalf, so it
-    asks this as a defence behind the enable check (security review of P4, finding 2). A collection with no owner (a platform or admin
-    row) passes."""
+    """Whether some owner of ``collection`` may use every provider its search names: indexing spends them on the owners'
+    behalf. A defence behind the check made when search is enabled. A collection with no owner passes.
+    """
     if collection.search is None or not collection.access.owners:
         return True
     users = storage_provider.get_storage(User)

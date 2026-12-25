@@ -1,11 +1,6 @@
-"""One collision-free vector table name per collection id, for every backend (review of knowledge, finding 10).
-
-``team-notes`` and ``team_notes`` used to become the same table (and ids with a dot could not be indexed). The name is ``embeddings_<slug>_<hash>``:
-a short slug of the id (anything outside ``[A-Za-z0-9]`` becomes ``_``) plus the first 10 hex digits of the SHA-256 of the EXACT id, so two ids that
-sanitise alike still differ. At most 52 characters: Postgres truncates identifiers at 63 bytes and the table's own index names add up to 9.
-
-Collections created before this keep the table their catalogue row stored (every read goes through the catalogue); only a NEW collection gets
-this name.
+"""One collision-free vector table name per collection id. The name is ``embeddings_<slug>_<hash>``: a slug of the id
+(anything outside ``[A-Za-z0-9]`` becomes ``_``) plus the first 10 hex digits of the SHA-256 of the EXACT id. At most 52
+characters (Postgres truncates identifiers at 63 bytes).
 """
 
 from __future__ import annotations

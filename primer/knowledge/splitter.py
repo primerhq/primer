@@ -1,12 +1,6 @@
-"""Markdown heading-aware chunking for semantic indexing (spec section 6).
-
-ATX headings outside fenced code blocks cut the document into sections;
-each emitted chunk is prefixed with its heading breadcrumb so retrieval
-keeps context, which is the granularity the old binary-document chunker
-provided for the internal docs. Oversized sections and heading-free text
-fall back to
-paragraph packing (ported from the previous chunk_text), with an
-optional character overlap between adjacent chunks of one section.
+"""Markdown chunking for semantic indexing. Headings outside fenced code cut the document into sections, and each chunk
+starts with its heading breadcrumb, so retrieval keeps the context. Long sections and text without headings are packed
+by paragraph, with an optional overlap in characters between the chunks of one section.
 """
 from __future__ import annotations
 

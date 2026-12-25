@@ -1,16 +1,6 @@
-"""HuggingFace embedder adapter — wraps sentence-transformers locally.
-
-Subclasses :class:`primer.int.Embedder`. First primer adapter that is
-not API-shaped: no SDK client, no HTTP. Wraps the synchronous
-:class:`sentence_transformers.SentenceTransformer` in
-:func:`asyncio.to_thread`.
-
-Models load lazily on first :meth:`embed` call against each model
-(downloads from HuggingFace Hub on first use, cached locally
-thereafter via the standard HF cache). The loaded model is cached
-process-wide per (model name, token), so provider rows sharing a model
-load it once (PR #835 capacity fix); see the process-wide model cache
-below.
+"""HuggingFace embedder adapter -- wraps sentence-transformers locally. The first primer adapter that is not API-shaped
+(no SDK client, no HTTP). Models load lazily on first :meth:`embed` call and are cached process-wide per (model name,
+token).
 """
 
 from __future__ import annotations
@@ -63,15 +53,13 @@ from primer.model.provider import (
 logger = logging.getLogger(__name__)
 
 
-# --------------------------------------------------------------------------- #
-# Pure helpers                                                                 #
-# --------------------------------------------------------------------------- #
+# Pure helpers
 
 
 def _part_to_text(part: EmbeddingPart) -> str:
-    """Translate one universal :class:`EmbeddingPart` into a plain
-    string for the model encoder. HuggingFace text adapter is
-    text-only — every other modality raises."""
+    """Translate one universal :class:`EmbeddingPart` into a plain string for the model encoder. Text-only -- every
+    other modality raises.
+    """
     if isinstance(part, TextPart):
         return part.text
     if isinstance(part, ImagePart):
@@ -104,37 +92,18 @@ def _part_to_text(part: EmbeddingPart) -> str:
 def _encode_sync(
     model, texts: list[str], output_value: str, prompt: str | None = None,
 ):
-    """Sync wrapper around SentenceTransformer.encode — runs in
-    asyncio.to_thread.
+    """Sync wrapper around SentenceTransformer.encode -- runs in asyncio.to_thread.
 
-    ``normalize_embeddings`` is True so the produced vectors land on
-    the unit hypersphere. Every vector store we ship (LanceDB,
-    pgvector) ranks by cosine similarity, which is only well-defined
-    after L2 normalisation — without it short queries (e.g. "web
-    search") would land far from long passages ("web-search: Perform
-    a web search and return…") simply because of magnitude, not
-    semantics. Affects every model SentenceTransformer wraps,
-    including BGE / E5 / GTE / MiniLM. Operators who relied on raw
-    magnitudes for custom rerank will need to scale their thresholds.
-
-    ``prompt`` is the model-family-specific instruction prepended to
-    each text. Asymmetric-retrieval models (BGE, E5, nomic-embed-text)
-    were trained to expect a different prompt on queries vs documents;
-    without it, the query embedding lands in a slightly different
-    region of vector space and similarity scores collapse — a "web
-    search" query against a "web-search: Perform a web search…"
-    document drops from ~0.7 to ~0.25 cosine on bge-small-en-v1.5
-    without the query prompt. The caller picks the prompt via
-    ``_query_prompt_for_model`` / ``_document_prompt_for_model``.
+    ``normalize_embeddings`` is True so the vectors land on the unit hypersphere: every vector store we ship (LanceDB,
+    pgvector) ranks by cosine similarity, which is only well-defined after L2 normalisation. ``prompt`` is the
+    model-family instruction prepended to each text (see ``primer.embedder._prompts``); asymmetric-retrieval models need
+    different prompts on queries vs documents.
     """
     if prompt:
         texts = [prompt + t for t in texts]
-    # torch (and its MPS backend) is not thread-safe: asyncio.to_thread can
-    # run two encodes of the SAME model on two threads at once, which
-    # SIGSEGVs the MPS kernels (the owner's boot crash). _run_load creates
-    # this lock on the model at load time; taking it HERE - inside the worker
-    # thread, never across an await - makes concurrent embeds queue instead
-    # of overlapping.
+    # torch (and its MPS backend) is not thread-safe: two encodes of the SAME model on two threads at once SIGSEGV the
+    # MPS kernels. _run_load creates this lock at load time; taking it HERE - inside the worker thread, never across an
+    # await - makes embeds queue.
     lock = getattr(model, "_primer_encode_lock", None)
     if lock is None:  # defensive: a model that bypassed _run_load
         lock = threading.Lock()
@@ -148,10 +117,8 @@ def _encode_sync(
         )
 
 
-# Model-family → prompt mapping is shared with the OpenAI embedder so
-# both adapters apply the same prefix discipline when serving an
-# asymmetric-retrieval model (BGE, E5, nomic-embed-text). See
-# ``primer.embedder._prompts`` for the registry.
+# Model-family prompt mapping is shared with the OpenAI embedder so both adapters apply the same prefix discipline. See
+# ``primer.embedder._prompts``.
 from primer.embedder._prompts import (
     resolve_prompts_for_model as _resolve_prompts_for_model,
     select_prompt as _select_prompt_shared,
@@ -161,10 +128,8 @@ from primer.embedder._prompts import (
 def _select_prompt(
     *, task_type: str | None, model_name: str, raw: dict
 ) -> str | None:
-    """Pick the prompt prefix for this call (delegates to the shared module).
-
-    Signature kept stable so existing tests that import this symbol from
-    ``primer.embedder.huggingface`` keep working without modification.
+    """Pick the prompt prefix for this call (delegates to the shared module). Signature kept stable for existing tests
+    importing this symbol.
     """
     return _select_prompt_shared(
         task_type=task_type, model_name=model_name, raw=raw,
@@ -198,9 +163,9 @@ def _translate_response(
 
 
 def _classify_hf_exception(exc: Exception) -> PrimerError:
-    """Inline classifier — sentence-transformers / huggingface_hub
-    don't share a common base exception class, so we string-match on
-    common error patterns plus check OSError for I/O failures."""
+    """Inline classifier -- sentence-transformers / huggingface_hub share no common base exception class, so we
+    string-match on common error patterns plus check OSError for I/O.
+    """
     msg = str(exc)
     type_name = type(exc).__name__
     if (
@@ -225,22 +190,9 @@ def _classify_hf_exception(exc: Exception) -> PrimerError:
     return ProviderError(str(exc), cause=exc)
 
 
-# --------------------------------------------------------------------------- #
-# Process-wide model cache                                                     #
-# --------------------------------------------------------------------------- #
-#
-# Provider rows are per-connection objects (one HuggingFaceEmbedder per
-# row via the provider registry), but the loaded sentence-transformers
-# model is per (model name, token): the e2e lifecycle suite seeds 34 rows
-# with the same model, and a per-row cache re-paid the ~90MB load on every
-# IC bootstrap (PR #835 capacity recurrence, e2e red x2 at 0a92b5695).
-#
-# _cache_lock guards only the synchronous dict ops - never across an await
-# (the primer/llm/_tokenizer/_executor.py pattern). Concurrent first
-# loads of the same key dedup through the per-key loader task in
-# _pending_loads so the loader runs exactly once even when two rows race
-# into _get_model together; a failed load is not cached, so the next call
-# retries.
+# Process-wide model cache: provider rows are per-connection objects, but the loaded model is per (model name, token): a
+# per-row cache re-paid the ~90MB load on every bootstrap (PR #835). _cache_lock guards only the synchronous dict ops,
+# never across an await. Concurrent loads dedup through _pending_loads.
 
 
 _model_cache: dict[tuple[str, str | None], SentenceTransformer] = {}
@@ -270,11 +222,8 @@ def _release_loaded_keys(loaded_keys: set[tuple[str, str | None]]) -> None:
 
 
 def _clear_model_cache() -> None:
-    """Test seam: drop every cached model and in-flight load.
-
-    The unit tests patch ``SentenceTransformer`` per test, so a cache
-    entry from an earlier test would shadow the patch; the test module
-    clears the cache around every test.
+    """Test seam: drop every cached model and in-flight load. The unit tests patch ``SentenceTransformer`` per test, so
+    a stale cache entry would shadow the patch.
     """
     with _cache_lock:
         _model_cache.clear()
@@ -292,8 +241,7 @@ async def _run_load(
         with _cache_lock:
             _pending_loads.pop(key, None)
         raise
-    # Serialize encode per loaded model (see _encode_sync): the lock lives on
-    # the model, created once at load time before any encode can run.
+    # Serialize encode per loaded model: the lock lives on the model, created once at load time.
     model._primer_encode_lock = threading.Lock()
     with _cache_lock:
         _pending_loads.pop(key, None)
@@ -305,12 +253,9 @@ async def _run_load(
 async def _load_shared_model(
     name: str, token: str | None
 ) -> SentenceTransformer:
-    """Load ``name`` exactly once per (name, token) per process.
-
-    Returns the cached model when a previous load finished; when another
-    coroutine is already loading the same key, awaits a shielded view of
-    that cache-owned loader task so one caller's cancellation cannot
-    cancel sibling waiters.
+    """Load ``name`` exactly once per (name, token) per process. Returns the cached model when a previous load finished;
+    concurrent loads of the same key share one loader task, shielded so one caller's cancellation cannot cancel
+    siblings.
     """
     key = (name, token)
     with _cache_lock:
@@ -370,13 +315,8 @@ class HuggingFaceEmbedder(Embedder):
         self._rate_limiter = rate_limiter
         self._rate_limit_key = f"embedder:{provider.id}"
         self._max_concurrency = provider.limits.max_concurrency
-        # connect_timeout_seconds is intentionally NOT honoured here: this
-        # adapter is a LOCAL, in-process sentence-transformers encode with no
-        # network request to bound. Wrapping the asyncio.to_thread encode in
-        # asyncio.timeout would not actually cancel the running thread (the
-        # CPU work continues in the background pool), so it would only mislead.
-        # The connect timeout applies to network-backed providers; see the
-        # Limits.connect_timeout_seconds docstring.
+        # connect_timeout_seconds is intentionally NOT honoured: this is a LOCAL, in-process encode with no network to
+        # bound; an asyncio.timeout wrapper would not cancel the running thread.
 
         logger.info(
             "HuggingFace embedder initialized",
@@ -391,11 +331,8 @@ class HuggingFaceEmbedder(Embedder):
         return [m.name for m in self._provider.models]
 
     async def _get_model(self, name: str) -> SentenceTransformer:
-        """Load the model through the process-wide cache.
-
-        ``self._models`` stays the per-instance view (the historical
-        introspection surface of this adapter); the loaded weights are
-        shared across every HuggingFaceEmbedder in the process.
+        """The process-wide cached model for ``(name, token)``, loading it on first use. Concurrent loads share one
+        loader task.
         """
         # The token is optional (a public model needs none): no token and an empty one both mean "anonymous".
         token_value = self._config.token.get_secret_value() if self._config.token is not None else ""
@@ -442,8 +379,7 @@ class HuggingFaceEmbedder(Embedder):
                 f"{self._provider.id!r}; configured models: {sorted(allowed)}"
             )
 
-        # Map all inputs to text BEFORE acquiring the semaphore — fast-fail
-        # on unsupported parts without holding a permit.
+        # Map all inputs to text BEFORE acquiring the semaphore -- fast-fail without holding a permit.
         texts = [_part_to_text(p) for p in inputs]
 
         raw = (config.raw or {}) if config is not None else {}

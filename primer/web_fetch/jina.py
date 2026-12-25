@@ -47,7 +47,7 @@ class JinaAdapter(WebFetchAdapter):
             raise WebFetchProviderError(f"jina unexpected status {r.status_code}")
         text = r.text
         if r.truncated:
-            # Plain markdown survives a cut: keep what fits and say so (the service's own limit marks nothing for this).
+            # Plain markdown survives a cut: keep what fits and say so (the service's output limit applies).
             text += f"\n\n[response truncated: the provider's reply exceeded {MAX_RESPONSE_BYTES} bytes]"
         return FetchedPage(
             final_url=url, title="", content_markdown=text,

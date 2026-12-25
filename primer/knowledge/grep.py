@@ -76,15 +76,11 @@ async def grep_collection(
     max_results: int = 50,
     literal: bool = False,
 ) -> GrepResult:
-    """Line search over a collection's bodies: ``pattern`` is a regex, or a plain substring when ``literal``.
-
-    A regex is bounded (G6-4): at most 1000 characters, the engine-parsed
-    repeat cap, compiled with the ``regex`` engine (one-shot, never cached),
-    and matched on the user-regex bulk executor with the GIL released under one
-    :data:`GREP_MATCH_SECONDS` budget for the call and a
-    :data:`GREP_PER_SEARCH_SECONDS` bound per line search. A pattern that is
-    refused or runs out of time is a :class:`BadRequestError` naming the
-    cause. A literal search is a substring test, with no cap.
+    """Line search over a collection's bodies: ``pattern`` is a regex, or a plain substring when ``literal``. A regex is
+    bounded: at most 1000 characters, the engine-parsed repeat cap, compiled with the ``regex`` engine (one-shot, never
+    cached), and matched on the user-regex bulk executor with the GIL released under one :data:`GREP_MATCH_SECONDS`
+    budget and a :data:`GREP_PER_SEARCH_SECONDS` bound per line. A pattern that is refused or runs out of time is a
+    :class:`BadRequestError` naming the cause.
     """
     rx = scanner = budget = None
     if not literal:

@@ -1,12 +1,7 @@
-"""The model profiles a signed-in user may see: id, description, kind and context length, never the provider or the config (audit G3-02).
-
-``GET /v1/model_profiles`` is admin-only, because a profile is provider configuration: it names an LLM provider, the provider-side
-model name and the ``config`` (``reasoning``, ``extended``) applied to every call. Any signed-in user may create or edit an agent
-(``POST /v1/agents`` is user tier), and an agent must name a profile, so the console's agent form and a user-role agent that writes
-agents need the ids. ``GET /v1/model_profiles/choices`` and the ``system::list_model_profile_choices`` tool answer from here with a
-:class:`~primer.model.model_profile.ModelProfileChoice` per profile, sorted by id and paged like every other list (``limit`` with
-``offset`` or ``cursor``). Both read the rows through :func:`list_model_profile_choices`, so the route and the tool cannot disagree on
-what a user sees.
+"""The model profiles a signed-in user may see: id, description, kind and context length, never the provider or the
+config (audit G3-02). ``GET /v1/model_profiles`` is admin-only because a profile is provider configuration; the
+console's agent form and user-role agent writers need the ids, so ``GET /v1/model_profiles/choices`` and the
+``system::list_model_profile_choices`` tool answer from here.
 """
 
 from __future__ import annotations

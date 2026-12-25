@@ -1,8 +1,7 @@
 """Full-text rung of the collection search ladder.
 
-Thin shim over ``DocumentContentStore.search_fulltext`` shaped like
-``grep.py`` so the unified search tool treats every rung symmetrically:
-a result object with ``hits`` and a ``truncated`` flag.
+Thin shim over ``DocumentContentStore.search_fulltext`` shaped like ``grep.py`` so the unified search tool treats every
+rung symmetrically: a result object with ``hits`` and a ``truncated`` flag.
 """
 from __future__ import annotations
 

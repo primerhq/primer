@@ -1,12 +1,6 @@
-"""LocalAdapter: in-process fetch + main-content extraction.
-
-httpx GET (following redirects; every hop passes the egress guard in
-primer.common.netguard) -> content-type routing:
-  text/html  -> trafilatura markdown (sets is_thin when extraction is short)
-  application/pdf -> unsupported (binary conversion removed in v2)
-  application/json -> pretty-printed + fenced
-  text/*     -> returned as-is
-  other      -> WebFetchProviderError (use http-request for raw bytes)
+"""LocalAdapter: in-process fetch + main-content extraction. httpx GET (following redirects; every hop passes the egress
+guard) -> content-type routing: text/html -> trafilatura markdown; application/pdf -> unsupported; application/json ->
+pretty-printed + fenced; text/* -> as-is; other -> WebFetchProviderError.
 """
 
 from __future__ import annotations
@@ -32,16 +26,15 @@ from primer.web_fetch.adapter import (
 
 logger = logging.getLogger(__name__)
 
-# Raw-response cap (pre-extraction); larger than http-request's 1 MB to fit PDFs.
+# Raw-response cap (pre-extraction); larger than http-request's 1 MB.
 DEFAULT_RAW_BYTE_CAP = 5 * 1024 * 1024
 
-# Redirects are followed by hand (see ``LocalAdapter._get``): the hops are bounded, and a 3xx body is never read.
+# Redirects are followed by hand (see ``LocalAdapter._get``): the hops are bounded and share the caller's deadline.
 _MAX_REDIRECTS = 10
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 
-# Many hosts (Wikipedia, Cloudflare-fronted sites) reject httpx's default
-# ``python-httpx/x.y`` User-Agent with a 403. Present a mainstream browser UA
-# so ordinary human-readable pages are fetchable; callers may override.
+# Many hosts reject httpx's default ``python-httpx/x.y`` User-Agent with a 403; present a mainstream browser UA so
+# ordinary pages are fetchable. Callers may override.
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -49,11 +42,7 @@ DEFAULT_USER_AGENT = (
 
 
 async def _extract_pdf(data: bytes) -> str:
-    """PDF extraction was removed in v2 along with the ingest package.
-
-    Kept as the single seam the adapter calls so the failure is one clear
-    message rather than an import error deep in a fetch.
-    """
+    """PDF extraction was removed in v2. Kept as the seam the adapter calls so the failure is one clear message."""
     raise UnsupportedContentError(
         "PDF extraction is not supported; fetch a text or HTML URL, or "
         "convert the document before fetching it."
@@ -85,18 +74,17 @@ class LocalAdapter(WebFetchAdapter):
 
     async def fetch(self, *, url: str) -> FetchedPage:
         try:
-            # One deadline for the whole fetch (every hop and the body: the client's timeout is per operation, so a body that drips never trips
-            # it). The body is read only to the cap and bounded per decode step (``read_capped``); ``r.content`` would hold a response that streams
-            # gigabytes. The status is judged before the body is touched, so an error page is not read at all.
+            # One deadline for the whole fetch. The body is read only to the cap and bounded per decode step
+            # (``read_capped``); ``r.content`` would hold a response that streams gigabytes. The status is judged before
+            # the body is touched.
             async with asyncio.timeout(self._timeout):
                 raw, ct, final_url, status = await self._get(url)
         except EgressRefused as exc:
-            # Not transient: the target is internal. A remote provider in
-            # an aggregated chain may still fetch it from its own network.
+            # Not transient: the target is internal. A remote provider in an aggregated chain may still fetch it.
             raise WebFetchProviderError(str(exc)) from exc
         except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
-            # InvalidURL (a redirect to ``data:...``) is not an HTTPError, and an ``xn--`` host in a Location raises ``idna.IDNAError`` (a
-            # UnicodeError); like an HTTPError, each lets an aggregated chain fall back to the next provider.
+            # InvalidURL (a redirect to ``data:...``) and ``idna.IDNAError`` (an ``xn--`` host in a Location) are not
+            # HTTPError, but like it let an aggregated chain fall back.
             raise WebFetchUnavailable(
                 f"local transport: {type(exc).__name__}: {exc}"
             ) from exc
@@ -107,7 +95,7 @@ class LocalAdapter(WebFetchAdapter):
         except UnsupportedContentEncoding as exc:
             raise WebFetchProviderError(f"local fetch: {exc}") from exc
 
-        # Extraction and the pretty-print are CPU work on up to the raw cap: off the loop (W23).
+        # Extraction and the pretty-print are CPU work: off the event loop.
         if ct in ("text/html", "application/xhtml+xml", ""):
             return await asyncio.to_thread(self._extract_html, raw, ct, final_url, status)
         if ct == "application/pdf":
@@ -135,10 +123,9 @@ class LocalAdapter(WebFetchAdapter):
 
     async def _get(self, url: str) -> tuple[bytearray, str, str, int]:
         """GET ``url``, following redirects BY HAND, and return ``(body, content type, final url, status)``.
-
-        ``follow_redirects=True`` makes httpx read the whole body of every 3xx before it follows it (a 302 offering 40 MiB was pulled
-        whole). Each hop here is its own streamed request on the same guarded client, so a 3xx is closed unread and every hop passes the
-        egress guard on its own connection; the hops are bounded (``_MAX_REDIRECTS``) and share the caller's deadline.
+        ``follow_redirects=True`` makes httpx read the whole body of every 3xx before following it; each hop here is its
+        own streamed request on the guarded client, so every hop passes the egress guard. The hops are bounded
+        (``_MAX_REDIRECTS``).
         """
         for _hop in range(_MAX_REDIRECTS + 1):
             async with self._client.stream(
@@ -176,8 +163,7 @@ class LocalAdapter(WebFetchAdapter):
             include_links=True, include_tables=True, url=final_url,
         )
 
-        # Extract <title> tag directly via lxml for fidelity; trafilatura's
-        # extract_metadata may prefer the first heading over the title element.
+        # Extract <title> via lxml for fidelity; trafilatura's extract_metadata may prefer the first heading.
         title = ""
         try:
             tree = lh.fromstring(bytes(raw))        # lxml takes bytes or str, not the bytearray ``read_capped`` returns

@@ -1,10 +1,8 @@
-"""Slug-path document tree service (S2 Collections v2).
+"""Slug-path document tree service.
 
-One node = one Document entity row (parent_id + slug + path mirror) plus
-one content row (the body, single location). All mutations write both
-rows in one backend transaction, mirroring DocumentService's contract.
-The content store's UNIQUE(collection_id, path) enforces sibling-slug
-uniqueness; an explicit pre-check turns it into a friendly 409.
+One node = one Document entity row (parent_id + slug + path mirror) plus one content row (the body, single location).
+All mutations write both rows in one backend transaction, mirroring DocumentService's contract. The content store's
+UNIQUE(collection_id, path) enforces sibling-slug uniqueness; an explicit pre-check turns it into a friendly 409.
 """
 from __future__ import annotations
 
@@ -243,11 +241,9 @@ class DocumentTreeService:
                    new_parent: str, new_slug: str | None = None,
                    strict_slugs: bool = True,
                    allow_missing_parent: bool = False) -> Document:
-        """Move ``path`` under ``new_parent`` (and rename it to ``new_slug``), carrying its subtree.
-
-        ``allow_missing_parent`` is the path-addressed door's tolerance (``DocumentService.move``: it has always been able to move a document into
-        a directory that has no row of its own, as ``put_document`` can write one): a ``new_parent`` path holding no document is then used as a
-        plain path prefix with no parent row, and none is invented. The tree routes leave it off and refuse such a parent.
+        """Move ``path`` and its subtree under ``new_parent``, renamed to ``new_slug`` when given.
+        ``allow_missing_parent`` (the path-addressed door) takes a ``new_parent`` that holds no document as a plain path
+        prefix and creates no parent row; the tree routes refuse such a parent.
         """
         doc = await self.resolve(collection_id=collection_id, path=path)
         slug = new_slug or doc.slug
@@ -276,17 +272,13 @@ class DocumentTreeService:
         patch = moved.model_dump(mode="json", include={"parent_id", "slug", "path", "updated_at"})
         async with self._sp.transaction() as conn:
             # Field-level, guarded on the place the row was read (KN-19f): a whole-row write from the pre-read snapshot
-            # would write a concurrent update() of title/meta back; the guard makes that impossible, and a row that
-            # moved in the window is a conflict, not a silent clobber.
+            # would write a concurrent update() away.
             if await self._docs.patch_if(doc.id, patch, where={"path": [doc.path]}, conn=conn) is None:
                 raise ConflictError(f"{doc.path!r} moved while it was being moved; retry the move")
-            # The subtree is read INSIDE the transaction (on the transaction's
-            # own connection, so the re-reads see this transaction's own
-            # uncommitted writes): a child created between the read of the row
-            # above and this write belongs to the moved subtree (a pre-read set
-            # would have left it addressed by a path whose parent no longer
-            # exists), and a child a peer relocated meanwhile is no longer a
-            # descendant and is left where the peer put it.
+            # The subtree is read INSIDE the transaction (on the transaction's own connection, so the re-reads see this
+            # transaction's own uncommitted writes): a child created between the read of the row above and this write
+            # belongs to the moved subtree, and a child a peer relocated meanwhile is no longer a descendant and is left
+            # where the peer put it.
             descendants = await self._descendants(collection_id, doc, conn=conn)
             await self._content.move(doc.id, new_path, conn=conn)
             for d in descendants:
@@ -300,10 +292,9 @@ class DocumentTreeService:
                         f"{doc.path!r}'s subtree changed while it was being moved; retry the move"
                     )
             # read-write-read diff against the READ COMMITTED sub-statement window (M1): a peer can commit a child of
-            # the walked set between the walk's last statement and this check (no read before it sees that child);
-            # a changed child set is a conflict (rollback, retry the move), not a row left addressed by a path whose
-            # prefix moved. The re-read runs on the transaction's own connection: on a fresh pooled connection a
-            # Postgres re-read would see the pre-write committed state instead of the write's own effects.
+            # the walked set between the walk's last statement and this check; a changed child set is a conflict
+            # (rollback, retry the move). The re-read runs on the transaction's own connection: a fresh pooled one would
+            # see the pre-write committed state instead.
             settled = {d.id for d in await self._children_of(
                 collection_id, [doc.id, *[d.id for d in descendants]], conn=conn,
             )}
@@ -354,11 +345,9 @@ class DocumentTreeService:
             for t in targets:
                 await self._docs.delete(t.id, conn=conn)
                 await self._content.delete(t.id, conn=conn)
-            # The same diff for delete: a child committed between the re-read and this point would survive the
-            # delete orphaned (its parent gone); the re-read after the delete must find none. It runs on the
-            # transaction's OWN connection: a fresh pooled one cannot see this transaction's uncommitted
-            # deletes, so it would find the just-deleted children still present and conflict on every
-            # non-leaf delete (a retry would never converge).
+            # The same diff for delete: a child committed between the re-read and this point would survive the delete
+            # orphaned. It runs on the transaction's OWN connection: a fresh pooled one cannot see this transaction's
+            # uncommitted deletes, so it would conflict on every non-leaf delete.
             leftovers = await self._children_of(
                 collection_id, [t.id for t in targets], conn=conn,
             )
@@ -377,7 +366,9 @@ class DocumentTreeService:
         self, collection_id: str, root: Document,
         conn: Any | None = None,
     ) -> list[Document]:
-        """Every descendant of ``root`` in a level-batched walk: one ``parent_id IN (...)`` query per level (each batched by :data:`_PARENTS_PER_QUERY`), not one query per node - a per-node walk paid a collection scan per descendant (3.5). ``conn`` (the caller's open transaction connection) makes the walk see the caller's own uncommitted writes."""
+        """Every descendant of ``root``, one batched query per level, not one per node. ``conn`` is the caller's open
+        transaction, so the walk sees its uncommitted writes.
+        """
         out: list[Document] = []
         level = [root.id]
         while level:
@@ -410,7 +401,9 @@ class DocumentTreeService:
 
     async def read(self, *, collection_id: str, path: str,
                    with_children: bool = True) -> TreeReadResult:
-        """The page at ``path``; ``with_children=False`` skips the child listing (``children`` is empty) for a caller that only compares the page."""
+        """The page at ``path``; ``with_children=False`` skips the child listing (``children`` is empty) for a caller
+        that only compares the page.
+        """
         doc = await self.resolve(collection_id=collection_id, path=path)
         body = await self._content.get(doc.id)
         children = await self._child_nodes(collection_id, doc.id) if with_children else []
