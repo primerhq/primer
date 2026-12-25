@@ -2,7 +2,7 @@
 
 Split out of :mod:`primer.toolset.system` (a god-module decomposition). This
 module holds the *generative* surface - the per-entity CRUD factory
-(``_crud_tools_for``), its example-body hint table, and the entity-specific
+(``_crud_tools_for``) and the entity-specific
 extra builders (provider ``fetch_models``, toolset ``list``/``call_tool``/
 ``describe_tool``, collection search/list, document content/path tools). ``build_system_toolset``
 in ``system.py`` wires these into one provider; the generated tool ids (all
@@ -16,8 +16,8 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError, create_model
@@ -42,12 +42,11 @@ from primer.common.text_caps import check_text_caps
 from primer.common.toolset_ids import canonical_toolset_id
 from primer.common.user_regex import UserRegexError, UserRegexTimeout
 from primer.model.access import Access, AccessLevel
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.mcp_oauth import McpSignInRequiredError
 from primer.model.provider import Toolset
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import ok as _ok
-from primer.toolset.tool_docs import inline_unless_documented
 from primer.model.collection import Collection, Document
 from primer.model.common import Identifiable, dump_for_storage, preserve_masked_secrets, refuse_served_masks
 from primer.model.except_ import (
@@ -63,7 +62,6 @@ from primer.model.except_ import ValidationError as PrimerValidationError
 from primer.model.payload_too_large import PayloadTooLargeError
 from primer.knowledge.tree import check_body_size
 from primer.knowledge.document_service import MAX_LIST_LIMIT
-from primer.model.agent import Agent
 from primer.model.storage import (
     Op,
     Predicate,
@@ -113,17 +111,8 @@ logger = logging.getLogger("primer.toolset.system")
 
 
 # ===========================================================================
-# CRUD description helpers: self-contained create/update schemas + hint table
+# Self-contained create/update schemas
 # ===========================================================================
-
-
-@dataclass(frozen=True)
-class _EntityHint:
-    sample_id: str
-    create_body: dict  # a MINIMAL VALID body for create/update examples
-
-
-from functools import cache
 
 
 @cache
@@ -148,169 +137,6 @@ def _update_schema(model_cls: type) -> dict:
         f"_Update_{model_cls.__name__}", id=(str, ...), entity=(model_cls, ...)
     )
     return wrapper.model_json_schema()
-
-
-_ENTITY_HINTS: dict[str, _EntityHint] = {
-    "agent": _EntityHint(
-        sample_id="code-reviewer",
-        create_body={
-            "id": "code-reviewer",
-            "description": "Reviews diffs",
-            "model": {"profile_id": "anthropic-1--claude-sonnet-4-6"},
-        },
-    ),
-    "graph": _EntityHint(
-        sample_id="incident-pipeline",
-        create_body={
-            "id": "incident-pipeline",
-            "description": "Begin to End",
-            "nodes": [
-                {"kind": "begin", "id": "begin"},
-                {"kind": "end", "id": "end"},
-            ],
-            "edges": [{"kind": "static", "from_node": "begin", "to_node": "end"}],
-        },
-    ),
-    "collection": _EntityHint(
-        sample_id="kb-1",
-        create_body={
-            "id": "kb-1",
-            "description": "Knowledge base",
-        },
-    ),
-    "model_profile": _EntityHint(
-        sample_id="anthropic-1--claude-sonnet-4-6",
-        create_body={
-            "id": "anthropic-1--claude-sonnet-4-6",
-            "description": "Sonnet with reasoning left at the vendor default.",
-            "provider_id": "anthropic-1",
-            "model_name": "claude-sonnet-4-6",
-            "context_length": 200000,
-        },
-    ),
-    "llm_provider": _EntityHint(
-        sample_id="anthropic-1",
-        create_body={
-            "id": "anthropic-1",
-            "provider": "anthropic",
-            "models": [{"name": "claude-sonnet-4-6", "context_length": 200000}],
-            "config": {"api_key": "sk-x"},
-            "limits": {"max_concurrency": 4},
-        },
-    ),
-    "embedding_provider": _EntityHint(
-        sample_id="hf-1",
-        create_body={
-            "id": "hf-1",
-            "provider": "huggingface",
-            "models": [{"name": "all-MiniLM-L6-v2"}],
-            "config": {"token": "hf-x"},
-            "limits": {"max_concurrency": 4},
-        },
-    ),
-    "cross_encoder_provider": _EntityHint(
-        sample_id="ce-1",
-        create_body={
-            "id": "ce-1",
-            "provider": "huggingface",
-            "models": [{"name": "BAAI/bge-reranker-v2-m3"}],
-            "config": {"token": "hf-x"},
-            "limits": {"max_concurrency": 4},
-        },
-    ),
-    "semantic_search_provider": _EntityHint(
-        sample_id="ssp-1",
-        create_body={
-            "id": "ssp-1",
-            "provider": "pgvector",
-            "config": {
-                "hostname": "localhost",
-                "username": "primer",
-                "password": "secret",
-                "database": "primer",
-            },
-        },
-    ),
-    "artifact_storage_provider": _EntityHint(
-        sample_id="artifact-storage-1",
-        create_body={
-            "id": "artifact-storage-1",
-            "provider": "db",
-            "config": {},
-        },
-    ),
-    "toolset": _EntityHint(
-        sample_id="github-mcp",
-        create_body={
-            "id": "github-mcp",
-            "provider": "mcp",
-            "config": {
-                "transport": "http",
-                "config": {"url": "https://mcp.example.com"},
-            },
-        },
-    ),
-    "document": _EntityHint(
-        sample_id="doc-1",
-        create_body={
-            "id": "doc-1",
-            "collection_id": "kb-1",
-            "slug": "doc-1.md",
-            "path": "doc-1.md",
-        },
-    ),
-    "graph_thread": _EntityHint(
-        sample_id="gthread-1",
-        create_body={
-            "id": "gthread-1",
-            "graph_id": "incident-pipeline",
-            "created_at": "2026-01-01T00:00:00Z",
-            "last_activity_at": "2026-01-01T00:00:00Z",
-        },
-    ),
-    "tool_approval_policy": _EntityHint(
-        sample_id="tap-1",
-        create_body={
-            "id": "tap-1",
-            "toolset_id": "system",
-            "tool_name": "delete_agent",
-            "approval": {"type": "required"},
-        },
-    ),
-    "channel_provider": _EntityHint(
-        sample_id="slack-1",
-        create_body={
-            "id": "slack-1",
-            "provider": "slack",
-            "config": {"app_token": "xapp-x", "bot_token": "xoxb-x"},
-        },
-    ),
-    "channel": _EntityHint(
-        sample_id="chan-1",
-        create_body={
-            "id": "chan-1",
-            "provider_id": "slack-1",
-            "provider": "slack",
-            "external_id": "C12345",
-        },
-    ),
-    "secret": _EntityHint(
-        sample_id="secret-1",
-        create_body={
-            "id": "secret-1",
-            "name": "deploy_key",
-            "description": "Deploy key for the CI runner",
-            "value": "sk-x",
-        },
-    ),
-}
-
-
-def _hint(entity_label: str) -> _EntityHint:
-    return _ENTITY_HINTS.get(
-        entity_label,
-        _EntityHint(sample_id=f"{entity_label}-1", create_body={"id": f"{entity_label}-1"}),
-    )
 
 
 # ===========================================================================
@@ -411,20 +237,19 @@ def _crud_tools_for(
     guards: CrudGuards | None = None,
     pre_create: _PreCreate = None,
     pre_update: _PreUpdate = None,
-    cache_note: str | None = None,
     durable_refresh: bool = False,
-    admin_when: Callable[[Any, Any | None], bool | str | None] | None = None,
-    admin_note: str | None = None,
-    delete_note: str | None = None,
-    write_note: str | None = None,
+    admin_when: Callable[[Any, Any | None], str | None] | None = None,
     base_predicate: Predicate | None = None,
     access_of: Callable[[Any, ToolContext | None, AccessLevel], Awaitable[Any]] | None = None,
     pre_delete: _PreDelete = None,
     post_delete: _OnMutate = None,
     row_guard: Callable[[Any, ToolContext | None, bool], Awaitable[ToolCallResult | None]] | None = None,
     list_filter: Callable[[ToolContext | None], Awaitable[Predicate | None]] | None = None,
+    readable: bool = True,
 ) -> dict[str, tuple[Tool, ToolHandler]]:
-    """Build ``list/get/create/update/delete/find_<entity>`` tools.
+    """Build ``list/get/create/update/delete/find_<entity>`` tools, each with a registry doc.
+
+    ``readable=False`` leaves out get and find (a secret's are the REST route tools, which serve the masked row).
 
     ``owned`` enforces the row's ``access`` the way the REST ``owned=True`` router does (access-control Phase 1): the caller
     is the run's ``initiated_by``; a list or find is confined to the caller's visibility predicate (an admin is unconfined);
@@ -439,14 +264,11 @@ def _crud_tools_for(
     they run after the guards, before the write, as the router orders them. A refusal (:class:`EntityCheckError`) is answered as a
     typed error (``conflict`` or ``validation-error`` naming the field) and nothing is stored; ``None`` runs none.
 
-    ``cache_note`` describes asynchronous cache refresh on writes. With ``durable_refresh``
-    the post-write hook only publishes a hint: polling repairs a lost hint after cancellation.
+    With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost hint after cancellation.
 
     ``admin_when(entity, existing)`` marks the writes that only an admin CALLER may make although the tool's static ``required_role``
-    is lower (``existing`` is ``None`` on a create): the handler checks the run's identity itself, because the tool manager's floor
-    compares only the static role. It may answer the reason as a string (which then becomes the refusal message) instead of
-    ``True``. A refusal is ``type=forbidden`` with that reason, or ``admin_note``, and nothing is stored; the note is also appended
-    to the create and update descriptors so the agent knows the rule before it tries. Both must be given together.
+    is lower (``existing`` is ``None`` on a create): it answers the reason, which becomes the ``type=forbidden`` message, or ``None``
+    when any caller may. The handler checks the run's identity itself, because the tool manager's floor compares only the static role.
 
     ``pre_delete(existing)`` is the entity's REST ``on_pre_delete`` work (a collection deletes its documents and vectors first): it runs
     after the guards and the reference check and BEFORE the row is deleted, so the row is the last thing to go. It may return a ready
@@ -455,17 +277,10 @@ def _crud_tools_for(
     A delete with a ``pre_delete`` is several durable steps, so it is declared
     NOT interruptible (a Stop between them would leave a half-deleted entity).
 
-    ``write_note`` is appended to the create AND update descriptors: a rule about what a write may set that the agent should read before
-    it writes, for an entity whose pre-write check can refuse a field rule: ``type=forbidden`` (a collection's ``system`` flag) or
-    ``type=validation-error`` (an agent's id and description, ticket 01a11c1c).
-
     ``row_guard(row, ctx, write)`` / ``list_filter(ctx)`` serve a kind that inherits its access from a parent row (a document
     from its collection), as the REST router's hooks of the same names do: the guard runs right after the row loads on get
     (``write=False``), update and delete (``write=True``) and answers a ready refusal or ``None``; the filter is ANDed into
     list and find (``None``: no filter).
-
-    ``delete_note`` is appended to the delete descriptor only: what the agent should read before it acts, a consequence of removing the
-    row or a refusal the delete answers (an artifact store that is active or still holds files, an agent or graph still in use).
 
     Create/update use a self-contained wrapper-model schema (built via
     ``_create_schema`` / ``_update_schema``) so the embedded ``$defs``
@@ -475,7 +290,6 @@ def _crud_tools_for(
     storage = storage_provider.get_storage(model_cls)
     cls_name = model_cls.__name__
     tools: dict[str, tuple[Tool, ToolHandler]] = {}
-    hint = _hint(entity_label)
     guards = guards or CrudGuards(kind=entity_label)
 
     async def _visibility(ctx: ToolContext | None) -> Predicate | None:
@@ -525,25 +339,6 @@ def _crud_tools_for(
         make_tool(
             id=f"list_{entity_label_plural}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"list_{entity_label_plural}",
-                purpose=(
-                    f"List {cls_name} rows as a page object (``items``, "
-                    "``length``, ``total``, ``next_cursor``)."
-                ),
-                when=(
-                    "Use when you need to browse or paginate this entity type; "
-                    f"not for one known id (use ``get_{entity_label}``) or a "
-                    f"predicate (use ``find_{entity_label_plural}``)."
-                ),
-                examples=[
-                    ToolExample(
-                        args={"offset": 0, "limit": 20},
-                        returns=f"a page of {entity_label_plural}",
-                    )
-                ],
-            ),
             args_schema=_PaginationArgs.model_json_schema(),
             required_role=required_role,
         ),
@@ -574,24 +369,16 @@ def _crud_tools_for(
                 return denied
         return _ok(row)
 
-    tools[f"get_{entity_label}"] = (
-        make_tool(
-            id=f"get_{entity_label}",
-            toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"get_{entity_label}",
-                purpose=f"Fetch one {cls_name} by ``id``; returns the full entity.",
-                when="Use when you know the exact id; returns ``type=not-found`` otherwise.",
-                examples=[
-                    ToolExample(args={"id": hint.sample_id}, returns=f"the {entity_label}")
-                ],
+    if readable:
+        tools[f"get_{entity_label}"] = (
+            make_tool(
+                id=f"get_{entity_label}",
+                toolset_id=SYSTEM_TOOLSET_ID,
+                args_schema=_GetByIdArgs.model_json_schema(),
+                required_role=required_role,
             ),
-            args_schema=_GetByIdArgs.model_json_schema(),
-            required_role=required_role,
-        ),
-        _get_handler,
-    )
+            _get_handler,
+        )
 
     # ---- create -------------------------------------------------------
     async def _create_handler(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
@@ -613,7 +400,7 @@ def _crud_tools_for(
             entity.access = Access()  # type: ignore[attr-defined]  # a new profile or provider is private; the body's access is ignored
         reason = admin_when(entity, None) if admin_when is not None else None
         if reason:
-            denied = _refuse_unless_admin(ctx, reason if isinstance(reason, str) else admin_note or "this write requires the admin role")
+            denied = _refuse_unless_admin(ctx, reason)
             if denied is not None:
                 return denied
         refusal = refuse_create(guards, entity)
@@ -648,45 +435,11 @@ def _crud_tools_for(
             await on_create(created.id)
         return _ok(created)
 
-    create_when = (
-        "Use when adding a new row; duplicate id returns "
-        "``type=conflict``, a bad body returns ``type=validation-error``. "
-        "A body that carries a mask a ``get_`` served (copying a row under a new id) "
-        "returns ``type=validation-error`` too: send the real secrets."
-    )
-    if pre_create is not None:
-        create_when += (
-            " The same semantic checks as the REST route run before the write: a body the route would refuse "
-            "(a clash with a stored row, an unknown reference, an invalid config) returns ``type=conflict`` or "
-            "``type=validation-error`` naming the field, and nothing is stored."
-        )
-
-    if cache_note:
-        create_when += " " + cache_note
-    if admin_when is not None and admin_note:
-        create_when += f" {admin_note}"
-    if write_note:
-        create_when += f" {write_note}"
 
     tools[f"create_{entity_label}"] = (
         make_tool(
             id=f"create_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"create_{entity_label}",
-                purpose=(
-                    f"Create a new {cls_name} from the full ``entity`` body; "
-                    "the ``id`` must be unique."
-                ),
-                when=create_when,
-                examples=[
-                    ToolExample(
-                        args={"entity": hint.create_body},
-                        returns=f"the stored {entity_label}",
-                    )
-                ],
-            ),
             args_schema=_create_schema(model_cls),
             required_role=required_role,
         ),
@@ -739,7 +492,7 @@ def _crud_tools_for(
         except PrimerValidationError as exc:          # a check that restores a served mask to decide who may write (update_toolset) answers a refusal too
             return _err(exc.message, error_type="validation-error")
         if reason:
-            denied = _refuse_unless_admin(ctx, reason if isinstance(reason, str) else admin_note or "this write requires the admin role")
+            denied = _refuse_unless_admin(ctx, reason)
             if denied is not None:
                 return denied
         refusal = refuse_update(guards, entity, existing)
@@ -777,51 +530,11 @@ def _crud_tools_for(
             await on_update(updated.id)
         return _ok(updated)
 
-    update_when = (
-        "Use when overwriting a whole row; the body ``id`` must "
-        "equal the path ``id``. Unknown id returns ``type=not-found``. "
-        "A secret field the matching ``get_`` served masked and you send "
-        "back unchanged keeps its stored value, but only for the same origin (scheme, host and port): "
-        "when any of them changes (or the user of a URL password), "
-        "the mask is refused with ``type=validation-error`` (\"re-enter the secret\") "
-        "and nothing is stored; send the secret itself to move it."
-    )
-    if on_update is not None and cache_note is None:
-        update_when += (
-            " Mutating provider/toolset/vector-store rows invalidates the "
-            "matching cached adapter immediately."
-        )
-    if pre_update is not None:
-        update_when += (
-            " The same semantic checks as the REST route run before the write: a body the route would refuse returns "
-            "``type=conflict`` or ``type=validation-error`` naming the field, and the stored row is unchanged."
-        )
-    if cache_note is not None:
-        update_when += " " + cache_note
-    if admin_when is not None and admin_note:
-        update_when += f" {admin_note}"
-    if write_note:
-        update_when += f" {write_note}"
 
     tools[f"update_{entity_label}"] = (
         make_tool(
             id=f"update_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"update_{entity_label}",
-                purpose=(
-                    f"Replace an existing {cls_name}; pass ``id`` and the full "
-                    "``entity`` (replaces, does not patch)."
-                ),
-                when=update_when,
-                examples=[
-                    ToolExample(
-                        args={"id": hint.sample_id, "entity": hint.create_body},
-                        returns=f"the updated {entity_label}",
-                    )
-                ],
-            ),
             args_schema=_update_schema(model_cls),
             required_role=required_role,
             # An entity with an ``on_update`` hook is a row write and then the hook that drops the cached adapter: a
@@ -886,32 +599,11 @@ def _crud_tools_for(
             await post_delete(args.id)
         return _ok({"deleted": True, "id": args.id})
 
-    delete_when = (
-        "Use when removing a row; unknown id returns ``type=not-found``."
-    )
-    if on_delete is not None and cache_note is None:
-        delete_when += (
-            " Deleting provider/toolset/vector-store rows invalidates the "
-            "matching cached adapter immediately."
-        )
-    if cache_note is not None:
-        delete_when += " " + cache_note
-    if delete_note is not None:
-        delete_when += " " + delete_note
 
     tools[f"delete_{entity_label}"] = (
         make_tool(
             id=f"delete_{entity_label}",
             toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"delete_{entity_label}",
-                purpose=f"Delete a {cls_name} by ``id``; returns ``{{deleted, id}}``.",
-                when=delete_when,
-                examples=[
-                    ToolExample(args={"id": hint.sample_id}, returns="deletion ack")
-                ],
-            ),
             args_schema=_DeleteByIdArgs.model_json_schema(),
             required_role=required_role,
             interruptible=(on_delete is None or durable_refresh) and pre_delete is None and post_delete is None,   # as update_: the row delete, then the hook; a pre_delete is more steps
@@ -952,43 +644,16 @@ def _crud_tools_for(
             return _err_from_primer(exc, error_type="storage-error")
         return _ok(response)
 
-    tools[f"find_{entity_label_plural}"] = (
-        make_tool(
-            id=f"find_{entity_label_plural}",
-            toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                f"find_{entity_label_plural}",
-                purpose=(
-                    f"Find {cls_name} rows matching a predicate tree; same "
-                    f"pagination as ``list_{entity_label_plural}``."
-                ),
-                when=(
-                    "Use when filtering by field values; pass ``predicate=null`` "
-                    f"to match all (equivalent to ``list_{entity_label_plural}``)."
-                ),
-                examples=[
-                    ToolExample(
-                        args={
-                            "predicate": {
-                                "kind": "predicate",
-                                "left": {"kind": "field", "name": "id"},
-                                "op": "=",
-                                "right": {"kind": "value", "value": hint.sample_id},
-                            }
-                        },
-                        returns="rows whose id equals the sample",
-                    )
-                ],
+    if readable:
+        tools[f"find_{entity_label_plural}"] = (
+            make_tool(
+                id=f"find_{entity_label_plural}",
+                toolset_id=SYSTEM_TOOLSET_ID,
+                args_schema=_FindArgs.model_json_schema(),
+                required_role=required_role,
             ),
-            args_schema=_FindArgs.model_json_schema(),
-            required_role=required_role,
-        ),
-        _find_handler,
-    )
-
-    if hint.create_body:
-        model_cls.model_validate(hint.create_body)  # fail fast on a bad example body
+            _find_handler,
+        )
 
     return tools
 
@@ -1013,7 +678,6 @@ def _fetch_models_tool(
     registry: "ProviderRegistry",
     fetch_method: str | None = None,
     fetch_models: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
-    registered_models: str = "the configured ``models`` field on the provider row",
 ) -> tuple[str, tuple[Tool, ToolHandler]]:
     """Build a ``fetch_<label>_models`` tool."""
 
@@ -1054,27 +718,6 @@ def _fetch_models_tool(
         make_tool(
             id=name,
             toolset_id=SYSTEM_TOOLSET_ID,
-            **inline_unless_documented(
-                SYSTEM_TOOLSET_ID,
-                name,
-                purpose=(
-                    f"Fetch the live model list reported by a configured "
-                    f"{pretty} provider."
-                ),
-                when=(
-                    "Use when you need the model identifiers the provider "
-                    "currently exposes; differs from "
-                    f"{registered_models} (what the app is permitted to send) "
-                    f"and from ``get_{label}`` (the stored "
-                    "config row)."
-                ),
-                examples=[
-                    ToolExample(
-                        args={"provider_id": "anthropic-1"},
-                        returns="the provider's available model catalogue",
-                    )
-                ],
-            ),
             args_schema=_ProviderIdArgs.model_json_schema(),
             required_role="admin",
         ),

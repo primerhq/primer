@@ -380,12 +380,6 @@ async def list_workspace_session_summaries(
     return {"workspace_id": workspace_id, "items": items, "total": page.total if page.total is not None else len(items)}
 
 
-#: The sentence every tool that names a workspace adds to its description: what a caller's access decides.
-ACCESS_NOTE = (
-    "A workspace you hold no access to answers type=not-found, as an unknown id does; a level below the one the tool needs answers "
-    "type=forbidden."
-)
-
 class PeerSendResult(BaseModel):
     """What ``message_session`` answers when the message was delivered or queued."""
 
@@ -749,7 +743,6 @@ async def send_peer_message(
 
 __all__ = [
     "MAX_PEER_HOPS",
-    "ACCESS_NOTE",
     "PARKED_ON_LABELS",
     "PEER_MESSAGE_MAX_CHARS",
     "PEER_PREFIX_AGENT",

@@ -10,7 +10,6 @@ toolset.
 
 from __future__ import annotations
 
-import logging
 
 import re
 from collections.abc import Awaitable, Callable, Iterable
@@ -37,15 +36,6 @@ _AGENT_ID_RE = re.compile(AGENT_ID_PATTERN)
 # The codes of the two field refusals. The route answers them as request-validation errors at body.<field>; the other
 # codes keep the {error, field, message} 422.
 AGENT_FIELD_CODES = frozenset({"agent_id_invalid", "agent_description_blank"})
-
-# Appended to the create and update descriptors of the agent tools (the system toolset and the builder's crud toolset): the model reads
-# the rule before it writes.
-AGENT_WRITE_NOTE = (
-    "A new agent's ``id`` is optional (leave it out to have ``agent-<hex>`` generated); when you send one it must start with a lowercase "
-    "letter or a digit and use only lowercase letters, digits, hyphens and single underscores (two underscores in a row, ``__``, are the "
-    "separator of a scoped tool id, ``<toolset>__<tool>``), at most 63 characters, and an update cannot change it. The ``description`` must "
-    "not be blank: other agents find an agent by it."
-)
 
 
 def toolset_id_of(tool_id: str) -> str:
@@ -319,7 +309,6 @@ def agent_pre_checks(
 __all__ = [
     "AGENT_FIELD_CODES",
     "AGENT_ID_PATTERN",
-    "AGENT_WRITE_NOTE",
     "agent_pre_checks",
     "check_agent_fields",
     "check_agent_on_create",

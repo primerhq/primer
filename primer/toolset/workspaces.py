@@ -61,11 +61,10 @@ from primer.access.policy import readable_parent_filter, require, visible_predic
 from primer.access.workspaces import require_workspace, workspace_level
 from primer.bus.watch_notify import wake_watchers_best_effort
 from primer.agent.inner_dispatch import run_principal
-from primer.authz import _role_allows
 from primer.common.entity_checks import EntityCheckError
 from primer.common.validation_errors import without_input
 from primer.model.access import Access, AccessLevel
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.common import preserve_masked_secrets, refuse_served_masks
 from primer.model.except_ import (
     AccessDeniedError,
@@ -89,12 +88,6 @@ from primer.model.storage import (
 from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.storage.secret_fields import refuse_secret_fields
 from primer.model.workspace import (
-    DEFAULT_GPU_RESOURCE_NAME,
-    DOCKER_RUNTIME_IMAGE,
-    MAX_GPU_COUNT,
-    MAX_WORKSPACE_CPU_CORES,
-    MAX_WORKSPACE_DISK_BYTES,
-    MAX_WORKSPACE_MEMORY_BYTES,
     WORKSPACE_ID_PATTERN,
     Workspace as WorkspaceRow,
     WorkspaceProvider,
@@ -114,7 +107,6 @@ from primer.model.workspace_session import (
 from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
 from primer.session.peer_messages import (
     PEER_MESSAGE_MAX_CHARS,
-    ACCESS_NOTE,
     REFUSE_RESTART_NEEDS_INPUT,
     PeerMessageRefused,
     PeerSendResult,
@@ -127,7 +119,6 @@ from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector, TapSelectorError, TapSelectorTimeout, check_selector
 from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_infos
 from primer.toolset._describe import make_tool
-from primer.toolset.tool_docs import inline_unless_documented
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_guards import (
     CrudGuards,
@@ -139,14 +130,8 @@ from primer.toolset._system_guards import (
     refuse_update,
 )
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
-from primer.workspace.env_names import (
-    ENV_NAME_PATTERN,
-    MAX_ENV_NAME_LENGTH,
-    RUNTIME_TOKEN_ENV_NAMES,
-    WORKSPACE_ROOT_ENV_NAME,
-)
 from primer.workspace.provider_choices import list_provider_choices
-from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
+from primer.workspace.reserved import reserved_tree, reserved_tree_for_resolved, reserved_trees
 from primer.workspace.row_writes import write_workspace_fields
 from primer.workspace.search import workspace_search_predicate
 from primer.workspace.template_privilege import (
@@ -710,112 +695,6 @@ class _WorkspaceTapArgs(BaseModel):
 
 
 # ===========================================================================
-# What the workspace and template tools say about providers
-# (platform revamp 2026-10, plan 08 task 8, design 14.4)
-# ===========================================================================
-#
-# An agent that writes a template or creates a workspace reads the description and nothing else, so each description says what the server
-# does with a field per provider. The numbers and names are built from the constants the server enforces, so a limit that moves moves the
-# description with it (tests/toolset/test_workspace_tool_provider_notes.py derives its expectations from the same constants).
-
-_TIB = 2**40
-_RUNTIME_TOKEN_NAMES = " and ".join(f"``{name}``" for name in sorted(RUNTIME_TOKEN_ENV_NAMES))
-
-# Lead ruling 17 of plan 08 (final): an environment variable name is what Kubernetes accepts, at most 256 characters; the runtime token's two names are
-# the platform's own.
-_ENV_NAME_RULE = (
-    f"An environment variable name follows Kubernetes' own rule: ``{ENV_NAME_PATTERN}``, at most {MAX_ENV_NAME_LENGTH} characters, and never "
-    f"``.``, ``..`` or a name that starts with ``..``; {_RUNTIME_TOKEN_NAMES} are reserved for the runtime's own token, and "
-    f"``{WORKSPACE_ROOT_ENV_NAME}`` is reserved for its canonical root (use ``backend.workdir`` instead). "
-    "A bad name is ``type=validation-error`` and the message names it (never its value)."
-)
-
-_CREATE_WORKSPACE_PURPOSE = (
-    "Materialise a new Workspace from a template. Looks up the template, asks the matching backend to create the live "
-    "instance, then persists a Workspace row with the assigned id and a full create-time template snapshot used for re-attachment. "
-    "The row starts ``phase=pending`` and the workspace is usable at once (start sessions in it); the health probe turns it "
-    "``running`` at its first good probe, about 30 seconds later, and ``failed`` after three missed probes. "
-    "Optional ``overrides`` layer per-instantiation env "
-    "vars / files / init commands on top of the template. "
-    "``overrides.resources`` sizes THIS workspace instead of the template: ``cpu_cores`` and ``memory_bytes`` on Kubernetes "
-    "and Docker, ``disk_bytes`` on Kubernetes only (it is the PVC size). A Local workspace takes none of the three and "
-    "Docker refuses ``disk_bytes`` (it has no disk quota): the answer is ``type=validation-error``, the message names "
-    "``overrides.resources.<field>``, and nothing is created. "
-    f"A size is a positive number: at most {MAX_WORKSPACE_CPU_CORES} CPU cores, {MAX_WORKSPACE_MEMORY_BYTES // _TIB} TiB of memory "
-    f"and {MAX_WORKSPACE_DISK_BYTES // _TIB} TiB of disk. "
-    "On Kubernetes ``overrides.env`` reaches the pod itself, not only the start-up commands. " + _ENV_NAME_RULE
-)
-
-_CREATE_WORKSPACE_WHEN = (
-    "Use when you need a live sandbox from an existing template; not for defining the recipe (use "
-    "``create_workspace_template``). "
-    f"A Docker workspace runs the template's ``backend.image`` (``{DOCKER_RUNTIME_IMAGE}`` when the template names none); if the "
-    "runtime in the container does not answer within 30 seconds the create fails (``type=backend-error``, REST 503) with a "
-    "message that names the image, and nothing is left behind. "
-    f"A custom image must contain the primer workspace runtime: build it FROM ``{DOCKER_RUNTIME_IMAGE}``. "
-    "Needs read access on the template; you become the new workspace's owner, and it is private until you share it "
-    "(``system__set_entity_access`` with ``kind`` ``workspace``). "
-    "A template on a Kubernetes provider with ``variant: agent_sandbox`` is refused (``type=not-implemented``, REST 501): no backend "
-    "builds that variant yet, and nothing is created."
-)
-
-# Appended to the `when` of create_workspace_template and update_workspace_template: which backend field a provider reads, who may set it, and the limits.
-_TEMPLATE_FIELDS_BY_PROVIDER = (
-    "Which fields a template carries depends on its provider: ``backend.kind`` must match the provider's kind "
-    "(``list_workspace_provider_choices`` lists the ids and kinds you may use). "
-    "Local (``backend`` ``{\"kind\": \"local\"}``) runs on the server itself in the provider's root folder: it has no image and no size. "
-    f"Docker (``backend.kind=container``): ``backend.image`` is the image that runs (``{DOCKER_RUNTIME_IMAGE}`` when omitted), "
-    "``backend.cpu_cores`` and ``backend.memory_bytes`` size it, and there is no disk setting. "
-    f"A custom image must contain the primer workspace runtime (build it FROM ``{DOCKER_RUNTIME_IMAGE}``); if the runtime does not "
-    "answer within 30 seconds ``create_workspace`` fails (REST 503, ``type=backend-error``) with a message that names the image. "
-    "Kubernetes (``backend.kind=kubernetes``): ``backend.image`` is required, and ``backend.entrypoint`` is optional: "
-    'with none the pod starts ``["python", "-m", "primer_runtime.server"]``; an explicit entrypoint wins and ``backend.args`` '
-    "is appended. "
-    "``resources.cpu_cores`` and ``resources.memory_bytes`` are the pod's requests and limits (the old ``backend.cpu_request``, "
-    "``cpu_limit``, ``memory_request`` and ``memory_limit`` are ignored), ``backend.pvc_size`` is the disk, a Kubernetes quantity "
-    f"with no space (for example ``10Gi``), more than zero and at most {MAX_WORKSPACE_DISK_BYTES // _TIB} TiB, "
-    "and the placement fields are ``node_selector`` (label key to value), ``tolerations`` (``key``, ``operator``, ``value``, "
-    "``effect``), ``gpu`` (``{count, resource_name}``), ``service_account_name`` and ``image_pull_policy`` (``Always``, "
-    "``IfNotPresent`` or ``Never``). "
-    f"The ``gpu`` resource name is ``{DEFAULT_GPU_RESOURCE_NAME}`` unless you name another, and ``count`` is 1 to {MAX_GPU_COUNT}. "
-    "The admin-only fields (a non-admin who sets or changes one gets ``type=forbidden``, and cannot update or delete a template that "
-    "holds one) are ``tolerations``, ``service_account_name``, "
-    f"a ``gpu.resource_name`` other than ``{DEFAULT_GPU_RESOURCE_NAME}``, container ``backend.extra_mounts``, Kubernetes "
-    "``extra_volumes``, ``extra_volume_mounts``, ``pod_overrides`` and ``container_security_context_overrides``, and a file whose "
-    "source ``kind`` is ``secret``. "
-    "Kubernetes volume name ``ws`` is platform-owned for the workspace PVC and cannot appear in ``backend.extra_volumes`` or "
-    "``backend.extra_volume_mounts``. "
-    "``node_selector``, a ``gpu`` count with the default resource name and ``image_pull_policy`` are open to every user. "
-    "A GPU resource name under ``kubernetes.io/`` or starting with ``requests.`` is refused for everyone "
-    "(``type=validation-error``). "
-    "A template CPU or memory of zero or less, and a ``pvc_size`` that is not such a quantity, are refused when the template is "
-    "written (``type=validation-error``). "
-    f"A template whose CPU or memory is above {MAX_WORKSPACE_CPU_CORES} cores or {MAX_WORKSPACE_MEMORY_BYTES // _TIB} TiB is refused "
-    "(``type=validation-error``) when a workspace is created from it. A template ``env`` name follows the same rule as "
-    "``overrides.env``. " + _ENV_NAME_RULE
-)
-
-def _k8s_template_example(*, description: str, image_pull_policy: str) -> dict[str, Any]:
-    """The Kubernetes example of both template tools: a working one (it sets the entrypoint that starts the runtime) that a role=user caller
-    may write (nothing in it is admin-only)."""
-    return {
-        "id": "k8s-gpu",
-        "description": description,
-        "provider_id": "k3s",
-        "backend": {
-            "kind": "kubernetes",
-            "image": DOCKER_RUNTIME_IMAGE,
-            "entrypoint": ["python", "-m", "primer_runtime.server"],
-            "node_selector": {"accelerator": "nvidia"},
-            "gpu": {"count": 1},
-            "image_pull_policy": image_pull_policy,
-            "pvc_size": "20Gi",
-        },
-        "resources": {"cpu_cores": 4, "memory_bytes": 17179869184},
-    }
-
-
-# ===========================================================================
 # Pagination helpers
 # ===========================================================================
 
@@ -1115,11 +994,8 @@ def _tool_args_schema(args_cls: type[BaseModel]) -> dict:
 
 def _tool(
     name: str,
-    purpose: str,
-    when: str,
     args_cls: type[BaseModel],
     handler: ToolHandler,
-    examples: list[ToolExample],
     *,
     yields: bool = False,
     requires_workspace: bool = False,
@@ -1131,13 +1007,6 @@ def _tool(
             id=name,
             toolset_id=WORKSPACES_TOOLSET_ID,
             args_schema=_tool_args_schema(args_cls),
-            # The registry doc is the one source once a batch lands it:
-            # **inline_unless_documented(...) yields {} then, else the
-            # inline template below.
-            **inline_unless_documented(
-                WORKSPACES_TOOLSET_ID, name,
-                purpose=purpose, when=when, examples=examples,
-            ),
             yields=yields,
             requires_workspace=requires_workspace,
             required_role=required_role,
@@ -1548,7 +1417,6 @@ def build_workspaces_toolset(
     from primer.bootstrap.defaults import RESERVED_WORKSPACE_TEMPLATES
 
     _reserved_templates = frozenset(RESERVED_WORKSPACE_TEMPLATES)
-    _reserved_template_names = ", ".join(f"``{template_id}``" for template_id in sorted(_reserved_templates))
     provider_guards = CrudGuards(
         kind="workspace_provider",
         reserved_create_ids=RESERVED_WORKSPACE_PROVIDER_IDS,
@@ -1570,96 +1438,36 @@ def build_workspaces_toolset(
     # ------------------- Provider CRUD (no update) ---------------------
     name, entry = _tool(
         "list_workspace_providers",
-        (
-            "List configured WorkspaceProviders with pagination. Returns "
-            "``items``, ``length``, ``total`` (offset mode), "
-            "``next_cursor`` (cursor mode)."
-        ),
-        (
-            "Use when you need to enumerate the configured workspace "
-            "backends; not for fetching one by id (use "
-            "``get_workspace_provider``)."
-        ),
         _PaginationArgs,
         _make_list_handler(_provider_storage, WorkspaceProvider),
-        examples=[
-            ToolExample(args={}, returns="page of WorkspaceProvider rows"),
-            ToolExample(args={"limit": 50, "order_by": ["id:asc"]}),
-        ],
         required_role="admin",
     )
     registry[name] = entry
     name, entry = _tool(
         "get_workspace_provider",
-        (
-            "Fetch one WorkspaceProvider by id. Returns the provider "
-            "row with its discriminated config."
-        ),
-        (
-            "Use when you have a provider id and want its full config; "
-            "not for listing all of them (use "
-            "``list_workspace_providers``). ``type=not-found`` when "
-            "missing."
-        ),
         _IdArgs,
         _make_get_handler(_provider_storage, "WorkspaceProvider"),
-        examples=[
-            ToolExample(args={"id": "local-1"}, returns="the WorkspaceProvider row"),
-        ],
         required_role="admin",
     )
     registry[name] = entry
     name, entry = _tool(
         "create_workspace_provider",
-        (
-            "Create a new WorkspaceProvider. Body shape is the full "
-            "WorkspaceProvider schema with ``provider`` discriminator "
-            "and matching ``config``."
-        ),
-        (
-            "Use when registering a new workspace backend. The Update "
-            "operation is intentionally absent; to change a provider's "
-            "config, delete and recreate."
-        ),
         _CreateProviderArgs,
         _make_create_handler(
             _CreateProviderArgs, _provider_storage, "WorkspaceProvider", guards=provider_guards,
             privilege_check=_workspace_provider_reference_refusal,
             stamp_access=lambda ctx: Access(),  # a new provider is private; its use grant is set through set_entity_access (admins)
         ),
-        examples=[
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "local-1",
-                        "provider": "local",
-                        "config": {"kind": "local"},
-                    }
-                },
-                returns="201 plus the stored provider row",
-            ),
-        ],
         required_role="admin",
     )
     registry[name] = entry
     name, entry = _tool(
         "delete_workspace_provider",
-        (
-            "Delete a WorkspaceProvider by id. Cascades to drop the "
-            "cached backend instance from the WorkspaceRegistry."
-        ),
-        (
-            "Use when retiring a configured backend; not for tearing "
-            "down a materialised workspace (use ``delete_workspace``)."
-        ),
         _IdArgs,
         _make_delete_handler(
             _provider_storage, "WorkspaceProvider",
             storage_provider=storage_provider, on_delete=_inv_provider, guards=provider_guards,
         ),
-        examples=[
-            ToolExample(args={"id": "local-1"}, returns="{deleted: true, id: ...}"),
-        ],
         required_role="admin",
     )
     registry[name] = entry
@@ -1683,31 +1491,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "list_workspace_provider_choices",
-        (
-            "List the workspace providers you may use (a use grant, or public; an admin all of them) by id, kind and label, sorted by id: ``items`` of ``{id, kind, label, default_image}``. "
-            "``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``; ``label`` is Local, Docker, Podman, containerd, Kubernetes or Remote machine; "
-            f"``default_image`` is the image a container provider runs when a template names none (``{DOCKER_RUNTIME_IMAGE}``), "
-            "null for the other kinds. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
-            "(its runner's report: which kinds the machine offers right now, and why it would not offer one that is off); "
-            "a machine that never joined reads ``machine_kinds=null, online=false``. Never returns a provider's configuration. Takes no arguments."
-        ),
-        (
-            "Use when you are not an admin and need the id to put in a template's ``provider_id`` "
-            "(``create_workspace_template``), or to see which kinds of workspace this deployment offers: "
-            "``list_workspace_providers`` is admin-only because a provider row holds its connection. Not for reading a "
-            "provider's configuration (an admin uses ``get_workspace_provider``)."
-        ),
         _NoArgs,
         _list_workspace_provider_choices,
-        examples=[
-            ToolExample(
-                args={},
-                returns=(
-                    '{"items": [{"id": "docker-1", "kind": "container", "label": "Docker", '
-                    f'"default_image": "{DOCKER_RUNTIME_IMAGE}"}}]}}'
-                ),
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -1747,21 +1532,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "get_remote_machine",
-        "Read a remote machine's status: ``{status, machine_name, last_seen_at, report}``.",
-        (
-            "Use when you are an admin and need to know whether a remote workspace machine is online and what it "
-            "reports (its runner version, OS, kinds). ``status`` is ``never_joined``, ``online`` or ``offline``. "
-            "Not for creating a join token (a token must not enter a conversation) and not for a non-remote "
-            "provider (that is a 404). Takes ``{id}``: the remote provider's id."
-        ),
         _RemoteMachineArgs,
         _get_remote_machine,
-        examples=[
-            ToolExample(
-                args={"id": "remote-1"},
-                returns='{"status": "online", "machine_name": "office-pc", "last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}}',
-            ),
-        ],
         required_role="admin",
     )
     registry[name] = entry
@@ -1769,145 +1541,46 @@ def build_workspaces_toolset(
     # ------------------- Template CRUD (full) -------------------------
     name, entry = _tool(
         "list_workspace_templates",
-        "List WorkspaceTemplates with pagination.",
-        (
-            "Use when enumerating available materialisation recipes; "
-            "not for fetching one by id (use "
-            "``get_workspace_template``)."
-        ),
         _PaginationArgs,
         _make_list_handler(_template_storage, WorkspaceTemplate, scope=_template_list_scope),
-        examples=[
-            ToolExample(args={}, returns="page of WorkspaceTemplate rows"),
-            ToolExample(args={"limit": 10}),
-        ],
         required_role="user",
     )
     registry[name] = entry
     name, entry = _tool(
         "get_workspace_template",
-        "Fetch one WorkspaceTemplate by id.",
-        (
-            "Use when you have a template id and want its recipe; not "
-            "for listing all of them (use "
-            "``list_workspace_templates``). ``type=not-found`` if "
-            "missing."
-        ),
         _IdArgs,
         _make_get_handler(_template_storage, "WorkspaceTemplate", scope=_template_get_scope),
-        examples=[
-            ToolExample(args={"id": "py-base"}, returns="the WorkspaceTemplate row"),
-        ],
         required_role="user",
     )
     registry[name] = entry
     name, entry = _tool(
         "create_workspace_template",
-        (
-            "Create a new WorkspaceTemplate. Body must reference an "
-            "existing ``provider_id`` and include the materialisation "
-            "recipe (backend, files, env, init_commands, resources)."
-        ),
-        (
-            "Use when defining a new recipe to materialise workspaces "
-            "from; not for materialising one (use ``create_workspace``). "
-            + _TEMPLATE_FIELDS_BY_PROVIDER
-        ),
         _CreateTemplateArgs,
         _make_create_handler(
             _CreateTemplateArgs, _template_storage, "WorkspaceTemplate", guards=template_guards,
             privilege_check=_template_create_check, stamp_access=_template_access_of,
         ),
-        examples=[
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "py-base",
-                        "description": "Python base image",
-                        "provider_id": "local-1",
-                        "backend": {"kind": "local"},
-                    }
-                },
-                returns="201 plus the stored template row",
-            ),
-            ToolExample(
-                args={"entity": _k8s_template_example(description="GPU workspace on the gpu nodes", image_pull_policy="IfNotPresent")},
-                returns="the stored template row",
-                note="Kubernetes: node_selector, a gpu count and image_pull_policy are open to every user",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
     name, entry = _tool(
         "update_workspace_template",
-        (
-            "Replace an existing WorkspaceTemplate. The body's ``id`` "
-            "must equal the path ``id``."
-        ),
-        (
-            "Use when editing a recipe in place. Existing materialised "
-            "Workspaces are NOT re-materialised; only future creates "
-            "see the new recipe. A ``kind=url`` file source's password is "
-            "returned masked (``https://user:**********@host/x``), and so is an "
-            "``env`` value: send the body you read back and the stored secrets "
-            "are kept (the files are matched by their path). An admin keeps a "
-            "password for the same scheme, host, port and user; any other caller "
-            "keeps it only when the whole URL is unchanged. A masked URL that "
-            "cannot be restored answers ``type=validation-error`` (re-enter "
-            "the password). "
-            + _TEMPLATE_FIELDS_BY_PROVIDER
-        ),
         _UpdateTemplateArgs,
         _make_update_handler(
             _UpdateTemplateArgs, _template_storage, "WorkspaceTemplate", guards=template_guards,
             privilege_check=_template_write_access_check, restore=_restore_template_secrets,
             preserve_access=True, post_restore_check=_template_reference_refusal,
         ),
-        examples=[
-            ToolExample(
-                args={
-                    "id": "py-base",
-                    "entity": {
-                        "id": "py-base",
-                        "description": "Python base image (v2)",
-                        "provider_id": "local-1",
-                        "backend": {"kind": "local"},
-                    },
-                },
-                returns="the updated template row",
-            ),
-            ToolExample(
-                args={
-                    "id": "k8s-gpu",
-                    "entity": _k8s_template_example(description="GPU workspace, always pull", image_pull_policy="Always"),
-                },
-                returns="the updated template row",
-                note="Kubernetes: the body replaces the whole row, so send every field you keep",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
     name, entry = _tool(
         "delete_workspace_template",
-        (
-            "Delete a WorkspaceTemplate. Existing workspaces keep their create-time template snapshot and are unaffected."
-        ),
-        (
-            "Use when retiring a recipe; not for destroying a "
-            "materialised workspace (use ``delete_workspace``). "
-            "A template that holds admin-only settings is refused to a non-admin (``type=forbidden``) before this "
-            f"delete, and a built-in template ({_reserved_template_names}) is never deletable (``type=forbidden``)."
-        ),
         _IdArgs,
         _make_delete_handler(
             _template_storage, "WorkspaceTemplate", storage_provider=storage_provider, guards=template_guards,
             privilege_check=_template_delete_access_check,
         ),
-        examples=[
-            ToolExample(args={"id": "py-base"}, returns="{deleted: true, id: ...}"),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2013,43 +1686,15 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "list_workspaces",
-        (
-            "List persisted Workspace rows with pagination. Each row carries "
-            "``is_default``: true for the default workspace (prime)."
-        ),
-        (
-            "Use when enumerating materialised workspaces, or to find the "
-            "default workspace (the row with ``is_default: true``; never by "
-            "its name, which any workspace may carry); not for fetching one "
-            "by id (use ``get_workspace``). It lists the workspaces your "
-            "person may read; ``retention`` and ``q`` narrow it further."
-        ),
         _ListWorkspacesArgs,
         _list_workspaces,
-        examples=[
-            ToolExample(args={}, returns="page of Workspace rows"),
-            ToolExample(args={"limit": 20}),
-            ToolExample(args={"retention": "kept", "q": "research"}),
-        ],
         required_role="user",
     )
     registry[name] = entry
     name, entry = _tool(
         "get_workspace",
-        (
-            "Fetch one Workspace row by id, with ``is_default``: true for "
-            "the default workspace (prime)."
-        ),
-        (
-            "Use when you have a workspace id and want its persisted "
-            "record; not for listing all of them (use "
-            "``list_workspaces``). ``type=not-found`` if missing. " + ACCESS_NOTE
-        ),
         _IdArgs,
         _make_get_handler(_workspace_storage, "Workspace", served=_workspace_row_served, scope=_workspace_visible),
-        examples=[
-            ToolExample(args={"id": "ws-1"}, returns="the Workspace row"),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2083,22 +1728,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "update_workspace",
-        "Set a Workspace's name, purpose and/or retention (kept or throwaway).",
-        (
-            "Use to label a workspace for later reuse: a short name, a one- or two-sentence purpose, and "
-            "retention 'kept' (a reusable component you curate) or 'throwaway' (one-off work; the default). "
-            "Only the fields you send change; omit a field to leave it as it is, send ``name`` or ``purpose`` "
-            "null or empty to clear it. Needs full access on the workspace. " + ACCESS_NOTE
-        ),
         _UpdateWorkspaceArgs,
         _update_workspace,
-        examples=[
-            ToolExample(
-                args={"id": "ws-1", "purpose": "Investing research", "retention": "kept"},
-                returns="the updated Workspace row",
-            ),
-            ToolExample(args={"id": "ws-1", "name": None}, returns="the updated Workspace row", note="clears the name"),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2186,32 +1817,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "create_workspace",
-        _CREATE_WORKSPACE_PURPOSE,
-        _CREATE_WORKSPACE_WHEN,
         _CreateWorkspaceArgs,
         _create_workspace,
-        examples=[
-            ToolExample(
-                args={"template_id": "py-base"},
-                returns="the stored Workspace row",
-            ),
-            ToolExample(
-                args={
-                    "id": "ws-1",
-                    "template_id": "py-base",
-                    "overrides": {"env": {"FOO": "bar"}},
-                },
-                note="overrides layer on top of the template",
-            ),
-            ToolExample(
-                args={
-                    "template_id": "k8s-python",
-                    "overrides": {"resources": {"cpu_cores": 4, "memory_bytes": 8589934592, "disk_bytes": 21474836480}},
-                },
-                returns="the stored Workspace row",
-                note="a Kubernetes workspace sized for this one workspace; on Docker leave out disk_bytes",
-            ),
-        ],
         required_role="user",
         # The live instance, then the row: two steps with no transaction. A Stop does not cancel the call; the handler
         # also rolls the instance back if it is cancelled anyway (the flag governs a Stop only, not a hard Cancel).
@@ -2247,35 +1854,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "delete_workspace",
-        (
-            "Destroy a Workspace, freeing both backend resources AND "
-            "the persisted row."
-        ),
-        (
-            "Use when tearing down a live workspace; not for retiring "
-            "its template (use ``delete_workspace_template``). "
-            "``type=not-found`` when the id is unknown; "
-            "``type=forbidden`` for the default workspace (prime), "
-            "which cannot be deleted. " + ACCESS_NOTE + " Prime too is another "
-            "workspace there, so it answers type=not-found from outside it. "
-            "While the delete "
-            "runs the workspace reads ``phase=terminating``. "
-            "``type=backend-error`` when the teardown fails part way (a "
-            "backend that is down during it included): the workspace then "
-            "reads ``phase=failed`` with a ``failure_reason`` that says the "
-            "delete did not finish, its open sessions are ended "
-            "``workspace_lost``, and you delete it again to finish. Only when "
-            "its backend cannot be resolved at all, or its machine is offline, "
-            "is nothing torn down; the phase it had is then put back. An "
-            "offline machine answers ``type=backend-error`` naming it, and "
-            "``forget: true`` then drops the workspace and leaves the files "
-            "on the machine."
-        ),
         _DeleteWorkspaceArgs,
         _delete_workspace,
-        examples=[
-            ToolExample(args={"id": "ws-1"}, returns="{deleted: true, id: ...}"),
-        ],
         required_role="user",
         # Tear the instance down, reconcile its sessions, delete the row: three steps with no transaction. A Stop does
         # not cancel the call; the handler also carries the teardown to its end if it is cancelled anyway (a hard Cancel).
@@ -2381,40 +1961,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "create_workspace_session",
-        "Start a session that runs an agent or graph inside a workspace.",
-        (
-            "Use when you need to execute an agent or graph headlessly; "
-            "poll it with ``get_workspace_session`` and read outputs with "
-            "``read_workspace_file``; stop it with "
-            "``cancel_workspace_session``. Give the session a short "
-            "``name`` that says its task, a few words, never an id. "
-            "``report_back`` true messages this session when the new one "
-            "ends, with its end reason and final answer (to "
-            "``parent_session_id`` when given, else to this session). " + ACCESS_NOTE
-        ),
         _CreateSessionArgs,
         _create_session,
-        examples=[
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "binding": {"kind": "agent", "agent_id": "code-reviewer"},
-                    "name": "Summarise the README",
-                    "initial_instructions": "Summarise README.md",
-                    "auto_start": True,
-                },
-                returns="the created session, e.g. {id, status:\"running\"}",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "binding": {"kind": "graph", "graph_id": "incident-pipeline"},
-                    "name": "Work incident INC-1",
-                    "graph_input": {"ticket": "INC-1"},
-                },
-                returns="a graph session bound to incident-pipeline",
-            ),
-        ],
         required_role="user",
         # Several writes with no common transaction (state repo commit, session row, enqueue, claim lease): a cancel
         # between them can leave a RUNNING session with no lease. A Stop waits for the call (same for the cancel,
@@ -2466,24 +2014,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "cancel_workspace_session",
-        "Hard-cancel a session; it transitions to ended with reason cancelled.",
-        (
-            "Use when you need to stop a run; a created or paused session "
-            "ends immediately, a running one is preempted at the next safe "
-            "point. Not for a temporary halt (use "
-            "``pause_workspace_session``). " + ACCESS_NOTE
-        ),
         _WorkspaceSessionArgs,
         _cancel_workspace_session,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "ses-1"},
-                returns=(
-                    "the session, now "
-                    "{status:\"ended\", ended_reason:\"cancelled\"}"
-                ),
-            ),
-        ],
         required_role="user",
         interruptible=False,
     )
@@ -2523,39 +2055,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "interrupt_workspace_session",
-        (
-            "Stop (interrupt) the turn a session is running without ending "
-            "the session: it lands in waiting with its history intact, and "
-            "the next message continues it."
-        ),
-        (
-            "Use when a running turn should stop but the session should stay "
-            "alive; not for ending a session (use "
-            "``cancel_workspace_session``: a parent waiting for a stopped "
-            "child to END waits on, because the child is still alive). The "
-            "answer is the session row, and a success answer alone is NOT a "
-            "Stop: ``interrupt_requested: true`` means a Stop was recorded, "
-            "``interrupt_requested: false`` means nothing was running and "
-            "nothing was recorded (the session was idle, paused or not "
-            "started). ``type=conflict`` when the session has ended or is "
-            "parked waiting on an approval, an answer or a timer (cancel it "
-            "instead); a session waiting on tool calls that run as jobs takes "
-            "the Stop, also when paused, and its jobs are ended. A session may "
-            "stop itself; an autonomous session that "
-            "does waits until something wakes it, and a graph session stops "
-            "between graph events, not at the next model call. " + ACCESS_NOTE
-        ),
         _WorkspaceSessionArgs,
         _interrupt_workspace_session,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "ses-1"},
-                returns=(
-                    "the session, with {interrupt_requested: true} when a "
-                    "turn was running and the Stop is recorded"
-                ),
-            ),
-        ],
         required_role="user",
         # interruptible stays True on purpose (see tests/toolset/test_interruptible_declarations.py): one guarded row write
         # (the flag) then a best-effort publish. The flag is durable and the worker polls it, so a cancel between the two
@@ -2592,25 +2093,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "list_workspace_sessions",
-        (
-            "List sessions on a workspace, paginated. ``items`` is a "
-            "list of SessionInfo objects (their lifecycle fields come from "
-            "the durable session row); ``total`` is the full count."
-        ),
-        (
-            "Use when enumerating the agent sessions on a workspace; "
-            "not for one session's state (use "
-            "``get_workspace_session``). " + ACCESS_NOTE
-        ),
         _WorkspaceListSessionsArgs,
         _list_sessions,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1"},
-                returns="page of SessionInfo objects",
-            ),
-            ToolExample(args={"workspace_id": "ws-1", "limit": 10, "offset": 0}),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2694,34 +2178,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "find_sessions",
-        (
-            "Find sessions across the workspaces you can read by workspace, "
-            "agent, state, initiator or the window they ended in; newest "
-            "first (by end time when a window is given), pageable with "
-            "offset."
-        ),
-        (
-            "Use when you manage sessions in OTHER workspaces, as the "
-            "operator does; not for listing one workspace's sessions (use "
-            "``list_workspace_sessions``). It finds sessions only in the "
-            "workspaces your person can read, wherever your session runs; "
-            "a ``workspace_id`` you cannot read answers type=not-found."
-        ),
         _FindSessionsArgs,
         _find_sessions,
-        examples=[
-            ToolExample(args={"workspace_id": "ws-1", "state": "running"}),
-            ToolExample(args={"agent_id": "code-reviewer", "limit": 5}),
-            ToolExample(args={
-                "ended_after": "2026-12-01T00:00:00Z",
-                "ended_before": "2026-12-07T00:00:00Z",
-                "limit": 100,
-            }),
-            ToolExample(args={
-                "ended_after": "2026-12-01T00:00:00Z",
-                "limit": 200, "offset": 200,
-            }),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2758,30 +2216,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "get_workspace_session",
-        (
-            "Get session state, returning ``{info, status}`` where "
-            "``info`` is the SessionInfo and ``status`` is the current "
-            "lifecycle state (running / waiting / paused / ended). The "
-            "lifecycle fields (``status``, ``ended_reason``, "
-            "``ended_detail``, ``ended_at``) are the durable session row's, "
-            "the same answer as ``GET /v1/sessions/{id}``."
-        ),
-        (
-            "Use when inspecting one session on a workspace; not for "
-            "listing all of them (use ``list_workspace_sessions``). The "
-            "answer has no ``session_state`` and no ``parked_event_key``: read "
-            "them from ``find_sessions`` (the full session row, any workspace "
-            "you may read) or, for your own workspace, ``list_my_sessions`` "
-            "(``state`` and ``parked_on``). " + ACCESS_NOTE
-        ),
         _WorkspaceSessionArgs,
         _get_session,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-1"},
-                returns="{info, status}",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2837,31 +2273,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "read_workspace_session_messages",
-        (
-            "Read a session's recorded transcript (the messages log): "
-            "``{items, total, offset, limit}``, each item a record "
-            "``{seq, kind, payload, created_at}`` (user_input, "
-            "assistant_token, tool_call, tool_result, done, error, ...). "
-            "Same reader and access rule as ``GET /v1/sessions/{id}/messages`` "
-            "(no ``visible`` fold; a workspace that is not available is "
-            "``not-found`` where REST returns an empty page)."
-        ),
-        (
-            "Use when you need what a session said or did, e.g. to poll "
-            "for its reply with ``after_seq``; not for its lifecycle state "
-            "(use ``get_workspace_session``). Never read "
-            "``.state/sessions/<id>/messages.jsonl`` with "
-            "``read_workspace_file``: raw ``.state`` reads are refused "
-            "unless the caller is an admin. " + ACCESS_NOTE
-        ),
         _SessionMessagesArgs,
         _session_messages,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-1", "after_seq": 4},
-                returns="{items: [records with seq > 4], total, offset, limit}",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -2922,61 +2335,16 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "pause_workspace_session",
-        "Pause a session: a running one finishes the turn it is in and starts no other until it is resumed; an idle or not yet started one is "
-        "paused at once.",
-        (
-            "Use when you want to halt a session without ending it; not to "
-            "resume it (use ``resume_workspace_session``) and not to stop "
-            "the turn it is running (use ``interrupt_workspace_session``). "
-            "The pause is recorded on the session row (the same path as "
-            "``POST /v1/workspaces/{workspace_id}/sessions/{session_id}/pause``), "
-            "so the worker running the session sees it whichever process it "
-            "is in. The answer is the session row: ``status: \"paused\"`` "
-            "when it paused at once (an idle or not yet started session); "
-            "``pause_requested: true`` on a running one, which then never "
-            "runs a turn that has not started (it goes ``paused``) and lets "
-            "a turn in flight finish (or a Stop cut it short), after which it "
-            "rests ``paused`` with ``pause_requested: true`` (an autonomous "
-            "session whose turn ends it still ends), its messages from "
-            "triggers, agents and other sessions held until it is resumed or "
-            "a person messages it. ``type=conflict`` when the session has "
-            "ended, or when its status changed under the call twice (try "
-            "again). " + ACCESS_NOTE
-        ),
         _WorkspaceSessionArgs,
         _pause_workspace_session,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-1"},
-                returns="the session, {status:\"paused\"} or {status:\"running\", pause_requested:true}",
-            ),
-        ],
         required_role="user",
         # interruptible stays True (tests/toolset/test_interruptible_declarations.py): one fenced row write.
     )
     registry[name] = entry
     name, entry = _tool(
         "resume_workspace_session",
-        "Start or resume a session: a paused, waiting or never started one goes running and is queued for its next turn.",
-        (
-            "Use when a paused session should go on, or to start one created "
-            "with ``auto_start: false``; not to pause it (use "
-            "``pause_workspace_session``) and not to send it a message "
-            "(use ``steer_workspace_session``). The same path as ``POST "
-            "/v1/workspaces/{workspace_id}/sessions/{session_id}/resume``. "
-            "The answer is the session row; a session already running is "
-            "answered as it is, with nothing changed. ``type=conflict`` "
-            "when the session has ended, or when its status changed under "
-            "the call twice (try again). " + ACCESS_NOTE
-        ),
         _WorkspaceSessionArgs,
         _resume_workspace_session,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "session_id": "sess-1"},
-                returns="the session, now {status:\"running\"}",
-            ),
-        ],
         required_role="user",
         # The row write, then the enqueue and the claim lease, with no transaction: a cancel between leaves a RUNNING session with no lease
         # (the hazard of the cancel, steer and restart tools above). A Stop waits for the call.
@@ -3101,41 +2469,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "steer_workspace_session",
-        (
-            "Send a user instruction to a session: an idle or "
-            "ended session starts its next turn with it, a busy, parked or "
-            "paused one reads it at its next turn boundary."
-        ),
-        (
-            "Use when you want to redirect a session; not to pause or resume "
-            "it (use pause_workspace_session / resume_workspace_session) and "
-            "not to answer its ask_user unless you are its owner "
-            "(your steer to a non-graph session parked on ask_user answers it; "
-            "any other steer queues and never answers). Returns the session row plus delivery: woken or queued. "
-            "From inside a workspace session it is a message from that "
-            "session: the target sees a user message that starts with "
-            "[from session <your session id> (agent <your agent id>)], and "
-            "the limits of message_session apply (not-found: a session in "
-            "a workspace you hold no access to answers as an unknown id; "
-            "forbidden (you hold less than full access to the target's "
-            "workspace), hop-limit, rate-limited, "
-            "conflict). With no "
-            "calling session (MCP) the caller must hold full access to the "
-            "workspace (type=forbidden), and a session an operator "
-            "cancelled is refused (type=conflict)."
-        ),
         _SteerArgs,
         _steer_session,
-        examples=[
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-1",
-                    "instruction": "Focus on the failing test first.",
-                },
-                returns='the session row plus {delivery: "woken"}',
-            ),
-        ],
         required_role="user",
         interruptible=False,
     )
@@ -3216,45 +2551,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "restart_workspace_session",
-        (
-            "Re-open an ended session and re-invoke it on the same "
-            "workspace. Works for completed and failed sessions "
-            "(ended_reason set); a cancelled one is refused by the tools "
-            "(type=conflict), from a session and with no calling session "
-            "alike: only a person's Restart over REST (POST "
-            "/v1/workspaces/{workspace_id}/sessions/{session_id}/restart) or "
-            "a person's message reopens it. Appends an 'invocation N' divider "
-            "to the same stream and returns the re-armed session. A session whose "
-            "last model call failed on a transport error is NOT ended: it "
-            "rests (status waiting, last_turn_error set) and is continued "
-            "with a new instruction, not restarted."
-        ),
-        (
-            "Use when you want to run an ended session again (optionally "
-            "with new input) without creating a new one; not to steer a "
-            "live session or to continue one that rested after a failed "
-            "model call (use ``steer_workspace_session``). From inside a workspace session the restart is a "
-            "message from that session: input is required, the target sees "
-            "a user message that starts with [from session <your session "
-            "id> (agent <your agent id>)], and the limits of message_session "
-            "apply (not-found: a session in a workspace you hold no access "
-            "to answers as an unknown id; forbidden (you hold less than full "
-            "access to the target's workspace), hop-limit, rate-limited, "
-            "conflict). With no calling session (MCP) the caller must hold "
-            "full access to the workspace (type=forbidden)."
-        ),
         _RestartArgs,
         _restart_session,
-        examples=[
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-1",
-                    "input": "run again with the new config",
-                },
-                returns="the re-armed session {status:\"running\"}",
-            ),
-        ],
         required_role="user",
         interruptible=False,
     )
@@ -3285,25 +2583,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "list_my_sessions",
-        "List the sessions in your own workspace with their state, so you can pick one to message.",
-        (
-            "Use when you need the ids, agents and states of the other sessions in your workspace, for example before message_session; "
-            "not for another workspace (use list_workspace_sessions) and not for one session's transcript "
-            "(use read_workspace_session_messages). Each item says what a parked session waits on (parked_on) and marks your own "
-            "session with self: true."
-        ),
         _ListMySessionsArgs,
         _list_my_sessions,
-        examples=[
-            ToolExample(
-                args={},
-                returns=(
-                    "{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, "
-                    "parent_session_id, last_activity_at, self}], total}"
-                ),
-            ),
-            ToolExample(args={"state": "running", "limit": 10}),
-        ],
         requires_workspace=True,
         required_role="user",
     )
@@ -3331,29 +2612,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "message_session",
-        "Send a message to another session: an idle session starts its next turn with it, a busy one reads it at its next turn boundary.",
-        (
-            "Use when another session's agent should act on something or learn a result; not for large outputs "
-            "(write a file and send its path) and not to answer a session's ask_user (a message is never an answer). "
-            "The target sees a user message that starts with [from session <your session id> (agent <your agent id>)]. "
-            "A graph session gets the raw text and restarts its graph: the message is recorded in its transcript, but the graph never reads it "
-            "(a run takes its input only from the session's stored graph_input). "
-            "Refusals: bad-request (yourself), not-found (a session in a workspace you hold no access to answers exactly as an unknown id), "
-            "forbidden (you hold less than full access to the session's workspace), hop-limit (a chain of 8 messages), "
-            "rate-limited (20 messages per 10 minutes), "
-            "conflict (mode if_idle and the session is busy, or an ended session that cannot reopen)."
-        ),
         _MessageSessionArgs,
         _message_session,
-        examples=[
-            ToolExample(
-                args={"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."},
-                returns=(
-                    '{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}'
-                ),
-            ),
-            ToolExample(args={"session_id": "ses-3", "text": "Pick up the next ticket when you are free.", "mode": "if_idle"}),
-        ],
         requires_workspace=True,
         required_role="user",
         # The delivery (several writes), then the ledger row, then two events, with no transaction: see tests/toolset/test_interruptible_declarations.py.
@@ -3435,31 +2695,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "list_workspace_files",
-        (
-            "List files in a workspace at ``path`` (default: root) "
-            "with pagination. ``recursive=true`` walks the whole tree. "
-            "Each item is a FileEntry (path, kind, size_bytes, "
-            "modified_at). On a very large tree, the walk itself is "
-            "capped for cost - the response then carries "
-            "``truncated: true`` and a ``note``, and ``total`` is a "
-            "lower bound, not necessarily the tree's true size."
-        ),
-        (
-            "Use when browsing a workspace's filesystem; not for one "
-            "entry's metadata (use ``get_workspace_file_info``) or its "
-            "bytes (use ``read_workspace_file``). " + ACCESS_NOTE
-        ),
         _ListFilesArgs,
         _list_files,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1"},
-                returns="page of FileEntry objects at the root",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "src", "recursive": True},
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -3488,22 +2725,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "get_workspace_file_info",
-        "Fetch the FileEntry for a single path (file / dir / symlink).",
-        (
-            "Use when you need one path's metadata (kind, size, mtime); "
-            "not for listing a directory (use ``list_workspace_files``) "
-            "or reading bytes (use ``read_workspace_file``). "
-            "``type=not-found`` when missing; ``type=bad-request`` on "
-            "path-escape attempts. " + ACCESS_NOTE
-        ),
         _WorkspacePathArgs,
         _file_info,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "src/main.py"},
-                returns="the FileEntry",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -3555,29 +2778,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "read_workspace_file",
-        (
-            "Read a workspace file. ``encoding=text`` returns UTF-8 "
-            "decoded content; ``encoding=base64`` returns the raw "
-            "bytes as base64 (use this for binaries). Returns "
-            "``{path, encoding, content, size_bytes}``."
-        ),
-        (
-            "Use when you need a file's bytes; not for its metadata "
-            "(use ``get_workspace_file_info``) or to write it (use "
-            "``write_workspace_file``). " + ACCESS_NOTE
-        ),
         _ReadFileArgs,
         _read_file,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "README.md"},
-                returns="{path, encoding, content, size_bytes}",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "logo.png", "encoding": "base64"},
-                note="use base64 for binary files",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -3605,21 +2807,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "delete_workspace_file",
-        "Delete a file or empty directory in a workspace.",
-        (
-            "Use when removing one path from a workspace; not for "
-            "destroying the whole workspace (use ``delete_workspace``). "
-            "Refuses to delete the workspace root or paths inside "
-            "``.state`` / ``.tmp`` with ``type=bad-request``. " + ACCESS_NOTE
-        ),
         _WorkspacePathArgs,
         _delete_file,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1", "path": "tmp/scratch.txt"},
-                returns="{deleted: true, path: ...}",
-            ),
-        ],
         required_role="user",
         # LocalWorkspace deletes in a thread under the scope lock: cancelling the await would release the lock while the
         # thread still deletes (the hazard of the write and edit tools). A Stop waits for the call.
@@ -3663,38 +2852,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "write_workspace_file",
-        (
-            "Replace (or create) a workspace file. ``encoding=text`` "
-            "UTF-8 encodes the content; ``encoding=base64`` decodes the "
-            "content first. Creates parent directories as needed."
-        ),
-        (
-            "Use when creating or overwriting file content; not for "
-            "reading it (use ``read_workspace_file``). Refuses to "
-            "overwrite a directory or write inside reserved ``.state`` "
-            "/ ``.tmp`` trees. " + ACCESS_NOTE
-        ),
         _WriteFileArgs,
         _write_file,
-        examples=[
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "path": "notes.txt",
-                    "content": "hello world",
-                },
-                returns="{path, size_bytes}",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "path": "logo.png",
-                    "content": "iVBORw0KGgo=",
-                    "encoding": "base64",
-                },
-                note="base64 content is decoded to raw bytes",
-            ),
-        ],
         required_role="user",
         interruptible=False,   # a thread write under the scope lock, as for delete_workspace_file above
     )
@@ -3727,26 +2886,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "get_workspace_log",
-        (
-            "Fetch up to ``limit`` recent commits from the workspace's "
-            "``.state`` git repo, newest first. Each commit carries the "
-            "parsed ``X-Primer-*`` trailers (workspace, session, agent, "
-            "op, tool, call) for structured rendering."
-        ),
-        (
-            "Use when you need the workspace's state-repo history; not "
-            "for a session's lifecycle state (use "
-            "``get_workspace_session``). " + ACCESS_NOTE
-        ),
         _LogArgs,
         _get_log,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1"},
-                returns="{commits: [CommitInfo, ...]}",
-            ),
-            ToolExample(args={"workspace_id": "ws-1", "limit": 10}),
-        ],
         required_role="user",
     )
     registry[name] = entry
@@ -3859,55 +3000,8 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "workspace_tap",
-        (
-            "Drain tap events (user input, assistant tokens, tool calls / "
-            "results, lifecycle) for every in-scope session in a "
-            "workspace since the last cursor, then advance it. Returns "
-            "``{events: [TapEvent...], next_cursor}``. Resume the next "
-            "drain by passing ``next_cursor`` back as ``cursor`` — the "
-            "per-event ``cursor`` field is a placeholder, NOT the resume "
-            "token. ``wait_seconds`` enables a bounded long-poll when the "
-            "drain would otherwise be empty. A workspace-wide drain that "
-            "``limit`` does not cut stamps a watermark into ``next_cursor``; "
-            "a later drain skips ENDED sessions that ended at or before it, "
-            "because the drain that set the watermark read their logs to the "
-            "end. Scoped drains (a ``sessions`` filter) never set or rely on "
-            "it."
-        ),
-        (
-            "Use when polling a workspace's activity from outside an agent "
-            "loop (the request/response analogue of the SSE tap stream). "
-            "Page with ``next_cursor``; an empty ``events`` with the same "
-            "``next_cursor`` means nothing new. Not for one session's "
-            "lifecycle state (use ``get_workspace_session``). " + ACCESS_NOTE
-        ),
         _WorkspaceTapArgs,
         _workspace_tap,
-        examples=[
-            ToolExample(
-                args={"workspace_id": "ws-1"},
-                returns="{events: [...], next_cursor: \"<token>\"}",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "cursor": "<prev next_cursor>"},
-                note="resume from a prior drain — only newer events return",
-            ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "selector": {
-                        "events": {
-                            "left": {"kind": "field", "name": "class"},
-                            "op": "=",
-                            "right": {"kind": "value", "value": "tool_call"},
-                        }
-                    },
-                    "limit": 50,
-                    "wait_seconds": 5,
-                },
-                note="filter to tool_call events; long-poll up to 5s",
-            ),
-        ],
         required_role="user",
     )
     registry[name] = entry
