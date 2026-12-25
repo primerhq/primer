@@ -466,7 +466,7 @@ class PostgresScheduler(Scheduler):
     # ---- Metrics --------------------------------------------------------
 
     def metrics_snapshot(self) -> dict[str, Any]:
-        """Process-local scheduler counters. See spec §14.
+        """Process-local scheduler counters.
 
         Sync-only (the ABC contract). DB-derived gauges -- session
         counts by status, runnable queue depth, lease expirations -- are
@@ -483,7 +483,7 @@ class PostgresScheduler(Scheduler):
 
     async def metrics_db_snapshot(self) -> dict[str, Any]:
         """Async companion to :meth:`metrics_snapshot` for DB-side
-        aggregates. See spec §14. Sessions by status (cached for :data:`STATUS_COUNT_TTL_SECONDS`)."""
+        aggregates. Sessions by status (cached for :data:`STATUS_COUNT_TTL_SECONDS`)."""
         now = self._clock()
         if self._status_counts is not None and self._status_counts[0] > now:
             return {"primer_sessions_active": dict(self._status_counts[1])}

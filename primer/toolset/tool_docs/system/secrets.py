@@ -1,4 +1,4 @@
-"""The ``system`` toolset's secret area: the four curated secret tools (task 1.3).
+"""The ``system`` toolset's secret area: the four curated secret tools.
 
 ``list_secrets``, ``create_secret``, ``update_secret`` and ``delete_secret``.
 The value is write-only (a plaintext write is sealed before storage and no

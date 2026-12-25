@@ -866,7 +866,7 @@ provider_registry: Any | None = None,
         return json.loads(data.decode("utf-8"))
 
     async def _load_persisted_state(self) -> dict | None:
-        """The base invoke's reclaim-resume read (review 2026-11-23, 6.2): this state subtree's ``state.json`` when THIS
+        """The base invoke's reclaim-resume read: this state subtree's ``state.json`` when THIS
         run wrote it (its ``run_id`` is the executor's), else ``None`` and the run starts fresh.
         """
         state = await self.load_state()

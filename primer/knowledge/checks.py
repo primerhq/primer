@@ -122,7 +122,7 @@ GIT_COLLECTION_READ_ONLY = "git_collection_read_only"
 
 
 def git_read_only_message() -> str:
-    """The spec 3.2 message, verbatim."""
+    """The one wording of the refusal."""
     return "this collection mirrors a git repository and is read-only"
 
 

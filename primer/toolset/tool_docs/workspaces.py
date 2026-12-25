@@ -51,8 +51,8 @@ _KINDS_NOTE = (
     "must be one the machine offers. "
 )
 
-#: Which template field a provider reads, who may set it, and the limits
-#: (platform revamp 2026-10, plan 08 task 8): appended to the ``when`` of both
+#: Which template field a provider reads, who may set it, and the limits.
+#: They are appended to the ``when`` of both
 #: template tools. The numbers and names are f-stringed from the constants the
 #: server enforces, so a limit that moves moves the text with it.
 _PROVIDER_NOTES = (

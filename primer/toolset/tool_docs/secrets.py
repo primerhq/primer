@@ -1,4 +1,4 @@
-"""The docs for the generated ``secrets`` route toolset (task 1.3).
+"""The docs for the generated ``secrets`` route toolset.
 
 The four generated operations of the ``/v1/secrets`` surface: ``find``,
 ``get`` (the row reads; the value is write-only, so they serve the mask and

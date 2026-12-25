@@ -8,7 +8,7 @@ Every doc is written from the handlers in ``primer/toolset/_system_crud.py``,
 descriptors in ``primer/toolset/system.py``): the returns are the bodies the
 handlers answer, and the errors are the ``error_type`` values the handlers
 stamp. A toolset row the caller holds no level on answers exactly like a
-missing one (access spec 9); a level below the one a tool needs answers
+missing one; a level below the one a tool needs answers
 forbidden. The example args validate against the live args_schemas at
 catalogue build.
 """

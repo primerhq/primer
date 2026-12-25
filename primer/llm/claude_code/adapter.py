@@ -347,7 +347,7 @@ class ClaudeCodeLLM(LLM):
                                                         RuntimeError(ev.message or ""), self._provider,
                                                     )
                                                 elif err is None:
-                                                    # Spec 6.6: even the pre-event
+                                                    # Even the pre-event
                                                     # failure message is scrubbed.
                                                     err = describe_failure(
                                                         ProviderError(
@@ -634,7 +634,7 @@ class ClaudeCodeLLM(LLM):
                 _metrics.llm_failure_total.labels(kind, type(exc).__name__).inc()
                 raise
             finally:
-                # Spec 6.8: after the kill, the CLI's messaging socket is
+                # After the kill, the CLI's messaging socket is
                 # removed (best effort); nothing else on this path awaits.
                 _remove_cli_socket(messaging_socket_path)
                 span.set_attribute("llm.usage.tokens_in", tokens_in)

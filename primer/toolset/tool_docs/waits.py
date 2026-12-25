@@ -1,7 +1,6 @@
 """The docs for the ``waits`` toolset: the session's stored waits (the twins of
 GET /v1/sessions/{session_id}/waits and
-POST /v1/sessions/{session_id}/waits/{wait_id}/cancel, non-blocking waits
-Task 5).
+POST /v1/sessions/{session_id}/waits/{wait_id}/cancel).
 
 Each doc is written from the routes in ``primer/api/routers/waits.py``
 and what they call: a success is the route's JSON response body, and a

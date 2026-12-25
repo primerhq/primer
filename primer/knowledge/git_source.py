@@ -445,7 +445,7 @@ class GitCollectionSyncer:
             token = await self._resolve_secret(source, secrets)
             commit = await self._clone_or_fetch(source, collection_id, token)
             if source.layout == "wiki":
-                # The wiki layout does not map files itself (task 3.2 step B): the fetched
+                # The wiki layout does not map files itself: the fetched
                 # tree rebuilds the collection the way the boot does; the caller records
                 # the state exactly as a files-layout sync does.
                 report = await self._sync_wiki_layout(collection_id, source, commit)
@@ -547,7 +547,7 @@ class GitCollectionSyncer:
         if source is None:
             raise BadRequestError(f"collection {collection_id!r} has no source to push")
         if source.layout == "wiki":
-            # Second guard after the model's (task 3.2 step B): a stored row the validator
+            # Second guard after the model's: a stored row the validator
             # no longer allows (written by an older build) still refuses here, naming why.
             raise BadRequestError(
                 f"collection {collection_id!r}: push is not yet supported for the wiki layout"
@@ -877,7 +877,7 @@ class GitCollectionSyncer:
                 continue
             doc_path_peek = _document_path(rel)
             if doc_path_peek and _is_reserved(source, doc_path_peek):
-                # a reserved document (the platform's own, spec 4.2): it is never
+                # a reserved document (the platform's own): it is never
                 # imported, so the apply below neither rewrites nor deletes it.
                 skipped.append(rel)
                 logger.info(

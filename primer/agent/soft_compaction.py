@@ -395,7 +395,7 @@ def compose_guards(*guards) -> "PromptGuard":
     return _ComposedGuard(guards)
 
 
-# ---- Run-turn wiring (compaction controls, task 5) --------------------------
+# ---- Run-turn wiring -----------------------------------------------------
 
 
 def anchor_stream(

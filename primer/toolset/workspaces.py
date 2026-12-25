@@ -255,7 +255,7 @@ async def _refuse_reserved_read(
 
 
 def _refuse_non_admin(fields: list[str], ctx: ToolContext | None) -> ToolCallResult | None:
-    """The REST rule on admin-only template fields (security review 2026-10-08): refuse a non-admin that writes them."""
+    """The REST rule on admin-only template fields: refuse a non-admin that writes them."""
     if fields and not _caller_is_admin(ctx):
         return _err(refusal_message(fields), error_type="forbidden")
     return None
