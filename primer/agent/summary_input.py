@@ -93,7 +93,8 @@ class SummaryInputUnreachable(Exception):
 @dataclass(frozen=True)
 class SummariserSizing:
     """How much the summariser's retry may read: ``goal`` tokens when one call can read the head, in chunks of
-    ``chunk_tokens`` (at most ``max_chunks`` of them) when it has to be folded."""
+    ``chunk_tokens`` when it has to be folded.
+    """
 
     goal: int
     chunk_tokens: int
@@ -213,9 +214,9 @@ def _shed_results(
 
 
 def _shrink_part(part: Part, drop_tokens: int) -> Part:
-    """``part`` with about ``drop_tokens`` taken out of its largest string (media becomes a text placeholder);
-    the same part when it cannot be made smaller. The cut's own marker is inside what is kept, so the part
-    really loses that much."""
+    """``part`` with about ``drop_tokens`` taken out of its largest string (media becomes a text placeholder); the same
+    part when it cannot be smaller.
+    """
     drop_chars = drop_tokens * 4
     if isinstance(part, TextPart):
         return part.model_copy(update={"text": _cut_text(part.text, max(FLOOR_PART_TOKENS * 4, len(part.text) - drop_chars))})

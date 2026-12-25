@@ -127,10 +127,10 @@ def _outcome(task: asyncio.Task, interrupt: asyncio.Event, *, stopped_first: boo
 
 
 async def _unwind_after_a_hard_cancel(task: asyncio.Task, name: str, scope: CallScope) -> None:
-    """The turn task itself is being cancelled: cancel the call and give it a short, SHIELDED wait so its cleanup has run
-    (an exec's process-group kill) before the cancellation leaves. A second cancel during the wait is not held up. A call
-    that still has not gone is abandoned like on the Stop path (the same scope), so a subagent that carries on cannot
-    write to the log after the cancelled turn's terminal record."""
+    """The turn task itself is being cancelled: cancel the call and give it a short, SHIELDED wait so its cleanup has
+    run before the cancellation leaves. A second cancel during the wait is not held up. A call that still has not gone
+    is abandoned like on the Stop path, so a subagent that carries on cannot write to the log after the cancelled turn.
+    """
     if not task.done():
         task.cancel()
     try:
