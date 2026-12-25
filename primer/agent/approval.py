@@ -1,9 +1,8 @@
-"""Approval gate: resolver + context + verdict + evaluator. The
-:class:`ApprovalResolver` is the cached lookup interface threaded into
-:class:`primer.agent.tool_manager.ToolExecutionManager`;
-:func:`evaluate_approval_gate` dispatches by ``ApprovalType`` to the required / Rego / LLM judge backends. All failure
-modes inside the gate fail CLOSED: an unhealthy judge or a broken Rego policy produces ``ApprovalVerdict(required=True,
-reason=<diagnostic>)`` so a sensitive call never slips through silently.
+"""Approval gate: resolver + context + verdict + evaluator. The :class:`ApprovalResolver` is the cached lookup interface
+threaded into :class:`primer.agent.tool_manager.ToolExecutionManager`; :func:`evaluate_approval_gate` dispatches by
+``ApprovalType`` to the required / Rego / LLM judge backends. All failure modes inside the gate fail CLOSED: an
+unhealthy judge or a broken Rego policy produces ``ApprovalVerdict(required=True, reason=<diagnostic>)`` so a sensitive
+call never slips through silently.
 """
 
 from __future__ import annotations
