@@ -1,11 +1,8 @@
-"""Token use and refresh that is safe across server processes (plan 07, Task 8; master Review Focus 3; plan Review Focus 1 and 4).
+"""Token use and refresh that is safe across server processes.
 
-Many authorization servers rotate refresh tokens: a refresh token works ONCE. Two processes that refresh the same toolset at once would spend it twice,
-and the loser would sign the toolset out for no reason. The service refreshes under a lease taken by compare-and-set on the token row, so one process
-exchanges while the others wait for its answer; the stored refresh token is always the newest one.
-
-Against the hermetic mock (which rotates refresh tokens and refuses a reused one), over the in-memory storage fake, with a clock the test moves. Two
-services on one storage are two server processes. The Postgres twin, with two connection pools, is ``tests/storage/test_mcp_oauth_refresh_race_live.py``.
+Many authorization servers rotate refresh tokens: a refresh token works ONCE. The service refreshes under a lease taken by
+compare-and-set on the token row, so one process exchanges while the others wait for its answer. The Postgres twin is
+``tests/storage/test_mcp_oauth_refresh_race_live.py``.
 """
 
 from __future__ import annotations

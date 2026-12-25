@@ -1,17 +1,6 @@
 """``system__reset_prime_instructions``: rewrite prime's agents.md with the shipped version.
 
-The admin tool twin of ``POST /v1/setup/reset_prime_instructions``. It takes no arguments: the file is always ``agents.md`` in the
-default workspace, and the bytes are always the platform's (``shipped_prime_agents_md``), never the caller's.
-
-Who may call it:
-
-* the run's role must be admin (``required_role="admin"``; the tool manager, ``system__call_tool`` and the MCP endpoint all enforce it);
-* the caller's person must hold full on the default workspace (prime) (access-control P2 T6: a session's reach no longer decides this,
-  and a call with no calling session is checked as the MCP token's user). Which workspace the calling session runs in is no part of
-  the rule; a run with no recorded initiator names no person and holds no level.
-
-It ships ungated (no default approval policy): it can write nothing but the platform's own text, which any run with full on prime
-can already write over with ``workspaces::write_workspace_file``.
+The admin tool twin of ``POST /v1/setup/reset_prime_instructions``. It takes no arguments: the file is always ``agents.md`` in the default workspace, and the bytes are always the platform's. The run's role must be admin and the caller's person must hold full on the default workspace.
 """
 
 from __future__ import annotations

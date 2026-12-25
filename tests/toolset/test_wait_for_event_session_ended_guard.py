@@ -1,16 +1,6 @@
 """wait_for_event refuses session.ended on a session that cannot end.
 
-An interactive session never ends by itself (studio-agents-interact 8.1: it
-stays alive after a clean turn so the user can keep chatting), so a wait
-whose ONLY wake is one such session's end can never fire: it would park
-until its timeout for nothing. The handler refuses it before anything is
-stored, with a validation-error naming session.replied, the event that CAN
-wake it. What the guard leaves alone: an autonomous session (a graph
-binding, or an explicit self-driving loop), a session that already ended,
-a wait on several event types (one of which CAN fire), and a
-session.ended wait that names no session. A session the caller's person
-may not read is left to today's behaviour: the dispatcher re-checks access
-at delivery.
+An interactive session never ends by itself, so a wait whose ONLY wake is one such session's end can never fire. The handler refuses it before anything is stored, with a validation-error naming session.replied, the event that CAN wake it.
 """
 
 from __future__ import annotations

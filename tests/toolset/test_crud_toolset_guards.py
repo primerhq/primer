@@ -2,7 +2,7 @@
 
 ``build_crud_toolset`` re-homes ``create_/update_`` for agents and graphs from the generic factory
 (:func:`primer.toolset._system_crud._crud_tools_for`) under the builder's scope. The factory's default is NO guards, so a caller has
-to pass them: the system toolset does (task 01a111d1, D5 phase 1), and this toolset has to as well, or a builder can create or delete
+to pass them: the system toolset does, and this toolset has to as well, or a builder can create or delete
 a row through a scope the system toolset's own guards do not cover. Only create and update are exposed here (no delete), so those are
 the two verbs pinned.
 

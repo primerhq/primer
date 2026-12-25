@@ -1,4 +1,4 @@
-"""The MCP tool-list cache (perf plan Task 8, finding M3): a turn no longer re-lists a remote toolset it listed moments ago.
+"""The MCP tool-list cache: a turn no longer re-lists a remote toolset it listed moments ago.
 
 The tool manager is rebuilt every turn, so its catalogue lives one turn; every turn paid a handshake and ``tools/list`` per MCP toolset, and a dead
 server cost the full listing timeout every turn. The provider is cached per toolset, so it now keeps the listing: keyed by the person (the listing

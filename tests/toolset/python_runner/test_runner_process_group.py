@@ -1,16 +1,7 @@
 """The local python runner kills the shim's whole PROCESS GROUP on a timeout and on a cancel.
 
-Before, a CANCEL (the hard Cancel, a server shutdown, and the Stop's tool-cancel to come) killed nothing: the ``wait_for``
-that enforced the wall clock was gone, so a tool blocked in ``sleep`` (RLIMIT_CPU only stops CPU-bound work) ran on
-unbounded. And a timeout killed only the shim, so anything the shim had started outlived it.
-
-The shim now starts in its own session and a timeout or a cancel SIGKILLs that group. As for ``exec``, a process
-DELIBERATELY detached into its own session (``setsid``, what a daemon does) is outside the group and survives; nothing is
-killed when the shim finishes.
-
-Two kinds of test. The REAL shim covers the cancel (the tool writes its own pid, then sleeps). The hardened shim cannot
-start subprocesses where seccomp is available (it denies ``fork`` and ``execve``), so the grandchild and the detach cases
-swap the runner's argv for a shell that does fork: what is under test there is the runner's process handling, not the shim.
+Before, a CANCEL killed nothing and a timeout killed only the shim, so anything the shim had started outlived it. The shim now
+starts in its own session and a timeout or a cancel SIGKILLs that group; a process deliberately detached into its own session survives.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Part 3 Task 106 (GS-2, ruling D17): a python tool runs under Landlock where the kernel has it, and says `rlimit-only` where it does not.
+"""A python tool runs under Landlock where the kernel has it, and says `rlimit-only` where it does not.
 
 Characterization tests run at every isolation level and pass before and after. The Landlock asserts skip cleanly on a kernel without it.
 """

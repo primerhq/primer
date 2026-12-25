@@ -1,4 +1,4 @@
-"""The diagnostics toolset (spec 5.1 to 5.5, plan Task 7).
+"""The diagnostics toolset.
 
 Every tool is admin-only; the read tools are read_only and the write tools
 ship an approval gate in ``admin_gates.ADMIN_GATES``. The buffer-backed

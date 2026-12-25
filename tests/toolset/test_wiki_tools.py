@@ -1,6 +1,6 @@
 """wiki_read and wiki_search, the agent's eyes and ears on the platform wiki.
 
-The system collection is seeded with the Task 11 fixture tree (the hand-written
+The system collection is seeded with the fixture tree (the hand-written
 pages, the generated reference layer, the live map), then the system toolset is
 built over a registry stand-in whose ``get_toolset("collections")`` answers with
 the real collections toolset, so ``wiki_search`` runs the real collections
@@ -36,7 +36,7 @@ from tests.knowledge.test_system_collection_wiki import (
 USER = caller("user")
 
 # A page with headings, for the partial reads wiki_read gained in runbooks
-# task 2. The stored body opens with the summary line, then the '# Parts
+# The stored body opens with the summary line, then the '# Parts
 # page' heading, so the line numbers in the tests below count the summary
 # line as line 1. The long run of a's ending on a
 # non-matching character is what an over-budget pattern test can choke on:
@@ -67,7 +67,7 @@ _PARTS_PAGE = (
     f"{_A_LINE}\n"
 )
 
-# The Task 11 fixture tree, with one distinctive fulltext word added to the
+# The fixture tree, with one distinctive fulltext word added to the
 # calling-tools page so a search can find it by a word it alone holds.
 FILES: dict[str, str] = {
     **WIKI_FILES,

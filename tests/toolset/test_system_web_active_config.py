@@ -1,16 +1,6 @@
-"""The four ``system`` tools that read and set where web searches and page fetches go (platform revamp 04, Task 2).
+"""The four ``system`` tools that read and set where web searches and page fetches go.
 
-``get_web_search_active_config`` / ``set_web_search_active_config`` and ``get_web_fetch_active_config`` /
-``set_web_fetch_active_config`` are the tool twins of ``GET`` / ``PUT /v1/web_search_active_config`` and
-``/v1/web_fetch_active_config``: admin-only like the routes, and a set runs the route's own check and write
-(``primer/web_search/active_config.py``, ``primer/web_fetch/active_config.py``), so it refuses what the route refuses, in the
-route's words, and stores nothing then. A get also lists the provider ids a set may name.
-
-The set tools do not drop the services' active-config cache (it is local to one process; a tool may run in another), so their
-descriptions promise the change within 5 seconds: the last test ties that promise to the services' cache TTL.
-
-Run through the real system toolset on a real sqlite store (the ``world`` fixture of ``test_system_crud_guards``), seeded as the
-lifespan seeds it.
+They are the tool twins of the active-config routes: admin-only like the routes, and a set runs the route's own check and write. Run through the real system toolset on a real sqlite store, seeded as the lifespan seeds it.
 """
 
 from __future__ import annotations

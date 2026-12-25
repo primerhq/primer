@@ -1,12 +1,6 @@
-"""The system CRUD tools run the pre-create / pre-update validators the REST routers run (task 01a111d1, D5 phase 2b).
+"""The system CRUD tools run the pre-create / pre-update validators the REST routers run.
 
-The routers attach per-entity validators to ``make_crud_router`` (``on_pre_create`` / ``on_pre_update``); the generic
-``create_`` / ``update_<entity>`` tools stored what those validators refuse (reproduced on a real sqlite store through the real
-toolset). Each validator is now ONE shared function over ``(entity, storage_provider)`` that raises a domain error; the REST hook
-re-raises exactly what it raised before (the REST tests are unchanged) and the tool maps it to a typed error: ``conflict`` for a
-uniqueness clash, ``validation-error`` (naming the field) for a body that is well formed but semantically refused.
-
-One class per entity, in the order the plan ranked them: tool-approval policies first.
+Each validator is now ONE shared function over ``(entity, storage_provider)`` that raises a domain error; the tool maps it to a typed error: ``conflict`` for a uniqueness clash, ``validation-error`` (naming the field) for a body that is well formed but semantically refused.
 """
 
 from __future__ import annotations

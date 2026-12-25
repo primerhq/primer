@@ -1,4 +1,4 @@
-"""Phase 3 security review findings on triggers (access-control P3 SEC 3, 6, 7): ports of the reviewer's probes, asserting the SAFE behaviour.
+"""Ports of security probes on triggers, asserting the SAFE behaviour.
 
 * A webhook trigger's token and HMAC secret are changed by an OWNER only (a full grantee may save the rest).
 * A fire is refused when the trigger's run-as owner no longer holds FULL on it, or the subscription's owner no longer holds READ on it.

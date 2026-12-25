@@ -1,4 +1,4 @@
-"""The system secret tools: write-only values, one name per install (task 1.3, spec 2.1).
+"""The system secret tools: write-only values, one name per install.
 
 The surface is ``list_secrets`` / ``create_secret`` / ``update_secret`` / ``delete_secret``
 (a row's value is never a read payload, so there is no ``get_secret`` or ``find_secrets``).

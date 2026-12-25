@@ -1,4 +1,4 @@
-"""The trigger tools record the caller's identity as the owner (security review A-20, ticket 01a16ee4).
+"""The trigger tools record the caller's identity as the owner.
 
 A fired run is ranked by its owner, so a run that creates or re-saves a trigger or subscription through a tool stamps
 ``ctx.initiated_by`` as the owner, the same way the REST routes stamp the request's actor. The MCP endpoint's own call (no

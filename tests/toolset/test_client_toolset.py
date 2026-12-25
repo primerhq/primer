@@ -1,4 +1,4 @@
-"""The server-defined client toolset (S3 spec sections 4 and 5).
+"""The server-defined client toolset.
 
 v1 vocabulary is open_file only, declared notifying, versioned with the
 console. No schema ever travels from the browser.

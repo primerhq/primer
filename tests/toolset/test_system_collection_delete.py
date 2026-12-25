@@ -1,4 +1,4 @@
-"""The system ``delete_collection`` tool deletes what the collection owns, as ``DELETE /v1/collections/{id}`` does (ticket 01a1131f "F").
+"""The system ``delete_collection`` tool deletes what the collection owns, as ``DELETE /v1/collections/{id}`` does.
 
 The tool half of ``tests/api/test_collection_delete_cascades.py``; the semantics are the same and are explained there. The tool used to
 remove only the collection row (RUN on real sqlite, D3 probe scenario F): ``list_documents`` still listed every document, the content rows

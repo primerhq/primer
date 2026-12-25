@@ -1,15 +1,6 @@
-"""The workspaces toolset's provider and template tools carry the REST routers' guards (task 01a111d1, D5 phase 1, item b).
+"""The workspaces toolset's provider and template tools carry the REST routers' guards.
 
-The REST workspace routers refuse the reserved bootstrap rows (the ``local`` provider, the reserved templates) and refuse to delete a
-provider a template or a workspace still references (a BDD pass found a deleted provider answering 204 and leaving every dependent
-workspace unable to open a session). The toolset's create / update / delete handlers had neither, so an agent could delete the
-reserved ``local`` provider or a provider in use. Pinned here, on a real sqlite store through the real toolset:
-
-* a reserved id cannot be created (conflict), updated or deleted (forbidden; the delete holds even when no row exists);
-* a provider referenced by a template or a workspace cannot be deleted (conflict);
-* a template a workspace was made from can be deleted because the workspace
-  keeps the create-time template snapshot used for re-attachment;
-* a template that holds admin-only settings keeps its independent role guard.
+The toolset's create / update / delete handlers had neither the reserved-row refusal nor the reference guard, so an agent could delete the reserved ``local`` provider or a provider in use. Pinned here, on a real sqlite store through the real toolset: a reserved id cannot be created, updated or deleted; a provider referenced by a template or a workspace cannot be deleted.
 """
 
 from __future__ import annotations

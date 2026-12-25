@@ -1,12 +1,6 @@
-"""The system ``create_toolset`` / ``update_toolset`` tools: a python toolset is admin-only, and a caller below admin cannot repoint a
-toolset at a new endpoint while its stored secrets ride along (security sweep AUTHZ-01, SSRF-01, SSRF-02, SEC-02; the tool half of
-``tests/api/test_toolset_write_privilege.py``).
+"""The system ``create_toolset`` / ``update_toolset`` tools: a python toolset is admin-only, and a caller below admin cannot repoint a toolset at a new endpoint while its stored secrets ride along.
 
-A python toolset's source runs on the server host (LocalHardenedRunner), so creating or changing one is the same class of power as a
-stdio MCP toolset: either side of an update counts, as for stdio (``toolset_admin_reason``). A secret the caller sends back masked is
-restored from the stored row (``preserve_masked_secrets``); when the same update changes the URL or the OAuth endpoints, that would
-hand the stored headers / client secret to a server of the caller's choosing, so a caller below admin must re-enter the secrets; and the stored secrets are
-kept only for the same origin (scheme, host, port) whoever calls, so an admin who moves the host re-enters them too.
+A python toolset's source runs on the server host, so creating or changing one is the same class of power as a stdio MCP toolset. The stored secrets are kept only for the same origin (scheme, host, port) whoever calls.
 """
 
 from __future__ import annotations

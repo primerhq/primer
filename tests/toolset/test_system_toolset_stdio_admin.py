@@ -1,11 +1,6 @@
-"""The system ``create_toolset`` / ``update_toolset`` tools refuse an MCP ``stdio`` toolset unless the CALLER is an admin
-(architecture review A-02, the tool half of ``tests/api/test_toolset_stdio_admin.py``).
+"""The system ``create_toolset`` / ``update_toolset`` tools refuse an MCP ``stdio`` toolset unless the CALLER is an admin.
 
-The tools are declared ``required_role="user"`` (so an agent can author http / python toolsets), and the tool manager's floor only
-compares that static role. A stdio toolset launches a command on the server host, so the handler checks the caller itself: the
-run's ``initiated_by`` (``ToolContext``) must satisfy ``admin`` under the same predicate the floor uses (``primer.authz._role_allows``:
-an admin, or the ``system`` internal actor; a ``trigger``-typed run is ranked by its role, security review A-20). A call that carries no identity (the MCP endpoint hands handlers none)
-fails closed for stdio and is unchanged for everything else.
+The tools are declared ``required_role="user"`` and the tool manager's floor only compares that static role. A stdio toolset launches a command on the server host, so the handler checks the caller itself. A call that carries no identity fails closed for stdio.
 """
 
 from __future__ import annotations

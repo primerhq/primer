@@ -1,20 +1,8 @@
-"""An approval policy gates a tool whichever spelling of its toolset id a call uses (pivot P1 follow-up, security).
+"""An approval policy gates a tool whichever spelling of its toolset id a call uses.
 
-Four built-in toolsets lost an underscore prefix (``_system`` is now ``system``) and the registry still resolves the old id to the same provider
-(``canonical_toolset_id``), so ``call_tool(toolset_id="_system", ...)`` runs the very tool ``call_tool(toolset_id="system", ...)`` does. ``call_tool`` looked the
-approval policy up under the id it was SPELLED with: a policy on ``system::list_llm_providers`` parked the second call and let the first run ungated (a reviewer
-reproduced exactly that). The same held for an agent whose ``tools`` list, or a graph ``tool_call`` node whose ``tool_id``, carries the old prefix (the tool manager
-keys the gate on the toolset id as written), and for a policy written FOR the old id (``ToolApprovalPolicy.toolset_id`` takes any string, and its field description
-names the underscore ids) against a call spelled the new way.
-
-For every alias the registry accepts (the table is READ, and a test fails when a new alias has no tool here to call):
-
-* the reviewer's repro, exactly;
-* ``call_tool``: a policy on the current id gates a call spelled either way, and a policy stored under the retired id gates it too; the park names the CURRENT id (the
-  card, the audit record and the resume read it); a gated call with no session behind it fails closed; the policy's own Rego sees the current id;
-* the tool manager (an agent whose tools name the toolset by either id, with the policy under either), which a graph ``tool_call`` node dispatches through
-  (tests/graph/test_workspace_executor.py);
-* ``describe_tool`` reports the same gate whichever spelling it is asked for (tests/toolset/test_describe_tool.py).
+Four built-in toolsets lost an underscore prefix and the registry still resolves the old id to the same provider. ``call_tool``
+looked the approval policy up under the id it was SPELLED with: a policy on the current id could be bypassed by calling under
+the retired id.
 """
 
 from __future__ import annotations

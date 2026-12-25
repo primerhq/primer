@@ -1,10 +1,6 @@
-"""The steer, restart, cancel and resume tools called with no calling session obey the person's ACCESS rule (access-control P2 T6, where the G7-06 rank rule lived).
+"""The steer, restart, cancel and resume tools called with no calling session obey the person's ACCESS rule.
 
-With no calling session the caller is a person or an API client: the MCP endpoint dispatches with no ToolContext and the request's actor on
-``current_actor``; a context with no session carries its run's ``initiated_by``. Those calls used to drive a session only when the caller ranked at
-least as high as its creator (``primer.authz.may_drive``). The caller's person must now hold FULL on the named workspace: a workspace it holds no
-level on answers exactly as one that does not exist (``type=not-found``), and nothing is written. The session's recorded creator is no longer
-consulted. Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
+With no calling session the caller is a person or an API client. The caller's person must hold FULL on the named workspace: a workspace it holds no level on answers ``type=not-found``, and nothing is written. Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
 """
 
 from __future__ import annotations

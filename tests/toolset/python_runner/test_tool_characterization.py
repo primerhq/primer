@@ -1,4 +1,4 @@
-"""Characterization of a representative python toolset, pinned before the shim hardening (Part 3 Task 105).
+"""Characterization of a representative python toolset, pinned before the shim hardening.
 
 Each case is an existing toolset shape; the exact output and error text must not move when the shim's seccomp filter,
 output handling or stdout wiring changes: a pure function, JSON in and out, a raising tool, a timeout, a memory-limit

@@ -1,10 +1,8 @@
-"""A run whose principal is not an admin may not put a regular expression in ``ask_user``'s ``response_schema`` (pivot P1, security re-review of #764).
+"""A run whose principal is not an admin may not put a regular expression in ``ask_user``'s ``response_schema``.
 
-``ask_user`` is role user, and its ``response_schema`` is the agent's. ``POST /v1/sessions/{id}/ask_user/respond`` validates the answer against it
-with jsonschema, synchronously in the API process's event loop, where ``pattern`` and ``patternProperties`` run as Python ``re``: a catastrophic
-pattern (``(a+)+$``) and one crafted answer would stall that loop for every user. So a non-admin run is refused ``type=forbidden`` BEFORE it parks
-when either keyword appears anywhere in the schema: under every keyword that applies a subschema, and under any other key too, because a
-``$ref`` can point at any location of the document. Admin and system runs are unaffected, and so is every other keyword.
+``POST /v1/sessions/{id}/ask_user/respond`` validates the answer with jsonschema in the API process's event loop, where a
+catastrophic pattern would stall that loop for every user. A non-admin run is refused ``type=forbidden`` BEFORE it parks when
+``pattern`` or ``patternProperties`` appears anywhere in the schema.
 """
 
 from __future__ import annotations

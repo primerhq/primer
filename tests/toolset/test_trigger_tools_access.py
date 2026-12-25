@@ -1,4 +1,4 @@
-"""The trigger tools act with the person's access (access-control plan P3 Task 4, Decisions 3 and 4).
+"""The trigger tools act with the person's access.
 
 The same levels as the REST routes: read lists and gets a trigger and its subscriptions; full updates, fires now and manages
 subscriptions; owner deletes and shares. A trigger the caller cannot read answers ``type=trigger_not_found`` (as an unknown
@@ -211,7 +211,7 @@ BIND_TID, BIND_SID = "tr-bind", "sb-bind"
 
 @pytest_asyncio.fixture
 async def bindings(env):
-    """A channel trigger on a public channel (Task 5's channel READ passes for everyone), shared like tr-1, with one binding."""
+    """A channel trigger on a public channel, shared like tr-1, with one binding."""
     from primer.model.channel import Channel
     from primer.toolset.system import build_system_toolset
     from tests.toolset.test_wiki_tools import _Registry

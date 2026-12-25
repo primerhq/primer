@@ -1,4 +1,4 @@
-"""A client-credentials toolset's token endpoint is an OAuth endpoint like its redirect URI and its resource (plan 07, Task 3).
+"""A client-credentials toolset's token endpoint is an OAuth endpoint like its redirect URI and its resource.
 
 The client secret is sent to the token endpoint, so an update that moves the endpoint while the secret rides along masked would hand the stored secret to
 a server of the caller's choosing. ``repoints_stored_secrets`` counts the move, and ``toolset_admin_reason`` reserves it to an admin; the origin rule of

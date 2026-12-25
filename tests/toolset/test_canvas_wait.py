@@ -1,4 +1,4 @@
-"""canvas_wait: the pausing tool (pivot P5, Task 10; plan Decision 8; Review Focus 1)."""
+"""canvas_wait: the pausing tool."""
 
 from __future__ import annotations
 

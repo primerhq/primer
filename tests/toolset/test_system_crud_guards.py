@@ -1,18 +1,6 @@
-"""The system CRUD tools carry the guards the REST routers carry (task 01a111d1, D5 phase 1: reserved, references, cache).
+"""The system CRUD tools carry the guards the REST routers carry.
 
-``make_crud_router`` gives every REST router declarative guards; the system toolset's generic ``create_/update_/delete_<entity>``
-tools re-implemented the six verbs with none of them (the audit behind this file, reproduced on a real sqlite store through the
-real toolset). Through a tool an agent could create and delete the reserved bootstrap providers, and delete a model profile that
-agents still use. This pins the same behaviour as REST for each:
-
-* **reserved ids**: creating a reserved id is a conflict, deleting one is forbidden even when no row exists (REST 409 / 403),
-  updating one stays allowed (REST allows it): embedding ``huggingface``, cross-encoder ``huggingface-ce``, semantic search
-  ``lance``, the toolset scopes ``external`` / ``workspace`` / ``workspace_ext`` (create only), the default artifact provider
-  (delete only). That provider is the one reserved id with a rule on what a write may set: a create (its row went missing) or an
-  update must name a kind the factory can build, else ``validation-error`` and nothing is stored (REST 422; ticket 01a1226f);
-* **reference blocks** on delete: a model profile an agent uses or another profile lists as a member, a channel provider a
-  channel uses, a toolset a tool-approval policy names (REST 409 ``in_use_by``);
-* **cache**: updating or deleting a model profile drops its cached aggregated LLM, as REST does.
+The system toolset's generic ``create_/update_/delete_<entity>`` tools re-implemented the six verbs with none of the guards. This pins the same behaviour as REST for each: reserved ids, reference blocks on delete, and cache.
 """
 
 from __future__ import annotations
@@ -48,7 +36,7 @@ async def world(tmp_path: Path):
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "t.sqlite"))
     await sp.initialize()
     await sp.get_content_store().ensure_schema()  # deleting a collection sweeps its content rows, so the table must exist (the app does this at boot)
-    # The provider the test profiles name (``_profile()`` defaults to anthropic-1): since task 01a111d1 D5 phase 2b the tools refuse a
+    # The provider the test profiles name (``_profile()`` defaults to anthropic-1): the tools refuse a
     # single profile whose provider does not exist, as the REST route does.
     await sp.get_storage(LLMProvider).create(_llm())
     registry = ProviderRegistry(

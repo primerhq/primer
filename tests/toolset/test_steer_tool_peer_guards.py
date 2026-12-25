@@ -1,12 +1,6 @@
 """steer_workspace_session called from inside a workspace session is a message from that session, and gets the peer guards.
 
-The REST steer route and a call with no calling session (the MCP endpoint, a chat) are a person or an API client steering: they are unchanged
-(``tests/toolset/test_steer_tool_queue_when_busy.py`` pins them). An AGENT in a session that calls the tool is another session putting a message into
-the target, so it goes through ``send_peer_message``, the service ``message_session`` uses: the target sees who sent it (a prefix and ``payload.peer``), the
-hop count and the per-sender rate limit apply, the sender's person needs full on the target's workspace (access-control P2 T6: it replaces the sender's
-reach and the run's rank), and the two lead rulings that are keyed on a peer message (a peer never evicts a person's queued steer; a peer never reopens
-a session an operator cancelled) hold for it too. A workspace the person holds no level on answers exactly as one that does not exist. Its answer keeps
-the session row's keys and adds ``delivery``.
+An AGENT in a session that calls the tool is another session putting a message into the target, so it goes through ``send_peer_message``, the service ``message_session`` uses: the target sees who sent it, the hop count and the per-sender rate limit apply, and the sender's person needs full on the target's workspace.
 """
 
 from __future__ import annotations

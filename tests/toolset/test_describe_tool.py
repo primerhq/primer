@@ -1,18 +1,6 @@
 """``system__describe_tool`` returns one tool's schema, role, live gate and a call example.
 
-An agent that carries only ``call_tool`` needs a cheap way to learn the exact arguments of one tool: ``list_toolset_tools`` dumps a whole toolset. This tool answers
-for ONE ``(toolset_id, tool_name)`` from the tool catalog (``primer.toolset.tool_catalog``), so the built-in toolsets, a user-made toolset, the session file tools
-(``workspace``) and the client tool (``client``) are described the same way. What is pinned here:
-
-* the output keys are exactly the contract (the agents read them), and each value is the catalog's, not a second opinion;
-* the call example names the right door: ``call_tool`` for a toolset, a direct call for the two scopes ``call_tool`` cannot reach;
-* the gate is the LIVE one, read from the same ``ApprovalResolver`` the gates use (an operator's edit shows; a disabled row does not), never the shipped default,
-  and under whichever spelling of the toolset it is asked for (``_misc`` is ``misc``);
-* the refusals: an unknown toolset, an unknown tool (naming the toolset's tools), a toolset that will not list, bad arguments; an OAuth consent request is not
-  swallowed;
-* it is a plain read: role user, no pause, no workspace (so it can be exposed over MCP), and it works without a run context;
-* describing a tool is not permission to call it: its ``required_role`` is above the run's role, ``call_tool`` still refuses it with ``type=forbidden``, and the descriptor
-  says so (and that the wiki page ``reference`` names may be absent: the platform wiki is pivot P1 slices 6-7).
+An agent that carries only ``call_tool`` needs a cheap way to learn the exact arguments of one tool. This tool answers for ONE ``(toolset_id, tool_name)`` from the tool catalog.
 """
 
 from __future__ import annotations
@@ -223,11 +211,9 @@ async def test_with_no_resolver_wired_nothing_is_gated(sp, reserved_provider_reg
     assert out["approval"] == {"gated": False}
 
 
-# ---- one toolset, several spellings ----------------------------------------------------------------------------------------------------------------------
+# ---- one toolset, several spellings ------------------------------------------------------------------------------------------------
 #
-# ``_misc`` is the retired id of ``misc`` and the registry runs the same provider for both. A policy on one spelling gates the other (the approval-gate bypass
-# through a toolset-id alias, see tests/toolset/test_approval_gate_toolset_aliases.py), so the gate this tool reports must not depend on the spelling it was asked about
-# or the one a descriptor carries.
+# ``_misc`` is the retired id of ``misc`` and the registry runs the same provider for both, so the gate this tool reports must not depend on the spelling.
 
 ALIASES = sorted(TOOLSET_ID_ALIASES.items())
 TOOL = {"system": "list_agents", "workspaces": "list_workspaces", "misc": "get_datetime", "search": "find"}

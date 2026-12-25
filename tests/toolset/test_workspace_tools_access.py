@@ -1,19 +1,6 @@
 """Tools act with the person's access, not with workspace reach.
 
-A run acts as its turn's person (``person_for_tool``: the run's ``initiated_by`` when a
-``ToolContext`` is present, the MCP request's actor otherwise), and every workspace tool
-asks what that person holds on the named workspace instead of asking which workspace the
-calling session could reach: read tools (list / get / files / sessions / transcript / log /
-tap) need ``read``; write and session-control tools (create / write / steer / cancel /
-interrupt / pause / resume / restart / message) need ``full``; ``delete_workspace`` needs
-``owner``. A workspace the person holds no level on answers exactly as one that does not
-exist (``type=not-found``); a level below the one the tool needs answers ``type=forbidden``.
-
-The default workspace (prime) no longer reaches everything: a run in it sees only the
-workspaces its person can read, and a person or an API client (no calling session, the MCP
-endpoint) is checked as the token's user, never as the management plane. A trigger
-subscription needs ``full`` on its target workspace for the subscription's owner, on save
-and on fire.
+A run acts as its turn's person, and every workspace tool asks what that person holds on the named workspace: read tools need ``read``, write and session-control tools need ``full``, ``delete_workspace`` needs ``owner``. A workspace the person holds no level on answers ``type=not-found``; a level below the one the tool needs answers ``type=forbidden``.
 """
 
 from __future__ import annotations

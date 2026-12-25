@@ -1,10 +1,10 @@
-"""Task 2 of the non-blocking waits plan: ``sleep`` chooses how to wait.
+"""``sleep`` chooses how to wait.
 
 ``workspace_ext__sleep`` gains ``mode``: ``"hold"`` (the default) waits
 inside the call and returns, holding the turn and its worker slot - capped
 at 60 seconds, a longer hold refused with an error that says to
 use ``mode: "wake"``; ``"wake"`` is the detached wait: the handler returns
-its ``Yielded`` as today and the engine (Task 2's detach) answers the call at
+its ``Yielded`` as today and the engine's detach answers the call at
 once with a wait and stores the ``SessionWait``.
 """
 
@@ -83,7 +83,7 @@ async def test_hold_over_60_seconds_is_refused() -> None:
 
 @pytest.mark.asyncio
 async def test_wake_returns_the_yield_the_engine_detaches() -> None:
-    """mode wake returns the timer Yielded as today; Task 2's engine detach
+    """mode wake returns the timer Yielded as today; the engine detach
     is what turns it into a stored wait (pinned in
     tests/agent/test_detached_waits.py through the manager)."""
     from primer.model.yield_ import Yielded

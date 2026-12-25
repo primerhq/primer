@@ -1,4 +1,4 @@
-"""Unit tests for the ``trigger`` internal toolset — Phase 8.1.
+"""Unit tests for the ``trigger`` internal toolset.
 
 Covers the management-tool surface mirroring the REST router:
 
@@ -331,7 +331,7 @@ class TestSubscriptions:
             arguments=_delayed_args(slug="owner-hide", name="Owner Hide"),
         )
         trigger_id = _result_body(created)["id"]
-        # The trigger is u-owner's and shared read with u-other (subscribing needs full on it, listing read; access-control P3 Task 4).
+        # The trigger is u-owner's and shared read with u-other (subscribing needs full on it, listing read).
         triggers = fake_storage_provider.get_storage(Trigger)
         row = await triggers.get(trigger_id)
         await triggers.update(row.model_copy(update={"access": Access(owners=["u-owner"], grants={"u-other": "read"})}))

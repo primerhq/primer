@@ -1,4 +1,4 @@
-"""A sub-agent's collection reads are the RUN's person's (access-control P4 Task 6, pins for the Phase 3 tool rule).
+"""A sub-agent's collection reads are the RUN's person's.
 
 ``invoke_agent`` hands the parent run's identity to the sub-agent's manager, and the ``collections`` toolset reads as the ``initiated_by`` of the
 context the manager dispatches with: a sub-agent never reads a private collection its parent's person cannot, and reads one the person may.

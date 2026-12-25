@@ -89,7 +89,7 @@ def test_the_local_runner_never_claims_container_isolation() -> None:
 def test_missing_seccomp_logs_the_best_effort_note_once(monkeypatch, caplog) -> None:
     # Without libseccomp the shim installs no syscall filter: on a Linux
     # level (no other egress confinement) the process must say so once
-    # (review 2026-11-23, 5.10; round 1: per host type).
+    # (per host type).
     import logging
 
     monkeypatch.setattr(runners, "_seccomp_note_done", False)

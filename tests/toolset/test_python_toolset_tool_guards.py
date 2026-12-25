@@ -1,4 +1,4 @@
-"""The python-toolset tools carry the Toolset guards the REST router carries (task 01a111d1, D5 phase 2a).
+"""The python-toolset tools carry the Toolset guards the REST router carries.
 
 ``create_python_toolset`` and ``update_python_toolset_source`` (primer/toolset/_python_tools.py, registered on the ``crud`` toolset,
 admin-gated) write Toolset rows directly and bypassed every guard of the toolset router:

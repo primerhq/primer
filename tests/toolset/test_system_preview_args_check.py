@@ -1,4 +1,4 @@
-"""The system ``create_`` / ``update_tool_approval_policy`` tools run the same ``preview_args`` check as the REST route (design 01a11cd3-66b0, condition (c)).
+"""The system ``create_`` / ``update_tool_approval_policy`` tools run the same ``preview_args`` check as the REST route.
 
 The tool answers a typed ``validation-error`` whose message leads with the field (``EntityCheckError.tool_message``), the same sentence the REST body carries
 (``tests/api/test_policy_preview_args_check.py``). The write does not happen.

@@ -1,16 +1,6 @@
-"""Tool descriptions that said something their handlers do not do (lead ruling 4 of tickets 01a16d72 / 01a16d3c-b609).
+"""Tool descriptions that said something their handlers do not do.
 
-Found by the platform-wiki writers: an agent reads the description and nothing else, so each sentence below is pinned against the
-code that decides it, not against a copy of the words.
-
-* the template tools' admin-only list left out ``container_security_context_overrides``, which ``template_privilege`` gates;
-* ``system__reset_prime_instructions`` named ``forbidden``, ``not-found`` and ``unavailable``, and its handler also answers ``conflict`` (a
-  workspace the deployment refuses) and ``bad-request`` (a directory called ``agents.md``);
-* ``message_session`` said not-found is "no such session in your workspace" and ids come from ``list_my_sessions``: a session in a
-  workspace the caller's person holds no access to answers as an unknown id, and its ids come from
-  ``find_sessions``;
-* ``restart_workspace_session`` said it "works for completed, failed, or cancelled sessions": the tools refuse a cancelled one, whoever calls;
-* ``get_workspace_session`` answers no ``session_state`` and no ``parked_event_key`` and did not say where to read them.
+An agent reads the description and nothing else, so each claim below is pinned against the code that decides it: the template tools' admin-only list, the error codes ``system__reset_prime_instructions`` can answer, what ``message_session``'s not-found means, which sessions ``restart_workspace_session`` accepts, and what ``get_workspace_session`` answers.
 """
 
 from __future__ import annotations
