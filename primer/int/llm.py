@@ -148,3 +148,28 @@ class LLM(ABC):
     async def aclose(self) -> None:
         """Release pools and sessions; an adapter holding any MUST override this, idempotently."""
         return
+
+
+class DetailedCountLLM(LLM):
+    """An :class:`LLM` that says what its count stands on: ``count_tokens`` is the total of
+    :meth:`count_tokens_detailed`, which the adapter supplies.
+    """
+
+    async def count_tokens(
+        self,
+        *,
+        model: str,
+        messages: list[Message],
+        tools: list[Tool] | None = None,
+    ) -> int:
+        return (await self.count_tokens_detailed(model=model, messages=messages, tools=tools)).total
+
+    @abstractmethod
+    async def count_tokens_detailed(
+        self,
+        *,
+        model: str,
+        messages: list[Message],
+        tools: list[Tool] | None = None,
+    ) -> TokenCount:
+        """See :meth:`LLM.count_tokens_detailed`."""

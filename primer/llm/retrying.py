@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from primer.int.llm import LLM
+from primer.int.llm import LLM, DetailedCountLLM
 from primer.llm._retry import stream_with_retry
 from primer.model.chat import Message, StreamEvent, Tool, ToolChoice
 from primer.model.model_profile import ModelProfileConfig
@@ -20,7 +20,7 @@ from primer.model.provider import LLMProvider
 from primer.model.token_count import TokenCount
 
 
-class RetryingLLM(LLM):
+class RetryingLLM(DetailedCountLLM):
     """Wrap an :class:`LLM`, replaying streams that fail in transport."""
 
     def __init__(self, inner: LLM, provider: LLMProvider) -> None:
@@ -96,19 +96,6 @@ class RetryingLLM(LLM):
             async for event in retried:
                 yield event
 
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        # Not retried: counting is best-effort and the counter wrapper
-        # (primer.llm.counting) owns timeout, fallback and negative caching.
-        return await self._inner.count_tokens(
-            model=model, messages=messages, tools=tools,
-        )
-
     async def count_tokens_detailed(
         self,
         *,
@@ -116,8 +103,8 @@ class RetryingLLM(LLM):
         messages: list[Message],
         tools: list[Tool] | None = None,
     ) -> TokenCount:
-        # Forwarded explicitly: the ABC default would call count_tokens above
-        # and drop what the inner adapter knows about its own exactness.
+        # Forwarded to the inner adapter's detailed count, so what it knows about its own exactness survives. Not
+        # retried: primer.llm.counting owns timeout, fallback and negative caching.
         return await self._inner.count_tokens_detailed(
             model=model, messages=messages, tools=tools,
         )

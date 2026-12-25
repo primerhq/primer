@@ -18,12 +18,13 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from primer.common.openai_errors import classify_openai_exception
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure, scrubbed_event_text
 from primer.llm._reasoning import openresponses_extended
 from primer.llm._openai_common import build_sampling_params as _build_sampling_params_impl
 from primer.llm._openai_common import fit_openai_reasoning_request, parse_tool_arguments
 from primer.llm._openai_compat import _merge_body_passthrough
+from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout
 from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
 from primer.model.except_ import (
@@ -815,7 +816,7 @@ _POLICY_BY_FLAVOR: dict[OpenResponsesFlavor, _FlavorPolicy] = {
 from primer.llm._trace import _serialize_messages  # noqa: E402
 
 
-class OpenResponsesLLM(LLM):
+class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for the OpenAI Responses API."""
 
     def __init__(
@@ -880,20 +881,6 @@ class OpenResponsesLLM(LLM):
         )
 
 
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        """Delegate to ``primer.llm._tokenizer.openai`` (tiktoken)."""
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
-
     async def count_tokens_detailed(
         self,
         *,
@@ -925,13 +912,6 @@ class OpenResponsesLLM(LLM):
                 max_retries=0,  # RetryingLLM owns the retry policy (AG-H5)
             )
         return self._client
-
-    async def aclose(self) -> None:
-        """Close the openai SDK client (releases the httpx pool).
-        Idempotent (safe to call twice)."""
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
 
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,

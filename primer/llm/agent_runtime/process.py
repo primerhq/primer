@@ -14,6 +14,7 @@ import errno
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import stat
@@ -86,6 +87,67 @@ def child_env(pass_env: Sequence[str], *, extra: Mapping[str, str] | None = None
     if extra:
         env.update(extra)
     return env
+
+
+_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+
+
+def parse_version(text: str) -> str | None:
+    """The first ``X.Y.Z`` of the ``--version`` line, or None."""
+    match = _VERSION_RE.search(text)
+    return match.group(0) if match else None
+
+
+def copy_regular(source: Path, destination: Path) -> bool:
+    """Copy ``source`` to ``destination`` ONLY when it is a regular file (NOT a symlink)
+    readable by this uid; False when it is absent or unsafe."""
+    if source.is_symlink() or not source.is_file():
+        return False
+    try:
+        data = source.read_bytes()
+    except OSError:
+        return False
+    try:
+        destination.write_bytes(data)
+    except OSError:
+        return False
+    return True
+
+
+async def run_captured(
+    binary_path: str, *args: str, env: Mapping[str, str], timeout: float
+) -> tuple[int, str] | None:
+    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``, or None
+    when it cannot be used.
+
+    None when the binary is missing, or it does not finish within ``timeout`` (its
+    process group is then killed, so a hung CLI leaves no residue). A cancel of the
+    caller kills the group the same way, before the cancellation propagates.
+    ``env`` replaces the worker's environment wholesale."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            binary_path,
+            *args,
+            env=dict(env),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **NEW_SESSION,
+        )
+    except OSError:
+        return None  # missing or not executable
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except TimeoutError:
+        await asyncio.shield(kill_process_group(proc))
+        return None  # a hung CLI is group-killed and reported as missing
+    except BaseException:
+        # A CANCEL (a client disconnect while communicate() is awaited) must not
+        # leave the child running: kill the group before the exception goes on,
+        # shielded so the cancel cannot interrupt the kill itself.
+        await asyncio.shield(kill_process_group(proc))
+        raise
+    return proc.returncode, (out + err).decode("utf-8", "replace")
 
 
 async def _cleanup(proc: asyncio.subprocess.Process, tmp: Path) -> None:

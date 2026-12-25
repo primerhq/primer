@@ -28,6 +28,7 @@ from primer.llm.agent_runtime.process import (
     _worker_is_alive,
     _worker_pid_from_dir,
     child_env,
+    copy_regular,
     kill_process_group,
     read_stderr_tail,
     sweep_orphans as _shared_sweep_orphans,
@@ -104,22 +105,6 @@ def resolve_source_codex_home(
     if value:
         return Path(value).expanduser()
     return Path.home() / ".codex"
-
-
-def _copy_regular(source: Path, destination: Path) -> bool:
-    """Copy ``source`` to ``destination`` when it is a regular file (NOT a symlink)
-    readable by this uid; False when it is absent or unsafe."""
-    if source.is_symlink() or not source.is_file():
-        return False
-    try:
-        data = source.read_bytes()
-    except OSError:
-        return False
-    try:
-        destination.write_bytes(data)
-    except OSError:
-        return False
-    return True
 
 
 def build_clean_catalog(models_cache_bytes: bytes) -> str | None:
@@ -287,7 +272,7 @@ async def codex_step_process(
         source_home = resolve_source_codex_home(codex_home)
         had_models_cache = (source_home / "models_cache.json").is_file()
         for name in _STAGED_FILES:
-            if _copy_regular(source_home / name, staged_codex / name):
+            if copy_regular(source_home / name, staged_codex / name):
                 if name == "auth.json":
                     os.chmod(staged_codex / name, 0o600)
                     initial_auth_bytes = (staged_codex / name).read_bytes()
@@ -299,7 +284,7 @@ async def codex_step_process(
         # The marker stops the app-server unpacking its bundled ``.system``
         # skills into the prompt; a home that already marks them is copied
         # through, an unmarked one gets the minimal marker.
-        if not _copy_regular(source_marker, marker):
+        if not copy_regular(source_marker, marker):
             marker.write_bytes(b"v1\n")
         lines = [
             "suppress_unstable_features_warning = true",

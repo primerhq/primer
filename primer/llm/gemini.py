@@ -20,7 +20,7 @@ from google.genai import types as gtypes
 from pydantic import BaseModel
 
 from primer.common.google_errors import classify_google_exception
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure
 from primer.llm._reasoning import gemini_extended
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout, _open_lazy_with_connect_timeout
@@ -775,7 +775,7 @@ def _translate_chunk(
 from primer.llm._trace import _serialize_messages  # noqa: E402
 
 
-class GeminiLLM(LLM):
+class GeminiLLM(DetailedCountLLM):
     """Streaming LLM adapter for the Gemini API."""
 
     def __init__(
@@ -823,19 +823,6 @@ class GeminiLLM(LLM):
             },
         )
 
-
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
 
     async def count_tokens_detailed(
         self,

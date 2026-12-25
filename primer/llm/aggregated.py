@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
-from primer.int.llm import LLM
+from primer.int.llm import LLM, DetailedCountLLM
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm.counting import REJECTED_ERRORS, TRANSIENT_ERRORS
 from primer.model.chat import Error as ChatError
@@ -112,7 +112,7 @@ async def _safe_aclose(agen: AsyncIterator[StreamEvent]) -> None:
         pass
 
 
-class AggregatedLLM(LLM):
+class AggregatedLLM(DetailedCountLLM):
     """Virtual chat model that fails over across an ordered member pool."""
 
     def __init__(
@@ -315,19 +315,6 @@ class AggregatedLLM(LLM):
         raise RateLimitError(
             f"all {len(errors)} aggregated members failed: {'; '.join(errors)}",
         )
-
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
 
     async def count_tokens_detailed(
         self,

@@ -8,22 +8,20 @@ version, logged in, meets minimum."""
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 import shutil
 import socket
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from primer.common.process_group import NEW_SESSION, kill_process_group
+from primer.llm.agent_runtime.process import copy_regular, parse_version, run_captured
 from primer.llm.antigravity.process import (
     _STAGED_CLI_FILES,
     _STAGED_ROOT_FILES,
-    _copy_regular,
     antigravity_child_env,
     resolve_source_gemini_home,
 )
@@ -32,8 +30,6 @@ from primer.llm.antigravity.process import (
 #: the adapter relies on is pinned to it; older CLIs get a clean failure
 #: instead of a half-working stream.
 MINIMUM_VERSION = (1, 5, 0)
-
-_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 
 #: A model id token: lowercase, alphanumeric, ``.``, ``_`` or ``-`` (the id
 #: is the first column of the ``agy models`` table).
@@ -93,50 +89,6 @@ def parse_models_output(text: str) -> list[dict[str, Any]]:
     return models
 
 
-async def _run(
-    binary_path: str,
-    *args: str,
-    env: Mapping[str, str],
-    timeout: float = _CALL_TIMEOUT_S,
-) -> tuple[int, str] | None:
-    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``, or
-    None when it cannot be used.
-
-    None when the binary is missing, or it does not finish within ``timeout`` (its
-    process group is then killed). A cancel of the caller kills the group the
-    same way, before the cancellation propagates."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            binary_path,
-            *args,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **NEW_SESSION,
-        )
-    except OSError:
-        return None  # missing or not executable
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except TimeoutError:
-        await asyncio.shield(kill_process_group(proc))
-        return None  # a hung CLI is group-killed and reported as missing
-    except BaseException:
-        # A CANCEL (a client disconnect while communicate() is awaited) must not
-        # leave the child running: kill the group before the exception goes on,
-        # shielded so the cancel cannot interrupt the kill itself.
-        await asyncio.shield(kill_process_group(proc))
-        raise
-    return proc.returncode, (out + err).decode("utf-8", "replace")
-
-
-def _parse_version(text: str) -> str | None:
-    """The first ``X.Y.Z`` of the ``--version`` line, or None."""
-    match = _VERSION_RE.search(text)
-    return match.group(0) if match else None
-
-
 def _stage_probe_home(staging: Path, gemini_home: str | None) -> Path:
     """The probe's fake ``HOME``: 0700, with the operator's antigravity
     state staged (a source that is not a regular file is refused, so a
@@ -152,9 +104,9 @@ def _stage_probe_home(staging: Path, gemini_home: str | None) -> Path:
     os.chmod(staged_cli, 0o700)
     source_home = resolve_source_gemini_home(gemini_home)
     for name in _STAGED_ROOT_FILES:
-        _copy_regular(source_home / name, staged_gemini / name)
+        copy_regular(source_home / name, staged_gemini / name)
     for name in _STAGED_CLI_FILES:
-        _copy_regular(source_home / "antigravity-cli" / name, staged_cli / name)
+        copy_regular(source_home / "antigravity-cli" / name, staged_cli / name)
     return fake_home
 
 
@@ -177,8 +129,8 @@ async def _probe(
         os.chmod(staging, 0o700)
         fake_home = _stage_probe_home(staging, gemini_home)
         env = antigravity_child_env(pass_env, fake_home=fake_home)
-        version_result = await _run(binary_path, "--version", env=env)
-        version = _parse_version(version_result[1]) if version_result is not None else None
+        version_result = await run_captured(binary_path, "--version", env=env, timeout=_CALL_TIMEOUT_S)
+        version = parse_version(version_result[1]) if version_result is not None else None
         if version is None:
             return [], RuntimeStatus(host=host, installed=False, version=None, logged_in=False, meets_minimum=False)
         version_tuple = tuple(int(part) for part in version.split("."))
@@ -192,7 +144,7 @@ async def _probe(
         )
         if not meets_minimum:
             return [], st
-        models_result = await _run(
+        models_result = await run_captured(
             binary_path, "models", env=env, timeout=_MODELS_TIMEOUT_S
         )
         if models_result is not None and models_result[0] == 0:

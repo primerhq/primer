@@ -22,9 +22,10 @@ import httpx
 import ollama
 from pydantic import BaseModel as PydanticBaseModel
 
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure
 from primer.llm._reasoning import ollama_extended
+from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout, _open_lazy_with_connect_timeout
 from primer.llm._tokenizer._executor import run_counter
 from primer.llm._tokenizer.hf import count_tokens_hf_detailed
@@ -414,7 +415,7 @@ def _translate_chunk(
 from primer.llm._trace import _serialize_messages  # noqa: E402
 
 
-class OllamaLLM(LLM):
+class OllamaLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for the Ollama HTTP API."""
 
     def __init__(
@@ -460,19 +461,6 @@ class OllamaLLM(LLM):
         )
 
 
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
-
     async def count_tokens_detailed(
         self,
         *,
@@ -497,13 +485,6 @@ class OllamaLLM(LLM):
                 headers=headers or None,
             )
         return self._client
-
-    async def aclose(self) -> None:
-        """Close the ollama SDK client (releases the httpx pool).
-        Idempotent (safe to call twice)."""
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
 
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
