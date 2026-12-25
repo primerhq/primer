@@ -1,14 +1,8 @@
 """Shared OpenAI Chat Completions request/response shaping.
 
 Helpers that translate primer's universal Message / Tool / ToolChoice /
-response_format / SSE-chunk types into the openai SDK call shape (and
-back, for SSE). Originally inlined inside ``primer/llm/openchat.py``;
-extracted so that ``OpenChatLLM`` and ``OpenRouterLLM`` (and any future
-OpenAI-compatible adapter) can both call them without duplication.
-
-These helpers are pure functions. They neither raise on transport
-errors nor talk to the network. Their only inputs are domain types.
-"""
+response_format / SSE-chunk types into the openai SDK call shape (and back,
+for SSE). Pure functions."""
 
 from __future__ import annotations
 
@@ -65,11 +59,7 @@ def _build_sampling_params(
     max_output_tokens: int | None,
     stop: list[str] | None,
 ) -> dict[str, Any]:
-    """Forward sampling knobs to the Chat Completions wire format.
-
-    Delegates to the shared builder with ``target="chat_completions"`` -
-    ``max_tokens`` is the cap key, ``stop`` is passed through natively.
-    """
+    """Forward sampling knobs to the Chat Completions wire format."""
     return _build_sampling_params_impl(
         temperature=temperature,
         top_p=top_p,
@@ -89,9 +79,7 @@ def _merge_body_passthrough(
     """Seed ``body`` from ``extended['body']`` minus RESERVED_BODY_FIELDS.
 
     A ``body`` on a wire without passthrough, or a non-object one, is dropped
-    like any unknown key; reserved fields primer sets itself are named
-    ``body.<field>`` in ``dropped`` so the drop log names them.
-    """
+    like any unknown key."""
     if "body" not in extended:
         return
     if not body_passthrough:
@@ -119,14 +107,11 @@ def _extract_extended_kwargs(
 ) -> dict[str, Any]:
     """Project the universal ``extended`` dict onto Chat Completions kwargs.
 
-    ``keys`` is the wire's catalogue (Task 1): parameters of the openai SDK's
-    ``create()`` are forwarded as such, the rest are not (the SDK refuses a
-    keyword it does not know) and travel in the request body through
-    ``extra_body``. On a wire with body passthrough the body starts from
-    ``extended['body']`` minus the reserved fields primer sets itself, with
-    the catalogue's body keys on top. Dropped keys go through
-    ``warn_dropped``.
-    """
+    ``keys`` is the wire's catalogue: parameters of the openai SDK's ``create()``
+    are forwarded as such, the rest travel in the request body through
+    ``extra_body`` (the SDK refuses a keyword it does not know). On a wire with
+    body passthrough the body starts from ``extended['body']`` minus the reserved
+    fields."""
     if not extended:
         return {}
 
@@ -158,9 +143,8 @@ def _extract_extended_kwargs(
 def _part_to_content(part: Part) -> dict[str, Any]:
     """Translate one universal :class:`Part` into a Chat Completions content dict.
 
-    Pure function, no I/O. Raises :class:`UnsupportedContentError` for
-    parts the Chat Completions API does not accept.
-    """
+    Raises :class:`UnsupportedContentError` for parts the Chat Completions API
+    does not accept."""
     if isinstance(part, TextPart):
         return {"type": "text", "text": part.text}
 
@@ -208,19 +192,12 @@ def _part_to_content(part: Part) -> dict[str, Any]:
 def _messages_to_chat(messages: list[Message]) -> list[dict[str, Any]]:
     """Walk a chat history and produce Chat Completions ``messages`` rows.
 
-    Mapping rules:
-
-    * ``role="system"`` -> one row with string ``content`` joining all
-      :class:`TextPart` text values.
-    * ``role="user"`` -> if the message is text-only, ``content`` is a
-      plain string; if any image part is present, ``content`` is the
-      multimodal content array.
-    * ``role="assistant"`` -> text concatenated into ``content`` (or
-      ``None`` when there is no text), with any :class:`ToolCallPart`
-      flattened into the ``tool_calls`` array.
-    * ``role="tool"`` -> one row per :class:`ToolResultPart`, each with
-      ``tool_call_id`` echoing the assistant's call id.
-    """
+    ``system`` -> one row, string ``content`` joining all :class:`TextPart` text
+    values; ``user`` -> plain string when text-only, the multimodal content array
+    when any image part is present; ``assistant`` -> text concatenated into
+    ``content`` (or ``None``), with any :class:`ToolCallPart` flattened into
+    ``tool_calls``; ``tool`` -> one row per :class:`ToolResultPart`, each with
+    ``tool_call_id`` echoing the assistant's call id."""
     rows: list[dict[str, Any]] = []
 
     for msg in messages:
@@ -287,10 +264,7 @@ def _tool_to_chat(tool: Tool) -> dict[str, Any]:
     """Translate a universal :class:`Tool` into one Chat Completions tool dict.
 
     The Chat Completions envelope nests the function-spec fields under
-    ``function:`` - unlike the Responses envelope which inlines them.
-    ``tool.toolset_id`` is caller-side correlation only and is not
-    transmitted.
-    """
+    ``function:`` - unlike the Responses envelope which inlines them."""
     return {
         "type": "function",
         "function": {
@@ -302,11 +276,7 @@ def _tool_to_chat(tool: Tool) -> dict[str, Any]:
 
 
 def _tool_choice_to_chat(choice: ToolChoice | None) -> Any:
-    """Translate the universal :data:`ToolChoice` to the Chat Completions value.
-
-    Returns ``None`` to signal "do not include in the request"; the
-    caller must drop the key from the payload.
-    """
+    """Translate the universal :data:`ToolChoice` to the Chat Completions value."""
     if choice is None:
         return None
     if choice in ("auto", "required", "none"):
@@ -317,12 +287,7 @@ def _tool_choice_to_chat(choice: ToolChoice | None) -> Any:
 def _response_format_to_param(
     fmt: type[BaseModel] | dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """Translate ``response_format`` into the Chat Completions parameter.
-
-    Returns ``None`` to signal "do not include"; the caller drops the
-    key. Emits the root-level ``json_schema`` shape, not the Responses
-    ``text.format`` nesting.
-    """
+    """Translate ``response_format`` into the Chat Completions parameter."""
     if fmt is None:
         return None
     if isinstance(fmt, dict):
@@ -366,11 +331,9 @@ class _StreamState:
     tool_calls: dict[int, _ToolCallInProgress] = field(default_factory=dict)
     request_id: str | None = None
     model: str = ""
-    # A header chunk that names a tool but carries no id (self-hosted servers
-    # that repeat index 0 and omit the id of every call but the first) still
-    # needs a unique correlation id, or the persistence layer's per-raw-id
-    # maps (persistence.py's tool_names / scoped_call_ids) collide. The prefix
-    # a server never sends keeps the synthesis from shadowing a real id.
+    # A header chunk that names a tool but carries no id still needs a unique
+    # correlation id, or the persistence layer's per-raw-id maps collide. The
+    # prefix a server never sends keeps the synthesis from shadowing a real id.
     synth_call_count: int = 0
 
 
@@ -383,7 +346,7 @@ def _build_usage(usage_obj: Any) -> Usage | None:
     if prompt is None or completion is None:
         return None
     # ``prompt_tokens`` includes the cached tokens and ``prompt_tokens_details.cached_tokens`` is a subset of it (OpenAI
-    # spec; OpenRouter and the local servers mostly follow it, UNVERIFIED for LM Studio): reported when the server sends it.
+    # spec; local servers mostly follow it, UNVERIFIED for LM Studio): reported when the server sends it.
     details = getattr(usage_obj, "prompt_tokens_details", None)
     cached = getattr(details, "cached_tokens", None) if details is not None else None
     return Usage(
@@ -398,17 +361,10 @@ def _build_usage(usage_obj: Any) -> Usage | None:
 def _map_finish_reason(reason: str | None, *, saw_function_call: bool = False) -> StopReason:
     """Translate a Chat Completions ``finish_reason`` to a universal ``StopReason``.
 
-    ``saw_function_call`` is whether the stream emitted a tool call. OpenAI itself ends a tool round with ``"tool_calls"``,
-    but servers that are not OpenAI (LM Studio, llama.cpp, vLLM and some gateways; UNVERIFIED which ones, and the same as
-    Gemini's ``STOP`` and Ollama's ``stop``, which both already look at the calls) can end one with ``"stop"``. Reporting
-    that as ``"stop"`` said "the turn ended" about a round that did not: the loop dispatched the tools regardless, but the
-    ``done`` record the persistence layer writes carries this reason, and the readers that take a ``done`` that is not
-    ``tool_use`` for the end of a turn (``scripts/analyse_estimate_ratio.py``) cut the turn in two.
-
-    Only a ``"stop"`` is reinterpreted: ``"length"`` with tool calls stays ``max_tokens`` (the call may be truncated, which is
-    not a clean tool round), ``"content_filter"`` stays itself, and an unknown reason stays ``other`` (``raw_reason`` keeps it).
-    ``"function_call"`` is the legacy spelling of ``"tool_calls"``.
-    """
+    ``saw_function_call`` is whether the stream emitted a tool call: not every
+    server ends a tool round with ``"tool_calls"`` (some use ``"stop"``). Only a
+    ``"stop"`` is reinterpreted: ``"length"`` with tool calls stays ``max_tokens``,
+    ``"content_filter"`` stays itself."""
     if reason == "stop":
         return "tool_use" if saw_function_call else "stop"
     if reason == "length":
@@ -428,9 +384,9 @@ def _end_tool_call(in_progress: _ToolCallInProgress) -> ToolCallEnd:
 
 
 def _end_of_stream(state: _StreamState) -> list[StreamEvent]:
-    """What a stream that ended owes its consumer. One that started and never sent its ``finish_reason`` chunk was cut
-    (EOF, or an early ``[DONE]``): it ends with a fatal, retryable ``network_error`` instead of quietly, so a half-streamed
-    answer or tool call is not taken for a finished one. An empty stream owes nothing."""
+    """What a stream that ended owes its consumer. One that started and never sent
+    its ``finish_reason`` chunk was cut (EOF, or an early ``[DONE]``): it ends
+    with a fatal, retryable ``network_error``."""
     if state.stream_started and not state.finished:
         return [ChatError(fatal=True, code="network_error", message="the stream ended before its finish_reason chunk")]
     return []
@@ -439,11 +395,7 @@ def _end_of_stream(state: _StreamState) -> list[StreamEvent]:
 def _translate_chunk(  # noqa: C901
     chunk: Any, state: _StreamState
 ) -> list[StreamEvent]:
-    """Translate one Chat Completions streaming chunk into universal events.
-
-    Pure function. Mutates ``state`` to track per-tool-call buffers and
-    whether the stream has emitted its initial :class:`StreamStart`.
-    """
+    """Translate one Chat Completions streaming chunk into universal events."""
     out: list[StreamEvent] = []
     choices = getattr(chunk, "choices", None) or []
 
@@ -473,9 +425,7 @@ def _translate_chunk(  # noqa: C901
             # and served by vLLM/SGLang/many gateways as
             # ``delta.reasoning_content`` (some proxies abbreviate to
             # ``delta.reasoning``). Real OpenAI never sets either on
-            # chat completions, so this is a no-op there. Dropping it
-            # silently is what left thinking invisible end to end
-            # (live finding 2026-08-26).
+            # chat completions, so this is a no-op there.
             thinking = getattr(delta, "reasoning_content", None) \
                 or getattr(delta, "reasoning", None)
             if thinking and isinstance(thinking, str):
@@ -494,13 +444,10 @@ def _translate_chunk(  # noqa: C901
                     (tc_id is not None and tc_id != existing.call_id)
                     or (fn_name is not None and fn_name != existing.name)
                 ):
-                    # A NEW call on an index already in progress. A gateway that numbers EVERY call with the same index
-                    # streams parallel calls one after the other: the next call's header is recognizable by a DIFFERENT id,
-                    # or - when the server omits ids entirely - by a DIFFERENT name (the header is the only chunk of a call
-                    # that carries function.name, and two sequential calls of one round never share one). Ending the call
-                    # in progress here is what keeps it from swallowing the new call's arguments (it would end with ``{}``,
-                    # or with BOTH calls' JSON glued into one record) and from losing the new call's header (the second
-                    # call vanished). A chunk that repeats the SAME id and name is a continuation, not a new call.
+                    # A NEW call on an index already in progress: a gateway that numbers every call with the same index
+                    # is recognized by a DIFFERENT id, or by a DIFFERENT name when ids are omitted. Ending the call in
+                    # progress here keeps it from swallowing the new call's arguments. A chunk that repeats the SAME id
+                    # and name is a continuation, not a new call.
                     out.append(_end_tool_call(existing))
                     del state.tool_calls[tc_index]
                     existing = None

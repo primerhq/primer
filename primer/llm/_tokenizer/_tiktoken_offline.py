@@ -1,38 +1,13 @@
 """Offline loader for the tiktoken vocabularies primer counts tokens with.
 
-``tiktoken.get_encoding`` is unsafe on a production turn path: when its cached
-vocabulary file is missing, or fails its hash check (it deletes the file
-first), it re-fetches over the network with ``requests.get`` and no timeout,
-whatever ``TIKTOKEN_CACHE_DIR`` says. This module never calls it. It
-
-1. reads the vocabulary file from the cache directory itself,
-2. verifies its sha256 against the pins in :mod:`vocab_pins` (and leaves a bad
-   file where it is: a counter must not delete operator state),
-3. builds the :class:`tiktoken.Encoding` from the verified bytes, and
-4. raises :class:`~primer.model.except_.TokenCounterUnavailable` when anything
-   is missing, so the one wrapper that owns fallback (``primer.llm.counting``)
-   labels the estimate instead of a counter quietly returning a heuristic.
-
-The cache directory is resolved exactly as tiktoken resolves it
+``tiktoken.get_encoding`` is unsafe on a production turn path: a missing or
+hash-failing cache file makes it re-fetch over the network with no timeout.
+This module never calls it: it reads the vocabulary from the cache directory
 (``TIKTOKEN_CACHE_DIR``, then ``DATA_GYM_CACHE_DIR``, then
-``<tmp>/data-gym-cache``), read-only, so the directory the image bakes
-(``scripts/bake_tokenizers.py``) and a developer's warm tiktoken cache both
-work. An empty value, tiktoken's "disable caching", means no directory.
-
-Successes are memoised for the life of the process, and so are the failures that
-cannot cure themselves (a vocabulary file that is absent, fails its hash check or
-will not build, or no cache directory at all): those are not retried on every
-turn. A transient OS error reading the file (EMFILE, EACCES, EIO) is NOT
-memoised: it is raised, logged, and the next attempt reads the file again, so one
-bad moment cannot disable native counting until restart.
-
-The encoding's pattern and special tokens come from tiktoken's own
-constructor in ``tiktoken_ext.openai_public``, run against a copy of its
-globals in which ``load_tiktoken_bpe`` returns our verified ranks. Nothing is
-duplicated here that a tiktoken release could change underneath us, and no
-module global is patched, so a concurrent ``tiktoken.get_encoding`` is
-unaffected.
-"""
+``<tmp>/data-gym-cache``, read-only), verifies its sha256 against the pins in
+:mod:`vocab_pins`, and raises ``TokenCounterUnavailable`` when anything is
+missing. Successes and incurable failures are memoised; a transient OS error
+is NOT."""
 
 from __future__ import annotations
 
@@ -89,12 +64,7 @@ def parse_ranks(data: bytes) -> dict[bytes, int]:
 def build_encoding(
     constructor: Callable[[], dict], ranks: dict[bytes, int],
 ) -> tiktoken.Encoding:
-    """Run tiktoken's own encoding constructor against our verified ranks.
-
-    ``constructor`` calls ``load_tiktoken_bpe(url, expected_hash=...)`` and
-    returns the ``Encoding`` keyword arguments. The copy of the function sees a
-    ``load_tiktoken_bpe`` that returns ``ranks`` and touches nothing else.
-    """
+    """Run tiktoken's own encoding constructor against our verified ranks."""
     isolated = types.FunctionType(
         constructor.__code__,
         {**constructor.__globals__, "load_tiktoken_bpe": lambda *_a, **_k: ranks},
@@ -123,12 +93,7 @@ def load_encoding(
     cache_dir: Path | None = None,
     constructor: Callable[[], dict] | None = None,
 ) -> tiktoken.Encoding:
-    """The verified encoding ``name``, or :class:`TokenCounterUnavailable`.
-
-    Never touches the network and never raises anything else. ``pins``,
-    ``cache_dir`` and ``constructor`` exist so tests can supply their own;
-    production callers pass only ``name``.
-    """
+    """The verified encoding ``name``, or :class:`TokenCounterUnavailable`."""
     resolved_dir = cache_dir if cache_dir is not None else resolve_cache_dir()
     pin = next((p for p in pins if p.encoding == name), None)
     if pin is None:

@@ -1,13 +1,9 @@
 """ClaudeCodeLLM: drive the operator's logged-in claude CLI as a model backend.
 
-One fresh CLI process per model step (the claude_code plan, spec 6.2): the
-older history rides in the system prompt file, the structured tail rides on
-stdin, the step's tools ride on a per-step bridge path, and the CLI's
-stream-json stdout is translated onto primer stream events (translate.py).
-The process dies only via its process group (SIGKILL) and its temp directory
-is removed with it, so a step leaves no live process, no directory and no
-worker secret behind (process.py).
-"""
+One fresh CLI process per model step: the older history rides in the system
+prompt file, the structured tail rides on stdin, the tools ride on a per-step
+bridge path, and the CLI's stream-json stdout is translated onto primer
+stream events (translate.py)."""
 
 from __future__ import annotations
 
@@ -70,12 +66,11 @@ def _tool_label(name: str) -> str:
 
 
 def _remove_cli_socket(path: str | None) -> None:
-    """Unlink the CLI's messaging socket (spec 6.8 v1.6), best effort.
+    """Unlink the CLI's messaging socket, best effort.
 
     The path comes from the CLI's own init line: it is touched only when its
     NORMALISED location is under ``/tmp/cc-socks/`` (a ``..`` that escapes the
-    directory does not count) and owned by this worker's user; every error is
-    ignored (hygiene, not data)."""
+    directory does not count) and owned by this worker's user."""
     if not isinstance(path, str) or os.path.dirname(os.path.normpath(path)) != "/tmp/cc-socks":
         return
     try:
@@ -88,7 +83,7 @@ def _remove_cli_socket(path: str | None) -> None:
 
 def _bridge_connected(line: dict) -> bool:
     """Whether the CLI's init line reports the bridge (mcp server ``p``) as
-    connected (spec 6.6 v1.5)."""
+    connected."""
     for server in line.get("mcp_servers") or []:
         if isinstance(server, dict) and server.get("name") == "p" and server.get("status") == "connected":
             return True
@@ -317,13 +312,13 @@ class ClaudeCodeLLM(LLM):
                                     self._total_timeout_seconds,
                                 ):
                                     if line.get("type") == "system" and line.get("subtype") == "init":
-                                        # The init line names the CLI's messaging socket (spec 6.8);
+                                        # The init line names the CLI's messaging socket;
                                         # the kill removes it.
                                         messaging_socket_path = line.get("messaging_socket_path")
                                         if step is not None and not _bridge_connected(line):
-                                            # Spec 6.6 v1.5: tools were registered but the CLI
-                                            # never connected the bridge: the model would run
-                                            # without its tools, so the step fails instead.
+                                            # Tools were registered but the CLI never connected
+                                            # the bridge: the model would run without its tools,
+                                            # so the step fails instead.
                                             bridge_err = "the claude CLI did not connect the primer tool bridge (mcp server 'p')"
                                             if not yielded_any:
                                                 # Retryable: the worker backs off and
@@ -339,11 +334,11 @@ class ClaudeCodeLLM(LLM):
                                                 # raise the classified error, never yield it.
                                                 err = translator.error_for_result(line)
                                                 if err is None and ev.code == "bad_request":
-                                                    # Spec 6.6 v1.6: a too-long prompt
-                                                    # keeps the CLI text (describe_failure
-                                                    # keeps it for this class and caps its
-                                                    # length), so is_context_overflow and
-                                                    # the reactive compaction recognise it.
+                                                    # A too-long prompt keeps the CLI text
+                                                    # (describe_failure keeps it for this class
+                                                    # and caps its length), so
+                                                    # is_context_overflow and the reactive
+                                                    # compaction recognise it.
                                                     err = describe_failure(
                                                         BadRequestError(
                                                             ev.message or "prompt is too long",
@@ -381,26 +376,21 @@ class ClaudeCodeLLM(LLM):
                                             continue
                                         if isinstance(ev, Done):
                                             if schema is not None and not primer_tool_call:
-                                                # Spec 6.7 v1.6: with response_format
-                                                # set and no primer tool call, the
-                                                # Done is held until the result line;
+                                                # With response_format set and no primer tool
+                                                # call, the Done is held until the result line;
                                                 # the answer is the result's
-                                                # structured_output, else the
-                                                # buffered text.
+                                                # structured_output, else the buffered text.
                                                 pending_done = ev
                                             else:
-                                                # Spec 6.2 step 9 v1.6: no
-                                                # response_format, or a primer tool
-                                                # call was emitted (the bridge holds
-                                                # it and the CLI never writes a
-                                                # result line): the message's Done
-                                                # ends the step at once, whatever
-                                                # its stop reason. A held Done from
-                                                # an earlier (rejected and retried)
-                                                # message is superseded by this one:
-                                                # clear it, or the step would wait
-                                                # out the stall window for a result
-                                                # line that never comes.
+                                                # No response_format, or a primer tool call
+                                                # was emitted (the bridge holds it and the CLI
+                                                # never writes a result line): the message's
+                                                # Done ends the step at once, whatever its
+                                                # stop reason. A held Done from an earlier
+                                                # (rejected and retried) message is superseded
+                                                # by this one: clear it, or the step would
+                                                # wait out the stall window for a result line
+                                                # that never comes.
                                                 pending_done = None
                                                 if buffered:
                                                     yield TextDelta(text="".join(buffered), index=0)
@@ -409,9 +399,8 @@ class ClaudeCodeLLM(LLM):
                                                 terminal = True
                                                 yielded_any = True
                                         elif isinstance(ev, TextDelta) and schema is not None:
-                                            # Spec 6.7 v1.5: streamed text is buffered,
-                                            # never streamed: the answer is emitted
-                                            # once, at the result line.
+                                            # Streamed text is buffered, never streamed: the
+                                            # answer is emitted once, at the result line.
                                             buffered.append(ev.text)
                                         else:
                                             yield ev
@@ -422,11 +411,10 @@ class ClaudeCodeLLM(LLM):
                                                 primer_tool_call = True
                                             yielded_any = True
                                     if terminal and pending_done is None:
-                                        # Spec 6.2 step 9 v1.5: a Done that is not held
-                                        # (and a fatal Error) ends the step at once: a CLI
-                                        # left running can spend plan or block on a
-                                        # bridge-held call. Only a response_format step
-                                        # waits for the result line.
+                                        # A Done that is not held (and a fatal Error) ends the
+                                        # step at once: a CLI left running can spend plan or
+                                        # block on a bridge-held call. Only a
+                                        # response_format step waits for the result line.
                                         if dropped_after_done:
                                             logger.warning(
                                                 "claude_code: %d events dropped after the terminal event",
@@ -436,12 +424,10 @@ class ClaudeCodeLLM(LLM):
                                         break
                                     if line.get("type") == "result":
                                         if pending_done is not None and not terminal:
-                                            # The answer to the held Done (spec 6.7
-                                            # v1.5): the CLI's validated
-                                            # structured_output, else the buffered
-                                            # text. A failing result already set
-                                            # terminal (or raised pre-event), so no
-                                            # answer ever follows an error.
+                                            # The answer to the held Done: the CLI's validated
+                                            # structured_output, else the buffered text. A
+                                            # failing result already set terminal (or raised
+                                            # pre-event), so no answer ever follows an error.
                                             value = line.get("structured_output")
                                             if value is not None:
                                                 yield TextDelta(text=json.dumps(value), index=0)
@@ -457,10 +443,9 @@ class ClaudeCodeLLM(LLM):
                                             terminal = True
                                             yielded_any = True
                                         elif not terminal and not line.get("is_error"):
-                                            # Spec 6.7 v1.6: a successful result BEFORE
-                                            # any Done (a disabled slash command's
-                                            # reply: the synthetic assistant line is
-                                            # not translated) answers with its text,
+                                            # A successful result BEFORE any Done (a disabled
+                                            # slash command's reply: the synthetic assistant
+                                            # line is not translated) answers with its text,
                                             # then Done.
                                             text = line.get("result")
                                             if isinstance(text, str) and text:
@@ -559,13 +544,12 @@ class ClaudeCodeLLM(LLM):
                                     read_stderr_tail(tmp_dir["tmp"]).strip() if "tmp" in tmp_dir else ""
                                 )
                                 if pending_done is not None:
-                                    # The message_stop was a real Done; the result
-                                    # line never came (spec 6.7 v1.5). A tool-call
-                                    # Done ends the step without a result line by
-                                    # design (the kill never answers the call);
-                                    # otherwise the buffered text is the answer --
-                                    # and with neither an answer nor a result line
-                                    # the step fails below.
+                                    # The message_stop was a real Done; the result line
+                                    # never came. A tool-call Done ends the step without a
+                                    # result line by design (the kill never answers the
+                                    # call); otherwise the buffered text is the answer --
+                                    # and with neither an answer nor a result line the step
+                                    # fails below.
                                     text = "".join(buffered)
                                     if text:
                                         yield TextDelta(text=text, index=0)
@@ -584,8 +568,8 @@ class ClaudeCodeLLM(LLM):
                                         message = "the claude CLI stopped without a result"
                                     if stderr_tail:
                                         message += f": {stderr_tail[-500:]}"
-                                    # Spec 6.6: the message (with the stderr tail) goes
-                                    # through describe_failure before it leaves the adapter.
+                                    # The message (with the stderr tail) goes through
+                                    # describe_failure before it leaves the adapter.
                                     err = describe_failure(
                                         ProviderError(message, code="claude_code_cli_failed"),
                                         RuntimeError(message), self._provider,
@@ -594,10 +578,9 @@ class ClaudeCodeLLM(LLM):
                                         raise err
                                     yield ChatError(fatal=True, code=err.code, message=err.message)
                     except OSError as exc:
-                        # Spec 6.6 v1.5: a raw OSError from the spawn setup
-                        # (mkdtemp ENOSPC, exec ENOEXEC/ENOENT, EMFILE) is
-                        # classified, never raw; the inner handlers convert
-                        # every in-block error, so only a failed setup
+                        # A raw OSError from the spawn setup (mkdtemp ENOSPC, exec
+                        # ENOEXEC/ENOENT, EMFILE) is classified, never raw; the inner
+                        # handlers convert every in-block error, so only a failed setup
                         # reaches here.
                         err = describe_failure(
                             ProviderError(f"the claude CLI could not be spawned: {exc}", code="claude_code_spawn_failed"),
@@ -665,8 +648,7 @@ class ClaudeCodeLLM(LLM):
         """One parsed JSON line of the CLI's stdout per yield.
 
         Blank and non-JSON lines are skipped: the CLI is the only writer of a
-        well-formed stream, and a torn line must not kill the step.
-        """
+        well-formed stream."""
         while True:
             raw = await stdout.readline()
             if not raw:

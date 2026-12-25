@@ -1,44 +1,13 @@
 """Anthropic ``messages.count_tokens`` counter.
 
-The Anthropic SDK exposes a count-tokens endpoint that returns the exact
-prompt-token count for ``(model, system, messages, tools)``. One network round
-trip per call, so it is meant to run rarely (the turn path asks the provider's
-own usage first and only counts when that is unavailable).
-
-This module RAISES. A mapped provider error (``classify_anthropic_exception``) or
-``TokenCounterUnavailable`` carries every failure to
-``primer.llm.counting.count_prompt_tokens``, the one place that decides what a
-turn does about it. It used to swallow every exception and return the character
-heuristic as a successful count, which labelled an estimate as a native count
-and made the wrapper's fallback outcomes unreachable.
-
-The request is built by the SAME translators the live ``stream()`` uses (passed in
-by the adapter, so this module never imports it): the count API accepts only
-``user`` and ``assistant`` roles, and ``stream()`` already turns a ``tool`` message
-into a user-role ``tool_result`` block. A private copy of that walk would drift
-from the real request, and did: it sent role ``tool`` verbatim, which the API
-rejects, so every count of a tool-using history failed.
-
-What is sent, and what is not:
-
-* ``system`` messages go in the endpoint's ``system`` parameter (the live
-  translator lifts them).
-* Media is NOT sent. The endpoint cannot count bytes primer does not put on the
-  wire, and an empty base64 placeholder is unverified and likely rejected. Each
-  media block is removed before translation, estimated with the shared flat
-  constants, and reported as an estimated component.
-
-Bounded twice, and the second bound is the real one. ``max_retries=0`` and a
-per-call ``timeout`` replace the SDK defaults (a 600 s read timeout and two
-retries), but that ``timeout`` becomes an httpx ``Timeout`` applied to each
-connect, write, read and pool wait separately, never to the call as a whole: a
-server that keeps trickling bytes resets the read timer on every one, and a real
-client against such a server returned successfully after 12 s with ``timeout=1.0``.
-The whole call is therefore also wrapped in ``asyncio.wait_for(timeout_s)``.
-Either expiry is a ``ProviderTimeoutError`` (outcome ``fallback_timeout``); an
-unclassified 4xx is a ``BadRequestError`` (a rejection), never a bare
-``ProviderError``, which the wrapper would treat as a bug.
-"""
+One network round trip per call, meant to run rarely; this module RAISES (a
+mapped provider error or ``TokenCounterUnavailable``), because
+``primer.llm.counting`` alone decides what a turn does about it. Rules: the
+request is built by the SAME translators the live ``stream()`` uses (the
+count API accepts only ``user`` and ``assistant`` roles); media is NOT sent
+(estimated with the shared flat constants); bounded twice: a per-phase httpx
+``Timeout`` AND an outer ``asyncio.wait_for``, because a trickling server
+resets the read timer on every byte."""
 
 from __future__ import annotations
 
@@ -85,11 +54,8 @@ async def count_tokens_anthropic_detailed(
 ) -> TokenCount:
     """Prompt-token count via Anthropic's count-tokens endpoint.
 
-    ``exact`` (it is the vendor's own count) with ``media`` listed as an
-    estimated component when media blocks were estimated rather than counted.
-    Raises a mapped provider error, or :class:`TokenCounterUnavailable` when
-    nothing natively countable remains (an all-media or empty prompt).
-    """
+    ``exact`` (it is the vendor's own count). Raises a mapped provider error, or
+    :class:`TokenCounterUnavailable`."""
     stripped, media = split_media(list(messages))
     system, wire_messages = messages_to_wire(stripped)
     if not wire_messages:

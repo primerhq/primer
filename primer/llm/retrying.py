@@ -1,16 +1,8 @@
 """An :class:`LLM` decorator that replays transport failures.
 
 Applied once, in the provider registry's factory, so every adapter gets
-retries without each one reimplementing them. Deliberately NOT applied to
-the aggregated provider: that one already fails over across its members,
-and wrapping it would retry the whole pool before trying the next member.
-Its members are ordinary providers resolved through the same registry, so
-they are each wrapped individually -- which is the order you want (retry
-this member, then move on).
-
-The retry policy itself lives in :mod:`primer.llm._retry`; this class is
-just the plumbing that binds it to one provider row.
-"""
+retries. Deliberately NOT applied to the aggregated provider: that one
+already fails over across its members."""
 
 from __future__ import annotations
 

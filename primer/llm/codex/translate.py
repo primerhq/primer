@@ -1,44 +1,11 @@
 """Translate the codex app-server's JSON-RPC stdout into primer stream events.
 
-The app-server (``codex app-server --listen stdio://``) writes one JSON-RPC
-message per line: responses to primer's own requests, SERVER REQUESTS
-(``item/tool/call`` for a tool the app-server wants to run, approval and
-elicitation requests primer refuses outright) and NOTIFICATIONS. This module
-turns one step's messages into primer's ``StreamEvent``s and, for every
-server request, the JSON-RPC line the adapter must answer with:
-
-* ``item/tool/call`` for a Primer tool -> ``ToolCallStart``/``ToolCallDelta``/
-  ``ToolCallEnd`` (the scoped id, the arguments whole); for anything else the
-  app-server offers (its own ``shell``-less built-ins) the request is DENIED
-  (an error response: primer owns tool execution and there is no approval
-  surface to park it on). The Primer-tool request is deliberately held
-  UNANSWERED: the adapter kills the process group the moment the step ends,
-  and a killed app-server never receives the (meaningless, now) answer.
-* every other server request (``item/commandExecution/requestApproval``,
-  ``item/fileChange/requestApproval``, ``item/tool/requestUserInput``,
-  ``mcpServer/elicitation/request``, ...) -> denied at once.
-* ``item/agentMessage/delta`` -> ``TextDelta`` (suppressed after a Primer
-  tool call: the tool-call response IS the turn's output).
-* ``item/reasoning/summaryTextDelta`` / ``item/reasoning/textDelta`` ->
-  ``ReasoningDelta``.
-* ``rawResponseItem/completed`` with a ``function_call`` item -> the same
-  tool-call events (the raw-event path; the alias map keeps the scoped id).
-  Only model-generated items qualify: the app-server echoes EVERY input item
-  (the ``thread/inject_items`` history included) at the turn's start, and an
-  echo (no ``"status": "completed"``, a ``call_id`` already on the thread)
-  is never re-emitted and never ends the step.
-* ``rawResponse/completed`` -> the ``Usage``; after a Primer tool call the
-  step is over: ``Done(stop_reason="tool_use")`` and ``kill_now`` (the
-  adapter ends the step, the kill is the answer to the held request).
-* ``thread/tokenUsage/updated`` -> the ``Usage`` (the running total).
-* ``error`` (without ``willRetry``) is remembered for the turn's failure.
-* ``turn/completed`` -> ``Done`` for a completed turn; a failed turn (or a
-  remembered error) is a fatal ``Error`` classified by
-  :func:`classify_error` (and :meth:`CodexStreamTranslator.classify_last_error`
-  maps the same failure onto a primer EXCEPTION before the first event, so
-  RetryingLLM can retry a transient or rate-limit failure and the reactive
-  compaction sees a context overflow).
-"""
+The app-server writes one JSON-RPC message per line. Rules:
+``item/tool/call`` for a Primer tool is held UNANSWERED (the adapter kills
+the process group at step end, so an answer would never arrive); any other
+server request is denied at once; ``item/agentMessage/delta`` text after a
+Primer tool call is suppressed; the app-server echoes every injected input
+item at turn start and an echo must never re-emit or end the step."""
 
 from __future__ import annotations
 
@@ -76,14 +43,12 @@ def _nonneg_int(value: Any) -> int | None:
 
 
 def _usage_from(usage: Any) -> Usage | None:
-    """The token usage of a ``rawResponse``/``tokenUsage`` payload, or None
-    when it is not a usable dict (the step then carries no usage event).
+    """The token usage of a ``rawResponse``/``tokenUsage`` payload, or None when
+    it is not a usable dict.
 
     The wire is camelCase (``inputTokens``, ``outputTokens``,
-    ``cachedInputTokens``, ``reasoningOutputTokens``); the snake_case keys
-    are the fallback. One fresh app-server process per step yields exactly
-    one usage at the step's end: ``cumulative`` is always ``False`` (the
-    session tracker adds each step's tokens)."""
+    ``cachedInputTokens``, ``reasoningOutputTokens``); the snake_case keys are
+    the fallback."""
     if not isinstance(usage, dict):
         return None
     try:
@@ -126,21 +91,12 @@ def classify_error(err_obj: Any) -> PrimerError:
     """A codex turn error onto a primer exception CLASS and ``code``.
 
     Inspects the ``codexErrorInfo`` variant keys and the error message:
-
-    * ``unauthorized`` -> :class:`AuthenticationError`
-      (``codex_not_authenticated``);
-    * ``rateLimitExceeded`` / ``usageLimitExceeded`` -> :class:`RateLimitError`
-      (``codex_rate_limited``);
-    * ``serverOverloaded`` / ``policyCapacityUnavailable`` /
-      ``internalServerError`` / an ``httpConnectionFailed`` dict ->
-      :class:`TransientError` (``codex_transient_error``);
-    * ``contextWindowExceeded`` or a message that says overflow ->
-      :class:`BadRequestError` (``bad_request``: the message is the one the
-      reactive compaction reads);
-    * ``modelNotFound`` / ``badRequest`` -> :class:`BadRequestError`
-      (``codex_bad_request``);
-    * anything else -> :class:`ProviderError` (``codex_turn_failed``).
-    """
+    ``unauthorized`` -> AuthenticationError; ``rateLimitExceeded`` /
+    ``usageLimitExceeded`` -> RateLimitError; ``serverOverloaded`` /
+    ``policyCapacityUnavailable`` / ``internalServerError`` / an
+    ``httpConnectionFailed`` dict -> TransientError; ``contextWindowExceeded`` or
+    overflow wording -> BadRequestError (``bad_request``, the message the
+    reactive compaction reads); anything else -> ProviderError."""
     info = err_obj if isinstance(err_obj, dict) else {}
     codex_info = info.get("codexErrorInfo")
     if not isinstance(codex_info, dict):
@@ -178,14 +134,10 @@ def classify_error(err_obj: Any) -> PrimerError:
 class CodexStreamTranslator:
     """Stateful line-by-line translator for one app-server step's stdout.
 
-    ``aliases`` maps a wire tool name (the alias the app-server is shown)
-    back to the scoped Primer tool id; a call under any other name is not a
-    Primer tool and is denied. ``injected_call_ids`` are the ``call_id``s of
-    the historical ``function_call`` items that rode on
-    ``thread/inject_items``: the app-server echoes them at the turn's start
-    (``rawResponseItem/completed``) and they must never be re-emitted as new
-    tool calls.
-    """
+    ``aliases`` maps a wire tool name back to the scoped Primer tool id; a call
+    under any other name is denied. ``injected_call_ids`` are the historical
+    ``function_call`` items' ids: the app-server echoes them at the turn's start
+    and they must never be re-emitted as new tool calls."""
 
     def __init__(
         self,
@@ -230,10 +182,9 @@ class CodexStreamTranslator:
         return self._last_usage.output_tokens if self._last_usage is not None else 0
 
     def classify_last_error(self) -> PrimerError:
-        """The failed turn's classified exception (a generic
-        :class:`ProviderError` when no error payload was recorded): the
-        adapter raises it BEFORE the first event, where
-        :func:`primer.llm._failure.describe_failure` rewrites the message."""
+        """The failed turn's classified exception (a generic :class:`ProviderError`
+        when no error payload was recorded): the adapter raises it BEFORE the first
+        event, where :func:`primer.llm._failure.describe_failure` rewrites it."""
         if self._turn_error is not None:
             return classify_error(self._turn_error)
         if self._last_error_notif is not None:
@@ -247,11 +198,9 @@ class CodexStreamTranslator:
     ) -> tuple[list[StreamEvent], dict[str, Any] | None]:
         """Translate one stdout message.
 
-        Returns ``(events_to_yield, jsonrpc_reply_to_send_or_None)``. Primer's
-        own responses are ignored; a server request gets a reply (the denial,
-        or nothing for a Primer tool call the step holds); a notification
-        produces the events.
-        """
+        Returns ``(events_to_yield, jsonrpc_reply_to_send_or_None)``. Primer's own
+        responses are ignored; a server request gets a reply; a notification produces
+        the events."""
         if not isinstance(msg, dict):
             return [], None
         has_id = "id" in msg

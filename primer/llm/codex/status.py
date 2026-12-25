@@ -2,12 +2,9 @@
 
 The check runs the operator's own CLI the way a worker would reach it: a
 short, bounded, process-group-isolated subprocess in a scrubbed environment.
-Only the facts a worker can verify locally come back -- installed, version,
-logged in, meets minimum. ``codex login status`` prints account details (the
-ChatGPT plan, and with some CLIs an email); those are dropped at the source
-(see :func:`_parse_logged_in`), so nothing downstream (the API route, a tool,
-a log line) can carry them.
-"""
+Only locally verifiable facts come back: installed, version, logged in,
+meets minimum. ``codex login status`` prints account details; those are
+dropped at the source (see :func:`_parse_logged_in`)."""
 
 from __future__ import annotations
 
@@ -52,10 +49,8 @@ _CLIENT_INFO = {"name": "primer", "version": "0.6.0"}
 class RuntimeStatus:
     """What the host can say about the codex CLI.
 
-    Deliberately holds no account data: the email, workspace or any other
-    field the CLI's ``login status`` output prints is not read (see
-    :func:`_parse_logged_in`).
-    """
+    Deliberately holds no account data: the email, workspace or any other field
+    the CLI's ``login status`` output prints is not read."""
 
     host: str
     installed: bool
@@ -100,15 +95,13 @@ def _parse_logged_in(returncode: int, combined: str) -> bool:
 async def _run(
     binary_path: str, *args: str, env: Mapping[str, str]
 ) -> tuple[int, str] | None:
-    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``,
-    or None when it cannot be used.
+    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``, or None
+    when it cannot be used.
 
-    ``None`` when the binary is missing, or it does not finish within the
-    bound (its process group is then killed, so a hung CLI leaves no
-    residue). A cancel of the caller kills the group the same way, before
-    the cancellation propagates. ``env`` replaces the worker's environment
-    wholesale -- the caller builds it (e.g. ``process.child_env``).
-    """
+    ``None`` when the binary is missing, or it does not finish within the bound
+    (its process group is then killed, so a hung CLI leaves no residue). A cancel
+    of the caller kills the group the same way, before the cancellation
+    propagates. ``env`` replaces the worker's environment wholesale."""
     try:
         proc = await asyncio.create_subprocess_exec(
             binary_path,
@@ -140,11 +133,9 @@ async def _logged_in(
 ) -> bool:
     """``codex login status`` in a staged, throwaway Codex home.
 
-    A temporary 0700 directory is the child's ``HOME``/``CODEX_HOME`` (the
-    staged ``auth.json`` copied from the operator's home when it has one,
-    nothing else): the probe cannot touch the real home, and its output is
-    reduced to the boolean before the directory (and the text) is removed.
-    """
+    A temporary 0700 directory is the child's ``HOME``/``CODEX_HOME`` (the staged
+    ``auth.json`` copied from the operator's home when it has one): the probe
+    cannot touch the real home."""
     staging = Path(tempfile.mkdtemp(prefix="primer-cx-status-"))
     try:
         os.chmod(staging, 0o700)
@@ -175,11 +166,10 @@ async def runtime_status(
     """Check the codex CLI on THIS host: installed, at or above the minimum,
     logged in.
 
-    Runs ``<binary> --version`` and ``<binary> login status`` in ``env``
-    (the status probe in a staged home, see :func:`_logged_in`). ``host`` is
-    ``socket.gethostname()`` -- the worker answering, which is what a "your
-    CLI is not logged in ON <host>" error must name.
-    """
+    Runs ``<binary> --version`` and ``<binary> login status`` in ``env`` (the
+    status probe in a staged home, see :func:`_logged_in`). ``host`` is
+    ``socket.gethostname()`` -- the worker answering, which is what a "your CLI
+    is not logged in ON <host>" error must name."""
     host = socket.gethostname()
     version_result = await _run(binary_path, "--version", env=env)
     version = _parse_version(version_result[1]) if version_result is not None else None
@@ -207,10 +197,9 @@ async def _send(stdin: asyncio.StreamWriter, obj: dict[str, Any]) -> None:
 async def _read_response(
     stdout: asyncio.StreamReader, wanted: int, buffer: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Read until the RESPONSE to request ``wanted`` (raise on its JSON-RPC
-    error or an early EOF); anything else (a notification or a server request
-    that arrived early) goes to ``buffer`` so the caller can feed it later.
-    """
+    """Read until the RESPONSE to request ``wanted`` (raise on its JSON-RPC error
+    or an early EOF); anything else goes to ``buffer`` so the caller can feed it
+    later."""
     while True:
         raw = await stdout.readline()
         if not raw:
@@ -265,14 +254,10 @@ async def discover_models(
 ) -> tuple[list[dict[str, Any]], RuntimeStatus]:
     """The models the operator's codex CLI can serve, on this host.
 
-    Fails cleanly (``([], status)``) when the CLI is missing, below the
-    minimum or not logged in. Otherwise one bounded app-server probe
-    (``initialize`` -> ``initialized`` -> paged ``model/list``) lists them;
-    a ``models_cache.json`` (the staging's, else the operator home's) adds
-    the ``context_length``. Every model item that is not hidden comes back
-    as ``{"name": <id>, "context_length": <window>}`` (the ``id`` or
-    ``model`` field, deduplicated).
-    """
+    Fails cleanly (``([], status)``) when the CLI is missing, below the minimum
+    or not logged in. Otherwise one bounded app-server probe (``initialize`` ->
+    ``initialized`` -> paged ``model/list``) lists them; a ``models_cache.json``
+    (the staging's, else the operator home's) adds the ``context_length``."""
     st = await runtime_status(binary_path, codex_home=codex_home, env=child_env(pass_env))
     if not (st.installed and st.meets_minimum and st.logged_in):
         return [], st

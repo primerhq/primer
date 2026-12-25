@@ -1,15 +1,9 @@
 """AntigravityLLM: drive the operator's logged-in agy CLI as a model backend.
 
-One fresh CLI process per model step (the agent-runtime edition of spec 6.2):
-the step's agent markdown (system text, the ``<primer_tools>`` listing, the
-json_schema directive) rides in the worker's scratch ``.agents`` directory,
-the one structured tail line rides on stdin, the step's tools ride on a
-per-step bridge path (MCP server ``p``), and the CLI's stream-json stdout is
-translated onto primer stream events (translate.py). The process dies only
-via its process group (SIGKILL) and its temp directory is removed with it,
-so a step leaves no live process, no directory and no worker secret behind
-(process.py).
-"""
+One fresh CLI process per model step: the agent markdown rides in the
+worker's scratch ``.agents`` directory, the structured tail line on stdin, the
+tools on a per-step bridge path (MCP server ``p``), and the CLI's stream-json
+stdout is translated onto primer stream events (translate.py)."""
 
 from __future__ import annotations
 
@@ -490,8 +484,7 @@ class AntigravityLLM(LLM):
         """One parsed JSON line of the CLI's stdout per yield.
 
         Blank and non-JSON lines are skipped: the CLI is the only writer of a
-        well-formed stream, and a torn line must not kill the step.
-        """
+        well-formed stream."""
         while True:
             raw = await stdout.readline()
             if not raw:

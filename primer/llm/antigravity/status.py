@@ -3,12 +3,8 @@
 The check runs the operator's own CLI the way a worker would reach it: a
 short, bounded, process-group-isolated subprocess in a scrubbed environment
 whose ``HOME`` is a throwaway staging carrying only the operator's staged
-antigravity state (nothing the probe touches stays in the real home). Only
-the facts a worker can verify locally come back -- installed, version,
-logged in, meets minimum. The CLI's ``models`` output is reduced to a list
-of model names (``parse_models_output``), so nothing downstream (the API
-route, a tool, a log line) can carry account data.
-"""
+antigravity state. Only locally verifiable facts come back: installed,
+version, logged in, meets minimum."""
 
 from __future__ import annotations
 
@@ -57,10 +53,8 @@ _MODELS_TIMEOUT_S = 15.0
 class RuntimeStatus:
     """What the host can say about the agy CLI.
 
-    Deliberately holds no account data: any field the CLI's output prints
-    (an email, a plan, a workspace) is not read -- it stays on the child's
-    stdout/stderr and dies with it.
-    """
+    Deliberately holds no account data: any field the CLI's output prints (an
+    email, a plan, a workspace) is not read."""
 
     host: str
     installed: bool
@@ -72,14 +66,10 @@ class RuntimeStatus:
 def parse_models_output(text: str) -> list[dict[str, Any]]:
     """The model names of an ``agy models`` stdout.
 
-    Ignores blank lines, ANSI/spinner ``\\r`` fragments and header or
-    progress lines. A model line is either TWO OR MORE whitespace-separated
-    tokens whose first matches :data:`_MODEL_ID_RE` and contains a ``-`` or
-    ``.`` (``gemini-4-neon-high             Gemini 4 Neon (High)``), or a
-    SINGLE token matching :data:`_MODEL_ID_RE` (a test double that prints
-    bare ids). Model ids are deduplicated in order. No invented
-    ``context_length``: the CLI prints none, so neither is made up.
-    """
+    Ignores blank lines, ANSI/spinner fragments and header or progress lines. A
+    model line is either TWO OR MORE whitespace-separated tokens whose first
+    matches :data:`_MODEL_ID_RE` and contains a ``-`` or ``.``, or a SINGLE token
+    matching it."""
     models: list[dict[str, Any]] = []
     seen: set[str] = set()
     for fragment in re.split(r"[\r\n]", text):
@@ -109,15 +99,12 @@ async def _run(
     env: Mapping[str, str],
     timeout: float = _CALL_TIMEOUT_S,
 ) -> tuple[int, str] | None:
-    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``,
-    or None when it cannot be used.
+    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``, or
+    None when it cannot be used.
 
-    ``None`` when the binary is missing, or it does not finish within
-    ``timeout`` (its process group is then killed, so a hung CLI leaves no
-    residue). A cancel of the caller kills the group the same way, before
-    the cancellation propagates. ``env`` replaces the worker's environment
-    wholesale -- the caller builds it (e.g. :func:`antigravity_child_env`).
-    """
+    None when the binary is missing, or it does not finish within ``timeout`` (its
+    process group is then killed). A cancel of the caller kills the group the
+    same way, before the cancellation propagates."""
     try:
         proc = await asyncio.create_subprocess_exec(
             binary_path,
@@ -181,11 +168,9 @@ async def _probe(
 
     Stages a minimal isolated 0700 temp ``HOME`` (see
     :func:`_stage_probe_home`), runs ``<binary> --version`` (bounded,
-    process-group killed on timeout or cancel) and, when the version meets
-    the minimum, ``<binary> models`` (same bounds). Logged in iff the
-    models probe exits 0 and parses to at least one model. The temp
-    directory is removed either way.
-    """
+    process-group killed on timeout or cancel) and, when the version meets the
+    minimum, ``<binary> models`` (same bounds). Logged in iff the models probe
+    exits 0 and parses to at least one model."""
     host = socket.gethostname()
     staging = Path(tempfile.mkdtemp(prefix="primer-ag-status-"))
     try:
@@ -232,11 +217,7 @@ async def runtime_status(
     pass_env: Sequence[str] = (),
 ) -> RuntimeStatus:
     """Check the agy CLI on THIS host: installed, at or above the minimum,
-    logged in.
-
-    ``host`` is ``socket.gethostname()`` -- the worker answering, which is
-    what a "your CLI is not logged in ON <host>" error must name.
-    """
+    logged in."""
     _models, st = await _probe(
         binary_path, gemini_home=gemini_home, pass_env=pass_env
     )
@@ -251,11 +232,9 @@ async def discover_models(
 ) -> tuple[list[dict[str, Any]], RuntimeStatus]:
     """The models the operator's agy CLI can serve, on this host.
 
-    Fails cleanly (``([], status)``) when the CLI is missing, below the
-    minimum or not logged in. Otherwise the bounded ``agy models`` probe
-    (a staged throwaway home, see :func:`_probe`) comes back as a list of
-    ``{"name": <id>}`` (deduplicated, no invented ``context_length``).
-    """
+    Fails cleanly (``([], status)``) when the CLI is missing, below the minimum
+    or not logged in. Otherwise the bounded ``agy models`` probe (a staged
+    throwaway home) comes back as a list of ``{"name": <id>}``."""
     return await _probe(
         binary_path, gemini_home=gemini_home, pass_env=pass_env
     )

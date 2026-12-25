@@ -1,31 +1,12 @@
 """Translate the agy CLI's stream-json stdout into primer stream events.
 
-The CLI (``agy --agent primer-step --input-format stream-json --output-format
-stream-json -p=``) writes one JSON event per line. Two event kinds matter:
-
-* ``step_update`` -- the step's running state. An ``agent_response`` step
-  carries ``text_delta`` fragments (the answer, streamed when there is no
-  json schema, buffered when there is: the answer is emitted ONCE, at the
-  result line, so a fenced model answer comes back as clean raw JSON); a
-  ``tool`` step in the ``ACTIVE`` state is a tool call the CLI attempted
-  (primer's own bridge tool through ``call_mcp_tool`` on server ``p``, or a
-  tool listed under its alias) and becomes the
-  ``ToolCallStart``/``ToolCallDelta``/``ToolCallEnd`` triple; every other
-  tool (``manage_task``, ``list_resources``, ``read_resource``, an unknown
-  server) is dropped -- primer's tool gate refused it inside the CLI.
-* ``result`` -- the terminal line: its ``usage`` rides out with the answer
-  (a saw-primer-tool result with zeroed usage keeps the step's real usage),
-  its ``status`` decides: a non-``SUCCESS`` status with no primer tool call
-  is a failing turn (a classified fatal ``Error``), everything else ends
-  the step (``Done``: ``tool_use`` when a primer tool call was emitted,
-  ``stop`` otherwise).
-
-:class:`AntigravityStreamTranslator.classify_last_error` maps the failed
-turn onto a primer EXCEPTION before the first event, so the adapter raises
-it where :func:`primer.llm._failure.describe_failure` rewrites the message
-(RetryingLLM then retries transient or rate-limit failures and the reactive
-compaction sees a context overflow).
-"""
+The CLI writes one JSON event per line. Rules: a ``tool`` step in the
+``ACTIVE`` state becomes the ToolCall triple only for primer's own bridge tool
+or an aliased tool, every other tool was refused by primer's gate inside the
+CLI and is dropped; with a json schema the answer is buffered and emitted
+ONCE, at the result line; a non-``SUCCESS`` status with no primer tool call
+is a failing turn (a classified fatal ``Error``), everything else ends the
+step."""
 
 from __future__ import annotations
 
@@ -103,21 +84,12 @@ def classify_error(message: str, *, finished_reason: str | None = None) -> Prime
     """A failed agy turn onto a primer exception CLASS and ``code``.
 
     Inspects ``message`` (case-insensitive) and ``finished_reason``:
-
-    * authentication wording (or a 401) -> :class:`AuthenticationError`
-      (``antigravity_not_authenticated``);
-    * rate/quota wording (or a 429) -> :class:`RateLimitError`
-      (``antigravity_rate_limited``);
-    * a message that says overflow -> :class:`BadRequestError`
-      (``bad_request``: the message is the one the reactive compaction
-      reads);
-    * upstream wording (502/503/504, overloaded, timed out, connection,
-      ``print_timeout``) -> :class:`TransientError`
-      (``antigravity_transient_error``);
-    * invalid-request wording (unknown model, not found, 400) ->
-      :class:`BadRequestError` (``antigravity_bad_request``);
-    * anything else -> :class:`ProviderError` (``antigravity_turn_failed``).
-    """
+    authentication wording (or 401) -> AuthenticationError; rate/quota wording
+    (or 429) -> RateLimitError; overflow wording -> BadRequestError
+    (``bad_request``, the message the reactive compaction reads); upstream wording
+    (502/503/504, overloaded, timed out, connection, ``print_timeout``) ->
+    TransientError; invalid-request wording (unknown model, not found, 400) ->
+    BadRequestError; anything else -> ProviderError."""
     haystack = " ".join(
         part for part in (message or "", finished_reason or "") if part
     ).lower()
@@ -149,9 +121,9 @@ def classify_error(message: str, *, finished_reason: str | None = None) -> Prime
 
 
 def _strip_json_fence(text: str) -> str:
-    """The raw JSON of ``text``: an outer markdown code fence (a ```json block
-    or a plain ``` block) is stripped, so a json_schema answer comes back as
-    clean raw JSON with no fences. Text without a fence is returned trimmed."""
+    """The raw JSON of ``text``: an outer markdown code fence (a ```json block or
+    a plain ``` block) is stripped, so a json_schema answer comes back as clean
+    raw JSON. Text without a fence is returned trimmed."""
     match = _FENCE_RE.match(text)
     if match is not None:
         return match.group(1).strip()
@@ -166,14 +138,11 @@ def _nonneg_int(value: Any) -> int | None:
 
 
 def _usage_from(usage: Any) -> Usage | None:
-    """The token usage of a ``step_update``/``result`` payload, or None when
-    it is not a usable dict (the step then keeps its earlier usage).
+    """The token usage of a ``step_update``/``result`` payload, or None when it is
+    not a usable dict.
 
     The wire is snake_case: ``input_tokens``, ``output_tokens``,
-    ``cache_read_tokens`` (the cached input) and ``thinking_tokens`` (the
-    reasoning tokens). One fresh CLI process per step yields per-step
-    counts: ``cumulative`` is always ``False`` (the session tracker adds
-    each step's tokens)."""
+    ``cache_read_tokens`` (the cached input) and ``thinking_tokens``."""
     if not isinstance(usage, dict):
         return None
     try:
@@ -191,16 +160,10 @@ def _usage_from(usage: Any) -> Usage | None:
 class AntigravityStreamTranslator:
     """Stateful line-by-line translator for one agy step's stdout.
 
-    ``aliases`` maps a wire tool name (the alias the step's tools are listed
-    under, and the ``ToolName`` the model is told to call) back to the
-    scoped Primer tool id; a call under any other name (``manage_task``,
-    ``list_resources``, ``read_resource``, an unknown server) is not a
-    Primer tool and is dropped (primer's tool gate refused it inside the
-    CLI either way). ``has_json_schema`` (a ``--json-schema`` step) buffers
-    the answer text instead of streaming it: the answer is emitted once, at
-    the result line, as the CLI's ``structured_output`` when populated, else
-    the fence-stripped buffered text.
-    """
+    ``aliases`` maps a wire tool name back to the scoped Primer tool id; a call
+    under any other name is not a Primer tool and is dropped. ``has_json_schema``
+    buffers the answer text: it is emitted once, at the result line, as the CLI's
+    ``structured_output`` when populated, else the fence-stripped buffered text."""
 
     def __init__(
         self,
@@ -246,10 +209,9 @@ class AntigravityStreamTranslator:
         return self._last_usage.output_tokens if self._last_usage is not None else 0
 
     def classify_last_error(self) -> PrimerError:
-        """The failed turn's classified exception (a generic
-        :class:`ProviderError` when no error payload was recorded): the
-        adapter raises it BEFORE the first event, where
-        :func:`primer.llm._failure.describe_failure` rewrites the message."""
+        """The failed turn's classified exception (a generic :class:`ProviderError`
+        when no error payload was recorded): the adapter raises it BEFORE the first
+        event, where :func:`primer.llm._failure.describe_failure` rewrites it."""
         if self._last_error is not None:
             message, finished_reason = self._last_error
             return classify_error(str(message), finished_reason=finished_reason)
@@ -280,16 +242,13 @@ class AntigravityStreamTranslator:
             if delta and not self._saw_primer_tool:
                 if not self._has_json_schema:
                     return [TextDelta(text=str(delta), index=0)]
-                # A json_schema step buffers the answer: it is emitted once,
-                # at the result line, so a fenced model answer comes back as
-                # clean raw JSON. The CLI's stream-json carries the FULL text
-                # of each agent_response step (a re-broadcast, never an
-                # incremental delta), and a --json-schema step whose internal
-                # validation loop runs several turns broadcasts EVERY
+                # A json_schema step buffers the answer: emitted once, at the
+                # result line, so a fenced model answer comes back as clean
+                # raw JSON. The CLI re-broadcasts the FULL text of each
+                # agent_response step and a validation loop broadcasts EVERY
                 # attempt: only the LAST step's text is the answer, so
-                # replace the buffer instead of appending it (the append
-                # concatenated the attempts into invalid JSON on a real
-                # agy run).
+                # replace the buffer instead of appending it (appending
+                # concatenated the attempts into invalid JSON).
                 self._schema_text_buf = [str(delta)]
             return []
         if step_type == "tool" and su.get("state") == "ACTIVE":

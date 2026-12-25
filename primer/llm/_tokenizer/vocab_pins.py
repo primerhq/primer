@@ -1,16 +1,12 @@
 """Pinned identities of the tiktoken vocabularies primer counts tokens with.
 
-Stdlib only, on purpose: ``scripts/bake_tokenizers.py`` loads this file by path
-during the image build, before any of primer's dependencies exist.
-
-tiktoken's own loader (``tiktoken.load.read_file_cached``) re-fetches over the
-network, with no timeout, whenever its cached file is missing or fails the hash
-check, no matter what ``TIKTOKEN_CACHE_DIR`` says. These pins are what lets
-primer verify a file it chose, instead of trusting tiktoken to do so. They
-mirror ``tiktoken_ext.openai_public``; ``tests/tooling/test_bake_tokenizers.py``
-fails if an installed tiktoken disagrees, so a tiktoken bump cannot drift
-silently.
-"""
+Stdlib only, on purpose: ``scripts/bake_tokenizers.py`` loads this file by
+path during the image build, before any of primer's dependencies exist.
+tiktoken's own loader re-fetches over the network, with no timeout, whenever
+its cached file is missing or fails the hash check; these pins let primer
+verify a file it chose. They mirror ``tiktoken_ext.openai_public``;
+``tests/tooling/test_bake_tokenizers.py`` fails if an installed tiktoken
+disagrees."""
 
 from __future__ import annotations
 

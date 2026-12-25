@@ -1,15 +1,10 @@
 """The per-wire model settings catalogue and its validator.
 
-Holds every wire's catalogue as data (spec section 5 of
-docs/superpowers/specs/2026-11-26-profile-model-settings-design.md): the
-settings a model profile may put in ``extended``, where each lands on the
-wire, and the path a custom reasoning value is written to. The module
-imports no vendor SDK, so the write doors (the REST router and the system
-tools) can use it without pulling in adapter code.
-
-A wire is ``"<provider_type>/<flavor>"`` for ``openchat`` and
-``openresponses`` and ``"<provider_type>"`` for every other type.
-"""
+Holds every wire's catalogue as data: the settings a model profile may put in
+``extended``, where each lands on the wire, and the path a custom reasoning
+value is written to. The module imports no vendor SDK, so the write doors
+(the REST router and the system tools) can use it without pulling in adapter
+code."""
 
 from __future__ import annotations
 
@@ -52,12 +47,8 @@ class Setting:
 
     ``type`` is the JSON shape the validator enforces; ``values`` (for an
     ``enum``) may mix booleans and strings; ``min``/``max`` bound numbers;
-    ``fields`` are the known inner keys of an ``object``; ``open`` marks an
-    object that also takes unknown keys, or an ``enum`` whose values are
-    suggestions and that takes any non-empty string; ``wire_path`` is where
-    the value lands on the wire (a dotted path for nesting, for example
-    ``reasoning.effort``, ``body.chat_template_kwargs``, ``options.top_k``).
-    """
+    ``fields`` are the known inner keys of an ``object``; ``wire_path`` is where
+    the value lands on the wire (a dotted path, e.g. ``reasoning.effort``)."""
 
     key: str
     type: SettingType
@@ -92,12 +83,7 @@ class Setting:
 
 @dataclass(frozen=True)
 class Catalogue:
-    """One wire's settings and the custom reasoning target.
-
-    ``custom_reasoning_key`` is a dotted ``extended`` path (for example
-    ``output_config.effort``); the setting at that path is an open ``enum``
-    (spec section 3).
-    """
+    """One wire's settings and the custom reasoning target."""
 
     wire: str
     settings: tuple[Setting, ...]
@@ -762,8 +748,8 @@ def validate_extended(wire: str, extended: Mapping[str, Any]) -> list[SettingPro
                     f"extended.{key} is not a setting for {wire}; accepted: {', '.join(accepted)}",
                 )
             )
-    # Wire-specific cross-field rule (spec section 5): openrouter's reasoning
-    # takes effort or max_tokens, not both.
+    # Wire-specific cross-field rule: openrouter's reasoning takes effort or
+    # max_tokens, not both.
     if wire == "openrouter" and isinstance(extended.get("reasoning"), dict):
         reasoning = extended["reasoning"]
         if reasoning.get("effort") is not None and reasoning.get("max_tokens") is not None:
@@ -772,7 +758,7 @@ def validate_extended(wire: str, extended: Mapping[str, Any]) -> list[SettingPro
 
 
 # One WARNING per process per (provider_id, key), so a flavor change that
-# drops a key does not spam every call (spec section 6).
+# drops a key does not spam every call.
 _warned_dropped: set[tuple[str, str]] = set()
 
 

@@ -1,17 +1,12 @@
-"""Streaming timeouts for LLM adapter calls.
+"""Streaming timeouts for LLM adapter calls, shared by every adapter so the
+deadline logic is written and tested once.
 
-Shared by every LLM adapter so the deadline logic is written once and
-tested once. :func:`_iter_with_timeout` wraps any async iterable and adds
-two independent deadlines: a per-item STALL window (``timeout_seconds`` --
-no event within the window raises ``asyncio.TimeoutError``) and a TOTAL
-generation budget (``total_timeout_seconds`` -- the whole iteration
-exceeding it raises :class:`GenerationBudgetExceeded`, catching runaway
-generations whose steady token trickle never trips the stall window).
-:func:`_open_with_connect_timeout` bounds opening the stream itself.
-
-When every deadline is ``None`` the iterable is passed through unchanged
-with no overhead.
-"""
+:func:`_iter_with_timeout` wraps any async iterable and adds two independent
+deadlines: a per-item STALL window (``timeout_seconds``; no event within it
+raises ``asyncio.TimeoutError``) and a TOTAL generation budget
+(``total_timeout_seconds``; exceeding it raises
+:class:`GenerationBudgetExceeded`, catching runaway generations whose steady
+token trickle never trips the stall window)."""
 
 from __future__ import annotations
 
@@ -31,10 +26,8 @@ def _protect_sdk_response_close(sdk_stream: Any) -> None:
 
     The locked Anthropic/OpenAI AsyncStream iterators and their explicit close
     both call response.aclose(). HTTPX marks that response closed *before* its
-    transport close finishes. Install a per-response, single-flight join at
-    that shared entry point; retrying an interrupted HTTPX close is too late.
-    Stream doubles without an HTTP response retain explicit disposal only.
-    """
+    transport close finishes. Install a per-response, single-flight join at that
+    shared entry point; retrying an interrupted HTTPX close is too late."""
     response = getattr(sdk_stream, "response", None)
     close = getattr(response, "aclose", None)
     if close is None:
@@ -79,9 +72,8 @@ def _protect_sdk_response_close(sdk_stream: Any) -> None:
 async def _close_streams(*streams: Any) -> None:
     """Join disposal of owned iterator/SDK responses on every adapter exit.
 
-    Cleanup errors cannot replace a response/iteration error. Cancellation
-    still propagates, after every owned stream has had its close awaited.
-    """
+    Cleanup errors cannot replace a response/iteration error. Cancellation still
+    propagates, after every owned stream has had its close awaited."""
     async def dispose():
         cancelled = None
         for stream in streams:
@@ -116,13 +108,7 @@ class GenerationBudgetExceeded(TimeoutError):
     """A streamed generation exceeded its total wall-clock budget.
 
     Subclasses :class:`TimeoutError` so every adapter's existing
-    ``except TimeoutError`` stall handler catches it unchanged; adapters
-    that want a precise error message ``isinstance``-check for this class
-    first. Raised by :func:`_iter_with_timeout` when
-    ``total_timeout_seconds`` elapses while the stream is still emitting
-    events -- the runaway-generation case the per-event stall timeout
-    cannot detect (events keep arriving, so the stall window never trips).
-    """
+    ``except TimeoutError`` stall handler catches it unchanged."""
 
 
 async def _open_with_connect_timeout(
@@ -134,16 +120,11 @@ async def _open_with_connect_timeout(
 ) -> _T:
     """Open a provider stream bounded by a CONNECT timeout.
 
-    ``opener`` performs the post-slot stream-open (e.g.
-    ``lambda: client.messages.create(stream=True, **request)``). The queue
-    wait for a concurrency slot must already have completed -- this only
-    bounds OPENING the stream, which on a just-in-time backend includes a
-    cold model load. ``connect_timeout_seconds`` of ``None`` means unbounded:
-    a slow cold load is never aborted. On timeout, raises
-    :class:`primer.model.except_.ProviderTimeoutError` with
-    ``code="connect_timeout"``, mirroring the per-event stall timeout's
-    failure shape so callers handle both the same way.
-    """
+    ``opener`` performs the post-slot stream-open; the queue wait for a
+    concurrency slot must already have completed. ``connect_timeout_seconds`` of
+    ``None`` means unbounded: a slow cold load is never aborted. On timeout,
+    raises :class:`primer.model.except_.ProviderTimeoutError` with
+    ``code="connect_timeout"``."""
     if connect_timeout_seconds is None:
         return await opener()
     try:
@@ -167,12 +148,11 @@ async def _open_lazy_with_connect_timeout(
     provider_id: str,
     model: str,
 ) -> AsyncIterator[Any]:
-    """:func:`_open_with_connect_timeout` for an SDK whose ``opener`` returns a LAZY iterator (ollama, google-genai).
+    """:func:`_open_with_connect_timeout` for an SDK whose ``opener`` returns a
+    LAZY iterator (ollama, google-genai).
 
-    Those SDKs send the request on the first ``__anext__``, so that pull (a cold model load included) is what the connect
-    timeout bounds. Any other failure of the first pull is replayed by the returned iterator, so it surfaces where it did
-    before (the adapter's mid-stream branch yields it as a terminal ``Error``).
-    """
+    Those SDKs send the request on the first ``__anext__``, so that pull (a cold
+    model load included) is what the connect timeout bounds."""
     if connect_timeout_seconds is None:
         return await opener()
 
@@ -207,35 +187,10 @@ async def _iter_with_timeout(
 ) -> AsyncIterator[Any]:
     """Yield items from ``aiter`` with per-item and total-budget deadlines.
 
-    Parameters
-    ----------
-    aiter:
-        Any async iterable (an SDK streaming response, for example).
-    timeout_seconds:
-        Maximum seconds to wait for the NEXT item (stall detection). If no
-        item arrives within this window ``asyncio.TimeoutError`` is raised.
-        Pass ``None`` to disable stall detection.
-    total_timeout_seconds:
-        Wall-clock ceiling for the WHOLE iteration, measured from the first
-        wait. When it elapses :class:`GenerationBudgetExceeded` is raised --
-        even if items are still arriving. This is the runaway-generation
-        backstop; stall detection alone never fires while tokens trickle.
-        Pass ``None`` (the default) to disable.
-
-    Yields
-    ------
-    object
-        Each item from ``aiter`` in order.
-
-    Raises
-    ------
-    GenerationBudgetExceeded
-        When ``total_timeout_seconds`` is not ``None`` and the iteration has
-        run longer than that budget.
-    asyncio.TimeoutError
-        When ``timeout_seconds`` is not ``None`` and no item arrives within
-        the configured window.
-    """
+    ``timeout_seconds``: no NEXT item within the window raises
+    ``asyncio.TimeoutError`` (stall detection). ``total_timeout_seconds``: the
+    WHOLE iteration past the budget raises :class:`GenerationBudgetExceeded`,
+    even while items are still arriving."""
     if timeout_seconds is None and total_timeout_seconds is None:
         async for item in aiter:
             yield item

@@ -7,9 +7,6 @@ copy of the request messages when the operator opts in via
 non-text parts are reduced to their type name to avoid leaking large
 binary payloads into spans).
 
-Every LLM adapter needs the same serialisation when the trace flag is
-set. Previously this helper was duplicated verbatim across five
-adapter modules; this module is the single source of truth.
 """
 
 from __future__ import annotations

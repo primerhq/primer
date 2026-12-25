@@ -1,15 +1,8 @@
-"""Gemini LLM adapter — wraps the google-genai SDK.
+"""Gemini LLM adapter - wraps the google-genai SDK.
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
-interface (:mod:`primer.model.chat`) onto the Gemini Generate Content
-streaming API. Targets the Gemini API (Google AI Studio) — single
-api_key auth. Vertex AI is out of scope for this adapter.
-
-See the design spec at
-``docs/superpowers/specs/2026-04-26-gemini-llm-design.md`` for the
-per-Part input mapping, per-chunk stream translation, and stop-reason
-mapping details.
-"""
+interface onto the Gemini Generate Content streaming API. Targets the Gemini
+API (Google AI Studio), single api_key auth."""
 
 from __future__ import annotations
 
@@ -99,39 +92,10 @@ async def _discover_gemini_models(
 ) -> list[dict[str, Any]]:
     """Probe Gemini's ``GET /v1beta/models`` with the draft credentials.
 
-    Used by the discovery REST routes powering the UI's *Fetch models*
-    button: the operator types an API key into the new-provider form,
-    the route calls this helper, and the response populates the model
-    picker. Unlike the configured ModelProfile rows (which are the
-    stored row's static list), this is a live probe.
-
-    ``method`` is the ``supportedGenerationMethods`` entry a model must
-    carry to be kept: ``generateContent`` (the default) for the LLM
-    provider form, ``embedContent`` for the embedding provider form. The
-    two forms read the same catalogue.
-
-    Returns a list of dicts (one per upstream model) with:
-
-    - ``name``: the bare model id with the upstream ``models/`` prefix
-      stripped (e.g. ``gemini-2.5-flash``).
-    - ``display_name``: human-readable name; defaults to ``name`` if
-      upstream omits.
-    - ``context_length``: the model's ``inputTokenLimit`` when upstream
-      reports one; omitted otherwise so the route can seed a default.
-
-    Only models whose ``supportedGenerationMethods`` includes ``method``
-    are kept. With the default that drops embedders and
-    token-counter-only models, which cannot back a chat provider; with
-    ``embedContent`` it keeps the embedders and nothing else.
-
-    Gemini's ListModels paginates via ``nextPageToken`` (passed back as
-    ``pageToken``); this helper follows the cursor until the catalogue
-    is exhausted. Uses a plain :class:`httpx.AsyncClient` to mirror
-    :func:`primer.llm.anthropic._discover_anthropic_models` and
-    :func:`primer.llm.openrouter._discover_openrouter_models`. Raises
-    :class:`httpx.HTTPStatusError` on an auth/HTTP failure (e.g. a bad
-    key -> 401/403); the REST route wraps it into a 4xx response.
-    """
+    Live probe behind the UI's *Fetch models* button. ``method`` is the
+    ``supportedGenerationMethods`` entry a model must carry to be kept. Returns
+    one dict per model: ``name`` (bare id, ``models/`` prefix stripped),
+    ``display_name``, ``context_length``. Follows the ``nextPageToken`` cursor."""
     api_key = (
         draft_config.api_key.get_secret_value()
         if draft_config.api_key is not None
@@ -142,7 +106,7 @@ async def _discover_gemini_models(
     seen_ids: set[str] = set()
     params: dict[str, Any] = {"pageSize": 1000}
     # The key travels in the x-goog-api-key header, never the query
-    # string: httpx logs every request URL at INFO (SEC-06).
+    # string: httpx logs every request URL at INFO.
     async with httpx.AsyncClient(
         base_url=GEMINI_BASE_URL, timeout=30.0,
         headers={"x-goog-api-key": api_key},
@@ -199,13 +163,9 @@ logger = logging.getLogger(__name__)
 def _part_to_gemini(part: Part, name_lookup: dict[str, str]) -> gtypes.Part:
     """Translate one universal :class:`Part` into one Gemini ``Part``.
 
-    Pure function, no I/O. ``name_lookup`` maps ToolCallPart ids to
-    names so :class:`ToolResultPart` (which only carries an id) can
-    populate the ``FunctionResponse.name`` field Gemini requires.
-
-    The first primer adapter that accepts every universal Part type
-    natively — Gemini handles text, image, document, audio, and video.
-    """
+    Pure function, no I/O. ``name_lookup`` maps ToolCallPart ids to names so
+    :class:`ToolResultPart` can populate the ``FunctionResponse.name`` field
+    Gemini requires."""
     if isinstance(part, TextPart):
         return gtypes.Part(text=part.text)
 
@@ -337,16 +297,12 @@ def _messages_to_gemini(
 ) -> tuple[str | None, list[gtypes.Content]]:
     """Walk a chat history and produce ``(system_instruction, contents)``.
 
-    System messages are concatenated with ``"\\n\\n"`` and lifted to
-    the top-level ``system_instruction`` parameter (Gemini accepts one
-    string). Assistant messages are renamed to ``role="model"``. Tool
-    messages are flattened into a synthesised ``role="user"`` Content
-    carrying ``Part(function_response=...)`` per ToolResultPart.
-
-    The walker maintains a running ``id -> name`` map populated when
-    ToolCallParts are seen, so subsequent ToolResultParts can look up
-    the name Gemini's FunctionResponse requires.
-    """
+    System messages are concatenated and lifted to the top-level
+    ``system_instruction`` parameter. Assistant messages are renamed to
+    ``role="model"``. Tool messages are flattened into a synthesised
+    ``role="user"`` Content carrying ``Part(function_response=...)`` per
+    ToolResultPart, looking the name up in the running ``id -> name`` map built
+    from ToolCallParts."""
     system_parts: list[str] = []
     contents: list[gtypes.Content] = []
     name_lookup: dict[str, str] = {}
@@ -395,14 +351,8 @@ def _messages_to_gemini(
 
 
 def _tools_to_gemini(tools: list[Tool] | None) -> list[gtypes.Tool]:
-    """Translate universal :class:`Tool`s into Gemini's wrapper.
-
-    All universal tools fold into ONE ``Tool(function_declarations=[...])``
-    rather than N separate Tool wrappers — Gemini accepts multiple
-    declarations per wrapper, and one wrapper is cleaner.
-    ``tool.toolset_id`` is caller-side correlation only and is NOT
-    transmitted.
-    """
+    """Translate universal :class:`Tool`s into Gemini's wrapper: all fold into ONE
+    ``Tool(function_declarations=[...])``."""
     if not tools:
         return []
     return [
@@ -420,19 +370,7 @@ def _tools_to_gemini(tools: list[Tool] | None) -> list[gtypes.Tool]:
 
 
 def _tool_choice_to_gemini(choice: ToolChoice | None) -> gtypes.ToolConfig | None:
-    """Translate the universal :data:`ToolChoice` into a Gemini ``ToolConfig``.
-
-    Returns ``None`` to signal "do not include in the request"; the
-    caller drops the key from the payload.
-
-    Mapping:
-
-    * ``None`` → omit (Gemini default is AUTO)
-    * ``"auto"`` → ``mode=AUTO``
-    * ``"required"`` → ``mode=ANY``
-    * ``"none"`` → ``mode=NONE``
-    * specific tool name → ``mode=ANY, allowed_function_names=[name]``
-    """
+    """Translate the universal :data:`ToolChoice` into a Gemini ``ToolConfig``."""
     if choice is None:
         return None
     fcc_kwargs: dict[str, Any] = {}
@@ -453,11 +391,7 @@ def _tool_choice_to_gemini(choice: ToolChoice | None) -> gtypes.ToolConfig | Non
 def _response_format_to_gemini(
     fmt: type[BaseModel] | dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Translate ``response_format`` into Gemini ``GenerateContentConfig`` kwargs.
-
-    Returns a dict so the caller can ``**``-spread into the config
-    constructor. Empty dict means "no structured output".
-    """
+    """Translate ``response_format`` into Gemini ``GenerateContentConfig`` kwargs."""
     if fmt is None:
         return {}
     if isinstance(fmt, dict):
@@ -487,11 +421,7 @@ def _build_sampling_kwargs(
     max_output_tokens: int | None,
     stop: list[str] | None,
 ) -> dict[str, Any]:
-    """Forward universal sampling knobs to Gemini ``GenerateContentConfig`` fields.
-
-    Gemini supports ``stop_sequences`` natively (unlike OpenAI Responses
-    which has no native equivalent and silently drops it).
-    """
+    """Forward universal sampling knobs to Gemini ``GenerateContentConfig`` fields."""
     out: dict[str, Any] = {}
     if temperature is not None:
         out["temperature"] = temperature
@@ -512,14 +442,10 @@ def _extract_extended_kwargs(
 ) -> dict[str, Any]:
     """Project the universal ``extended`` dict onto Gemini config kwargs.
 
-    The wire's catalogue (Task 1) names the accepted keys. ``thinking_budget``
-    (Gemini 2.5), ``thinking_level`` (Gemini 3 and later) and
-    ``include_thoughts`` fold into a single ``thinking_config`` dict; the rest
-    reach ``GenerateContentConfig`` directly (including ``media_resolution``
-    and ``service_tier``). A model takes a budget or a level, never both: with
-    both present the level is kept and the budget dropped. Dropped keys go
-    through ``warn_dropped``.
-    """
+    The wire's catalogue names the accepted keys. ``thinking_budget``,
+    ``thinking_level`` and ``include_thoughts`` fold into one ``thinking_config``
+    dict; the rest reach ``GenerateContentConfig`` directly. A model takes a
+    budget or a level, never both: with both present the level is kept."""
     if not extended:
         return {}
 
@@ -778,11 +704,9 @@ def _translate_chunk(
 ) -> list[StreamEvent]:
     """Translate one Gemini ``GenerateContentResponse`` chunk into stream events.
 
-    Pure function (mutates ``state``). Emits StreamStart on first chunk,
-    walks parts, walks per-chunk metadata (grounding / safety / logprobs),
-    and on the final chunk (finish_reason set) emits cumulative Usage +
-    Done.
-    """
+    Pure function (mutates ``state``). Emits StreamStart on first chunk, walks
+    parts, walks per-chunk metadata, and on the final chunk emits cumulative
+    Usage + Done."""
     out: list[StreamEvent] = []
 
     if not state.emitted_stream_start:
@@ -922,10 +846,9 @@ class GeminiLLM(LLM):
     ) -> TokenCount:
         """Gemini's count endpoint over the contents only; it raises.
 
-        The Developer-API client rejects ``system_instruction``/``tools`` on a
-        count, so system text, tool schemas and media are estimated and reported
-        as estimated components. See ``_tokenizer/gemini.py``.
-        """
+        The Developer-API client rejects ``system_instruction``/``tools`` on a count,
+        so system text, tool schemas and media are estimated. See
+        ``_tokenizer/gemini.py``."""
         return await count_tokens_gemini_detailed(
             client=self._get_client(), model=model, messages=messages, tools=tools,
             messages_to_contents=_messages_to_gemini,
@@ -948,9 +871,8 @@ class GeminiLLM(LLM):
     async def aclose(self) -> None:
         """Close the genai SDK client (releases the underlying transport).
 
-        The stream uses ``client.aio`` (the async client), so its pool is the
-        one that must be released with an await (finding 2.11); the sync
-        ``close`` is idempotent, safe to call twice."""
+        The stream uses ``client.aio`` (the async client), so its pool is the one
+        that must be released with an await."""
         if self._client is not None:
             await self._client.aio.aclose()
             self._client.close()

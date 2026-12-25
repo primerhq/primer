@@ -1,17 +1,10 @@
 """A small dedicated executor for synchronous token counters.
 
-A local tokenizer is CPU-bound (MEASURED: about 117 ms for 2M characters), so
-it must not run on the event loop, and it must not share the process default
-thread pool either: the per-turn history parse uses that pool, and a burst of
-counts would starve it.
-
-The pool is shared by every session, so a count can wait behind other counts.
-"No timeout is needed" holds for the encode itself (finite CPU work on an
-already-loaded vocabulary), not for the queue wait; ``run_counter`` therefore
-bounds the time a count may sit unstarted and reports
-:class:`~primer.model.except_.TokenCounterUnavailable` (transient) past it, so
-the wrapper falls back to an estimate instead of letting a turn queue behind
-counters.
+A local tokenizer is CPU-bound (about 117 ms for 2M characters), so it must
+not run on the event loop or share the process default thread pool. The pool
+is shared by every session: ``run_counter`` bounds the queue wait and
+reports :class:`~primer.model.except_.TokenCounterUnavailable` (transient)
+past it, so a turn never queues behind counters.
 """
 
 from __future__ import annotations
@@ -47,8 +40,7 @@ def shutdown_counter_executor(*, wait: bool = False) -> None:
     """Stop the counter threads (app teardown; a no-op if no count ever ran).
 
     ``cancel_futures`` drops counts that have not started; one that is running
-    finishes (it is finite CPU work on a loaded vocabulary).
-    """
+    finishes."""
     global _executor  # noqa: PLW0603
     with _lock:
         executor, _executor = _executor, None
@@ -65,15 +57,9 @@ async def run_counter(
     """Run the synchronous counter ``fn`` off the event loop.
 
     Raises :class:`TokenCounterUnavailable` (transient) if the count has not
-    started within ``queue_wait_s``. Whatever ``fn`` raises propagates.
-
-    The job is submitted straight to the executor and cancelled on the CONCURRENT
-    future. Cancelling the asyncio future that ``run_in_executor`` returns is not
-    enough: it forwards the cancel to the real future from a later loop iteration,
-    so a worker that has just been freed can dequeue the abandoned job first and
-    burn CPU for nobody (a test caught exactly that, intermittently, on a loaded
-    host).
-    """
+    started within ``queue_wait_s``. Whatever ``fn`` raises propagates. The job
+    is submitted straight to the executor and cancelled on the CONCURRENT future:
+    cancelling the asyncio future ``run_in_executor`` returns is not enough."""
     loop = asyncio.get_running_loop()
     started = asyncio.Event()
 

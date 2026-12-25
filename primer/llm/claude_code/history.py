@@ -1,4 +1,4 @@
-"""The claude_code history split and replay (spec 6.4).
+"""The claude_code history split and replay.
 
 The shared agent-runtime helpers (``primer.llm.agent_runtime.history``),
 re-exported so the old import paths keep working.

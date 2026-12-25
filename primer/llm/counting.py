@@ -1,34 +1,12 @@
 """The one place that turns a token count into a labelled number, never an error.
 
-Counters (``LLM.count_tokens_detailed``) raise on failure: a typed
-``TokenCounterUnavailable``, or a mapped provider error. Every shipped adapter now
-does; the only undeclared path is the ABC default (an adapter or fake that has
-only ``count_tokens``), which this wrapper reports as ``estimate`` /
-``legacy_counter``, never as native.
-``tests/llm/test_counting_not_wired.py`` keeps a returned heuristic out of the
-counters if a turn path ever wires this wrapper. This wrapper is what a turn path
-calls. It
-
-* never raises (``CancelledError`` excepted) and never blocks past a backstop,
-* falls back to an estimate and says so (``source="estimate"`` plus an
-  ``outcome`` naming why), so an estimate is never presented as a count,
-* labels what a successful count stands on (``native`` only when the
-  counter is the model's own tokenizer or a vendor endpoint, ``native_approx``
-  for another family's tokenizer, ``native_plus_estimated`` when parts of the
-  prompt were estimated rather than counted),
-* negative-caches TRANSIENT failures for a short TTL per ``(provider, model)``
-  so a down endpoint is not retried, or logged, on every turn. Deterministic
-  rejections (a 400 caused by one conversation's content) are never cached:
-  the payload is the thing to fix, and caching per model would spread one
-  conversation's failure to every session,
-* treats anything unexpected as a bug: ``outcome="fallback_bug"``, an ERROR
-  with the traceback, and a counter the test suite asserts stays at zero. A
-  catch-all that quietly estimated would hide a programming error behind a
-  plausible number.
-
-The internal char-fallbacks that used to live inside individual adapters hid
-exactly that; the wrapper alone owns fallback and labelling.
-"""
+Counters raise on failure; this wrapper is what a turn path calls. Rules:
+never raises (``CancelledError`` excepted) and never blocks past a backstop;
+falls back to an estimate and says so (``source="estimate"`` plus an
+``outcome``); labels what a count stands on (``native`` only for the model's
+own tokenizer or a vendor endpoint); negative-caches TRANSIENT failures per
+``(provider, model)`` for a short TTL (deterministic rejections are NEVER
+cached); treats anything unexpected as a bug."""
 
 from __future__ import annotations
 
@@ -146,8 +124,7 @@ def fallback_bug_count() -> int:
     """How many unexpected counter failures this process has swallowed.
 
     The test suite asserts it does not move (tests/conftest.py): a counter bug
-    must fail a test, not turn into a plausible-looking estimate.
-    """
+    must fail a test, not turn into a plausible-looking estimate."""
     return _fallback_bug_count
 
 
@@ -182,8 +159,7 @@ async def count_prompt_tokens(
 
     ``model`` is a ``ResolvedModel`` (anything with ``provider_id``,
     ``profile_id`` and ``model_name``). The system prompt is passed as a
-    system-role message in ``messages``; the counter decides what to do with it.
-    """
+    system-role message in ``messages``."""
     global _fallback_bug_count  # noqa: PLW0603
 
     provider = model.provider_id or model.profile_id

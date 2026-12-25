@@ -1,15 +1,9 @@
 """OpenChat LLM adapter - wraps the OpenAI Chat Completions API.
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
-interface (:mod:`primer.model.chat`) onto the legacy OpenAI
-``/v1/chat/completions`` wire format. Targets real OpenAI, LM Studio,
-Ollama's OpenAI shim, vLLM, and any other compatible server via the
-:class:`OpenChatFlavor` discriminator on the provider config.
-
-Parallel structure to :mod:`primer.llm.openresponses`. Sampling-knob
-translation lives in :mod:`primer.llm._openai_common`; request shaping
-and SSE-chunk translation live in :mod:`primer.llm._openai_compat`.
-"""
+interface onto the legacy OpenAI ``/v1/chat/completions`` wire format.
+Targets real OpenAI, LM Studio, Ollama's OpenAI shim, vLLM, and any other
+compatible server via the :class:`OpenChatFlavor` discriminator."""
 
 from __future__ import annotations
 
@@ -74,8 +68,8 @@ logger = logging.getLogger(__name__)
 # Keys the openai SDK's ``create()`` does not know on one wire: they travel in
 # the request body through ``extra_body`` (the SDK refuses a keyword it does
 # not know). The shared Chat Completions keys and ``reasoning_effort`` are SDK
-# parameters on every openchat wire; the self-hosted extras are body fields
-# (spec section 5, per flavor).
+# parameters on every openchat wire; the self-hosted extras are body fields,
+# per flavor.
 _BODY_KEYS_BY_FLAVOR: dict[OpenChatFlavor, frozenset[str]] = {
     OpenChatFlavor.OPENAI: frozenset(),
     OpenChatFlavor.VLLM: frozenset(
@@ -104,7 +98,7 @@ _BODY_KEYS_BY_FLAVOR: dict[OpenChatFlavor, frozenset[str]] = {
     OpenChatFlavor.OLLAMA: frozenset(),
     # Strata's own settings are not parameters of the SDK's create(): they
     # travel in the request body. reasoning_effort and the shared Chat
-    # Completions keys are SDK parameters (spec section 8).
+    # Completions keys are SDK parameters.
     OpenChatFlavor.STRATA: frozenset(
         {
             "reasoning_budget_tokens",
@@ -142,12 +136,8 @@ def _extract_extended_kwargs(
 class _FlavorPolicy:
     """Per-flavor behavioural knobs for the OpenChat adapter.
 
-    Attributes
-    ----------
-    require_api_key
-        When True, an absent or empty ``api_key`` raises
-        :class:`ConfigError` at construction time.
-    """
+    ``require_api_key``: when True, an absent or empty ``api_key`` raises
+    :class:`ConfigError` at construction time."""
 
     require_api_key: bool
 
@@ -157,7 +147,7 @@ _POLICY_BY_FLAVOR: dict[OpenChatFlavor, _FlavorPolicy] = {
     OpenChatFlavor.LMSTUDIO: _FlavorPolicy(require_api_key=False),
     OpenChatFlavor.OLLAMA: _FlavorPolicy(require_api_key=False),
     OpenChatFlavor.VLLM: _FlavorPolicy(require_api_key=False),
-    # Strata's server key is optional (spec section 8).
+    # Strata's server key is optional.
     OpenChatFlavor.STRATA: _FlavorPolicy(require_api_key=False),
     # OTHER is the catch-all for self-hosted OpenAI-compatible servers,
     # which are commonly unauthenticated; a missing key surfaces as an

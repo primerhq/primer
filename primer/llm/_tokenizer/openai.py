@@ -1,21 +1,12 @@
 """Tiktoken-backed token counter for OpenAI-Responses + OpenChat adapters.
 
-Maps model names to the right ``tiktoken`` encoding. ``o200k_base``
-covers the gpt-4o / o1 / o3 / o4 families; ``cl100k_base`` covers
-legacy gpt-3.5-turbo / gpt-4 / gpt-4-turbo. Unknown models default
-to ``o200k_base`` (the current ChatGPT default).
-
-Serialises messages and tools to a canonical text form, then encodes
-once and returns the token length. Per-message envelope overhead
-(``4``) mirrors OpenAI's published cookbook recipe for chat models.
-
-The encodings come from :mod:`primer.llm._tokenizer._tiktoken_offline`, which
-never fetches: a missing vocabulary raises ``TokenCounterUnavailable`` and the
-single wrapper in ``primer.llm.counting`` owns the fallback. Text is encoded
-with ``encode_ordinary``: ``encode`` raises ``ValueError`` on any content that
-spells a special token (``<|endoftext|>`` in a web page or a file a tool read),
-which would otherwise make the counter fail on arbitrary tool output.
-"""
+Maps model names to the right ``tiktoken`` encoding (``o200k_base`` for the
+gpt-4o/o1/o3/o4 families, ``cl100k_base`` for legacy gpt-3.5/gpt-4; unknown
+models default to ``o200k_base``), serialises messages and tools to a
+canonical text form, encodes once, and adds the per-message envelope overhead
+(``4``, OpenAI's cookbook recipe). The encodings come from
+:mod:`_tiktoken_offline`, which never fetches. Text is encoded with
+``encode_ordinary``, never ``encode``."""
 
 from __future__ import annotations
 
@@ -134,16 +125,11 @@ def count_tokens_openai_detailed(
 ) -> TokenCount:
     """Token count via the model's tiktoken encoding, with its provenance.
 
-    Per-message overhead of 4 tokens covers role + envelope markers, matching
-    OpenAI's published cookbook recipe. Media blocks are estimated with the
-    shared flat constants (``primer.model.media_tokens``) and reported as an
-    estimated component; ``exact`` is only True for a model that maps to its own
-    encoding, so the ``o200k_base`` default for an unknown model (LM Studio,
-    most OpenRouter models) is an approximation and says so.
-
+    Per-message overhead of 4 tokens (OpenAI's cookbook recipe); media blocks are
+    estimated with the shared flat constants and reported as an estimated
+    component. ``exact`` is only True for a model that maps to its own encoding.
     Raises :class:`~primer.model.except_.TokenCounterUnavailable` if the
-    vocabulary is unavailable; never returns a heuristic number.
-    """
+    vocabulary is unavailable."""
     encoding_name = resolve_encoding_name(model)
     encoding = _tiktoken_offline.load_encoding(encoding_name)
     payload = _serialise_messages(messages)

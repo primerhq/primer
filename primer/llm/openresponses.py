@@ -1,16 +1,8 @@
-"""OpenResponses LLM adapter — wraps the OpenAI Responses API.
+"""OpenResponses LLM adapter - wraps the OpenAI Responses API.
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
-interface (:mod:`primer.model.chat`) onto the OpenAI Responses wire
-format. Supports both real OpenAI and LM Studio's OpenAI-compatible
-endpoint via the :class:`OpenResponsesFlavor` discriminator on the
-provider config.
-
-See the design spec at
-``docs/superpowers/specs/2026-04-26-openresponses-llm-adapter-design.md``
-for the per-event mapping table, exception classification, and flavor
-policy details.
-"""
+interface onto the OpenAI Responses wire format. Supports real OpenAI and
+OpenAI-compatible servers via the :class:`OpenResponsesFlavor` discriminator."""
 
 from __future__ import annotations
 
@@ -100,17 +92,10 @@ _OPENAI_AUDIO_FORMATS: dict[str, str] = {
 
 
 def _part_to_input_content(part: Part, *, role: str = "user") -> dict[str, Any]:
-    """Translate one universal :class:`Part` into one OpenAI input
-    content dict.
+    """Translate one universal :class:`Part` into one OpenAI input content dict.
 
-    Pure function, no I/O. Raises :class:`UnsupportedContentError` for
-    parts the OpenAI Responses API does not accept.
-
-    ``role`` controls the text content discriminator: assistant messages
-    in the Responses API expect ``output_text`` while user/system use
-    ``input_text``. Passing the role lets us replay assistant turns
-    from history without the server returning ``invalid_union``.
-    """
+    Pure function, no I/O. Raises :class:`UnsupportedContentError` for parts the
+    OpenAI Responses API does not accept."""
     if isinstance(part, TextPart):
         text_type = "output_text" if role == "assistant" else "input_text"
         return {"type": text_type, "text": part.text}
@@ -195,18 +180,10 @@ def _part_to_input_content(part: Part, *, role: str = "user") -> dict[str, Any]:
 def _finalize_message_item(item: dict[str, Any]) -> dict[str, Any]:
     """Collapse a text-only assistant item to plain string content.
 
-    Replaying an assistant turn as a LIST of ``output_text`` parts only
-    matches the Responses API's ``ResponseOutputMessageParam`` union arm,
-    which additionally requires ``id`` and ``status``. Real OpenAI infers
-    those, but a strict reimplementation of the schema (vLLM, SGLang)
-    rejects every arm and returns a 400 listing the whole union.
-
-    String content matches ``EasyInputMessageParam``, which accepts
-    ``role="assistant"``, and validates against both. Tool calls are
-    already split into separate ``function_call`` items by the caller, so
-    a text-only assistant message is the common case and the collapse is
-    lossless. Messages carrying non-text parts keep the list form.
-    """
+    Replaying an assistant turn as a LIST of ``output_text`` parts only matches
+    the Responses API's ``ResponseOutputMessageParam`` union arm, which requires
+    ``id`` and ``status``: a strict reimplementation (vLLM, SGLang) rejects every
+    arm with a 400. String content validates against both."""
     if item["role"] != "assistant":
         return item
     content = item["content"]
@@ -218,13 +195,10 @@ def _finalize_message_item(item: dict[str, Any]) -> dict[str, Any]:
 def _messages_to_input_items(messages: list[Message]) -> list[dict[str, Any]]:
     """Walk a chat history and produce an OpenAI Responses ``input`` list.
 
-    System messages stay inline as ``role="system"`` items. Assistant
-    tool calls split out into top-level ``function_call`` items
-    (flushing any in-progress message). Tool-role messages flatten to
-    one ``function_call_output`` per :class:`ToolResultPart`. Text-only
-    assistant messages collapse to string content; see
-    :func:`_finalize_message_item`.
-    """
+    System messages stay inline as ``role="system"`` items. Assistant tool calls
+    split out into top-level ``function_call`` items. Tool-role messages flatten
+    to one ``function_call_output`` per :class:`ToolResultPart`. Text-only
+    assistant messages collapse to string content; see :func:`_finalize_message_item`."""
     items: list[dict[str, Any]] = []
 
     for msg in messages:
@@ -282,9 +256,7 @@ def _messages_to_input_items(messages: list[Message]) -> list[dict[str, Any]]:
 def _tool_to_openai(tool: Tool) -> dict[str, Any]:
     """Translate a universal :class:`Tool` into one OpenAI function-tool dict.
 
-    ``tool.toolset_id`` is caller-side correlation only and is not
-    transmitted. ``strict`` is omitted; OpenAI defaults apply.
-    """
+    ``tool.toolset_id`` is caller-side correlation only and is not transmitted."""
     return {
         "type": "function",
         "name": tool.id,
@@ -294,11 +266,7 @@ def _tool_to_openai(tool: Tool) -> dict[str, Any]:
 
 
 def _tool_choice_to_openai(choice: ToolChoice | None) -> Any:
-    """Translate the universal :data:`ToolChoice` to the OpenAI value.
-
-    Returns ``None`` to signal "do not include in the request"; the
-    caller must drop the key from the payload.
-    """
+    """Translate the universal :data:`ToolChoice` to the OpenAI value."""
     if choice is None:
         return None
     if choice in ("auto", "required", "none"):
@@ -311,11 +279,9 @@ def _response_format_to_text_param(
 ) -> dict[str, Any] | None:
     """Translate ``response_format`` into the ``text=`` parameter dict.
 
-    Returns ``None`` to signal "do not include"; the caller drops the
-    key. Accepts either a Pydantic class (uses ``.model_json_schema()``
-    + class name) or a raw JSON Schema dict (uses ``"schema"`` as the
-    name).
-    """
+    Returns ``None`` to signal "do not include"; the caller drops the key.
+    Accepts either a Pydantic class or a raw JSON Schema dict (uses ``"schema"``
+    as the name)."""
     if fmt is None:
         return None
     if isinstance(fmt, dict):
@@ -353,11 +319,8 @@ def _build_sampling_params(
 ) -> dict[str, Any]:
     """Forward sampling knobs to the OpenAI Responses wire format.
 
-    Delegates to :func:`primer.llm._openai_common.build_sampling_params`
-    with ``target="responses"``. Kept as a module-local function so the
-    existing test surface (``primer.llm.openresponses._build_sampling_params``)
-    stays stable.
-    """
+    Delegates to :func:`primer.llm._openai_common.build_sampling_params` with
+    ``target="responses"``."""
     return _build_sampling_params_impl(
         temperature=temperature,
         top_p=top_p,
@@ -370,8 +333,8 @@ def _build_sampling_params(
 # Keys the openai SDK's responses ``create()`` does not know on one wire:
 # they travel in the request body through ``extra_body`` (the SDK refuses a
 # keyword it does not know). The shared Responses keys and the folded
-# reasoning keys are SDK parameters; the self-hosted extras are body fields
-# (spec section 5, section 8, per flavor).
+# reasoning keys are SDK parameters; the self-hosted extras are body fields,
+# per flavor.
 _BODY_KEYS_BY_FLAVOR: dict[OpenResponsesFlavor, frozenset[str]] = {
     OpenResponsesFlavor.OPENAI: frozenset(),
     OpenResponsesFlavor.VLLM: frozenset(),
@@ -398,13 +361,8 @@ def _extract_extended_kwargs(
 ) -> dict[str, Any]:
     """Project the universal ``extended`` dict onto OpenAI Responses kwargs.
 
-    The wire's catalogue (Task 1) names the accepted keys. The reasoning keys
-    fold into one ``reasoning`` dict (``effort``, ``summary``, ``context``,
-    ``mode``); ``verbosity`` lands in the ``text`` dict the adapter builds for
-    structured output (the caller merges it, never replacing it). A ``body`` on
-    a wire with passthrough seeds ``extra_body`` (minus the reserved fields
-    primer sets itself). Dropped keys go through ``warn_dropped``.
-    """
+    The reasoning keys fold into one ``reasoning`` dict; ``verbosity`` lands in
+    the ``text`` dict the adapter builds for structured output."""
     if not extended:
         return {}
 
@@ -466,10 +424,7 @@ _SERVER_TOOL_ITEM_TYPES: dict[str, str] = {
 
 @dataclass
 class _StreamState:
-    """Per-stream mutable state used by :func:`_translate_event`.
-
-    A new instance is created at the top of every ``stream()`` call.
-    """
+    """Per-stream mutable state used by :func:`_translate_event`."""
 
     next_index: int = 0
     block_index: dict[tuple[str, int | None], int] = field(default_factory=dict)
@@ -508,11 +463,7 @@ def _map_incomplete_reason(reason: str | None) -> StopReason:
 
 
 def _build_usage(usage_obj: Any) -> Usage | None:
-    """Translate a Responses ``usage`` object to a :class:`Usage` event.
-
-    Returns ``None`` if the object is missing or doesn't expose token
-    counts (defensive — some endpoints omit it).
-    """
+    """Translate a Responses ``usage`` object to a :class:`Usage` event."""
     if usage_obj is None:
         return None
     input_tokens = getattr(usage_obj, "input_tokens", None)
@@ -539,11 +490,8 @@ def _build_usage(usage_obj: Any) -> Usage | None:
 def _annotation_to_citation(annotation: Any, index: int) -> Citation:
     """Translate an OpenAI annotation event to a :class:`Citation`.
 
-    The annotation surface has three documented shapes — ``url_citation``,
-    ``file_citation``, ``container_file_citation`` — plus possible future
-    types. We populate whatever fields are present and leave the rest
-    as ``None``.
-    """
+    The annotation surface has three documented shapes plus possible future
+    types: populate whatever fields are present."""
     return Citation(
         source_url=getattr(annotation, "url", None),
         source_title=getattr(annotation, "title", None),
@@ -560,12 +508,7 @@ def _annotation_to_citation(annotation: Any, index: int) -> Citation:
 def _translate_event(  # noqa: C901  (intentional dispatch table)
     event: Any, state: _StreamState
 ) -> list[StreamEvent]:
-    """Translate one OpenAI Responses streaming event into universal events.
-
-    Pure function. Returns zero or more :data:`StreamEvent`s the
-    adapter should yield. Mutates ``state`` to track block indices and
-    function-call observations.
-    """
+    """Translate one OpenAI Responses streaming event into universal events."""
     etype = getattr(event, "type", "")
 
     if etype == "response.created":
@@ -763,7 +706,7 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
 
     if etype == "error":
         # Not fatal: per the Open Responses spec an error "will be followed by a ``response.failed`` event" (the failed ``Done`` above), so one
-        # more event follows, which is what ``Error.fatal=False`` says. Per the spec, not observed against a real provider (ticket 01a11c07).
+        # more event follows, which is what ``Error.fatal=False`` says. Per the spec, not observed against a real provider.
         # The agent loop still fails the turn on the first Done/Error it holds, so this never recovers a turn.
         return [
             ChatError(
@@ -810,24 +753,10 @@ class _FlavorPolicy:
     """Per-flavor behavioural knobs for the OpenResponses adapter.
 
     Resolved once at construction time from
-    :class:`OpenResponsesConfig.flavor` and consulted at the divergence
-    sites in the adapter. New flavors land as additional dict entries
-    in :data:`_POLICY_BY_FLAVOR`.
-
-    Attributes
-    ----------
-    require_api_key
-        When True, an empty ``api_key`` raises :class:`ConfigError` in
-        ``__init__``.
-    drop_encrypted_reasoning
-        When True, strip ``encrypted_content`` from any reasoning items
-        appearing in input messages before sending. Defensive: the
-        default ``output_to_message`` converter doesn't preserve
-        reasoning, so this is forward-compat scaffolding today.
-    expect_reasoning_under_store_true
-        Informational only with ``store=False`` hardcoded. Documented
-        for future readers in case ``store=True`` is later supported.
-    """
+    :class:`OpenResponsesConfig.flavor`; new flavors land as entries in
+    :data:`_POLICY_BY_FLAVOR`. ``require_api_key``: an empty ``api_key`` raises
+    :class:`ConfigError` in ``__init__``. ``drop_encrypted_reasoning``: strip
+    ``encrypted_content`` from input reasoning items before sending."""
 
     require_api_key: bool
     drop_encrypted_reasoning: bool
@@ -859,7 +788,7 @@ _POLICY_BY_FLAVOR: dict[OpenResponsesFlavor, _FlavorPolicy] = {
     ),
     # Strata's server key is optional. It asks for reasoning items to be sent
     # back so its prompt cache matches, so encrypted reasoning is kept; its
-    # Responses endpoint is stateless (spec section 8).
+    # Responses endpoint is stateless.
     OpenResponsesFlavor.STRATA: _FlavorPolicy(
         require_api_key=False,
         drop_encrypted_reasoning=False,
