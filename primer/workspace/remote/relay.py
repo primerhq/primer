@@ -1,7 +1,7 @@
-"""Passing one WebSocket's messages on to another, between a runner and the primer process that uses its stream (spec 5.4).
+"""Passing one WebSocket's messages on to another, between a runner and the primer process that uses its stream.
 
-One message at a time, and nothing is joined or kept: the next is not read until the last one has gone, so a reader
-that stops makes the sender stop. When one side closes, the other is closed with the same code.
+One message at a time, and nothing is joined or kept: the next is not read until the last one has gone, so a reader that
+stops makes the sender stop. When one side closes, the other is closed with the same code.
 """
 
 from __future__ import annotations

@@ -83,7 +83,7 @@ class UserRegexTimeout(TimeoutError):
         self.cause = cause
 
 
-# --------------------------------------------------------------------------- the lexical refusals
+# --- the lexical refusals ------------------------------------------------------------------------------------------
 
 
 def _refuse_constructs(pattern: str, what: str) -> None:
@@ -147,7 +147,7 @@ def _check_extension(pattern: str, index: int, what: str) -> None:
     )
 
 
-# --------------------------------------------------------------------------- the engine's parse
+# --- the engine's parse --------------------------------------------------------------------------------------------
 
 
 def _parse(pattern: str, flags: int) -> Any:
@@ -261,7 +261,7 @@ def _compile_checked(pattern: str, flags: int, what: str) -> regex.Pattern:
         raise UserRegexError(f"invalid regex: {exc}") from None
 
 
-# --------------------------------------------------------------------------- the stored-pattern cache
+# --- the stored-pattern cache --------------------------------------------------------------------------------------
 
 
 class _StoredCache:
@@ -404,7 +404,7 @@ def line_scanner(pattern: str, flags: int = 0, *, what: str = "pattern") -> rege
     return _compile_checked(f"{head}(?:{body})[^\\n]*", flags | regex.MULTILINE, what)
 
 
-# --------------------------------------------------------------------------- time
+# --- time ----------------------------------------------------------------------------------------------------------
 
 
 def timed(call: Callable[[float], T], *, timeout: float, what: str = "pattern", cause: str = "budget") -> T:
@@ -565,7 +565,7 @@ def matching_lines(
         raise
 
 
-# --------------------------------------------------------------------------- the executor
+# --- the executor --------------------------------------------------------------------------------------------------
 
 # Off-loop regex work runs on its own two executors, so hostile bulk work (greps) cannot delay interactive work (a tap
 # read's LIKE, an output_schema).

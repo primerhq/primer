@@ -83,9 +83,8 @@ META_TOOL_DESCRIPTIONS = {
     name: _meta_tool_description(name) for name in META_TOOL_SCHEMAS
 }
 
-# The opaque cursor: base64url of the version, a 32-hex sha256 of the canonical filter/query spec and the last scoped
-# id. A cursor is only valid for the exact filter set or query that produced it; anything else is refused, never
-# mis-paged.
+# The opaque cursor: base64url of the version, a 32-hex sha256 of the canonical filter/query and the last scoped id. A
+# cursor is only valid for the exact filter set or query that produced it; anything else is refused, never mis-paged.
 _CURSOR_VERSION = 1
 _CURSOR_MAX = 512  # matches the cursor maxLength in the LIST/FIND schemas
 

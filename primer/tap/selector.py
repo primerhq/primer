@@ -1,23 +1,18 @@
-"""TapSelector — predicate-based filtering for workspace tap streams.
+"""TapSelector - predicate-based filtering for workspace tap streams.
 
 Two public surfaces:
 
-* :class:`TapSelector` — a Pydantic model holding optional predicates for
-  the *sessions* query (storage layer) and the *events* stream (in-memory).
-* :func:`session_predicate_for_storage` — builds a :class:`~primer.model.storage.Predicate`
-  suitable for the storage ``find``/``list`` call, always scoping to the
-  given ``workspace_id``.
-* :func:`event_matches` — evaluates the ``events`` predicate in memory
-  against a single :class:`~primer.tap.event.TapEvent`.
-* :func:`match_events`, the readers' batch form: when the predicate holds a
-  ``LIKE`` / ``ILIKE`` it runs in a worker thread under one time budget.
-* :func:`check_selector`, the decode-time check of the ``LIKE`` patterns.
+* :class:`TapSelector` - a Pydantic model holding optional predicates for the *sessions* query (storage layer) and the
+  *events* stream (in-memory).
+* :func:`session_predicate_for_storage` - builds a :class:`~primer.model.storage.Predicate` suitable for the storage
+  ``find``/``list`` call, always scoping to the given ``workspace_id``.
+* :func:`event_matches` - evaluates the ``events`` predicate in memory against a single TapEvent; :func:`match_events`
+  is the readers' batch form (a ``LIKE`` / ``ILIKE`` runs in a worker thread under one time budget);
+  :func:`check_selector` is the decode-time check of the ``LIKE`` patterns.
 
-A ``LIKE`` pattern is the caller's (G6-4): ``%`` becomes ``.*``, so
-``%a%a%a%a%!`` backtracks polynomially on a long value. Patterns are capped
-at :data:`LIKE_PATTERN_MAX_LENGTH` characters, compiled with the ``regex``
-engine (cached) and matched with the GIL released under one
-:data:`TAP_MATCH_SECONDS` budget per read; a read that runs the budget out
+A ``LIKE`` pattern is the caller's: ``%`` becomes ``.*``, so ``%a%a%a%a%!`` backtracks polynomially on a long value.
+Patterns are capped at :data:`LIKE_PATTERN_MAX_LENGTH` characters, compiled with the ``regex`` engine (cached) and
+matched with the GIL released under one :data:`TAP_MATCH_SECONDS` budget per read; a read that runs the budget out
 raises :class:`TapSelectorTimeout`.
 """
 
@@ -96,18 +91,10 @@ _WORKSPACE_FIELD = "workspace_id"
 
 
 def session_predicate_for_storage(workspace_id: str, selector: TapSelector) -> Predicate:
-    """Return a storage predicate that scopes sessions to *workspace_id*.
-
-    When *selector.sessions* is ``None`` the result is simply::
-
-        workspace_id == workspace_id
-
-    When *selector.sessions* is provided the result is::
-
-        (workspace_id == workspace_id) AND selector.sessions
-
-    This guarantees that callers can never accidentally query across workspace
-    boundaries regardless of what the user passes in *selector*.
+    """Return a storage predicate that scopes sessions to *workspace_id*: with no *selector.sessions* it is simply
+    ``workspace_id == workspace_id``, otherwise ``(workspace_id == workspace_id) AND selector.sessions``. This
+    guarantees that callers can never accidentally query across workspace boundaries regardless of what the user passes
+    in *selector*.
     """
     ws_pred = Predicate(
         left=FieldRef(name=_WORKSPACE_FIELD),
@@ -197,16 +184,11 @@ def _resolve_field(name: str, event: TapEvent) -> Any:
 
 
 def _like_to_regex(pattern: str, *, flags: int = 0) -> regex.Pattern:
-    """Convert a SQL LIKE pattern to a compiled (cached) ``regex`` pattern.
+    """Convert a SQL LIKE pattern to a compiled (cached) ``regex`` pattern: ``%`` -> ``.*``, ``_`` -> ``.``, all other
+    regex metacharacters escaped.
 
-    * ``%`` -> ``.*``
-    * ``_`` -> ``.``
-    * All other regex metacharacters are escaped.
-
-    ``flags`` is passed through to the compile; pass ``regex.IGNORECASE``
-    for a case-insensitive (SQL ILIKE) match. Raises
-    :class:`TapSelectorError` for a pattern over
-    :data:`LIKE_PATTERN_MAX_LENGTH` characters.
+    ``flags`` is passed through to the compile; pass ``regex.IGNORECASE`` for a case-insensitive (SQL ILIKE) match.
+    Raises :class:`TapSelectorError` for a pattern over :data:`LIKE_PATTERN_MAX_LENGTH` characters.
     """
     if len(pattern) > LIKE_PATTERN_MAX_LENGTH:
         raise TapSelectorError(
@@ -391,14 +373,11 @@ def _new_budget() -> MatchBudget:
 def event_matches(selector: TapSelector, event: TapEvent, *, budget: MatchBudget | None = None) -> bool:
     """Return ``True`` if *event* satisfies *selector.events*.
 
-    When ``selector.events`` is ``None`` every event matches (pass-through).
-    Otherwise the predicate tree is evaluated in memory against *event*,
-    its LIKE patterns under ``budget`` (a fresh one when not given).
+    When ``selector.events`` is ``None`` every event matches (pass-through). Otherwise the predicate tree is evaluated
+    in memory against *event*, its LIKE patterns under ``budget`` (a fresh one when not given).
 
-    Raises :class:`ValueError` if a :class:`~primer.model.storage.FieldRef`
-    names a field that does not exist on :class:`~primer.tap.event.TapEvent`,
-    :class:`TapSelectorError` for a LIKE pattern that is too long, and
-    :class:`TapSelectorTimeout` when the budget runs out.
+    Raises :class:`ValueError` if a field does not exist on TapEvent, :class:`TapSelectorError` for a LIKE pattern that
+    is too long, and :class:`TapSelectorTimeout` when the budget runs out.
     """
     if selector.events is None:
         return True

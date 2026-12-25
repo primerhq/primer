@@ -23,34 +23,16 @@ def log_invoke(
 ) -> None:
     """Emit one audit record for an MCP ``tools/call`` request.
 
-    Parameters
-    ----------
-    principal
-        Caller identity surfaced by the auth gate (cookie subject or
-        bearer-token owner). ``None`` for unauthenticated paths —
-        these only arise during tests; the auth gate (Phase 5) refuses
-        anonymous requests in production.
-    api_token_id
-        Identifier of the ``ApiToken`` row that authorised the call,
-        ``None`` when the caller used a cookie session.
-    scoped_id
-        The wire-level ``toolset_id__tool_id`` the client asked for.
-        Recorded as-given so operators can audit attempts at unknown
-        or denied tool ids.
-    ok
-        ``True`` iff the provider returned a non-error ``ToolCallResult``.
-        Failures from the dispatcher (``NotExposed`` etc.) emit
-        ``ok=False`` with ``error_code`` set.
-    duration_ms
-        Wall-clock time the handler spent, measured by the caller.
-    error_code
-        Stable code from Spec §13 (``"not_exposed"`` /
-        ``"dispatch_failed"``) when ``ok`` is ``False``, ``None``
-        otherwise.
-    reason
-        Audit-only stable denial detail (the ``NotExposed`` reason for a
-        refused ``call_tool``, ``"access_denied"`` for a retained
-        in-band scope/role refusal). Never surfaced on the wire.
+    ``principal`` is the caller identity surfaced by the auth gate (cookie subject or bearer-token owner); ``None`` for
+    unauthenticated paths (tests only; the auth gate refuses anonymous requests in production). ``api_token_id`` is the
+    identifier of the ``ApiToken`` row that authorised the call, ``None`` for a cookie session. ``scoped_id`` is the
+    wire-level ``toolset_id__tool_id`` the client asked for, recorded as-given so operators can audit attempts at
+    unknown or denied tool ids.
+
+    ``ok`` is ``True`` iff the provider returned a non-error ``ToolCallResult``; failures from the dispatcher
+    (``NotExposed`` etc.) emit ``ok=False`` with ``error_code`` set. ``duration_ms`` is the wall-clock time the handler
+    spent, measured by the caller. ``error_code`` is a stable code (``"not_exposed"`` / ``"dispatch_failed"``) when
+    ``ok`` is ``False``. ``reason`` is an audit-only stable denial detail; never surfaced on the wire.
     """
     logger.info(
         "mcp.invoke",

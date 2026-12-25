@@ -1,9 +1,8 @@
 """Setup router: explicit seeding, the primer/builder reset and the reset of prime's agents.md.
 
-Every endpoint is admin-only. ``/setup/seed`` is what the first-run
-wizard calls the moment it has created a model profile, which is the
-amendment C3 ordering fix: seeding cannot happen before a profile exists,
-so completion re-runs the pass rather than waiting for the next boot.
+Every endpoint is admin-only. ``/setup/seed`` is what the first-run wizard calls the moment it has created a model
+profile: seeding cannot happen before a profile exists, so completion re-runs the pass rather than waiting for the next
+boot.
 """
 
 from __future__ import annotations
@@ -210,20 +209,13 @@ async def reset_prime_instructions(request: Request) -> PrimeInstructionsReset:
     return PrimeInstructionsReset.model_validate(result)
 
 
-# ---------------------------------------------------------------------------
-# Live predicate state (R5: uiv2 notes section 4/5's "six live predicates")
+# Live predicate state.
 #
-# evaluate_setup_state() above is presence-only for all six rows - cheap,
-# no network calls, safe to run on every GET /auth/status. Two of the six
-# (llm_provider, default_workspace) the notes describe as LIVE checks
-# ("the provider responds", "reachable"), not just "the row exists"
-# (docs/superpowers/uiv2/03-backend-gap-map.md:162, BACKEND-GAP size S
-# per predicate). Doing a real network/backend call on every auth-status
-# poll would be slow and, for the LLM probe, needless load on the
-# upstream - so the live checks live here instead, behind their own
-# admin-gated endpoint the Setup page and first-boot wizard call
-# explicitly, never the hot auth-status path.
-# ---------------------------------------------------------------------------
+# evaluate_setup_state() above is presence-only for all six rows: cheap, no network calls, safe to run on every GET
+# /auth/status. Two of the six (llm_provider, default_workspace) are described as LIVE checks ("the provider responds",
+# "reachable"), not just "the row exists". A real network/backend call on every auth-status poll would be slow and, for
+# the LLM probe, needless upstream load, so the live checks live here behind their own admin-gated endpoint the Setup
+# page and first-boot wizard call explicitly, never the hot auth-status path.
 
 _PREDICATE_LABELS: dict[str, str] = {
     MISSING_LLM_PROVIDER: "LLM provider responds",
@@ -279,17 +271,11 @@ _LIVE_CHECK_FALLBACK_SECONDS = 30.0
 async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple[bool, str | None]:
     """Probe the provider the DEFAULT profile names for a live response.
 
-    Reuses ``discover_saved_llm_models`` (the same live list-models probe
-    the provider console's detail page already calls) rather than
-    duplicating per-provider-type network dispatch here. The default
-    profile is what the seeded agents bind to (``default_profile_id``), so
-    a multi-provider install is judged by the provider it runs under, not
-    by whichever row the storage lists first: a dead first row must not
-    hold the gate out while the deployment's default answers. With no
-    profile yet (or none naming a stored row) every row is probed, capped,
-    until one answers. A row whose secret references fail closed (the
-    probe's own ``ConfigError``, naming the secret) reads the same as a
-    dead upstream: the next candidate is tried.
+    Reuses ``discover_saved_llm_models`` rather than duplicating per-provider-type network dispatch here. The default
+    profile is what the seeded agents bind to, so a multi-provider install is judged by the provider it runs under: a
+    dead first row must not hold the gate out while the deployment's default answers. With no profile yet every row is
+    probed, capped, until one answers. A row whose secret references fail closed reads the same as a dead upstream: the
+    next candidate is tried.
     """
     providers = storage_provider.get_storage(LLMProvider)
     # The provider the default profile names is read by id: whichever page of the listing it would sit on, it costs one get (GS-25).
@@ -319,16 +305,11 @@ async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple
                 )
             except (BadRequestError, ConfigError) as exc:
                 if "live model discovery is not supported" in str(exc):
-                    # 01a06918: unreachable today -- every current LLMProviderType
-                    # member has a live probe (_probe_llm_models' dispatch, see
-                    # its own comment on the analogous else branch). The old
-                    # reachable case was "aggregated" (a provider type with no
-                    # probe of its own); it moved off LLMProvider entirely onto
-                    # ModelProfile (01a067c4). Kept as a forward-looking fallback
-                    # for the same reason _probe_llm_models keeps its match: a
-                    # future provider type added without a live-probe path should
-                    # read as "configured, no live signal either way" here rather
-                    # than fail the setup gate outright.
+                    # Unreachable today: every current LLMProviderType member has a live probe (_probe_llm_models'
+                    # dispatch, see its own comment on the analogous else branch). Kept as a forward-looking fallback
+                    # for the same reason _probe_llm_models keeps its match: a future provider type added without a
+                    # live-probe path should read as "configured, no live signal either way" here rather than fail the
+                    # setup gate outright.
                     return True, None
                 detail = str(exc)
                 continue
@@ -345,13 +326,9 @@ async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple
 async def _live_default_workspace_check(request: Request) -> tuple[bool, str | None]:
     """Re-attach the default workspace via its backend.
 
-    Reuses ``WorkspaceRegistry.get_workspace`` - the same re-attach path
-    every session start already depends on - rather than writing a new
-    backend-specific stat. Any failure (missing row, dead
-    container/pod, unreachable filesystem) reads as "not reachable".
-
-    The workspace probed is the one system state names (``prime`` on a fresh install, the
-    install's own id on an older one); with none named there is nothing to probe.
+    Reuses ``WorkspaceRegistry.get_workspace`` rather than writing a new backend-specific stat. Any failure (missing
+    row, dead container/pod, unreachable filesystem) reads as "not reachable". The workspace probed is the one system
+    state names; with none named there is nothing to probe.
     """
     default_id = await resolve_default_workspace_id(get_storage_provider(request))
     if default_id is None:

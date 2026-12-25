@@ -21,8 +21,8 @@ def choose_creation_priority(
         if requested is not None or caller is not None:
             raise ConfigError("a fresh-session trigger cannot also be a caller-directed start")
         if fire_override is not None:
-            # A trigger fire's configured priority rides the fire as an override of
-            # whatever the fire would otherwise choose (spec 7.10).
+            # A trigger fire's configured priority rides the fire as an override of whatever the fire would otherwise
+            # choose.
             priority = validate_work_priority(fire_override)
         else:
             interactive = fire.kind in (TriggerKind.WEBHOOK, TriggerKind.CHANNEL) and fire.interactive

@@ -20,21 +20,11 @@ from primer.storage.references import Lookup, ReferenceSpec, first_referencing_r
 class ReferenceCheck:
     """A parent must not be deleted while a child row still references it.
 
-    Parameters
-    ----------
-    child_kind:
-        The child's name, used in the 409 message.
-    child_storage:
-        ``(request) -> storage`` with an async ``find``, typically a dependency.
-    child_field:
-        The child's foreign-key field; set by the router author, never by input.
-    op:
-        ``Op.EQ`` (default), or ``Op.CONTAINS`` for a list field, which also allows a self-referential check.
-    error_code:
-        Leads the 409 message; default ``"in_use_by"``.
-    lookup:
-        For a reference a field query cannot express: async ``(child storage, parent id) -> row | None``. Replaces
-        ``child_field``/``op``. See :mod:`primer.storage.references`.
+    ``child_kind`` is the child's name, used in the 409 message. ``child_storage`` is ``(request) -> storage`` with an
+    async ``find``. ``child_field`` is the child's foreign-key field, set by the router author. ``op`` is ``Op.EQ``
+    (default) or ``Op.CONTAINS`` for a list field. ``error_code`` leads the 409 message. ``lookup`` is an async ``(child
+    storage, parent id) -> row | None`` for a reference a field query cannot express; it replaces
+    ``child_field``/``op``.
     """
 
     child_kind: str

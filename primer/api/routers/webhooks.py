@@ -2,9 +2,7 @@
 
 The server-minted token in the path is the credential (never logged whole, never returned after creation);
 ``hmac_secret`` adds a signature, replay-protected only in its timestamped form. Internal errors are never shown to the
-caller. A durable ``WebhookDelivery`` row is written before the 202, so delivery is at-least-once, NOT idempotent: see
-``docs/dev/subsystems/triggers.md``.
-Payload templates see ``webhook_body``, ``webhook_headers``, ``webhook_query`` and ``webhook_method``.
+caller. A durable ``WebhookDelivery`` row is written before the 202, so delivery is at-least-once, NOT idempotent.
 """
 
 from __future__ import annotations

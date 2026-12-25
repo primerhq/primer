@@ -3,7 +3,7 @@ tools: one function per check over ``(entity, storage_provider)`` raising
 :class:`~primer.common.entity_checks.EntityCheckError` with the router's ``code`` and ``field``. The checks: a single
 profile's ``provider_id`` names a stored LLMProvider; an aggregated profile names two or more distinct, existing, single
 members and not itself; ``config.extended`` names only settings the provider's wire takes; on an update the profile's
-kind is unchanged (GX-16: single and aggregated are not interconvertible).
+kind is unchanged (single and aggregated are not interconvertible).
 """
 
 from __future__ import annotations
@@ -84,10 +84,11 @@ async def check_aggregation_valid(entity: ModelProfile, *, storage_provider: "St
 
 
 def check_kind_unchanged(entity: ModelProfile, existing: ModelProfile) -> None:
-    """An UPDATE must keep the stored profile's ``kind``: single and aggregated profiles are not interconvertible (GX-16).
+    """An UPDATE must keep the stored profile's ``kind``: single and aggregated profiles are not interconvertible.
 
-    Fixing the kind at creation also removes a race the old "a listed member may not become an aggregate" check could not close (one admin adds P
-    to an aggregate while another turns P into one: two unfenced reads); with the kind fixed, a member (always single) stays single.
+    Fixing the kind at creation also removes a race the old "a listed member may not become an aggregate" check could
+    not close (one admin adds P to an aggregate while another turns P into one: two unfenced reads); with the kind
+    fixed, a member (always single) stays single.
     """
     if entity.kind != existing.kind:
         raise _refuse(

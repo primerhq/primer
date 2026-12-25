@@ -2,9 +2,8 @@
 
 A provider repeats ``tool_call_id`` across rounds, so a stale card could decide a later gate. Naming a gate that is not
 the pending one is refused 409 ``approval_stale`` before anything moves; a gate takes ONE decision (409
-``already_decided``, the first wins); no pending gate under the call id is 404 ``gate_not_pending``.
-A respond naming no gate is still accepted and counted (``gate_respond_total{gate_token="absent"}``), to become a 422
-once that count is zero.
+``already_decided``, the first wins); no pending gate under the call id is 404 ``gate_not_pending``. A respond naming no
+gate is still accepted and counted, to become a 422 once that count is zero.
 """
 
 from __future__ import annotations

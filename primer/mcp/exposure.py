@@ -1,7 +1,7 @@
 """Service layer for :class:`McpExposure` CRUD + tool availability enrichment. Callers interact with the singleton row
 exclusively through this module, never poking storage directly. The catalogue iteration mirrors
 :mod:`primer.api.routers.tools` (built-in toolset ids first, then user-defined Toolset rows paginated) so the two
-endpoints stay in step. Toolsets that fail to enumerate are logged and skipped, never propagated -- a single broken
+endpoints stay in step. Toolsets that fail to enumerate are logged and skipped, never propagated: a single broken
 provider must not blank the allowlist UI.
 """
 
@@ -35,9 +35,9 @@ def _utcnow() -> datetime:
 @dataclass
 class ExposureDeps:
     """Bundle the collaborators the service needs. ``approval_resolver`` is the singleton
-    :class:`primer.agent.approval.ApprovalResolver`; it is optional (``None``) only for callers that never dispatch.
-    ``max_body_bytes`` is the app's request-body cap the MCP mount was installed with: the argument-validation size
-    bound of the meta-tools.
+    :class:`primer.agent.approval.ApprovalResolver`, optional (``None``) only for callers that never dispatch.
+    ``max_body_bytes`` is the app's request-body cap the MCP mount was installed with: the meta-tools'
+    argument-validation size bound.
     """
 
     storage_provider: Any
@@ -262,7 +262,7 @@ async def _iter_catalogue(
     """Yield ``(Tool, ToolsetProvider)`` for every reachable tool. Built-in toolsets come first, then user-defined
     :class:`Toolset` rows are paginated; duplicates across providers are deduped by scoped id. Toolsets that fail to
     resolve are logged at WARNING and skipped. ``reserved_only`` stops after the built-ins: a user toolset's tools are
-    never exposable, and enumerating one starts its external server, which can hang /v1/mcp (W10).
+    never exposable, and enumerating one starts its external server, which can hang /v1/mcp.
     """
     registry = deps.provider_registry
     storage_provider = deps.storage_provider
@@ -335,7 +335,7 @@ async def _iter_catalogue(
 
 # Process-level cache for the dispatch routing map, keyed on the ``updated_at`` stamp. Safe because a tool is only
 # DISPATCHABLE when in the allowlist, and the allowlist can only change through :func:`update_exposure`, which bumps
-# ``updated_at`` -- so any change that could make a new scoped id routable also invalidates this cache.
+# ``updated_at``: any change that could make a new scoped id routable also invalidates this cache.
 _ROUTING_CACHE: dict[str, tuple[datetime, dict[str, tuple[str, str]]]] = {}
 
 
@@ -357,9 +357,9 @@ async def build_routing_map(
 ) -> dict[str, tuple[str, str]]:
     """Return ``{scoped_id: (toolset_id, bare_tool_name)}`` for the catalogue. The keys are the exact scoped ids
     :func:`list_exposed_tools` advertises, so the inverse mapping is exact regardless of how many ``__`` separators a
-    scoped id contains -- the authoritative resolver the dispatch path uses instead of string-splitting. Memoized per
-    storage provider and keyed on the
-    :class:`McpExposure` row's ``updated_at`` stamp; ``use_cache=False`` forces a fresh build.
+    scoped id contains: the authoritative resolver the dispatch path uses instead of string-splitting. Memoized per
+    storage provider and keyed on the :class:`McpExposure` row's ``updated_at`` stamp; ``use_cache=False`` forces a
+    fresh build.
     """
     if use_cache:
         exposure = await get_exposure(deps)
@@ -431,9 +431,8 @@ async def update_exposure(
 async def list_available_tools(deps: ExposureDeps) -> list[dict]:
     """Return the UI table: every catalogue tool with availability flags. Each dict carries ``scoped_id``,
     ``toolset_id``, ``description``, ``exposable``, ``reason`` (denial reason, ``None`` when exposable),
-    ``currently_allowed`` (membership in the live allowlist), and the y/w/r/n capability badges every other "list tools"
-    route re-adds via
-    :func:`~primer.model.chat.tool_catalogue_flags`.
+    ``currently_allowed`` (membership in the live allowlist), and the capability badges every other "list tools" route
+    re-adds via :func:`~primer.model.chat.tool_catalogue_flags`.
     """
     exposure = await get_exposure(deps)
     allowed_set = set(exposure.allowed_tools)

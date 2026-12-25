@@ -1,9 +1,8 @@
 """Where a local-provider workspace may be used: its write lock (:mod:`primer.workspace._locks`) is in-process only.
 
 So a local workspace is refused wherever more than one process could touch it: DISTRIBUTED when ``runtime_mode`` is not
-``api+worker`` or the scheduler is Postgres. ``local_workspaces.single_process`` asserts one process runs everything
-(logged and shown on health); the refusal sits behind ``local_workspaces.refuse_when_distributed`` (default OFF).
-Enforced only in :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.get_backend`.
+``api+worker`` or the scheduler is Postgres. The refusal sits behind ``local_workspaces.refuse_when_distributed``
+(default OFF). Enforced only in :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.get_backend`.
 """
 
 from __future__ import annotations

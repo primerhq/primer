@@ -626,10 +626,11 @@ async def list_cross_encoder_provider_types() -> dict[str, dict[str, Any]]:
     })
 
 
-# ---- Draft tests: embedding and cross-encoder providers ---------------------
+# Draft tests: embedding and cross-encoder providers.
+#
 # ``POST .../_test`` for an unsaved form always answers HTTP 200 ``{ok, ...}`` and stores nothing; the draft is
-# validated as the real model, so the message is its own.
-# Route functions are not named ``test_*``: pytest would collect them from any test module that imports them.
+# validated as the real model, so the message is its own. Route functions are not named ``test_*``: pytest would collect
+# them from any test module that imports them.
 
 
 class _ModelProviderDraft(BaseModel):

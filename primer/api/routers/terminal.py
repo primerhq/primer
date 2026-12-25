@@ -73,8 +73,8 @@ class _RuntimePtyAdapter:
         try:
             await self._handle.stdin(data)
         except RuntimeOpError as exc:
-            # The runtime refused the input (stdin queue full while the program is not reading, GI-3) or the pty is
-            # gone: drop it, as the local terminal does. The output stream decides when the terminal ends.
+            # The runtime refused the input (stdin queue full while the program is not reading) or the pty is gone: drop
+            # it, as the local terminal does. The output stream decides when the terminal ends.
             logger.warning("terminal: the runtime refused stdin: %s", exc)
 
     async def resize(self, cols: int, rows: int) -> None:

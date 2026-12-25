@@ -1,22 +1,10 @@
-"""Concrete :class:`AgentSession` for the Workspace abstraction.
+"""Concrete :class:`AgentSession` for the Workspace abstraction: one execution of one agent on one workspace. Holds the
+per-session state handle, mediates writes to the shared :class:`StateRepo` and :class:`TruncationStore`, validates
+lifecycle transitions, and exposes the user-facing and runtime-facing surfaces.
 
-One execution of one agent on one workspace. Holds the per-session
-state handle, mediates writes to the shared :class:`StateRepo` and the
-shared :class:`TruncationStore`, validates lifecycle transitions, and
-exposes the user-facing surface (``append_instruction`` /
-``request_end``) plus the runtime-facing surface (``commit_state`` / ``cache_output`` /
-``set_status`` / ``take_pending_messages``).
-
-Use :meth:`AgentSession.start` to allocate a fresh slot; the workspace
-calls this from its ``start_session()`` method. A session created on one
-process can be re-attached on another by reconstructing it from its
-persisted on-disk slot (session.json + agent.json) via the constructor;
-``LocalWorkspace.get_session`` does this so a worker process can run a
-session the API process allocated.
-
-See ``docs/superpowers/specs/2026-05-02-workspace-design.md`` (the
-"AgentSession" section + "Session lifecycle" section) for the full
-design.
+Use :meth:`AgentSession.start` to allocate a fresh slot. A session created on one process can be re-attached on another
+by reconstructing it from its persisted on-disk slot (session.json + agent.json) via the constructor;
+``LocalWorkspace.get_session`` does this so a worker process can run a session the API process allocated.
 """
 
 from __future__ import annotations
@@ -212,15 +200,12 @@ UNREADABLE_TAIL_NOTE = (
 def _kept_tail(payload: dict) -> tuple[list[Message], int]:
     """The messages a compaction marker kept verbatim, and where the summary goes among them.
 
-    The summary goes after ``summary_after`` of the kept messages (``0``, the default and what every
-    older marker means, puts it in front); a turn whose early tool rounds were summarised puts it
-    after the user run that opened the turn.
+    The summary goes after ``summary_after`` of the kept messages (``0``, the default and what every older marker means,
+    puts it in front); a turn whose early tool rounds were summarised puts it after the user run that opened the turn.
 
-    All or nothing: a tail with one unreadable entry could hold a tool call
-    without its result, which providers reject, so it is dropped whole and the
-    summary stands alone (what every marker did before the tail was recorded).
-    The model is told, in a synthetic note after the summary, that messages were
-    dropped, rather than being left to assume the summary is all there was.
+    All or nothing: a tail with one unreadable entry could hold a tool call without its result, which providers reject,
+    so it is dropped whole and the summary stands alone. The model is told, in a synthetic note after the summary, that
+    messages were dropped, rather than being left to assume the summary is all there was.
     """
     raw = payload.get("kept_tail_messages")
     if not isinstance(raw, list):
@@ -239,21 +224,24 @@ def _kept_tail(payload: dict) -> tuple[list[Message], int]:
 
 
 class HistoryFold:
-    """The state of :func:`reconstruct_compacted_history` between two lines, so a log read before can be continued with only its new lines
-    (Task 14, stage 1). ``feed`` lines in file order; :meth:`messages` is what the one-shot function returns for everything fed so far, and
-    :meth:`messages_anchored` the same history with each message's anchor: the position in the log's anchor stream, counted over every Message
-    line and every ``history_edit`` replace record (markers and the other records take no number, and the marker's synthetic summary none
-    either). A ``history_edit`` record after the last compaction marker is applied in log order (a delete hides its anchors, a replace hides
-    its range and stands its summary in at the anchor its ``summary_anchor`` names); a marker supersedes every edit before it, and the tail
-    it kept takes the ``kept_tail_anchors`` it records -- or, written before the field existed, the next anchors at the marker's position
-    (deterministic, so a re-fold is stable)."""
+    """The state of :func:`reconstruct_compacted_history` between two lines, so a log read before can be continued with
+    only its new lines. ``feed`` lines in file order; :meth:`messages` is what the one-shot function returns for
+    everything fed so far, and :meth:`messages_anchored` the same history with each message's anchor: the position in
+    the log's anchor stream, counted over every Message line and every ``history_edit`` replace record (markers and the
+    other records take no number, and the marker's synthetic summary none either). A ``history_edit`` record after the
+    last compaction marker is applied in log order (a delete hides its anchors, a replace hides its range and stands its
+    summary in at the anchor its ``summary_anchor`` names); a marker supersedes every edit before it, and the tail it
+    kept takes the ``kept_tail_anchors`` it records - or, written before the field existed, the next anchors at the
+    marker's position (deterministic, so a re-fold is stable).
+    """
 
     def __init__(self) -> None:
         self.summary_text: str | None = None
         self.summary_after = 0
-        # Each message is carried with the last seq seen before it was written. Message lines are seqless, so that is the only way to
-        # decide later whether a rewind naming a seq covers it. The message itself carries its anchor (``None`` for the marker's tail when
-        # the fold had to give it a placeholder -- the anchor is the writer's to record).
+        # Each message is carried with the last seq seen before it was written. Message lines are seqless, so that is
+        # the only way to decide later whether a rewind naming a seq covers it. The message itself carries its anchor
+        # (``None`` for the marker's tail when the fold had to give it a placeholder: the anchor is the writer's to
+        # record).
         self.carried: list[tuple[int, "AnchoredMessage"]] = []
         # The ``history_edit`` records since the last marker, with the seq that names the record (a rewind before one drops it).
         self.edits: list[tuple[int, "HistoryEdit"]] = []
@@ -326,11 +314,11 @@ class HistoryFold:
     def _anchored_tail(self, kept: "list[Message]", payload: dict) -> "list[AnchoredMessage]":
         """The marker's kept tail with its anchors.
 
-        The writer records ``kept_tail_anchors`` parallel to ``kept_tail_messages`` (the anchors the
-        tail holds in the stream, which it counted from the log); a marker written before the field
-        existed -- or one whose tail holds a synthetic summary the writer did not anchor -- gets the
-        next anchors at the marker's position instead: deterministic on every re-fold, though not the
-        tail's true stream positions (the writer's true-log count has moved on since).
+        The writer records ``kept_tail_anchors`` parallel to ``kept_tail_messages`` (the anchors the tail holds in the
+        stream, which it counted from the log); a marker written before the field existed - or one whose tail holds a
+        synthetic summary the writer did not anchor - gets the next anchors at the marker's position instead:
+        deterministic on every re-fold, though not the tail's true stream positions (the writer's true-log count has
+        moved on since).
         """
         from primer.agent.context_edits import AnchoredMessage
 
@@ -340,10 +328,9 @@ class HistoryFold:
             and len(anchors) == len(kept)
             and all(isinstance(a, int) and not isinstance(a, bool) for a in anchors)
         ):
-            # The tail's anchors outrun the fold's counter when the marker was written mid-turn (the
-            # overflow's forced compaction keeps the turn's own round as its tail, numbered by the
-            # guard's live counter, not by this fold yet): the stream continues past them, so the
-            # lines after the marker keep the numbers the turn showed (review C1).
+            # The tail's anchors outrun the fold's counter when the marker was written mid-turn (the overflow's forced
+            # compaction keeps the turn's own round as its tail, numbered by the guard's live counter, not by this fold
+            # yet): the stream continues past them, so the lines after the marker keep the numbers the turn showed.
             self.next_anchor = max(self.next_anchor, max(anchors) + 1)
             return [AnchoredMessage(a, m) for a, m in zip(anchors, kept)]
         tail = [AnchoredMessage(self.next_anchor + i, m) for i, m in enumerate(kept)]
@@ -407,27 +394,17 @@ def _anchored(anchor: int, message: Message) -> "AnchoredMessage":
 def reconstruct_compacted_history(raw_lines: "list[str]") -> list[Message]:
     """Rebuild the LLM history from ``messages.jsonl`` lines, honoring markers.
 
-    ``messages.jsonl`` is APPEND-ONLY and interleaves two record types:
-    role/parts :class:`Message` lines (LLM history) and seq/kind
-    :class:`~primer.model.workspace_session.SessionMessageRecord` event-log
-    lines (written by the dispatch writer). Only the Message lines are LLM
-    history; other event-log records are skipped.
+    ``messages.jsonl`` is APPEND-ONLY and interleaves two record types: role/parts :class:`Message` lines (LLM history)
+    and seq/kind event-log lines (written by the dispatch writer). Only the Message lines are LLM history; other
+    event-log records are skipped.
 
-    When the session has been compacted, a ``compaction_marker`` event-log
-    record is appended. Every Message line PHYSICALLY BEFORE the LAST marker is
-    replaced by a single synthetic assistant summary carrying the marker's
-    ``summary`` payload, followed by the marker's ``kept_tail_messages`` (the
-    tail the compactor kept verbatim, when the marker records one) (mirrors the chat surface's positional
-    ``rows[last_marker_idx + 1:]`` reassembly in primer/chat/executor.py).
-    Message lines are seqless, so physical position in the append-only file IS
-    the ``replaced_to_seq`` boundary. A later marker supersedes an earlier one
-    (its summary already subsumes the earlier head + tail).
+    When the session has been compacted, a ``compaction_marker`` event-log record is appended. Every Message line
+    PHYSICALLY BEFORE the LAST marker is replaced by a single synthetic assistant summary carrying the marker's
+    ``summary`` payload, followed by the marker's ``kept_tail_messages``. Message lines are seqless, so physical
+    position in the append-only file IS the ``replaced_to_seq`` boundary. A later marker supersedes an earlier one.
 
-    Shared by both history readers -- ``WorkspaceAgentExecutor.
-    _read_messages_jsonl`` and :meth:`AgentSession.take_pending_messages` -- so
-    neither replays uncompacted history after a compaction.
-
-    One fold, two views: the plain history is the anchored one (:func:`reconstruct_compacted_history_anchored`) projected.
+    Shared by both history readers - ``WorkspaceAgentExecutor._read_messages_jsonl`` and
+    :meth:`AgentSession.take_pending_messages` - so neither replays uncompacted history after a compaction.
     """
     return [am.message for am in reconstruct_compacted_history_anchored(raw_lines)]
 
@@ -503,16 +480,15 @@ class CompactionFold:
 def last_compaction_state(raw_lines: "list[str]") -> LastCompaction:
     """What the compaction strategy and the executor need to know about the newest compaction.
 
-    ``tokens_after`` is the estimated prompt size the newest compaction marker left. It is ``None`` when
-    the session has no marker, when the newest one was rewound away (its summary no longer stands, as in
-    :func:`reconstruct_compacted_history`), or when it did not record a size (a marker written before the
-    figure was kept says ``0``). The strategy reads it to avoid summarising its own summary again before
-    the prompt has grown.
+    ``tokens_after`` is the estimated prompt size the newest compaction marker left. It is ``None`` when the session has
+    no marker, when the newest one was rewound away (its summary no longer stands), or when it did not record a size (a
+    marker written before the figure was kept says ``0``). The strategy reads it to avoid summarising its own summary
+    again before the prompt has grown.
 
-    ``noted`` is the ``(outcome, reason)`` of the newest ``compaction_note`` record since that marker (or
-    since the start of the session, with none): a compaction that reaches the same verdict again is part
-    of the same run and is not noted again, so a prompt that stays unreducible or skipped is noted once,
-    not on every turn. The next marker, a different verdict, or a rewind that cuts the note away ends the run.
+    ``noted`` is the ``(outcome, reason)`` of the newest ``compaction_note`` record since that marker (or since the
+    start of the session, with none): a compaction that reaches the same verdict again is part of the same run and is
+    not noted again, so a prompt that stays unreducible or skipped is noted once, not on every turn. The next marker, a
+    different verdict, or a rewind that cuts the note away ends the run.
     """
     fold = CompactionFold()
     fold.feed(raw_lines)
@@ -634,10 +610,9 @@ class AgentSession:
             session_id=session_id,
             agent_id=agent_binding.agent_id,
             workspace_id=workspace_id,
-            # Normalize blank/whitespace to None so the on-disk SessionInfo
-            # matches the scheduler-row normalization in create_session and
-            # set_name — otherwise "   " renders as a blank sidebar label
-            # (the UI falls back to the id only on a falsy name).
+            # Normalize blank/whitespace to None so the on-disk SessionInfo matches the scheduler-row normalization in
+            # create_session and set_name: otherwise "   " renders as a blank sidebar label (the UI falls back to the id
+            # only on a falsy name).
             name=(name or "").strip() or None,
             status=SessionStatus.RUNNING,
             started_at=now,
@@ -698,25 +673,18 @@ class AgentSession:
     def messages_lock(self) -> AbstractAsyncContextManager[None]:
         """Mutual exclusion for THIS session's messages.jsonl writers.
 
-        Every writer that rewrites the WHOLE file from a snapshot it read
-        (this class's :meth:`append_instruction`, the workspace executor's
-        ``_persist_turn`` / ``_replace_compacted_head``) must hold this
-        across its read->rewrite window, and the O_APPEND event-row writer
-        (``Workspace.append_message_line``) must hold it across its append.
-        Otherwise a write landing in a rewriter's read->rewrite gap is
-        silently truncated by the rewrite.
+        Every writer that rewrites the WHOLE file from a snapshot it read (this class's :meth:`append_instruction`, the
+        workspace executor's ``_persist_turn`` / ``_replace_compacted_head``) must hold this across its read->rewrite
+        window, and the O_APPEND event-row writer (``Workspace.append_message_line``) must hold it across its append.
+        Otherwise a write landing in a rewriter's read->rewrite gap is silently truncated by the rewrite.
 
-        Returns a fresh context manager on each access; use it as
-        ``async with session.messages_lock:``. The repo's lock table is
-        keyed by session id, so writers to OTHER sessions never contend --
-        the key is supplied here so callers cannot key it inconsistently.
+        Returns a fresh context manager on each access; use it as ``async with session.messages_lock:``. The repo's lock
+        table is keyed by session id, so writers to OTHER sessions never contend.
         """
         return self._state.messages_lock(self.session_id)
 
-    # ---- End flag accessor (set by request_end; read by runtime) --------
-    #
-    # A pause is not a slot flag: it is written on the session ROW (``primer.workspace.session_factory.pause_session``), which
-    # the worker reads before a turn and at its end (ticket 01a16d8e removed the in-memory pause flag no caller set any more).
+    # A pause is not a slot flag: it is written on the session ROW (``primer.workspace.session_factory.pause_session``),
+    # which the worker reads before a turn and at its end.
 
     @property
     def end_requested(self) -> bool:
@@ -848,17 +816,12 @@ class AgentSession:
     async def refresh_from_disk(self) -> None:
         """Re-sync the in-memory :class:`SessionInfo` from ``session.json``.
 
-        The cached ``_info`` is a snapshot taken when this handle was built;
-        when the session's turn ran through a DIFFERENT handle (a worker
-        process, or a worker-mode workspace cache distinct from this one),
-        the authoritative terminal status is committed to ``session.json``
-        on shared disk but this handle's ``_info`` is never updated. Callers
-        that read status across the process / cache boundary
-        (``LocalWorkspace.get_session`` / ``list_sessions``) invoke this so
-        the read reflects disk.
+        The cached ``_info`` is a snapshot taken when this handle was built; when the session's turn ran through a
+        DIFFERENT handle, the authoritative terminal status is committed to ``session.json`` but this handle's ``_info``
+        is never updated, so callers that read status across the process / cache boundary invoke this so the read
+        reflects disk.
 
-        No-op once this handle is already ENDED (terminal is immutable) and
-        when disk has no slot. Only ADVANCES the cached status toward the
+        No-op once this handle is already ENDED and when disk has no slot. Only ADVANCES the cached status toward the
         on-disk one; it never rewinds a locally-set terminal state.
         """
         if self._info.status == SessionStatus.ENDED:
@@ -896,18 +859,12 @@ class AgentSession:
     ) -> Instruction:
         """Queue a user instruction for delivery to the next turn.
 
-        Allowed in any non-ENDED status. In WAITING, the runtime
-        typically observes the new message and transitions back to
-        RUNNING (clearing ``waiting.json``); the transition itself is
-        the runtime's responsibility, not this method's.
+        Allowed in any non-ENDED status. In WAITING, the runtime typically observes the new message and transitions back
+        to RUNNING (clearing ``waiting.json``); the transition itself is the runtime's responsibility.
 
-        ``extra_parts`` (vision/document attachments) are appended after
-        the instruction's own :class:`TextPart` in the stored
-        :class:`Message`. ``None`` (every existing caller) is unchanged
-        behaviour: a single-TextPart message exactly as before.
-
-        Returns the :class:`Instruction` record (id + timestamps) for
-        caller bookkeeping.
+        ``extra_parts`` (vision/document attachments) are appended after the instruction's own :class:`TextPart` in the
+        stored :class:`Message`. ``None`` (every existing caller) is unchanged behaviour. Returns the
+        :class:`Instruction` record (id + timestamps) for caller bookkeeping.
         """
         if not content:
             raise ValueError("instruction content must be non-empty")
@@ -1040,11 +997,9 @@ class AgentSession:
     ) -> None:
         """Persist a status transition. Called by the agent runtime.
 
-        Validates the transition. When entering WAITING, ``waiting_state``
-        MUST be supplied -- it's serialised to ``waiting.json`` in the
-        same commit. When leaving WAITING, ``waiting.json`` is deleted
-        in the same commit. When entering ENDED, ``ended_reason`` MUST
-        be supplied; the per-session tmp subdirectory is reaped.
+        Validates the transition. When entering WAITING, ``waiting_state`` MUST be supplied: it is serialised to
+        ``waiting.json`` in the same commit. When leaving WAITING, ``waiting.json`` is deleted in the same commit. When
+        entering ENDED, ``ended_reason`` MUST be supplied; the per-session tmp subdirectory is reaped.
         """
         async with self._lock:
             current = self._info.status
@@ -1110,11 +1065,9 @@ class AgentSession:
     async def reopen(self) -> None:
         """Force an ENDED slot back to RUNNING for reset-same-session.
 
-        The ONLY sanctioned way out of the terminal ENDED state
-        (studio-agents-interact §5.2). Bypasses ``_LEGAL_TRANSITIONS`` (which
-        makes ENDED terminal), clears ``ended_reason``/``ended_at``, and
-        commits ``session.json``. Idempotent no-op when not currently ENDED.
-        The append-only ``messages.jsonl`` history is preserved.
+        The ONLY sanctioned way out of the terminal ENDED state. Bypasses ``_LEGAL_TRANSITIONS`` (which makes ENDED
+        terminal), clears ``ended_reason``/``ended_at``, and commits ``session.json``. Idempotent no-op when not
+        currently ENDED. The append-only ``messages.jsonl`` history is preserved.
         """
         async with self._lock:
             if self._info.status != SessionStatus.ENDED:
@@ -1136,10 +1089,10 @@ class AgentSession:
             self._info = updated_info
 
     async def log_view(self) -> "LogView":
-        """The session's ``messages.jsonl`` as the cache last read it, continued with whatever was appended since (Task 14, stage 1).
+        """The session's ``messages.jsonl`` as the cache last read it, continued with whatever was appended since.
 
-        One cache per session object, so the readers of a turn (history, compaction state, the highest event-log seq, the messages since the last
-        answer) share one read and parse each new line once.
+        One cache per session object, so the readers of a turn (history, compaction state, the highest event-log seq,
+        the messages since the last answer) share one read and parse each new line once.
         """
         from primer.workspace.message_log import MessageLogCache
         from primer.workspace.segments import SessionLog, StateRepoSource
@@ -1151,18 +1104,13 @@ class AgentSession:
     async def take_pending_messages(self) -> list[Message]:
         """Return the messages added since the last assistant turn.
 
-        Reads ``messages.jsonl``, rebuilds the LLM history via
-        :func:`reconstruct_compacted_history` (so a compaction marker folds the
-        pre-compaction head into one synthetic assistant summary -- WITHOUT
-        this, a resumed turn would replay uncompacted history), then returns
-        every message after the most recent ``role == "assistant"`` entry
-        (the synthetic summary counts as an assistant message). If no assistant
-        message exists yet (fresh session), returns every message in the
-        rebuilt log -- typically just the initial user instruction.
+        Reads ``messages.jsonl``, rebuilds the LLM history via :func:`reconstruct_compacted_history` (so a compaction
+        marker folds the pre-compaction head into one synthetic assistant summary), then returns every message after the
+        most recent ``role == "assistant"`` entry (the synthetic summary counts as one). With no assistant message yet
+        (fresh session), returns every message in the rebuilt log.
 
-        Uses the :class:`StateRepo` protocol's ``read_state_file`` so this
-        works for both local and sandbox (container/k8s) backends, and shares
-        the marker reassembly with ``WorkspaceAgentExecutor._read_messages_jsonl``.
+        Uses ``read_state_file`` so this works for both local and sandbox backends, and shares the marker reassembly
+        with ``WorkspaceAgentExecutor._read_messages_jsonl``.
         """
         all_messages = (await self.log_view()).history
         last_assistant_idx = -1

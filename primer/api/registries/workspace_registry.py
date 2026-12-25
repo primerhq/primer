@@ -167,7 +167,8 @@ class WorkspaceRegistry(BusInvalidated):
         self._init_invalidation(InvalidationTopic.WORKSPACE_PROVIDER)
         # Workspace ids a destroy() is running for in this process (a count, so two overlapping destroys of one id hold the mark until both end).
         self._destroying: dict[str, int] = {}
-        # Creates of one explicit workspace id in this process, run one at a time (round 2 of #917): a lock and how many creates hold or wait on it.
+        # Creates of one explicit workspace id in this process, run one at a time: a lock and how many creates hold or
+        # wait on it.
         self._creating: dict[str, tuple[asyncio.Lock, list[int]]] = {}
 
     # ---- backend cache -----------------------------------------------
@@ -370,10 +371,9 @@ class WorkspaceRegistry(BusInvalidated):
         """Create a live workspace on the right backend (no row), refusing bad input BEFORE any backend runs.
 
         ``person`` must hold a use grant on the provider (else the same 404 as a missing one), and file mounts are read
-        as them. A ``workspace_id`` is checked here, the ONE point every create passes: one DNS-1123 label (it names a
-        directory, a container and a k8s object). Also refused: a size the provider cannot honour (422 naming
-        ``overrides.resources.<field>``), env names Kubernetes rejects or the platform sets, sizes above the maxima, and
-        ``agent_sandbox``.
+        as them. A ``workspace_id`` is checked here, the ONE point every create passes: one DNS-1123 label. Also
+        refused: a size the provider cannot honour (422 naming ``overrides.resources.<field>``), env names Kubernetes
+        rejects or the platform sets, sizes above the maxima, and ``agent_sandbox``.
         """
         if workspace_id is not None and re.fullmatch(
             WORKSPACE_ID_PATTERN, workspace_id
@@ -458,9 +458,9 @@ class WorkspaceRegistry(BusInvalidated):
         """Create a workspace, live instance then row: the one path of ``POST /v1/workspaces`` and the
         ``create_workspace`` tool.
 
-        The row is written LAST, so any failure or cancel (``BaseException``) tears the instance down, or nothing ever
-        would. Creates of one explicit id in this process run one at a time, as a local backend ADOPTS an existing
-        directory. A row conflict for a given id is never rolled back: the instance is the winner's.
+        The row is written LAST, so any failure or cancel tears the instance down, or nothing ever would. Creates of one
+        explicit id in this process run one at a time, as a local backend ADOPTS an existing directory. A row conflict
+        for a given id is never rolled back: the instance is the winner's.
         """
         if workspace_id is None:
             return await self._create(
@@ -533,8 +533,8 @@ class WorkspaceRegistry(BusInvalidated):
         Default workspaces raise :class:`ReservedWorkspaceError` first. An offline machine raises
         :class:`MachineOfflineError`, row untouched, unless ``forget``. Order: mark ``terminating``, tear down the
         runtime, end open sessions ``workspace_lost``, delete the row (once it is gone they cannot be reconciled). A
-        failed session read is logged, not retried, as the runtime is already gone. While it runs
-        :meth:`is_being_destroyed` is true and a session start refuses.
+        failed session read is logged, not retried. While it runs :meth:`is_being_destroyed` is true and a session start
+        refuses.
         """
         if workspace_id == await resolve_default_workspace_id(self._sp) or await is_user_default_workspace(self._sp, workspace_id):
             raise ReservedWorkspaceError(workspace_id)

@@ -11,11 +11,9 @@ from typing import TYPE_CHECKING
 
 from primer.agent.tool_manager import invoke_one
 
-# The RBAC role-floor predicate now lives in :mod:`primer.authz` so the
-# agent tool-execution path can share the very same rules. Re-imported
-# here (``_ROLE_RANK`` for backwards-compatible attribute access,
-# ``_role_allows`` used by :func:`invoke_exposed` below) so anything that
-# references ``primer.mcp.dispatch._role_allows`` keeps working unchanged.
+# The RBAC role-floor predicate lives in :mod:`primer.authz` so the agent tool-execution path can share the very same
+# rules. Re-imported here (``_ROLE_RANK`` for backwards-compatible attribute access, ``_role_allows`` used by
+# :func:`invoke_exposed` below) so anything that references ``primer.mcp.dispatch._role_allows`` keeps working.
 from primer.authz import _ROLE_RANK, _role_allows  # noqa: F401
 from primer.common.toolset_ids import canonical_toolset_id
 from primer.mcp.exposure import (
@@ -91,12 +89,9 @@ async def _approval_gate_verdict(
     resolver = getattr(deps, "approval_resolver", None)
     if resolver is None:
         return None
-    # The fallback first-``__`` split in the dispatch path can hand the
-    # gate the retired alias spelling of a live toolset (``_misc`` for
-    # ``misc``); the registry resolves that alias and the call IS
-    # dispatched, so the gate must see the canonical id the policies
-    # are written against, or a Rego or LLM gate reading
-    # ``input.toolset_id`` would never match it.
+    # The fallback first-``__`` split can hand the gate the retired alias spelling of a live toolset (``_misc`` for
+    # ``misc``); the registry resolves that alias and the call IS dispatched, so the gate must see the canonical id the
+    # policies are written against, or a Rego or LLM gate reading ``input.toolset_id`` would never match it.
     toolset_id = canonical_toolset_id(toolset_id)
     policy = await resolver.find(toolset_id=toolset_id, tool_name=bare_name)
     if policy is None or not policy.enabled:
@@ -154,21 +149,17 @@ async def invoke_exposed(
     """Dispatch a ``tools/call`` to the owning provider.
 
     Re-checks the live ``McpExposure`` allowlist and the safety predicate on every call. Resolves ``scoped_id`` to
-    ``(toolset_id, bare_name)`` via the routing map built by
-    :func:`primer.mcp.exposure.build_routing_map` (exact even when a toolset id contains ``__``; a naive ``__`` split
-    mis-resolves that) and forwards to
-    :func:`primer.agent.tool_manager.invoke_one`.
+    ``(toolset_id, bare_name)`` via the routing map built by :func:`primer.mcp.exposure.build_routing_map` (exact even
+    when a toolset id contains ``__``) and forwards to :func:`primer.agent.tool_manager.invoke_one`.
 
     A tool whose effective :class:`ToolApprovalPolicy` resolves to ``required`` is REFUSED here
     (``reason="approval_required"``): MCP v1 has no park/resume surface to collect a decision. The
     :class:`primer.agent.approval.ApprovalResolver` the agent path uses runs here and fails closed; the check re-runs on
     every call so a policy edit takes effect immediately.
 
-    Raises
-    ------ NotExposed
-        Endpoint disabled, scoped id not in allowlist or malformed, provider missing, target tool
-        missing, :func:`is_exposable` rejected the tool, or the approval policy is ``required``.
-        The ``reason`` attribute differentiates the cause.
+    Raises :class:`NotExposed` when the endpoint is disabled, the scoped id is not in allowlist or malformed, the
+    provider or target tool is missing, :func:`is_exposable` rejected the tool, or the approval policy is ``required``;
+    the ``reason`` attribute differentiates the cause.
 
     A caller whose role does not meet the tool's ``required_role`` is NOT a NotExposed: an ``is_error``
     :class:`ToolCallResult` is returned in-band and the handler is never invoked. The ``mcp`` scope is required on

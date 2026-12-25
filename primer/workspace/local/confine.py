@@ -334,7 +334,7 @@ def _local_bin_symlink_roots(user_home: Path, homes: list[Path]) -> list[Path]:
 
 
 def build_policy(config: AppConfig) -> ConfinePolicy:
-    """The boot-time policy from the config and the platform (spec 5.2)."""
+    """The boot-time policy from the config and the platform."""
     # Resolved: the sandbox matches a rule against the real path, so a rule naming a
     # link to a file or folder would close nothing.
     user_home = Path.home().resolve()

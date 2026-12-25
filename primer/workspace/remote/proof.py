@@ -1,7 +1,7 @@
-"""Machine keys, join tokens and tickets of the remote workspace link (spec 5.2 to 5.5).
+"""Machine keys, join tokens and tickets of the remote workspace link.
 
-Shared by the server and the machine-side runner. A value from the other side that is of the wrong shape, signed
-for something else or too old answers None or False, never an exception, and nothing here is logged.
+Shared by the server and the machine-side runner. A value from the other side that is of the wrong shape, signed for
+something else or too old answers None or False, never an exception, and nothing here is logged.
 
 Keys and signatures travel as base64 text: the public key is its 32 raw bytes, the signature 64.
 """
