@@ -50,12 +50,13 @@ def llm_body(provider_id: str) -> dict:
     }
 
 
-def agent_body(agent_id: str, provider_id: str) -> dict:
+def agent_body(agent_id: str, provider_id: str, **fields: Any) -> dict:
     return {
         "id": agent_id,
         "description": "test agent",
         "model": agent_model(provider_id, llm_model_name()),
         "tools": [],
+        **fields,
     }
 
 
