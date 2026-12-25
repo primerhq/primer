@@ -32,7 +32,8 @@ from primer.model.graph import (
     _FanOutNode,
     _StaticEdge,
 )
-from tests.graph.test_executor_error_emission import _build_executor, _drain, _InMemoryStorage
+from tests.conftest import _InMemoryStorage
+from tests.graph.test_executor_error_emission import _build_executor, _drain
 from tests.graph.test_fanout_collect import _build_executor as _build_collect_executor
 from tests.graph.test_fanout_collect import _FailingFakeLLM
 from tests.graph.test_workspace_executor import _agent, _build_executor as _build_workspace_executor

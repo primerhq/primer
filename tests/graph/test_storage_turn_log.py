@@ -4,14 +4,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 import pytest
 
 from primer.graph.executor import GraphExecutor
 from primer.model.chat import Done, Message, TextDelta
-from primer.model.common import Identifiable
-from primer.model.except_ import ConflictError, NetworkError, NotFoundError
+from primer.model.except_ import NetworkError
 from primer.model.graph import (
     Graph,
     GraphNodeMessage,
@@ -21,79 +20,13 @@ from primer.model.graph import (
     _EndNode,
     _StaticEdge,
 )
-from primer.model.storage import (
-    CursorPage,
-    CursorPageResponse,
-    OffsetPage,
-    OffsetPageResponse,
-    PageRequest,
-    Predicate,
-)
+from primer.model.storage import CursorPage, Predicate
 from primer.model.turn_log import TurnLogKind, TurnLogRecord
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.fake_llms import ScriptedTurnsLLM as _FakeLLM
 from tests._support.graph_builders import graph_agent as _agent
 from tests._support.resolved_models import resolved_model as _model
-
-
-_T = TypeVar("_T", bound=Identifiable)
-
-
-class _InMemoryStorage(Generic[_T]):
-    def __init__(self, model_cls: type[_T]) -> None:
-        self._cls = model_cls
-        self._data: dict[str, _T] = {}
-
-    async def get(self, id: str) -> _T | None:
-        return self._data.get(id)
-
-    async def create(self, entity: _T) -> _T:
-        if entity.id in self._data:
-            raise ConflictError(f"id {entity.id!r} already exists")
-        self._data[entity.id] = entity
-        return entity
-
-    async def update(self, entity: _T) -> _T:
-        if entity.id not in self._data:
-            raise NotFoundError(f"no entity with id {entity.id!r}")
-        self._data[entity.id] = entity
-        return entity
-
-    async def update_unless(
-        self,
-        entity,
-        *,
-        field,
-        forbidden,
-        conn=None,
-    ):
-        current = self._data.get(entity.id)
-        if current is None:
-            raise NotFoundError(f"no entity with id {entity.id!r}")
-        if getattr(current, field, None) == forbidden:
-            return None
-        self._data[entity.id] = entity
-        return entity
-
-    async def delete(self, id: str) -> None:
-        if id not in self._data:
-            raise NotFoundError(f"no entity with id {id!r}")
-        del self._data[id]
-
-    async def list(self, page: PageRequest, *, order_by=None):
-        return await self.find(None, page, order_by=order_by)
-
-    async def find(self, predicate, page, *, order_by=None):
-        items = list(self._data.values())
-        if isinstance(page, OffsetPage):
-            sliced = items[page.offset : page.offset + page.length]
-            return OffsetPageResponse(
-                offset=page.offset,
-                length=len(sliced),
-                total=len(items),
-                items=sliced,
-            )
-        return CursorPageResponse(next_cursor=None, items=items)
+from tests.conftest import _InMemoryStorage
 
 
 async def _build(
