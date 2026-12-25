@@ -1,25 +1,19 @@
 """Ready-set / edge-routing mixin for the graph executor.
 
-`_RoutingMixin` owns how the Pregel-style superstep loop advances the
-frontier: given the nodes that just ran, walk their outgoing edges,
-resolve conditional (json_path / callable) routers, and gate FanIn
-targets on upstream completion. It mixes into
-:class:`primer.graph.base._BaseGraphExecutor`:
+`_RoutingMixin` owns how the Pregel-style superstep loop advances the frontier: given the nodes that just ran, walk
+their outgoing edges, resolve conditional (json_path / callable) routers, and gate FanIn targets on upstream completion.
+It mixes into :class:`primer.graph.base._BaseGraphExecutor`:
 
-* ``_compute_next_ready`` - walk outgoing edges from the just-ran set,
-  resolve every edge to a concrete target, and admit the next ready set
-  (deferring FanIn targets until their upstreams are complete);
+* ``_compute_next_ready`` - walk outgoing edges from the just-ran set, resolve every edge to a concrete target, and
+  admit the next ready set (deferring FanIn targets until their upstreams are complete);
 * ``_fanin_ready`` - decide whether a FanIn node may fire yet;
-* ``_evaluate_conditional`` - resolve a single conditional edge to its
-  target node id (json_path branch match / callable router resolve).
+* ``_evaluate_conditional`` - resolve a single conditional edge to its target node id (json_path branch match / callable
+  router resolve).
 
-It is a mixin, not a standalone class: the methods read the executor's
-construction-time topology indices and mid-flight bookkeeping
-(``_fanout_instances``, ``_edges_by_from``, ``_edges_by_to``,
-``_nodes_by_id``, ``_admitted``, ``_fanout_target_expected_count``,
-``_callable_router_sources``, ``_router_registry``), all initialised by
-``_BaseGraphExecutor.__init__``. Keeping them here keeps base.py focused
-on the superstep control flow.
+It is a mixin, not a standalone class: the methods read the executor's construction-time topology indices and mid-flight
+bookkeeping (``_fanout_instances``, ``_edges_by_from``, ``_edges_by_to``, ``_nodes_by_id``, ``_admitted``,
+``_fanout_target_expected_count``, ``_callable_router_sources``, ``_router_registry``), all initialised by
+``_BaseGraphExecutor.__init__``.
 """
 
 from __future__ import annotations
@@ -48,15 +42,12 @@ class _RoutingMixin:
     ) -> set[str]:
         """Walk outgoing edges from ``just_ran``; return the next ready set.
 
-        Spec B §2.2: for FanIn targets, defer admission until every incoming
-        edge's source has produced output (treating fan-out targets as the
-        full set of synthesized instances).
+        For FanIn targets, defer admission until every incoming edge's source has produced output (treating fan-out
+        targets as the full set of synthesized instances).
 
-        Synthesized fan-out instance ids (e.g. ``"worker[2]"``) don't carry
-        outgoing edges of their own — the executor walks the edges of the
-        underlying target node id (e.g. ``"worker"``) instead. This keeps
-        graph authors free to write the natural ``worker -> fanin`` edge
-        once even when ``worker`` is fan-out target with N instances.
+        Synthesized fan-out instance ids (e.g. ``"worker[2]"``) don't carry outgoing edges of their own - the executor
+        walks the edges of the underlying target node id (e.g. ``"worker"``) instead. This keeps graph authors free to
+        write the natural ``worker -> fanin`` edge once even when ``worker`` is a fan-out target.
         """
         # Build the effective edge-source set: each just-ran id contributes
         # its own outgoing edges; synthesized fan-out instances also
@@ -107,23 +98,19 @@ class _RoutingMixin:
     ) -> bool:
         """Return True iff every incoming edge's source has produced output.
 
-        Spec B §2.2. Three upstream kinds are gated:
+        Three upstream kinds are gated:
 
-        * static / json-path-conditional edges: the source must have a
-          ``NodeOutput`` in ``context.nodes`` (``_edges_by_to`` index).
-        * fan-out sources: all N synthesized instances must have produced
-          output (compare non-``None`` count against the spawning FanOut's
-          expected instance count; the aggregator list is positionally
-          aligned and may carry ``None`` placeholders).
-        * callable-router sources: the router's target is unknown
-          statically, so any callable-router source that is *live* (has been
-          admitted this run but has not yet produced output) is treated as a
-          potential upstream the FanIn must wait for. Once such a source
-          produces output its routing decision is settled: if it routed here
-          the existing static/json-path or list checks above already account
-          for it; if it routed elsewhere it simply never blocks. A
-          callable-router source that never activates is never ``_admitted``,
-          so it cannot dead-lock the FanIn.
+        * static / json-path-conditional edges: the source must have a ``NodeOutput`` in ``context.nodes``
+          (``_edges_by_to`` index).
+        * fan-out sources: all N synthesized instances must have produced output (compare non-``None`` count against the
+          spawning FanOut's expected instance count; the aggregator list is positionally aligned and may carry ``None``
+          placeholders).
+        * callable-router sources: the router's target is unknown statically, so any callable-router source that is
+          *live* (has been admitted this run but has not yet produced output) is treated as a potential upstream the
+          FanIn must wait for. Once such a source produces output its routing decision is settled: if it routed here the
+          existing static/json-path or list checks above already account for it; if it routed elsewhere it simply never
+          blocks. A callable-router source that never activates is never ``_admitted``, so it cannot dead-lock the
+          FanIn.
         """
         for edge in self._edges_by_to.get(node.id, []):
             src = getattr(edge, "from_node", None)

@@ -100,10 +100,8 @@ class GraphExecutor(_BaseGraphExecutor):
         self._thread_id = graph_thread_id
         self._threads = thread_storage
         self._messages = message_storage
-        # Optional dispatcher for ToolCall nodes (Spec B §2.3). Tests
-        # inject a stub here; production callers either run via
-        # :class:`WorkspaceGraphExecutor` (which has the real workspace
-        # ToolExecutionManager) or wire one explicitly.
+        # Optional dispatcher for ToolCall nodes. Tests inject a stub here; production callers either run via
+        # :class:`WorkspaceGraphExecutor` (which has the real workspace ToolExecutionManager) or wire one explicitly.
         self._tool_dispatcher = tool_dispatcher
 
         # Cache the optional turn_log_storage so the subgraph builder
@@ -226,10 +224,8 @@ class GraphExecutor(_BaseGraphExecutor):
     ) -> ToolResultPart:
         """Delegate to the injected ``tool_dispatcher``; else raise.
 
-        Spec B §2.3 — production callers should construct
-        :class:`WorkspaceGraphExecutor`, which wires the workspace
-        session's :class:`ToolExecutionManager`. The storage-backed
-        executor accepts a stub so tests can drive the ToolCall branch
+        Production callers should construct :class:`WorkspaceGraphExecutor`, which wires the workspace session's
+        :class:`ToolExecutionManager`. The storage-backed executor accepts a stub so tests can drive the ToolCall branch
         without spinning up a workspace.
         """
         if self._tool_dispatcher is not None:
@@ -249,11 +245,9 @@ class GraphExecutor(_BaseGraphExecutor):
     ) -> ToolResultPart:
         """Resume-path dispatch with ``bypass_approval=True``.
 
-        Spec B §2.3 step 3 / Phase 6 — calls the injected dispatcher
-        with ``bypass_approval=True`` when its signature accepts the
-        kwarg; otherwise falls back to a plain call. ``inner_call`` is
-        accepted and ignored: an injected dispatcher has no manager to
-        run an inner call through (see ``_BaseGraphExecutor``).
+        Calls the injected dispatcher with ``bypass_approval=True`` when its signature accepts the kwarg; otherwise
+        falls back to a plain call. ``inner_call`` is accepted and ignored: an injected dispatcher has no manager to run
+        an inner call through (see ``_BaseGraphExecutor``).
         """
         if self._tool_dispatcher is not None:
             return await self._call_tool_dispatcher(
