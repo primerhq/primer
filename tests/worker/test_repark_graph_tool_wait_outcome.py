@@ -8,16 +8,22 @@ threading, notifying-result inclusion) had no direct test pinning it.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
+from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.tool_wait_reconcile import verify_and_mark_batch_resumable
 from primer.model.chat import ToolResultPart
+from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import (
     AgentSessionBinding, SessionStatus, WorkspaceSession,
 )
 from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
-from primer.worker.graph_resume_coordinator import repark_graph_outcome
+from primer.session.task_gates import park_again
+from primer.worker.graph_resume_coordinator import repark_graph_continuation, repark_graph_outcome
 from primer.worker.yield_runtime import ParkedState, ToolWaitParkedState
+from tests.conftest import _FakeStorageProvider
 
 
 def _session(turn_no: int = 0) -> WorkspaceSession:
@@ -154,6 +160,62 @@ def test_a_gate_repark_keeps_the_wake_key_of_each_batch_still_running(event_keys
 
     assert outcome.park.parked_event_keys == [*(event_keys or []), "tool_wait:gs-1:0:A"]
     assert outcome.park.parked_event_key == "ask_user:B:tc-b"
+
+
+class _Engine:
+    async def mark_resumable(self, kind, entity_id: str) -> None:
+        return None
+
+
+_GATE_KEY, _JOB_ID = "tool_approval:gs-1:B:tc-b", "gs-1/A:tool:0:1"
+
+
+def _reparked(place: str, row: WorkspaceSession):
+    """The release each re-park place gives a graph whose node B waits on a gate and node A on a round of jobs."""
+    entry = {
+        "node_id": "B", "tool_call_id": "tc-b", "event_key": _GATE_KEY, "tool_name": "_approval", "resume_metadata": {},
+        "llm_messages": [], "iteration": 0, "frames": [], "leaf": {"event_key": _GATE_KEY},
+    }
+    checkpoint = {
+        "pending_toolcalls": [], "pending_agent_yields": [entry], "pending_dispatch": [],
+        "pending_tool_waits": [{"node_id": "A", "outstanding_task_ids": [_JOB_ID], "notifying_results": []}],
+    }
+    leaf = Yielded(tool_name="_approval", event_key=_GATE_KEY)
+    if place == "gate":
+        repark = YieldToWorker(leaf, tool_call_id="tc-b")
+        repark.graph_checkpoint = checkpoint
+        return repark_graph_outcome(None, row, repark)
+    if place == "nested":
+        outcome = SimpleNamespace(frames=[], leaf=leaf, tool_call_id=None)
+        parked = SimpleNamespace(tool_call_id="tc-b", node_tool_call_seq=None)
+        return repark_graph_continuation(None, row, parked, checkpoint, entry, outcome)
+    return park_again(row.model_copy(update={
+        "parked_event_key": _GATE_KEY, "parked_event_keys": [_GATE_KEY, "tool_wait:gs-1:0:A"], "parked_at": row.created_at,
+        "parked_state": {"graph_checkpoint": checkpoint},
+    }), handed=frozenset())
+
+
+@pytest.mark.parametrize("source", ["hook", "periodic"])
+@pytest.mark.parametrize("place", ["gate", "nested", "written again"])
+async def test_a_round_of_another_node_still_wakes_a_reparked_graph(place: str, source: str) -> None:
+    provider = _FakeStorageProvider()
+    sessions, jobs = provider.get_storage(WorkspaceSession), provider.get_storage(ToolCallTask)
+    row = _session()
+    await sessions.create(row)
+    await SessionClaimAdapter(session_storage=sessions, task_storage=jobs).on_release(
+        None, row.id, outcome=_reparked(place, row),
+    )
+    await jobs.create(ToolCallTask(
+        id=_JOB_ID, session_id=row.id, turn_no=0, tool_name="t", record_seq=1, created_at=row.created_at,
+        state=ToolCallTaskState.DONE, batch_task_ids=[_JOB_ID],
+    ))
+
+    detail = await verify_and_mark_batch_resumable(
+        session_id=row.id, session_storage=sessions, task_storage=jobs, engine=_Engine(), source=source,
+    )
+
+    assert detail == "advanced"
+    assert (await sessions.get(row.id)).parked_status == "resumable"
 
 
 def test_the_flat_lists_keep_the_form_each_entry_stores_a_legacy_park_stays_findable() -> None:
