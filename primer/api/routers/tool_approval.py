@@ -309,7 +309,7 @@ async def _publish_decision(
     -- a graph park can have several pending approval gates open at once, each waking on its own event_key, so
     publishing the top-level/primary key here would answer the wrong gate for every non-primary one.
 
-    D-C2 fix: the operator decision is stamped onto the session row (``resume_event_payload`` +
+    The operator decision is stamped onto the session row (``resume_event_payload`` +
     ``parked_status='resumable'`` + the claim lease re-armed) BEFORE the bus publish, so a decision is never lost when
     the bus listener is down. The publish that follows is a best-effort immediate wake only.
 

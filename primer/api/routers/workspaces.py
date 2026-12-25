@@ -1231,10 +1231,10 @@ class WorkspaceEventsBody(BaseModel):
     response_model=WorkspaceRow,
     summary="Grant or revoke non-admin access to the workspace's integrated terminal",
     responses=common_responses(403, 404, 500),
-    # Owner or admin (used to be admin-only): the terminal is
+    # Owner or admin: the terminal is
     # admin-only unless this flag is on, so only someone who may act on the
     # workspace may flip it: the router is on the user tier, and
-    # without a gate a role=user caller granted themselves a shell.
+    # without this gate any user could grant themselves a shell.
 )
 @route_tool(scoped_id="workspaces_api__set_workspace_terminal_access")
 async def set_workspace_terminal_access(

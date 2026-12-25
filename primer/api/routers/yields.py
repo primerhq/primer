@@ -243,7 +243,7 @@ async def _durable_wake(
     """Durably flip the parked row to resumable, then wake the bus (``by``: the answer's sender, who the resumed turn
     runs as).
 
-    D-C2 fix: the durable flip (stamp ``resume_event_payload`` + ``parked_status='resumable'`` + re-arm the claim lease)
+    The durable flip (stamp ``resume_event_payload`` + ``parked_status='resumable'`` + re-arm the claim lease)
     happens FIRST so a reply is never lost when the bus listener is down. The bus publish that follows is only a
     best-effort immediate wake: durability is already guaranteed, so a bus hiccup must not fail an otherwise-accepted
     reply.
