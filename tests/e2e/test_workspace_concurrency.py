@@ -35,8 +35,8 @@ def _clean(r: httpx.Response, allowed: set[int] | None = None) -> None:
     if allowed is not None:
         assert r.status_code in allowed, r.text
     if r.status_code >= 400 and r.content:
-        assert r.json().get("type", "/errors/").startswith("/errors/"), r.text
-        assert r.json().get("type") != "/errors/internal", r.text
+        assert r.json()["type"].startswith("/errors/"), r.text
+        assert r.json()["type"] != "/errors/internal", r.text
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,11 @@ async def test_destroy_racing_other_requests(client: httpx.AsyncClient, box: Mad
             return client.put(f"{box.url}{row.suffix}", params={"path": f"burst-{number}.txt"}, json=body)
         return client.request(row.method, f"{box.url}{row.suffix}")
 
-    *others, delete = await asyncio.gather(*(_other(n) for n in range(row.count)), client.delete(box.url))
+    rivals = [_other(n) for n in range(row.count)]
+    if row.count == 1:  # the delete starts first, so the rival can meet a workspace that is half gone
+        delete, *others = await asyncio.gather(client.delete(box.url), *rivals)
+    else:
+        *others, delete = await asyncio.gather(*rivals, client.delete(box.url))
 
     _clean(delete, row.deleted)
     for r in others:
@@ -220,6 +224,8 @@ async def test_making_workspaces_beside_writes_and_a_log_loses_nothing(
         for workspace_id in ids:
             listing = await client.get(f"/v1/workspaces/{workspace_id}/files", params={"path": "."})
             assert listing.status_code == 200, listing.text
+            leaked = [item["path"] for item in listing.json()["items"] if not item["path"].startswith(".")]
+            assert leaked == [], "a write reached another workspace"
     finally:
         for workspace_id in ids:
             await client.delete(f"/v1/workspaces/{workspace_id}")
