@@ -1660,7 +1660,6 @@ class _BaseGraphExecutor(
         demultiplex.
 
         ``messages`` was widened to ``Any`` so callers can pass dict / str / list / any JSON-serialisable value.
-        Begin-firing branches on the runtime type to shape the right NodeOutput.
         """
         persisted = await self._load_persisted_state()
         if persisted is None:

@@ -1,18 +1,11 @@
 """Checkpoint serialisation mixin for the graph executor.
 
-`_CheckpointMixin` owns the park/resume snapshot surface that
-:class:`primer.graph.base._BaseGraphExecutor` mixes in:
-``_build_pending_park_yield`` (build the outer approval yield for the
-current pending set), ``snapshot_state`` (serialise mid-flight executor
-state to a JSON-able dict), and ``restore_state`` (the inverse).
+`_CheckpointMixin` owns the park/resume snapshot surface that :class:`primer.graph.base._BaseGraphExecutor` mixes in:
+``_build_pending_park_yield`` (build the outer approval yield for the current pending set), ``snapshot_state``
+(serialise mid-flight executor state to a JSON-able dict), and ``restore_state`` (the inverse).
 
-It is a mixin, not a standalone class: the methods read and write the
-executor's mid-flight attributes (``_context``, ``_ready_set``,
-``_node_states``, ``_fanout_instances``, ``_fanout_target_expected_count``,
-``_instance_to_spec``, ``_fanout_drain_state``, ``_max_iter_routed``, ``_pending_toolcalls``,
-``_pending_agent_yields``, ``_admitted``, ``_graph``), all of which are
-initialised by ``_BaseGraphExecutor.__init__``. Keeping them here keeps
-base.py focused on the superstep control flow.
+It is a mixin, not a standalone class: the methods read and write the executor's mid-flight attributes, all of which are
+initialised by ``_BaseGraphExecutor.__init__``.
 """
 
 from __future__ import annotations
@@ -189,16 +182,14 @@ class _CheckpointMixin:
     def _build_pending_tool_wait_park(self) -> "ToolWaitPark":
         """Build the flattened ``ToolWaitPark`` for the current pending set - used ONLY when ``_pending_tool_waits`` is
         non-empty and BOTH ``_pending_toolcalls``/``_pending_agent_yields`` are empty. A co-pending human gate always
-        takes the classic ``_build_pending_park_yield`` path instead (see ``_run_superstep_loop``'s own park-choice) -
-        that path's ``snapshot_state()`` call already carries this SAME ``pending_tool_waits`` list along for the mixed
-        case, so nothing here needs to special-case it.
+        takes the classic ``_build_pending_park_yield`` path instead - that path's ``snapshot_state()`` call already
+        carries this SAME ``pending_tool_waits`` list along for the mixed case.
 
         Flattened across every pending node - no structural change to
         ``ToolWaitPark.outstanding_task_ids``/``notifying_results`` needed: each scoped id already self-describes its
         own node via the ``node_id:tool:turn_no:seq`` format, so per-node grouping isn't lost by combining them into one
-        batch. ``llm_messages`` stays empty here (unlike the agent-only surface's own use of this field) - a graph
-        resume rebuilds each node's own continuation from ITS OWN entry's ``llm_messages`` inside
-        ``graph_checkpoint['pending_tool_waits']``, not from a single flat session-level list.
+        batch. ``llm_messages`` stays empty here - a graph resume rebuilds each node's own continuation from ITS OWN
+        entry's ``llm_messages`` inside ``graph_checkpoint['pending_tool_waits']``.
         """
         outstanding: list[str] = []
         notifying: list[tuple[str, ToolResultPart]] = []
@@ -261,8 +252,7 @@ class _CheckpointMixin:
           park, so the eventual terminal outcome doesn't silently downgrade to "completed" once the park resolves.
           ``None`` when no failure has been discovered yet.
         * ``run_id``: the executor's run identity at the park, so the park-resume rebuild binds the ORIGINAL child's
-          identity: the resumed run's state saves stay keyed to the run that parked, and a later ``invoke()`` of the
-          same child recognises them as its own run instead of starting fresh.
+          identity.
         """
         self._order_pending()
         ctx_payload: dict[str, Any] | None = None
@@ -421,12 +411,10 @@ class _CheckpointMixin:
     def _toolcall_dispatch_entry(self, p) -> dict[str, Any]:
         """Build the channel/REST dispatch entry for a pending tool-call node.
 
-        A **value-yielding** tool_call (e.g. ``system__ask_user``) carries the
-        tool's own ``tool_name`` + ``resume_metadata`` so the channel sends a
-        real ask_user prompt (not an "Approve ask_user(...)" gate) and the REST
-        ask_user endpoints can recognise + answer it. Anything else (an
-        approval gate, or a legacy park with no ``tool_name``) keeps the
-        ``_approval`` shape with the denormalised ``original_call``.
+        A **value-yielding** tool_call (e.g. ``system__ask_user``) carries the tool's own ``tool_name`` +
+        ``resume_metadata`` so the channel sends a real ask_user prompt (not an "Approve ask_user(...)" gate) and the
+        REST ask_user endpoints can recognise + answer it. Anything else keeps the ``_approval`` shape with the
+        denormalised ``original_call``.
         """
         from primer.graph._node_refs import _is_value_yield_toolcall
 
@@ -453,13 +441,10 @@ class _CheckpointMixin:
         }
 
     def restore_state(self, payload: dict[str, Any]) -> None:
-        """Inverse of :meth:`snapshot_state` — repopulate executor attrs.
+        """Inverse of :meth:`snapshot_state` - repopulate executor attrs.
 
-        The graph topology + resolvers stay as-passed at construction
-        time; only the dynamic execution state is reconstructed. Callers
-        that mutated the topology between checkpoint + resume are on
-        their own (Spec B does not yet support graph hot-edits across
-        a pause).
+        The graph topology + resolvers stay as-passed at construction time; only the dynamic execution state is
+        reconstructed. Callers that mutated the topology between checkpoint + resume are on their own.
         """
         ctx_raw = payload.get("context")
         if ctx_raw is None:

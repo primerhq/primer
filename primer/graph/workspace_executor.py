@@ -586,11 +586,10 @@ provider_registry: Any | None = None,
         context_edits: list[dict[str, Any]] | None = None,
     ) -> None:
         """Buffer a node's appended jsonl; the next ``_save_state`` commits it. Node turns within a superstep are folded
-        into that superstep's single state commit (one commit per superstep instead of N+1). Callers grep history per
-        node via ``git log -- graphs/<gsid>/nodes/<node_id>/`` as before; the commit message lists the node#iteration
-        turns it carries (``X-Primer-Graph-Node-Turns``). Reads the existing content from the pending buffer first then
-        from the repo via :meth:`StateRepo.read_state_file`, so it works on both local and sandbox (container/k8s)
-        backends.
+        into that superstep's single state commit. Callers grep history per node via ``git log --
+        graphs/<gsid>/nodes/<node_id>/`` as before; the commit message lists the node#iteration turns it carries
+        (``X-Primer-Graph-Node-Turns``). Reads the existing content from the pending buffer first then from the repo via
+        :meth:`StateRepo.read_state_file`, so it works on both local and sandbox (container/k8s) backends.
         """
         rel_path = self._state_rel(f"nodes/{node_id}/messages.jsonl")
 
@@ -749,16 +748,11 @@ provider_registry: Any | None = None,
         if not cut:
             self._last_saved_payload = payload
 
-        # Mirror the agent executor: when the graph reaches its terminal
-        # ENDED save, transition the on-disk session holder slot to ENDED
-        # too. Without this the workspace-level session views
-        # (get/list_workspace_session, which read the holder) report a
-        # finished graph as perpetually "running". Only the owning
-        # (top-level) executor does this; subgraph children share the
-        # holder and must leave it to the parent. Parks save with WAITING
-        # (not ENDED), so a parked graph's holder is left intact for
-        # resume. Best-effort: a holder write failure must not crash the
-        # graph's terminal commit.
+        # Mirror the agent executor: when the graph reaches its terminal ENDED save, transition the on-disk session
+        # holder slot to ENDED too. Without this the workspace-level session views report a finished graph as
+        # perpetually "running". Only the owning (top-level) executor does this; subgraph children share the holder and
+        # must leave it to the parent. Parks save with WAITING (not ENDED), so a parked graph's holder is left intact
+        # for resume. Best-effort: a holder write failure must not crash the graph's terminal commit.
         if (
             status == SessionStatus.ENDED
             and ended_reason != "cancelled"  # a closed or cancelled run (AG-L11c): the session's own cancel exit decides the session's status (a Stop rests it WAITING)
@@ -796,10 +790,10 @@ provider_registry: Any | None = None,
     ) -> "WorkspaceGraphExecutor":
         """Build a child executor with its own state subtree. Child uses
         ``<parent_gsid>__<parent_node_id><instance_suffix>`` as its graph_session_id so its files live at
-        ``graphs/<parent_gsid>__<node_id><instance_suffix>/`` and commits stay attributable. ``instance_suffix`` (e.g.
-        ``"[0]"``) keeps concurrent fan-out instances of the same node in SEPARATE state subtrees instead of clobbering
-        one shared ``state.json`` / ``nodes/`` tree. ``::`` is avoided in the path because Windows treats colons
-        specially in NTFS streams.
+        ``graphs/<parent_gsid>__<node_id><instance_suffix>/`` and commits stay attributable. ``instance_suffix`` keeps
+        concurrent fan-out instances of the same node in SEPARATE state subtrees instead of clobbering one shared
+        ``state.json`` / ``nodes/`` tree. ``::`` is avoided in the path because Windows treats colons specially in NTFS
+        streams.
         """
         sub_gsid = f"{self._graph_session_id}__{parent_node.id}{instance_suffix}"
         child = WorkspaceGraphExecutor(
@@ -840,9 +834,7 @@ provider_registry: Any | None = None,
             # guard raises "structurally impossible" RuntimeError from INSIDE the except block. That RuntimeError
             # propagates out of _stream_node uncaught by any sibling except clause, killing the asyncio.Task before it
             # ever queues a _NodeDone - the superstep's `while done_count < len(tasks)` consumer then blocks forever
-            # waiting for a sentinel that will never arrive. Scope-cut: real subgraph support needs the parent's OWN
-            # dispatch to recognize a re-raised child ToolWaitPark and thread its batch through as belonging to the
-            # SUBGRAPH node, not fail closed here first.
+            # waiting for a sentinel that will never arrive.
             tool_calls_as_claims_enabled=False,
         )
         # bind_coalesce_state (boundary d) is post-construction, not a

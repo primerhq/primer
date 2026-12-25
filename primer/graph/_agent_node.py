@@ -1,15 +1,7 @@
 """Agent-node turn machinery mixin for the graph executor.
 
-`_AgentNodeMixin` owns how an agent-backed graph node runs a turn and how a parked agent node resumes:
-
-* ``_select_node_tool_manager`` - pick (or suppress) tools for the node;
-* ``_agent_node_output`` - shape a NodeOutput from the produced messages;
-* ``_stream_agent_node`` - run one agent turn, streaming events, capturing a yielding-tool park onto the YieldToWorker
-  for the resume path;
-* ``_resume_agent_node`` - rebuild and continue a parked node's turn with the human's tool result injected.
-
 It is a mixin: the methods read the executor's resolvers / principal / context and call sibling methods that remain on
-``_BaseGraphExecutor``. All are provided by the concrete executor via the MRO.
+``_BaseGraphExecutor``.
 """
 
 from __future__ import annotations
@@ -63,12 +55,7 @@ def _make_node_scoped_call_resolver(
 
     Graph-surface sibling of ``primer.session.dispatch._make_scoped_call_resolver``: SAME two-step lookup
     (``scoped_call_ids`` then ``tool_call_record_seq``), but keyed ``(node_id, raw_id)`` instead of ``(None, raw_id)`` -
-    concurrent fan-out siblings of the SAME base node reuse raw provider ids, so ``node_id`` (already the
-    fan-out-instance-qualified id, e.g. ``"worker[0]"``) disambiguates them exactly like every other per-node lookup on
-    this surface. A PURE lookup - the graph surface's own ordering concern (the live fan-out queue race) is handled
-    separately by ``await_dispatch_barrier``, never folded in here. Built FRESH at every dispatch call, never cached
-    across turns or nodes - ``coalesce_state`` is re-bound each turn and a node's own identity can change between
-    dispatches (fan-out).
+    concurrent fan-out siblings of the SAME base node reuse raw provider ids, so ``node_id`` disambiguates them.
     """
     def _resolve(raw_call_id: str) -> tuple[str, int]:
         scoped_id = coalesce_state.scoped_call_ids.get((node_id, raw_call_id))
@@ -112,11 +99,7 @@ def _strip_json_fences(text: str) -> str:
 
     Local models habitually wrap structured output in markdown fences even when a ``response_format`` JSON schema is
     requested - backends like LM Studio / llama.cpp treat the schema as a soft hint, not constrained decoding, so the
-    fence survives. A plain ``json.loads`` then fails and the node's ``parsed`` is silently lost, which breaks any
-    ``json_path`` router gating on a parsed field (the gate sees nothing and falls through to its default branch - e.g.
-    a loop that never converges). Tolerate the common fence shapes so the gate still sees the structured verdict. A
-    string with no leading fence is returned unchanged (only surrounding whitespace trimmed), so raw-JSON output is
-    unaffected.
+    fence survives. A plain ``json.loads`` then fails and the node's ``parsed`` is silently lost.
     """
     s = text.strip()
     if s.startswith("```"):
@@ -134,10 +117,8 @@ class _AgentNodeMixin:
     async def _resolve_node_llm(self, node: _AgentNodeRef, agent):
         """Resolve the adapter + model for one node, honouring its override.
 
-        The second argument is passed ONLY when the node declares one. The
-        resolver is caller-supplied and the overwhelming majority take a
-        single ``agent``; calling those with two arguments would break every
-        graph that never wanted an override in the first place.
+        The second argument is passed ONLY when the node declares one. The resolver is caller-supplied and the
+        overwhelming majority take a single ``agent``; calling those with two arguments would break every graph.
         """
         if node.profile_id:
             return await self._llm_resolver(agent, node.profile_id)
@@ -177,8 +158,7 @@ class _AgentNodeMixin:
 
         ``parsed`` is the most recent assistant message (scanning from the end) whose text parses as the schema's JSON,
         not necessarily the LAST assistant message: a round that also carried a real tool call streams its structured
-        answer as text (the adapter's ``structured_output`` emulation), the turn continues, and a later plain-text
-        answer would otherwise win the output and drop the structured answer.
+        answer as text, and a later plain-text answer would otherwise win the output.
         """
         last_assistant: Message | None = None
         for msg in reversed(produced_messages):
@@ -420,15 +400,13 @@ class _AgentNodeMixin:
 
         * approved: the gated call runs (``bypass_approval``) with the context of the resumed node, and the real result
           is the answer. A park made by ``system__call_tool`` runs its inner tool through
-          :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, with the inner tool's role checked again and a
-          principal stored with the park never read;
+          :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, with the inner tool's role checked again;
         * anything else: nothing runs, and the answer is the error result that says the call was rejected (timed out,
           cancelled);
         * a tool that pauses again (``YieldToWorker``) is not an error: it leaves, stamped with this node's in-progress
           turn and with the round the call waits in, unchanged, and the resume loop parks the node again on the tool's
           own event;
-        * any other failure of the call is an error result the node continues from, as the agent session's resume treats
-          it, and is logged.
+        * any other failure of the call is an error result the node continues from, and is logged.
         """
         # Function-local: primer.worker.frames imports primer.graph at module level, so primer.worker is imported from here when the call is made.
         from primer.worker.yield_runtime import _resume_tool_approval
@@ -481,17 +459,11 @@ class _AgentNodeMixin:
         normal case: the decision is in ``decision`` and is applied here (:meth:`_answer_parked_approval`), because the
         approved call must run with THIS node's manager. The answer is yielded as the ``tool_result`` event of the call,
         so the drain records it under the call's row, before the continued turn. A tool that pauses again leaves as the
-        ``YieldToWorker`` it raised and the node is parked again (nothing is answered or persisted). Any other entry
-        with no answer is given an empty result, as it always was.
+        ``YieldToWorker`` it raised and the node is parked again (nothing is answered or persisted).
 
         An async GENERATOR, not an awaited coroutine - forwards every event the continued ``run_agent_turn`` call
-        produces (``_wrap_event``-tagged with ``pending.node_id``) instead of discarding them. Before this fix, a
-        resumed node's OWN continuing turn never reached ``resume_from_checkpoint``'s generator at all (an awaited call
-        can't yield through its caller), so the resume-drain tap had nothing to see: those tool calls vanished from the
-        durable record. An async generator's own ``return`` cannot carry a value back to the caller the way a
-        coroutine's can, so the final ``NodeOutput`` goes into ``out_holder["output"]`` instead, set once the generator
-        is fully drained - mirrors ``run_agent_turn``'s own ``messages_out`` out-parameter idiom rather than inventing a
-        second convention for the same problem.
+        produces (``_wrap_event``-tagged with ``pending.node_id``) instead of discarding them. The final ``NodeOutput``
+        goes into ``out_holder["output"]`` instead, set once the generator is fully drained.
         """
         node = self._resolve_node_def(pending.node_id)
         assert isinstance(node, _AgentNodeRef)
@@ -557,16 +529,12 @@ class _AgentNodeMixin:
         rehydrated_assistant = [
             Message.model_validate(m) for m in pending.llm_messages
         ]
-        # The node's own user message has ONE source: the input_template
-        # re-rendered just above. A parked stamp (pending.llm_messages) is the
-        # in-progress turn WITHOUT it, which is also what the first park in
-        # _stream_agent_node stamps. The re-park arms below used to stamp
-        # ``[new_user_msg, ...]``, so every resume after a second park prepended
-        # the user input on top of a stamp that already began with it (and
-        # persisted both). They no longer do, but a checkpoint written by that
-        # code can still be parked: no produced or tool message has the user
-        # role, so a leading user message in a stamp can only be that stale copy.
-        # Drop it (a record re-parked N times carries N of them).
+        # The node's own user message has ONE source: the input_template re-rendered just above. A parked stamp
+        # (pending.llm_messages) is the in-progress turn WITHOUT it, which is also what the first park in
+        # _stream_agent_node stamps. The re-park arms below used to stamp ``[new_user_msg, ...]``, so every resume after
+        # a second park prepended the user input on top of a stamp that already began with it. They no longer do, but a
+        # checkpoint written by that code can still be parked: no produced or tool message has the user role, so a
+        # leading user message in a stamp can only be that stale copy. Drop it.
         while rehydrated_assistant and rehydrated_assistant[0].role == "user":
             rehydrated_assistant.pop(0)
         prompt.extend(rehydrated_assistant)
@@ -611,11 +579,9 @@ class _AgentNodeMixin:
         # node-qualified via pending.node_id (the (None, raw_id) key must never appear on this surface) even though this
         # path needs NO barrier - unlike _stream_agent_node this method is called from the executor's own direct resume
         # generator (graph/base.py's resume_from_checkpoint), not the live fan-out queue: no concurrent sibling shares a
-        # queue with it, so it has the same pull-chain guarantee as the chat/workspace surface. self._coalesce_state can
-        # be genuinely non-None here once worker/graph_resume.py's resume_graph_from_checkpoint binds it from its own
-        # _ResumeDrainTap. The proof still holds: resume_from_checkpoint's ay_pending/tw_pending loops resume pending
-        # nodes SEQUENTIALLY, one _resume_agent_node call awaited to completion before the next starts, so nothing here
-        # can race a sibling's own resolver call the way _stream_agent_node's live fan-out queue can.
+        # queue with it, so it has the same pull-chain guarantee as the chat/workspace surface. resume_from_checkpoint's
+        # ay_pending/tw_pending loops resume pending nodes SEQUENTIALLY, one _resume_agent_node call awaited to
+        # completion before the next starts, so nothing here can race a sibling's own resolver call.
         resolve_scoped_call = None
         if self._coalesce_state is not None:
             resolve_scoped_call = _make_node_scoped_call_resolver(
@@ -654,12 +620,10 @@ class _AgentNodeMixin:
         except YieldToWorker as yld:
             # the resumed turn's OWN continuation yielded again (e.g. a second ask_user, or a fresh approval gate)
             # before finishing - mirrors _stream_agent_node's own "stamp the in-progress turn onto the exception"
-            # handling, so graph/base.py's caller can rebuild a correct _PendingAgentYield for a THIRD resume. Unlike
-            # _stream_agent_node's first-ever dispatch (where produced_messages alone IS the whole in-progress turn), a
+            # handling, so graph/base.py's caller can rebuild a correct _PendingAgentYield for a THIRD resume. A
             # resume's prompt already carries a PREFIX - the PRIOR park's rehydrated_assistant + THIS resume's own
             # tool_result_msg - that must be included too, or a third resume would silently lose everything before this
-            # continuation's own new messages. NOT new_user_msg: a stamp never carries the node's user input (the next
-            # resume re-renders it), or that resume would see it twice.
+            # continuation's own new messages. NOT new_user_msg: a stamp never carries the node's user input.
             if not yld.llm_messages:
                 yld.llm_messages = [
                     m.model_dump(mode="json") for m in (

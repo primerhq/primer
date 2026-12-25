@@ -283,7 +283,7 @@ def _is_value_yield_toolcall(entry: "_PendingToolCall") -> bool:
     tool's resume hook on the operator payload instead of re-dispatching the call with ``bypass_approval=True``. The
     discriminator is the bare ``tool_name`` the tool stamped onto its :class:`~primer.model.yield_.Yielded` at suspend
     time: ``"_approval"`` (or ``None`` for a legacy park) -> approval gate; anything with a registered resume hook ->
-    value-yield. ``None`` falls through to the approval path so old checkpoints keep their original behaviour.
+    value-yield.
     """
     name = entry.tool_name
     if not name or name == "_approval":
@@ -298,8 +298,7 @@ def _approved_inner_call(entry: "_PendingToolCall", node: "_ToolCallNode") -> di
     manager, and the ``call_tool`` meta-tool, raise a gate from INSIDE the dispatch, and that park's ``original_call``
     is the INNER call. Approving it means running that inner call: re-dispatching the node's own tool with
     ``bypass_approval=True`` skips only the node's own gate, so the inner gate fired again under a new id and the node
-    never completed. Returns ``{"name", "arguments", "via_call_tool"}`` for such a park and ``None`` for the node's own
-    gate, a value-yielding tool, and a park written before ``original_call`` was recorded.
+    never completed. Returns ``{"name", "arguments", "via_call_tool"}`` for such a park.
     """
     if _is_value_yield_toolcall(entry):
         return None
@@ -328,9 +327,7 @@ async def _resume_value_yield_toolcall(
     """Run a value-yielding tool's resume hook and shape a ToolResultPart. Mirrors
     :meth:`primer.worker.pool.WorkerPool._graph_agent_tool_result` for an agent-node ask_user yield, but for a
     **tool_call** node: the hook turns the operator payload / timeout / cancel into the tool result the node's
-    downstream consumers read via ``nodes.<id>.text``. ``session_id`` and ``resolve_provider`` fill the hook's
-    :class:`~primer.worker.yield_resume_registry.ResumeContext`; the worker that drives the resume passes the session id
-    explicitly, with the registry's resolver, to ``resume_from_checkpoint``.
+    downstream consumers read via ``nodes.<id>.text``.
     """
     from primer.model.chat import ToolResultPart
     from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
@@ -366,8 +363,7 @@ def _resolve_toolcall_arguments(
     Jinja, parse as JSON, return the dict. JSON parse failure raises :class:`ValueError` (caller maps it to
     ``ended_detail='template_error'``). Otherwise: walk ``arguments`` recursively. Any string leaf is rendered as a
     Jinja template against GraphContext; non-string leaves pass through unchanged. ``extra_scope`` carries the
-    per-fan-out-instance vars (``fanout_index``, ``fanout_item``) when this ToolCall node is a fan-out target. Without
-    it, a ``map``/``broadcast`` ToolCall target referencing ``{{ fanout_item.* }}`` would hit ``StrictUndefined``.
+    per-fan-out-instance vars (``fanout_index``, ``fanout_item``) when this ToolCall node is a fan-out target.
     """
     from primer.graph.template import render_template_safely
 
@@ -471,11 +467,8 @@ class _GraphToolCallYield(Exception):
 
 class _ToolApprovalRejected(Exception):
     """Raised on the resume path when the operator rejected the approval. The synthetic exception the resume drain
-    catches and translates into a node-level failure. The worker's resume hook (or a test stub) raises this when it sees
-    a ``rejected`` / ``cancelled`` / ``timeout`` decision on the parked-state event, instead of re-dispatching the
-    original tool. ``kind`` carries the structured distinction between a deliberate human "no", an approval timeout, and
-    a cancellation; ``reason`` keeps meaning exactly what it always did (the human-readable text that survives into
-    ``NodeOutput.error`` / ``_GraphErrorEvent.message`` via ``str(exc)``).
+    catches and translates into a node-level failure. ``kind`` carries the structured distinction between a deliberate
+    human "no", an approval timeout, and a cancellation; ``reason`` keeps meaning exactly what it always did.
     """
 
     def __init__(
@@ -497,8 +490,7 @@ class _ToolApprovalRejected(Exception):
         Mirrors :attr:`primer.model.chat.TurnStreamFailure.ended_detail_code` (same shape, same reason: a caught
         exception resolves its own code via a property with a safe fallback, instead of the catch site hardcoding one
         string for every case it might see). ``kind=None`` falls back to the same ``"tool_approval_rejected"`` an
-        explicit rejection produces, not to the generic tool-crash code; a raiser that doesn't say why is assumed to
-        mean "no", the fail-closed reading, not "crashed".
+        explicit rejection produces; a raiser that doesn't say why is assumed to mean "no", the fail-closed reading.
         """
         return {
             "timeout": "tool_approval_timeout",
@@ -556,7 +548,7 @@ def _fanout_scope(instance: "_FanoutInstance | None") -> dict[str, Any] | None:
     ``None`` for an ordinary node (no extra names). ONE definition for both renders of that template: the first dispatch
     (``_stream_node``) and a parked instance's resume (``_resume_agent_node``), which re-renders it because the resume
     rebuilds the node's user message from the template. Two copies could disagree about ``fanout_index`` and
-    ``fanout_item``, and a resume that lacks them fails the node on the undefined name.
+    ``fanout_item``, and a resume that lacks them fails the node.
     """
     if instance is None:
         return None
@@ -708,9 +700,9 @@ class _GraphTransitionEvent:
     """Node-lifecycle transition event yielded at node ENTER and EXIT. The superstep loop yields one of these the moment
     a node is marked RUNNING (``phase='enter'``, ``status=None``) and one the moment its ``_NodeDone`` lands
     (``phase='exit'``, ``status`` is ``'completed'`` on success or ``'failed'`` on error). The session-layer translator
-    converts each into a ``SessionMessageRecord(kind=graph_transition, payload={node_id, node_kind, phase, status})``
-    which flows through the existing tap unchanged. Suspended nodes (an approval-yield park) do NOT emit an exit
-    transition - they are parked, not done; the matching exit lands on the resume path.
+    converts each into a ``SessionMessageRecord(kind=graph_transition, payload={node_id, node_kind, phase, status})``.
+    Suspended nodes (an approval-yield park) do NOT emit an exit transition - they are parked, not done; the matching
+    exit lands on the resume path.
     """
 
     node_id: str
@@ -752,17 +744,17 @@ class _ToolDispatchBarrier:
     translated+appended by the consumer (dispatch.py's translate_stream_event + append) before it reads back their
     assigned seqs from coalesce state. Unlike the chat/workspace surface, ``queue.put`` here never suspends (unbounded
     queue), so a node's own task races ahead of the drainer with nothing to make it wait - this sentinel is that wait.
+
     Posted via :func:`await_tool_dispatch_barrier`, which does the put-then-await; resolved by
     :meth:`_BaseGraphExecutor._run_superstep_loop` the INSTANT it is dequeued, never yielded further (it isn't a
     StreamEvent). That resolution point is deliberate: dequeuing THIS sentinel is itself proof every item enqueued
-    before it - on any producer task sharing this queue, not just the one that posted the barrier - has already
-    round-tripped through dispatch.py's translate+append. Resolving later (e.g. deferred to the NEXT drained item) would
-    also satisfy that guarantee; resolving earlier (e.g. before this item is even dequeued) would not. A CHILD executor
-    (a subgraph node's graph) is the exception: its queue's consumer is the parent's ``_stream_subgraph_node``, which
-    only ``queue.put()``s what it receives, so dequeuing the sentinel there proves the events reached the PARENT's
-    queue, not that dispatch wrote them. The child's drainer therefore first awaits a barrier on the parent's queue,
-    then resolves the node's. The child's drainer runs in the parent's node task and the parent's drainer is independent
-    of it, so the chain cannot deadlock.
+    before it - on any producer task sharing this queue - has already round-tripped through dispatch.py's
+    translate+append.
+
+    A CHILD executor (a subgraph node's graph) is the exception: its queue's consumer is the parent's
+    ``_stream_subgraph_node``, which only ``queue.put()``s what it receives, so dequeuing the sentinel there proves the
+    events reached the PARENT's queue, not that dispatch wrote them. The child's drainer therefore first awaits a
+    barrier on the parent's queue, then resolves the node's.
     """
 
     __slots__ = ("future",)
@@ -808,22 +800,19 @@ class _PendingToolCall:
         an approval gate this is ``"_approval"`` (re-dispatch with bypass on resume). For a **value-yielding** tool
         (``"ask_user"``) the node's result IS the operator's reply, so the resume path runs the tool's resume hook on
         the operator payload rather than re-dispatching. ``None`` for a legacy park written before this field existed;
-        the resume path treats ``None`` as the bypass-re-dispatch (approval) case so old parks keep their byte-identical
-        behaviour.
+        the resume path treats ``None`` as the bypass-re-dispatch (approval) case.
     resume_metadata
         The ``Yielded.resume_metadata`` the underlying tool stamped. For an approval gate it is the gate's own stamps
         and the call the gate gates, ``original_call``: the node's own call for the node's own gate, the INNER call for
-        a gate raised inside the node's dispatch, which ``via_call_tool`` marks when ``call_tool`` raised it. The resume
-        READS ``original_call`` and ``via_call_tool`` (``_approved_inner_call``) to decide what approving runs.
+        a gate raised inside the node's dispatch, which ``via_call_tool`` marks when ``call_tool`` raised it.
     scoped_tool_call_id
         The SCOPED id (``node:tool:turn_no:seq``) the durable TOOL_CALL record this park will eventually be answered by
         was minted with - distinct from ``tool_call_id`` above, the raw provider id. Stashed once, at the original park;
-        every repark carries it forward unchanged. ``None`` for a checkpoint written before this field existed, or if
-        the mint lookup missed (defensive) - the resume write falls back to the raw id in that case.
+        every repark carries it forward unchanged. ``None`` for a checkpoint written before this field existed - the
+        resume write falls back to the raw id in that case.
     row_call_id
         The id of the ``tool_call`` ROW the node wrote before it ran the tool, or ``None`` for a park written before
-        nodes wrote one. It differs from ``tool_call_id`` once a second gate is raised inside the approved dispatch:
-        that dispatch runs under a fresh call id, so the gate's id is the new one and the row stays under this one. The
+        nodes wrote one. It differs from ``tool_call_id`` once a second gate is raised inside the approved dispatch. The
         answer, the scoped-id stash and the resume's seeding of the drain all go by this id.
     """
 
@@ -846,10 +835,8 @@ class _PendingAgentYield:
     :class:`YieldToWorker` bubbles up from ``_stream_agent_node``; persisted into the checkpoint so a resumed executor
     can rebuild the node's turn and continue it with the human's answer / decision injected as the tool result.
     ``frames`` / ``leaf`` are the unified nested-yield extension: when the node's agent turn yielded from INSIDE a
-    nested ``system__invoke_agent`` (or ``invoke_graph``) invocation, the in-flight subagent chain is carried here
-    (root-first JSON-able frames + the deeper leaf yield). Both stay EMPTY / ``None`` for the ordinary single-event
-    park, so that path is byte-identical. On resume the worker runs the continuation walk over ``frames`` + ``leaf`` to
-    unwind the subagent before delivering the result into this node.
+    nested ``system__invoke_agent`` (or ``invoke_graph``) invocation, the in-flight subagent chain is carried here. Both
+    stay EMPTY / ``None`` for the ordinary single-event park.
     """
 
     node_id: str
@@ -869,10 +856,8 @@ class _PendingAgentYield:
     # that asked to wait: ``completed_results`` are the answers of the calls BEFORE it (ToolResultPart JSON, in order;
     # recorded as the node parked), ``remaining_calls`` the calls AFTER it (ToolCallPart JSON, in order; not run).
     # ``_resume_agent_node`` runs the remaining calls and answers every call of the round in one tool message.
-    # ``remaining_scoped_call_ids`` maps a remaining call's raw id to the scoped id of its TOOL_CALL record
-    # (``stash_graph_scoped_ids``), so the results the resume drain writes pair with them. Empty for a park whose call
-    # was the round's only one, and for a checkpoint written before these fields existed: the parked call alone is
-    # answered, as before.
+    # ``remaining_scoped_call_ids`` maps a remaining call's raw id to the scoped id of its TOOL_CALL record, so the
+    # results the resume drain writes pair with them.
     completed_results: list[dict[str, Any]] = field(default_factory=list)
     remaining_calls: list[dict[str, Any]] = field(default_factory=list)
     remaining_scoped_call_ids: dict[str, str] = field(default_factory=dict)
@@ -902,11 +887,9 @@ class _PendingToolWait:
     """One agent node's tool-call batch parked via :class:`~primer.model.yield_.ToolWaitPark` instead of a single
     ``Yielded`` sentinel - the graph-surface sibling of :class:`_PendingToolCall` / :class:`_PendingAgentYield`.
     Captured when ``ToolWaitPark`` bubbles up from ``_stream_agent_node``; accumulated alongside the other two pending
-    lists so a superstep can suspend on ANY MIX of the three (ordinary tool-call approval gates, agent-node yields, and
-    claim-based tool_wait batches - one entry per fan-out sibling node that dispatched a batch as claims).
-    ``outstanding_task_ids`` / ``notifying_results`` mirror ``ToolWaitPark``'s own fields exactly.
-    ``primer.session.dispatch``'s except-branch reads these to materialize ``ToolCallTask`` rows, so this dataclass
-    stays JSON-able end to end.
+    lists so a superstep can suspend on ANY MIX of the three. ``outstanding_task_ids`` / ``notifying_results`` mirror
+    ``ToolWaitPark``'s own fields exactly. ``primer.session.dispatch``'s except-branch reads these to materialize
+    ``ToolCallTask`` rows, so this dataclass stays JSON-able end to end.
     """
 
     node_id: str
