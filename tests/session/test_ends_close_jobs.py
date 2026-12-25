@@ -14,6 +14,7 @@ from primer.int.claim import ClaimKind
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.dispatch import _publish_terminal, publish_session_ended
+from primer.session.pending_gates import undecided_pending_gates
 from primer.session.purge import delete_session_rows
 from primer.workspace.session_reconcile import reconcile_sessions_to_workspace_lost
 from tests.conftest import _FakeStorageProvider
@@ -101,3 +102,14 @@ async def test_deleting_a_session_removes_its_job_rows_and_no_others():
 
     assert [await jobs.get(_job(seq).id) for seq in (1, 2)] == [None, None]
     assert await jobs.get(other.id) == other
+
+
+@pytest.mark.parametrize(("status", "offered"), [(SessionStatus.PAUSED, 1), (SessionStatus.ENDED, 0)])
+def test_an_ended_session_offers_no_request_although_its_row_still_lists_one(status: SessionStatus, offered: int):
+    gate = {"kind": "_approval", "tool_call_id": "c1", "event_key": "k", "resume_metadata": {}, "node_id": None}
+    session = WorkspaceSession(
+        id=SID, workspace_id="ws-1", binding=AgentSessionBinding(agent_id="a"), status=status, created_at=NOW,
+        parked_status="parked", parked_state={"kind": "tool_wait", "pending_task_gates": [gate]},
+    )
+
+    assert len(undecided_pending_gates(session)) == offered

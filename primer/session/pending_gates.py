@@ -53,6 +53,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import gate_id_of, parse_wait_deadline, wake_gate_id_of
 from primer.session.gate_token import gate_token_matches
 from primer.session.tool_wait_batches import is_tool_wait_park
@@ -227,7 +228,11 @@ def gate_is_decided(session: Any, gate: dict[str, Any]) -> bool:
 
 def undecided_pending_gates(session: Any) -> list[dict[str, Any]]:
     """The pending entries of ``session``'s park that a person can still decide: :func:`enumerate_pending_gates` less every
-    :func:`gate_is_decided` one. What every pending read offers (ticket 01a16ca6)."""
+    :func:`gate_is_decided` one. What every pending read offers (ticket 01a16ca6).
+
+    An ended session offers none: an end without a worker keeps the park on the row."""
+    if getattr(session, "status", None) == SessionStatus.ENDED:
+        return []
     return [gate for gate in enumerate_pending_gates(getattr(session, "parked_state", None) or {}) if not gate_is_decided(session, gate)]
 
 
