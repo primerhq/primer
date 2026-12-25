@@ -1,46 +1,21 @@
 """Enumerate + resolve pending human-decision gates on a parked session.
 
-A parked ``WorkspaceSession`` carries exactly one pending item in the
-common (non-graph) case: ``parked_state['yielded']``. A graph park is
-different -- a single superstep can suspend on SEVERAL nodes at once (a
-fan-out with concurrent approval gates, or a mix of tool-call approvals
-and agent-node ``ask_user`` yields), and only the FIRST of those is
-projected onto the top-level ``yielded`` blob
-(:meth:`primer.graph._checkpoint._CheckpointMixin._build_pending_park_yield`).
-The rest live only in ``parked_state['graph_checkpoint']``'s
-``pending_toolcalls`` / ``pending_agent_yields`` lists.
+A parked ``WorkspaceSession`` carries exactly one pending item in the common (non-graph) case:
+``parked_state['yielded']``. A graph park is different - a single superstep can suspend on SEVERAL nodes at once (a
+fan-out with concurrent approval gates, or a mix of tool-call approvals and agent-node ``ask_user`` yields), and only
+the FIRST of those is projected onto the top-level ``yielded`` blob. The rest live only in
+``parked_state['graph_checkpoint']``'s ``pending_toolcalls`` / ``pending_agent_yields`` lists.
 
-Before this module, every REST consumer read ``yielded`` alone, so a
-reply aimed at any gate but the primary one had nothing to match against
-and 404'd -- even though :mod:`primer.channel.inbox` already resolves any
-entry correctly for channel replies. :func:`enumerate_pending_gates` and
-:func:`resolve_pending_gate` are the ONE shared implementation for both
-directions (list everything pending / find one by tool_call_id), used by
-``workspaces.py``'s session yields lister and both
-``tool_approval.py`` pending/respond routes, so the three call sites
-can't drift the way the primary-only projection and the inbox's own
-matcher already have.
+:func:`enumerate_pending_gates` and :func:`resolve_pending_gate` are the ONE shared implementation for both directions
+(list everything pending / find one by tool_call_id), used by ``workspaces.py``'s session yields lister and both
+``tool_approval.py`` pending/respond routes, so the three call sites can't drift.
 
-Deliberately reads the checkpoint's raw ``pending_toolcalls`` /
-``pending_agent_yields`` -- NOT
-:func:`primer.worker.yield_runtime.merge_pending_dispatch`'s
-``pending_dispatch``-based view. That view is purpose-built for channel
-prompts and denormalises tool-call approval entries down to
-``{"original_call": ...}``, dropping ``policy_id`` / ``approval_type`` /
-``gate_reason`` / ``approvers`` and the entry's own ``parked_event_key``
-entirely (channel dispatch only ever needs a human-readable prompt +
-the ability to reconstruct the unscoped key by convention). REST needs
-the real stored event_key (a graph fan-out gate's key may be
-node-scoped) plus the full metadata for approver enforcement and the
-audit record, so this module goes straight to the source fields instead.
-
-Known, accepted gap: a checkpoint written before 575c9b1d can carry a
-``pending_toolcalls``/``pending_agent_yields`` entry whose own
-``resume_metadata`` lacks ``original_call`` (main's top-level
-``yielded``-projection read had its own reconstruction for that legacy
-shape, which this module does not reproduce) -- verified real but not
-worth a fallback here: that pre-575c9b1d window was brief and no park
-from it survived into this deployment.
+Deliberately reads the checkpoint's raw ``pending_toolcalls`` / ``pending_agent_yields`` -- NOT
+:func:`primer.worker.yield_runtime.merge_pending_dispatch`'s ``pending_dispatch``-based view: that view denormalises
+tool-call approval entries down to ``{"original_call": ...}``, dropping ``policy_id`` / ``approval_type`` /
+``gate_reason`` / ``approvers`` and the entry's own ``parked_event_key`` entirely. REST needs the real stored event_key
+(a graph fan-out gate's key may be node-scoped) plus the full metadata for approver enforcement and the audit record, so
+this module goes straight to the source fields instead.
 
 A round of tool jobs is the third shape: its blob has no ``yielded``, and the gates its jobs wait on are listed at
 ``parked_state[PENDING_TASK_GATES]``, already in this module's entry shape, plus ``task_id`` and ``deadline``
@@ -73,24 +48,19 @@ def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
 
         {
             "kind": str,               # tool_name: "_approval", "ask_user", ...
-            "node_id": str | None,     # graph node/instance id; None for a
-                                        # non-graph (agent-session/chat) park
+            "node_id": str | None,     # graph node/instance id; None for a non-graph park
             "tool_call_id": str | None,
             "event_key": str | None,
             "resume_metadata": dict,     # carries the gate's ``gate_id`` when it has one
         }
 
-    A non-graph park yields at most one entry, built from
-    ``blob['yielded']``. A graph park yields one entry per pending
-    tool-call approval (``graph_checkpoint['pending_toolcalls']``) followed
-    by one per pending agent yield (``graph_checkpoint['pending_agent_yields']``)
-    -- toolcalls first, matching
-    :meth:`_CheckpointMixin._build_pending_park_yield`'s own primary-pick
-    order, so callers that only look at ``[0]`` see the same "primary"
-    entry that endpoint already projects today.
+    A non-graph park yields at most one entry, built from ``blob['yielded']``. A graph park yields one entry per pending
+    tool-call approval (``graph_checkpoint['pending_toolcalls']``) followed by one per pending agent yield
+    (``graph_checkpoint['pending_agent_yields']``) -- toolcalls first, matching
+    :meth:`_CheckpointMixin._build_pending_park_yield`'s own primary-pick order, so callers that only look at ``[0]``
+    see the same "primary" entry.
 
     A round of tool jobs adds one entry per gate its jobs wait on (see :data:`PENDING_TASK_GATES`), after the above.
-
     Returns ``[]`` for an unparked/empty blob.
     """
     return [*park_gates(blob), *(dict(entry) for entry in blob.get(PENDING_TASK_GATES) or [])]
@@ -190,20 +160,20 @@ def pending_key_deadlines(session: Any) -> dict[str, datetime]:
 
 
 def gate_is_decided(session: Any, gate: dict[str, Any]) -> bool:
-    """Whether ``gate`` (an entry of :func:`enumerate_pending_gates` over ``session.parked_state``) already holds a decision stamped on the row.
+    """Whether ``gate`` (an entry of :func:`enumerate_pending_gates` over ``session.parked_state``) already holds a
+    decision stamped on the row.
 
-    A respond stamps its decision before any worker runs it (:func:`primer.session.yields.durably_mark_session_resumable`):
-    ``parked_status='resumable'`` and the wake under the gate's own event key (the singular ``resume_event_payload`` / ``resume_event_key`` and, on
-    a multi-event park, the key's ``resume_event_payloads`` entry), whose payload names the gate it decides
-    (:func:`~primer.model.yield_.with_wake_gate`). The gate stays in ``parked_state`` until a worker claims the row, so a pending read that does not
-    ask this offers a gate whose respond can only answer 409 ``already_decided`` (or 404 ``gate_not_pending`` once the row is claimed): ticket 01a16ca6.
+    A respond stamps its decision before any worker runs it: ``parked_status='resumable'`` and the wake under the gate's
+    own event key, whose payload names the gate it decides (:func:`~primer.model.yield_.with_wake_gate`). The gate stays
+    in ``parked_state`` until a worker claims the row, so a pending read that does not ask this offers a gate whose
+    respond can only answer 409 ``already_decided`` (or 404 ``gate_not_pending`` once the row is claimed).
 
     * A row that is not ``resumable`` holds no decision.
-    * A single-event park takes ONE wake (the flip advances it from ``parked`` only), so once it is ``resumable`` its gate is decided, timed out or
-      cancelled: nothing more can be decided on it.
-    * On a multi-event park (a graph park with several gates) a gate is decided when a wake held under its event key names it, or names no gate
-      (a timeout marker, a decision from before gates had ids); a gate with no id is judged by the key alone. A held wake that names ANOTHER gate
-      is not this one's decision.
+    * A single-event park takes ONE wake (the flip advances it from ``parked`` only), so once it is ``resumable`` its
+      gate is decided, timed out or cancelled: nothing more can be decided on it.
+    * On a multi-event park (a graph park with several gates) a gate is decided when a wake held under its event key
+      names it, or names no gate (a timeout marker, a decision from before gates had ids); a gate with no id is judged
+      by the key alone. A held wake that names ANOTHER gate is not this one's decision.
     """
     if getattr(session, "parked_status", None) != "resumable":
         return False
@@ -265,12 +235,13 @@ def fired_key_names_a_pending_entry(checkpoint: dict[str, Any], event_key: str |
 def pending_entries(
     checkpoint: dict[str, Any], list_name: str, *, tool_call_id: str | None, event_key: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The entries of ``checkpoint[list_name]`` a reply answers (C-033 round 2, ticket 01a11fc6-0cce).
+    """The entries of ``checkpoint[list_name]`` a reply answers.
 
-    The provider repeats ``tool_call_id`` across rounds AND across fan-out siblings of one superstep, so the raw id alone can name several entries. The event
-    key a reply fired is the entry's own, so when it names a pending entry the selection is by it, in BOTH lists (a key that belongs to an agent-node yield
-    must not also select a tool_call entry that shares the raw id). A key that names no entry (a park written before keys were node-scoped), or none at
-    all (the key-less legacy drain), selects by the raw id as before.
+    The provider repeats ``tool_call_id`` across rounds AND across fan-out siblings of one superstep, so the raw id
+    alone can name several entries. The event key a reply fired is the entry's own, so when it names a pending entry the
+    selection is by it, in BOTH lists (a key that belongs to an agent-node yield must not also select a tool_call entry
+    that shares the raw id). A key that names no entry (a park written before keys were node-scoped), or none at all,
+    selects by the raw id as before.
     """
     entries = checkpoint.get(list_name) or []
     if fired_key_names_a_pending_entry(checkpoint, event_key):
@@ -309,17 +280,11 @@ def resolve_pending_gate(
 ) -> dict[str, Any] | None:
     """The one pending entry matching ``tool_call_id`` (and ``kind`` / ``gate_id`` if given).
 
-    ``kind`` narrows to one tool_name (e.g. ``"_approval"``) when a caller
-    knows only entries of that kind can answer the request. Mirrors
-    :func:`primer.api.routers.yields._graph_ask_user_dispatch`'s collision
-    handling: two concurrent fan-out siblings can share a raw provider
-    tool_call_id, which only ``gate_id`` can disambiguate: a caller that
-    names the gate it answers gets exactly that entry (``None`` when the
-    id given belongs to no pending entry, e.g. a gate since replaced by
-    one under the same tool_call_id; a token shorter than a full id, which
-    a platform with a tight limit sends, matches by prefix), and a caller
-    that names none gets
-    the first match with a warning rather than an exception.
+    ``kind`` narrows to one tool_name (e.g. ``"_approval"``) when a caller knows only entries of that kind can answer
+    the request. Two concurrent fan-out siblings can share a raw provider tool_call_id, which only ``gate_id`` can
+    disambiguate: a caller that names the gate it answers gets exactly that entry (``None`` when the id given belongs to
+    no pending entry; a token shorter than a full id matches by prefix), and a caller that names none gets the first
+    match with a warning rather than an exception.
     """
     matches = matching_pending_gates(blob, tool_call_id=tool_call_id, kind=kind, gate_id=gate_id, event_key=event_key)
     if len(matches) > 1:

@@ -136,8 +136,8 @@ async def project_task_gates(
     earliest deadline of any open gate, or none) and the phase of a session holding no turn: ``executing`` while nothing
     waits for an answer. A session whose park waits for no job is left alone.
 
-    ``only_if_changed`` skips the write when the row already says all of it: for the periodic check only. A writer inside
-    a transaction must always write, or one that read before a later commit could leave the row out of date.
+    ``only_if_changed`` skips the write when the row already says all of it: for the periodic check only. A writer
+    inside a transaction must always write, or one that read before a later commit could leave the row out of date.
     """
     for _ in range(_ATTEMPTS):
         session = await session_storage.get(session_id, conn=conn)
