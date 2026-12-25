@@ -1,17 +1,13 @@
 """The soft-compaction guard and the context-edit seam. For an agent with ``soft_compaction`` on, the executors install
 :class:`SoftCompactionGuard` (as the :class:`primer.agent.loop.PromptGuard` and/or alongside a ``ReplayGuard`` through
 :func:`compose_guards`) and set the turn's tool manager's ``context_edit_handler`` to it. Before every model call the
-guard rebuilds the anchored view of the history (system messages unanchored, the persisted history with its anchors, and
-the current turn's messages anchored too, from the first call they appear in, continuing the stream from
-``next_anchor``), applies the recorded edits, renders the anchors, estimates the outgoing prompt with the hard trigger's
-own estimators, and appends the warning note while the estimate is at or above the agent's soft trigger and below the
-hard trigger - and while no context edit of the turn has freed nothing: once an edit is refused (or leaves the estimate
-no lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. The anchors and
-the two tool definitions ride on EVERY call; only the note comes and goes, and nothing it adds is stored. The guard also
+guard rebuilds the anchored view of the history, applies the recorded edits, renders the anchors, estimates the outgoing
+prompt, and appends the warning note while the estimate is at or above the agent's soft trigger and below the hard
+trigger - and while no context edit of the turn has freed nothing: once an edit is refused (or leaves the estimate no
+lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. The anchors and the
+two tool definitions ride on EVERY call; only the note comes and goes, and nothing it adds is stored. The guard also
 answers the ``ctx__delete`` and ``ctx__replace`` calls through its :class:`ContextEditHandler` face: a successful plan
-is persisted through the executor-supplied callback (which receives the measured tokens before and after, stores the
-edit and returns it with ``summary_anchor`` and ``after_messages`` on runs filled in), appended to the turn's edits, and
-answered in one short line.
+is persisted through the executor-supplied callback, appended to the turn's edits, and answered in one short line.
 """
 
 from __future__ import annotations
@@ -73,12 +69,11 @@ def soft_note(
     compaction_prompt: str | None,
 ) -> str:
     """The warning note: appended at the END of the outgoing prompt. It opens with :data:`SOFT_NOTE_MARKER` and ends
-    with :data:`SOFT_NOTE_CARRY_ON`: the note rides the prompt as the LAST message (as a user message, where a model
-    reads the current request), so it must read as the runtime's and never as the user's request - a weaker model
-    answering the note instead of the task is the failure the marker and the carry-on line exist to rule out.
-    ``hard_pct`` (the hard trigger as a percentage of the usable context) leaves the automatic-compaction sentence out
-    when it is ``None`` (graph agent nodes and subagent runs have no automatic compaction). ``largest`` is the up-to-10
-    list of the view's largest anchored messages, largest first.
+    with :data:`SOFT_NOTE_CARRY_ON`: the note rides the prompt as the LAST message, so it must read as the runtime's and
+    never as the user's request - a weaker model answering the note instead of the task is the failure the marker and
+    the carry-on line exist to rule out. ``hard_pct`` leaves the automatic-compaction sentence out when it is ``None``
+    (graph agent nodes and subagent runs have no automatic compaction). ``largest`` is the up-to-10 list of the view's
+    largest anchored messages, largest first.
     """
     lines = [
         SOFT_NOTE_MARKER,
@@ -108,17 +103,13 @@ class SoftCompactionGuard:
     prompt's leading messages are system messages, the hard trigger as a percentage (``None`` on runs without automatic
     compaction) and the executor's ``persist`` callback. The guard keeps the turn's recorded edits in the list it was
     given (a successful edit appends the persisted one) and answers the ``ctx__`` tools against its newest view.
-    ``next_anchor`` is the anchor stream's next number at the turn's start (the length of the stream the anchored
-    history holds): the current turn's messages are anchored too, from the first call they appear in, continuing the
-    stream - the turn's first new message is #next_anchor, the next #next_anchor+1, and a replace summary made during
-    the turn takes the next number when it is made, so later messages continue after it. A number, once shown, never
-    changes within the turn: the loop only appends to the prompt, so the turn's messages keep their identity across
-    calls and the guard numbers the new tail. Once a context edit of the turn frees nothing (it is refused, or the
-    estimate after it is not lower than before it), the guard stops adding the note for the rest of the turn: the loop
-    re-prompts after a refused dispatch, so without it a model that repeats a failing edit is nagged on every round it
-    burns, and nothing the note says would change the outcome. A successful edit that frees context keeps the note's
-    normal behaviour. The flag is per-turn (the guard is constructed per turn), so the next turn starts armed again;
-    nothing it does ends the turn.
+    ``next_anchor`` is the anchor stream's next number at the turn's start: the current turn's messages are anchored
+    too, from the first call they appear in, continuing the stream. A number, once shown, never changes within the turn:
+    the loop only appends to the prompt, so the turn's messages keep their identity across calls and the guard numbers
+    the new tail. Once a context edit of the turn frees nothing (it is refused, or the estimate after it is not lower
+    than before it), the guard stops adding the note for the rest of the turn. A successful edit that frees context
+    keeps the note's normal behaviour. The flag is per-turn (the guard is constructed per turn), so the next turn starts
+    armed again; nothing it does ends the turn.
     """
 
     def __init__(
@@ -313,11 +304,9 @@ class SoftCompactionGuard:
     async def _commit(self, plan: HistoryEdit) -> tuple[HistoryEdit, int, int]:
         """Persist the planned edit, apply it to the newest view and measure what the next call's prompt will weigh
         (without the note). The persist callback receives the measured figures -- the last estimate and the one the plan
-        would leave -- and the number the edit takes in the turn's stream at the moment it is made (a replace's summary
-        anchor; a delete's record position, where its line sits in the turn's commit), so the record it stores carries
-        them. For a session the writer holds the record until the turn's messages are written; for a run it fills the
-        run fields. The next free number a replace consumes is spent here, so the turn's later messages continue after
-        the summary.
+        would leave -- and the number the edit takes in the turn's stream at the moment it is made, so the record it
+        stores carries them. The next free number a replace consumes is spent here, so the turn's later messages
+        continue after the summary.
         """
         before = self._last_estimate or 0
         rendered = render_anchors(apply_edits(self._view, [plan]))
@@ -448,19 +437,13 @@ def build_soft_turn(
     """The soft layer of one RUN turn (graph agent node or subagent run): the composed budget, the guard (the
     ``context_edit_handler`` face) and the live edits list. ``anchored`` is the anchored region at turn start - the
     history ALREADY persisted before the turn. The current turn's messages are anchored too, from the first call they
-    appear in, continuing the stream; a run has no other writer, so the numbers are final. The stream the guard
-    continues holds the region's slots plus the stored summaries that sit at or inside the region. A stored summary PAST
-    the region -- one made when the turn's own messages were counted, as when a parked node's resume re-renders its
-    input -- stands up a slot the turn's numbers jump over, so they are the same after a park and resume. ``turn_edits``
-    starts as the run's stored edits; the guard appends the turn's own, so ``turn_edits[len(stored_edits):]`` are the
-    new ones to save with the turn (or to hand to the next park). ``persist`` fills the run fields the store leaves to
-    it: a replace's ``summary_anchor`` is the guard's number (the turn's next number at the moment it is made), and
-    ``after_messages`` is the number of the run's messages before the summary when it was made (the region plus the
-    turn's messages so far), so ``anchor_stream`` over the saved prompt and edits gives back every number the turn
-    showed, after a park and resume too. The callback takes the guard's measured ``tokens_before`` / ``tokens_after``
-    for the event's figures. Every edit emits the run's ``run.history_edited`` event with its op, count and those token
-    figures. A run turn has no automatic compaction, so the note leaves the hard-trigger sentence out
-    (``hard_pct=None``).
+    appear in, continuing the stream; a run has no other writer, so the numbers are final. A stored summary PAST the
+    region -- one made when the turn's own messages were counted, as when a parked node's resume re-renders its input --
+    stands up a slot the turn's numbers jump over, so they are the same after a park and resume. ``turn_edits`` starts
+    as the run's stored edits; the guard appends the turn's own, so ``turn_edits[len(stored_edits):]`` are the new ones
+    to save with the turn (or to hand to the next park). ``persist`` fills the run fields the store leaves to it. Every
+    edit emits the run's ``run.history_edited`` event with its op, count and token figures. A run turn has no automatic
+    compaction, so the note leaves the hard-trigger sentence out (``hard_pct=None``).
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
     # The stream the guard continues: the region's slots plus the stored summaries at or inside the region. A stored

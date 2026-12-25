@@ -2,8 +2,7 @@
 workspace-backed executor. State persists through :meth:`AgentSession.commit_state` (one git commit per turn). The
 agent's tool list is composed from :attr:`Agent.tools` PLUS :attr:`AgentSession.workspace_tools`, and the agent's system
 prompt is extended with :attr:`AgentSession.system_prompt_fragment` and then with the workspace's ``agents.md`` (see
-:mod:`primer.workspace.instructions`). Drives :class:`SessionStatus` transitions between turns and at terminal events
-(RUNNING <-> WAITING <-> ENDED) based on the LLM's ``Done.stop_reason`` and the pattern of tool calls.
+:mod:`primer.workspace.instructions`).
 """
 
 from __future__ import annotations
@@ -66,13 +65,12 @@ logger = logging.getLogger(__name__)
 @dataclass
 class _SoftTurn:
     """The soft-compaction state of one workspace turn. ``next_anchor`` is the anchor stream's length when the turn
-    started (the log view the guard was built from); ``records`` are the turn's queued context edits, each with the
-    number the guard's counter held when the edit was made and the event's figures. They are held -- not written --
-    until the turn's messages are written, so the commit can interleave them with the messages in stream order; a turn
-    that never writes its messages writes none of them. ``numbers`` is the live numbering the turn's messages held when
-    a park split them from the guard: the resume's fresh executor carries them back so its commit interleaves the
-    records under the same numbers. ``rebase_point`` is the floor a mid-turn overflow rebase moved the guard's counter
-    onto: a park after the recovery carries post-rebase records whose numbers are already in the log's anchor
+    started. ``records`` are the turn's queued context edits, each with the number the guard's counter held when the
+    edit was made and the event's figures. They are held -- not written -- until the turn's messages are written, so the
+    commit can interleave them with the messages in stream order. ``numbers`` is the live numbering the turn's messages
+    held when a park split them from the guard: the resume's fresh executor carries them back so its commit interleaves
+    the records under the same numbers. ``rebase_point`` is the floor a mid-turn overflow rebase moved the guard's
+    counter onto: a park after the recovery carries post-rebase records whose numbers are already in the log's anchor
     coordinates, so the resume's commit translates them from that floor, not from the turn's start.
     """
 
@@ -85,11 +83,8 @@ class _SoftTurn:
 
 def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
     """The turn's prompt history with each message's anchor from the log's fold. The guard's view is built from this, so
-    it must be message-for-message the prompt's history portion (the guard slices the prompt's rest off it). The fold
-    holds the same lines -- the prompt's history is the fold's projection -- except a compaction this turn whose
-    snapshot predates a steer: the carried lines the steer wrote after the snapshot sit in the fold but not in this
-    turn's prompt, so they are skipped. A message the fold does not hold (the history changed under the turn) takes
-    ``None``: it renders as is and cannot be named.
+    it must be message-for-message the prompt's history portion. A message the fold does not hold (the history changed
+    under the turn) takes ``None``: it renders as is and cannot be named.
     """
     anchored = view.anchored_history
     out: list[AnchoredMessage] = []
@@ -142,10 +137,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         # Extend the agent's system prompt with the workspace fragment so the LLM sees workspace-tool documentation in
         # its system context, then with the workspace's agents.md (the text the worker read for THIS turn's build;
         # ``None`` when the workspace has none). This produces a *new* Agent instance with the combined prompt; the
-        # original agent definition is unchanged. Copy the agent and replace ONLY the system prompt. This used to
-        # rebuild it from eight named fields, so every other field fell back to its default: an operator-set
-        # ``max_tool_turns`` became 50 and ``compaction_tool_access`` became False in every workspace session, silently.
-        # ``deep=True`` keeps the copy from sharing its lists with the registry entity it came from.
+        # original agent definition is unchanged. Copy the agent and replace ONLY the system prompt.
         composite_system_prompt = [
             *base_parts,
             *agent.system_prompt,
@@ -227,16 +219,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         ``_rewrite_log`` reads the current file and ``commit_state`` writes the whole thing back. The session's messages
         lock is held across BOTH so a concurrent writer (an ``append_instruction`` steer, or a streamed event row)
         cannot land in the read->rewrite gap and be silently truncated by the rewrite. Lock order is ``messages_lock ->
-        _commit_lock`` (commit_state takes the latter internally), matching every other acquirer, and nothing inside
-        this critical section appends to messages.jsonl, so the non-reentrant lock cannot be re-taken by this task. The
-        turn's event-log writer is flushed first, when one is bound (AG-M2): a Message line carries no seq and is tagged
-        with the last seq before it, so lines written ahead of the records the writer still buffers were tagged with the
-        turn's user_input seq, and a rewind to it left the answer in the model's history. The writer takes the messages
-        lock itself, so the flush runs before ours (as ``reserve_seq`` does for a compaction marker). The turn's queued
-        context-edit records ride the SAME commit, interleaved in stream order: a replace's record sits just before the
-        first message numbered after its summary's number, and a delete's just before the first message numbered at or
-        after the moment it was made, so the log's fold re-anchors the turn exactly the way the guard's numbers showed
-        it. A turn that never writes its messages (a park, a failure with no completed rounds) writes none of them.
+        _commit_lock`` (commit_state takes the latter internally), matching every other acquirer. The turn's event-log
+        writer is flushed first, when one is bound: a Message line carries no seq and is tagged with the last seq before
+        it, so lines written ahead of the records the writer still buffers were tagged with the turn's user_input seq,
+        and a rewind to it left the answer in the model's history. The turn's queued context-edit records ride the SAME
+        commit, interleaved in stream order, so the log's fold re-anchors the turn exactly the way the guard's numbers
+        showed it.
         """
         refuse_compaction_summaries(turn_messages, "messages.jsonl")
         soft = self._soft_turn
@@ -283,16 +271,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self, soft: _SoftTurn, turn_messages: list[Message], reserved: list[int] | None
     ) -> list[Message | SessionMessageRecord]:
         """The turn's messages and its queued edit records as ONE commit's lines, interleaved in stream order. The fold
-        counts the anchor stream as it reads the log (a Message line and a replace record take a number each, at their
-        position), so a record must sit where the fold's counter gives back the numbers the guard showed: a replace
-        stands its summary in at its placement, so it goes just before the first message numbered after it; a delete
-        takes no number of its own, so it goes just before the first message numbered at or after the moment it was
-        made. A steer another writer put in the log while the turn ran sits ahead of the turn's lines, so the turn's
-        numbers and the records' are translated up by its length (``s``) before the lines go out -- but a mid-turn
-        overflow rebase already moved the guard's counter onto the marker's post position, and the marker dropped every
-        record queued before it: a rebased guard's records are in the log's anchor coordinates already, so ``s`` then
-        counts only the lines written AFTER the marker and the placement is compared unshifted -- the same translation
-        applies to the placement and to every turn number, so it cancels in the position test.
+        counts the anchor stream as it reads the log, so a record must sit where the fold's counter gives back the
+        numbers the guard showed: a replace stands its summary in at its placement, so it goes just before the first
+        message numbered after it; a delete takes no number of its own, so it goes just before the first message
+        numbered at or after the moment it was made. A steer another writer put in the log while the turn ran sits ahead
+        of the turn's lines, so the turn's numbers and the records' are translated up by its length (``s``) before the
+        lines go out.
         """
         view = await self._log_view()
         # A live turn reads the floor off its guard (set by the rebase); a resumed park has
@@ -384,11 +368,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self, messages: list[Message],
     ) -> None:
         """Append ``messages`` to the session's history without driving a new turn. The worker pool's resume path calls
-        this with the [assistant_message_with_tool_use, tool_result_message] pair rehydrated from ParkedState. After
-        persistence the worker clears the park columns and re-enqueues the session; a subsequent normal claim picks up
-        and runs the next LLM turn against the augmented history. Thin wrapper around ``_persist_turn`` so the worker
-        doesn't have to reach into a protected method. No status mutation -- the worker drives the session through the
-        scheduler API.
+        this with the [assistant_message_with_tool_use, tool_result_message] pair rehydrated from ParkedState. Thin
+        wrapper around ``_persist_turn`` so the worker doesn't have to reach into a protected method. No status mutation
+        -- the worker drives the session through the scheduler API.
         """
         if not messages:
             return
@@ -430,10 +412,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     def restore_soft_park_state(self, state: "dict[str, Any] | None") -> None:
         """The park's other half: the resume's executor is fresh, so the parked turn's queued records and numbering come
         back to it -- ``_persist_turn`` then interleaves the records with the turn's messages in stream order under the
-        parked numbers, and the next turn's fold reproduces the guard's numbering exactly. A damaged blob (a missing
-        key, a non-numeric figure, a malformed record) is DROPPED with one warning and the turn resumes with no restored
-        edits (the pre-field behaviour), instead of raising at the resume site: the blob is platform-written, so damage
-        is out-of-band, and failing the resume over it would lose the turn's already-run rounds.
+        parked numbers, and the next turn's fold reproduces the guard's numbering exactly. A damaged blob is DROPPED
+        with one warning and the turn resumes with no restored edits, instead of raising at the resume site: failing the
+        resume over it would lose the turn's already-run rounds.
         """
         if not state:
             return
@@ -483,19 +464,13 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         snapshot: "list[Message] | None" = None,
     ) -> "list[Message]":
         """Record a compaction by APPENDING one ``compaction_marker`` record. ``messages.jsonl`` is APPEND-ONLY: this
-        NEVER whole-file-replaces the file (the old behaviour, which wiped the event log and every pre-compaction
-        message from the live file). Instead it appends ONE ``SessionMessageRecord`` of kind ``COMPACTION_MARKER`` whose
-        payload mirrors the chat surface. On the NEXT load, the two history readers fold every Message line physically
+        NEVER whole-file-replaces the file. On the NEXT load, the two history readers fold every Message line physically
         before the LAST marker into one synthetic assistant summary. The in-memory compacted history for THIS turn is
         already applied by the base loop; this hook only records the marker for future loads. Nothing is deleted.
         ``summary_message is None`` => pruning-only compaction (tier 1): there is nothing to summarise, so NO marker is
-        written -- the (unpruned) Message lines stay live on disk and pruning is re-derived in-memory each turn. Writing
-        an empty-summary marker would instead drop the pruned head entirely on the next load. The messages lock is held
-        across the read+append so it cannot interleave with a concurrent O_APPEND event row or another full-file
-        rewriter. The lock is NOT held across the compaction LLM call (that already completed before this hook runs).
-        Message lines written AFTER ``snapshot`` was taken (a steer drained after an earlier marker in the same turn, a
-        mid-turn steer before an overflow's forced compaction) are not in ``compacted``, and the marker folds every line
-        before it: they are read again here, under the lock, and appended to the marker's kept tail, after the
+        written. The messages lock is held across the read+append so it cannot interleave with a concurrent O_APPEND
+        event row or another full-file rewriter. Message lines written AFTER ``snapshot`` was taken are not in
+        ``compacted``: they are read again here, under the lock, and appended to the marker's kept tail, after the
         strategy's own tail.
         """
         if summary_message is None:
@@ -606,30 +581,17 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self, view, strategy_tail: "list[Message]", carried: "list[Message]", snapshot: "list[Message] | None",
         *, summary_after: int = 0,
     ) -> "list[int] | None":
-        """The anchors the marker's kept tail holds in the log's anchor stream (compaction controls), parallel to
-        ``[*strategy_tail, *carried]``: the next fold hands the tail back exactly these anchors, so an edit naming one
-        stays valid across the compaction.
-
-        ``None`` -- and the marker omits the field, so the fold gives the tail its deterministic placeholders (review
-        focus) -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of the history as
-        it is now (a concurrent rewrite), or a tail position holds an unanchored message (an older marker's synthetic
-        summary reached the tail).
-
-        The tail is ``[*strategy_tail, *carried]``. ``strategy_tail`` is the compaction's kept whole, whose newest units
-        are the turn's own rounds (kept whole at the end by the forced compaction) and whose older part is the pre-turn
-        kept whole (the head user run and the newest pre-turn rounds); ``carried`` is the lines written to the log after
-        the snapshot (a mid-turn steer, before the turn's commit). Each takes the anchor it holds in the log's stream:
-        the pre-turn messages their TRUE snapshot anchors (a non-contiguous selection, so read off by identity, not
-        sliced from the snapshot's tail), the turn's rounds the guard's live numbers shifted PAST the carried lines (a
-        steer written before the turn's commit numbers the turn's rounds after it, the same translation the queued
-        records get), and the carried lines their fold anchors right after the snapshot.
-
-        When ``summary_after`` > 0 the tail trim summarised the turn's EARLIER rounds and the kept tail is the turn's
-        own [user run, newest rounds]: the user run keeps the turn's FIRST live numbers and the newest rounds keep their
-        OWN last live numbers, so the turn's part takes two slices of the live numbers, not the contiguous run that
-        follows the user run. Only when the turn opened with its user run is the kept tail's head part of the turn's
-        live stream; a user run the trim kept that belongs to the PRE-turn history is in the pre-turn part, read off by
-        identity, and the turn's part stays the live numbers' contiguous tail.
+        """The anchors the marker's kept tail holds in the log's anchor stream, parallel to ``[*strategy_tail,
+        *carried]``: the next fold hands the tail back exactly these anchors, so an edit naming one stays valid across
+        the compaction. ``None`` -- and the marker omits the field, so the fold gives the tail its deterministic
+        placeholders -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of the
+        history as it is now (a concurrent rewrite), or a tail position holds an unanchored message. Each of the tail
+        takes the anchor it holds in the log's stream: the pre-turn messages their TRUE snapshot anchors (read off by
+        identity), the turn's rounds the guard's live numbers shifted PAST the carried lines, and the carried lines
+        their fold anchors right after the snapshot. When ``summary_after`` > 0 the kept tail is the turn's own [user
+        run, newest rounds]: the user run keeps the turn's FIRST live numbers and the newest rounds keep their OWN last
+        live numbers, so the turn's part takes two slices of the live numbers, not the contiguous run that follows the
+        user run.
         """
         if not strategy_tail and not carried:
             return None
@@ -687,10 +649,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def _soft_compaction_guard(self, history: "list[Message]") -> "PromptGuard | None":
         """This turn's soft-compaction guard, or ``None`` when the agent has no ``soft_compaction`` setting. The history
         is the turn's prompt history re-anchored from the log's fold (the ``ctx__`` tools name those anchors, and a
-        persisted edit is replayed against them), the budget is the model's usable context (the soft and hard triggers
-        agree on the figure), and the ``persist`` callback queues each edit's record for the turn's commit. The guard
-        numbers the current turn's messages too, continuing the stream from the log's length at the turn's start -- the
-        same view the fold will count when the turn is written.
+        persisted edit is replayed against them), the budget is the model's usable context, and the ``persist`` callback
+        queues each edit's record for the turn's commit.
         """
         if self._agent.soft_compaction is None:
             return None
@@ -715,10 +675,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     ) -> "HistoryEdit":
         """The turn's ``persist`` callback: the edit applies to the turn's view at once, but its record is QUEUED --
         written with the turn's messages, interleaved in stream order, at the turn's commit. A replace's
-        ``summary_anchor`` is the guard's number: the turn's next number at the moment the edit was made (``placed_at``:
-        the same figure for a delete, where it is the record's position in the turn's commit). The session's
-        history-edited event is the record's payload -- its op, count and the guard's measured figures -- which is what
-        the tap maps the record to when the turn's commit lands it in the log.
+        ``summary_anchor`` is the guard's number: the turn's next number at the moment the edit was made.
         """
         import dataclasses
 
@@ -756,14 +713,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def _close_compaction_window(self) -> "list[Message]":
         """Clear the ``compacting`` flag AND drain deferred steers; returns the steers applied. Held under the messages
         lock so the flag-clear + drain + append are atomic vs a concurrent :meth:`AgentSession.append_instruction`.
-        Drained steers are appended (FIFO submission order) AFTER the compaction marker that
-        :meth:`_replace_compacted_head` wrote earlier this turn, so the next load reads ``[summary(from marker), tail,
-        steer...]``. The flag is cleared BEFORE the append so a failure there cannot strand the session in a
+        Drained steers are appended AFTER the compaction marker that :meth:`_replace_compacted_head` wrote earlier this
+        turn. The flag is cleared BEFORE the append so a failure there cannot strand the session in a
         permanently-compacting state. The steers are only *removed* from the queue after the write is durable: we peek,
-        persist, and drain-on-success. If the append or commit raises (e.g. a git/IO failure, or ``commit_state``
-        raising ``ConflictError`` because a concurrent cancel just moved the session to ENDED) the steers stay queued
-        and a later close re-attempts them -- a deferred steer is NEVER lost. The failure is logged, not re-raised, so
-        it cannot mask the in-flight turn's own exception (this runs in ``invoke``'s ``finally``).
+        persist, and drain-on-success. If the append or commit raises the steers stay queued and a later close
+        re-attempts them -- a deferred steer is NEVER lost. The failure is logged, not re-raised, so it cannot mask the
+        in-flight turn's own exception.
         """
         async with self._session.messages_lock:
             if not self._session._state.end_compaction(self._session.session_id, self._window_token):
@@ -978,11 +933,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
 
     async def _read_messages_jsonl(self) -> list[Message]:
         """Rebuild the LLM history, honoring the last compaction marker. messages.jsonl is shared between the LLM
-        conversation history (role/parts Messages, written by AgentSession + ``_persist_turn``) and the session event
-        log (seq/kind/ts SessionMessageRecords, written by the dispatch WorkspaceMessageWriter for WS replay). Only the
-        Message-shaped lines are LLM history; the event records are skipped. When a ``compaction_marker`` record is
-        present, every Message line physically at/before the LAST marker is folded into one synthetic assistant summary
-        (see :func:`reconstruct_compacted_history`).
+        conversation history and the session event log. Only the Message-shaped lines are LLM history; the event records
+        are skipped. When a ``compaction_marker`` record is present, every Message line physically at/before the LAST
+        marker is folded into one synthetic assistant summary (see :func:`reconstruct_compacted_history`).
         """
         # The session's cached view of the log: one read, only the lines appended since the last read are parsed, and
         # the decode and parse run off the loop.

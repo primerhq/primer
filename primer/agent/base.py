@@ -13,10 +13,9 @@ The base class owns:
   with the caller's iterator.
 * Hard-overflow recovery -- catch a RAISED :class:`BadRequestError` that
   :func:`primer.common.context_overflow.is_context_overflow` classifies as a context overflow, force-compact, and
-  CONTINUE the turn once. A YIELDED overflow (Ollama, Gemini deliver the 400 as a fatal ``Error`` event) is recovered
-  the same way: the loop holds the ``Error`` back instead of yielding it (a yielded one is a terminal record, and a
-  recovered turn must end with exactly one) and raises ``TurnStreamOverflow``, which :meth:`_overflow_of` turns into the
-  ``BadRequestError`` the recovery works on.
+  CONTINUE the turn once. A YIELDED overflow is recovered the same way: the loop holds the ``Error`` back instead of
+  yielding it and raises ``TurnStreamOverflow``, which :meth:`_overflow_of` turns into the ``BadRequestError`` the
+  recovery works on.
 
 Subclasses provide three abstract hooks: :meth:`_load_history`, :meth:`_persist_turn`, :meth:`_replace_compacted_head`.
 """
@@ -153,8 +152,7 @@ class _TurnRecord:
     input (``inputs`` leading entries) and then every round the model and the tools completed, appended by the loop as
     they finish. It is the one thing the persistence chokepoint reads when a turn ends any way but a park or a normal
     finish. The overflow recovery folds the rounds so far into the history through a compaction marker, so they are not
-    written twice: ``kept_rounds`` of them are in the marker's kept tail as messages, ``summarised_rounds`` only as part
-    of its summary. ``base`` is the history the replay is sent (what the recorded prune set was measured against).
+    written twice.
     """
 
     messages: list[Message]
@@ -288,14 +286,11 @@ class _BaseAgentExecutor(ABC):
         """Replace the persisted history with the compacted form. ``summary_message`` is the assistant-role summary the
         strategy produced (``None`` for pruning-only compaction, where nothing was summarised); ``tokens_before`` /
         ``tokens_after`` are the strategy's telemetry, and ``outcome`` / ``unreducible`` / ``trigger_tokens`` its
-        verdict (``insufficient`` when the summary stands and the prompt is still over the trigger) and
-        ``fixed_overhead_tokens`` the part of the prompt no history can give back that its figures include.
-        ``summary_input_reduced`` is what the compaction did to the summariser's input when its first call overflowed
-        (``None`` when it did not). ``snapshot`` is the history the compaction was computed from: lines written to the
-        persisted history after it was taken (a steer, say) are not in ``compacted`` and must survive the fold; the hook
-        returns those lines (``None`` or empty when there are none) so the caller can hand them to the turn that
-        follows. Surfaces that record compaction as an append-only marker (the workspace executor) use these to build
-        the marker payload; surfaces that rewrite in place (the chat/thread executor) ignore them.
+        verdict. ``snapshot`` is the history the compaction was computed from: lines written to the persisted history
+        after it was taken (a steer, say) are not in ``compacted`` and must survive the fold; the hook returns those
+        lines so the caller can hand them to the turn that follows. Surfaces that record compaction as an append-only
+        marker (the workspace executor) use these to build the marker payload; surfaces that rewrite in place (the
+        chat/thread executor) ignore them.
         """
 
     async def _last_compaction(self) -> tuple[int | None, tuple[str, str] | None]:
@@ -345,12 +340,10 @@ class _BaseAgentExecutor(ABC):
     ) -> AsyncIterator[StreamEvent]:
         """Run one user-driven turn (or chain of tool turns) against the LLM. Yields every :class:`StreamEvent` produced
         by the LLM in the order it arrives, plus synthetic :class:`_ExecutorToolResult` events wrapped in
-        :class:`ExtendedEvent` for each tool result fed back to the model. The same events are fanned out concurrently
-        to every registered tap subscriber. End-of-turn persistence runs once the LLM produces a non-tool-use stop.
-        Streaming chunks are NOT persisted -- only the materialised :class:`Message` is. A Stop (the event bound by
-        :meth:`bind_interrupt_event`) ends the turn cleanly with ``was_interrupted`` set, whenever it lands. While the
-        tools are still being listed the turn ends at once, before any event, model call or write; later the loop ends
-        it and the rounds that completed are kept.
+        :class:`ExtendedEvent` for each tool result fed back to the model. End-of-turn persistence runs once the LLM
+        produces a non-tool-use stop. Streaming chunks are NOT persisted -- only the materialised :class:`Message` is. A
+        Stop (the event bound by :meth:`bind_interrupt_event`) ends the turn cleanly with ``was_interrupted`` set,
+        whenever it lands.
         """
         # No schema from the caller: the agent's own is the default (``Agent.response_format``; AG-M3, ruling D14).
         if response_format is None:
@@ -374,15 +367,11 @@ class _BaseAgentExecutor(ABC):
                 )
         # Bracket the pre-turn compaction region with the window hooks so a steer arriving mid-compaction is deferred
         # (workspace surface). The snapshot is taken inside _open_compaction_window under the messages lock (atomic with
-        # setting the compacting flag); the base no-op returns None and we fall back to _load_history unchanged. The
-        # flag is only live across an ACTUAL LLM await: maybe_compact returns None with no await when compaction does
-        # not fire, and pruning-only is synchronous, so steers on non-compaction turns are never deferred. The part of
-        # every prompt no history can give back: the compaction counts it, and the catalogue is handed to the loop so it
-        # is fetched once per invoke. Listing a remote toolset can take up to its bound, and the Stop event is read by
-        # the loop, which has not started: so the listing is inside the Stop scope, and a Stop ends the turn here at
-        # once, before a model call. Nothing has run and there is nothing to persist. ``_run_loop`` is what resets the
-        # outcomes of the latest invoke and it is not reached, so they are reset here. An event that is already set
-        # returns before a listing starts.
+        # setting the compacting flag); the base no-op returns None and we fall back to _load_history unchanged. Listing
+        # a remote toolset can take up to its bound, and the Stop event is read by the loop, which has not started: so
+        # the listing is inside the Stop scope, and a Stop ends the turn here at once, before a model call. Nothing has
+        # run and there is nothing to persist. ``_run_loop`` is what resets the outcomes of the latest invoke and it is
+        # not reached, so they are reset here. An event that is already set returns before a listing starts.
         try:
             async with interruptible(self._interrupt_event):
                 tools = await self._tool_manager.list_tools(principal=self._principal)
@@ -508,10 +497,9 @@ class _BaseAgentExecutor(ABC):
     def _compacted_history_anchored(self, forced, carried, drained):
         """The anchored compacted history for the overflow replay's guard rebase: the kept whole (the head user run and
         the tail) under the marker's kept-tail anchors, the summary unanchored, the carried lines under their fold
-        anchors, and the drained steers under the first free anchors past the marker (they were drained into the log
-        right after it, so the fold hands them out in order -- anchoring them puts the rebase's floor past them, so the
-        replay's numbers agree with the next turn's fold). ``None`` when the marker carried no anchors (a pruning-only
-        compaction, or a concurrent rewrite), in which case the replay keeps the pre-compaction view.
+        anchors, and the drained steers under the first free anchors past the marker. ``None`` when the marker carried
+        no anchors (a pruning-only compaction, or a concurrent rewrite), in which case the replay keeps the
+        pre-compaction view.
         """
         kept_tail_anchors = getattr(self, "_last_kept_tail_anchors", None)
         if kept_tail_anchors is None or forced.summary_message is None:
@@ -552,12 +540,10 @@ class _BaseAgentExecutor(ABC):
         budget: "PromptGuard | None" = None,
     ) -> AsyncIterator[StreamEvent]:
         """The turn's own call was rejected as a context overflow: compact, then CONTINUE the turn. The tool rounds the
-        rejected attempt completed are folded into the history the compaction works on (so a turn that read many files
-        can be shrunk: its early rounds are summarised and the opening question and the newest round stay), in the
-        reduced form with ALREADY RAN placeholders (the raw output is in the event log; persisting it raw would let the
-        next turn overflow on it), and written by the compaction marker. The replay is then a fresh record built on the
-        compacted history, with the turn's tool budget carried over, under a prompt guard that reduces what it sends.
-        Nothing the turn already ran runs again.
+        rejected attempt completed are folded into the history the compaction works on, in the reduced form with ALREADY
+        RAN placeholders, and written by the compaction marker. The replay is then a fresh record built on the compacted
+        history, with the turn's tool budget carried over, under a prompt guard that reduces what it sends. Nothing the
+        turn already ran runs again.
         """
         max_output = self._agent.max_output_tokens
         rejecting_context_length = rejecting_context_length or self._model.context_length
@@ -832,9 +818,7 @@ class _BaseAgentExecutor(ABC):
         """The overflow ``caught`` stands for, as the ``BadRequestError`` the recovery works on, or ``None``. A raised
         ``BadRequestError`` is itself, when the classifier says it is a context overflow. A ``TurnStreamOverflow`` is
         the same 400 delivered as a yielded ``Error`` (already classified by the loop), rebuilt as the exception a
-        raising adapter would have sent: its message and code are the provider's, and it is what the typed failure
-        carries as ``__cause__``. An aggregated adapter records the exact member window against the escaping exception
-        or yielded Error identity; capture it here, before rebuilding changes that identity, and carry it into recovery.
+        raising adapter would have sent.
         """
         rejection_lookup = getattr(self._llm, "rejecting_context_length", None)
         if isinstance(caught, TurnStreamOverflow):
@@ -871,14 +855,11 @@ class _BaseAgentExecutor(ABC):
     async def _persist_failed_turn(self, record: _TurnRecord, exc: BaseException) -> None:
         """The persistence chokepoint for a turn that did not finish: write its completed rounds. Only WHOLE rounds (a
         call with its result; a half-streamed reply or a call whose dispatch never finished is not one), in the REDUCED
-        form the model last saw (the replay guard's recorded reductions, cut further when still large, ALREADY RAN
-        placeholders): the raw output stays in the event log, and persisting it raw would let the next turn overflow on
-        it again. A hard cancel writes under ``asyncio.shield`` so the cancellation cannot interrupt the write, except
-        one that says the lease was lost (``CANCEL_REASON_PREEMPTED``): the session may belong to another worker by then
-        and a write from here could interleave with its own. Best effort: a failure here (an ENDED slot, a broken mount)
-        is logged and never masks the error that ended the turn. A :class:`ContextOverflowUnrecoverable` is told
-        afterwards how many rounds really are in the history as messages and how many only in a summary, so what the
-        ERROR record says is what happened, not what was about to.
+        form the model last saw: the raw output stays in the event log, and persisting it raw would let the next turn
+        overflow on it again. A hard cancel writes under ``asyncio.shield`` so the cancellation cannot interrupt the
+        write, except one that says the lease was lost (``CANCEL_REASON_PREEMPTED``): the session may belong to another
+        worker by then and a write from here could interleave with its own. Best effort: a failure here is logged and
+        never masks the error that ended the turn.
         """
         written = 0
         try:
@@ -938,14 +919,10 @@ class _BaseAgentExecutor(ABC):
     def _replay_is_futile(forced: "CompactedTurn", *, changed: bool = False) -> bool:
         """Whether a forced compaction that came back ``unreducible`` ends the turn instead of replaying it.
         ``fixed_over_budget`` and ``protected_over_budget`` always do: the compaction itself judged that the part no
-        history can give back (the system prompt and the tool schemas, or those plus the input the model has not
-        answered and the newest round) fills the budget. ``empty_head`` (nothing precedes the protected part, so nothing
-        could be summarised) does when the replay would send the prompt the provider just rejected: the tier-1 prune
-        changed no tool output and neither did the caller (``changed``: the rounds the turn ran were reduced before the
-        compaction, as ALREADY RAN placeholders, so the replay is a smaller prompt than the one that was rejected and
-        gets its call; a fresh session whose first round was huge is exactly that case). Our own estimate does NOT
+        history can give back fills the budget. ``empty_head`` does when the replay would send the prompt the provider
+        just rejected: the tier-1 prune changed no tool output and neither did the caller. Our own estimate does NOT
         decide it: an estimate under the budget only says the heuristic undercounts what the provider counted, and a
-        byte-identical prompt is rejected again whatever the estimate says. The error says so when they disagree.
+        byte-identical prompt is rejected again whatever the estimate says.
         """
         if forced.outcome != "unreducible":
             return False
@@ -958,11 +935,10 @@ class _BaseAgentExecutor(ABC):
         compacted: "CompactedTurn", *, noted: tuple[str, str] | None = None,
     ) -> list[ExtendedEvent]:
         """The session-record entry for a compaction that wrote no marker. A compaction that summarised and was still
-        over the trigger says so in its marker's payload; one that summarised nothing writes no marker, so this event
-        (persisted as a ``compaction_note`` record by the dispatch path) is where it is visible: ``unreducible`` (it
-        could not help) and ``skipped`` (it deliberately did nothing, because it could not reach the trigger). Either
-        repeats every turn until something changes, so a verdict is noted once per run (``noted``: the newest note since
-        the last marker already says this outcome and reason; a different reason is a new run).
+        over the trigger says so in its marker's payload; one that summarised nothing writes no marker, so this event is
+        where it is visible: ``unreducible`` (it could not help) and ``skipped`` (it deliberately did nothing, because
+        it could not reach the trigger). Either repeats every turn until something changes, so a verdict is noted once
+        per run.
         """
         if compacted.unreducible is None or compacted.outcome not in ("unreducible", "skipped"):
             return []
@@ -995,12 +971,10 @@ class _BaseAgentExecutor(ABC):
         self._interrupt_event = event
 
     def bind_steer_source(self, source: "SteerSource | None") -> None:
-        """Bind the mid-turn steer source so the turn loop takes this session's queued messages before every model call
-        (``take_steers=source.take``, see :class:`primer.agent.loop.SteerSource`), and a message sent while the agent
-        works reaches it after the current tool call instead of starting a turn of its own. Post-construction setter,
-        like :meth:`bind_interrupt_event`, where the caller (``primer.session.dispatch``) creates the source only after
-        the executor exists. TOP-LEVEL TURNS ONLY, a nested subagent run (``run_subagent`` / ``resume_subagent``) never
-        gets a source, so its turn loop takes nothing mid-run. A caller that never binds one is never steered mid-turn.
+        """Bind the mid-turn steer source so the turn loop takes this session's queued messages before every model call,
+        and a message sent while the agent works reaches it after the current tool call instead of starting a turn of
+        its own. TOP-LEVEL TURNS ONLY, a nested subagent run (``run_subagent`` / ``resume_subagent``) never gets a
+        source, so its turn loop takes nothing mid-run. A caller that never binds one is never steered mid-turn.
         """
         self._steer_source = source
 
@@ -1008,9 +982,8 @@ class _BaseAgentExecutor(ABC):
         """Settle the bound steer source once the turn's messages are durable OUTSIDE ``_persist_turn``. The dispatch
         park exits call this after the parked state commits. A park persists the turn's messages, so the delivered
         queued rows leave the queue there exactly as they do after a ``_persist_turn`` commit. A turn that ends without
-        either (a failure, a crash) leaves them queued, and a later turn delivers them again (at-least-once). A source
-        that cannot settle keeps the rows queued. The messages are already durable, so failing the turn over the delete
-        would only deliver them twice. The failure is logged, not raised.
+        either leaves them queued, and a later turn delivers them again (at-least-once). A source that cannot settle
+        keeps the rows queued: failing the turn over the delete would only deliver them twice.
         """
         if self._steer_source is not None:
             try:

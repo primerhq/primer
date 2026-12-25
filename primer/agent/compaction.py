@@ -8,9 +8,9 @@ Two tiers:
    is preserved so the LLM doesn't see orphaned tool calls.
 2. **Full compaction (expensive)** -- replace the head of the history with one assistant-role summary message produced
    by calling the same LLM with the agent's :attr:`Agent.compaction_prompt` (or the system default). The tail is kept
-   verbatim: it is bounded by size, it never splits a tool call from its results, and it always contains the input the
-   model has not answered yet (see :func:`split_for_compaction`). When nothing can be summarised, or the prompt is still
-   over the trigger afterwards, the result says so (``CompactedTurn.unreducible``).
+   verbatim: it never splits a tool call from its results, and it always contains the input the model has not answered
+   yet. When nothing can be summarised, or the prompt is still over the trigger afterwards, the result says so
+   (``CompactedTurn.unreducible``).
 
 Token counting uses a conservative character heuristic (``_estimate_tokens``).
 """
@@ -94,8 +94,7 @@ logger = logging.getLogger(__name__)
 # states the same boundary: the conversation has ended, the trailing message is the runtime's request and not the
 # user's, and it must never be quoted or summarised as a user goal or statement. The marked request carries none of the
 # instruction's wording (the format clause stands in the system message), so a summariser that parrots the last user
-# message cannot echo the instruction into the summary - the incident: a small model read a plain trailing instruction
-# as the user's newest goal.
+# message cannot echo the instruction into the summary.
 SUMMARY_SYSTEM_BOUNDARY = (
     "The conversation above has ended: the messages being summarised are complete, and this request "
     "comes from the runtime, not the user. The trailing message is the runtime's request, not the "
@@ -361,15 +360,14 @@ class CompactionStrategy:
     ) -> CompactedTurn | None:
         """Decide whether to compact; if so, do it. Returns ``None`` if not. ``fixed_overhead`` is the estimated size of
         what goes out on every call and no history can give back (the rendered system prompt and the tool schemas; see
-        :meth:`estimate_fixed_overhead`). The trigger compares ``history + new_messages + fixed_overhead`` and the
-        result is measured again over the same population. ``last_compaction_tokens`` is the prompt size the newest
-        compaction left (its marker's ``tokens_after``), when known. It is the strategy's only memory: when the trigger
-        cannot be reached, a prompt that does not fit the budget is compacted again only once it has grown by a summary
-        allowance beyond that size, so a compaction that bottoms out above the budget does not summarise its own summary
-        on every turn. When ``tool_manager`` is supplied (the agent has ``compaction_tool_access`` on), the tier-2
-        summarisation call carries the agent's tools and runs a bounded, ephemeral tool-use loop; tool activity is
-        streamed to ``event_sink`` but never enters the compacted history. When it is ``None`` the call is plain
-        text-only summarisation.
+        :meth:`estimate_fixed_overhead`). ``last_compaction_tokens`` is the prompt size the newest compaction left (its
+        marker's ``tokens_after``), when known. It is the strategy's only memory: when the trigger cannot be reached, a
+        prompt that does not fit the budget is compacted again only once it has grown by a summary allowance beyond that
+        size, so a compaction that bottoms out above the budget does not summarise its own summary on every turn. When
+        ``tool_manager`` is supplied (the agent has ``compaction_tool_access`` on), the tier-2 summarisation call
+        carries the agent's tools and runs a bounded, ephemeral tool-use loop; tool activity is streamed to
+        ``event_sink`` but never enters the compacted history. When it is ``None`` the call is plain text-only
+        summarisation.
         """
         new_tokens = self._estimate_tokens(new_messages)
         before = self._estimate_tokens(history) + new_tokens + fixed_overhead
@@ -471,8 +469,6 @@ class CompactionStrategy:
         is summarised, plus ``extra_tokens`` (the new messages, which are never summarised) and ``fixed_overhead``.
         ``forced`` is a compaction that was asked for or that the provider demanded (an overflow, the manual route): it
         does not skip itself for being unable to reach the trigger, because the prompt is known not to fit.
-        ``last_compaction_tokens`` is what the newest compaction left the prompt at; it only matters on the path that
-        may skip.
         """
         budget = self._effective_budget(model)
         trigger = int(self.trigger_ratio * budget)
@@ -686,7 +682,7 @@ class CompactionStrategy:
         """Conservative character-heuristic token estimate. Per :class:`Part` type:
 
         * :class:`TextPart` -- ``ceil(len(text) / 4)``, except that each CJK ideograph, kana or hangul character counts
-          one token (GI-19).
+          one token.
         * :class:`ToolCallPart` -- ``50 + len(name) + ceil(len(json.dumps(arguments)) / 4)``.
         * :class:`ToolResultPart` -- ``20 + ceil(len(output) / 4)``.
         * :class:`ImagePart` -- 1000 tokens (Anthropic / OpenAI ballpark).
@@ -794,10 +790,8 @@ class CompactionStrategy:
         """Summarise ``head`` into one assistant-role message. The split (what is head, what is kept) is decided by the
         caller: see :func:`split_for_compaction`. The summariser is a model call too, and a head over its window makes
         it overflow. That is recovered ONCE, here, so every path that summarises gets it: the call is made again TEXT
-        ONLY (no tools, so no tool runs twice and the tool schemas stop counting) on an input reduced to what fits
-        (:func:`reduce_summary_input`: tool results left out, then a bounded rolling fold, then single units cut). What
-        was done comes back beside the summary, for the marker. An overflow that cannot be reduced away, or that
-        repeats, is :class:`SummariserOverflow`, which names the summariser.
+        ONLY on an input reduced to what fits (:func:`reduce_summary_input`). An overflow that cannot be reduced away,
+        or that repeats, is :class:`SummariserOverflow`, which names the summariser.
         """
         compaction_prompt = (
             "\n\n".join(agent.compaction_prompt)
@@ -998,12 +992,10 @@ class CompactionStrategy:
         carried: list[int] | None = None,
     ) -> tuple[str, int]:
         """Tool-enabled summarisation: a bounded, ephemeral tool-use loop. The compaction prompt may instruct the model
-        to call the agent's tools (e.g. dump the compacted content to workspace files). Tool calls are executed via
-        ``tool_manager`` and their lifecycle events forwarded to ``event_sink``; the intermediate assistant/tool
-        messages are DISCARDED -- only the model's final text is returned as the summary. An empty final text falls back
-        to a marker rather than erroring, when at least one tool ran; with none it raises like the text-only path.
-        Returns ``(summary_text, cut_round)``: ``cut_round`` is the round (1-based) in which the loop overflowed and was
-        ended with the summary it had already written, else ``0``.
+        to call the agent's tools. Tool calls are executed via ``tool_manager`` and their lifecycle events forwarded to
+        ``event_sink``; the intermediate assistant/tool messages are DISCARDED -- only the model's final text is
+        returned as the summary. An empty final text falls back to a marker rather than erroring, when at least one tool
+        ran; with none it raises like the text-only path.
         """
         cap = (
             max_tool_turns
@@ -1109,9 +1101,8 @@ class CompactionStrategy:
                         # AuthRequiredError + let YieldToWorker propagate): compaction runs OUTSIDE the turn's park/auth
                         # machinery, so propagating either would corrupt park/resume state. Swallowing is safe -- the
                         # approval gate raises YieldToWorker *before* dispatch, so this fails closed (no un-approved
-                        # side effect). Net effect: auth/approval/yielding tools simply produce an error result during
-                        # compaction and the model moves on. Do NOT "harmonize" this to re-raise. (CancelledError is a
-                        # BaseException and still propagates.)
+                        # side effect). Do NOT "harmonize" this to re-raise. (CancelledError is a BaseException and
+                        # still propagates.)
                         rp = ToolResultPart(id=call.id, output=redact_credentials(str(exc)), error=True)
                 result_parts.append(rp)
                 await self._sink(
