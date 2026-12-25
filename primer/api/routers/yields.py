@@ -2,24 +2,16 @@
 
 Three endpoints, all rooted at ``/v1/sessions/{session_id}``:
 
-* ``GET .../ask_user/pending`` — returns the operator-facing prompt
-  payload when the session is parked on the ``ask_user`` tool. 404
-  for any other state (no park, sleep park, etc.) — the panel only
-  renders when the row is showing one.
-* ``POST .../ask_user/respond`` — the operator's reply. Validates
-  against the optional JSON Schema the tool supplied, publishes the
-  reply on the event bus, returns 202 once queued.
-* ``POST .../yields/{tool_call_id}/cancel`` — tool-agnostic cancel
-  for a single in-flight yield. Publishes a ``YieldCancelled`` marker
-  payload; the resume hook synthesises the cancelled tool result so
-  the agent's turn keeps going.
+* ``GET .../ask_user/pending`` - returns the operator-facing prompt payload when the session is parked on the
+  ``ask_user`` tool. 404 for any other state.
+* ``POST .../ask_user/respond`` - the operator's reply. Validates against the optional JSON Schema the tool supplied,
+  publishes the reply on the event bus, returns 202 once queued.
+* ``POST .../yields/{tool_call_id}/cancel`` - tool-agnostic cancel for a single in-flight yield. Publishes a
+  ``YieldCancelled`` marker payload; the resume hook synthesises the cancelled tool result so the agent's turn keeps
+  going.
 
-The router consults the **event bus** for publish + the **session
-storage** for the parked-state lookup. The bus listener (started in
-the app lifespan) flips the parked row to resumable; the worker pool
-picks it up via its claim loop. We do not call the scheduler
-directly here — keeping that boundary clean means the same router
-works against both the in-memory and the Postgres scheduler with no
+The router consults the **event bus** for publish and the **session storage** for the parked-state lookup. We do not
+call the scheduler directly here, so the same router works against both the in-memory and the Postgres scheduler with no
 code changes.
 """
 
@@ -135,19 +127,13 @@ def _graph_ask_user_dispatch(
 ) -> dict[str, Any] | None:
     """Return a graph ask_user dispatch entry from a graph checkpoint, or None.
 
-    A graph ``tool_call`` node whose tool is the value-yielding ``ask_user``
-    parks the session with the OUTER yield typed ``_approval`` (the graph park
-    label), but the real ask_user prompt lives in the checkpoint's
-    ``pending_dispatch`` as a ``{"kind": "ask_user", "tool_call_id",
-    "resume_metadata": {prompt, response_schema, ...}}`` entry. The two
-    yields.py endpoints consult this so a graph tool_call ask_user park is
-    answerable over REST exactly like an agent-session ask_user park.
+    A graph ``tool_call`` node whose tool is the value-yielding ``ask_user`` parks the session with the OUTER yield
+    typed ``_approval`` (the graph park label), but the real ask_user prompt lives in the checkpoint's
+    ``pending_dispatch``. The two yields.py endpoints consult this so a graph tool_call ask_user park is answerable over
+    REST exactly like an agent-session ask_user park.
 
-    ``tool_call_id`` (POST path) selects a specific pending entry; the GET path
-    omits it and takes the first ask_user entry that is not ``decided``: the
-    ``(node_id, tool_call_id)`` of every pending tool call whose answer is
-    already stamped on the row (ticket 01a16ca6; a dispatch entry from before
-    entries carried a node id is matched by its tool_call_id).
+    ``tool_call_id`` (POST path) selects a specific pending entry; the GET path omits it and takes the first ask_user
+    entry that is not ``decided``.
     """
     checkpoint = blob.get("graph_checkpoint")
     if not checkpoint:
@@ -165,7 +151,7 @@ def _graph_ask_user_dispatch(
         and not _answered(entry)
     ]
     if len(matches) > 1:
-        # 01a0518f: two concurrent fan-out siblings can share a raw
+        # Two concurrent fan-out siblings can share a raw
         # provider tool_call_id; the REST wire contract has no other
         # field to disambiguate. First-match is the same ambiguity this
         # endpoint already had - logged so a real collision is visible
@@ -216,11 +202,11 @@ def _fence_cancel(
 ) -> None:
     """Refuse a cancel drawn for a yield or gate that is not the pending one, before anything is published.
 
-    Two checks, both 409 ``approval_stale``. ``expected_tool_name`` is the kind of yield the card was drawn for: a yield that is not a human gate
-    has no gate id, so this is all that stops a Skip left open for a sleep from cancelling an ask_user that reused the raw id. ``gate_id`` is the
-    gate the card was drawn for: only an approval or an ask_user prompt has one; a cancel naming a gate that is not the pending one is refused, and
-    for a yield that is not a gate (which has none) any id named is a mismatch. ``queued`` says the id named belongs to another pending entry of the
-    same park (a sibling behind the one this route reaches), which changes the words, not the refusal. The decision is counted by
+    Two checks, both 409 ``approval_stale``. ``expected_tool_name`` is the kind of yield the card was drawn for: a yield
+    that is not a human gate has no gate id, so this is all that stops a Skip left open for a sleep from cancelling an
+    ask_user that reused the raw id. ``gate_id`` is the gate the card was drawn for: only an approval or an ask_user
+    prompt has one; a cancel naming a gate that is not the pending one is refused. ``queued`` says the id named belongs
+    to another pending entry of the same park, which changes the words, not the refusal. The decision is counted by
     :func:`_count_cancel` AFTER the approver check, so a refused cancel is not counted as a decision.
     """
     kind = _cancel_kind(tool_name)
@@ -254,27 +240,19 @@ async def _durable_wake(
     decision_domain: str | None = None,
     accept_decided: bool = False,
 ) -> bool:
-    """Durably flip the parked row to resumable, then wake the bus (``by``: the answer's sender, who the resumed turn runs as).
+    """Durably flip the parked row to resumable, then wake the bus (``by``: the answer's sender, who the resumed turn
+    runs as).
 
-    D-C2 fix: the durable flip (stamp ``resume_event_payload`` +
-    ``parked_status='resumable'`` + re-arm the claim lease) happens FIRST so a
-    reply is never lost when the bus listener is down/reconnecting - LISTEN/
-    NOTIFY is not durable, but the session row is, and the claim loop admits
-    ``resumable`` rows without any bus. The bus publish that follows is only a
-    best-effort immediate wake: durability is already guaranteed, so a bus
-    hiccup must not fail an otherwise-accepted reply.
+    D-C2 fix: the durable flip (stamp ``resume_event_payload`` + ``parked_status='resumable'`` + re-arm the claim lease)
+    happens FIRST so a reply is never lost when the bus listener is down. The bus publish that follows is only a
+    best-effort immediate wake: durability is already guaranteed, so a bus hiccup must not fail an otherwise-accepted
+    reply.
 
-    Uses :func:`wake_with_answer`, which acts on the flip helper's bool:
-    a guard-rejected row that is already ``resumable`` gets its claim lease
-    re-armed, and a retry of the SAME reply after a half-applied flip (row
-    stamped, lease lost) is answered as landed with its lease re-armed,
-    instead of handing back a 202 for a session the claim loop can never pick
-    up. A prompt takes ONE answer: when the flip did not
-    land (it already holds another answer, or the park moved on) nothing is
-    published and the route answers 409 ``already_decided``; with
-    ``accept_decided`` (the cancel route's contract) it returns False instead,
-    and the caller answers 202 having changed nothing. Returns True when the
-    row holds this reply.
+    Uses :func:`wake_with_answer`, which acts on the flip helper's bool: a guard-rejected row that is already
+    ``resumable`` gets its claim lease re-armed, and a retry of the SAME reply after a half-applied flip is answered as
+    landed with its lease re-armed. A prompt takes ONE answer: when the flip did not land nothing is published and the
+    route answers 409 ``already_decided``; with ``accept_decided`` it returns False instead. Returns True when the row
+    holds this reply.
     """
     did = await wake_with_answer(
         session,
@@ -528,13 +506,12 @@ async def _validate_response_against_schema(
 def _validate_choices_answer(
     *, response: Any, metadata: dict[str, Any] | None,
 ) -> Any:
-    """A choices question's answer is the ``{choices: [...], other: ...}`` object (primer.model.ask_choices), not whatever the question's prompt says.
+    """A choices question's answer is the ``{choices: [...], other: ...}`` object (primer.model.ask_choices), not
+    whatever the question's prompt says.
 
-    Returns the NORMALISED answer (other stripped, a blank one null) for the
-    caller to store and resume; a park without ``choices`` (a free-text or
-    schema question) answers exactly as before and the response is returned
-    untouched. Called where the schema is validated: the same rule, a 422
-    naming it, for a bad-shape answer.
+    Returns the NORMALISED answer (other stripped, a blank one null) for the caller to store and resume; a park without
+    ``choices`` answers exactly as before and the response is returned untouched. Called where the schema is validated:
+    the same rule, a 422 naming it, for a bad-shape answer.
     """
     from primer.model.ask_choices import validate_choices_answer
 
@@ -869,11 +846,11 @@ async def post_cancel_yielded_tool(
         make_cancelled_payload(reason=body.reason), current_gate_id if _cancel_kind(resolved_tool) != "yield" else None,
     )
     if _cancel_kind(resolved_tool) == "yield":
-        # A non-gate yield (sleep, watch, external, trigger, wait_for_event) has no gate id to name: the cancel names the PARK it read instead, so a copy
-        # delivered after the session re-parked under the same key cannot cancel the new yield (ticket 01a1208d, #702 review B2).
+        # A non-gate yield (sleep, watch, external, trigger, wait_for_event) has no gate id to name: the cancel names
+        # the PARK it read instead, so a copy delivered after the session re-parked under the same key cannot cancel the new yield.
         # ... and, where the yield has one, the identity of the entry it cancels (a trigger or wait_for_event subscription, an external call row): it
         # survives a graph park's re-park where the stamp does not. Read from the entry resolved above when there is one, as the gate id
-        # is: for a graph park whose primary is a ToolCall node's yield, the top-level projection carries ``original_call`` only (#707 review N1).
+        # is: for a graph park whose primary is a ToolCall node's yield, the top-level projection carries ``original_call`` only.
         payload = with_wake_entry(
             with_wake_park(payload, sess.parked_at), entry_id_of(gate["resume_metadata"] if gate is not None else yielded.get("resume_metadata")),
         )

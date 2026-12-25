@@ -5,15 +5,11 @@
 * **Auth** is the cookie auth of the rest of the API; a missing ``request.state.user`` is HTTP 401.
 * **Selector** arrives as an optional ``?selector=`` query parameter carrying a base64url- or raw-JSON-encoded
   :class:`TapSelector`; a GET stream has no body, so the query keeps it cacheable and reconnect-friendly.
-* **Cursor / reconnect** comes from the ``Last-Event-ID`` header and falls back to ``?cursor=``; the header wins. Both
-  decode via :meth:`TapCursor.decode`.
+* **Cursor / reconnect** comes from the ``Last-Event-ID`` header and falls back to ``?cursor=``; the header wins.
 * **Live-from-connect:** with no cursor the stream starts from each in-scope session's current ``last_seq``, so history
   is not replayed; with a cursor it is used as-is for gap-free catch-up.
 
-The loop subscribes to ``app.state.workspace_tap_router`` and, on each :class:`WorkspaceTick`, reads the in-scope
-session's durable log via :func:`read_session_since`, advances the multi-session cursor by ``event.seq``, stamps each
-frame's ``id:`` with the cursor token, and yields the frame. Idle connections get periodic ``: keepalive`` comments. The
-endpoint is strictly read-only: controls stay on their REST endpoints.
+The endpoint is strictly read-only: controls stay on their REST endpoints.
 """
 
 from __future__ import annotations
@@ -325,8 +321,7 @@ async def _stream_tap(
 
     Maintains ``in_scope`` as ``sid -> (session_row, byte_offset)``, only positive entries. On each tick for a ``sid``
     NOT in ``in_scope``, :func:`_resolve_single_in_scope` checks whether it has entered scope; if so it is added and
-    processed, else the tick is skipped WITHOUT caching the negative, so a future tick re-evaluates. On each in-scope
-    tick it reads the session log, advances the cursor by ``event.seq``, stamps the frame's cursor token, and yields it.
+    processed, else the tick is skipped WITHOUT caching the negative, so a future tick re-evaluates.
     """
     # sid -> (row, byte_offset); only positive entries — no negative cache.
     in_scope: dict[str, tuple[WorkspaceSession, int]] = {}
@@ -509,15 +504,11 @@ async def _stream_tap(
         pump_delta.cancel()
 
 
-# ---------------------------------------------------------------------------
-# Derived envelopes
-# ---------------------------------------------------------------------------
-#
-# This is a frame, not a record. It is built from the session log,
-# never advances the tap cursor, and carries STATE rather than deltas,
-# so a client that reconnects re-derives the current snapshot instead
-# of replaying a historical one, and one that receives the same frame
-# twice renders it twice with no effect.
+# This is a frame, not a record. It is built from the session log, never
+# advances the tap cursor, and carries STATE rather than deltas, so a client
+# that reconnects re-derives the current snapshot instead of replaying a
+# historical one, and one that receives the same frame twice renders it twice
+# with no effect.
 
 
 def build_usage_frame(raw_lines: list[str]) -> dict:
@@ -577,7 +568,7 @@ async def workspace_tap(
                 "message": "Your session has ended; sign in again.",
             },
         )
-    # RBAC role gate (auth plan Task 8): the tap streams live workspace
+    # RBAC role gate: the tap streams live workspace
     # activity, so it requires at least the ``user`` role. A ``restricted``
     # account authenticates but may NOT subscribe — 403 forbidden_role (the
     # HTTP analogue of the session WS 4403 close, mirroring the 401 above and
