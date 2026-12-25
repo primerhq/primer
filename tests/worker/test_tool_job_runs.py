@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +16,9 @@ from primer.int.claim import ClaimKind
 from primer.model.except_ import ProviderError
 from primer.model.principal import PrincipalRef
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+from primer.model.workspace_session import GraphSessionBinding
 from primer.worker.engine_handlers import run_engine_tool_call
+from primer.worker.executor_builders import build_job_executor
 from tests.worker.test_tool_call_executor import (
     CALL_ID,
     SESSION_ID,
@@ -207,3 +210,23 @@ async def test_a_shutdown_during_a_changing_call_does_not_make_it_twice():
 
     assert stuck.calls == ["do_thing"]
     assert task_storage._data[TASK_ID].result_state["output"] == _UNCLEAR  # noqa: SLF001
+
+
+async def test_a_graph_nodes_job_takes_the_manager_of_the_node_its_id_names():
+    """A fan-out copy's job asks for that copy: the node is in the job's id, so nothing else says which it is."""
+    asked: list[str] = []
+
+    async def tool_manager_for_node(node_id):
+        asked.append(node_id)
+        return "its manager"
+
+    async def build_graph_executor(session, workspace):
+        return SimpleNamespace(_executor=SimpleNamespace(tool_manager_for_node=tool_manager_for_node))
+
+    pool = SimpleNamespace(_build_graph_executor=build_graph_executor)
+    session = SimpleNamespace(id="s-1", binding=GraphSessionBinding(graph_id="g-1"))
+    task = SimpleNamespace(id="s-1/writer[1]:tool:0:1")
+
+    base, node_id = await build_job_executor(pool, session, None, task)
+
+    assert (base._tool_manager, node_id, asked) == ("its manager", "writer[1]", ["writer[1]"])

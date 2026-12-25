@@ -59,6 +59,7 @@ async def resume_job(
 ) -> None:
     """Go on with a job that waits, with the reply it was handed: the job ends with the call's result, or waits again."""
     from primer.agent.loop import _PARK_STOPPED_REFUSAL
+    from primer.graph._node_identity import as_graph_node
     from primer.session.delegation import delegation_sink
     from primer.session.task_gates import gate_event_keys, unused_reply_key
     from primer.worker.engine_handlers import (
@@ -70,6 +71,7 @@ async def resume_job(
         _transient_tool_call_failure,
         _write_job_result,
     )
+    from primer.worker.executor_builders import build_job_executor
     from primer.worker.job_stop import run_job_call
     from primer.worker.session_resume_coordinator import resume_parked_call
     from primer.worker.yield_runtime import ParkedState, classify_resume_payload
@@ -85,7 +87,7 @@ async def resume_job(
     payload = classify_resume_payload(parked, parked_at=datetime.fromisoformat(gate["parked_at"])).payload
     runner = session if task.run_as is None else session.model_copy(update={"turn_person": task.run_as})
     try:
-        executor = await pool._build_agent_executor(runner, workspace)
+        base, node_id = await build_job_executor(pool, runner, workspace, task)
     except Exception as exc:  # noqa: BLE001 - nothing was called: try the build again
         await _transient_tool_call_failure(pool, engine_lease, token, task.attempts, exc)
         return
@@ -97,9 +99,8 @@ async def resume_job(
         await _hand_back_moved_row(pool, engine_lease, pool._storage.get_storage(ToolCallTask), task.id)
         return
 
-    base = getattr(executor, "_executor", executor)
-    log, recorder = _job_log(pool, session, workspace, None)
-    with delegation_sink(recorder), gate_scoped(job_scope(task, token)):
+    log, recorder = _job_log(pool, session, workspace, node_id)
+    with delegation_sink(recorder), gate_scoped(job_scope(task, token)), as_graph_node(node_id):
         answered = await run_job_call(
             pool, task=task, token=token, call=_resumed_call(task, parked),
             tool_manager=getattr(base, "_tool_manager", None),
@@ -111,7 +112,7 @@ async def resume_job(
         return
     if isinstance(answered, ToolResultPart):
         result = answered.model_copy(update={"id": task.wire_call_id})
-        await _write_job_result(pool, log, pool._storage.get_storage(ToolCallTask), task, token, None, result)
+        await _write_job_result(pool, log, pool._storage.get_storage(ToolCallTask), task, token, node_id, result)
         await _release_with_result(pool, engine_lease, token, task.attempts, result)
         return
 

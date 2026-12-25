@@ -22,11 +22,13 @@ from primer.model.access import LEVEL_RANK, AccessLevel
 
 import logging
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from primer.authz import RunRefused, WorkspaceAccessRevoked
 from primer.model.principal import ActorRef, PrincipalRef
-from primer.model.workspace_session import WorkspaceSession, SessionStatus
+from primer.model.tool_call_task import parse_scoped_task_id
+from primer.model.workspace_session import GraphSessionBinding, WorkspaceSession, SessionStatus
 from primer.worker.pool import _toolset_ids_from_scoped
 
 
@@ -121,6 +123,7 @@ async def refuse_run_without_workspace_access(storage_provider, session, princip
 
 
 if TYPE_CHECKING:
+    from primer.model.tool_call_task import ToolCallTask
     from primer.worker.pool import WorkerPool
 
 
@@ -560,6 +563,20 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )
     return _TurnDriver(executor)
+
+
+async def build_job_executor(
+    pool: "WorkerPool", session: WorkspaceSession, workspace, task: "ToolCallTask",
+) -> "tuple[Any, str | None]":
+    """What ``task``'s call runs with (an object holding ``_tool_manager``) and, for a graph node's job, that node's id.
+
+    The node is the one the job's id names; its manager, person and access checks are those of the node's own run."""
+    if not isinstance(session.binding, GraphSessionBinding):
+        executor = await pool._build_agent_executor(session, workspace)
+        return getattr(executor, "_executor", executor), None
+    node_id = parse_scoped_task_id(task.id, session.id).node
+    driver = await pool._build_graph_executor(session, workspace)
+    return SimpleNamespace(_tool_manager=await driver._executor.tool_manager_for_node(node_id)), node_id
 
 
 async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, workspace):
