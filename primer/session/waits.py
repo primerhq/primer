@@ -99,7 +99,7 @@ async def create_wait(
 
 
 def wait_call_result(wait: SessionWait) -> dict:
-    """The immediate result the detached call answers with (spec 5.1)."""
+    """The immediate result the detached call answers with."""
     return {
         "waiting": True,
         "wait_id": wait.id,
