@@ -1,8 +1,7 @@
-"""Making what the compaction's summariser reads fit its own window.
-
-The summariser is one more model call, and it is sent the head the compaction replaces. A head that is too large for the
-model makes THAT call overflow, and nothing summarises. :func:`reduce_summary_input` shrinks the head in the order that
-loses the least, and says what it did so the compaction marker can record it:
+"""Making what the compaction's summariser reads fit its own window. The summariser is one more model call, and it is
+sent the head the compaction replaces. A head that is too large for the model makes THAT call overflow, and nothing
+summarises. :func:`reduce_summary_input` shrinks the head in the order that loses the least, and says what it did so the
+compaction marker can record it:
 
 1. **Shed tool results**, largest first, to a placeholder that says the output was left out of the summariser's input.
    The call/result envelope stays.
@@ -107,17 +106,15 @@ def size_summariser_input(
     safety: float = SUMMARISER_SAFETY, chunk_fraction: float = SUMMARISER_CHUNK_FRACTION,
 ) -> SummariserSizing:
     """What a summariser whose call overflowed may be sent, from the model's ``window``, the compaction ``budget``, the
-    ``summary_tokens`` it writes, the ``frame`` (its prompt and instruction), ``current``, our estimate of the head, and
-    ``first_call_extra``, what the call that overflowed carried besides the head and its frame.
-
-    The room is the WINDOW less what this call itself reserves for its output and its frame. The retry is sized to
-    ``safety`` of it. When OUR count says the call that overflowed did not fit the overflow is explained and the head is
-    reduced to that; when it says the call fitted, the provider counted more than we did and the head is reduced to
-    :data:`PROVIDER_COUNTED_MORE` of our count, however close to the room it is. ``head_known_to_fit``: an earlier round
-    of a tool loop was accepted with the head and the schemas in it, so the head alone, text only, fits: it is never cut
-    below its own size. A chunk of the fold is at most ``chunk_fraction`` of the budget, and leaves room for the summary
-    so far; when no chunk fits beside it the retry is ONE call. A chunk is never larger than ``goal``. Raises
-    :class:`SummaryInputUnreachable` when the window leaves no room for any input.
+    ``summary_tokens`` it writes, the ``frame``, ``current``, our estimate of the head, and ``first_call_extra``, what
+    the call that overflowed carried besides the head and its frame. The room is the WINDOW less what this call itself
+    reserves for its output and its frame. The retry is sized to ``safety`` of it. When OUR count says the call that
+    overflowed did not fit the overflow is explained and the head is reduced to that; when it says the call fitted, the
+    provider counted more than we did and the head is reduced to :data:`PROVIDER_COUNTED_MORE` of our count, however
+    close to the room it is. ``head_known_to_fit``: an earlier round of a tool loop was accepted with the head and the
+    schemas in it, so the head alone, text only, fits: it is never cut below its own size. A chunk of the fold is at
+    most ``chunk_fraction`` of the budget, and leaves room for the summary so far; when no chunk fits beside it the
+    retry is ONE call. Raises :class:`SummaryInputUnreachable` when the window leaves no room for any input.
     """
     room = window - summary_tokens - frame
     target = int(safety * room)

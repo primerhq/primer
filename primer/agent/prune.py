@@ -1,44 +1,30 @@
-"""Pure, synchronous pruning of tool results in an outgoing prompt ("tier 1b").
-
-Tool output is where a prompt grows fastest and where it is cheapest to give back: the call/result envelope has to stay
-(an orphaned tool call is a provider error), but the bytes of an old result usually do not. This module reduces tool
-results in a prompt that is about to be sent. It does no I/O, takes no clock and never mutates its input; it returns new
-messages and a record of what it did.
-
+"""Pure, synchronous pruning of tool results in an outgoing prompt ("tier 1b"). Tool output is where a prompt grows
+fastest and where it is cheapest to give back: the call/result envelope has to stay (an orphaned tool call is a provider
+error), but the bytes of an old result usually do not. This module reduces tool results in a prompt that is about to be
+sent. It does no I/O, takes no clock and never mutates its input; it returns new messages and a record of what it did.
 The one entry point is :func:`prune_prompt`. It always starts from the RAW messages and a sticky :class:`PruneSet`, so
 the caller never has to reason about already-reduced text:
 
 * **Sticky.** A prune is identified by a position-stable key (:func:`result_keys`: tool-call id, a hash of the output,
   and the occurrence index of that exact pair among the prompt's tool results) and collected in a :class:`PruneSet`. A
   caller that records the set passes it back on every later prompt and the same results are reduced again, whatever any
-  size signal says then. A prune that is re-derived from a size signal instead flips back off the moment the signal,
-  measured on the already-pruned prompt, drops below the trigger, and the next call re-sends the raw history.
-* **Position-stable.** Adapters mint ``call_0`` per stream, so the id alone is not unique; the hash alone is not either
-  (a model that is told "call the tool again" and does so gets an identical output). The occurrence index tells the
-  fresh repeat from the result that was pruned, so a recorded prune never lands on a fresh identical result. A result in
-  the newest ``keep_rounds`` tool messages is also never replaced by a recorded placeholder.
-* **Valid for one append-only raw sequence.** A key's occurrence index is counted in prompt order, so a recorded
-  :class:`PruneSet` describes the raw prompt it was recorded against and its later appends. It is NOT valid across a
-  history rewrite (a compaction, a rewind, anything that removes or inserts an earlier tool result with the same id and
-  output): the indices shift, and a recorded key can then land on a different, fresh result. The caller must discard the
-  set at any such rewrite. (Results with a distinct id or output are keyed apart and unaffected; the hazard is the
-  identical pair.)
-* **Sized by the caller.** How big a result is, is the caller's function (:data:`SizeFn`). The default is the character
-  heuristic, which undercounts dense content (UUIDs, hashes, JSON numbers, base64) by up to ~2.75x; a caller with a real
-  tokenizer passes it in. How much to give back is a token amount (``shed_tokens``), not a ratio scaled from a different
-  content mix.
-* **Envelope-preserving.** Only a result's ``output`` text is replaced. ``id``, ``error``, ``media`` and ``metadata``
-  stay, tool calls, system messages and user messages are untouched, and the newest ``keep_rounds`` tool messages are
-  not replaced by a placeholder. ``force=True`` may still TRUNCATE (head and tail kept, the cut marked) an oversized
-  result in those newest rounds, so a prompt whose bulk is its latest tool output can be reduced instead of reported
-  unreducible. A truncation is recorded in the set like any prune and is re-applied wherever it lands, including once
-  its round is no longer the newest (otherwise the raw result would return on the very next call).
+  size signal says then.
+* **Position-stable.** Adapters mint ``call_0`` per stream, so the id alone is not unique; the hash alone is not either.
+  The occurrence index tells the fresh repeat from the result that was pruned, so a recorded prune never lands on a
+  fresh identical result.
+* **Valid for one append-only raw sequence.** A key's occurrence index is counted in prompt order. It is NOT valid
+  across a history rewrite (a compaction, a rewind, anything that removes or inserts an earlier tool result with the
+  same id and output): the indices shift, and a recorded key can then land on a different, fresh result. The caller must
+  discard the set at any such rewrite.
+* **Sized by the caller.** How big a result is, is the caller's function (:data:`SizeFn`). How much to give back is a
+  token amount (``shed_tokens``), not a ratio scaled from a different content mix.
+* **Envelope-preserving.** Only a result's ``output`` text is replaced. ``force=True`` may still TRUNCATE (head and tail
+  kept, the cut marked) an oversized result in the newest rounds. A truncation is recorded in the set like any prune and
+  is re-applied wherever it lands.
 
-"Already reduced" is decided by the :class:`PruneSet` the caller passes, never by looking at the text of an output: a
-raw tool output that happens to contain the placeholder wording is an ordinary output and can be pruned.
-
-The placeholder text differs from the durable compaction tier's: an in-flight output has no persisted history to
-consult, so it says to call the tool again.
+"Already reduced" is decided by the :class:`PruneSet` the caller passes, never by looking at the text of an output. The
+placeholder text differs from the durable compaction tier's: an in-flight output has no persisted history to consult, so
+it says to call the tool again.
 """
 
 from __future__ import annotations
@@ -213,8 +199,7 @@ def prune_prompt(
     placeholders: Placeholders = DEFAULT_PLACEHOLDERS,
 ) -> PruneOutcome:
     """Reduce tool results in the RAW ``messages``: re-apply ``sticky``, then give back about ``shed_tokens`` MORE,
-    largest first. ``shed_tokens`` is the amount still to shed after the sticky set has been applied (the caller
-    measures its signal on the sent, already-sticky prompt and passes the excess over its trigger). Phase 1 replaces
+    largest first. ``shed_tokens`` is the amount still to shed after the sticky set has been applied. Phase 1 replaces
     results with the omitted placeholder, biggest first and older first among equals, skipping the newest
     ``keep_rounds`` tool messages, anything under ``min_tokens`` and anything the sticky set already reduced; it stops
     as soon as enough has been shed (no over-pruning). With ``force=True``, when that is not enough, phase 2 truncates

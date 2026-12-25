@@ -1,28 +1,19 @@
-"""Run ONE tool call so that a Stop can reach it.
+"""Run ONE tool call so that a Stop can reach it. :func:`run_stoppable` runs the call as its OWN task and races it
+against the Stop event. The rules, in the order they apply:
 
-:func:`run_stoppable` runs the call as its OWN task and races it against the Stop event. (Not the same-task scope that
-:mod:`primer.agent.interrupt` uses for a model stream: inside the turn task the MCP handshake's uncancel loop would
-swallow the Stop's cancel, and neither a grace period nor abandoning a call is possible there.)
-
-The rules, in the order they apply:
-
-* A call that finishes (before the Stop, in the same wake-up, or during the grace) and succeeds gives its REAL result:
-  the Stop never throws a real result away.
-* "Interrupted" is decided by whether the Stop fired, not by the exception type: an MCP handshake turns a cancel into a
-  ConfigError, and an auth error raised after the Stop is a Stop. A park (``YieldToWorker`` / ``ToolWaitPark``) is NOT
-  hidden: it propagates, and the loop's handler ends a park that waits on no person as a Stop.
-* An interruptible call is cancelled and given :data:`UNWIND_BOUND_S` to unwind, so its own cleanup (an exec's
-  process-group kill) and any records it writes land BEFORE the answer is recorded. A call that is not interruptible (a
-  file write: cancelling it would release the scope lock while its thread still writes) is not cancelled, only waited
-  for, up to :data:`NON_INTERRUPTIBLE_GRACE_S`.
-* A call that will not go is ABANDONED: its :class:`~primer.agent.call_scope.CallScope` is flipped first (the delegation
-  recorder then drops whatever the call, and every subagent it started, still emits), the task is kept in a strong set
-  and a done-callback retrieves and logs its exception.
+* A call that finishes and succeeds gives its REAL result: the Stop never throws a real result away.
+* "Interrupted" is decided by whether the Stop fired, not by the exception type. A park (``YieldToWorker`` /
+  ``ToolWaitPark``) is NOT hidden: it propagates, and the loop's handler ends a park that waits on no person as a Stop.
+* An interruptible call is cancelled and given :data:`UNWIND_BOUND_S` to unwind, so its own cleanup and any records it
+  writes land BEFORE the answer is recorded. A call that is not interruptible is not cancelled, only waited for, up to
+  :data:`NON_INTERRUPTIBLE_GRACE_S`.
+* A call that will not go is ABANDONED: its :class:`~primer.agent.call_scope.CallScope` is flipped first, the task is
+  kept in a strong set and a done-callback retrieves and logs its exception.
 * A hard Cancel of the turn cancels the call, waits for it (shielded, bounded) so its cleanup has run when the turn task
   ends, and re-raises: a ``CancelledError`` is never swallowed.
 
-The call runs in a COPY of the caller's context (``create_task`` does that); every primer context variable is set and
-reset inside one call, so nothing a call sets is expected back in the turn.
+The call runs in a COPY of the caller's context; every primer context variable is set and reset inside one call, so
+nothing a call sets is expected back in the turn.
 """
 
 from __future__ import annotations
@@ -65,11 +56,9 @@ async def run_stoppable(
     ``interruptible`` is asked only once the Stop has fired, so a turn that is never stopped pays nothing for it. None
     means "the Stop fired and the call did not produce a result": the caller records the synthetic one. A call that is
     abandoned (on the Stop path AND on the hard-Cancel path) has its scope flipped BEFORE this returns or the
-    ``CancelledError`` leaves, so before the caller records anything.
-
-    The call runs inside its own :class:`~primer.agent.call_scope.CallScope`, bound in the call task's context and so
-    inherited by everything the call starts; abandoning the call flips it, and the delegation recorder drops what any of
-    that still emits.
+    ``CancelledError`` leaves, so before the caller records anything. The call runs inside its own
+    :class:`~primer.agent.call_scope.CallScope`, bound in the call task's context and so inherited by everything the
+    call starts; abandoning the call flips it, and the delegation recorder drops what any of that still emits.
     """
     loop = asyncio.get_running_loop()
     scope = CallScope(parent=current_call_scope(), interrupt=interrupt)

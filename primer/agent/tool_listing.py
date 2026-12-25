@@ -8,9 +8,7 @@ told in the system message of the prompt it is sent (:func:`with_system_notice`;
 fixed vocabulary only (:data:`NOTICE_STATES`: needs sign-in, unreachable, timed out, failed), because the system message
 outranks everything else the model reads and the reason a listing fails can be the server's own text. The reason itself
 (credentials masked, one line, cut) answers a call that names one of the left-out toolset's tools, at a tool result's
-rank (:meth:`primer.agent.tool_manager.ToolExecutionManager.unavailable_toolsets`).
-
-Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is
+rank. Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is
 awaited with ``asyncio.wait``, which does not raise when the listing fails and raises ``CancelledError`` only when the
 CALLING task is cancelled. So:
 
@@ -244,13 +242,11 @@ def with_trailing_notice(messages: list[Message], notice: str | None) -> list[Me
 
 
 def with_closing_user_notice(messages: list[Message], notice: str | None) -> list[Message]:
-    """``messages`` as they are SENT, ending in ONE user message that carries ``notice``.
-
-    When the outgoing copy already ends in a user message (an outgoing-only note such as the
-    soft-compaction note, appended earlier in the same round), ``notice`` joins that message as
-    another text part, so the call never ends on two user messages in a row, which providers that
-    require alternating roles refuse. Otherwise ``notice`` is appended as a user message of its own,
-    as :func:`with_trailing_notice` does. Never touches the messages it is given.
+    """``messages`` as they are SENT, ending in ONE user message that carries ``notice``. When the outgoing copy already
+    ends in a user message (an outgoing-only note such as the soft-compaction note, appended earlier in the same round),
+    ``notice`` joins that message as another text part, so the call never ends on two user messages in a row, which
+    providers that require alternating roles refuse. Otherwise ``notice`` is appended as a user message of its own, as
+    :func:`with_trailing_notice` does. Never touches the messages it is given.
     """
     if not notice:
         return messages
