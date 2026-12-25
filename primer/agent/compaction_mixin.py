@@ -1,13 +1,6 @@
-"""Shared compaction primitives consumed by both runners.
-
-Free async functions used by :class:`_BaseAgentExecutor` (workspace
-+ thread executor).
-Both runners gain identical auto-compact behaviour by delegating to
-this module.
-
-The mixin is stateless. Callers own the persistence side -- this
-module only computes whether compaction should fire, runs the
-:class:`CompactionStrategy`, and returns a structured result.
+"""Shared compaction primitives consumed by both runners. The mixin is stateless: callers own the persistence side --
+this module only computes whether compaction should fire, runs the :class:`CompactionStrategy`, and returns a structured
+result.
 """
 
 from __future__ import annotations
@@ -41,11 +34,9 @@ DEFAULT_RESERVED_OUTPUT_TOKENS: int = 2000
 
 @dataclass
 class CompactionResult:
-    """Outcome of an ``apply_compaction`` / ``force_compact`` call.
-
-    The ``replaced_from_seq`` / ``replaced_to_seq`` fields are populated
-    by the caller (which has access to the chat-side seqs). The mixin
-    itself sets them to ``None`` on the workspace/thread path.
+    """Outcome of an ``apply_compaction`` / ``force_compact`` call. The ``replaced_from_seq`` / ``replaced_to_seq``
+    fields are populated by the caller (which has access to the chat-side seqs); the mixin sets them to ``None`` on the
+    workspace/thread path.
     """
 
     new_history: list[Message]
@@ -91,10 +82,8 @@ async def should_compact(
 
     Threshold: ``count >= (context_length - reserved_output_tokens) * trigger_ratio``.
 
-    The count goes through ``primer.llm.counting.count_prompt_tokens`` (the
-    never-raises wrapper) rather than ``llm.count_tokens`` directly: a failed
-    or slow counter degrades to a labelled estimate and never crashes the
-    turn that asked whether to compact.
+    The count goes through ``primer.llm.counting.count_prompt_tokens`` (the never-raises wrapper) rather than
+    ``llm.count_tokens`` directly: a failed or slow counter degrades to a labelled estimate and never crashes the turn.
     """
     count = (
         await count_prompt_tokens(
@@ -115,12 +104,9 @@ def _clone_strategy_for_apply(
 ) -> "CompactionStrategy":
     """Return a strategy tuned so ``_full_compact`` actually summarises.
 
-    When the caller's strategy keeps a generous tail (e.g.
-    ``tail_turns=4`` default) and the history is short, ``tail_split``
-    would put every message in the tail and the LLM summarisation pass
-    would be skipped. ``apply_compaction`` is an explicit request to
-    compact, so we clamp ``tail_turns`` to leave at least one head
-    message whenever any assistant messages exist.
+    When the caller's strategy keeps a generous tail and the history is short, ``tail_split`` would put every message in
+    the tail and the LLM summarisation pass would be skipped. ``apply_compaction`` is an explicit request to compact, so
+    we clamp ``tail_turns`` to leave at least one head message whenever any assistant messages exist.
     """
     from primer.agent.compaction import CompactionStrategy
 
@@ -157,19 +143,14 @@ async def apply_compaction(
 ) -> CompactionResult:
     """Run the :class:`CompactionStrategy` and assemble a :class:`CompactionResult`.
 
-    ``fixed_overhead`` is the estimated size of the part of every prompt that no history can give
-    back, as far as the caller can count it (see :meth:`CompactionStrategy.estimate_fixed_overhead`):
-    it is part of the budget rules and of the figures the result reports.
+    ``fixed_overhead`` is the estimated size of the part of every prompt that no history can give back, as far as the
+    caller can count it: it is part of the budget rules and of the figures the result reports.
 
-    ``config`` is the resolved profile's ``config`` (its reasoning level and ``extended``): the summariser
-    applies it to its model call like every call made under the profile does (audit G2-05: the manual Compact
-    route resolved the profile but passed only the name and the window, so the summariser ran without it).
+    ``config`` is the resolved profile's ``config`` (its reasoning level and ``extended``): the summariser applies it to
+    its model call like every call made under the profile does.
 
-    The strategy expects an Agent-like shim with a ``compaction_prompt``
-    field (``list[str]``), and a model shim with ``model_name``,
-    ``context_length`` and ``config``. Both shapes match the duck-typed access pattern
-    used by :meth:`CompactionStrategy._full_compact` and
-    :meth:`CompactionStrategy._tier2`.
+    The strategy expects an Agent-like shim with a ``compaction_prompt`` field, and a model shim with ``model_name``,
+    ``context_length`` and ``config``.
     """
 
     class _AgentShim:
