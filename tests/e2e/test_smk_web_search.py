@@ -475,9 +475,9 @@ async def test_tool_approval_policy_crud_and_disable(authed_client, unique_suffi
 #
 # These are generic tool-approval STRATEGY variants (Rego policy, LLM-judged,
 # and approval timeout) that are not web-search-specific: the same policy
-# engine gates any tool. They are covered against real journeys in
-# tests/e2e/test_tool_approval_policy_strategies_journey.py (rego + llm) and
-# tests/e2e/test_approval_timeout_rejection_journey.py (timeout). They are
+# engine gates any tool. They are covered in
+# tests/api/test_tool_approval_policies.py (rego + llm) and
+# tests/e2e/test_park_answers.py (timeout). They are
 # tagged here as partial so the WEB-* coverage map records them without
 # duplicating those journeys against the web toolset.
 
@@ -487,7 +487,7 @@ async def test_tool_approval_policy_crud_and_disable(authed_client, unique_suffi
 async def test_web_approval_strategy_variants_covered_elsewhere():
     pytest.skip(
         "Rego / LLM-judged / timeout approval strategies are tool-agnostic and "
-        "covered by test_tool_approval_policy_strategies_journey.py and "
-        "test_approval_timeout_rejection_journey.py; not duplicated against the "
+        "covered by tests/api/test_tool_approval_policies.py and "
+        "test_park_answers.py; not duplicated against the "
         "web toolset."
     )

@@ -56,8 +56,7 @@ _PORT_LITERAL = re.compile(r'"port"\s*:\s*5432\b|(?<!_)\bport\s*=\s*5432\b')
 # "primer_e2e" itself is NOT flagged: it's the one hardcoded value that IS
 # correct everywhere, because bringup.sh always creates a database by
 # that literal name and never makes it configurable - the clean
-# PRIMER_DB_PORT-only files (e.g. test_multi_cycle_resume_stability_
-# journey.py's own _pg()) hardcode it too, deliberately. "primer_dogfood"
+# PRIMER_DB_PORT-only files hardcode it too, deliberately. "primer_dogfood"
 # is different: no bringup script anywhere creates a database by that
 # name, so its only prior appearance (test_builtin_toolsets.py) was a
 # second, independent bug layered on top of the port one - a hardcoded

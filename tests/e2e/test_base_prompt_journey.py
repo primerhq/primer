@@ -1,6 +1,6 @@
 """CI-owned journey: the launch-time base prompt survives compaction and resume.
 
-Modeled on ``test_ask_user_resume_cycle_journey.py``: a scripted mock-LLM
+A scripted mock-LLM
 agent, the real engine path, no DB injection. The base prompt is set at
 launch and must hold in TWO senses, at three stages:
 

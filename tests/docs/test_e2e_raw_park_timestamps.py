@@ -6,11 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW_PARK_HELPERS = {
-    "tests/e2e/test_yields_with_injected_park.py": "_inject_park",
-    "tests/e2e/test_yields_respond_and_cancel_effects.py": "_inject_park",
-    "tests/e2e/test_multi_cycle_resume_stability_journey.py": "_inject_approval_park",
-    "tests/e2e/test_watcher_predicate_workers.py": "_inject_park",
-    "tests/e2e/test_pause_while_parked_resume_cycle_journey.py": "_inject_running_ask_user_park",
+    "tests/e2e/test_park_stories.py": "_inject_approval_park_on_ended_row",
 }
 
 
