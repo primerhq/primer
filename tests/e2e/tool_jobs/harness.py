@@ -173,6 +173,20 @@ async def job_rows(schema: str, session_id: str) -> dict[str, tuple[str, list[st
     return {row["name"]: (row["id"], json.loads(row["after"] or "[]")) for row in rows}
 
 
+async def job_states(schema: str, session_id: str) -> dict[str, str]:
+    """The state of each job of the session, by tool name."""
+    conn = await asyncpg.connect(server_database_url())
+    try:
+        rows = await conn.fetch(
+            f"SELECT data->>'tool_name' AS name, data->>'state' AS state FROM \"{schema}\".toolcalltask "
+            "WHERE data->>'session_id' = $1",
+            session_id,
+        )
+    finally:
+        await conn.close()
+    return {row["name"]: row["state"] for row in rows}
+
+
 async def move_park_back(schema: str, session_id: str, *, hours: int) -> None:
     """Make the session's park ``hours`` old, as if the clock had moved: every time the park holds goes back.
 

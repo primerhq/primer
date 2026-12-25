@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from tests._support.mock_llm import Rule, ToolEmit
-from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session
+from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_for_status
 from tests.distributed.cluster import TestCluster
 from tests.e2e.tool_jobs.harness import (
     add_slow_toolset,
@@ -26,6 +26,7 @@ from tests.e2e.tool_jobs.harness import (
     decide,
     gate_tool,
     job_rows,
+    job_states,
     move_park_back,
     new_cluster,
     new_schema,
@@ -321,3 +322,81 @@ async def test_a_gate_that_times_out_leaves_the_other_job_its_result(api, mock_l
     results = tool_results(registry, model)
     assert "timed-out" in results["call_gated"] and "write finished" in results["call_free"], results
     assert marker.read_text().split() == ["write"], "the gated call ran without an approval"
+
+
+async def _open_round(
+    cluster: TestCluster, api: httpx.AsyncClient, mock_llm, tmp_path: Path, *, suffix: str, done: str,
+) -> tuple[str, str, Path]:
+    """A round with one job running, one not started behind it and one waiting for an approval."""
+    busy = await add_slow_toolset(api, f"busy-{suffix}")
+    held = await add_slow_toolset(api, f"held-{suffix}")
+    await gate_tool(api, held)
+    marker = tmp_path / f"starts-{suffix}.txt"
+    long, short = {"marker": str(marker), "seconds": 60}, {"marker": str(marker), "seconds": 0}
+    calls = [
+        ToolEmit(f"{busy}__slow_read", long, "call_running"),
+        ToolEmit(f"{busy}__slow_write", short, "call_next"),  # one lane: it waits for the read
+        ToolEmit(f"{held}__slow_write", short, "call_held"),
+    ]
+    session_id, model = await _start(
+        api, mock_llm, tmp_path, suffix=suffix, calls=calls,
+        tools=[f"{busy}__slow_read", f"{busy}__slow_write", f"{held}__slow_write"], done=done,
+    )
+    await wait_for_requests(api, session_id, 1)
+    await wait_for_starts(marker, {"read"})
+    assert await job_states(cluster.schema, session_id) == {
+        f"{busy}__slow_read": "running", f"{busy}__slow_write": "queued", f"{held}__slow_write": "gated",
+    }
+    return session_id, model, marker
+
+
+async def test_a_stop_ends_every_job_of_a_round_and_the_session_goes_on(
+    cluster: TestCluster, api, mock_llm, tmp_path: Path,
+) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    session_id, model, marker = await _open_round(
+        cluster, api, mock_llm, tmp_path, suffix=f"stop-{s}", done=f"went-on-{s}",
+    )
+    path = await session_path(api, session_id)
+
+    r = await api.post(f"{path}/interrupt")
+    assert r.status_code == 200, r.text
+    assert (await wait_for_status(api, session_id, "waiting", timeout_s=60))["status"] == "waiting"
+    assert await wait_for_requests(api, session_id, 0) == []
+    assert set((await job_states(cluster.schema, session_id)).values()) == {"failed"}
+
+    r = await api.post(f"{path}/steer", json={"instruction": "go on"})
+    assert r.status_code == 200, r.text
+    await wait_for_text(api, session_id, f"went-on-{s}")
+    results = tool_results(registry, model)
+    assert "interrupted: stopped by user" in results["call_running"], results
+    assert "not run: stopped by user" in results["call_next"], results
+    assert "not run: stopped by user" in results["call_held"], results
+    log = (await api.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})).json()["items"]
+    ends = Counter(item["payload"]["call_id"] for item in log if item.get("kind") == "tool_result")
+    assert sorted(ends.values()) == [1, 1, 1], ends
+    assert marker.read_text().split() == ["read"], "a call ran after the Stop"
+
+
+async def test_no_job_runs_after_a_cancel_or_a_delete(cluster: TestCluster, api, mock_llm, tmp_path: Path) -> None:
+    s = uuid.uuid4().hex[:8]
+    cancelled, _, cancelled_marker = await _open_round(
+        cluster, api, mock_llm, tmp_path, suffix=f"cancel-{s}", done=f"never-{s}",
+    )
+    deleted, _, deleted_marker = await _open_round(
+        cluster, api, mock_llm, tmp_path, suffix=f"delete-{s}", done=f"never-{s}",
+    )
+
+    r = await api.post(f"{await session_path(api, cancelled)}/cancel")
+    assert r.status_code == 200, r.text
+    assert (await wait_for_status(api, cancelled, "ended", timeout_s=60))["status"] == "ended"
+    path = await session_path(api, deleted)
+    r = await api.delete(path, params={"force": "true"})
+    assert r.status_code == 204, r.text
+
+    await asyncio.sleep(5)  # several claim polls: a job left claimable would have started by now
+    assert set((await job_states(cluster.schema, cancelled)).values()) == {"failed"}
+    assert await job_states(cluster.schema, deleted) == {}, "a deleted session keeps no job rows"
+    assert cancelled_marker.read_text().split() == ["read"]
+    assert deleted_marker.read_text().split() == ["read"]
