@@ -78,8 +78,9 @@ async def abandon_session_gate(
         except Exception:  # noqa: BLE001 - the gate still has to close
             pass
 
+    # Its seqs are taken from the row, as a job's writer takes them: a job of the same graph step may still be writing.
     writer = WorkspaceMessageWriter(
-        workspace_io=workspace_io, session_id=row.id, start_seq=row.last_seq,
+        workspace_io=workspace_io, session_id=row.id, start_seq=row.last_seq, lease=sessions, shared=True,
     )
     now = datetime.now(UTC)
     # The pairing record comes first: a terminal written before it would
@@ -99,7 +100,7 @@ async def abandon_session_gate(
         },
         created_at=now,
     ))
-    last_seq = await writer.append(SessionMessageRecord(
+    await writer.append(SessionMessageRecord(
         seq=1,
         kind=SessionMessageKind.CANCELLED,
         payload={"reason": reason},
@@ -113,12 +114,11 @@ async def abandon_session_gate(
         "parked_event_key": None,
         "parked_tool_batches": None,
         "resumable_at": None,
-        "last_seq": last_seq,
     }
     where = {
         field: [raw_generation(row, field)]
         for field in (
-            "status", "turn_status", "turn_no", "binding_epoch", "last_seq",
+            "status", "turn_status", "turn_no", "binding_epoch",
             "parked_status", "parked_event_key", "parked_at", "parked_until",
         )
     }
