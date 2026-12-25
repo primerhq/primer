@@ -26,7 +26,7 @@ instruction text) and, for the operator's chain, by the preceding call id.
 
 Only model responses are scripted. The shared e2e server runs wiki-less,
 so this journey uses the house pattern for an e2e that needs wiki pages
-(a `tests/e2e/test_wiki_w7_t1_lifecycle.py`-style isolated server): a
+(a private server as in `tests/_support/runbook_instance.py`): a
 disposable server on its own port and SQLite, whose boot-time wiki build
 is a prepared tree carrying the real runbook page.
 """
@@ -46,7 +46,7 @@ import pytest
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests._support.runs import enable_gate
-from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
+from tests._support.runbook_instance import isolated_config
 from tests._support.tool_records import call_args as _call_args, tool_result as _tool_result
 
 REPO = Path(__file__).resolve().parents[2]

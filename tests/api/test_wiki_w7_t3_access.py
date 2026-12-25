@@ -96,7 +96,6 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     from primer.model.yield_ import YieldToWorker
     from primer.bootstrap.seed import default_policy_id, ensure_crud_approval_policies
     from tests._support.approval_gates import ensure_policy_enabled
-    from tests.e2e.test_wiki_w7_t3_lifecycle import action_arguments
     from tests.toolset.test_approval_twins import _Session
 
     provider = await owned(app, cast)
@@ -112,8 +111,15 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
         tools=["system__call_tool", "collections_api__" + name],
         initiated_by=PrincipalRef(type="user", id=cast.carol_id, user_id=cast.carol_id, role="user", display="carol", source="local"),
     )
-    samples = action_arguments("w7-owned", "emb", "ssp", "Cedar")
-    args = samples[{"enable_collection_search": "enable", "disable_collection_search": "disable", "import_collection_zip": "import"}[name]]
+    args = {
+        "enable_collection_search": {"collection_id": "w7-owned", "body": {
+            "embedder": {"provider_id": "emb", "model": "m"}, "vector_store_provider_id": "ssp",
+        }},
+        "disable_collection_search": {"collection_id": "w7-owned"},
+        "import_collection_zip": {
+            "collection_id": "w7-owned", "parent": "", "conflict": "fail", "body": {"file": archive("Cedar")},
+        },
+    }[name]
     call = ToolCallPart(id="one", name="collections_api__" + name, arguments=args)
     if door == "meta":
         call = ToolCallPart(id="one", name="system__call_tool", arguments={"tool": f"collections_api__{name}", "arguments": args})

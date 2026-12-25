@@ -1,4 +1,4 @@
-"""Explicit CI-only child entrypoint with a private Slack transport boundary.
+"""The channel runbook journey's server: primer with its Slack transport pointed at a local fixture.
 
 All patches live only in this separately launched fixture process. Production
 auth/routes/tools/worker/adapter/normalizer/router remain real. Socket Mode
