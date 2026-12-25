@@ -1,13 +1,14 @@
-"""A trigger time without a zone is read as UTC, and one naive time can never stop the claim (ticket 01a16e79, review of #928, probe p8).
+"""A trigger time without a zone is read as UTC, and one naive time can never stop the claim.
 
-Before: a delayed trigger whose ``fire_at`` came without a zone was stored as given, its naive ``next_fire_at`` was armed on the claim
-lease, and the in-memory engine's ``claim_due`` compared it with its aware clock and raised ``TypeError``, for EVERY kind on EVERY poll:
-one user-made trigger stopped all work on a SQLite deployment. The lead's ruling, both halves pinned here:
+A naive ``next_fire_at`` armed on the claim lease was compared with the
+in-memory engine's aware clock and raised ``TypeError``. Both halves pinned
+here:
 
-* the trigger model reads a naive ``fire_at`` / ``next_fire_at`` as UTC, on input and on the read of a stored row (what Postgres's
-  ``::timestamptz`` does under a UTC session);
-* the in-memory engine reads a lease's naive ``next_attempt_at`` as UTC, so a legacy row armed before the model change cannot stop
-  the claim either.
+* the trigger model reads a naive ``fire_at`` / ``next_fire_at`` as UTC, on
+  input and on the read of a stored row (what Postgres's ``::timestamptz``
+  does under a UTC session);
+* the in-memory engine reads a lease's naive ``next_attempt_at`` as UTC, so a
+  legacy row armed before the model change cannot stop the claim either.
 """
 
 from __future__ import annotations

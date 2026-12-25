@@ -30,8 +30,7 @@ from primer.trigger.subscribers.graph_fresh_session import (
 
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing dispatch rather than ownership.
+# A platform-owned subscription: these tests keep testing dispatch rather than ownership.
 _PLATFORM = PrincipalRef.system()
 
 def _agent_sub(workspace_id, agent_id, parallelism="skip") -> Subscription:

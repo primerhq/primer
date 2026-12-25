@@ -2,18 +2,14 @@
 
 ``AgentFreshSubConfig`` and ``GraphFreshSubConfig`` gain ``report_to_session_id``:
 when set, the fired session is created with ``report_back`` true and the target
-as its ``parent_session_id`` (the report-back feature: a session started with
-report_back messages its target when it ends).
+as its ``parent_session_id``.
 
 Save (create and update, REST and the trigger tools alike): the target session
 must exist and the subscription's owner must be allowed to message it - the
-same access check ``workspaces__message_session`` applies (full on the target's
-workspace) - otherwise a 422 naming the field, and nothing is stored.
-
-Fire: when the target exists and has not ended, the fired session reports to
-it; when the target is gone or has ended, the fire STILL creates the session
-(without report-back) and logs one WARNING naming the subscription and the
-target. A fire never fails on its report target.
+same access check ``workspaces__message_session`` applies - otherwise a 422
+naming the field, and nothing is stored. Fire: when the target is gone or has
+ended, the fire STILL creates the session (without report-back) and logs one
+WARNING. A fire never fails on its report target.
 """
 
 from __future__ import annotations

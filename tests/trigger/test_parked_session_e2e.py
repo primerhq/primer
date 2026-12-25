@@ -1,27 +1,10 @@
-"""End-to-end parked_session test — Plan §11.1.
+"""End-to-end parked_session test: subscribe -> park -> fire -> resume publish.
 
-Integration acceptance test for the yielding-tool composition:
-
-    subscribe_to_trigger  ──park──▶  WorkspaceSession.parked_status
-            │                                       ▲
-            └──▶ Subscription(parked_session) ──fire──┘
-                            via fire_trigger + ParkedSessionDispatcher
-
-The whole composition is exercised against the in-memory storage
-provider + the fake EventBus from ``tests/trigger/conftest.py``. The
-worker pool's bus listener is mocked out — instead we assert the
-``respond_to_yield`` publish landed on the parked session's
-``event_key`` carrying the expected tool result envelope, because
-that publish IS the resume contract for the parked agent runtime.
-
-Graph-executor composition (Plan §11.1 Step 2) is intentionally deferred:
-the graph executor's resume path takes a ``tool_dispatcher`` callable
-rather than reading off the event bus, so wiring an end-to-end
-fire-to-resume flow requires re-implementing the worker pool's bus
-listener inside the test. The agent runtime path proves the
-yielding-tool composition end-to-end; the graph composition is
-covered piecewise by ``tests/graph/test_toolcall_yields_writes_checkpoint.py``
-and ``tests/graph/test_toolcall_resume.py``.
+Exercised against the in-memory storage provider + the fake EventBus from
+``tests/trigger/conftest.py``. The worker pool's bus listener is mocked out:
+we assert the ``respond_to_yield`` publish landed on the parked session's
+``event_key`` carrying the expected tool result envelope, because that
+publish IS the resume contract for the parked agent runtime.
 """
 
 from __future__ import annotations
@@ -73,7 +56,7 @@ async def _seed_trigger(
         enabled=True,
         next_fire_at=_now() + timedelta(seconds=30),
         created_at=_now(),
-        # Readable by whoever parks on it (parking needs read on the trigger, access-control P3 Task 4).
+        # Readable by whoever parks on it (parking needs read on the trigger).
         access=Access(public=True),
     )
     await triggers.create(t)
@@ -85,24 +68,13 @@ async def test_parked_session_e2e_subscribe_fire_resume(
     fake_storage_provider, fake_claim_engine, fake_scheduler,
     fake_event_bus, seeded_workspace, seeded_agent,
 ):
-    """Full yielding-tool composition: subscribe → fire → resume publish.
+    """Full yielding-tool composition: subscribe -> park -> fire -> resume publish.
 
-    Steps:
-      1. Seed an enabled delayed Trigger.
-      2. Create an agent-bound WorkspaceSession via the canonical factory.
-      3. Invoke ``subscribe_to_trigger`` through the trigger toolset —
-         asserts :class:`YieldToWorker` is raised AND a ``parked_session``
-         Subscription row is persisted.
-      4. Hand-park the session row (mirror what the worker pool does
-         when it catches YieldToWorker — write parked_status + parked_state
-         carrying the event_key + tool_call_id).
-      5. Call :func:`fire_trigger` to simulate the trigger firing.
-      6. Assert:
-         * The Subscription row was consumed (deleted).
-         * The fire result reports ok=True with no error.
-         * The fake EventBus saw a publish on the parked event_key
-           carrying the ``{ok, fire_context, payload}`` envelope —
-           that publish is the resume contract for the parked session.
+    Step 4 hand-parks the session row, mirroring what the worker pool does when it
+    catches ``YieldToWorker`` (write parked_status + parked_state carrying the
+    event_key + tool_call_id). The fake EventBus saw a publish on the parked
+    event_key carrying the ``{ok, fire_context, payload}`` envelope; that publish
+    is the resume contract for the parked session.
     """
     # 1. Seed the trigger.
     trigger = await _seed_trigger(fake_storage_provider)

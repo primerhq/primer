@@ -1,13 +1,12 @@
-"""A trigger-fired run is ranked as the people who set it up, never as an internal admin (security review A-20).
+"""A trigger-fired run is ranked as the people who set it up, never as an internal admin.
 
-Before the fix every fired run carried ``PrincipalRef(type="trigger", role=None)`` and :func:`primer.authz._role_allows` waved
-the ``trigger`` type through every role floor. The triggers, agents and toolsets routers are open to ``role=user``, so an
-ordinary account could build an agent whose tools include ``system__create_toolset``, subscribe it to a trigger, fire it, and
-have the run create a stdio MCP toolset (a command on the host).
-
-These tests drive the real fresh-session subscribers, read the session row they create, and hand that row's ``initiated_by``
-to a :class:`ToolExecutionManager` holding the real system toolset, the way the worker's executor builder does
-(``primer/worker/executor_builders.py``). The run calls ``system__create_toolset`` with a stdio toolset.
+Every fired run carries the subscription owner's identity, so a run never
+outranks the person whose trigger it is. These tests drive the real
+fresh-session subscribers, read the session row they create, and hand that
+row's ``initiated_by`` to a :class:`ToolExecutionManager` holding the real
+system toolset, the way the worker's executor builder does
+(``primer/worker/executor_builders.py``). The run calls ``system__create_toolset``
+with a stdio toolset.
 """
 
 from __future__ import annotations
@@ -56,7 +55,7 @@ async def _seed(sp, *, kind: str, target_id: str, trigger_owner, sub_owner) -> S
     """Write the trigger and subscription rows as stored documents; ``None`` owner = a row saved before owners were recorded."""
     now = datetime.now(timezone.utc).isoformat()
     # Access as migration 26 leaves it: the trigger's owner owns it, and shared it full with the subscription's owner (subscribing needs
-    # full on the trigger, access-control P3 Task 4), so the rank question these tests ask is the one that decides.
+    # full on the trigger), so the rank question these tests ask is the one that decides.
     access = (
         Access(owners=[trigger_owner.id], grants={sub_owner.id: "full"} if sub_owner is not None else {})
         if trigger_owner is not None else Access()
@@ -195,7 +194,7 @@ async def test_an_admin_owned_trigger_run_still_creates_a_stdio_toolset(fake_sto
 
 @both_kinds
 async def test_a_legacy_ownerless_trigger_run_is_refused(fake_storage_provider, deps, seeded_workspace, target):
-    """Since access-control P3 Task 4 an ownerless subscription (migration 26 gives every legacy one its trigger's owner) never fires:
+    """An ownerless subscription (migration 26 gives every legacy one its trigger's owner) never fires:
     no session is made, so its run cannot reach an admin-only tool."""
     kind, target_id = target
     sub = await _seed(fake_storage_provider, kind=kind, target_id=target_id, trigger_owner=None, sub_owner=None)

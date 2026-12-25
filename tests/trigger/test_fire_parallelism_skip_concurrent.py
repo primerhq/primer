@@ -1,10 +1,12 @@
-"""Review 2026-11-23 6.8: a parallelism='skip' fire is check-then-act, and the webhook path has no claim between the check and the create.
+"""A parallelism='skip' fire is check-then-act, and the webhook path has no claim between the check and the create.
 
-Every webhook POST drives ``fire_trigger`` from its own background task (``primer/api/routers/webhooks.py``): N concurrent deliveries of one trigger are N concurrent fires, and nothing upstream serializes them (the claim engine serializes only claim-DRIVEN fires, which webhook fires are not). Each ``parallelism='skip'`` fire reads "is a live session in flight for this subscription?" and creates one if it finds none. Concurrent passes that all read "no live session" before any of them has created all create: N sessions, the skip gate void.
-
-This test drives ``fire_trigger`` the way the endpoint does (concurrent calls, no claim) and opens the TOCTOU window the in-memory fakes never open on their own (they never suspend on a read): the busy check is wrapped so it awaits one loop turn after its read (``asyncio.sleep(0)``), the same suspension every real storage round-trip provides, letting every concurrent pass pass the check before the first creates.
-
-Old behaviour: 5 fires -> 5 sessions. Fixed: the check and the create run under one per-trigger lock, so the later fires see the first session and skip.
+Every webhook POST drives ``fire_trigger`` from its own background task
+(``primer/api/routers/webhooks.py``), so N concurrent deliveries are N
+concurrent fires and nothing serializes them. This test opens the TOCTOU
+window the in-memory fakes never open: the busy check is wrapped so it
+awaits one loop turn after its read (``asyncio.sleep(0)``). The check and
+the create run under one per-trigger lock, so the later fires see the first
+session and skip.
 """
 
 from __future__ import annotations
@@ -108,7 +110,7 @@ async def test_concurrent_webhook_fires_start_exactly_one_session_for_a_skip_sub
 
 
 # ---------------------------------------------------------------------------
-# Round 1 (review 2026-11-23 lane J): M1
+# Round 1: M1
 # ---------------------------------------------------------------------------
 
 

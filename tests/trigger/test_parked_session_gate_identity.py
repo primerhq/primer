@@ -1,10 +1,11 @@
 """A ``parked_session`` subscription wakes the park that created it, not a later park that reuses the raw tool_call_id.
 
-A provider repeats its ``tool_call_id`` across rounds. ``subscribe_to_trigger`` stamps its Subscription with the session and that raw id and parks
-with ``resume_metadata["subscription_id"]``; the dispatcher only compared the raw id with the parked state's, so a subscription left behind by an
-earlier round (the yield timed out or was skipped and the row stayed) fired onto whatever LATER park reused the id: an approval gate received the
-trigger's result as its decision (console review C-033, ticket 01a11f52-9d98). The dispatcher now also requires the park's own yield to carry this
-subscription's id; a subscription for any other park is orphaned: skipped (``skipped_session_unparked``) and deleted, nothing published.
+A provider repeats its ``tool_call_id`` across rounds. ``subscribe_to_trigger``
+stamps its Subscription with the session and that raw id and parks with
+``resume_metadata["subscription_id"]``; the dispatcher also requires the
+park's own yield to carry this subscription's id. A subscription for any other
+park is orphaned: skipped (``skipped_session_unparked``) and deleted, nothing
+published.
 """
 
 from __future__ import annotations
@@ -25,8 +26,7 @@ from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing dispatch rather than ownership.
+# A platform-owned subscription: these tests keep testing dispatch rather than ownership.
 _PLATFORM = PrincipalRef.system()
 
 SESSION = "s-gate-id"
@@ -138,8 +138,9 @@ class _FlippingBus(_Bus):
 
 @pytest.mark.asyncio
 async def test_a_park_in_flight_on_the_old_shared_trigger_key_is_still_woken_by_the_dispatcher():
-    """Back-compat of the session-scoped trigger key (ticket 01a1208d, #702 review N-g): a park written by an earlier build stored ``trigger:tr-1``; the dispatcher
-    publishes the key the PARK stored, so the subscription still wakes it, through the real flip, and nothing needs a migration."""
+    """Back-compat of the session-scoped trigger key: a park written by an earlier build stored ``trigger:tr-1``;
+    the dispatcher publishes the key the PARK stored, so the subscription still wakes it, through the real flip,
+    and nothing needs a migration."""
     sp = _FakeStorageProvider()
     sessions = sp.get_storage(WorkspaceSession)
     await sessions.create(_session(_trigger_park("sb-old")))

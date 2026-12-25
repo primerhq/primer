@@ -1,16 +1,11 @@
-"""Review 2026-11-23 6.10: the hold depended on one volatile NOTIFY; a lost wake held the caller to the full timeout.
+"""The hold re-checks the session ROW on a bounded poll, so a lost NOTIFY does not hold the caller to the full timeout.
 
 The hold's bus subscription is the fast path, but a completion NOTIFY is
 volatile (a Postgres NOTIFY published while the process is not listening,
-or a dropped queue entry, never arrives). The session ROW is the durable
-state: the hold now re-checks the pending rows on a bounded poll, so a
-lost NOTIFY is noticed within one poll interval instead of waiting the
-caller's full wait_timeout and answering as a timeout.
-
-This test publishes NOTHING on the bus (the lost NOTIFY): the row alone
-carries the terminal. Old behaviour: the hold waits the full wait_timeout
-and returns ``timed_out=True``. The bus fast path stays covered by
-``tests/trigger/test_hold.py`` (event arrives -> the hold releases on it).
+or a dropped queue entry, never arrives). This test publishes NOTHING on the
+bus (the lost NOTIFY): the row alone carries the terminal, and the hold
+notices it within one poll interval. The bus fast path is covered by
+``tests/trigger/test_hold.py``.
 """
 
 from __future__ import annotations
@@ -112,7 +107,7 @@ async def test_a_lost_notify_is_caught_by_the_row_poll(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Round 1 (review 2026-11-23 lane J): I3, I4
+# Round 1: I3, I4
 # ---------------------------------------------------------------------------
 
 
@@ -240,12 +235,9 @@ async def test_one_failed_poll_read_does_not_abort_the_hold(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# X2.1 (J minor M3): the poll treated only ENDED as finished, but the bus's
-# ``:terminal`` announcement is a TURN boundary, and
-# ``primer/session/dispatch.py::_publish_terminal`` can carry it with a
-# non-ENDED status - WAITING (a turn that completed, or rested after a
-# transport failure) or PAUSED (a pause that landed while the turn ran). A
-# lost NOTIFY on such a boundary left the hold waiting the full timeout.
+# The bus's ``:terminal`` announcement is a TURN boundary and can carry a
+# non-ENDED status (WAITING, PAUSED). A lost NOTIFY on such a boundary left
+# the hold waiting the full timeout; the row poll must catch it.
 # ---------------------------------------------------------------------------
 
 
@@ -366,14 +358,10 @@ async def test_an_existing_idle_session_is_not_completed_by_its_pre_fire_waiting
 
 
 # ---------------------------------------------------------------------------
-# X2.1 round 2: the fresh-row arm completed the hold on ANY WAITING/
-# PAUSED boundary of a row born around the fire - including a boundary the
-# fired turn never reached (a user append or a pause that ran during the
-# fired turn). The arm is now gated on the fired turn itself: the boundary's
-# turn_no must be exactly one past the row's turn_no AT FIRE TIME. (A failed
-# fired turn or a park does not bump turn_no, so their lost-NOTIFY
-# boundaries degrade to the wait cap on this row-only path; the bus fast
-# path is unaffected.)
+# The fresh-row arm completed the hold on ANY WAITING/PAUSED boundary of a
+# row born around the fire - including one the fired turn never reached. The
+# arm is gated on the fired turn itself: the boundary's turn_no must be
+# exactly one past the row's turn_no AT FIRE TIME.
 # ---------------------------------------------------------------------------
 
 

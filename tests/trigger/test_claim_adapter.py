@@ -1,4 +1,4 @@
-"""TriggerClaimAdapter — Spec §12.3.
+"""TriggerClaimAdapter.
 
 Covers the unit-level surface: kind/entity_table, the eligibility SQL
 predicate, and the on_release advancement logic for both delayed and

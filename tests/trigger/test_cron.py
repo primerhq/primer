@@ -1,4 +1,4 @@
-"""Cron helpers — Spec §4.2, §8."""
+"""Cron helpers."""
 
 from __future__ import annotations
 from datetime import datetime, timezone, timedelta

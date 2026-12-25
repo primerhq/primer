@@ -1,4 +1,4 @@
-"""Delayed source — Spec §4.1."""
+"""Delayed source."""
 
 from __future__ import annotations
 

@@ -1,13 +1,13 @@
-"""Every external door names the person when it calls the trigger service (access-control plan P3 Task 4, lead review).
+"""Every external door names the person when it calls the trigger service.
 
-``primer.trigger.service`` gates a trigger on ``person`` and treats ``person=None`` as an internal (platform) call that is not
-gated. So a REST route or a tool that forgets ``person=`` silently skips the access check; three channel-binding tools did.
-This static test parses every module under ``primer/api`` and ``primer/toolset`` and fails on any call to a gated service
-function that does not pass ``person=`` by keyword (a ``**kwargs`` spread does not count: the check must be visible).
+``primer.trigger.service`` gates a trigger on ``person`` and treats
+``person=None`` as an internal call that is not gated. This static test parses
+every module under ``primer/api`` and ``primer/toolset`` and fails on any call
+to a gated service function that does not pass ``person=`` by keyword.
 
-The allowlist names the only doors that may call without a person: token-authenticated routes, where the URL's token is the
-credential and there is no signed-in person. Today the webhook routes call only ``get_trigger_by_webhook_token``, which takes no
-person, so the allowlist is empty; an entry that no call matches fails too, so it cannot outlive its reason.
+The allowlist names the only doors that may call without a person:
+token-authenticated routes, where the URL's token is the credential. An entry
+that no call matches fails too, so it cannot outlive its reason.
 """
 
 from __future__ import annotations

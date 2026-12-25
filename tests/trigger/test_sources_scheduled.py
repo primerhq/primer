@@ -1,4 +1,4 @@
-"""Scheduled (cron) source — Spec §4.2, §8."""
+"""Scheduled (cron) source."""
 
 from __future__ import annotations
 

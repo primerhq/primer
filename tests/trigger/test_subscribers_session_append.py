@@ -125,9 +125,10 @@ async def test_absent_workspace_registry_fails_loudly():
 
 # ---- the real routing, not a stubbed deliver_steer --------------------------------------------------------------
 #
-# The stubbed tests above only see what the dispatcher PASSES to deliver_steer. A mutant that hard-coded `parallelism="queue"` there left
-# them green while the docs say a skip subscription skips a busy target. These run the real `deliver_steer` over a real busy row: the
-# outcome is decided by what is stored, so the subscription's own `parallelism` is the only thing that can make the two cases differ.
+# The stubbed tests above only see what the dispatcher PASSES to deliver_steer.
+# These run the real `deliver_steer` over a real busy row: the outcome is
+# decided by what is stored, so the subscription's own `parallelism` is the
+# only thing that can make the two cases differ.
 
 
 async def _busy_target(sp, **row_fields):
