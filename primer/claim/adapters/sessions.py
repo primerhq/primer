@@ -43,12 +43,8 @@ class SessionClaimAdapter(ClaimAdapter):
         self._storage = session_storage
         # A park on a round of jobs lists the gates of the jobs already waiting (primer.session.task_gates).
         self._task_storage = task_storage
-        # 01a068ea: a workspace's I/O handle is resolved per-session (each
-        # session belongs to its own workspace), so this adapter -- a
-        # process-wide singleton spanning every workspace -- needs the
-        # REGISTRY, not one fixed WorkspaceIO. Resolved lazily in
-        # _write_terminal_record, mirroring
-        # WorkerPool._load_workspace_for_persist's own per-call resolution.
+        # A workspace's I/O handle is per session, so this process-wide adapter needs the REGISTRY, not one fixed
+        # WorkspaceIO; it is resolved lazily in ``_write_terminal_record``.
         self._workspace_registry = workspace_registry
         self._event_bus = event_bus
 
@@ -76,21 +72,11 @@ class SessionClaimAdapter(ClaimAdapter):
         return row.parked_status != "resumable" or not getattr(row, "priority_revision", 0) or row.priority == priority
 
     def eligibility_sql(self, *, schema: str | None = None) -> str:
-        # parked_status lives inside the entity's JSONB ``data`` column, not as
-        # a top-level column. Use the JSONB accessor (matching the trigger
-        # adapter); ``e.parked_status`` raises UndefinedColumnError on
-        # Postgres and breaks the claim loop so no session ever runs.
-        #
-        # Admit two states:
-        #   * parked_status IS NULL  -> a normal, never-parked session.
-        #   * parked_status='resumable' -> a parked session the resume event
-        #     has flipped; its lease was re-armed by engine.mark_resumable.
-        # A 'parked' row is excluded so a parked session is not claimable. The
-        # park branch also drops the lease (primer/session/dispatch.py), but a
-        # lease can be armed on a parked row anyway (boot recovery re-arms every
-        # RUNNING session, and a park does not change the status), so this
-        # filter, and its twin is_eligible on the in-memory engine, is what
-        # keeps a parked session from running a fresh turn over its park.
+        # ``parked_status`` lives in the entity's JSONB ``data``, so use the JSONB accessor: ``e.parked_status`` raises
+        # UndefinedColumnError on Postgres and breaks the claim loop. Admit NULL (never parked) and 'resumable' (flipped
+        # by the resume event, lease re-armed by mark_resumable), not 'parked'. A lease can be armed on a parked row
+        # anyway (boot recovery re-arms every RUNNING session, and a park does not change the status), so this filter
+        # and its in-memory twin ``is_eligible`` keep a parked session from running a fresh turn over its park.
         return (
             "e.data->>'parked_status' IS NULL "
             "OR e.data->>'parked_status' = 'resumable'"
@@ -109,17 +95,11 @@ class SessionClaimAdapter(ClaimAdapter):
         return session.parked_status is None or session.parked_status == "resumable"
 
     def entity_indexes(self, qualified_table: str) -> list[str]:
-        # parked_status / parked_event_key / parked_event_keys all live inside
-        # the JSONB ``data`` column, so Postgres needs expression indexes to
-        # avoid sequential scans on the hot park paths:
-        #   * the partial btree on parked_status backs the claim-eligibility
-        #     filter (runs every claim cycle) and the listener's status guard;
-        #   * the partial btree on parked_event_key backs the listener's
-        #     primary keyed lookup (runs for every bus event);
-        #   * the GIN on parked_event_keys backs the multi-event membership
-        #     fallback (``Op.CONTAINS`` -> the jsonb ``?`` operator).
-        # All are partial / IF NOT EXISTS so they cost nothing on unparked
-        # rows and are safe to create repeatedly and race with peers.
+        # These fields live in JSONB ``data``, so the hot park paths need expression indexes: a partial btree on
+        # parked_status (claim eligibility every cycle, the listener's status guard), one on parked_event_key (the
+        # listener's keyed lookup, every bus event) and a GIN on parked_event_keys (the multi-event fallback,
+        # ``Op.CONTAINS`` -> jsonb ``?``). All partial and IF NOT EXISTS: free on unparked rows and safe to race with
+        # peers.
         return [
             f"CREATE INDEX IF NOT EXISTS idx_sessions_parked_status "
             f"ON {qualified_table} ((data->>'parked_status')) "
@@ -132,24 +112,11 @@ class SessionClaimAdapter(ClaimAdapter):
         ]
 
     async def on_claim(self, conn, lease: Lease) -> None:
-        """Stamp the claiming worker onto the row at claim time.
+        """Stamp the claiming worker on the row (``last_worker_id``) at claim time, not at release, so a first turn in
+        flight already shows its worker; a re-claim overwrites it and releases keep it.
 
-        ``last_worker_id`` is the last worker that claimed and processed a
-        turn of this session. Stamping it at the claim (not at the release)
-        is what makes a first turn in flight visible: the session list's
-        worker column and ``GET /v1/sessions?worker_id=`` already show the
-        claiming worker while the turn runs, and a re-claim by another
-        worker overwrites the stamp (last toucher wins). The releases no
-        longer clear it, so the stamp persists across the lease drop.
-
-        One field-scoped ``patch_if`` of ``last_worker_id`` only, fenced on
-        the immutable ``workspace_id`` (the release branches' fence for a
-        write that carries no counter): it applies whenever the row exists
-        and puts back no field another writer moved. A gone row is nothing
-        to stamp (the turn will read it missing and drop the lease); a fence
-        rejected twice fails the claim, as the release's fence would. An
-        adapter with no storage stamps nothing: the lease stays claimable,
-        as every other no-storage adapter behaviour does.
+        One field-scoped ``patch_if`` of that field only, fenced on the immutable ``workspace_id``. A gone row is
+        nothing to stamp; a fence rejected twice fails the claim; an adapter with no storage stamps nothing.
         """
         if self._storage is None:
             return
@@ -184,20 +151,15 @@ class SessionClaimAdapter(ClaimAdapter):
     async def on_release(self, conn, entity_id: str, *, outcome: ReleaseOutcome) -> None:
         """Write the fields the release owns, and nothing else.
 
-        Every branch is ONE field-scoped ``Storage.patch_if`` of only its own fields (the park columns,
-        ``pending_park``, and on a successful turn ``turn_no`` / ``last_turn_at``; the claim-time ``last_worker_id`` stamp
-        is not cleared here). It never writes
-        ``turn_status``, ``status``, the cursor or the request flags, and it writes ``last_seq`` only to
-        ADVANCE it past the failure marker it appends (``_write_terminal_record``): a whole-document
-        ``update`` from the row read here used to put back whatever a concurrent writer (a ``wake_session``
-        steer) committed between the read and the write, so its ``turn_status="claimable"`` and its
-        ``last_seq`` regressed and the next turn's writer reused a seq.
+        Every branch is ONE field-scoped ``Storage.patch_if`` of its own fields (the park columns, ``pending_park``, and
+        ``turn_no`` / ``last_turn_at`` on a successful turn). It never writes ``turn_status``, ``status``, the cursor or
+        the request flags, and ``last_seq`` only ADVANCES past the failure marker it appends: a whole-document update
+        would write back over a concurrent writer (a steer), regressing ``turn_status`` and ``last_seq`` so the next
+        writer reused a seq.
 
-        ``turn_no`` is a counter, so its bump is fenced on the value READ (``raw_generation``): it applies
-        exactly once. A branch that writes no counter fences on ``workspace_id``, which never changes, so it
-        applies whenever the row exists. A rejected fence means the row changed under the release: it is
-        re-read and the write retried once; a second rejection raises, so the release (and its transaction)
-        fails and is retried by a later claim instead of bumping from a value that is no longer current.
+        The ``turn_no`` bump is fenced on the value READ (``raw_generation``), so it applies exactly once; a branch with
+        no counter fences on ``workspace_id``. A rejected fence means the row changed: re-read and retry once, and a
+        second rejection raises, so the release (and its transaction) fails and a later claim retries it.
         """
         if self._storage is None:
             raise RuntimeError(
@@ -207,15 +169,10 @@ class SessionClaimAdapter(ClaimAdapter):
         if sess is None:
             return
 
-        # Park branch: the turn hit a yielding tool. Write the park columns;
-        # do NOT bump turn_no (a park is not a completed turn). The engine
-        # drops the lease (drop_lease=True), so the parked row has no lease
-        # and is not re-claimed until the resume event re-arms it via
-        # engine.mark_resumable. The claim-time worker stamp is not cleared:
-        # the parked session still shows the worker that ran its turn. The
-        # park arm stashed this park on the row (``pending_park``) before the
-        # release so one that rolls back does not lose it; this transaction
-        # writes the columns and clears the stash together.
+        # Park branch: the turn hit a yielding tool. Write the park columns and do NOT bump turn_no (a park is not a
+        # completed turn). The engine drops the lease, so nothing claims the row until the resume event re-arms it. The
+        # park was stashed on the row (``pending_park``) before the release, so a rolled-back release does not lose it;
+        # this transaction writes the columns and clears the stash together.
         if outcome.park is not None:
             p = outcome.park
             strict_batches = strict_batches_referenced_by_park(p.parked_state)
@@ -245,14 +202,9 @@ class SessionClaimAdapter(ClaimAdapter):
                 await project_task_gates(self._storage, self._task_storage, entity_id, conn=conn)
             return
 
-        # Preserve-park branch: the operator paused a resumable session (the
-        # pause_requested gate in pool.py / run_one_session_turn). Drop the
-        # lease but leave the park columns (parked_status stays 'resumable',
-        # parked_state intact) so a later /resume can replay the hook. The
-        # pause completion still counts as a turn, so bump turn_no /
-        # last_turn_at on success, mirroring the non-park branch; a failed
-        # one writes nothing at all (nothing else is owned here). A job is
-        # matched to its turn by turn_no, so a park with jobs does not bump it.
+        # Preserve-park: the operator paused a resumable session. Drop the lease but keep the park columns, so a later
+        # /resume can replay the hook. The pause completion counts as a turn, so bump turn_no / last_turn_at on success
+        # (a failed one writes nothing), EXCEPT for a park with jobs: a job is matched to its turn by turn_no.
         if outcome.preserve_park:
             if outcome.success:
                 # A pause may overtake recovery of a park whose first release rolled back. The pause wins, so its
@@ -262,13 +214,10 @@ class SessionClaimAdapter(ClaimAdapter):
                 )
             return
 
-        # Non-park release: clear any park columns. Only bump turn_no /
-        # stamp last_turn_at when a turn actually ran (outcome.success).
-        # A failed release (reclaim, executor build failure, executor crash)
-        # must leave the counters untouched so the next claim sees the same
-        # turn.
-        # A round's jobs write a phase on an idle row, also between a Stop's clear and this release. The
-        # transaction that takes the park takes the phase, so no job can write it again.
+        # Non-park release: clear any park columns. Bump turn_no / stamp last_turn_at only when a turn ran
+        # (outcome.success), so a failed release leaves the next claim the same turn. A round's jobs write a phase on an
+        # idle row, also between a Stop's clear and this release: the transaction that takes the park takes the phase,
+        # so no job can write it again.
         phase = ("agent_phase", "agent_phase_turn_no", "agent_phase_stamped_at") if park_has_jobs(sess.parked_state) else ()
         written = await self._patch_owned(entity_id, sess, conn, {
             **dict.fromkeys(phase),
@@ -294,19 +243,17 @@ class SessionClaimAdapter(ClaimAdapter):
             await self._write_terminal_record(written, outcome, conn)
 
     async def _repark_carrying_replies(self, entity_id: str, sess, conn, owned: dict, park) -> None:
-        """The park branch of a graph re-park (GR-3) and of every park of a round of jobs: the new park, plus every reply accepted
-        while the resume ran. A round whose row holds a Stop is parked ``resumable``, so that the Stop ends it.
+        """The park branch of a graph re-park, and of every park of a round of jobs: the new park plus every reply
+        accepted while the resume ran. A round whose row holds a Stop is parked ``resumable``, so the Stop ends it.
 
-        A multi-event row takes a reply to another of its keys while ``resumable`` (``durably_mark_session_resumable``), so one can land
-        while the resume runs, into ``resume_event_payloads``. Writing the new ``parked_state`` whole erased it, and the dropped lease left
-        nothing to run it. Every entry the resume did NOT read (``park.drained_reply_keys``) whose key the new park still waits on is
-        carried onto it, and the row is ``resumable`` (the pool re-arms its lease after the release). An entry the resume read is never
-        carried, even when a node re-parks under the same key: that answer was given to the previous question. A park with jobs keeps
-        every unread entry: its new park names only its own keys, and the jobs' keys are listed after it is written.
+        A multi-event row accepts a reply to another key while ``resumable``, so one can land during the resume; writing
+        ``parked_state`` whole would erase it. Every entry the resume did NOT read (``park.drained_reply_keys``) whose
+        key the new park still waits on is carried, and the row is ``resumable``. An entry the resume read is never
+        carried, even when a node re-parks under the same key: it answered the previous question. A park with jobs keeps
+        every unread entry, since the jobs' keys are listed after it is written.
 
-        Fenced on the last reply the read saw (``parked_state.resume_event_key``): every reply that lands writes its own key there, and a
-        multi-event park takes one reply per key, so a reply that lands between this read and the write fails the fence; the row is
-        re-read and the write retried once. A second rejection raises, as ``_patch_owned`` does.
+        Fenced on the last reply the read saw (``parked_state.resume_event_key``): a reply landing between the read and
+        the write fails the fence; the row is re-read and the write retried once, and a second rejection raises.
         """
         keys = set(park.parked_event_keys or [park.parked_event_key])
         round_of_jobs = is_tool_wait_park(park.parked_state)
@@ -427,15 +374,12 @@ class SessionClaimAdapter(ClaimAdapter):
     ) -> None:
         """Append a synthetic error-kind SessionMessageRecord to messages.jsonl.
 
-        The record's seq is RESERVED on the row first, through the release's own ``conn`` (a separate connection would wait on the row
-        lock this transaction holds): the next writer on the row, seeded from ``last_seq``, would otherwise put its record at the seq
-        this one took (ticket 01a11cd8).
+        Its seq is RESERVED on the row first, through the release's own ``conn`` (another connection would wait on the
+        row lock this transaction holds), so the next writer cannot take it.
 
-        NOT covered: the reservation is part of the release transaction, the APPEND below is not (a workspace write), and the pool
-        bounds a release (the lease TTL minus a heartbeat, about 20 s) below the writer's bound (``_WRITE_TIMEOUT_S``, 30 s). A slow
-        workspace lets the bound cancel the release: the transaction ROLLS BACK, the reservation with it, while the marker can still
-        land at the seq it took, and the next writer repeats that seq (ticket 01a11d16). Writing the marker after the commit, with
-        its own committed reservation, is the alternative.
+        NOT covered: the append is a workspace write outside the transaction, and the release bound (about 20 s at the
+        defaults) is below the writer's (``_WRITE_TIMEOUT_S``, 30 s). A slow workspace can roll the reservation back
+        while the record still lands, and the next writer repeats that seq.
         """
         from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
         from primer.session.persistence import WorkspaceMessageWriter
@@ -446,10 +390,9 @@ class SessionClaimAdapter(ClaimAdapter):
                 session.workspace_id,
             )
         except WorkspaceRefusedError as refused:
-            # The deployment refuses this workspace (ticket 01a1072f), and the record would be written INTO it:
-            # there is nowhere durable to put it. Raising here fails the release transaction, so the lease would
-            # not drop and the session would be re-claimed at expiry. The turn paths that know a refusal
-            # (dispatch, the pool) hand the lease back without this release; this covers any other exit.
+            # The deployment refuses this workspace and the record would be written INTO it. Raising fails the release
+            # transaction, so the lease would not drop and the session would be re-claimed at expiry. The turn paths
+            # that know a refusal hand the lease back without this release; this covers any other exit.
             logger.warning(
                 "on_release: session %s: its workspace %s cannot be used now (%s), so the failure record "
                 "(%s) was not written", session.id, session.workspace_id, refused.message,
@@ -476,18 +419,14 @@ class SessionClaimAdapter(ClaimAdapter):
         writer = WorkspaceMessageWriter(
             workspace_io=workspace_io,
             session_id=session.id,
-            # 01a068ea: seed past the row's existing history. The default
-            # start_seq=0 landed this record at seq=1, silently OVERWRITING
-            # whatever real message already held that seq on any session
-            # that errors out after messages exist (pool.py:596's pattern).
+            # Seed past the row's existing history: a default ``start_seq=0`` lands this record at seq 1 and overwrites
+            # whatever message holds that seq.
             start_seq=reserved - 1,
         )
         new_seq = await writer.append(record)
         await writer.flush()
-        # 01a068ea: a durable-but-unticked write is invisible to a live
-        # client until its next poll -- same advisory doctrine as every
-        # other tick publish in this codebase (best-effort, never fails
-        # the write it's reporting on).
+        # A durable write that is not ticked is invisible to a live client until its next poll. Best effort, like every
+        # tick publish: it never fails the write it reports.
         if self._event_bus is not None:
             try:
                 await self._event_bus.publish(

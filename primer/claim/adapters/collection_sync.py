@@ -1,16 +1,10 @@
-"""CollectionSyncClaimAdapter -- scheduled sync of git-backed collections (spec 3.2).
+"""CollectionSyncClaimAdapter: scheduled sync of git-backed collections.
 
-The trigger pattern for a collection: the lease's ``next_attempt_at`` is set to the
-collection's ``next_fire_at`` when the lease is armed (creation with a schedule, the
-save that edits the schedule), and :meth:`on_release` advances ``next_fire_at`` one
-refresh period after every sync, so the next sync is claimable only at the next period
-and -- via the lease's requeue -- until then. The eligibility predicate is the single
-flight: one worker runs each due sync (spec 3.2), a row without a schedule (manual
-only) or without a source never fires, and a missing row is never eligible.
-
-On Postgres, the ``on_release`` advance runs inside the same transaction as the lease
-release, so the ``next_fire_at`` bump and the lease state stay in sync (as the trigger
-adapter's).
+Arming the lease (creation with a schedule, or the save that edits it) sets ``next_attempt_at`` to the collection's
+``next_fire_at``, and :meth:`on_release` advances ``next_fire_at`` one refresh period after every sync and requeues the
+lease until then. Eligibility is the single flight: one worker runs each due sync, a row without a schedule (manual
+only) or without a source never fires, and a missing row is never eligible. On Postgres the advance runs in the same
+transaction as the lease release.
 """
 
 from __future__ import annotations
@@ -34,9 +28,8 @@ class CollectionSyncClaimAdapter(ClaimAdapter):
         self._storage = storage
 
     def eligibility_sql(self, *, schema: str | None = None) -> str:
-        # ``source`` is a nested object in the row document (``data->'source'``);
-        # ``refresh_minutes`` null = manual only (spec 3.1), so its absence from the
-        # JSONB excludes the row. ``next_fire_at`` is top-level, as the trigger's.
+        # ``source`` is nested in the row document (``data->'source'``); a null or absent ``refresh_minutes`` means
+        # manual only, which excludes the row. ``next_fire_at`` is top-level, as the trigger's.
         return (
             "(e.data->'source'->>'refresh_minutes') IS NOT NULL "
             "AND e.data->>'next_fire_at' IS NOT NULL "
@@ -44,12 +37,10 @@ class CollectionSyncClaimAdapter(ClaimAdapter):
         )
 
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
-        """Mirrors :meth:`eligibility_sql` with ``now`` (the engine's clock) for ``now()``.
+        """Mirrors :meth:`eligibility_sql`, with ``now`` (the engine's clock) for ``now()``.
 
-        A missing row is not eligible (the claim query's inner join); with no storage
-        the lease stays claimable. A ``next_fire_at`` without a zone is read as UTC,
-        as the SQL cast reads it under a UTC session (the model normalises it on read
-        too).
+        A missing row is not eligible (the claim query's inner join); with no storage the lease stays claimable. A
+        ``next_fire_at`` without a zone is read as UTC, as the SQL cast reads it under a UTC session.
         """
         if self._storage is None:
             return True

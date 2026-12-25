@@ -1,10 +1,5 @@
-"""Factory that builds a :class:`ClaimEngine` matching the bus type.
-
-In-memory bus  → InMemoryClaimEngine  (single-process, zero-config).
-Any other bus  → PostgresClaimEngine  (distributed, Postgres-backed leases).
-
-Selection mirrors :class:`primer.coordinator.factory.CoordinatorFactory` so a
-single runtime-mode choice configures the whole stack consistently.
+"""Factory that builds the :class:`ClaimEngine` matching the bus type: an in-memory bus gets ``InMemoryClaimEngine``,
+any other bus ``PostgresClaimEngine``, as :class:`primer.coordinator.factory.CoordinatorFactory` selects.
 """
 
 from __future__ import annotations
@@ -33,25 +28,12 @@ class ClaimEngineFactory:
         event_bus: EventBus,
         workspace_registry: "WorkspaceRegistry | None" = None,
     ) -> "ClaimEngine":
-        """Build a ClaimEngine + the four standard adapters.
+        """Build a ClaimEngine and the four standard adapters.
 
-        The bus type drives the selection:
-        - :class:`~primer.bus.in_memory.InMemoryEventBus` → in-memory engine
-          (no Postgres pool required).
-        - Any other bus → :class:`~primer.claim.postgres.PostgresClaimEngine`
-          (requires ``storage_provider.pool`` and ``storage_provider.leases_table``).
-
-        Adapters are constructed here so callers do not need to know about the
-        individual adapter constructors.  Each adapter receives the
-        ``Storage[T]`` handle from *storage_provider*.
-
-        ``workspace_registry`` (01a068ea) activates
-        :class:`SessionClaimAdapter`'s terminal-error write: every real
-        caller already builds a registry for its own turn-execution path,
-        so this is always the SAME registry, not a second one. Optional
-        (``None`` degrades exactly like the pre-01a068ea default: no
-        terminal-error write) so callers that only exercise the
-        trigger adapter don't need one.
+        :class:`~primer.bus.in_memory.InMemoryEventBus` selects the in-memory engine (no pool needed); any other bus
+        selects :class:`~primer.claim.postgres.PostgresClaimEngine`, which requires ``storage_provider.pool`` and
+        ``storage_provider.leases_table``. ``workspace_registry`` turns on :class:`SessionClaimAdapter`'s terminal-error
+        write (pass the registry turns run with); ``None`` writes none.
         """
         from primer.claim.adapters.collection_sync import CollectionSyncClaimAdapter
         from primer.model.workspace_session import WorkspaceSession
@@ -88,13 +70,9 @@ class ClaimEngineFactory:
                 adapters=adapters,
             )
 
-        # 01a0518b (mixed-park wake seam, hazard-fix ruling): the engine
-        # itself never imports worker-layer code (durably_mark_session_
-        # resumable lives in primer.session.yields) - the factory closes
-        # over the session storage + this SAME engine and hands the
-        # engine only a plain callable, invoked strictly AFTER a
-        # release's own transaction commits (see PostReleaseWake's own
-        # docstring for why an adapter can't call this directly).
+        # The engine imports no worker code (``durably_mark_session_resumable`` is in primer.session.yields): the
+        # factory closes over the session storage and this SAME engine and hands it a plain callable, invoked strictly
+        # AFTER a release's transaction commits (see PostReleaseWake).
         session_storage = storage_provider.get_storage(WorkspaceSession)
         task_storage = storage_provider.get_storage(ToolCallTask)
 
