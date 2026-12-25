@@ -1,25 +1,8 @@
-"""The S3 artifact store: artifacts as objects in an S3 or S3-compatible (MinIO) bucket (plan 09, Task 9; design section 15.2).
+"""The S3 artifact store: one object per artifact at ``<prefix><id>`` in an S3 or S3-compatible (MinIO) bucket.
 
-Layout. Each artifact is one object at ``<prefix><artifact id>``: the bytes are its body, the MIME type its ``Content-Type``, and the filename its
-``filename`` user metadata, percent-encoded (``quote(filename, safe="")``) because S3 user metadata is ASCII only, and cut to fit S3's 2 KB
-metadata limit (:func:`filename_metadata`: the extension and the start of the name are kept); a put without a filename writes no metadata. Ids are backend ids (:mod:`primer.artifact.ids`); an id in any other format is never turned into a key, so ``get`` answers ``None``
-and ``delete`` does nothing for it, without a request.
-
-The extra. aiobotocore (the ``s3`` extra) is imported by :meth:`S3ArtifactStorage.initialize` only, never at module import: a core install imports
-this module (the factory builds the store object, which does no IO) and must not need the extra. The import-linter "core layers" contract keeps
-the core packages from importing this module at all.
-
-Credentials. Both keys or neither. With both, the client signs with them; with neither, botocore's ambient chain is used (environment, shared
-config files, the instance or pod role). Only the credentials: the endpoint and the region always come from the row (a blank region is
-``us-east-1``), never from ``AWS_ENDPOINT_URL_S3``, ``AWS_REGION`` or a profile. A half pair is refused when the store is built (:func:`s3_client_kwargs`), never completed from the
-ambient chain, and the REST route and the system tools refuse to store one (``primer/artifact/checks.py``). The keys are ``SecretStr`` on the row
-and reach botocore only through :func:`s3_client_kwargs`; this module never logs them.
-
-The client. One per store, opened by ``initialize`` inside an ``AsyncExitStack`` and closed by ``aclose``. A closed store stays closed: an
-operation on it raises, it never opens a client that nothing would close. An operation on a store that was not initialized initializes it.
-
-A put that does not complete (cancelled while its request is in flight, or failed in any way but one raised before a request was sent) never
-hands out its id, so the object it may have left is removed in the background once the request settles; ``aclose`` waits for those removals.
+aiobotocore (the ``s3`` extra) is imported only by ``initialize``. A row signs with both keys or neither (botocore's
+ambient chain); the endpoint and region come from the row alone; keys are never logged. A closed store stays closed. A
+put that does not complete hands out no id, and its object is removed in the background; ``aclose`` waits for that.
 """
 
 from __future__ import annotations
@@ -46,8 +29,8 @@ logger = logging.getLogger(__name__)
 #: The error codes S3 answers for a key that is not there (``NoSuchKey`` for a read, ``404`` / ``NotFound`` for a head).
 _MISSING_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
 _FILENAME_META = "filename"
-#: The longest ``filename`` metadata value a put writes. AWS caps the user metadata of an object at 2 KB, counted as the UTF-8 bytes of every key
-#: and value, and the filename is the only metadata a put writes; the value is ASCII (percent-encoded), so a character is a byte.
+#: Longest ``filename`` metadata value: AWS caps an object's user metadata at 2 KB of keys and values (the value is
+#: percent-encoded ASCII, so a character is a byte).
 FILENAME_METADATA_MAX = 2048 - len(_FILENAME_META)
 #: An extension longer than this once encoded is not kept when a filename is cut: it would leave next to nothing of the name.
 _KEPT_EXTENSION_MAX = 255
@@ -70,13 +53,11 @@ def s3_addressing_style(config: S3ArtifactConfig) -> Literal["auto", "path", "vi
 
 
 def s3_client_kwargs(config: S3ArtifactConfig) -> dict[str, Any]:
-    """The arguments of ``create_client("s3", ...)``: ``region_name`` (the row's, or :data:`DEFAULT_S3_REGION` when blank), ``endpoint_url``
-    only when set, and the two keys only when BOTH are set.
+    """The ``create_client("s3", ...)`` arguments. The row is the only source of region and endpoint: the environment
+    and profile never redirect it.
 
-    The row is the only source of where the client connects: the region never comes from the environment or a profile, and the client is
-    built with ``ignore_configured_endpoint_urls`` so ``AWS_ENDPOINT_URL_S3`` or a profile's ``endpoint_url`` never redirect a row that names
-    no endpoint. Only the CREDENTIALS of a row with neither key come from botocore's ambient chain. A half pair raises :class:`ConfigError`
-    (the text names the blank key, never a value): with one key dropped, botocore would sign with whatever ambient credentials the server has.
+    Only a row with neither key uses the ambient chain. A half pair raises :class:`ConfigError`, naming the blank key
+    and no value: botocore would otherwise sign with the server's own credentials.
     """
     missing = config.missing_key()
     if missing is not None:
@@ -91,12 +72,9 @@ def s3_client_kwargs(config: S3ArtifactConfig) -> dict[str, Any]:
 
 
 def filename_metadata(filename: str) -> str:
-    """The ``filename`` metadata value: the filename percent-encoded (``quote(filename, safe="")``; S3 user metadata is ASCII only), cut to
-    :data:`FILENAME_METADATA_MAX` so a long name never fails the put.
+    """The filename percent-encoded and cut to :data:`FILENAME_METADATA_MAX`, so a long name never fails a put.
 
-    A name that is too long keeps its extension (unless that alone is longer than :data:`_KEPT_EXTENSION_MAX` encoded) and as much of the
-    start of the name as fits; it is cut between characters, so an escape is never split and the value always decodes. The artifact then reads
-    back with the shortened name.
+    The extension is kept (unless longer than :data:`_KEPT_EXTENSION_MAX`), and a cut never splits an escape.
     """
     encoded = quote(filename, safe="")
     if len(encoded) <= FILENAME_METADATA_MAX:
@@ -123,9 +101,9 @@ def _error_code(exc: BaseException) -> str:
 
 
 def _never_sent(exc: BaseException) -> bool:
-    """True only for a put failure raised before any request was sent (no credentials, partial credentials, a parameter botocore refused):
-    the one kind of failure that proves nothing was stored. Any other may have come after the server stored the object, a ``ClientError``
-    included: botocore retries a timed-out attempt, and the retry can be refused after the first attempt stored it (the review of #899)."""
+    """True only for a failure raised before any request was sent, the one kind that proves nothing was stored: a
+    retried attempt can be refused after the first one stored the object.
+    """
     from botocore.exceptions import NoCredentialsError, ParamValidationError, PartialCredentialsError
 
     return isinstance(exc, (NoCredentialsError, PartialCredentialsError, ParamValidationError))
@@ -165,8 +143,9 @@ class S3ArtifactStorage(ArtifactStorage):
         return self._closed
 
     def serves(self, row: ArtifactStorageProvider) -> bool:
-        """True for an S3 row with this store's bucket, prefix, endpoint and region: the values that say where its objects are
-        (``S3ArtifactConfig.LOCATION_FIELDS``, the same definition the update check uses). New keys or another addressing style reach the same objects."""
+        """True for an S3 row with this store's bucket, prefix, endpoint and region (``LOCATION_FIELDS``). New keys or
+        another addressing style reach the same objects.
+        """
         if row.provider is not ArtifactStorageProviderType.S3:
             return False
         return row.config.location() == self._config.location()
@@ -234,8 +213,8 @@ class S3ArtifactStorage(ArtifactStorage):
         try:
             await asyncio.shield(write)
         except asyncio.CancelledError:
-            # The caller went away (a client that disconnected mid-upload). The request may still complete on the server, and no one will
-            # ever be handed this id: once it settles, remove what it may have written.
+            # The caller went away, but the request may still complete and no one will get this id: remove what it wrote
+            # once it settles.
             self._remove_when_settled(client, write, key)
             raise
         except Exception as exc:
@@ -297,8 +276,9 @@ class S3ArtifactStorage(ArtifactStorage):
         )
 
     async def exists(self, artifact_id: str) -> bool:
-        """Whether the object is there, by a metadata read (``HEAD``): nothing is downloaded. Missing reads as False, like :meth:`get` (including
-        the 403 a least-privilege policy answers for a missing key); an outage or a refused read is raised."""
+        """Whether the object is there, by ``HEAD``. Missing reads as False, like :meth:`get` (a least-privilege
+        policy's 403 included); an outage or a refused read is raised.
+        """
         key = self._key_or_none(artifact_id, "read")
         if key is None:
             return False
@@ -316,9 +296,9 @@ class S3ArtifactStorage(ArtifactStorage):
         return True
 
     async def _cannot_list(self, client: Any, key: str) -> bool:
-        """True when these credentials lack ``s3:ListBucket``: S3 then answers a read of a MISSING key with 403 AccessDenied instead of 404
-        (GX-12), the usual least-privilege artifact policy. With ListBucket a missing key answers 404, so a 403 is a real refusal (False).
-        A read refused outright still fails the probe, at the read of the object it has just written."""
+        """True when these credentials lack ``s3:ListBucket``, so S3 answers a MISSING key with 403 instead of 404;
+        otherwise a 403 is a real refusal.
+        """
         from botocore.exceptions import ClientError
 
         try:

@@ -38,15 +38,11 @@ async def set_active_artifact_store(
     *,
     probe: Probe | None = None,
 ) -> ActiveArtifactStorageConfig:
-    """Probe and select an existing provider for all new artifact writes.
+    """Probe a provider and select it for all new artifact writes.
 
-    The probe can take seconds (an S3 round trip), and the delete of a provider is refused only while it is the active one: a delete that runs
-    during the probe passes its own check. So the provider row is read again after the probe, and the selection is written with a
-    compare-and-set against the selection read BEFORE the probe (the G5 audit, G5-06). Either race lost is a 409 (``kind="conflict"``) and
-    leaves the selection as it was: ``artifact_store_deleted`` when the provider is gone, ``active_artifact_store_changed`` when another
-    selection was written meanwhile. A selection written meanwhile that names the SAME provider is no lost race: the store asked for is
-    the active one, and that row is the answer (the review of #869, F9). What is left is a window two statements wide: a delete whose active-store check ran before this
-    selection was written and whose row delete lands after the re-read.
+    The row is re-read after the probe and the selection is compare-and-set against the one read before it, so a delete
+    or another selection meanwhile is a 409 (the same provider selected is fine). A delete whose check ran before the
+    write can still slip in.
     """
     providers = storage_provider.get_storage(ArtifactStorageProvider)
     provider = await providers.get(provider_id)

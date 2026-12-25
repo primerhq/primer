@@ -13,10 +13,8 @@ from primer.model.provider import (
     ArtifactStorageProviderType,
 )
 
-#: Reserved id of the auto-seeded default provider (the DB backend), so chat media works with zero operator configuration. It is defined in
-#: ``primer.model.providers.artifact`` (a leaf module that imports nothing from ``primer.api``) because ``primer/artifact/checks.py`` reads it,
-#: ``primer.toolset.system`` imports that check, and ``primer.api`` imports ``primer.toolset.system``, so reading it from the registry was an import
-#: cycle. This module and ``primer.api.registries.artifact_storage_registry`` re-export the same object.
+#: Reserved id of the default (database) provider, defined in a leaf module so ``checks.py`` needs no ``primer.api``
+#: import (a cycle).
 from primer.model.providers.artifact import DEFAULT_ARTIFACT_PROVIDER_ID
 
 
@@ -51,21 +49,15 @@ _BUILDERS: dict[ArtifactStorageProviderType, Callable[[ArtifactStorageProvider, 
     ArtifactStorageProviderType.S3: _build_s3,
 }
 
-#: The kinds ``build_artifact_storage`` can construct: the keys of ``_BUILDERS``, so a kind is in this set exactly when it has a builder.
-#: Being buildable is not enough for the reserved default provider: it must stay ``db`` (``primer/artifact/checks.py``), because the routing
-#: store (``primer/artifact/routing.py``) reads every artifact without a location record from a direct database store, never through the row.
+#: The kinds that have a builder. The reserved default must still stay ``db`` (``primer/artifact/checks.py``).
 BUILDABLE_KINDS: frozenset[ArtifactStorageProviderType] = frozenset(_BUILDERS)
 
 
 def build_artifact_storage(
     row: ArtifactStorageProvider, *, storage_provider: StorageProvider,
 ) -> ArtifactStorage:
-    """Dispatch a provider row to the builder of its kind.
-
-    Every kind builds: ``DB``, ``FILESYSTEM`` and ``S3``. An ``S3`` row raises
-    ``ConfigError`` when the ``s3`` extra is not installed (naming the extra)
-    or when it carries one key without the other. A kind with no builder
-    raises ``ConfigError`` too.
+    """Build the store of a row's kind. An S3 row raises ``ConfigError`` without the ``s3`` extra or with one key only,
+    and a kind with no builder raises it too.
     """
     builder = _BUILDERS.get(row.provider)
     if builder is None:

@@ -1,20 +1,9 @@
-"""The filesystem artifact store: artifact files in a folder that every server pod mounts at the same path (plan 09, design section 15.2).
+"""The filesystem artifact store: ``<root>/<2 hex>/<2 hex>/<id>`` plus a ``<id>.json`` sidecar, in a folder every server
+pod mounts at the same path. Each file is written aside, synced and renamed, the bytes first.
 
-Layout. Each artifact is two files under ``<root>/<hex[0:2]>/<hex[2:4]>/``: the bytes at ``<id>`` and a UTF-8 JSON sidecar at ``<id>.json``
-(``{"mime_type", "filename", "size"}``). Each is written to a temporary file, synced and renamed into place, the bytes first, so a sidecar is never
-seen without its bytes.
-
-The root marker. Preparing a root (:func:`prepare_root`: on a create or an edit of the provider, and by a draft Test) creates the folder and writes
-``.primer-artifact-root`` in it. Every process requires the marker before it uses the store (:func:`check_root`, run by ``initialize``). A pod
-that lacks the shared volume finds either no folder or an empty folder on its own disk, refuses, and says to mount the volume: it never writes
-files that the other pods cannot read.
-
-Paths never leave the root. An id must match :data:`~primer.artifact.ids.BACKEND_ARTIFACT_ID_RE` before it is turned into a path (``get`` and
-``delete`` of any other id log a warning and do nothing), so it holds no separator, no ``..`` and cannot be absolute. Below the root, each shard
-folder must be a real folder (a symlink is refused) and must resolve inside the resolved root, and the two files are opened with ``O_NOFOLLOW``,
-so a planted link reads, writes and deletes nothing outside the root. The root itself may be a symlink (a mount reached through a link).
-
-Every file operation runs in a worker thread (``asyncio.to_thread``): a slow or hung volume never blocks the event loop.
+A root needs the ``.primer-artifact-root`` marker, so a pod without the shared volume refuses instead of writing to its
+own disk. Paths never leave the root: ids are validated, shard folders must be real and resolve inside it (the root
+itself may be a link) and files are opened with ``O_NOFOLLOW``. File work runs in a thread.
 """
 
 from __future__ import annotations
@@ -58,8 +47,7 @@ _PENDING_CLEANUPS: set[asyncio.Task[None]] = set()
 
 
 class UnsafeArtifactPath(ValueError):
-    """A path below the root that could lead outside it: a shard folder that is a link or a file, a folder that resolves elsewhere, or a file that
-    is a link or not a regular file."""
+    """A path below the root that could lead outside it: a link, a non-regular file, or a folder resolving elsewhere."""
 
 
 def _reason(exc: OSError) -> str:
@@ -140,11 +128,11 @@ def _holds_content(root: str) -> bool:
 
 
 def prepare_root(root: str) -> None:
-    """Make ``root`` usable: create it when missing, check that it takes a write, and write the marker when it has none.
+    """Create ``root`` when missing, check that it takes a write and add the marker (on create, on a new root and by
+    Test).
 
-    Run when a provider is created, when an edit changes its root, and by a draft Test of a new root. An existing folder that already holds
-    files and has no marker is refused (a typo guard: ``/``, ``/etc``, an application's data folder). Raises :class:`ConfigError` naming the
-    root.
+    A non-empty folder without the marker is refused, so ``/`` or a data folder is never taken over. Raises
+    :class:`ConfigError` naming the root.
     """
     _require_absolute(root)
     if os.path.lexists(root) and not os.path.isdir(root):
@@ -176,8 +164,8 @@ def _root_missing(root: str) -> ConfigError:
 
 
 def _marker_missing(root: str) -> ConfigError:
-    # It never says to save the provider again: a save prepared the root, which on a pod without the volume wrote the marker into the pod's own
-    # empty mount point (review of #890, item 5). An update that keeps the root now only checks it; a marker is written for a NEW root.
+    # The message never says to save the provider again: that could mark a pod's own empty mount point as the shared
+    # root.
     return ConfigError(
         f"artifact root {root!r} has no {ROOT_MARKER} marker in this process, so the shared artifact volume is not mounted here: mount the "
         "shared artifact volume at this path in every server pod (the API and every worker). A new store starts in a new or empty folder: "
@@ -194,10 +182,8 @@ def _require_marker(root: str) -> None:
 
 
 def check_root(root: str) -> None:
-    """Refuse a root this process cannot use: not absolute, missing, not a folder, never prepared (no marker), or not writable.
-
-    It creates nothing: a missing root or a missing marker means this process does not see the shared volume. Raises :class:`ConfigError`
-    naming the root.
+    """Refuse a root this process cannot use (not absolute, missing, no marker, or not writable) with
+    :class:`ConfigError`. It creates nothing.
     """
     _require_absolute(root)
     if not os.path.exists(root):
@@ -213,8 +199,9 @@ def _sidecar_of(path: Path) -> Path:
 
 
 def _shard_dir(root: str, path: Path, *, create: bool) -> Path | None:
-    """The folder that holds ``path``, checked: each shard folder below the root is a real folder, never a link, and the folder resolves inside
-    the resolved root. With ``create`` the shard folders are made; without it a missing one answers ``None`` (nothing is stored there)."""
+    """The checked folder of ``path``: every shard folder below the root is a real folder (never a link) and resolves
+    inside it. Without ``create`` a missing one is ``None``.
+    """
     current = Path(root)
     for part in path.parent.relative_to(root).parts:
         current = current / part
@@ -254,10 +241,11 @@ def _read_nofollow(path: Path) -> bytes:
 
 
 def _write_files(root: str, path: Path, data: bytes, sidecar: bytes) -> None:
-    """Write the bytes, then the sidecar. A sidecar that fails removes the bytes again.
+    """Write the bytes, then the sidecar; a failed sidecar removes the bytes.
 
-    The marker is checked first, on every put: ``initialize`` runs once per process and the store is cached, so a volume that went away later
-    would otherwise leave this process writing into the empty mount point on its own disk, where no other pod can read the files."""
+    The marker is checked on every put: the store is cached, so a volume that went away later would otherwise be written
+    into an empty mount point.
+    """
     _require_marker(root)
     _shard_dir(root, path, create=True)
     _write_atomic(path, data)
@@ -287,8 +275,9 @@ def _parse_sidecar(raw: bytes) -> tuple[str, str | None, int]:
 
 
 def _read_files(root: str, path: Path) -> ArtifactBlob | None:
-    """The stored blob, or ``None`` when the sidecar or the bytes are missing, when a path below the root is unsafe, when the sidecar cannot be
-    read, or when the bytes are not as long as the sidecar says (the last three logged). A damaged artifact is never served."""
+    """The blob, or ``None`` when a file is missing, unsafe or unreadable or the size disagrees with the sidecar: a
+    damaged artifact is never served.
+    """
     try:
         if _shard_dir(root, path, create=False) is None:
             return None
@@ -376,8 +365,8 @@ class FilesystemArtifactStorage(ArtifactStorage):
         try:
             await asyncio.shield(write)
         except asyncio.CancelledError:
-            # The caller went away (a client that disconnected mid-upload). The thread cannot be stopped and may still write both files, and no
-            # one will ever be handed this id: once the thread finishes, remove whatever it wrote.
+            # The caller went away and the thread cannot be stopped: once it finishes, remove what no one can ever ask
+            # for.
             write.add_done_callback(functools.partial(self._remove_after_cancel, path))
             raise
         return artifact_id

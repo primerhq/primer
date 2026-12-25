@@ -65,8 +65,8 @@ async def probe_artifact_provider(
 ) -> ArtifactProbeResult:
     """Build, initialize and round-trip a temporary object, leaving no bytes.
 
-    With ``prepare`` the row's location is prepared first (step ``prepare``: a filesystem root is created and given its marker), as a create
-    would. The draft Test passes it; the saved-row Test and the active-store selection do not, so they check what every process will find.
+    Only the draft Test passes ``prepare``; the saved-row Test and the active selection check what every process will
+    find.
     """
     builder = build or build_artifact_storage
     store: ArtifactStorage | None = None
