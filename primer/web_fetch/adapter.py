@@ -1,6 +1,4 @@
-"""WebFetchAdapter ABC + FetchedPage result + named exceptions + constants.
-
-Mirrors primer/web_search/adapter.py. Two named exception classes are the only
+"""WebFetchAdapter ABC + FetchedPage result + named exceptions + constants. Two named exception classes are the only
 signals the registry + service treat specially; anything else propagates.
 """
 
@@ -17,24 +15,16 @@ from primer.common.bounded_read import ACCEPT_ENCODING, UnsupportedContentEncodi
 from primer.model.except_ import PrimerError
 
 
-# Default output ceiling applied when the caller gives no max_chars/max_lines.
-# This is the ONLY bound on web-fetch output and it applies on every surface
-# (workspace agents, chats, MCP). Note: unlike workspace filesystem tools,
-# internal-toolset tool output is NOT spilled to a file by the large-result
-# handler (that envelope runs only on the WorkspaceTool dispatch path), so the
-# ceiling itself is what prevents a pathological page from flooding context.
-# A caller wanting more passes an explicit large max_chars; wanting less, a
-# smaller max_chars / max_lines.
+# Default output ceiling when the caller gives no max_chars/max_lines. The ONLY bound on web-fetch output, on every
+# surface; the ceiling itself prevents a pathological page from flooding context.
 DEFAULT_MAX_CHARS = 100 * 1024
 
-# Most bytes read from a remote provider's reply (review 7.5). The reply is read as a stream and stopped here, so a hostile or runaway page cannot be
-# held whole in memory. Far above DEFAULT_MAX_CHARS, so an explicit large max_chars still has its content; a JSON reply cut at the cap is not parseable,
-# so those adapters refuse it, and Jina's plain-markdown reply is cut and marked.
+# Most bytes read from a remote provider's reply, read as a stream and stopped here, so a runaway page cannot be held
+# whole in memory. Far above DEFAULT_MAX_CHARS.
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-# Below this many chars of extracted HTML content, the local adapter marks the
-# page is_thin (likely JS-rendered) so aggregated mode escalates to a JS-capable
-# provider.
+# Below this many chars of extracted HTML content the local adapter marks the page is_thin (likely JS-rendered) so
+# aggregated mode escalates to a JS-capable provider.
 THIN_CONTENT_THRESHOLD = 200
 
 
@@ -58,10 +48,8 @@ class CappedResponse:
 async def send_capped(
     client: httpx.AsyncClient, method: str, url: str, *, cap: int = MAX_RESPONSE_BYTES, **kwargs: Any,
 ) -> CappedResponse:
-    """Send a request and read the reply as a stream, stopping at ``cap`` decoded bytes (the shared body of every remote fetch and search adapter).
-
-    Raises ``httpx.HTTPError`` like ``client.request`` does, and for a reply it cannot bound (an unsupported ``Content-Encoding``) too, so the
-    adapters' transport handling covers it. Only the status and body are returned: the connection is released before this returns.
+    """Send a request and read the reply as a stream, stopping at ``cap`` decoded bytes (the shared body of every remote
+    fetch and search adapter). Raises ``httpx.HTTPError`` like ``client.request`` does.
     """
     headers = {"Accept-Encoding": ACCEPT_ENCODING, **(kwargs.pop("headers", None) or {})}
     request = client.build_request(method, url, headers=headers, **kwargs)

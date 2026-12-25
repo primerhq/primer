@@ -1,18 +1,6 @@
-"""DuckDuckGo-backed WebSearchAdapter.
-
-The previous implementation lived at primer.toolset.web.backends.ddg.
-This module is its successor; the only substantive changes are:
-
-* Inherits from :class:`primer.web_search.WebSearchAdapter` (an ABC)
-  instead of asserting the old structural protocol.
-* Constructor accepts a :class:`primer.model.web_search.DuckDuckGoConfig`
-  (the discriminator-bearing config row) instead of a raw ``region``
-  kwarg. The config carries no fields today; the constructor keeps
-  ``region`` as a private attribute defaulting to ``us-en`` for
-  consistency with the prior behaviour.
-* No changes to the actual DDG call path. ``ddgs`` library call is
-  still wrapped in :func:`asyncio.to_thread`; safe_search level
-  translation is unchanged.
+"""DuckDuckGo-backed WebSearchAdapter, successor of primer.toolset.web.backends.ddg. The ``ddgs`` library call is
+wrapped in
+:func:`asyncio.to_thread`; safe_search level translation is unchanged.
 """
 
 from __future__ import annotations

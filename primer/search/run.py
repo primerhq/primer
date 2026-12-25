@@ -1,21 +1,7 @@
-"""Shared entry point for running a collection's document search.
-
-Both the REST route ``POST /v1/collections/{id}/search`` and the agent
-tool ``system__search_collection`` need the *same* search semantics so a
-collection behaves identically however it is queried. That shared
-behaviour is:
-
-* when the collection's :attr:`Collection.search` block sets no
-  ``cross_encoder``, run a plain vector search; but
-* when it does, run the :class:`CollectionSearcher` pipeline
-  (``vector -> cross-encoder rerank``).
-
-Before this helper existed, both call sites called
-:meth:`VectorStore.search` directly and the per-collection ``search``
-config was stored but never applied at query time -- reranking was
-silently inert on the live read path. This module is the single place
-that wires the configured :class:`CrossEncoder` in and runs the
-orchestrator, so the two call sites cannot drift.
+"""Shared entry point for running a collection's document search: the REST route ``POST /v1/collections/{id}/search``
+and the agent tool ``system__search_collection`` run the same semantics. A collection whose
+:attr:`Collection.search` block sets no ``cross_encoder`` runs a plain vector search; one that does runs the
+:class:`CollectionSearcher` pipeline.
 """
 
 from __future__ import annotations
@@ -34,11 +20,8 @@ if TYPE_CHECKING:
 
 
 class _CrossEncoderResolver(Protocol):
-    """Minimal slice of :class:`ProviderRegistry` this helper needs.
-
-    Kept as a Protocol so callers can pass the live ``ProviderRegistry``
-    (REST + toolset both already hold one) without this module importing
-    the API package.
+    """Minimal slice of :class:`ProviderRegistry` this helper needs, kept as a Protocol so callers pass the live
+    registry without this module importing the API package.
     """
 
     async def get_cross_encoder(self, provider_id: str) -> "CrossEncoder": ...
@@ -56,16 +39,13 @@ async def run_collection_search(
 ) -> list["SearchResult"]:
     """Run ``query`` against ``collection`` honouring its ``search`` config.
 
-    When ``collection.search.cross_encoder`` is unset this is exactly a
-    ``store.search(...)`` call (using ``query_vector`` when the caller
-    already embedded the query, so we don't double-embed). When it is set
-    the :class:`CollectionSearcher` pipeline runs instead, resolving the
-    referenced :class:`CrossEncoder` from ``cross_encoder_resolver``.
+    When ``collection.search.cross_encoder`` is unset this is exactly a ``store.search(...)`` call (using
+    ``query_vector`` when the caller already embedded the query, so we don't double-embed); when it is set the
+    :class:`CollectionSearcher` pipeline runs instead, resolving the
+    :class:`CrossEncoder` from ``cross_encoder_resolver``.
 
-    The caller is responsible for catching the "collection not indexed
-    yet" :class:`BadRequestError` (``"...is not registered..."``) the
-    vector store raises before anything is indexed; this helper does not
-    swallow it.
+    The caller catches the "collection not indexed yet" :class:`BadRequestError` the vector store raises before anything
+    is indexed; this helper does not swallow it.
     """
     if top_k <= 0:
         from primer.model.except_ import BadRequestError
@@ -79,8 +59,7 @@ async def run_collection_search(
         raise BadRequestError("collection has no search config")
     cer_cfg = search_cfg.cross_encoder
 
-    # Fast path: no reranking configured -> plain vector search, reusing
-    # the caller's already-computed query vector when supplied.
+    # Fast path: no reranking configured -> plain vector search, reusing the caller's vector.
     if cer_cfg is None:
         vector = query_vector
         if vector is None:
@@ -95,10 +74,7 @@ async def run_collection_search(
             vector = list(response.embeddings[0].vector)
         return await store.search(collection.id, vector, top_k)
 
-    # Reranking path: build the orchestrator with the configured
-    # cross-encoder and let it run vector -> rerank. The searcher embeds
-    # the query itself, so query/index vectors share dimensionality +
-    # metric.
+    # Reranking path: the searcher embeds the query itself, so query/index vectors share dimensionality + metric.
     cross_encoder: "CrossEncoder | None" = None
     if cer_cfg is not None:
         cross_encoder = await cross_encoder_resolver.get_cross_encoder(

@@ -1,36 +1,9 @@
-"""Firecrawl-backed WebSearchAdapter.
-
-Wraps Firecrawl's REST ``POST /v2/search`` endpoint over
-httpx.AsyncClient.
-
-Error mapping (mirrors the Tavily adapter's table):
-
-================  ========================================
-Firecrawl resp.   Adapter raises
-================  ========================================
-200 + valid JSON  returns list[SearchHit]
-401 / 403         WebSearchProviderError("firecrawl auth failed")
-402               WebSearchProviderError("firecrawl payment required")
-429               WebSearchUnavailable("firecrawl rate-limited")
-5xx               WebSearchUnavailable("firecrawl server error")
-other non-200     WebSearchProviderError("firecrawl unexpected status")
-transport error   WebSearchUnavailable("firecrawl transport")
-non-JSON body     WebSearchProviderError("firecrawl returned non-JSON")
-================  ========================================
-
-Firecrawl does not surface a safe_search parameter. The tool's
-three-tier enum is preserved at the tool boundary; this adapter
-ignores the level (logs at DEBUG so operators can see the value
-that was discarded) and the underlying engine's default applies.
-
-The Firecrawl v2 response shape is
-``{"success": true, "data": {"web": [{"url", "title", "description", ...}, ...]}}``.
-The retired v1 endpoint returned ``data`` as a bare list instead of a
-``{"web": [...]}`` object; both shapes are parsed, with the v1 list kept
-as a compatibility fallback. ``description`` maps to
-:attr:`SearchHit.snippet`. Pre-scraped ``markdown`` content is ignored —
-the wire contract for this tool is title/url/snippet, not full page
-content.
+"""Firecrawl-backed WebSearchAdapter: wraps Firecrawl's REST ``POST /v2/search`` over httpx.AsyncClient. Error mapping:
+401/403 -> auth failed (WebSearchProviderError); 402 -> payment required; 429 -> rate-limited (WebSearchUnavailable);
+5xx -> server error (WebSearchUnavailable); other non-200 -> unexpected status; transport error / non-JSON body ->
+WebSearchUnavailable / WebSearchProviderError. The v2 response shape is ``{"success": true, "data": {"web": [...]}}``;
+the retired v1 bare-list shape is parsed as a compatibility fallback. ``description`` maps to ``SearchHit.snippet``;
+pre-scraped ``markdown`` is ignored (the wire contract is title/url/snippet).
 """
 
 from __future__ import annotations

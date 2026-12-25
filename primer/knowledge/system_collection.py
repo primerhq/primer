@@ -1,18 +1,6 @@
-"""Unconditional system-collection regeneration (amendment M12, decision D-B).
-
-The ``system`` collection is a read-only wiki describing the platform to
-its own agents. It holds two things (pivot plan 01, task 11):
-
-* the platform wiki at the root: the hand-written ``docs/wiki`` pages, one
-  generated reference page per agent-callable tool. A build writes it only when the version stamp
-  (:mod:`primer.knowledge.wiki.stamp`) lets it, and a build that is missing
-  hand-written pages or a skipped toolset never claims it and never deletes
-  stored pages (lead ruling (b));
-* the live install map under ``this-install/``, rebuilt from live state on
-  every boot no matter what the stamp says.
-
-Needs no embedder to be useful, and only gains vectors if an operator
-enables search on it like any other collection.
+"""Unconditional system-collection regeneration (amendment M12, decision D-B). The ``system`` collection is a read-only
+wiki describing the platform to its own agents: the platform wiki at the root (written only when the version stamp lets
+it) and the live install map under ``this-install/`` (rebuilt from live state on every boot).
 """
 from __future__ import annotations
 
@@ -107,11 +95,7 @@ async def _all_rows(storage_provider, model_cls) -> list:
 
 
 def _enum_value(value) -> str:
-    """Render an enum as its wire value, never its repr.
-
-    A provider type stringifies as ``LLMProviderType.OLLAMA``, which is a
-    python detail; what an agent greps for is ``ollama``.
-    """
+    """Render an enum as its wire value, never its repr."""
     return str(getattr(value, "value", value))
 
 
@@ -121,10 +105,8 @@ def _index(
     *,
     preamble: str | None = None,
 ) -> str:
-    """Render a subtree index: a heading, an optional preamble, bullets.
-
-    Each entry is ``(label, path_or_None, note)``; a None path renders the
-    label unlinked, which is how an empty class still names itself.
+    """Render a subtree index: a heading, an optional preamble, bullets. Each entry is ``(label, path_or_None, note)``;
+    a None path renders the label unlinked.
     """
     lines = [f"# {title}", ""]
     if preamble:
@@ -138,20 +120,9 @@ def _index(
 
 
 def _wiki_git_source() -> CollectionSource:
-    """The git source the boot records on the system collection (spec 4.2): the wiki
-    repository, read-only and manual-only, with the platform's own trees reserved so a
-    sync never deletes or rewrites them and a push never sends them. A boot never
-    syncs it: the documents are seeded from the bundled copy (``resolve_wiki_dir``),
-    and the state stays "never synced" until the first real sync, so the console shows it.
-
-    The layout is the wiki's (task 3.2 step B): the hand-written pages live under
-    ``pages/`` in the repository, and a sync of this source rebuilds the collection
-    the way the boot does instead of mapping files.
-
-    ``PRIMER_WIKI_REPO_URL`` passes the ``CollectionSource`` url validator here, at boot
-    (fix round 4 follow-up): an invalid value is a clear startup error naming the setting,
-    not a crash at the first sync, and a credential-bearing value never reaches the message.
-    The url is stored only once it validates.
+    """The git source the boot records on the system collection: the wiki repository, read-only and manual-only, with
+    the platform's own trees reserved so a sync never deletes or rewrites them and a push never sends them. A boot never
+    syncs it: the documents are seeded from the bundled copy.
     """
     url = wiki_repo_url()
     try:
@@ -177,9 +148,9 @@ async def _ensure_collection(storage_provider) -> Collection:
     existing = await colls.get(SYSTEM_COLLECTION_ID)
     if existing is None:
         try:
-            # Public (P3 Decision 7): every full user reads the wiki, and the wiki tools depend on it; the system flag
-            # keeps it read-only for everyone. The git source is recorded from the start (spec 4.2): the boot seeds
-            # the documents from the bundled copy, so it never needs the network.
+            # Public (P3 Decision 7): every full user reads the wiki; the system flag keeps it read-only for everyone.
+            # The git source is recorded from the start: the boot seeds the documents from the bundled copy, so it never
+            # needs the network.
             return await colls.create(Collection(
                 id=SYSTEM_COLLECTION_ID,
                 description=WIKI_TITLE,
@@ -222,10 +193,7 @@ async def _ensure_collection(storage_provider) -> Collection:
 
 
 async def _make_public(colls, row: Collection) -> Collection:
-    """Turn ``public`` on, keeping the rest of the row's sharing; guarded on its ``rev`` like every sharing write.
-
-    A sharing change that lands in between wins this boot (the row is returned as stored); the next boot retries.
-    """
+    """Turn ``public`` on, keeping the rest of the row's sharing; guarded on its ``rev`` like every sharing write."""
     current = row.access
     new = Access(**{**current.model_dump(), "public": True, "rev": current.rev + 1})
     guard = [current.rev, None] if current.rev == 0 else [current.rev]
@@ -234,11 +202,7 @@ async def _make_public(colls, row: Collection) -> Collection:
 
 
 def _listed(row) -> bool:
-    """Whether the live map lists ``row``: only public rows of an owned kind (P3 Decision 7), never the wiki itself.
-
-    The map is public (the system collection is), so a private entity's name and description must not reach it. Kinds
-    with no ``access`` of their own (the providers) are listed as before.
-    """
+    """Whether the live map lists ``row``: only public rows of an owned kind, never the wiki itself."""
     if isinstance(row, Collection) and row.id == SYSTEM_COLLECTION_ID:
         return False
     access = getattr(row, "access", None)
@@ -272,7 +236,7 @@ def _forget_public_profile_ids(storage_provider) -> None:
 
 
 async def _public_profile_ids(storage_provider, *, cached: bool = False) -> set[str]:
-    """The ids of the public model profiles. ``cached`` (the per-agent convergence) reuses a set read less than ``_PROFILE_IDS_TTL_S`` ago."""
+    """The ids of the public model profiles. ``cached`` reuses a set read less than ``_PROFILE_IDS_TTL_S`` ago."""
     from primer.model.model_profile import ModelProfile
 
     if cached:
@@ -303,13 +267,11 @@ def _collection_body(c) -> str:
     )
 
 
-# Entity types the CRUD routers fire CDC for, mapped onto their subtree,
-# model and renderer. The subtrees live under this-install/ (the wiki's own
-# agents/, graphs/ and collections/ need those root paths). Tools are absent
-# on purpose: they are enumerated from toolset providers rather than stored
-# as rows, so nothing mutates one and there is no hook to hang this on.
+# Entity types the CRUD routers fire CDC for, mapped onto their subtree, model and renderer. Tools are absent on
+# purpose: they are enumerated from toolset providers rather than stored as rows, so nothing mutates one and there is no
+# hook to hang this on.
 def _workspace_body(w, public_templates: frozenset[str] | set[str] = frozenset(), public_providers: frozenset[str] | set[str] = frozenset()) -> str:
-    """A public workspace's page. Its template and provider are named only when they are public too: the map is public, and a private row's id is not."""
+    """A public workspace's page. Its template and provider are named only when they are public too."""
     quoted_label = json.dumps(w.name or w.id, ensure_ascii=False)
     template = w.template_id if w.template_id in public_templates else "a private template"
     provider = w.provider_id if w.provider_id in public_providers else "a private provider"
@@ -389,11 +351,8 @@ async def _workspaces_map(storage_provider, *, root: str = "") -> dict[str, str]
 
 
 async def _providers_map(storage_provider, *, root: str = "") -> dict[str, str]:
-    """/providers: what this install can talk to, by class, under ``root``.
-
-    Config VALUES are never rendered: a provider config carries API keys.
-    Only the key NAMES go in, which is what an agent needs to reason about
-    whether a provider is configured.
+    """/providers: what this install can talk to, by class, under ``root``. Config VALUES are never rendered: a provider
+    config carries API keys. Only the key NAMES go in.
     """
     from primer.model.model_profile import ModelProfile
     from primer.model.provider import (
@@ -420,10 +379,9 @@ async def _providers_map(storage_provider, *, root: str = "") -> dict[str, str]:
     )
 
     def _profile_label(p) -> str:
-        # kind="aggregated" (01a067c4) profiles have no model_name/
-        # provider_id/context_length of their own -- the single-profile
-        # label would literally render "None on None, context None".
-        # A private provider's or member profile's id stays out of the public map (review finding 5).
+        # aggregated profiles have no model_name/provider_id/context_length of their own -- the single-profile label
+        # would render "None on None". A private provider's or member profile's id stays out of the public map (review
+        # finding 5).
         if p.kind == "aggregated":
             return f"aggregated pool of {len(p.members or [])}: " + ", ".join(
                 m if m in public_profiles else "a private profile" for m in p.members or []
@@ -567,8 +525,9 @@ async def _write_tree_page(
     title: str,
     meta: dict[str, Any],
 ) -> None:
-    """Update or create ``path`` in the system collection, recovering if its
-    content row was orphaned by an earlier entity-only delete."""
+    """Update or create ``path`` in the system collection, recovering if its content row was orphaned by an earlier
+    entity-only delete.
+    """
     parent, _, slug = path.rpartition("/")
     try:
         await tree.update(
@@ -621,22 +580,16 @@ async def _converge(
     tree: DocumentTreeService, pages: dict[str, WikiPage],
     guard: Callable[[], Awaitable[bool]] | None = None,
 ) -> int:
-    """Write every page whose body, title or meta differs; return the count.
-
-    Parents before children so each create resolves its parent. ``guard`` is
-    consulted before every write and the pass stops at the first ``False``
-    (the stamp was taken by a newer build mid-write); pass None for the live
-    map, which is written whatever the decision.
+    """Write every page whose body, title or meta differs; return the count. Parents before children; ``guard`` is
+    consulted before every write and the pass stops at the first ``False``.
     """
     written = 0
     for path in sorted(pages, key=lambda p: (p.count("/"), p)):
         if guard is not None and not await guard():
             break
         page = pages[path]
-        # The stored body carries the page's summary line ahead of the body
-        # (the search indexes over the stored content see it; wiki_read returns
-        # the stored body as is, so its line numbers count the summary line as
-        # line 1, like every other reader of the page).
+        # The stored body carries the page's summary line ahead of the body (the search indexes see it; wiki_read
+        # returns the stored body as is, so its line numbers count the summary line as line 1, like every other reader).
         body = indexed_body(page)
         try:
             current = await tree.read(
@@ -664,9 +617,8 @@ async def _converge(
 async def _live_entity_for_path(
     storage_provider, path: str,
 ) -> tuple[bool, str | None, str | None]:
-    """Check whether a live-map leaf path still corresponds to a stored entity.
-
-    Returns ``(exists, entity_type_if_cdc, entity_id)``.
+    """Check whether a live-map leaf path still corresponds to a stored entity. Returns ``(exists, entity_type_if_cdc,
+    entity_id)``.
     """
     from primer.model.provider import (
         EmbeddingProvider,
@@ -746,11 +698,8 @@ async def _prune_wiki(
     tree: DocumentTreeService, build_pages: dict[str, WikiPage],
     guard: Callable[[], Awaitable[bool]] | None,
 ) -> int:
-    """Every node outside this-install/ that the build no longer holds.
-
-    Called after a won claim and on a ``same`` decision behind ``still_mine``:
-    a build that may not replace the wiki may not delete its pages either
-    (the old layout outlives a degraded build).
+    """Every node outside this-install/ that the build no longer holds. Called after a won claim and on a ``same``
+    decision behind ``still_mine``.
     """
     deleted = 0
     try:
@@ -780,16 +729,8 @@ async def _prune_wiki(
 async def _fetched_wiki_source(
     storage_provider, source: CollectionSource,
 ) -> tuple[Path, Path | None]:
-    """Which copy the boot builds from (task 3.2 step B): ``(path, temp_dir)``.
-
-    When the collection's source state names a commit the cached clone
-    (``default_cache_root()`` + the collection id, the sync engine's cache) holds,
-    that commit's ``subdir`` tree materializes from the git objects and the boot
-    builds from it, so a restart never undoes a Fetch. Otherwise the bundled copy
-    stands, and a state that named a commit the cache does not hold resets to
-    never synced (last_commit and last_synced_at null, status idle), so the
-    console does not claim a sync the content does not reflect. A non-None
-    ``temp_dir`` is the materialized copy, removed by the caller after the build.
+    """Which copy the boot builds from: ``(path, temp_dir)``. When the collection's source state names a commit the
+    cached clone holds, that commit's tree materializes from the git objects; otherwise the bundled copy stands.
     """
     last_commit = source.state.last_commit
     repo_dir = default_cache_root() / SYSTEM_COLLECTION_ID
@@ -829,13 +770,8 @@ async def _wiki_pass(
     *, source: CollectionSource | None = None,
     wiki_dir: Path | None = None, strict: bool = False,
 ) -> int:
-    """The versioned build: written only when the stamp says this build may.
-
-    ``wiki_dir`` names the hand-written pages' directory (a git sync of a
-    wiki-layout source materializes the fetched commit there). Without it the
-    boot's choice applies (:func:`_fetched_wiki_source`). ``strict`` (the sync
-    path) turns a degraded or malformed build into an error: a sync that cannot
-    apply the fetched tree must fail, not record a state it did not apply.
+    """The versioned build: written only when the stamp says this build may. ``strict`` (the sync path) turns a degraded
+    or malformed build into an error.
     """
     if wiki_dir is not None:
         source_root = Path(wiki_dir)
@@ -874,11 +810,8 @@ async def _build_wiki(
         logger.error("system wiki degraded: %s (the stored wiki is kept)", exc)
         return 0
 
-    # Lead ruling (b): a build that is not the full build may not replace
-    # the stored wiki - it is missing the hand-written pages or a toolset
-    # that failed to list, and writing it would delete pages it does not
-    # hold. It never claims the stamp (a stored build of a healthy content
-    # must keep writing) and never deletes.
+    # A build that is not the full build may not replace the stored wiki - writing it would delete pages it does not
+    # hold. It never claims the stamp and never deletes.
     problems: list[str] = []
     if not source:
         problems.append(f"no hand-written pages under {source_root}")
@@ -887,10 +820,8 @@ async def _build_wiki(
         from primer.api.registries.provider_registry import (
             RESERVED_TOOLSET_IDS as required_toolsets,
         )
-    # A toolset the install has switched off on purpose (the canvas while
-    # canvas.agent_tools_enabled is off, audit G8-02) is not a skipped one:
-    # the seed leaves it out, so the build must not wait for it (it would
-    # never write the wiki) and its stale pages are pruned like any other.
+    # A toolset the install has switched off on purpose is not a skipped one: the seed leaves it out, so the build must
+    # not wait for it and its stale pages are pruned like any other.
     from primer.api.registries.provider_registry import toolsets_off_by_design
 
     try:
@@ -986,34 +917,8 @@ async def regenerate_system_collection(
     wiki_dir: Path | None = None,
     wiki_strict: bool = False,
 ) -> int:
-    """Rebuild the system collection: the live map, always; the wiki, behind the stamp.
-
-    The live install map is written under ``this-install/`` whatever the
-    stamp says, and every node it no longer holds is deleted. The platform
-    wiki is the versioned part: :mod:`primer.knowledge.wiki.build` assembles
-    it from the hand-written pages and the tool catalog,
-    and :mod:`primer.knowledge.wiki.stamp` decides whether THIS build may
-    replace the stored one. See :func:`_wiki_pass` for the rules (a build
-    that is missing hand-written pages or a skipped toolset never claims
-    and never deletes; a malformed page never raises).
-
-    Returns the number of pages written or deleted, live and wiki
-    together. That matters beyond the write count, because when the
-    registries are supplied the writes carry indexing hooks: converging
-    only what changed keeps the vector index in step with the platform at
-    a cost proportional to the diff, instead of re-embedding the whole
-    collection at every boot.
-
-    ``app_version`` defaults to ``primer.api.version.APP_VERSION``; supply
-    it to exercise the stamp's version order. The registries are optional:
-    with search off, or on a caller that has no provider stack, this is the
-    plain content-only regeneration.
-
-    ``wiki_dir`` names the hand-written pages' directory; it defaults to the
-    bundled copy's resolution (the boot's choice, which prefers the fetched
-    commit's pages when the cached clone holds the commit the state names).
-    ``wiki_strict`` (a git sync of a wiki-layout source) makes a degraded or
-    malformed build raise instead of leaving the stored wiki.
+    """Rebuild the system collection: the live map, always; the wiki, behind the stamp. Returns the number of pages
+    written or deleted. With the registries supplied the writes carry indexing hooks.
     """
     if app_version is None:
         from primer.api.version import APP_VERSION
@@ -1066,11 +971,9 @@ def make_wiki_rebuilder(
     provider_registry=None,
     semantic_search_registry=None,
 ) -> Callable[[Path], Awaitable[int]]:
-    """The callable a :class:`~primer.knowledge.git_source.GitCollectionSyncer` takes for a
-    wiki-layout sync (task 3.2 step B): the boot's own regeneration, run strict on the wiki
-    part over the materialized ``wiki_dir``. Wired in the lifespan, the worker and the toolset
-    door -- never imported from ``primer.api`` -- because the sync engine lives in
-    ``primer.knowledge`` and the registries live in the process."""
+    """The callable a :class:`~primer.knowledge.git_source.GitCollectionSyncer` takes for a wiki-layout sync: the boot's
+    own regeneration, run strict on the wiki part over the materialized ``wiki_dir``.
+    """
     async def rebuild(wiki_dir: Path) -> int:
         return await regenerate_system_collection(
             storage_provider,
@@ -1089,22 +992,8 @@ _INDEX_TASKS: set[asyncio.Task] = set()
 
 
 def _deferred(indexer):
-    """Run an index-on-write hook off the caller's critical path.
-
-    The page write itself must stay synchronous: a CRUD create is
-    expected to leave the entity's page readable the moment it returns.
-    Embedding that page is a different matter. It calls out to the
-    embedding provider, which on a cold container also downloads the
-    model, and doing that inline put a network round trip inside every
-    agent, graph and collection write. Five concurrent creates against a
-    bootstrap that is already regenerating the collection then queue
-    behind each other and the client times out before any of them
-    answer.
-
-    Deferring only the embed keeps the page immediate and lets search
-    catch up a moment later, which is what searchability has always
-    been: index_document is best-effort and a document is simply not
-    findable until something indexes it.
+    """Run an index-on-write hook off the caller's critical path: the page write stays synchronous, the embed is
+    deferred so a CRUD create is not blocked on the embedding provider.
     """
 
     async def _run(*, document: Document, content: str) -> None:
@@ -1140,9 +1029,8 @@ def _make_tree(storage_provider, provider_registry, semantic_search_registry) ->
 
 
 async def _converge_providers(storage_provider, *, provider_registry=None, semantic_search_registry=None) -> bool:
-    """A provider or a model profile changed: bring ``this-install/providers`` and the agent pages (they name a public profile) up to date.
-
-    Never raises, like the per-entity convergence: a map that is briefly stale must not fail the write that changed the row.
+    """A provider or a model profile changed: bring ``this-install/providers`` and the agent pages up to date. Never
+    raises.
     """
     try:
         if await storage_provider.get_storage(Collection).get(SYSTEM_COLLECTION_ID) is None:
@@ -1159,10 +1047,9 @@ async def _converge_providers(storage_provider, *, provider_registry=None, seman
         return False
 
 
-# --- coalescing ------------------------------------------------------------------------------------------------------------------------------
-# A bulk change fires one event per entity, and each used to rewrite the whole subtree index (a scan of every row of the kind) or, for a
-# provider or a profile, the whole provider map and every agent page: O(N^2) for N changes. The index is a function of the FINAL state, so
-# the rewrite is deferred per (storage, kind) and runs once, ``_INDEX_DEBOUNCE_S`` after the last change of a burst (trailing edge).
+# --- coalescing -------------------------------------------------------------------------- A bulk change fires one
+# event per entity, and each used to rewrite the whole subtree index: O(N^2). The index is a function of the FINAL
+# state, so the rewrite is deferred per (storage, kind) and runs once, ``_INDEX_DEBOUNCE_S`` after the last change.
 
 #: Quiet time after the last change of a burst before the index of its kind is rebuilt.
 _INDEX_DEBOUNCE_S = 0.25
@@ -1179,7 +1066,9 @@ _PENDING: dict[tuple[int, str], _Pending] = {}
 
 
 def _schedule(storage_provider, kind: str, run: Callable[[], Awaitable[Any]]) -> None:
-    """Rebuild ``kind``'s index once the burst of changes it is part of has been quiet for ``_INDEX_DEBOUNCE_S``; the latest ``run`` wins."""
+    """Rebuild ``kind``'s index once the burst of changes it is part of has been quiet for ``_INDEX_DEBOUNCE_S``; the
+    latest ``run`` wins.
+    """
     loop = asyncio.get_running_loop()
     key = (id(storage_provider), kind)
     pending = _PENDING.get(key)
@@ -1216,7 +1105,8 @@ async def _drain(key: tuple[int, str], pending: _Pending) -> None:
 
 
 async def settle() -> None:
-    """Run every deferred index rebuild now and wait for it: the end of a burst for a test, and the flush at shutdown."""
+    """Run every deferred index rebuild now and wait for it: the end of a burst for a test, and the flush at shutdown.
+    """
     while _PENDING:
         batch = list(_PENDING.values())
         for pending in batch:
@@ -1248,29 +1138,8 @@ async def converge_entity(
     storage_provider, *, entity_type: str, entity_id: str,
     provider_registry=None, semantic_search_registry=None, coalesce: bool = False,
 ) -> bool:
-    """Bring one entity's page in the system collection up to date.
-
-    Called from the CRUD CDC hooks so that creating, editing or deleting
-    an agent, graph or collection is reflected immediately, rather than
-    waiting for the next startup regeneration. It writes
-    ``this-install/<kind>/<id>`` and re-renders the ``this-install/<kind>``
-    index that links to it. When the registries are supplied the write
-    carries the indexing hooks, so the change reaches the vector store too
-    and the entity becomes searchable at once.
-
-    Deliberately narrow: it writes the entity's own page and re-renders
-    the one subtree index that links to it. Running the full
-    regeneration per mutation would enumerate every toolset provider's
-    tools on each write, which is the slow, network-touching part of
-    that pass and has no business on a CRUD path.
-
-    ``coalesce`` (the event dispatcher): the subtree index (and, for a provider or a profile, the whole provider map) is not rebuilt per
-    event but once per burst, ``_INDEX_DEBOUNCE_S`` after the last change, from the rows as they are then; ``settle()`` runs it at once.
-    The entity's own page is still written at once. The return value then says only whether the entity's own page was written.
-
-    Returns True when something was written. Never raises: a system
-    collection that is briefly stale must not fail the write that
-    changed the entity.
+    """Bring one entity's page in the system collection up to date. Never raises: a briefly stale system collection must
+    not fail the write that changed the entity.
     """
     kinds = _entity_kinds()
     if entity_type == "model_profile":

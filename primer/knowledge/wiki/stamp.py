@@ -1,32 +1,8 @@
-"""The wiki version stamp: which build may replace the stored wiki.
-
-Every pod of every build regenerates the wiki when it boots, and a rolling deploy runs old and
-new pods side by side. The stamp (one :class:`~primer.model.wiki.WikiStamp` row) records which
-build wrote the wiki last, and a build writes only when :func:`decide` says so.
-
-The rule, from the plan's decision 3. The app version cannot decide alone: releases are cut by
-hand and every k3s deploy carries the same version, and a content hash has no order. So:
-
-* a higher app version writes, a lower one never does;
-* at the same app version a build writes unless its hash is the stored one (nothing to do) or one
-  the stamp already replaced (``superseded``, the last 20). A pod of a build that was replaced
-  never writes again, which is what stops a rolling deploy from flipping pages back.
-
-Known limit: rolling back to an earlier build of the same app version keeps the later wiki until
-a new build ships.
-
-``same`` means this build already holds the stamp, not that the pages are complete: a pod that
-claimed and then died part way leaves a half-written wiki, and every later pod of that build decides
-``same``. A caller that writes pages should therefore still converge them on ``same`` (writing only
-the pages that differ, behind :func:`still_mine`); only ``older`` and ``superseded`` mean "leave the
-wiki alone". And a build must not claim when it knows its own input is degraded (no hand-written
-pages, a toolset missing from the catalog): the claim moves the good build's hash into
-``superseded``, and its healthy pods would then never repair the wiki.
-
-:func:`claim` is the write that makes a build the stored one, a compare-and-set on the hash it
-read, so of any number of pods racing to claim exactly one wins each step. :func:`still_mine`
-lets the winner check, between page writes, that no newer claim replaced it.
+"""The wiki version stamp: which build may replace the stored wiki. A higher app version writes, a lower one never does;
+at the same app version a build writes unless its hash is the stored one or one the stamp replaced (``superseded``, the
+last 20).
 """
+
 from __future__ import annotations
 
 import re
@@ -47,7 +23,8 @@ _LEADING_DIGITS = re.compile(r"\d+")
 
 
 def version_key(app_version: str) -> tuple[int, ...]:
-    """The release part of a version (before ``+``) as integers: each ``.`` segment's leading digits, ``0`` when none."""
+    """The release part of a version (before ``+``) as integers: each ``.`` segment's leading digits, ``0`` when none.
+    """
     return tuple(
         int(match.group()) if (match := _LEADING_DIGITS.match(segment)) else 0
         for segment in app_version.split("+", 1)[0].split(".")
@@ -63,12 +40,9 @@ def _compare(left: tuple[int, ...], right: tuple[int, ...]) -> int:
 
 
 def decide(stored: WikiStamp | None, *, app_version: str, content_hash: str, source_hash: str | None = None) -> Decision:
-    """May a build with this app version and content hash write the wiki over the stored stamp?
-
-    A hash the stamp replaced (``superseded``) is refused, because a pod of a replaced build must not flip the pages back; EXCEPT when the stored stamp
-    carries this build's own app version string and source hash: nothing but the live toolset set differs, so it is a config change within one build (the
-    canvas tools switched off and on), not a rolling deploy, and the build writes. The source hash is what tells the two apart where every deploy carries
-    one app version; a stamp from before the field (``source_hash`` None) keeps the old refusal.
+    """May a build with this app version and content hash write the wiki over the stored stamp? A hash the stamp
+    replaced (``superseded``) is refused, EXCEPT when the stored stamp carries this build's own app version string and
+    source hash.
     """
     if stored is None:
         return "write"
@@ -98,14 +72,8 @@ def _replaced_by(stored: WikiStamp, content_hash: str) -> list[str]:
 
 
 async def claim(storage_provider, *, app_version: str, content_hash: str, source_hash: str | None = None) -> bool:
-    """Make this build the stored one. True when it did; False when it may not or lost the race.
-
-    No stamp yet: ``create`` it; a ``ConflictError`` means a peer created it first, so the stamp
-    is read again and the decision made once more. A stamp: one ``patch_if`` of the four fields,
-    guarded on the hash AND the app version that were read, so a peer that replaced the stamp in
-    between makes this write a no-op (False). The version belongs in the guard because a newer
-    release of the same content changes only the version, and a build that read the stamp before
-    that must not write over it. The hash it replaces goes to the front of ``superseded``.
+    """Make this build the stored one. True when it did; False when it may not or lost the race. One ``patch_if`` of the
+    four fields, guarded on the hash AND the app version that were read.
     """
     stamps = storage_provider.get_storage(WikiStamp)
     for _ in range(_CLAIM_ATTEMPTS):

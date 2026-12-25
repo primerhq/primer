@@ -1,11 +1,6 @@
-"""The forge client for git-backed collections (spec 3.4).
-
-``pull_request`` mode pushes a branch and opens a pull request against the collection's branch
-through the forge's API. GitHub is the supported forge in this release; the token comes from the
-collection's source secret. The token rides ONLY the ``Authorization`` header: never the URL, the
-request body or an error message (spec 3.3 -- the value never reaches an argv, a log line or an
-agent). A remote that is not a GitHub URL gets the branch pushed and a message saying to open the
-request by hand.
+"""The forge client of git-backed collections: ``pull_request`` mode pushes a branch and opens a pull request through
+the forge's API. GitHub only: another remote gets the branch and a message to open the request by hand. The token is in
+the ``Authorization`` header only, never in the URL, the body, an argv, a log line or an error message.
 """
 from __future__ import annotations
 
@@ -23,11 +18,8 @@ _TITLE_LIMIT = 256
 
 
 def github_repo(url: str) -> tuple[str, str] | None:
-    """``(owner, repo)`` when ``url`` is a github.com remote (https, ssh or scp form), else ``None``.
-
-    The host must BE github.com (M6, fix round 1): a search over the whole URL parsed any remote
-    whose tail happened to end in a GitHub-shaped path (a gitlab remote named .../github.com/o/r
-    opened its pull request on GitHub with the user's token).
+    """``(owner, repo)`` when ``url`` is a github.com remote (https, ssh or scp form), else ``None``. The host must BE
+    github.com: a search over the whole URL parsed any remote whose tail happened to end in a GitHub-shaped path.
     """
     url = url.strip()
     if url.startswith("git@github.com:"):
@@ -54,12 +46,9 @@ async def open_github_pr(
     token: str,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """POST the pull request to ``/repos/{owner}/{repo}/pulls``.
-
-    Returns ``{"number", "url"}``. The token is in the ``Authorization`` header only; a failed
-    call raises :class:`ProviderError` with the status code, never the request or the token.
-    ``client`` is the injected transport (the tests fake it); without one a client is opened and
-    closed around the call.
+    """POST the pull request to ``/repos/{owner}/{repo}/pulls``. Returns ``{"number", "url"}``. The token is in the
+    ``Authorization`` header only; a failed call raises :class:`ProviderError` with the status code, never the request
+    or the token.
     """
     own_client = client is None
     if own_client:

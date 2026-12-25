@@ -1,23 +1,10 @@
-"""Git-backed collections: sync a repository tree into a document tree (spec 3.2, 3.3).
+"""Git-backed collections: sync a repository tree into a document tree.
 
-A sync clones (first time) or fetches the configured branch into a
-per-collection cache directory under the server's data dir, maps the tree
-to documents (one document per included file, its path the file path below
-``subdir``, its body the file text, ``meta.git`` the file's git identity),
-and then applies creates, updates and deletes so the collection equals the
-tree. The full new set is computed before any write, so a failed fetch
-changes nothing; a crash mid-apply is healed by the next sync, which
-recomputes the plan from the remote and the tree.
-
-Credentials (spec 3.3): with ``secret_id`` set, the resolved value is an
-HTTPS token, handed to the network git command through a one-shot
-``GIT_ASKPASS`` helper that reads it from that one command's process
-environment, or -- when it starts with ``-----BEGIN`` -- an SSH private
-key, written to a temporary key file used through ``GIT_SSH_COMMAND`` and
-deleted after the command. Without it, git runs with the server's own
-configuration. The value never reaches an argv or a log line: it lives
-only in the environment of that one command (or the temp file), and every
-error message is redacted before it is stored or logged.
+A sync clones (first time) or fetches the configured branch into a per-collection cache dir, maps the tree to documents,
+and applies creates, updates and deletes so the collection equals the tree. The full new set is computed before any
+write, so a failed fetch changes nothing. Credentials (with ``secret_id`` set) never reach an argv or log: an HTTPS
+token rides a one-shot ``GIT_ASKPASS`` helper, an SSH key a temporary file through ``GIT_SSH_COMMAND``, both deleted
+after.
 """
 from __future__ import annotations
 
@@ -52,25 +39,22 @@ logger = logging.getLogger(__name__)
 
 _SSH_KEY_PREFIX = "-----BEGIN"
 _ASKPASS_TOKEN_ENV = "PRIMER_GIT_ASKPASS_TOKEN"
-#: Disable hooks, fsmonitor and gpg signing on every command, and fsck fetched objects: the
-#: cache repo is a clone of a user-named remote, and a planted hook or gpg.program would run
-#: with the command's environment; a crafted remote can also carry a malicious tree entry
-#: (a `..` or `.git` name), which fetch.fsckObjects refuses on the way in. The materialization's
-#: own path containment (materialize_commit_files) still applies on top: a cached clone may
-#: predate the flag, and the fsck rules change over time.
+# Disable hooks, fsmonitor and gpg signing on every command, and fsck fetched objects: the cache repo is a clone of a
+# user-named remote, and a planted hook or gpg.program would run with the command's environment; a crafted remote can
+# also carry a malicious tree entry (a `..` or `.git` name), which fetch.fsckObjects refuses on the way in.
 _GIT_SAFETY = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                "-c", "commit.gpgsign=false", "-c", "fetch.fsckObjects=true")
 _PAGE = 200
-#: The push commit's identity (fix round 5): a host without a git user (a CI runner) cannot
-#: `git commit` at all ("Author identity unknown"), and the host's identity would otherwise
-#: land in the pushed repository, so the commit always runs as the configured identity.
+# #: The push commit's identity: a host without a git user (a CI runner) cannot `git commit` #: at all, and the host's
+# identity would otherwise land in the pushed repository.
 _COMMIT_NAME_ENV = "PRIMER_GIT_COMMIT_NAME"
 _COMMIT_EMAIL_ENV = "PRIMER_GIT_COMMIT_EMAIL"
 
 
 def git_commit_identity_env() -> dict[str, str]:
-    """The author/committer environment of the push commit: the configured identity,
-    read at call time, as the environment of that one command only (never argv)."""
+    """The author/committer environment of the push commit: the configured identity, as the environment of that one
+    command only (never argv).
+    """
     name = os.environ.get(_COMMIT_NAME_ENV, "Primer")
     email = os.environ.get(_COMMIT_EMAIL_ENV, "primer@localhost")
     return {
@@ -102,9 +86,9 @@ class SyncReport:
 
 
 class PushReport:
-    """What one push did (spec 3.4). ``commit`` is the sha that landed (None when there was nothing to push);
-    ``branch`` the head branch for ``pull_request``; ``pr`` the opened request; ``manual`` a note for the
-    forges this release does not open requests through."""
+    """What one push did. ``commit`` is the sha that landed (None when there was nothing to push); ``branch`` the head
+    branch for ``pull_request``; ``pr`` the opened request.
+    """
 
     def __init__(self) -> None:
         self.commit: str | None = None
@@ -129,43 +113,27 @@ _git_cache_root: Path | None = None
 
 
 def default_cache_root() -> Path:
-    """The per-collection git cache under the server's data dir (spec 3.2): one directory per collection id.
-
-    The root is installed process-wide at boot from the lifespan (configure_git_cache_root)
-    so it follows the configured home (PRIMER_HOME_DIR); until then (or for a process that
-    never installs it) it is the long-standing ~/.primer/git-collections default.
-    """
+    """The per-collection git cache under the server's data dir: one directory per collection id."""
     if _git_cache_root is not None:
         return _git_cache_root
     return Path("~/.primer").expanduser() / _GIT_CACHE_SUBDIR
 
 
 def configure_git_cache_root(home_dir: str | Path) -> None:
-    """Install the git-collection cache root process-wide from the configured home.
-
-    The lifespan calls this at boot (configure_git_cache_root(config.home_dir)) so the sync
-    engine's clone cache and the system-collection clone land under the home, never the
-    machine owner's ~/.primer. The sub-directory is fixed (git-collections); only the home
-    moves, so the default home reproduces the long-standing path exactly.
-    """
+    """Install the git-collection cache root process-wide from the configured home."""
     global _git_cache_root
     _git_cache_root = Path(home_dir).expanduser() / _GIT_CACHE_SUBDIR
 
 
-# Per-collection in-process sync lock (brief ruling 2): a manual sync (POST /sync) and a scheduled
-# sync (the COLLECTION_SYNC worker) of one collection serialize on it; a second sync while one runs
-# answers 409.
-# ponytail: the lock is in-process only. Two worker processes are not serialized here; the scheduled
-# path is single-flight through its lease, so the disclosed gap is a cross-process manual + scheduled
-# race of the same collection (one process's manual sync vs another process's scheduled sync).
+# Per-collection in-process sync lock: a manual sync and a scheduled sync of one collection serialize on it; a second
+# sync while one runs answers 409. In-process only: the scheduled path is single-flight through its lease; the disclosed
+# gap is a cross-process manual + scheduled race of the same collection.
 _sync_locks: dict[str, asyncio.Lock] = {}
 
 
 def get_sync_lock(collection_id: str) -> asyncio.Lock:
-    """The collection's in-process sync lock, created on first use.
-
-    Atomic in asyncio: there is no await between the get and the set, so two coroutines cannot mint
-    two different locks for one collection id.
+    """The collection's in-process sync lock, created on first use. Atomic in asyncio: there is no await between the get
+    and the set.
     """
     lock = _sync_locks.get(collection_id)
     if lock is None:
@@ -181,15 +149,9 @@ def _unsafe_repo_error(label: str, rel: str) -> BadRequestError:
 
 
 def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
-    """Contain one push-plan entry inside the cache repository (fix rounds 1-2, C1): ``rel`` can come from
-    the client-writable document meta, so an absolute or empty path, any ``..`` component, and any
-    ``.git`` component -- compared case-insensitively, because on a case-insensitive file system a
-    casefolded ``.GIT`` IS the repository's own metadata directory -- fail the push with a bad-request
-    naming the document. The string check is the first layer only: the resolved file must also stay
-    inside the repository, and the walk over EVERY ancestor of it (up to the repository root; only the
-    ``samefile`` call is skipped for a component that does not exist yet, fix round 3) may never find
-    the repository's ``.git`` directory (a symlink, or a file-system spelling the string check cannot
-    see).
+    """Contain one push-plan entry inside the cache repository: ``rel`` can come from the client-writable document meta,
+    so an absolute or empty path, any ``..`` or ``.git`` component (compared case-insensitively) fail the push with a
+    bad-request. The string check is the first layer only: the resolved file must also stay inside the repository.
     """
     p = Path(rel)
     if not rel or p.is_absolute() or ".." in p.parts or any(part.casefold() == ".git" for part in p.parts):
@@ -207,15 +169,9 @@ def _unsafe_repo_path(repo_dir: Path, rel: str, label: str) -> None:
 
 
 def _unsafe_materialized_path(dest: Path, rel: str) -> None:
-    """Contain one materialized wiki path inside the fresh temporary ``dest`` (fix round 1):
-    ``rel`` comes from a fetched repository's tree, and git does not fsck fetched objects by
-    default, so a crafted tree can carry a malicious entry. Refuse an absolute path, an empty,
-    ``.`` or ``..`` segment, a ``.git`` segment in any letter case, and any control character,
-    with a bad-request naming at most the offending segment (never file content). The string
-    check is the first layer only: the resolved target must also stay inside ``dest``. ``dest``
-    is a fresh temporary directory the caller fills with regular files only, so there is no
-    pre-existing ``.git`` to walk to and no symlink to follow; the resolve check is the whole
-    second layer (unlike the push path, which walks the cache repo's real ``.git``).
+    """Contain one materialized wiki path inside the fresh temporary ``dest``: refuse an absolute path, an empty, ``.``,
+    ``..`` or ``.git`` segment (any case), and any control character. The string check is the first layer only: the
+    resolved target must also stay inside ``dest``.
     """
     if not rel or Path(rel).is_absolute():
         raise BadRequestError(
@@ -295,10 +251,9 @@ def _redact(message: str, secrets: list[str]) -> str:
 
 
 def _is_reserved(source: CollectionSource, path: str) -> bool:
-    """Whether a document path is reserved by the source (spec 4.2): the path is a
-    reserved prefix itself or sits below one. Reserved documents are the platform's
-    own (the system collection's generated and live trees): a sync never deletes or
-    rewrites them and a push never sends the files under them."""
+    """Whether a document path is reserved by the source: the path is a reserved prefix itself or sits below one.
+    Reserved documents are the platform's own: a sync never deletes them.
+    """
     for prefix in source.reserved_prefixes:
         if path == prefix or path.startswith(prefix + "/"):
             return True
@@ -315,12 +270,8 @@ async def _run_git(
     binary: bool = False,
     timeout: float = 120.0,
 ) -> tuple[str | bytes, str]:
-    """One git command; (stdout, stderr), or ProviderError on failure/timeout. ``binary`` leaves
-    stdout as bytes (object reads such as ``cat-file --batch``), ``stdin`` feeds the command.
-
-    ``env_extra`` is the credential environment for the network command;
-    every other command runs with only the curated environment. Module-level
-    so the offline helpers (``materialize_commit_files``) and the syncer share it.
+    """One git command; (stdout, stderr), or ProviderError on failure/timeout. ``env_extra`` is the credential
+    environment for the network command; every other command runs with only the curated environment.
     """
     cmd = ["git"]
     if cwd is not None:
@@ -364,8 +315,9 @@ async def _run_git(
 
 
 async def _blob_bodies_raw(repo_dir: Path, shas: set[str], *, timeout: float = 120.0) -> dict[str, bytes]:
-    """The blobs' raw bytes from the OBJECT STORE (fix round 2, C1): one ``git cat-file --batch``
-    call, so no working-tree path -- a committed symlink included -- is ever read or followed."""
+    """The blobs' raw bytes from the OBJECT STORE: one ``git cat-file --batch`` call, so no working-tree path is ever
+    read or followed.
+    """
     if not shas:
         return {}
     ordered = sorted(shas)
@@ -393,15 +345,10 @@ async def _blob_bodies_raw(repo_dir: Path, shas: set[str], *, timeout: float = 1
 async def materialize_commit_files(
     repo_dir: Path, commit: str, subdir: str, dest: Path, *, timeout: float = 120.0,
 ) -> int:
-    """The regular files below ``subdir`` at ``commit``, written to ``dest`` from the git
-    objects (one ``ls-tree`` plus one ``cat-file --batch``, the same path ``_map_tree`` uses),
-    so no working-tree path is read or followed: a committed symlink or any other non-regular
-    entry is skipped, never read. A missing blob is a ProviderError. Every relative path is
-    validated before the first write (fix round 1): a fetched tree git did not fsck by default
-    can carry a crafted entry, and an unsafe one (a ``..`` or ``.git`` name, an absolute or
-    control-char path) fails the whole materialization with a BadRequestError, leaving ``dest``
-    empty instead of the entries before it. Returns the file count.
-    Offline: the commit must already be an object of the repository at ``repo_dir``."""
+    """The regular files below ``subdir`` at ``commit``, written to ``dest`` from the git objects, so no working-tree
+    path is read or followed. Every relative path is validated before the first write; an unsafe one fails the whole
+    materialization with a BadRequestError, leaving ``dest`` empty. Returns the file count.
+    """
     prefix = f"{subdir}/" if subdir else ""
     # -z: NUL-separated, unquoted paths, so names with spaces or non-ASCII survive
     out, _ = await _run_git(str(repo_dir), ("ls-tree", "-r", "-z", commit), timeout=timeout)
@@ -439,11 +386,7 @@ async def materialize_commit_files(
 
 
 class GitCollectionSyncer:
-    """Syncs git-backed collections into their document tree, and pushes pending documents back (spec 3.2, 3.4).
-
-    Both directions act on the same per-collection cache repo, so the git plumbing
-    (credentials, the curated subprocess env, the pinned branch) is shared.
-    """
+    """Syncs git-backed collections into their document tree, and pushes pending documents back."""
 
     def __init__(
         self,
@@ -467,20 +410,16 @@ class GitCollectionSyncer:
         # httpx client. Tests inject a recorder.
         self._forge_client = forge_client
         self._timeout = subprocess_timeout_seconds
-        # The boot's own regeneration, wired in by the lifespan (and the worker and the
-        # toolset door) for wiki-layout sources: a sync of such a source materializes the
-        # fetched commit's subdir and runs this over it (task 3.2 step B), never imports
-        # from primer.api. None = a wiki-layout source cannot be synced.
+        # The boot's own regeneration, wired in by the lifespan (and the worker and the toolset door) for wiki-layout
+        # sources: a sync materializes the fetched commit's subdir and runs this over it, never imports from primer.api.
+        # None = a wiki-layout source cannot be synced.
         self._rebuild_system_collection = system_collection_rebuilder
 
     # ---- public ----------------------------------------------------------
 
     async def sync(self, collection_id: str) -> SyncReport:
-        """Clone or fetch the source and make the document tree equal the repo tree.
-
-        On failure the previous documents stay in place and
-        ``source.state`` records ``status=error`` and the (redacted) message;
-        the error is also raised for the caller.
+        """Clone or fetch the source and make the document tree equal the repo tree. On failure the previous documents
+        stay in place and ``source.state`` records ``status=error``.
         """
         coll = await self._colls.get(collection_id)
         if coll is None:
@@ -497,9 +436,8 @@ class GitCollectionSyncer:
         try:
             await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
             if source.layout == "wiki" and collection_id != SYSTEM_COLLECTION_ID:
-                # A wiki-layout source rebuilds the SYSTEM collection (fix round 2, HIGH):
-                # only the platform wiki may carry the layout, so a row that holds it under
-                # any other id refuses here, before any git subprocess or network call; the
+                # A wiki-layout source rebuilds the SYSTEM collection: only the platform wiki may carry the layout, so a
+                # row that holds it under any other id refuses here, before any git subprocess or network call; the
                 # except below records status=error the way the re-validation above does.
                 raise BadRequestError(
                     "the wiki layout is reserved for the platform wiki (the system collection)"
@@ -544,13 +482,9 @@ class GitCollectionSyncer:
     async def _sync_wiki_layout(
         self, collection_id: str, source: CollectionSource, commit: str
     ) -> SyncReport:
-        """A wiki-layout sync: materialize the commit's ``subdir`` tree from the git objects
-        into a temporary directory and run the boot's own regeneration over it (task 3.2 step
-        B). The rebuild owns the writes (converge and prune: a page removed from the
-        repository is deleted, the platform's own trees stand); a rebuild that cannot apply
-        the fetched tree raises, so the caller records status=error instead of a commit it
-        did not apply. The temporary directory is the fetch's own: nothing is read from any
-        working tree, and it is removed whatever the rebuild does.
+        """A wiki-layout sync: materialize the commit's ``subdir`` tree from the git objects and run the boot's own
+        regeneration over it. A rebuild that cannot apply the fetched tree raises, so the caller records status=error
+        instead of a commit it did not apply.
         """
         if collection_id != SYSTEM_COLLECTION_ID:
             # Second guard after sync's refusal (fix round 2, HIGH): the injected rebuild is
@@ -577,20 +511,12 @@ class GitCollectionSyncer:
     # ---- push (spec 3.4) -------------------------------------------------
 
     async def push(self, collection_id: str, message: str | None = None) -> PushReport:
-        """Commit the pending documents of a writable collection and push them (spec 3.4).
+        """Commit the pending documents of a writable collection and push them.
 
-        The pending set is RECOMPUTED from the documents and the cache repo -- the
-        ``pending_changes`` counter is a badge, this diff is the truth. ``direct`` lands one
-        commit on ``branch``; a non-fast-forward is a :class:`ConflictError` that asks for a
-        sync first, never a force. ``pull_request`` pushes ``primer/<collection id>/<timestamp>``
-        and opens the request through the forge (GitHub in this release, the token from the
-        same secret; other forges get the branch and a note to open the request by hand).
-        After a successful push the next sync reconciles the documents with the remote.
-
-        I1 (fix round 1): the push takes the same per-collection lock the sync doors take, so a
-        concurrent sync cannot reset the cache between the push's commit and its ``git push``
-        (which would orphan the pushed commit); a push while a sync runs, or a sync while one
-        runs, is a :class:`ConflictError` the doors answer 409.
+        The pending set is RECOMPUTED from the documents and the cache repo. ``direct`` lands one commit on ``branch``;
+        a non-fast-forward is a :class:`ConflictError` that asks for a sync first, never a force. ``pull_request``
+        pushes ``primer/<collection id>/<timestamp>`` and opens the request through the forge. The push takes the same
+        per-collection lock the sync doors take.
         """
         lock = get_sync_lock(collection_id)
         if lock.locked():
@@ -599,14 +525,8 @@ class GitCollectionSyncer:
             return await self._push(collection_id, message)
 
     async def _refuse_stored_source_that_fails_the_write_rules(self, collection_id: str, source: CollectionSource) -> None:
-        """Re-run the write-path url/branch rules on the stored source, right before a git call (fix round 5).
-
-        Decoding a stored row is lenient (reading_a_stored_row): a row stored by an older build
-        with a value the validator now refuses still decodes, so a tightened validator never
-        makes a stored row unreadable and boot stays up. The refusal must happen where the value
-        is used instead: re-validate right before every git call, record status=error and raise
-        a bad request with a fixed message - the value (which may carry a credential) never
-        reaches the message, and git never sees it.
+        """Re-run the write-path url/branch rules on the stored source, right before a git call: a tightened validator
+        never makes a stored row unreadable, so the refusal happens where the value is used instead.
         """
         try:
             CollectionSource.model_validate(source.model_dump())
@@ -709,8 +629,9 @@ class GitCollectionSyncer:
             raise
 
     async def _check_fast_forward(self, repo_dir: Path, branch: str, env_extra: dict[str, str]) -> None:
-        """Fetch ``branch`` and refuse when the remote tip is not in our history: a non-fast-forward is a
-        conflict that asks for a sync first, never a force push (spec 3.4)."""
+        """Fetch ``branch`` and refuse when the remote tip is not in our history: a non-fast-forward is a conflict that
+        asks for a sync first, never a force push.
+        """
         await self._git(str(repo_dir), ("fetch", "--", "origin", branch), env_extra)
         base, _ = await self._git(str(repo_dir), ("merge-base", "HEAD", "FETCH_HEAD"))
         tip, _ = await self._git(str(repo_dir), ("rev-parse", "FETCH_HEAD"))
@@ -720,12 +641,8 @@ class GitCollectionSyncer:
             )
 
     async def _pending_plan(self, coll: Collection, source: CollectionSource, repo_dir: Path) -> dict[str, str | None]:
-        """The authoritative pending set: repo-relative file path -> new body (None = delete).
-
-        The collection's documents diffed against the cache repo's working tree (the last synced
-        state): a mirrored document maps to its ``meta.git.path`` file, a local document to
-        ``subdir + path + '.md'``, and a repo file no document maps to is a delete. Directory
-        nodes the sync created (empty body, no ``meta.git``, has children) map to no file.
+        """The authoritative pending set: repo-relative file path -> new body (None = delete), the collection's
+        documents diffed against the cache repo's working tree.
         """
         docs = await self._current_documents(collection_id=coll.id)
         parent_ids = {d.parent_id for d in docs.values()}
@@ -760,17 +677,14 @@ class GitCollectionSyncer:
 
     @staticmethod
     def _is_directory_node(doc: Document, parent_ids: set[str | None], body: str) -> bool:
-        """A node the sync created for a directory: it maps to no file. A user document with the same shape
-        (an empty page that gained children) is skipped the same way.
-        shortcut: an empty document WITH children is never materialised on push; its children and the
-        directory node itself survive a round-trip sync, so nothing content-bearing is lost.
+        """A node the sync created for a directory: it maps to no file. An empty document WITH children is never
+        materialised on push.
         """
         return doc.id in parent_ids and not (doc.meta or {}).get("git") and body == ""
 
     @staticmethod
     def _read_file(repo_dir: Path, rel: str) -> str | None:
-        """The repository file's text, or None: absent, unreadable, or unsafe (fix round 2, C1: the
-        same containment as the plan checks; an unsafe path reads as absent)."""
+        """The repository file's text, or None: absent, unreadable, or unsafe."""
         path = repo_dir / rel
         try:
             _unsafe_repo_path(repo_dir, rel, "the repository file")
@@ -825,11 +739,8 @@ class GitCollectionSyncer:
     def _credential_env(
         self, token: str | None, temp_files: list[Path]
     ) -> dict[str, str]:
-        """Extra environment for the NETWORK git command only.
-
-        The value never enters an argv: a token is read by a one-shot
-        ``GIT_ASKPASS`` helper from this command's own environment; an SSH
-        key lives in a 0600 temp file named by ``GIT_SSH_COMMAND``.
+        """Extra environment for the NETWORK git command only: a token is read by a one-shot ``GIT_ASKPASS`` helper; an
+        SSH key lives in a 0600 temp file named by ``GIT_SSH_COMMAND``.
         """
         if token is None:
             return {}
@@ -919,8 +830,7 @@ class GitCollectionSyncer:
         stdin: bytes | None = None,
         binary: bool = False,
     ) -> tuple[str | bytes, str]:
-        """One git command; (stdout, stderr), or ProviderError on failure/timeout (the shared
-        runner, on the syncer's own timeout)."""
+        """One git command; (stdout, stderr), or ProviderError on failure/timeout."""
         return await _run_git(
             cwd, args, env_extra=env_extra, strict=strict,
             stdin=stdin, binary=binary, timeout=self._timeout,
@@ -929,17 +839,17 @@ class GitCollectionSyncer:
     # ---- planning --------------------------------------------------------
 
     async def _blob_bodies(self, repo_dir: Path, shas: set[str]) -> dict[str, bytes]:
-        """The blobs' raw bytes from the OBJECT STORE (fix round 2, C1): one ``git cat-file --batch``
-        call, so no working-tree path -- a committed symlink included -- is ever read or followed."""
+        """The blobs' raw bytes from the OBJECT STORE: one ``git cat-file --batch`` call, so no working-tree path is
+        ever read or followed.
+        """
         return await _blob_bodies_raw(repo_dir, shas, timeout=self._timeout)
 
     async def _map_tree(
         self, source: CollectionSource, collection_id: str, commit: str
     ) -> tuple[dict[str, _NewDoc], list[str]]:
-        """The new document set: one node per included REGULAR file (plus directory nodes), computed
-        before any write. Fix round 2, C1: a committed symlink (mode 120000) is recorded in
-        ``skipped`` and never read, and every body comes from the git object (one ``cat-file --batch``
-        call) instead of the working tree, so no file-system path is followed."""
+        """The new document set: one node per included REGULAR file (plus directory nodes), computed before any write. A
+        committed symlink is recorded in ``skipped`` and never read.
+        """
         repo_dir = self._cache_root / collection_id
         # -z: NUL-separated, unquoted paths, so names with spaces or non-ASCII survive
         out, _ = await self._git(str(repo_dir), ("ls-tree", "-r", "-z", "HEAD"))
@@ -1034,10 +944,9 @@ class GitCollectionSyncer:
         commit: str,
         source: CollectionSource,
     ) -> SyncReport:
-        """Create, update and delete so the tree equals the plan, parents before children, children before parents on delete.
-
-        A reserved prefix's documents (spec 4.2) are left exactly as stored: the plan
-        never rewrites or deletes them, whatever the repository's tree holds."""
+        """Create, update and delete so the tree equals the plan, parents before children, children before parents on
+        delete.
+        """
         report = SyncReport(commit=commit)
         current = await self._current_documents(collection_id)
 
@@ -1096,7 +1005,9 @@ class GitCollectionSyncer:
     # ---- state -----------------------------------------------------------
 
     async def _set_state(self, collection_id: str, **fields: Any) -> None:
-        """Best-effort write of the source.state leaves; a concurrent sharing change (access.rev) wins and the next sync converges the row."""
+        """Best-effort write of the source.state leaves; a concurrent sharing change wins and the next sync converges
+        the row.
+        """
         try:
             fresh = await self._colls.get(collection_id)
             if fresh is None or fresh.source is None:

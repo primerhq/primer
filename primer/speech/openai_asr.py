@@ -1,10 +1,5 @@
-"""Speech-to-text adapter over the OpenAI audio transcriptions API.
-
-Same client skeleton as :mod:`primer.llm.openchat`: a lazily built
-``AsyncOpenAI`` with the ``no-key-required`` sentinel for unauthenticated
-self-hosted endpoints, and an idempotent ``aclose``. The wire shape is
-normative (``asr-tts.md`` section 2): the file part is a
-``(filename, fileobj, mimetype)`` triple and the timeout is a
+"""Speech-to-text adapter over the OpenAI audio transcriptions API. Same client skeleton as :mod:`primer.llm.openchat`:
+a lazily built ``AsyncOpenAI`` with the ``no-key-required`` sentinel, and an idempotent ``aclose``. The timeout is a
 connect/read pair, never a scalar.
 """
 
@@ -30,9 +25,8 @@ from primer.speech._errors import is_replayable, speech_error_from_exception
 
 logger = logging.getLogger(__name__)
 
-# Fallbacks when the provider row leaves a timeout unset. Opening a
-# transcription request should fail fast; reading the result must not,
-# because a cold model load happens on the read side.
+# Fallbacks when the provider row leaves a timeout unset: opening a request fails fast; reading the result must not (a
+# cold model load happens on the read side).
 _DEFAULT_CONNECT_SECONDS = 5.0
 _DEFAULT_READ_SECONDS = 300.0
 
@@ -79,7 +73,7 @@ class OpenAIASR(ASR):
         that is still progressing."""
         limits = self._provider.limits
         connect = limits.connect_timeout_seconds or _DEFAULT_CONNECT_SECONDS
-        # None is "no bound" (Limits.request_timeout_seconds: "Set to None to disable"); 0 is no real bound either, and keeps the fallback.
+        # None is "no bound" (Limits.request_timeout_seconds); 0 is no real bound either, and keeps the fallback.
         read = limits.request_timeout_seconds
         if read is not None and read <= 0:
             read = _DEFAULT_READ_SECONDS

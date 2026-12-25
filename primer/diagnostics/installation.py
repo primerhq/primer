@@ -1,13 +1,6 @@
-"""Installation facts, the data directory rule, and the installed-code copy (spec 5.1, plan Task 2).
-
-``installation_facts`` describes the install the agent is running on, with
-no secrets: version, Python, install shape, package root, the git commit
-and dirty state of a source checkout, the upstream repository and the ref
-to clone for this version, where logs go, whether tracing exports, the
-metrics endpoint path, the storage kind and the data directory.
-``data_dir`` is the one rule every self-repair file uses for its on-disk
-home. ``copy_installation`` puts the exact installed code into a sandbox
-clone (spec 10.3).
+"""Installation facts, the data directory rule, and the installed-code copy (spec 5.1). ``installation_facts`` describes
+the install with no secrets; ``data_dir`` is the one rule every self-repair file uses for its on-disk home;
+``copy_installation`` puts the installed code into a sandbox clone.
 """
 
 from __future__ import annotations
@@ -30,8 +23,8 @@ from primer.model.provider import StorageProviderType
 #: The image's data volume (the container entrypoint's home for primer data).
 _APP_DATA_DIR = Path("/app/data")
 
-#: The embedded-SQLite default the bootstrap applies when no db config is set
-#: (primer/api/_app_bootstrap.py), so the facts agree with the effective storage.
+# #: The embedded-SQLite default the bootstrap applies when no db config is set, so the facts #: agree with the
+# effective storage.
 _DEFAULT_SQLITE_PATH = Path.home() / ".primer" / "db" / "data.sqlite"
 
 _METRICS_PATH = "/metrics"
@@ -61,12 +54,8 @@ class InstallationFacts(BaseModel):
 
 
 def data_dir(config: AppConfig) -> Path:
-    """The one data-directory rule every self-repair file uses.
-
-    The directory of the SQLite file when storage is SQLite (a config
-    without a db block defaults to the bootstrap's embedded SQLite), else
-    the image's data volume when it exists and is writable, else the
-    config's home (``home_dir``, default ``~/.primer``).
+    """The one data-directory rule every self-repair file uses: the SQLite file's directory when storage is SQLite, else
+    the image's data volume when it exists and is writable, else the config's home.
     """
     db = config.db
     if db is None or db.provider == StorageProviderType.SQLITE:
@@ -78,14 +67,8 @@ def data_dir(config: AppConfig) -> Path:
 
 
 def copy_installation(*, package_root: Path, dest: Path) -> int:
-    """Copy the installed package into a sandbox clone at ``dest/primer``.
-
-    Replaces ``dest/primer`` with an exact copy of the package (code and
-    data). Existing files are overwritten and files that the package no
-    longer has are removed; ``__pycache__`` directories and ``*.pyc`` files
-    and symlinked sources are skipped. Returns the number of files copied.
-    Refuses with an ``OSError`` when ``dest/primer`` is a symlink or
-    resolves outside ``dest``, so nothing outside that subtree is removed.
+    """Copy the installed package into a sandbox clone at ``dest/primer``; ``__pycache__``, ``*.pyc`` and symlinked
+    sources are skipped. Refuses when ``dest/primer`` is a symlink or resolves outside ``dest``.
     """
     target = dest / "primer"
     if target.is_symlink():

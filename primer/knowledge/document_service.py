@@ -1,30 +1,9 @@
 """Path-addressed document service.
 
-:class:`DocumentService` owns the create / read / list / delete / move
-surface for path-addressed documents. A document is two rows that must
-stay in lockstep:
-
-* the :class:`~primer.model.collection.Document` *entity* row (JSONB
-  metadata: ``collection_id``, ``name``, ``path`` mirror, ``title``,
-  ``meta``) held by the model-bound :class:`~primer.int.Storage`, and
-* the *content* row (the body, keyed by the stable document id, with a
-  ``UNIQUE(collection_id, path)`` constraint) held by the
-  :class:`~primer.int.document_content.DocumentContentStore`.
-
-The content store is authoritative for path<->id resolution and path
-uniqueness; the entity carries a ``path`` mirror for display and entity
-queries. Every mutation writes BOTH rows inside ONE backend transaction
-(via ``StorageProvider.transaction()``) so a failure in either write
-leaves no committed orphan: either both rows land or neither does.
-
-Search indexing (P1 keeps search on) is an optional, best-effort hook:
-when an ``indexer`` callable is supplied it is invoked AFTER a successful
-write so the entity + body are durable before any embedding work begins.
-The same holds for the other two: an ``unindexer`` drops a deleted document's
-chunks and a ``path_rewriter`` rewrites a moved document's chunk paths, each
-AFTER the transaction and best-effort (the rows are the truth). Without them a
-deleted document stayed searchable and a moved one kept its old path in search
-(ticket 01a1131f), whichever door it was deleted through.
+A document is two rows that must stay in lockstep: the Document *entity* row (JSONB metadata) and the *content* row (the
+body, keyed by the stable document id, with a ``UNIQUE(collection_id, path)`` constraint). The content store is
+authoritative for path<->id resolution and path uniqueness. Every mutation writes BOTH rows inside one transaction so a
+failure in either write leaves no committed orphan.
 """
 
 from __future__ import annotations
@@ -57,13 +36,8 @@ MAX_LIST_LIMIT = 1000
 
 
 class _TransactionalProvider(Protocol):
-    """The slice of ``StorageProvider`` the service relies on.
-
-    Both concrete providers (sqlite + postgres) implement ``transaction()``
-    as an async context manager yielding a backend connection to thread
-    through the entity + content writes. Pool-less SQLite ignores the
-    yielded value beyond suppressing its per-write commits; Postgres runs
-    every threaded write inside the one acquired transaction.
+    """The slice of ``StorageProvider`` the service relies on: ``transaction()`` as an async context manager yielding a
+    backend connection to thread through the entity + content writes.
     """
 
     def get_storage(self, model_class: type[Document]) -> Storage[Document]: ...
@@ -98,11 +72,8 @@ def _leaf(path: str) -> str:
 
 
 def _new_document_id() -> str:
-    """Mint a fresh ``document-<hex>`` id.
-
-    Reuses the :class:`~primer.model.common.Identifiable` autogeneration at
-    its single chokepoint: constructing a ``Document`` with no ``id`` runs
-    the ``_assign_id`` model validator, which stamps ``document-<hex12>``.
+    """Mint a fresh ``document-<hex>`` id, reusing the :class:`~primer.model.common.Identifiable` autogeneration at its
+    single chokepoint.
     """
     # Minimal placeholder fields; only the generated id is consumed.
     return Document(
@@ -111,11 +82,8 @@ def _new_document_id() -> str:
 
 
 class DocumentService:
-    """Path-addressed create/read/list/delete/move over entity + content rows.
-
-    Writes the :class:`Document` entity row and the body row in ONE
-    transaction so the two never diverge. The content store is the
-    authority for ``(collection_id, path) -> document_id`` resolution.
+    """Path-addressed create/read/list/delete/move over entity + content rows, written in ONE transaction so the two
+    never diverge.
     """
 
     def __init__(
@@ -141,10 +109,9 @@ class DocumentService:
         self, event_type: str, *, collection_id: str, path: str,
         document_id: str,
     ) -> None:
-        """Action event beside the CRUD event: carries the collection
-        addressing the raw document.created/updated/deleted lacks.
-        Post-commit and swallow-on-failure, so a log hiccup never
-        fails the write that already happened."""
+        """Action event beside the CRUD event, carrying the collection addressing the raw
+        document.created/updated/deleted lacks. Post-commit and swallow-on-failure.
+        """
         from primer.events.recorder import recorder_for
 
         await recorder_for(self._sp).emit(
@@ -163,22 +130,11 @@ class DocumentService:
         title: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> Document:
-        """Create or replace the document at ``(collection_id, path)``.
+        """Create or replace the document at ``(collection_id, path)``; returns the stored :class:`Document`.
 
-        Resolves the existing document id (so repeated upserts on the same
-        path update the same entity rather than minting a new one), writes
-        the entity + body atomically, then runs the optional indexer hook.
-        Returns the stored :class:`Document`.
-
-        Concurrency: ``resolve_id`` runs INSIDE the transaction so the
-        create-vs-update decision is made under the same write scope as the
-        body write (on sqlite the provider's write-lock serialises it; on
-        postgres it shares the ``conn.transaction()``). If two upserts for the
-        same path still race past the resolve, the second's content ``upsert``
-        hits ``UNIQUE(collection_id, path)`` and raises
-        :class:`ConflictError`; we catch it, re-resolve the now-existing
-        document id, and retry once as an UPDATE so both callers converge to a
-        single document with no 500.
+        ``resolve_id`` runs INSIDE the transaction. If two upserts for the same path still race, the second's content
+        ``upsert`` hits ``UNIQUE(collection_id, path)`` and raises :class:`ConflictError`; we catch it, re-resolve the
+        now-existing id, and retry once as an UPDATE so both callers converge.
         """
         try:
             doc = await self._upsert_once(
@@ -255,10 +211,7 @@ class DocumentService:
         self, *, document_id: str, path: str, content: str, meta_set: dict[str, Any] | None = None,
     ) -> Document | None:
         """Replace the body of document ``document_id``, only while it is still at ``path``; never creates a document.
-
-        For a writer that read the document earlier and must not re-create it if another writer moved or deleted it since (an upsert by path
-        would). The guard, the named ``meta`` leaves (``meta_set``, nothing else of the row) and the body go in one transaction; the indexer runs
-        after it, as in :meth:`upsert`. Returns the stored document, or ``None`` when the guard failed.
+        Returns the stored document, or ``None`` when the guard failed.
         """
         async with self._sp.transaction() as conn:
             doc = await self._docs.patch_if(
@@ -273,21 +226,16 @@ class DocumentService:
         return doc
 
     async def _parent_id(self, collection_id: str, path: str, *, conn: Any = None) -> str | None:
-        """The id of the document at ``path``'s parent path, so a new nested document sits under it in the tree; ``None`` for a root path
-        (and for a parent path that holds no document: an import may write leaves first, and no parent is invented)."""
+        """The id of the document at ``path``'s parent path; ``None`` for a root path or a parent that holds no
+        document.
+        """
         if "/" not in path:
             return None
         return await self._content.resolve_id(collection_id, path.rsplit("/", 1)[0], conn=conn)
 
     async def read(self, *, collection_id: str, path: str) -> ReadResult:
-        """Return the body + entity for ``(collection_id, path)``.
-
-        The content store is the ONLY body location (v2). An entity row
-        without a content row is not a document: it is not served here and
-        not listed by :meth:`list`.
-
-        Raises :class:`NotFoundError` when no content row exists at that
-        path, or when its entity row is missing.
+        """Return the body + entity for ``(collection_id, path)``. The content store is the ONLY body location. Raises
+        :class:`NotFoundError` when no content row exists at that path, or when its entity row is missing.
         """
         row = await self._content.get_by_path(collection_id, path)
         if row is None:
@@ -312,16 +260,8 @@ class DocumentService:
         limit: int | None = None,
         after_path: str | None = None,
     ) -> ListResult:
-        """List entries under an optional path prefix WITHOUT loading bodies.
-
-        The content store is authoritative and sole (v2): entity rows with
-        no content row are not documents and never appear here.
-
-        Entries come back in path order. ``limit`` (default and ceiling
-        :data:`MAX_LIST_LIMIT`; a value outside 1..MAX is a
-        :class:`BadRequestError`) pages by keyset on ``after_path`` (the
-        last path of the previous page); :attr:`ListResult.truncated` says
-        whether more entries remain below the page.
+        """List entries under an optional path prefix WITHOUT loading bodies, in path order, paged by keyset on
+        ``after_path``; :attr:`ListResult.truncated` says whether more entries remain below the page.
         """
         if limit is None:
             limit = MAX_LIST_LIMIT
@@ -339,9 +279,8 @@ class DocumentService:
         return ListResult(entries=entries[:limit], truncated=truncated)
 
     async def delete(self, *, collection_id: str, path: str) -> None:
-        """Delete the entity + body at ``(collection_id, path)`` atomically.
-
-        Raises :class:`NotFoundError` when no document lives at that path.
+        """Delete the entity + body at ``(collection_id, path)`` atomically. Raises :class:`NotFoundError` when no
+        document lives at that path.
         """
         doc_id = await self._content.resolve_id(collection_id, path)
         if doc_id is None:
@@ -362,11 +301,9 @@ class DocumentService:
         await bump_pending_changes(self._sp.get_storage(Collection), collection_id, -1)
 
     async def move(self, *, collection_id: str, src: str, dst: str) -> None:
-        """Move the document from ``src`` to ``dst`` within a collection, as the tree's move route does.
-
-        ``dst``'s parent path becomes the parent, its leaf the slug, and every descendant follows (parent, slug and path, content paths, chunk
-        metadata), in one transaction (a ``dst`` directory with no row of its own is kept as a plain path prefix, as :meth:`upsert` allows one). Raises :class:`NotFoundError` when ``src`` does not exist and
-        :class:`~primer.model.except_.ConflictError` when ``dst`` is taken, both before anything changes.
+        """Move the document from ``src`` to ``dst`` within a collection, carrying its subtree, in one transaction.
+        Raises :class:`NotFoundError` when ``src`` does not exist and :class:`ConflictError` when ``dst`` is taken, both
+        before anything changes.
         """
         from primer.knowledge.tree import DocumentTreeService
 

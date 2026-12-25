@@ -1,12 +1,8 @@
-"""The leader-run task that drives ``VectorStoreProvider.maintain_indexes`` (GI-28).
-
-A pgvector provider's ``reindex_cron`` says when its HNSW indexes are vacuumed, analyzed and reindexed; before this task nothing read it. A Lance provider
-has no such setting, but ``optimize()`` (compaction plus old-version cleanup) runs only inside ``maintain_indexes``, and every chunk write adds a table
-version, so it is maintained nightly by default. Only the leader runs it (the supervisor holds the ``vector-maintenance`` role), so one process maintains
-a shared Postgres.
-
-The task keeps no schedule of its own on disk: a provider's next fire is computed from the moment the task first sees it (and from each run), so a restart
-waits for the next cron time rather than catching up.
+"""The leader-run task that drives ``VectorStoreProvider.maintain_indexes`` (GI-28). A pgvector provider's
+``reindex_cron`` says when its HNSW indexes are vacuumed, analyzed and reindexed; a Lance provider has no such setting
+but ``optimize()`` runs only inside ``maintain_indexes``, so it is maintained nightly by default. Only the leader runs
+it. No schedule of its own on disk: a provider's next fire is computed from the moment the task first sees it, so a
+restart waits for the next cron time rather than catching up.
 """
 
 from __future__ import annotations
@@ -34,7 +30,9 @@ _PAGE = 200
 
 
 def cron_of(row: Any) -> str | None:
-    """The schedule of one semantic-search provider row: its ``reindex_cron``, the Lance default, or ``None`` (never maintained)."""
+    """The schedule of one semantic-search provider row: its ``reindex_cron``, the Lance default, or ``None`` (never
+    maintained).
+    """
     configured = getattr(row.config, "reindex_cron", None)
     if configured:
         return configured

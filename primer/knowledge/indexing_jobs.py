@@ -1,10 +1,6 @@
-"""The app-owned registry of per-collection search backfill tasks.
-
-``enable_search`` hands its backfill here so the route answers at once while
-the embedding pass runs; progress is read through the existing status reads.
-One task per collection at a time (single flight), and stopping a task waits
-for its shielded terminal write to land, so a cancelled backfill never leaves
-the row half-written.
+"""The app-owned registry of per-collection search backfill tasks. ``enable_search`` hands its backfill here so the
+route answers at once while the embedding pass runs; one task per collection at a time, and stopping a task waits for
+its shielded terminal write to land.
 """
 
 from __future__ import annotations
@@ -26,10 +22,9 @@ class IndexingJobs:
         self._locks: dict[str, asyncio.Lock] = {}
 
     def lock(self, collection_id: str) -> asyncio.Lock:
-        """This collection's lifecycle lock: enable holds it from the running check through start
-        (a second enable sees the first run before it drops a namespace or rewrites the row) and
-        disable from its cancel through its write (a mid-flight enable cannot start a backfill the
-        cancel misses) (review fold-in, round 3)."""
+        """This collection's lifecycle lock: enable holds it from the running check through start; disable from its
+        cancel through its write, so a mid-flight enable cannot start a backfill the cancel misses.
+        """
         return self._locks.setdefault(collection_id, asyncio.Lock())
 
     def start(self, collection_id: str, coro_factory: Callable[[], Coroutine]) -> bool:
@@ -47,12 +42,8 @@ class IndexingJobs:
         return task is not None and not task.done()
 
     def note_terminal_write(self, collection_id: str, write: asyncio.Future) -> None:
-        """Register a backfill's shielded terminal write so ``cancel`` and ``aclose`` can wait for it.
-
-        The backfill coroutine calls this just before it re-raises the
-        cancellation; the shield keeps the write alive past the task's
-        cancellation, and this registration is what lets the stoppers await
-        it, so the row is settled by the time ``cancel`` returns.
+        """Register a backfill's shielded terminal write so ``cancel`` and ``aclose`` can wait for it; the row is
+        settled by the time ``cancel`` returns.
         """
         self._writes[collection_id] = write
 

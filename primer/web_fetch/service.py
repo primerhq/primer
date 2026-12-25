@@ -1,12 +1,5 @@
-"""WebFetchService: active-config TTL cache + single/aggregated dispatch.
-
-Mirrors WebSearchService, with two web-fetch additions:
-  * is_thin escalation: in aggregated mode, a successful-but-thin result from
-    one provider is treated as a soft failure when another provider remains
-    (so a static-fetch JS shell escalates to a JS-capable provider). The last
-    provider's thin result is returned best-effort.
-  * output limit: max_chars / max_lines (or the DEFAULT_MAX_CHARS ceiling when
-    both are None) are applied to the chosen page's markdown in one place.
+"""WebFetchService: active-config TTL cache + single/aggregated dispatch. Two web-fetch additions over WebSearchService:
+is_thin escalation and the output limit (max_chars / max_lines, or DEFAULT_MAX_CHARS when both are None).
 """
 
 from __future__ import annotations

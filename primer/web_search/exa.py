@@ -1,40 +1,8 @@
-"""Exa-backed WebSearchAdapter.
-
-Wraps Exa's REST ``POST /search`` endpoint over httpx.AsyncClient.
-
-Error mapping (mirrors the Tavily / Firecrawl adapters' tables):
-
-================  ========================================
-Exa response      Adapter raises
-================  ========================================
-200 + valid JSON  returns list[SearchHit]
-401 / 403         WebSearchProviderError("exa auth failed")
-429               WebSearchUnavailable("exa rate-limited")
-5xx               WebSearchUnavailable("exa server error")
-other non-200     WebSearchProviderError("exa unexpected status")
-transport error   WebSearchUnavailable("exa transport")
-non-JSON body     WebSearchProviderError("exa returned non-JSON")
-================  ========================================
-
-Exa authenticates via the ``x-api-key`` header (not bearer auth like
-Tavily and Firecrawl).
-
-Exa has no ``safe_search`` parameter. The tool's three-tier enum is
-preserved at the tool boundary; this adapter ignores the level
-(DEBUG-logs the discarded value).
-
-To get a snippet for each hit, the adapter requests text content via
-the ``contents.text`` flag — Exa otherwise returns title + url only.
-The text is truncated by Exa to a sane preview length by default; we
-do not request the full document. The mapping is:
-
-  title     <- item.title (falls back to item.url)
-  url       <- item.url
-  snippet   <- item.text (empty if Exa returned none)
-
-Exa's ``type`` field controls retrieval mode (``auto``, ``neural``,
-``keyword``). ``auto`` is the default and what we use — Exa picks the
-right strategy per query.
+"""Exa-backed WebSearchAdapter: wraps Exa's REST ``POST /search`` over httpx.AsyncClient. Exa authenticates via the
+``x-api-key`` header. Error mapping: 401/403 -> auth failed; 429 -> rate-limited; 5xx -> server error
+(WebSearchUnavailable); other non-200 -> unexpected status; transport / non-JSON body -> WebSearchUnavailable /
+WebSearchProviderError. The adapter requests text content via the ``contents.text`` flag (Exa otherwise returns title +
+url only); the mapping is title <- item.title (falls back to item.url), url <- item.url, snippet <- item.text.
 """
 
 from __future__ import annotations

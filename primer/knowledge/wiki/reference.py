@@ -1,21 +1,6 @@
-"""Reference pages: one generated page per agent-callable tool.
-
-``reference_pages`` turns a list of tool entries (the tool catalog of pivot P1 task 5)
-into ``reference/tools/<toolset>/<tool>`` pages plus the index pages above them, so a
-page cannot drift from the code: it is rendered from the tool's own descriptor.
-
-The generated REST-backed tools carry structured documentation on the descriptor itself
-(M3: the wire-excluded ``purpose``/``use_when``/``origin``/``operation``/``result_contract``/
-``error_contract`` fields, set only by ``route_tools._tool_from_blueprint``). Their pages
-render the ``Purpose:``/``Use when:`` lines under "What it does", a ``Result and errors``
-section, and the ``Origin:``/``Operation:`` facts. A curated tool keeps every field None
-and renders byte-identically to the plain six-section page. Two entries claiming one path
-raise :class:`~primer.knowledge.wiki.pages.WikiSourceError`.
-
-The entries are read through :class:`ToolEntryView`, which is exactly the part of
-``primer.toolset.tool_catalog.ToolEntry`` the pages use. Reading them through a protocol
-keeps ``primer.knowledge`` from importing ``primer.toolset`` (the two packages import each
-other's modules).
+"""Reference pages: one generated page per agent-callable tool, rendered from the tool's own descriptor so a page cannot
+drift from the code. Two entries claiming one path raise
+:class:`~primer.knowledge.wiki.pages.WikiSourceError`.
 """
 from __future__ import annotations
 
@@ -75,12 +60,8 @@ def reference_path(toolset_id: str, tool_name: str) -> str:
 
 
 def call_example(entry: ToolEntryView) -> dict[str, Any]:
-    """A call an agent can send as it stands: through ``call_tool``, or direct for a session tool.
-
-    The arguments are the tool's first example; a tool with no examples (the generated route tools
-    carry none today) gets the minimal arguments its argument schema requires, so the example always
-    validates against the tool's own ``args_schema`` (the docs coverage test checks every example on
-    every page against the live schemas).
+    """A call an agent can send as it stands: through ``call_tool``, or direct for a session tool. The arguments are the
+    tool's first example, or the minimal arguments its argument schema requires.
     """
     examples = entry.tool.examples
     arguments = copy.deepcopy(examples[0].args) if examples else _minimal_arguments(entry.tool.args_schema)
@@ -100,7 +81,7 @@ def _resolve_ref(ref: str, root: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _passes(value: Any, branch: dict[str, Any], root: dict[str, Any]) -> bool:
-    """Whether ``value`` validates against ``branch``, with the root's ``$defs`` in scope for the branch's refs."""
+    """Whether ``value`` validates against ``branch``, with the root's ``$defs`` in scope."""
     import jsonschema
 
     defs = root.get("$defs", root.get("definitions", {}))
@@ -117,13 +98,7 @@ def _passes(value: Any, branch: dict[str, Any], root: dict[str, Any]) -> bool:
 
 
 def _placeholder(prop: Any, root: dict[str, Any], seen: frozenset[str] = frozenset()) -> Any:
-    """A value that validates against the property schema ``prop``.
-
-    A ``$ref`` resolves inside ``root``; a composition takes the first branch whose generated value
-    passes its own branch (and, for ``oneOf``, no other branch); a required sub-property of an
-    object gets its own placeholder. A cyclic ``$ref`` yields ``None`` (JSON null), which the
-    generated schemas accept nowhere on a required property today.
-    """
+    """A value that validates against the property schema ``prop``. A cyclic ``$ref`` yields ``None`` (JSON null)."""
     if not isinstance(prop, dict):
         return None
     if "$ref" in prop:
@@ -212,11 +187,7 @@ def _first_of_class(class_body: str) -> str | None:
 
 
 def _pattern_value(pattern: str, min_length: int) -> str | None:
-    """A value for a string constrained to one character-class repetition (the shape of ``^[0-9a-fA-F]{7,64}$``).
-
-    shortcut: only that shape is read (the one the generated schemas use today); a pattern the helper does not
-    read falls back to the plain string placeholder and the coverage test re-pins the gap.
-    """
+    """A value for a string constrained to one character-class repetition (the shape of ``^[0-9a-fA-F]{7,64}$``)."""
     body = pattern.strip("^$")
     match = re.fullmatch(r"(\[[^\]]+\])\{(\d+)(?:,\d+)?\}", body)
     if match is None:
@@ -237,11 +208,7 @@ _SENTENCE_RE = re.compile(rf"(.{{20,{SUMMARY_MAX - 1}}}?[.!?])(?:\s|$)")
 
 
 def _summary_of(description: str) -> str:
-    """The first line of the description, shortened to the summary limit when it is longer.
-
-    A too-long line is cut to its first sentence when that fits; otherwise at a word, with
-    ``...`` at the end.
-    """
+    """The first line of the description, shortened to the summary limit when it is longer."""
     first = next((line for line in description.splitlines() if line.strip()), "")
     line = " ".join(first.split())
     if len(line) <= SUMMARY_MAX:
@@ -253,11 +220,7 @@ def _summary_of(description: str) -> str:
 
 
 def _rendered_example(example: ToolExample) -> str:
-    """The line ``render_description`` (``primer/toolset/_describe.py``) writes into a description for one example.
-
-    ``tests/knowledge/wiki/test_reference.py`` fails when the two drift apart: the examples would then
-    show twice on a page, which costs tokens but is not wrong.
-    """
+    """The line ``render_description`` (``primer/toolset/_describe.py``) writes into a description for one example."""
     line = f"Example: {_compact(example.args)}"
     if example.returns:
         line += f" -> {example.returns}"
@@ -267,11 +230,7 @@ def _rendered_example(example: ToolExample) -> str:
 
 
 def _prose(tool: Tool) -> str:
-    """The description without the ``Example:`` lines ``make_tool`` rendered into it.
-
-    They are listed under ``## Examples``, so showing them twice would only cost tokens. Only the
-    exact rendering of the tool's own examples, at the very end, is removed.
-    """
+    """The description without the ``Example:`` lines ``make_tool`` rendered into it."""
     description = tool.description
     if tool.examples:
         rendered = "\n" + "\n".join(_rendered_example(example) for example in tool.examples)
@@ -435,12 +394,8 @@ def _toolset_page(toolset_id: str, via_call_tool: bool, tools: Sequence[WikiPage
 def reference_pages(
     entries: Sequence[ToolEntryView], *, used_in: Mapping[str, Sequence[str]],
 ) -> dict[str, WikiPage]:
-    """One page per entry, one index page per toolset, and the roots ``reference`` and ``reference/tools``.
-
-    ``used_in`` maps a tool page's path to the feature pages that link to it. The roots exist
-    even when there are no entries, so a link to them always resolves. A second entry for the
-    same toolset and tool raises :class:`WikiSourceError` (a page two descriptors would render
-    differently is a build error; the boot pass logs it and keeps the stored wiki).
+    """One page per entry, one index page per toolset, and the roots ``reference`` and ``reference/tools``. A second
+    entry for the same toolset and tool raises :class:`WikiSourceError`.
     """
     tool_pages: dict[str, WikiPage] = {}
     by_toolset: dict[str, list[WikiPage]] = {}

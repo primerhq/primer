@@ -1,22 +1,5 @@
-"""Concrete VectorStore implementations.
-
-Each implementation subclasses :class:`primer.int.VectorStoreProvider`
-and exposes a single :class:`primer.int.VectorStore` handle that
-manages per-collection vector tables. Use the factory to obtain a
-provider:
-
-.. code-block:: python
-
-    from primer.vector import VectorStoreProviderFactory
-    from primer.model.provider import VectorStoreProviderConfig
-
-    provider = VectorStoreProviderFactory.create(config)
-    await provider.initialize()
-    store = provider.get_vector_store()
-    await store.create_collection("kb-1", dimensions=1536)
-    # ... put / search / get / delete ...
-    reports = await provider.maintain_indexes()
-    await provider.aclose()
+"""Concrete VectorStore implementations: each subclasses :class:`primer.int.VectorStoreProvider` and exposes a single
+:class:`primer.int.VectorStore` handle managing per-collection vector tables.
 """
 
 from primer.vector.factory import VectorStoreProviderFactory

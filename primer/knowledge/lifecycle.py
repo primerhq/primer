@@ -26,10 +26,9 @@ _BACKFILL_RUNNING_CONFLICT = (
     "disable search first to stop it, then enable with the new config"
 )
 
-#: The two interruption messages a stranded row may carry: a cancel of the
-#: backfill (this build's :func:`_backfill`) and a boot reset an earlier
-#: build wrote. The boot resume (:func:`resume_interrupted_indexing`)
-#: matches them through these constants instead of retyping them.
+# The two interruption messages a stranded row may carry: a cancel of the backfill (this build's
+# :func:`_backfill`) and a boot reset an earlier build wrote. The boot resume matches them through these constants
+# instead of retyping them.
 INTERRUPTED_MESSAGE = "indexing was interrupted; re-enable search to resume"
 RESTART_INTERRUPTED_MESSAGE = (
     "indexing was interrupted by a restart; re-enable search to resume"
@@ -46,8 +45,9 @@ class SearchStatus(BaseModel):
 async def validate_search_config(
     storage_provider, cfg: CollectionSearchConfig, person: Person | None = None
 ) -> None:
-    """Every provider the config names must be registered, and (with a ``person``, the owner enabling search) usable by them: a provider
-    they hold no use grant on is answered exactly like an unregistered one (access-control P4 Task 6)."""
+    """Every provider the config names must be registered, and (with a ``person``) usable by them: a provider they hold
+    no use grant on is answered exactly like an unregistered one.
+    """
     from primer.knowledge.search_use import unusable_search_provider
 
     unusable = await unusable_search_provider(storage_provider, person, cfg) if person is not None else None
@@ -106,19 +106,8 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
                         cfg: CollectionSearchConfig,
                         person: Person | None = None,
                         indexing_jobs: IndexingJobs | None = None) -> Collection:
-    """Validate, write ``state: "indexing"`` synchronously, and start the backfill.
-
-    With an ``indexing_jobs`` the backfill runs there and this returns at once
-    (the route answers with the ``indexing`` state; a second enable while the
-    run goes starts nothing, and a different config answers
-    :class:`ConflictError`). The registry's per-collection lock is held from
-    the running check through start, and the row is re-read inside it, so two
-    overlapping enables cannot both drop the old namespace and the second
-    answers against the CURRENT row: a same-config double-click answers the
-    current state, a re-enable of the original config during a different-
-    config run answers the conflict. Without an ``indexing_jobs`` the
-    backfill runs inline and this returns its outcome, the shape every direct
-    caller already had.
+    """Validate, write ``state: "indexing"`` synchronously, and start the backfill. With an ``indexing_jobs`` the
+    backfill runs there and this returns at once; without one it runs inline.
     """
     colls = storage_provider.get_storage(Collection)
     collection = await colls.get(collection_id)
@@ -136,11 +125,8 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     # double-click) sees the first run before it drops a namespace or
     # rewrites the row, so nothing destructive runs on the losing path.
     async with indexing_jobs.lock(collection_id):
-        # Re-read inside the lock: the row read above may predate the run
-        # this call overlaps with, and comparing that stale config answers
-        # the wrong way (a same-config double-click a 409, a real conflict
-        # a 200). The fresh row feeds the comparison, the drop and the
-        # write below.
+        # Re-read inside the lock: the row read above may predate the run this call overlaps with, and comparing that
+        # stale config answers the wrong way (a same-config double-click a 409, a real conflict a 200).
         fresh = await colls.get(collection_id)
         if fresh is None:
             raise NotFoundError(f"Collection {collection_id!r} does not exist")
@@ -170,14 +156,7 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
 async def _backfill(storage_provider, provider_registry, ssr,
                     collection: Collection, cfg: CollectionSearchConfig,
                     indexing_jobs: IndexingJobs | None = None) -> Collection:
-    """The embedding pass and the terminal ``ready`` or ``error`` write.
-
-    Batched across documents, not one call per document. Every document here
-    shares the collection's embedder, so the per-document form spent one
-    probe and one embed round-trip each: on a collection the size of the
-    system map that ran to several hundred calls, enough to put a bootstrap
-    past the e2e lane's per-test ceiling.
-    """
+    """The embedding pass and the terminal ``ready`` or ``error`` write, batched across documents."""
     collection_id = collection.id
     try:
         content_store = storage_provider.get_content_store()
@@ -214,7 +193,9 @@ async def _backfill(storage_provider, provider_registry, ssr,
 
 
 def _same_search_config(previous: CollectionSearchConfig | None, cfg: CollectionSearchConfig) -> bool:
-    """True when a re-enable keeps the same vector space (embedder provider, model, vector store), so the stored vectors stay valid and nothing is dropped."""
+    """True when a re-enable keeps the same vector space (embedder provider, model, vector store), so the stored vectors
+    stay valid and nothing is dropped.
+    """
     return (
         previous is not None
         and previous.embedder.provider_id == cfg.embedder.provider_id
@@ -224,8 +205,9 @@ def _same_search_config(previous: CollectionSearchConfig | None, cfg: Collection
 
 
 async def _drop_replaced_namespace(ssr, collection: Collection, cfg: CollectionSearchConfig) -> None:
-    """Re-enabling with another embedder (provider or model) or another vector store makes the old vectors wrong or orphaned: drop the OLD namespace
-    before the backfill, best effort as :func:`disable_search` is (KN-7). A first enable, or the same config, drops nothing."""
+    """Re-enabling with another embedder or vector store makes the old vectors wrong: drop the OLD namespace before the
+    backfill, best effort as :func:`disable_search` is. A first enable, or the same config, drops nothing.
+    """
     previous = collection.search
     if previous is None:
         return
@@ -242,7 +224,9 @@ async def _drop_replaced_namespace(ssr, collection: Collection, cfg: CollectionS
 
 
 def _interrupted(search: CollectionSearchConfig) -> bool:
-    """A stranded search state: still ``indexing`` (the previous process died mid-run), or ``error`` carrying one of the two interruption messages (a cancel, or an earlier build's boot reset)."""
+    """A stranded search state: still ``indexing`` (the previous process died mid-run), or ``error`` carrying one of the
+    two interruption messages.
+    """
     return search.state == "indexing" or (
         search.state == "error"
         and search.error in (INTERRUPTED_MESSAGE, RESTART_INTERRUPTED_MESSAGE)
@@ -252,25 +236,9 @@ def _interrupted(search: CollectionSearchConfig) -> bool:
 async def resume_interrupted_indexing(
     storage_provider, provider_registry, ssr, indexing_jobs: IndexingJobs,
 ) -> list[str]:
-    """Boot: a collection whose search backfill was interrupted is resumed, not marked error (KN-13).
-
-    Resume is a same-config re-enable through the app's :class:`IndexingJobs`
-    (the same path a same-config enable takes): the row goes to ``indexing``
-    and the backfill starts as its task, so this returns at once and the
-    boot does not wait for the embedding pass; nothing is dropped, the
-    backfill skips a document already indexed with the same embedder, and
-    the run ends ready or error as a normal backfill does.
-
-    A resume that fails for any reason (a missing provider, an unreachable
-    store, a storage error) leaves that collection in ``error`` with a
-    message naming the cause, and boot carries on to the next collection:
-    the boot must never fail on one of them. A real failure (an
-    :class:`Exception`, not an interruption) ends in error and is NOT
-    resumed at the next boot: its message is not an interruption message.
-    In a distributed deployment several processes may boot at once and each
-    may resume the same collection; that is wasted work, not corruption (the
-    backfill embeds then replaces, per document, and skips what is already
-    indexed). Returns the collection ids it resumed.
+    """Boot: a collection whose search backfill was interrupted is resumed, not marked error. A resume that fails leaves
+    the collection in ``error`` and boot carries on; a real failure (not an interruption) is NOT resumed at the next
+    boot.
     """
     colls = storage_provider.get_storage(Collection)
     resumed: list[str] = []
@@ -342,12 +310,8 @@ async def _disable_row(storage_provider, ssr, collection: Collection) -> Collect
 
 
 async def _drop_vector_namespace(ssr, collection: Collection) -> None:
-    """Drop the collection's vector namespace, FAILING CLOSED (unlike :func:`disable_search`, which always succeeds).
-
-    A namespace left behind is not just clutter: the next collection created under the same id finds the old chunks waiting. So only
-    "there is nothing to drop" is tolerated: no search configured, no registry in this process, or the provider row / namespace is
-    gone (:class:`NotFoundError`). Anything else (a network error, a store that raises, a provider that cannot be built) is reported
-    as a :class:`ProviderError` that names the way out: disable the collection's search first, which always works, then delete.
+    """Drop the collection's vector namespace, FAILING CLOSED: a namespace left behind is found by the next collection
+    created under the same id. Only "there is nothing to drop" is tolerated.
     """
     if collection.search is None:
         return
@@ -372,17 +336,20 @@ async def _drop_vector_namespace(ssr, collection: Collection) -> None:
         ) from exc
 
 
-# One transaction per batch: a collection of any size is removed without one unbounded transaction, and a failure part-way leaves a
-# smaller collection that deleting again finishes (every step is idempotent). Matches the 200-row page the rest of this module reads.
+# One transaction per batch: a collection of any size is removed without one unbounded transaction, and a failure
+# part-way leaves a smaller collection that deleting again finishes. Matches the 200-row page the rest of this module
+# reads.
 _PURGE_BATCH = 200
 
-# How many times the purge empties the collection, drops the namespace and looks again before it gives up on a writer that keeps adding
-# documents. One round is enough unless something writes during the delete; three is generous for a burst and still bounded.
+# How many times the purge empties the collection, drops the namespace and looks again before it gives up on a writer
+# that keeps adding documents. Three is generous for a burst and still bounded.
 _PURGE_ROUNDS = 3
 
 
 async def _delete_documents(storage_provider, collection_id: str) -> int:
-    """Remove the collection's documents and their content rows, batch by batch; returns how many documents were removed."""
+    """Remove the collection's documents and their content rows, batch by batch; returns how many documents were
+    removed.
+    """
     docs = storage_provider.get_storage(Document)
     content = storage_provider.get_content_store()
     predicate = Q(Document).where("collection_id", collection_id).build()
@@ -420,32 +387,10 @@ async def _has_documents(storage_provider, collection_id: str) -> bool:
 
 async def purge_collection(storage_provider, ssr, *, collection: Collection,
                            indexing_jobs: IndexingJobs | None = None) -> int:
-    """Remove everything a collection owns except its own row; returns how many documents were removed.
-
-    Called BEFORE the collection row is deleted (the REST ``on_pre_delete`` hook and the system tool's ``pre_delete``), so the row is
-    the last thing to go and a failure part-way leaves a collection the caller can delete again, never documents without a collection.
-    Order: the vector namespace first (:func:`_drop_vector_namespace`, one call whatever the size, and the step that can fail for a
-    reason outside the database), then the documents with their content rows, batch by batch.
-
-    A write that was in flight when the namespace was first dropped (an indexing pass of a PUT, say) can recreate the namespace and put
-    chunks after it, and a document can be created while the loop runs. So after the documents the namespace is dropped AGAIN and the
-    documents are looked at once more, for up to :data:`_PURGE_ROUNDS` rounds; a writer that outlasts them gets a
-    :class:`~primer.model.except_.ConflictError` and the collection is left whole for a later retry. The content rows are swept last, by
-    collection id, so a row with no document entity cannot keep a path of the reused id taken. What this does NOT close: a write that
-    lands in the instant between that last look and the row delete by the caller; it would need a tombstone state on the collection that
-    refuses writes while it is being deleted (ticketed, not built, 01a11a68-4d28). The same window has a second face: the sweep by collection id
-    also deletes the body of a document created after the last look, so that document survives as an entity row with no body (torn content)
-    until it is written again.
-
-    After a failure part-way the vector namespace is already gone, so search on the collection finds nothing until the delete is
-    retried; the rows that remain are intact.
-
-    Synchronous on purpose: collections are text-only and bounded (a document body is capped at 1 MiB), the vector side is one call, and
-    the caller learns the outcome from the response, as the search backfill (``enable_search``) already does.
-
-    With an ``indexing_jobs`` a backfill in flight is stopped under the same per-collection lock enable and disable hold, and its
-    terminal write is awaited, BEFORE the vectors are dropped: a drop while the backfill creates its table races that create and the
-    collection delete answers a 502 (the delete-during-backfill fix).
+    """Remove everything a collection owns except its own row; returns how many documents were removed. Called BEFORE
+    the collection row is deleted, so a failure part-way leaves a collection the caller can delete again. A writer in
+    flight can recreate the namespace, so it is dropped AGAIN after the documents, for up to ``_PURGE_ROUNDS`` rounds; a
+    writer that outlasts them gets a ConflictError.
     """
     if indexing_jobs is None:
         return await _purge_collection(storage_provider, ssr, collection)

@@ -1,12 +1,6 @@
-"""Concrete embedder adapter implementations.
-
-Each adapter subclasses :class:`primer.int.Embedder` and implements the
-embedding interface against one provider's SDK or local model.
-
-``HuggingFaceEmbedder`` requires the optional ``huggingface`` extra
-(``sentence-transformers`` -> ``torch``). It is imported lazily via
-:pep:`562` ``__getattr__`` so that importing this package, or selecting an
-API-based embedder (Gemini / OpenAI), never pulls the heavy ML stack.
+"""Concrete embedder adapter implementations: each subclasses
+:class:`primer.int.Embedder`. ``HuggingFaceEmbedder`` requires the optional ``huggingface`` extra and is imported lazily
+so importing this package never pulls the heavy ML stack.
 """
 
 from typing import TYPE_CHECKING

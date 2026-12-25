@@ -1,15 +1,6 @@
-"""Concrete :class:`primer.int.CrossEncoder` adapters.
-
-Sibling of :mod:`primer.embedder` and :mod:`primer.llm`. Each adapter
-binds the ABC to one provider backend.
-
-The default adapter is :class:`HuggingFaceCrossEncoder`, which wraps
-:class:`sentence_transformers.CrossEncoder` for local inference and
-requires the optional ``huggingface`` extra (``sentence-transformers`` ->
-``torch``). It is imported lazily via :pep:`562` ``__getattr__`` so that
-importing this package never pulls the heavy ML stack. Future managed-API
-adapters (Cohere, Jina) drop in alongside it without touching the ABC or
-the :class:`primer.search.CollectionSearcher` orchestrator.
+"""Concrete :class:`primer.int.CrossEncoder` adapters. The default is
+:class:`HuggingFaceCrossEncoder` (local inference, requires the optional ``huggingface`` extra), imported lazily so
+importing this package never pulls the heavy ML stack.
 """
 
 from typing import TYPE_CHECKING

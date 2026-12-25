@@ -1,12 +1,7 @@
-"""Apply and revert verified patches on the installed package.
-
-A patch is a unified diff that applies cleanly to the package root. Before
-anything is written, every path in the diff is validated to stay inside the
-package root (no ``..``, no absolute paths, no symlink escape) and the diff
-is checked with ``git apply --check``. Only then are the original file
-contents backed up under the store directory and the diff applied, all or
-nothing. ``apply`` and ``revert`` are serialized by one process-wide lock so
-two racing patches on the same files can never interleave.
+"""Apply and revert verified patches on the installed package. A patch is a unified diff that applies cleanly to the
+package root. Before anything is written, every path is validated to stay inside the package root (no ``..``, no
+absolute paths, no symlink escape) and checked with ``git apply --check``; only then are the original contents backed up
+and the diff applied.
 """
 
 from __future__ import annotations
@@ -35,21 +30,14 @@ _LOCK = threading.Lock()
 _GIT_TIMEOUT = 30
 _MAX_ERROR_CHARS = 500
 
-#: A git mode line that adds or changes a symlink. Symlink writes are refused
-#: because the containment check cannot see where a not-yet-existing link
-#: would point.
+# #: A git mode line that adds or changes a symlink. Symlink writes are refused because the #: containment check cannot
+# see where a not-yet-existing link would point.
 _SYMLINK_MODE_RE = re.compile(r"^(?:new file mode|old mode|new mode) 120000$")
 
 
 class PatchRefused(Exception):
-    """A patch could not be applied or reverted; nothing was left half-written.
-
-    ``kind`` is the structured reason the routes and the tools map their
-    error shapes on (``not_found``, ``conflict``, ``not_live``); the message
-    words are what the agent reads, the kind is what the shape follows
-    (review A, Minor 3). ``changed`` carries the drifted files of a
-    ``conflict`` so its response body is built from data, not parsed out of
-    the message.
+    """A patch could not be applied or reverted; nothing was left half-written. ``kind`` is the structured reason the
+    routes and tools map their error shapes on.
     """
 
     def __init__(
@@ -96,10 +84,7 @@ def _sha256(path: Path) -> str | None:
 
 
 def _diff_paths(diff: str) -> list[str]:
-    """The raw target paths from the ``---`` and ``+++`` file headers.
-
-    Like git, only the part before the first tab is the path; the rest of a
-    header line is a timestamp emitted by ``diff -u``.
+    """The raw target paths from the ``---`` and ``+++`` file headers; only the part before the first tab is the path.
     """
     paths: list[str] = []
     for line in diff.splitlines():
@@ -122,13 +107,8 @@ def _next_dest(lines: list[str], i: int) -> str | None:
 
 
 def _normalize_diff(diff: str) -> str:
-    """Make minimal hand-written new-file diffs acceptable to git apply.
-
-    git apply only honours a ``/dev/null`` source header when the section
-    also carries a ``new file mode`` line. A minimal diff without it is
-    rewritten to a plain unified diff whose source names the destination
-    path, which applies identically in and outside git repositories.
-    Deletions need no rewrite.
+    """Make minimal hand-written new-file diffs acceptable to git apply: it only honours a ``/dev/null`` source header
+    when the section also carries a ``new file mode`` line, so such a diff is rewritten to a plain unified diff.
     """
     lines = diff.splitlines(keepends=True)
     out: list[str] = []
@@ -191,12 +171,7 @@ def _resolve_inside(root: Path, raw: str) -> tuple[str, Path]:
 
 
 def _nearest_existing_writable(path: Path) -> bool:
-    """The writability of the nearest existing ancestor of ``path``.
-
-    git creates a target's missing parent directories itself, so the
-    nearest existing ancestor's writability is what matters. The walk ends
-    at or above the package root, which the containment check guarantees.
-    """
+    """The writability of the nearest existing ancestor of ``path``."""
     current = path
     while not current.exists() and current != current.parent:
         current = current.parent
@@ -239,11 +214,8 @@ def _tail(text: str) -> str:
 
 
 class PatchStore:
-    """Verified-patch store for one installed package.
-
-    ``package_root`` is the installed primer package; ``store_dir`` is the
-    per-data-dir directory holding one subdirectory per patch (the original
-    file contents under ``originals/`` and a ``manifest.json``).
+    """Verified-patch store for one installed package: ``store_dir`` holds one subdirectory per patch (originals under
+    ``originals/``, a ``manifest.json``).
     """
 
     def __init__(self, package_root: Path, store_dir: Path) -> None:
@@ -335,8 +307,7 @@ class PatchStore:
             for pf in record.files:
                 resolved = self._root / pf.path
                 if pf.sha256_before is None:
-                    # The patch created this file; reverting removes it and
-                    # the directories the patch created for it.
+                    # The patch created this file; reverting removes it and the directories it created.
                     if resolved.exists():
                         resolved.unlink()
                     self._remove_empty_parents(resolved.parent)
@@ -377,11 +348,8 @@ class PatchStore:
         return flipped
 
     def _remove_empty_parents(self, start: Path) -> None:
-        """Remove empty directories above ``start`` up to, not including, the package root.
-
-        Defence in depth: refuses to touch anything unless ``start`` is the
-        package root or below it, so a caller that skips the containment
-        check cannot remove directories outside the package.
+        """Remove empty directories above ``start`` up to, not including, the package root; refuses unless ``start`` is
+        at or below the package root.
         """
         root = self._root.resolve()
         current = start.resolve()

@@ -1,13 +1,5 @@
-"""Live enumeration of an OpenAI-compatible speech endpoint.
-
-Two read-only probes feeding the catalog's model and voice pickers.
-They use httpx directly rather than the openai SDK: the SDK has no
-``/audio/voices`` method, and the LLM family already sets the precedent
-for a plain-httpx probe in
-``primer.api.routers.providers._probe_openai_compatible_models``.
-
-Voices are NEVER hardcoded. ``af_heart`` is a Kokoro name and means
-nothing to OpenAI, so the answer always comes off the wire.
+"""Live enumeration of an OpenAI-compatible speech endpoint: two read-only probes feeding the catalog's model and voice
+pickers, via httpx directly. Voices are NEVER hardcoded: the answer always comes off the wire.
 """
 
 from __future__ import annotations
@@ -17,8 +9,7 @@ from typing import Any
 import httpx
 
 
-# Test seam: when set to an ``httpx.MockTransport`` the helpers below
-# route through it instead of the network. Production leaves it None.
+# Test seam: when set to an ``httpx.MockTransport`` the helpers route through it.
 _transport_for_tests: httpx.BaseTransport | None = None
 
 
@@ -62,12 +53,7 @@ def _voice_names(data: dict[str, Any]) -> list[str] | None:
 async def list_voices(
     *, url: str, api_key: str | None, timeout: float = 10.0,
 ) -> list[str]:
-    """GET ``{url}/audio/voices``, falling back to ``{url}/models``.
-
-    Kokoro serves ``/v1/audio/voices``; an endpoint that does not gets
-    its model list as the fallback enumeration rather than a hardcoded
-    voice table.
-    """
+    """GET ``{url}/audio/voices``, falling back to ``{url}/models``."""
     base = str(url).rstrip("/")
     try:
         data = await _get_json(f"{base}/audio/voices", api_key, timeout)

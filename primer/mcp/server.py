@@ -1,28 +1,9 @@
-"""Build the lowlevel MCP :class:`Server` with primer's handlers wired up.
-
-Spec §3. Exposes :func:`build_mcp_server` — the factory used by the
-ASGI mount (Phase 5) to construct one ``Server`` instance per process.
-Handler bodies are intentionally thin: argument validation lives
-inside the SDK's request-params model (``CallToolRequestParams``),
-authorisation lives in :mod:`primer.mcp.dispatch`, and observability
-lives in :func:`primer.agent.tool_manager.invoke_one`. This module's
-job is to glue those three together and surface MCP-protocol-shaped
-responses.
-
-mcp>=2.0 dropped the ``@server.list_tools()`` / ``@server.call_tool()``
-decorator API in favour of constructor-passed ``on_list_tools`` /
-``on_call_tool`` callables taking ``(ctx: ServerRequestContext, params)``
-and returning the SDK's own ``*Result`` model (see
-``mcp.server.lowlevel.server``'s module docstring). ``ctx`` is unused
-here — primer's own per-request identity threads through the
-``current_*`` ContextVars below, set by the auth gate
-(:func:`primer.api._app_mcp._make_mcp_auth_gate`) before the SDK's
-session manager invokes these handlers, not through the SDK's request
-context object.
-
-ContextVars are populated by the auth gate before the SDK's request
-runner enters the handler. They default to ``None`` for tests / dev
-loops that exercise the handlers without an authenticated request.
+"""Build the lowlevel MCP :class:`Server` with primer's handlers wired up. Exposes
+:func:`build_mcp_server`. Handler bodies are thin: argument validation lives inside the SDK, authorisation in
+:mod:`primer.mcp.dispatch`, observability in
+:func:`primer.agent.tool_manager.invoke_one`. Per-request identity threads through the ``current_*`` ContextVars set by
+the auth gate before the SDK invokes these handlers; they default to ``None`` for tests/dev loops without an
+authenticated request.
 """
 
 from __future__ import annotations
@@ -66,37 +47,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---- Per-request context ---------------------------------------------------
-#
-# The auth gate (Phase 5) sets these before the StreamableHTTP session
-# manager dispatches into the SDK; the handlers read them back here so
-# the audit + provider-call chain knows who the caller is. The defaults
-# are ``None`` so unit tests and the dev REPL can call the handlers
-# directly without a fully-built auth context.
+# ---- Per-request context --------------------------------------------------- The auth gate sets these before the SDK's
+# session manager dispatches into the handlers; the handlers read them back so the audit + provider-call chain knows who
+# the caller is. The defaults are ``None`` so unit tests can call the handlers directly.
 current_principal: ContextVar[str | None] = ContextVar(
     "primer_mcp_principal", default=None,
 )
 current_api_token_id: ContextVar[str | None] = ContextVar(
     "primer_mcp_api_token_id", default=None,
 )
-# The auth gate (Phase 5) also stashes the typed ``Principal`` (carrying
-# ``.role``) here so the dispatch layer can enforce role gates without
-# re-resolving identity. ``current_principal`` stays the bare-username
-# string consumed by the provider-call + audit chain.
+# The auth gate also stashes the typed ``Principal`` (carrying ``.role``) here so the dispatch layer can enforce role
+# gates without re-resolving identity. ``current_principal`` stays the bare-username string consumed by the
+# provider-call + audit chain.
 current_actor: ContextVar["Principal | None"] = ContextVar(
     "primer_mcp_actor", default=None,
 )
 current_mcp_invocation: ContextVar[tuple[str, datetime, str] | None] = ContextVar(
     "primer_mcp_invocation", default=None,
 )
-# The auth gate also stashes the authenticated bearer token's scopes
-# here so the dispatch layer can enforce the ``mcp`` scope when a tool
-# call is dispatched (the scope floor moved from connect-time into
-# dispatch so any authenticated caller may connect). The value is
-# captured for the credential that opened the session. ``None`` is the
-# sentinel for a cookie session (``api_token is None``) -- full user
-# authority, no scope check. A concrete (possibly empty) list means a
-# bearer token.
+# The auth gate also stashes the bearer token's scopes here so the dispatch layer can enforce the ``mcp`` scope at call
+# time; captured for the credential that opened the session. ``None`` is the sentinel for a cookie session -- full user
+# authority, no scope check; a concrete (possibly empty) list means a bearer token.
 current_api_token_scopes: ContextVar["list[str] | None"] = ContextVar(
     "primer_mcp_api_token_scopes", default=None,
 )
@@ -105,41 +76,17 @@ current_api_token_scopes: ContextVar["list[str] | None"] = ContextVar(
 async def _input_validation_error(
     deps: ExposureDeps, name: str, arguments: dict,
 ) -> str | None:
-    """Check ``arguments`` against the exposed tool's ``inputSchema``.
-
-    mcp 1.x validated tool arguments against ``inputSchema`` inside the
-    SDK before dispatch; 2.x dropped that. Primer's pydantic layer still
-    rejects malformed arguments further down (no correctness/security
-    gap -- confirmed during the #226 migration review by both the lead
-    and Dev-Backend), but the error SHAPE regressed: a caller got a deep
-    tool-execution error instead of a protocol-level one, without the
-    tool ever running. This restores that shape as an optional DX
-    polish, re-checked here rather than cached: the schema is whatever
-    ``_list`` would currently advertise for this tool, so a caller who
-    just re-fetched ``tools/list`` sees a call rejected against the
-    exact same shape.
-
-    Returns a fixed marker string when validation fails, or ``None`` when
-    the arguments are valid, the tool declares no schema, or the tool is
-    not found here at all -- an unresolvable name is ``_call``'s job to
-    reject as not-exposed (JSON-RPC method-not-found), not this
-    function's, so a lookup miss is silently treated as "nothing to
-    validate against" rather than surfaced as a validation failure.
-
-    The marker is fixed on purpose: a jsonschema message would echo
-    caller-supplied values back to the client, and the three meta
-    schemas are fixed and fetchable from ``tools/list``.
+    """Check ``arguments`` against the exposed tool's ``inputSchema`` and return a fixed marker string when validation
+    fails, or ``None`` when the arguments are valid, the tool declares no schema, or the tool is not found here at all
+    -- an unresolvable name is ``_call``'s job to reject as not-exposed. The marker is fixed on purpose: a jsonschema
+    message would echo caller-supplied values back to the client.
     """
     schema = META_TOOL_SCHEMAS.get(name)
     if schema is None:
         return None
     try:
-        # Bounded and off the loop (review 7.1b): the instance is the
-        # caller's, so a pathological payload must not stall the event
-        # loop; the fixed schemas carry no pattern keyword, so only the
-        # jsonschema paths below can fire. The size bound is the app's
-        # request-body cap (fix round 1): the meta-tool arguments are MCP
-        # posts the body-cap middleware admits up to that cap.
+        # Bounded and off the loop: the instance is the caller's, so a pathological payload must not stall the event
+        # loop. The size bound is the app's request-body cap.
         await validate_bounded_off_loop(
             arguments, schema, max_instance_bytes=deps.max_body_bytes,
         )
@@ -151,22 +98,12 @@ async def _input_validation_error(
 
 
 def build_mcp_server(deps_factory: Callable[[], ExposureDeps]) -> Server:
-    """Construct a :class:`Server` instance with primer's handlers attached.
-
-    The ``deps_factory`` callable is invoked per-request so the handler
-    body always sees a fresh :class:`ExposureDeps` (the storage +
-    registry references it bundles are themselves long-lived, but
-    binding them through a factory keeps the seam testable and avoids
-    capturing the wrong references when the factory is closured over
-    fields that change after process start).
+    """Construct a :class:`Server` instance with primer's handlers attached. The ``deps_factory`` callable is invoked
+    per-request so the handler body always sees a fresh :class:`ExposureDeps`.
     """
 
     async def _list(ctx: Any, params: PaginatedRequestParams | None) -> ListToolsResult:
-        """Map primer's exposed tools onto the MCP ``Tool`` schema.
-
-        No pagination: every exposed tool is returned in one page, same
-        as before this handler took a ``params.cursor`` it doesn't read.
-        """
+        """Build the ``tools/list`` payload from the currently-exposed tools."""
         del ctx, params
         deps = deps_factory()
         out = [
@@ -180,31 +117,18 @@ def build_mcp_server(deps_factory: Callable[[], ExposureDeps]) -> Server:
         return ListToolsResult(tools=out)
 
     async def _call(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
-        """Dispatch a single ``tools/call`` request for one of the three fixed meta-tools.
+        """Dispatch a single ``tools/call`` for one of the three fixed meta-tools.
 
         Error mapping (M2 wire contract):
 
-        * A name that is not one of ``list_tools`` / ``find_tools`` /
-          ``call_tool`` → JSON-RPC ``method-not-found`` with the fixed
-          message ``Tool is unavailable.`` -- the requested name is
-          never echoed back.
-        * Arguments that fail the meta schema → ``isError=True`` with
-          the fixed marker ``Input validation error: arguments`` before
-          dispatch (see :func:`_input_validation_error` below); a
-          jsonschema message would echo caller-supplied values.
-        * ``call_tool`` answers target refusals in-band through the
-          meta envelope (``tool_unavailable`` / ``access_denied`` /
-          ``invalid_arguments`` / ``tool_failed``), mapped to
-          ``isError=True`` below; the denial reason is audit-only via
-          :data:`primer.mcp.meta_tools.call_tool_rejection` and never
-          reaches the wire.
-        * Any other exception from the meta-tool dispatch → returned as
-          an MCP-level ``isError=True`` result carrying the fixed text
-          ``Tool dispatch failed.``; the exception detail is logged
-          server-side (``logger.exception``) so the operator keeps it
-          while the client sees one bounded message.
-        * Success answers the meta payload's ``ok`` shape, serialized
-          by :func:`primer.mcp.meta_tools.result_text`.
+        * A name that is not ``list_tools`` / ``find_tools`` / ``call_tool`` -> JSON-RPC ``method-not-found`` with the
+          fixed message ``Tool is unavailable.`` -- the requested name is never echoed back.
+        * Arguments that fail the meta schema -> ``isError=True`` with the fixed marker ``Input validation error:
+          arguments`` before dispatch; a jsonschema message would echo caller-supplied values.
+        * ``call_tool`` answers target refusals in-band through the meta envelope; the denial reason is audit-only and
+          never reaches the wire.
+        * Any other exception from the meta-tool dispatch -> ``isError=True`` carrying the fixed text ``Tool dispatch
+          failed.``; the exception detail is logged server-side.
         """
         name = params.name
         arguments = params.arguments or {}

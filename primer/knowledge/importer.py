@@ -80,15 +80,10 @@ _CENTRAL_HEADER_MIN = 46  # a central directory file header with an empty name, 
 
 
 def _central_directory_bounds(source: BinaryIO) -> tuple[int, int] | None:
-    """``(entry count, central directory size)`` from the end records, or None when they cannot be read.
-
-    Read before ``zipfile.ZipFile`` parses the central directory, which builds one ZipInfo per entry, so
-    an archive listing millions of tiny entries is refused from a few bytes at its end. This mirrors how
-    zipfile finds them: the last end-of-central-directory record in the tail, and the zip64 end record
-    whenever a zip64 locator sits right before it, whatever the classic count says. zipfile walks the
-    directory by its SIZE and never reads the count fields, so the caller bounds the size too. Anything
-    unreadable returns None and is left to zipfile (which then refuses it, or parses it and has its count
-    checked after); no input may raise here.
+    """``(entry count, central directory size)`` from the end records, found the way zipfile finds them (the zip64
+    record wins when its locator is there), or None when they cannot be read. Read before ``zipfile.ZipFile`` builds one
+    ZipInfo per entry, so an archive listing millions of tiny entries is refused from a few bytes. zipfile walks the
+    directory by its SIZE and ignores the counts, so the caller bounds both. No input may raise here.
     """
     try:
         source.seek(0, io.SEEK_END)
@@ -150,13 +145,8 @@ def _check_archive(infos: list[zipfile.ZipInfo]) -> None:
 
 def _read_bounded(zf: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int,
                  body_cap: int | None = None) -> bytes:
-    """Inflate one entry, refusing it the moment it passes ``budget`` bytes.
-
-    The budget is what is left of :data:`MAX_UNCOMPRESSED_BYTES`, so this counts the bytes
-    actually decompressed rather than trusting the sizes the headers declare. With ``body_cap``
-    given, reading stops just past it and hands the partial bytes back for the caller to reject:
-    an entry that will not fit a document body is then read a megabyte before it is rejected,
-    not inflated in full.
+    """Inflate one entry, refusing it the moment it passes ``budget`` bytes: the budget counts the bytes actually
+    decompressed rather than trusting the sizes the headers declare.
     """
     out = bytearray()
     try:
@@ -186,12 +176,9 @@ async def import_zip(
     parent: str = "",
     conflict: Literal["fail", "skip", "overwrite"] = "fail",
 ) -> ImportReport:
-    """Import ``data`` (the archive bytes, or a seekable file holding them) into the tree.
-
-    The archive is refused with :class:`PayloadTooLargeError` (413) when it lists more than
-    :data:`MAX_ENTRIES` entries or declares more than :data:`MAX_UNCOMPRESSED_BYTES` in total,
-    before anything is written; entries are then inflated through a bounded read that counts the
-    bytes actually decompressed against the same cap.
+    """Import ``data`` (the archive bytes, or a seekable file holding them) into the tree. The archive is refused with
+    :class:`PayloadTooLargeError` (413) when it lists more than :data:`MAX_ENTRIES` entries or declares more than
+    :data:`MAX_UNCOMPRESSED_BYTES` in total, before anything is written.
     """
     source = io.BytesIO(data) if isinstance(data, (bytes, bytearray)) else data
     bounds = _central_directory_bounds(source)

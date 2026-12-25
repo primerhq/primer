@@ -1,9 +1,5 @@
-"""Heading anchors for wiki pages.
-
-A page's body opens with ``# <title>`` (the build renders it from the
-frontmatter), so that heading is an anchor like any other. Fenced code blocks
-never contribute headings: a runbook shows tool calls and JSON, and a ``#``
-line inside a sample is a comment, not a heading.
+"""Heading anchors for wiki pages. Fenced code blocks never contribute headings: a runbook shows tool calls and JSON,
+and a ``#`` line inside a sample is a comment, not a heading.
 """
 from __future__ import annotations
 
@@ -17,22 +13,15 @@ _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 def heading_anchor(text: str) -> str:
-    """The ``#anchor`` form of a heading title.
-
-    Lowercased; every run of characters outside ``[a-z0-9]`` becomes one
-    ``-``; ``-`` is stripped at both ends; a title that reduces to nothing is
-    ``section``.
+    """The ``#anchor`` form of a heading title: lowercased, every run of characters outside ``[a-z0-9]`` becomes one
+    ``-``, ``-`` stripped at both ends; a title that reduces to nothing is ``section``.
     """
     return _NON_ALNUM.sub("-", text.lower()).strip("-") or "section"
 
 
 def page_anchors(body: str) -> list[tuple[str, int, int]]:
-    """``(anchor, level, line_index)`` for every markdown heading of ``body``, in order.
-
-    ``line_index`` counts from the body's first line, 0-indexed. A repeated
-    anchor takes the suffix ``-1``, ``-2``, ... in order of appearance, so
-    every anchor is unique within the page. The fence handling is the one
-    ``wiki_links`` uses in the build.
+    """``(anchor, level, line_index)`` for every markdown heading of ``body``, in order. A repeated anchor takes the
+    suffix ``-1``, ``-2``, ... in order of appearance.
     """
     out: list[tuple[str, int, int]] = []
     seen: dict[str, int] = {}

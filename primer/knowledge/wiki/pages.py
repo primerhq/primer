@@ -1,14 +1,5 @@
-"""Hand-written wiki pages: the frontmatter rules and the file-to-path mapping.
-
-One page per ``.md`` file under ``docs/wiki/``. A page opens with a YAML
-frontmatter block between two ``---`` lines (``title`` and ``summary`` are
-required, ``audience``, ``tools``, ``related``, ``order`` and the ``runbook:``
-block of a runbook page are optional, any other key is an error). The body
-must not open with a ``# `` heading: the build renders ``# <title>`` from the
-frontmatter.
-
-Every problem raises :class:`WikiSourceError`, whose message names the file and
-the rule it broke, so the boot can log it and keep the stored wiki.
+"""Hand-written wiki pages: the frontmatter rules and the file-to-path mapping. Every problem raises
+:class:`WikiSourceError`, whose message names the file and the rule it broke.
 """
 from __future__ import annotations
 
@@ -26,11 +17,9 @@ from primer.knowledge.wiki.anchors import page_anchors
 
 WIKI_DIR_ENV = "PRIMER_WIKI_DIR"
 
-#: The repository the hand-written wiki lives in (spec 4.1, decision D1) and the
-#: branch the build follows. ``$PRIMER_WIKI_REPO_URL`` points the system
-#: collection's git source at a mirror or a local repository; the boot records
-#: it on the collection (spec 4.2) and never fetches it - the bundled copy
-#: (``resolve_wiki_dir``) seeds the documents, so a boot needs no network.
+# The repository the hand-written wiki lives in (spec 4.1) and the branch the build follows. ``$PRIMER_WIKI_REPO_URL``
+# points the system collection's git source at a mirror or a local repository; the boot records it and never fetches it
+# - the bundled copy seeds the documents.
 WIKI_REPO_URL_ENV = "PRIMER_WIKI_REPO_URL"
 DEFAULT_WIKI_REPO_URL = "https://github.com/primerhq/primer-wiki.git"
 WIKI_REPO_BRANCH = "main"
@@ -61,12 +50,7 @@ class WikiSourceError(ValueError):
 
 @dataclass(frozen=True)
 class WikiPage:
-    """One page of the wiki, as it will be stored.
-
-    ``body`` opens with ``# <title>``. ``meta`` always holds ``kind`` and
-    ``summary`` plus the optional frontmatter keys the page set; it is what the
-    document's ``meta`` becomes.
-    """
+    """One page of the wiki, as it will be stored. ``body`` opens with ``# <title>``."""
 
     path: str
     title: str
@@ -77,19 +61,17 @@ class WikiPage:
 
 
 def indexed_body(page: WikiPage) -> str:
-    """The body the write path stores: the page's summary line ahead of the
-    body, so the search indexes over the stored content (the full-text
-    match and the semantic chunks) see the summary, which lives in the
-    document's meta and is not in the body. A page without a summary is
-    stored as is. Every reader of the page reads this stored body, so all
-    line numbers across the readers count the summary line as line 1."""
+    """The body the write path stores: the page's summary line ahead of the body, so the search indexes over the stored
+    content see the summary. A page without a summary is stored as is.
+    """
     if not page.summary:
         return page.body
     return f"{page.summary}\n\n{page.body}"
 
 
 def sibling_key(page: WikiPage) -> tuple[int, int, str, str, str]:
-    """Sort key for pages that share a parent: ``order`` first (a page without one comes last), then title, then path."""
+    """Sort key for pages that share a parent: ``order`` first (a page without one comes last), then title, then path.
+    """
     order = page.meta.get("order")
     return (
         0 if order is not None else 1,
@@ -104,17 +86,14 @@ _LABEL_ESCAPE_RE = re.compile(r"([\\\[\]])")
 
 
 def page_line(page: WikiPage, *, depth: int = 0) -> str:
-    """``- [<title>](<path>) - <summary>``: the one line every listing uses (no dash when the summary is empty)."""
+    """``- [<title>](<path>) - <summary>``: the one line every listing uses."""
     label = _LABEL_ESCAPE_RE.sub(r"\\\1", page.title)
     line = f"{'  ' * depth}- [{label}]({page.path})"
     return f"{line} - {page.summary}" if page.summary else line
 
 
 def resolve_wiki_dir() -> Path:
-    """``$PRIMER_WIKI_DIR`` when set, else the wiki the package carries, else ``docs/wiki`` beside it.
-
-    The wheel maps ``docs/wiki`` to ``primer/_docs/wiki`` (pyproject ``force-include``), which comes first so a pip install finds it; the image clones the wiki repository at build time and lands its ``pages/`` tree at ``docs/wiki`` next to the package (``Dockerfile``), so the repo-relative default holds in a deployment and a checkout. A checkout fills ``docs/wiki`` with ``scripts/fetch_wiki.sh`` (task 3.2 step B).
-    """
+    """``$PRIMER_WIKI_DIR`` when set, else the wiki the package carries, else ``docs/wiki`` beside it."""
     env = os.getenv(WIKI_DIR_ENV)
     if env:
         return Path(env)
@@ -177,13 +156,8 @@ def _validate_runbook_parts(value: Any, body: str, label: str) -> list[dict[str,
 
 
 def _validate_runbook(value: Any, body: str, label: str) -> dict[str, Any]:
-    """The ``runbook:`` frontmatter block of a runbook page, validated.
-
-    ``kind``, ``does``, ``inputs`` and ``outputs`` are required; ``invokes`` and
-    ``parts`` default to empty. A part's anchor must name a heading of the page's
-    own body (:func:`primer.knowledge.wiki.anchors.page_anchors`); a target of
-    ``invokes`` must name another runbook (the build checks that: the parser sees
-    one page at a time).
+    """The ``runbook:`` frontmatter block of a runbook page, validated. ``kind``, ``does``, ``inputs`` and ``outputs``
+    are required; ``invokes`` and ``parts`` default to empty.
     """
     if not isinstance(value, dict):
         raise WikiSourceError(f"{label}: runbook: must be a mapping of keys to values")
@@ -218,11 +192,7 @@ def _validate_runbook(value: Any, body: str, label: str) -> dict[str, Any]:
 def parse_page_source(
     text: str, *, path: str, kind: PageKind = "guide", source: str | None = None,
 ) -> WikiPage:
-    """Parse one page file's text into a :class:`WikiPage`.
-
-    ``source`` names the file in error messages (``start-here/broken.md``); it
-    defaults to the page ``path``.
-    """
+    """Parse one page file's text into a :class:`WikiPage`. ``source`` names the file in error messages."""
     label = source or path
     front, rest = _split_frontmatter(text, label)
     try:
@@ -274,13 +244,8 @@ def parse_page_source(
 
 
 def load_source_pages(root: Path) -> dict[str, WikiPage]:
-    """Read every page under ``root``: ``{page path: page}``, sorted by path.
-
-    ``root/index.md`` is the page ``index`` (kind ``toc``); ``<folder>/index.md`` is the
-    page ``<folder>`` (kind ``section``); any other file is a ``guide`` at its path without
-    ``.md``. Files whose name starts with ``_`` or ``.``, folders whose name starts with
-    ``.``, and files that are not ``.md`` are not pages. A root that does not exist is an
-    empty wiki.
+    """Read every page under ``root``: ``{page path: page}``, sorted by path. Files starting with ``_`` or ``.``, and
+    non-``.md`` files, are not pages.
     """
     root = Path(root)
     if not root.exists():

@@ -1,7 +1,5 @@
-"""Firecrawl /v2/scrape adapter (onlyMainContent markdown; renders JS).
-
-The /v2/scrape response shape is identical to the retired /v1/scrape
-endpoint, so parsing is unchanged.
+"""Firecrawl /v2/scrape adapter (onlyMainContent markdown; renders JS). Firecrawl /v2/scrape adapter (onlyMainContent
+markdown; renders JS).
 """
 
 from __future__ import annotations

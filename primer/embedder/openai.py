@@ -1,15 +1,6 @@
-"""OpenAI embedder adapter — wraps the OpenAI Embeddings API.
-
-Subclasses :class:`primer.int.Embedder` and translates the universal
-embedding interface (:mod:`primer.model.embedding`) onto the OpenAI
-embeddings wire format. Supports both real OpenAI and LM Studio's
-OpenAI-compatible endpoint via the :class:`OpenAIEmbeddingFlavor`
-discriminator on the provider config.
-
-See the design spec at
-``docs/superpowers/specs/2026-04-26-openai-embedder-design.md`` for
-the per-Part input mapping, response translation, and flavor policy
-details.
+"""OpenAI embedder adapter -- wraps the OpenAI Embeddings API. Subclasses
+:class:`primer.int.Embedder` and translates the universal embedding interface onto the OpenAI wire format. Supports real
+OpenAI and LM Studio's OpenAI-compatible endpoint.
 """
 
 from __future__ import annotations
@@ -63,26 +54,14 @@ logger = logging.getLogger(__name__)
 _DEFAULT_CONNECT_SECONDS = 5.0
 
 
-# --------------------------------------------------------------------------- #
-# Flavor policy                                                                #
-# --------------------------------------------------------------------------- #
+# Flavor policy
 
 
 @dataclass(frozen=True)
 class _FlavorPolicy:
-    """Per-flavor behavioural knobs for the OpenAI embedder.
-
-    Resolved once at construction time from
-    :class:`OpenAIConfig.flavor` and consulted at the divergence sites.
-
-    Attributes
-    ----------
-    require_api_key
-        When True, an empty ``api_key`` raises :class:`ConfigError` in
-        ``__init__``. LM Studio sets this to False because LM Studio
-        accepts unauthenticated requests by default — but if the user
-        provides a key (e.g. for a reverse proxy), it is still passed
-        through to AsyncOpenAI.
+    """Per-flavor behavioural knobs for the OpenAI embedder, resolved once at construction time from
+    :class:`OpenAIConfig.flavor`. ``require_api_key``: when True, an empty ``api_key`` raises :class:`ConfigError` in
+    ``__init__``.
     """
 
     require_api_key: bool
@@ -93,25 +72,18 @@ _POLICY_BY_FLAVOR: dict[OpenAIEmbeddingFlavor, _FlavorPolicy] = {
     OpenAIEmbeddingFlavor.LMSTUDIO: _FlavorPolicy(require_api_key=False),
     # vLLM serves embeddings unauthenticated by default.
     OpenAIEmbeddingFlavor.VLLM: _FlavorPolicy(require_api_key=False),
-    # OTHER is the catch-all for self-hosted OpenAI-compatible embedding
-    # servers, which are commonly unauthenticated; a missing key surfaces
-    # as an upstream 401 at call time rather than blocking registration.
+    # OTHER is the catch-all for self-hosted OpenAI-compatible embedding servers, which are commonly unauthenticated; a
+    # missing key surfaces as an upstream 401 at call time.
     OpenAIEmbeddingFlavor.OTHER: _FlavorPolicy(require_api_key=False),
 }
 
 
-# --------------------------------------------------------------------------- #
-# Input mapping: primer.model.embedding.EmbeddingPart -> OpenAI input element  #
-# --------------------------------------------------------------------------- #
+# Input mapping: EmbeddingPart -> OpenAI input element
 
 
 def _part_to_openai_input(part: EmbeddingPart) -> str | list[int]:
-    """Translate one universal :class:`EmbeddingPart` into one OpenAI
-    embeddings ``input`` element.
-
-    Pure function, no I/O. OpenAI embeddings are text-only and
-    pre-tokenised-only; every other modality raises
-    :class:`UnsupportedContentError`.
+    """Translate one universal :class:`EmbeddingPart` into one OpenAI embeddings ``input`` element. Pure function.
+    OpenAI embeddings are text-only and pre-tokenised-only; every other modality raises.
     """
     if isinstance(part, TextPart):
         return part.text
@@ -152,18 +124,9 @@ def _inputs_to_openai_list(
     *,
     prompt: str | None = None,
 ) -> list[str | list[int]]:
-    """Walk the universal ``inputs`` list and produce a heterogeneous
-    list suitable for OpenAI's ``client.embeddings.create(input=...)``.
-
-    Order is preserved; index correspondence is the caller's contract.
-    The first part that is not embeddable raises immediately —
-    short-circuit, no partial batch sent.
-
-    ``prompt`` (when supplied) is prepended to every text input so
-    asymmetric-retrieval models (nomic-embed-text, E5, BGE served via
-    LM Studio / Ollama / vLLM proxies) see the family-appropriate
-    ``search_query: ``, ``query: ``, etc. prefix on the wire. The prompt
-    is NOT applied to token-list inputs (pre-tokenised already).
+    """Walk the universal ``inputs`` list into a list suitable for OpenAI's ``client.embeddings.create(input=...)``.
+    Order is preserved; the first part that is not embeddable raises immediately -- short-circuit, no partial batch
+    sent. ``prompt`` (when supplied) is prepended to every text input; it is NOT applied to token-list inputs.
     """
     converted = [_part_to_openai_input(part) for part in inputs]
     if not prompt:
@@ -174,23 +137,13 @@ def _inputs_to_openai_list(
     ]
 
 
-# --------------------------------------------------------------------------- #
-# Response translation: OpenAI response -> primer.model.embedding types        #
-# --------------------------------------------------------------------------- #
+# Response translation: OpenAI response -> primer types
 
 
 def _translate_response(resp: Any) -> EmbedResponse:
     """Translate an OpenAI embeddings response into the universal
-    :class:`EmbedResponse`.
-
-    Pure function. Callers zip ``response.embeddings`` to their inputs by
-    position, so the vectors must come back in input order: sort on the
-    explicit ``index`` field rather than trusting ``data`` order (batched
-    OpenAI-compatible backends may answer out of order, KN-19c). OpenAI
-    does not surface per-input metadata, so :attr:`Embedding.extended` is
-    always ``None`` for this adapter. Request-level usage is taken from
-    ``resp.usage.prompt_tokens`` (defensive ``getattr`` so a future SDK
-    rename leaves ``input_tokens=None`` rather than crashing).
+    :class:`EmbedResponse`. The vectors must come back in input order: sort on the explicit ``index`` field rather than
+    trusting ``data`` order (batched OpenAI-compatible backends may answer out of order, KN-19c).
     """
     embeddings = [
         Embedding(
@@ -213,9 +166,7 @@ def _translate_response(resp: Any) -> EmbedResponse:
     )
 
 
-# --------------------------------------------------------------------------- #
-# Adapter                                                                      #
-# --------------------------------------------------------------------------- #
+# Adapter
 
 
 class OpenAIEmbedder(Embedder):
@@ -273,26 +224,20 @@ class OpenAIEmbedder(Embedder):
         return [m.name for m in self._provider.models]
 
     def _get_client(self) -> AsyncOpenAI:
-        """Construct the AsyncOpenAI client lazily on first use.
-
-        Whatever ``api_key`` the user configured (including empty
-        string for unauthenticated LM Studio, or a reverse-proxy key)
-        is passed straight through.
+        """Construct the AsyncOpenAI client lazily on first use. Whatever ``api_key`` the user configured (including
+        empty string for unauthenticated LM Studio) passes straight through.
         """
         if self._client is None:
-            # AsyncOpenAI rejects api_key=None outright; pass a sentinel
-            # placeholder so unauthenticated endpoints (LM Studio, vLLM)
-            # work without forcing a junk key on the operator.
+            # AsyncOpenAI rejects api_key=None outright; pass a sentinel placeholder so unauthenticated endpoints (LM
+            # Studio, vLLM) work without a junk key.
             key = (
                 self._config.api_key.get_secret_value()
                 if self._config.api_key is not None
                 else ""
             ) or "no-key-required"
             limits = self._provider.limits
-            # The SDK never retries: embed() owns the row's retry policy
-            # (max_retries 0 here, the loop in embed), and a stalled
-            # endpoint fails after the row's request timeout (None
-            # disables the read bound).
+            # The SDK never retries: embed() owns the row's retry policy (max_retries 0 here), and a stalled endpoint
+            # fails after the row's request timeout.
             connect = limits.connect_timeout_seconds or _DEFAULT_CONNECT_SECONDS
             read = limits.request_timeout_seconds
             self._client = AsyncOpenAI(
@@ -318,13 +263,9 @@ class OpenAIEmbedder(Embedder):
                 f"{self._provider.id!r}; configured models: {sorted(allowed)}"
             )
 
-        # Apply the model-family prompt prefix when the caller has
-        # declared a retrieval task type. The shared mapping covers
-        # nomic-embed-text (search_query:/search_document:), E5
-        # (query:/passage:), and BGE (asymmetric query prefix only);
-        # unknown families pass through unchanged. Matters for
-        # LM Studio / Ollama / vLLM proxies that serve these models
-        # via the OpenAI-compatible /v1/embeddings surface.
+        # Apply the model-family prompt prefix when the caller declared a retrieval task type. The shared mapping covers
+        # nomic-embed-text (search_query:/search_document:), E5 (query:/passage:) and BGE (query only); unknown families
+        # pass through unchanged.
         from primer.embedder._prompts import select_prompt
         task_type = config.task_type if config is not None else None
         raw = (config.raw or {}) if config is not None else {}
@@ -353,10 +294,8 @@ class OpenAIEmbedder(Embedder):
 
         from primer.llm._timeout import _open_with_connect_timeout
 
-        # The row's retry policy, replayed here: no wrapper sits above an
-        # embedder (RetryingLLM is the LLM side's). A concurrency slot is
-        # held ONLY for the attempt itself - released before the backoff
-        # sleep - so a max_concurrency=1 provider can retry on its own
+        # The row's retry policy, replayed here: no wrapper sits above an embedder. A concurrency slot is held ONLY for
+        # the attempt itself - released before the backoff sleep - so a max_concurrency=1 provider can retry on its own
         # slot.
         limits = self._provider.limits
         max_retries = limits.max_retries
@@ -398,9 +337,8 @@ class OpenAIEmbedder(Embedder):
                         if final is exc:
                             raise
                         raise final from exc
-                    # A transport failure (connect, timeout, 5xx, 429):
-                    # replay it. The slot releases on the `async with` exit,
-                    # before the sleep below.
+                    # A transport failure (connect, timeout, 5xx, 429): replay it; the slot releases before the sleep
+                    # below.
                     logger.warning(
                         "OpenAI embed hit a transport error; retrying",
                         extra={
