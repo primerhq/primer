@@ -1,7 +1,6 @@
-"""Which calls of one round run as separate jobs, and in what order.
-
-A round is the tool calls a model asks for in one message. It becomes jobs only when that helps: at least two of its
-calls may overlap and at least one of those two changes something. Otherwise it runs inside the turn.
+"""Which calls of one round run as separate jobs, and in what order. A round is the tool calls a model asks for in one
+message. It becomes jobs only when that helps: at least two of its calls may overlap and at least one of those two
+changes something. Otherwise it runs inside the turn.
 """
 
 from __future__ import annotations
@@ -15,11 +14,9 @@ MAIN_LANE = "main"
 
 @dataclass(frozen=True)
 class CallTraits:
-    """What decides a call's place in a round.
-
-    ``lane`` is ``None`` for a call that waits for nothing and that nothing waits for. The calls of one lane run one
-    group after another, in the model's order; neighbours that are all read-only, or all start an agent or a graph,
-    form one group and run together.
+    """What decides a call's place in a round. ``lane`` is ``None`` for a call that waits for nothing and that nothing
+    waits for. The calls of one lane run one group after another, in the model's order; neighbours that are all
+    read-only, or all start an agent or a graph, form one group and run together.
     """
 
     lane: str | None

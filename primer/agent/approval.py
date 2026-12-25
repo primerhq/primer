@@ -1,14 +1,8 @@
-"""Approval gate: resolver + context + verdict + evaluator.
-
-The :class:`ApprovalResolver` is the cached lookup interface
-threaded into :class:`primer.agent.tool_manager.ToolExecutionManager`.
-:func:`evaluate_approval_gate` dispatches by ``ApprovalType`` to the
-required / Rego / LLM judge backends.
-
-All failure modes inside the gate fail CLOSED — an unhealthy judge
-or a broken Rego policy produces ``ApprovalVerdict(required=True,
-reason=<diagnostic>)`` so a sensitive call never slips through
-silently.
+"""Approval gate: resolver + context + verdict + evaluator. The :class:`ApprovalResolver` is the cached lookup interface
+threaded into :class:`primer.agent.tool_manager.ToolExecutionManager`; :func:`evaluate_approval_gate` dispatches by
+``ApprovalType`` to the required / Rego / LLM judge backends. All failure modes inside the gate fail CLOSED: an
+unhealthy judge or a broken Rego policy produces ``ApprovalVerdict(required=True, reason=<diagnostic>)`` so a sensitive
+call never slips through silently.
 """
 
 from __future__ import annotations
@@ -80,11 +74,8 @@ class ApprovalContext:
 
 @dataclass
 class ApprovalVerdict:
-    """Result of a gate evaluation.
-
-    ``approvers`` is the per-call routing a policy/llm evaluation may
-    return (P6); None falls back to the policy row's own ``approvers``,
-    and None there means anyone.
+    """Result of a gate evaluation. ``approvers`` is the per-call routing a policy/llm evaluation may return; None falls
+    back to the policy row's own ``approvers``, and None there means anyone.
     """
 
     required: bool
@@ -93,11 +84,9 @@ class ApprovalVerdict:
 
 
 def _coerce_approvers(raw: Any, *, policy_id: str) -> ApproverSpec | None:
-    """Validate an evaluator-returned approvers object, fail-soft.
-
-    Routing is advisory metadata on top of an already-tripped gate: a
-    malformed spec must not fail the call OR silently widen access, so
-    it degrades to None (= the policy row's own spec, or anyone).
+    """Validate an evaluator-returned approvers object, fail-soft. Routing is advisory metadata on top of an
+    already-tripped gate: a malformed spec must not fail the call OR silently widen access, so it degrades to None (=
+    the policy row's own spec, or anyone).
     """
     if raw is None:
         return None
@@ -114,14 +103,11 @@ def _coerce_approvers(raw: Any, *, policy_id: str) -> ApproverSpec | None:
 def effective_approvers(
     policy: ToolApprovalPolicy, verdict: ApprovalVerdict,
 ) -> ApproverSpec | None:
-    """Who may decide this call: the STRICTER of the policy row's spec and the evaluator's per-call routing (the lead's ruling on #860, R2-4).
-
-    A verdict may narrow who decides, never widen it: the row's spec is the operator's, and a Rego policy or an LLM judge (whose verdict a
-    model's arguments can influence) answering ``anyone`` must not open an admin-only gate. The decider must satisfy both, so:
-
-    * either side absent or ``anyone``: the other side;
-    * both the same kind: the names or roles both admit (none left is admin-only: an admin is always admitted);
-    * different kinds (roles on one side, users on the other): admin-only, the only spec that is sure to satisfy both.
+    """Who may decide this call: the STRICTER of the policy row's spec and the evaluator's per-call routing. A verdict
+    may narrow who decides, never widen it: a Rego policy or an LLM judge answering ``anyone`` must not open an
+    admin-only gate. The decider must satisfy both: either side absent or ``anyone`` gives the other side; both the same
+    kind gives the names or roles both admit (none left is admin-only: an admin is always admitted); different kinds
+    give admin-only.
     """
     row, routed = policy.approvers, verdict.approvers
     if routed is None or routed.kind == "anyone":
@@ -135,12 +121,12 @@ def effective_approvers(
     return ApproverSpec(kind="users", users=[user for user in row.users if user in routed.users])
 
 
-# The update tools whose approval card compares its lead values with the row the call replaces (``ApprovalResolver.card_baseline``), with the
-# argument that names that row. The resolver reads its own table only, so these are the approval policy updates.
+# The update tools whose approval card compares its lead values with the row the call replaces
+# (``ApprovalResolver.card_baseline``), with the argument that names that row.
 _CARD_BASELINES: dict[tuple[str, str], str] = {("system", "update_tool_approval_policy"): "id"}
 
-# How many enabled candidates for one (toolset_id, tool_name) the resolver reads. One is the rule; more than one is a leftover
-# duplicate, and a handful is already pathological.
+# How many enabled candidates for one (toolset_id, tool_name) the resolver reads. One is the rule; more than one is a
+# leftover duplicate.
 _CANDIDATES = 50
 
 
@@ -151,27 +137,14 @@ class _DuplicateGate(RequiredApprovalConfig):
 
 
 def _choose_policy(rows: Sequence[ToolApprovalPolicy], *, toolset_id: str, tool_name: str) -> ToolApprovalPolicy | None:
-    """The policy that gates ``(toolset_id, tool_name)`` among its ENABLED rows, by the set and never by the order they came in.
+    """The policy that gates ``(toolset_id, tool_name)`` among its ENABLED rows. Uniqueness is checked at write time,
+    not by storage, so two can exist; the order they came in never decides. MOST RESTRICTIVE WINS:
 
-    Uniqueness per tool is refused at write time (REST and the system tools share ``check_policy_unique``) but is not a storage
-    constraint, so a raced pair of creates or a row from before the check can leave two (one under ``_system`` and one under ``system``
-    is such a pair: they are the same tool). The old pick, the first row of an unordered
-    ``find``, depended on the backend's row order: a weaker duplicate could shadow a strict one and the winner could change with no edit.
+    * WHETHER it is gated: an unconditional policy wins. When all are conditional, how strict they are depends on the
+      call, so the tool is gated unconditionally (fails closed).
+    * WHO decides: ONLY AN ADMIN, unless every row is unconditional with one identical approver spec.
 
-    The rule is MOST RESTRICTIVE WINS, on both axes a policy controls (newest cannot be told: a policy carries no timestamp):
-
-    * one row: that row, as stored;
-    * WHETHER the call is gated: an unconditional (``required``) policy among them wins, and when all are conditional (Rego, LLM
-      judge) their strictness depends on the call, which is not known here, so the tool is gated unconditionally, failing closed as
-      the evaluator does for an error. The kinds are only required, policy and llm, so "a gate is required" is never weaker;
-    * WHO may decide it: a conditional verdict can route the call to specific approvers per call, which a replaced gate loses, and
-      rows may carry different ``approvers``. Unless every candidate is unconditional with one identical approver spec, ONLY AN ADMIN
-      may decide (``ApproverSpec`` always admits an admin whatever its kind, so this is never wider than any single duplicate; it can
-      be narrower than all of them, which is the safe side, until the extra row is deleted).
-
-    The chosen copy keeps the identity and timeout of the lowest-id candidate (of the unconditional ones if there are any), a stored
-    row, so the approval record and the card still name a real policy; its gate reason names the duplicates. The ids are also logged,
-    at WARNING, on each cache miss (at most once per ``cache_ttl_seconds`` per key per process, and again after ``invalidate``).
+    The result keeps the id and timeout of the lowest-id row, so the record names a real policy.
     """
     if not rows:
         return None
@@ -204,18 +177,13 @@ _RESUME_METADATA_KEYS = frozenset({"policy_id", "approval_type", "gate_reason", 
 
 
 def resolve_preview(*, policy: ToolApprovalPolicy, tool: "Tool | None", arguments: Any = None, baseline: Any = None) -> dict[str, Any]:
-    """Which arguments of a gated call its approval card may show, as the stamp ``approval_resume_metadata`` carries
-    (``{"paths": [...], "source": "policy" | "tool" | "default"}``; design note 01a11cd3-66b0, rulings D1 and D2).
-
-    Precedence: the operator's policy list, else the tool's own declaration, else the default rule: the top-level arguments of the tool's
-    schema that are a closed set (a boolean, number, enum or const; ``primer/common/preview_paths.py``). An empty list on either layer is a
-    declaration (show no value), not an absence. With no descriptor to take a schema from the default shows nothing: a schema that cannot
-    be seen cannot be proven closed.
-
-    A tool that declares ``preview_lead`` (the code a person approves: a stdio command, a Rego policy, a python source) adds ``lead``, the
-    paths the card draws first, and ``digests``, the fingerprint of each that holds text, a list or an object in ``arguments`` (the call
-    being parked), computed here so the card never reads a withheld value (review of #860, R860-4, R860-5, R2-2). For an update whose stored
-    row is ``baseline`` (:meth:`ApprovalResolver.card_baseline`), ``changes`` says per lead path whether the call changes it (R2-1).
+    """Which arguments of a gated call its approval card may show, as the stamp ``approval_resume_metadata`` carries.
+    Precedence: the operator's policy list, else the tool's own declaration, else the default rule: the top-level
+    arguments of the tool's schema that are a closed set (a boolean, number, enum or const). An empty list on either
+    layer is a declaration (show no value), not an absence. With no descriptor to take a schema from the default shows
+    nothing: a schema that cannot be seen cannot be proven closed. A tool that declares ``preview_lead`` adds ``lead``,
+    the paths the card draws first, and ``digests``, the fingerprint of each that holds text, a list or an object in
+    ``arguments``.
     """
     if policy.preview_args is not None:
         stamp: dict[str, Any] = {"paths": list(policy.preview_args), "source": "policy"}
@@ -243,18 +211,12 @@ def approval_resume_metadata(
     preview: dict[str, Any] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
-    """The ``resume_metadata`` of an approval park, built in ONE place for EVERY site that parks for approval.
-
-    Carries the identity of the gate (``policy_id``, ``approval_type``, ``gate_reason``), the call it gates (``original_call``) and WHO MAY
-    DECIDE it: the effective approver spec (the stricter of the policy row's and the evaluator's per-call routing), stamped as a dict or ``None`` for
-    "anyone", and the ``gate_id`` minted here, once per park (see :func:`primer.model.yield_.new_gate_id`): a decision names it, so a card left
-    open for an earlier gate under the same provider tool_call_id is refused as stale instead of deciding this one. Every path that answers a gate judges the answer against this stamp (:func:`primer.session.approvers.may_decide`), so a
-    park site that built its own dict and left the stamp out (the ``call_tool`` meta-dispatch did) silently let any user decide a
-    restricted gate. ``extra`` carries a site's own keys (``via_call_tool``); a key that collides with a stamped one raises ``ValueError``.
-
-    ``preview`` is the Inbox card's allowlist (:func:`resolve_preview`), resolved by the site that has the tool and the policy in hand and read
-    back by ``GET /v1/yields/pending``, which has neither. A site that passes nothing leaves the row unstamped: the route then applies the
-    default rule to it (design ruling D5).
+    """The ``resume_metadata`` of an approval park, built in ONE place for EVERY site that parks for approval. Carries
+    the identity of the gate, the call it gates and WHO MAY DECIDE it: the effective approver spec, stamped as a dict or
+    ``None`` for "anyone", and the ``gate_id`` minted here, once per park: a decision names it, so a card left open for
+    an earlier gate under the same provider tool_call_id is refused as stale instead of deciding this one. Every path
+    that answers a gate judges the answer against this stamp, so a park site that built its own dict and left the stamp
+    out silently let any user decide a restricted gate.
     """
     clash = sorted(set(extra) & _RESUME_METADATA_KEYS)
     if clash:
@@ -276,11 +238,9 @@ def approval_resume_metadata(
 
 
 def _policy_predicate(toolset_id: str, tool_name: str) -> Predicate:
-    """The lookup of the ENABLED policies of one ``(toolset_id, tool_name)``, spelled exactly as stored.
-
-    ``(toolset_id == X AND tool_name == Y) AND enabled == True``. The outer
-    shape lets callers (including test fakes) navigate:
-    ``predicate.left.left.right.value`` is the toolset_id value and ``predicate.left.right.right.value`` the tool_name value.
+    """The lookup of the ENABLED policies of one ``(toolset_id, tool_name)``, spelled exactly as stored. The outer shape
+    lets callers navigate: ``predicate.left.left.right.value`` is the toolset_id value and
+    ``predicate.left.right.right.value`` the tool_name value.
     """
     toolset_pred = Predicate(
         left=FieldRef(name="toolset_id"),
@@ -305,13 +265,12 @@ def _policy_predicate(toolset_id: str, tool_name: str) -> Predicate:
 
 
 class ApprovalResolver:
-    """Per-app-instance lookup + cache for ToolApprovalPolicy rows.
-
-    Lookup key is ``(toolset_id, tool_name)``, with the toolset read as the PLATFORM knows it: the registry runs one provider for a retired id and its
-    current one (``_system`` is ``system``), so they are one toolset here too (:mod:`primer.common.toolset_ids`). A lookup under either spelling finds a
-    policy stored under either, and the two share a cache entry. Uniqueness is refused at write time, not by storage, so more than one enabled row can
-    exist (see :func:`_choose_policy` for what the lookup then does). Entries are cached in-process for ``cache_ttl_seconds`` (default 30 s) so
-    operator edits propagate without a restart.
+    """Per-app-instance lookup + cache for ToolApprovalPolicy rows. Lookup key is ``(toolset_id, tool_name)``, with the
+    toolset read as the PLATFORM knows it: the registry runs one provider for a retired id and its current one, so they
+    are one toolset here too. A lookup under either spelling finds a policy stored under either, and the two share a
+    cache entry. Uniqueness is refused at write time, not by storage, so more than one enabled row can exist;
+    _choose_policy says what the lookup then does. Entries are cached in-process for ``cache_ttl_seconds``, 30 by
+    default, so operator edits propagate without a restart.
     """
 
     def __init__(
@@ -336,17 +295,17 @@ class ApprovalResolver:
         toolset_id: str,
         tool_name: str,
     ) -> ToolApprovalPolicy | None:
-        # A policy is for a TOOLSET, not for a spelling of its id. The registry runs the same provider for ``_system`` and ``system``, so a call spelled either
-        # way runs the same tool and must meet the same gate: look up under the current id (a policy on ``system::x`` gates ``_system::x``; keyed on the id as the
-        # caller wrote it, it did not) and read the rows stored under every spelling (a policy written for ``_system`` gates ``system::x``).
+        # A policy is for a TOOLSET, not for a spelling of its id. The registry runs the same provider for ``_system``
+        # and ``system``, so a call spelled either way runs the same tool and must meet the same gate: look up under the
+        # current id and read the rows stored under every spelling.
         toolset_id = canonical_toolset_id(toolset_id)
         key = (toolset_id, tool_name)
         now = time.monotonic()
         cached = self._cache.get(key)
         if cached is not None:
             if cached[0] <= now:
-                # Expired: serve the last answer now and refresh in the background, so the turn that finds a TTL edge does not wait on the
-                # database (an edit still reaches the gate at once through ``invalidate``, which drops the entry instead of letting it go stale).
+                # Expired: serve the last answer now and refresh in the background, so the turn that finds a TTL edge
+                # does not wait on the database (an edit still reaches the gate at once through ``invalidate``).
                 self._refresh_in_background(key, toolset_id, tool_name)
             return cached[1]
         # Nothing cached: one read per key at a time; other keys do not wait for it.
@@ -392,9 +351,8 @@ class ApprovalResolver:
         self._cache.clear()
 
     async def invalidate_everywhere(self) -> None:
-        """Drop this process's cache now and tell every other process to drop theirs (an edit of a policy row reaches the gate everywhere at once, GS-28).
-
-        With no bus bound (a single process whose lifespan did not bind one) only the local drop happens.
+        """Drop this process's cache now and tell every other process to drop theirs: an edit of a policy row reaches
+        the gate everywhere at once. With no bus bound only the local drop happens.
         """
         self.invalidate()
         if self._invalidation_bus is not None:
@@ -415,12 +373,10 @@ class ApprovalResolver:
         self._invalidation_bus = bus
 
     async def card_baseline(self, *, toolset_id: str, tool_name: str, arguments: Any) -> dict[str, Any] | None:
-        """The stored row an update's approval card compares its lead values with, in the shape of the call's arguments, or ``None``
-        (review of #860, R2-1).
-
-        For an update of an approval policy it is the policy the call replaces, read from this resolver's own table, so the card can say
-        whether the Rego, the gate's type and its ``enabled`` flag change: a call that disables or neutralises a gate never reads like a
-        no-op. Any other call has none. A row that cannot be read gives none: the card then draws the values without a comparison.
+        """The stored row an update's approval card compares its lead values with, in the shape of the call's arguments,
+        or ``None``. For an update of an approval policy it is the policy the call replaces, read from this resolver's
+        own table, so the card can say whether the Rego, the gate's type and its ``enabled`` flag change: a call that
+        disables or neutralises a gate never reads like a no-op. Any other call has none.
         """
         if (canonical_toolset_id(toolset_id), tool_name) not in _CARD_BASELINES or not isinstance(arguments, dict):
             return None
@@ -442,23 +398,12 @@ async def _dispatch_llm_judge(
     provider_registry: "ProviderRegistry",
     storage_provider: "StorageProvider | None" = None,
 ) -> dict[str, Any]:
-    """Invoke the configured LLM judge.
-
-    Sends a chat-completion request with the policy's system prompt
-    plus a user message carrying the pretty-printed approval context.
-    Asks for structured output matching the verdict schema; returns
-    the parsed dict.
-
-    The judge enters the house resolution seam (resolve_llm) instead of
-    calling get_llm direct, so the profile's API-level config and the
-    registry's adapter caching apply to the verdict the way they apply
-    to a turn. The policy still names (provider_id, model) - that is
-    what the console's approval editor writes - so the seam is entered
-    via the ModelProfile row that names that pair; a pair no profile
-    names fails closed through the caller's handler. The storage comes
-    from the caller when it has one, else the registry's own handle
-    (the real registry carries it); a registry with no handle at all
-    keeps the direct get_llm call.
+    """Invoke the configured LLM judge: a chat-completion request with the policy's system prompt plus a user message
+    carrying the pretty-printed approval context, asking for structured output matching the verdict schema and returning
+    the parsed dict. The judge enters the house resolution seam (resolve_llm) instead of calling get_llm direct, so the
+    profile's API-level config and the registry's adapter caching apply to the verdict. The seam is entered via the
+    ModelProfile row that names the policy's (provider_id, model) pair; a pair no profile names fails closed through the
+    caller's handler.
     """
     from primer.model.model_profile import ModelProfile
     from primer.model_profile import resolve_llm

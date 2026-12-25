@@ -1,13 +1,7 @@
-"""The two runtime context-edit tools (compaction controls, task 3).
-
-``ctx__delete`` and ``ctx__replace`` belong to the soft-compaction layer, not
-to any toolset: they are registered in every call of an agent with
-``soft_compaction`` on (and in no other agent's calls), never enter the tool
-catalogue, and the :class:`primer.agent.tool_manager.ToolExecutionManager`
-answers them through its ``context_edit_handler`` before catalogue routing,
-the agent's allowlist, approval and the tool records. The definitions are
-short on purpose: they ride on every call, so the two together are kept at a
-measured size (spec section 4.5).
+"""The two runtime context-edit tools. ``ctx__delete`` and ``ctx__replace`` belong to the soft-compaction layer, not to
+any toolset: they are registered in every call of an agent with ``soft_compaction`` on (and in no other agent's calls),
+never enter the tool catalogue, and the :class:`primer.agent.tool_manager.ToolExecutionManager` answers them through its
+``context_edit_handler`` before catalogue routing, the agent's allowlist, approval and the tool records.
 """
 
 from __future__ import annotations
@@ -18,13 +12,9 @@ from primer.model.chat import Tool
 #: toolset lists them) and the id cannot collide with a catalogue scope.
 CTX_TOOLSET_ID = "ctx"
 
-#: ``ctx__delete(ids)``: drop whole blocks of messages by anchor. The schema
-#: is deliberately minimal (types and ``required`` only): the rules on the
-#: values (at least one id, unique, each >= 0) are enforced by the handler
-#: with ``validation-error`` answers, keeping the per-call size of the two
-#: definitions low (the user's ask; the spec's 150-token figure omitted the
-#: estimator's flat 50 per tool). The description says what an anchor is:
-#: nothing else tells the model before the note (spec 4.5, Version 2).
+#: ``ctx__delete(ids)``: drop whole blocks of messages by anchor. The schema is deliberately minimal (types and
+#: ``required`` only): the rules on the values are enforced by the handler with ``validation-error`` answers, keeping
+#: the per-call size of the two definitions low.
 CTX_DELETE: Tool = Tool(
     id="ctx__delete",
     description=(
@@ -41,9 +31,8 @@ CTX_DELETE: Tool = Tool(
     },
 )
 
-#: ``ctx__replace(first, last, text)``: hide the anchors of a range and stand
-#: one assistant summary in for them (``text`` 1 to 16,000 characters,
-#: enforced by the handler).
+#: ``ctx__replace(first, last, text)``: hide the anchors of a range and stand one assistant summary in for them
+#: (``text`` 1 to 16,000 chars, enforced by the handler).
 CTX_REPLACE: Tool = Tool(
     id="ctx__replace",
     description=(

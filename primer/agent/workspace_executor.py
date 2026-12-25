@@ -1,16 +1,8 @@
-"""Drive an :class:`Agent` over an :class:`AgentSession` in a workspace.
-
-The :class:`WorkspaceAgentExecutor` is the workspace-backed executor.
-State persists through :meth:`AgentSession.commit_state` (one git
-commit per turn). The agent's tool list is composed from
-:attr:`Agent.tools` PLUS :attr:`AgentSession.workspace_tools`, and
-the agent's system prompt is extended with
-:attr:`AgentSession.system_prompt_fragment` and then with the
-workspace's ``agents.md`` (see :mod:`primer.workspace.instructions`).
-
-Drives :class:`SessionStatus` transitions between turns and at
-terminal events (RUNNING <-> WAITING <-> ENDED) based on the LLM's
-``Done.stop_reason`` and the pattern of tool calls.
+"""Drive an :class:`Agent` over an :class:`AgentSession` in a workspace. The :class:`WorkspaceAgentExecutor` is the
+workspace-backed executor. State persists through :meth:`AgentSession.commit_state` (one git commit per turn). The
+agent's tool list is composed from :attr:`Agent.tools` PLUS :attr:`AgentSession.workspace_tools`, and the agent's system
+prompt is extended with :attr:`AgentSession.system_prompt_fragment` and then with the workspace's ``agents.md`` (see
+:mod:`primer.workspace.instructions`).
 """
 
 from __future__ import annotations
@@ -46,7 +38,8 @@ from primer.workspace.local import rooted
 
 class _EventLog(Protocol):
     """The slice of the dispatch layer's event-log writer the executor writes beside: a compaction marker's seq, and the
-    flush that puts the records the turn has numbered ahead of its Message lines."""
+    flush putting the records the turn has numbered ahead of its Message lines.
+    """
 
     async def reserve_seq(self) -> int: ...
 
@@ -71,20 +64,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class _SoftTurn:
-    """The soft-compaction state of one workspace turn (compaction controls, section 4.6).
-
-    ``next_anchor`` is the anchor stream's length when the turn started (the log view the
-    guard was built from); ``records`` are the turn's queued context edits, each with the
-    number the guard's counter held when the edit was made and the event's figures. They
-    are held -- not written -- until the turn's messages are written, so the commit can
-    interleave them with the messages in stream order; a turn that never writes its
-    messages writes none of them. ``numbers`` is the live numbering the turn's messages
-    held when a park split them from the guard (review P1): the resume's fresh executor
-    carries them back so its commit interleaves the records under the same numbers.
-    ``rebase_point`` is the floor a mid-turn overflow rebase moved the guard's counter
-    onto (review G1): a park after the recovery carries post-rebase records whose numbers
-    are already in the log's anchor coordinates, so the resume's commit translates them
-    from that floor, not from the turn's start.
+    """The soft-compaction state of one workspace turn. ``records`` are the turn's queued context edits, each with the
+    number the guard's counter held when the edit was made and the event's figures. They are held -- not written --
+    until the turn's messages are written, so the commit can interleave them with the messages in stream order.
+    ``numbers`` is the live numbering the turn's messages held when a park split them from the guard: the resume's fresh
+    executor carries them back so its commit interleaves the records under the same numbers. ``rebase_point`` is the
+    floor a mid-turn overflow rebase moved the guard's counter onto.
     """
 
     next_anchor: int
@@ -95,14 +80,9 @@ class _SoftTurn:
 
 
 def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMessage]":
-    """The turn's prompt history with each message's anchor from the log's fold (compaction controls).
-
-    The guard's view is built from this, so it must be message-for-message the prompt's history portion
-    (the guard slices the prompt's rest off it). The fold holds the same lines -- the prompt's history is
-    the fold's projection -- except a compaction this turn whose snapshot predates a steer: the carried
-    lines the steer wrote after the snapshot sit in the fold but not in this turn's prompt (they show on
-    the next turn's, where they take exactly these anchors), so they are skipped. A message the fold does
-    not hold (the history changed under the turn) takes ``None``: it renders as is and cannot be named.
+    """The turn's prompt history with each message's anchor from the log's fold. The guard's view is built from this, so
+    it must be message-for-message the prompt's history portion. A message the fold does not hold (the history changed
+    under the turn) takes ``None``: it renders as is and cannot be named.
     """
     anchored = view.anchored_history
     out: list[AnchoredMessage] = []
@@ -125,12 +105,8 @@ def _anchor_history(history: list[Message], view: "LogView") -> "list[AnchoredMe
 
 
 class WorkspaceAgentExecutor(_BaseAgentExecutor):
-    """Workspace-backed executor.
-
-    Constructed against a live :class:`AgentSession`. The
-    ``tool_manager`` MUST already include the session's workspace
-    tools (typically built via
-    :meth:`ToolExecutionManager.for_workspace`).
+    """Workspace-backed executor. Constructed against a live :class:`AgentSession`. The ``tool_manager`` MUST already
+    include the session's workspace tools (typically built via :meth:`ToolExecutionManager.for_workspace`).
     """
 
     def __init__(
@@ -152,23 +128,14 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         autonomous: bool = False,
         workspace_is_prime: bool = False,
     ) -> None:
-        # The session's launch-time base prompt (Wiki First W4) comes FIRST
-        # in the composite: it is standing material for this session's own
-        # agent, ahead of the agent's own prompt and the workspace fragment.
-        # A blank or absent one leaves the composite exactly as before.
+        # The session's launch-time base prompt comes FIRST in the composite: it is standing material for this session's
+        # own agent, ahead of the agent's own prompt and the workspace fragment. A blank or absent one leaves the
+        # composite exactly as before.
         base_parts = [session_base_prompt] if session_base_prompt else []
-        # Extend the agent's system prompt with the workspace fragment
-        # so the LLM sees workspace-tool documentation in its system
-        # context, then with the workspace's agents.md (the text the
-        # worker read for THIS turn's build; ``None`` when the workspace
-        # has none). This produces a *new* Agent instance with the
-        # combined prompt; the original agent definition is unchanged.
-        #
-        # Copy the agent and replace ONLY the system prompt. This used to rebuild
-        # it from eight named fields, so every other field fell back to its default:
-        # an operator-set ``max_tool_turns`` became 50 and ``compaction_tool_access``
-        # became False in every workspace session, silently. ``deep=True`` keeps the
-        # copy from sharing its lists with the registry entity it came from.
+        # Extend the agent's system prompt with the workspace fragment so the LLM sees workspace-tool documentation in
+        # its system context, then with the workspace's agents.md (the text the worker read for THIS turn's build;
+        # ``None`` when the workspace has none). This produces a *new* Agent instance with the combined prompt; the
+        # original agent definition is unchanged. Copy the agent and replace ONLY the system prompt.
         composite_system_prompt = [
             *base_parts,
             *agent.system_prompt,
@@ -190,9 +157,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             tool_calls_as_claims_enabled=tool_calls_as_claims_enabled,
         )
         self._session = session
-        # The row's interactive-vs-autonomous signal for this turn (the builder reads it from the
-        # session row via primer.session.autonomy; the runtime session slot carries no such flag).
-        # ``_turn_is_autonomous`` reports it to the loop's turn-continuation gate.
+        # The row's interactive-vs-autonomous signal for this turn (the builder reads it from the session row via
+        # primer.session.autonomy; the runtime session slot has no such flag). ``_turn_is_autonomous`` reports it to the
+        # loop's turn-continuation gate.
         self._autonomous = autonomous
         self._execution_context = build_execution_context(
             surface="workspace",
@@ -202,33 +169,30 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             identity=identity,
             workspace_is_prime=workspace_is_prime,
         )
-        # Trailing :class:`Done.stop_reason` from the most recent
-        # :meth:`invoke` call. ``None`` until the first invoke completes.
-        # The worker pool's post-turn status mapper reads this to decide
-        # whether the session should re-enqueue (``RUNNING``) or wait
-        # for inspection (``WAITING``) when the executor exits without
-        # having explicitly set the session status itself.
+        # Trailing :class:`Done.stop_reason` from the most recent :meth:`invoke` call. ``None`` until the first invoke
+        # completes. The worker pool's post-turn status mapper reads this to decide whether the session should
+        # re-enqueue (``RUNNING``) or wait for inspection (``WAITING``) when the executor exits without setting the
+        # session status itself.
         self.last_done_reason: str | None = None
         # What the compaction window's snapshot read already says about the newest compaction, for the
-        # ``_last_compaction`` call that follows it in the same invoke (one read of the file, not two),
-        # and the newest assistant message this invoke persisted, for the end-of-turn question check
-        # (no third read of the whole history to find it).
+        # ``_last_compaction`` call that follows it in the same invoke (one read of the file, not two), and the newest
+        # assistant message this invoke persisted, for the end-of-turn question check (no third read of the whole
+        # history).
         self._window_last_compaction: "tuple[int | None, tuple[str, str] | None] | None" = None
-        # The token of the compaction window this executor opened last (see ``LocalStateRepo.begin_compaction``): the close of
-        # that window passes it back, so a close that outlives its turn cannot clear a later turn's window.
+        # The token of the compaction window this executor opened last (see ``LocalStateRepo.begin_compaction``): the
+        # close of that window passes it back, so a close outliving its turn cannot clear a later turn's window.
         self._window_token: int = 0
         self._persisted_assistant: Message | None = None
         # The turn's event-log writer, bound by the dispatch layer when it has one (see
         # :meth:`bind_event_log`); ``None`` for an executor driven on its own.
         self._event_log: "_EventLog | None" = None
-        # The turn's queued context-edit records (compaction controls, section 4.6), set by
-        # :meth:`_soft_compaction_guard` and consumed by :meth:`_persist_turn` (or the
-        # failed-turn chokepoint that routes through it); ``None`` when the agent has no
+        # The turn's queued context-edit records, set by :meth:`_soft_compaction_guard` and consumed by
+        # :meth:`_persist_turn` (or the failed-turn chokepoint that routes through it); ``None`` when the agent has no
         # ``soft_compaction`` or the turn ran no guard.
         self._soft_turn: "_SoftTurn | None" = None
-        # The anchors the most recent compaction marker's kept tail holds in the log's anchor
-        # stream (compaction controls). The overflow recovery reads it to rebase the soft guard
-        # on the compacted history (review F3); ``None`` until a marker with anchors is written.
+        # The anchors the most recent compaction marker's kept tail holds in the log's anchor stream. The overflow
+        # recovery reads it to rebase the soft guard on the compacted history; ``None`` until a marker with anchors is
+        # written.
         self._last_kept_tail_anchors: list[int] | None = None
 
     @property
@@ -236,9 +200,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return self._session
 
     def bind_event_log(self, writer: "_EventLog | None") -> None:
-        """Bind the turn's event-log writer (post-construction, like ``bind_scoped_call_resolver``:
-        the dispatch layer only has the writer once the executor exists). A compaction marker then
-        takes its seq from the writer, so it cannot collide with the events the writer buffers."""
+        """Bind the turn's event-log writer (post-construction, like ``bind_scoped_call_resolver``: the dispatch layer
+        only has the writer once the executor exists). A compaction marker then takes its seq from the writer, so it
+        cannot collide with its buffered events.
+        """
         self._event_log = writer
 
     # ---- Subclass hooks --------------------------------------------------
@@ -248,41 +213,23 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return await self._read_messages_jsonl()
 
     async def _persist_turn(self, turn_messages: list[Message]) -> None:
-        """Append ``turn_messages`` to ``messages.jsonl`` via ``commit_state``.
+        """Append ``turn_messages`` to ``messages.jsonl`` via ``commit_state``, under the session's messages lock for
+        the whole read and rewrite: a write in between would be cut off. Lock order is ``messages_lock -> _commit_lock``
+        (``commit_state`` takes the latter), and nothing in here may append to the log: the lock is not reentrant.
 
-        This is itself a read-modify-rewrite: ``_rewrite_log`` reads the
-        current file and ``commit_state`` writes the whole thing back. The
-        session's messages lock is held across BOTH so a concurrent writer
-        (an ``append_instruction`` steer, or a streamed event row) cannot
-        land in the read->rewrite gap and be silently truncated by the
-        rewrite (see arch-review batch 1, MEDIUM-1).
-
-        Lock order is ``messages_lock -> _commit_lock`` (commit_state takes
-        the latter internally), matching every other acquirer, and nothing
-        inside this critical section appends to messages.jsonl, so the
-        non-reentrant lock cannot be re-taken by this task.
-
-        The turn's event-log writer is flushed first, when one is bound (AG-M2): a Message line carries no seq and is
-        tagged with the last seq before it, so lines written ahead of the records the writer still buffers were tagged
-        with the turn's user_input seq, and a rewind to it left the answer in the model's history. The writer takes the
-        messages lock itself, so the flush runs before ours (as ``reserve_seq`` does for a compaction marker).
-
-        The turn's queued context-edit records (compaction controls, section 4.6) ride the SAME commit, interleaved
-        in stream order: a replace's record sits just before the first message numbered after its summary's number,
-        and a delete's just before the first message numbered at or after the moment it was made, so the log's
-        fold re-anchors the turn exactly the way the guard's numbers showed it. A turn that never writes its
-        messages (a park, a failure with no completed rounds) writes none of them.
+        The turn's event-log writer is flushed first: a Message line has no seq and counts as the last seq before it, so
+        a line ahead of buffered records would survive a rewind. The turn's context-edit records ride the SAME commit,
+        in stream order, so the fold numbers the turn as the guard did.
         """
         refuse_compaction_summaries(turn_messages, "messages.jsonl")
         soft = self._soft_turn
         if soft is not None and soft.records and self._event_log is not None:
-            # The records' seqs come from the turn's writer, reserved now (each reserve flushes what is
-            # buffered, so the turn's event records all sit ahead of them in the log, in seq order). A
-            # steer that completes in the gap between this reserve and the messages lock below lands its
-            # line BEFORE the records' lines but with a HIGHER seq: the anchors stay correct (``s`` is
-            # re-read under the lock), only the seq-versus-position order inverts, so a rewind to a seq
-            # between the two would keep the records and drop the steer that moved them. Pre-existing
-            # shape: the mid-turn marker's own reserve shares the same gap. Noted, behaviour unchanged.
+            # The records' seqs come from the turn's writer, reserved now (each reserve flushes what is buffered, so the
+            # turn's event records all sit ahead of them in the log, in seq order). A steer that completes in the gap
+            # between this reserve and the messages lock below lands its line BEFORE the records' lines but with a
+            # HIGHER seq: the anchors stay correct (``s`` is re-read under the lock), only the seq-versus-position order
+            # inverts, so a rewind to a seq between the two would keep the records and drop the steer that moved them.
+            # Noted, behaviour unchanged.
             reserved = [await self._event_log.reserve_seq() for _ in soft.records]
         else:
             reserved = None
@@ -309,47 +256,38 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             await self._commit_messages(summary=subject, op="message", new_messages=new_messages)
             if newest_assistant is not None:
                 self._persisted_assistant = newest_assistant
-        # The commit succeeded. The turn's messages are durable, so the queued
-        # rows this turn delivered leave the queue now (at-least-once, see
-        # primer.session.mid_turn_steer.MidTurnSteers.settle). A turn that
-        # never gets here leaves them queued, and a later turn delivers them
-        # again.
+        # The commit succeeded. The turn's messages are durable, so the queued rows this turn delivered leave the queue
+        # now (at-least-once, see primer.session.mid_turn_steer.MidTurnSteers.settle). A turn that never gets here
+        # leaves them queued; a later turn delivers them again.
         await self.settle_steers()
         self._soft_turn = None
 
     async def _soft_interleaved(
         self, soft: _SoftTurn, turn_messages: list[Message], reserved: list[int] | None
     ) -> list[Message | SessionMessageRecord]:
-        """The turn's messages and its queued edit records as ONE commit's lines, interleaved in stream order.
-
-        The fold counts the anchor stream as it reads the log (a Message line and a replace record take a
-        number each, at their position), so a record must sit where the fold's counter gives back the numbers
-        the guard showed: a replace stands its summary in at its placement, so it goes just before the first
-        message numbered after it; a delete takes no number of its own, so it goes just before the first
-        message numbered at or after the moment it was made (spec section 4.6). A steer another writer put in
-        the log while the turn ran sits ahead of the turn's lines, so the turn's numbers and the records' are
-        translated up by its length (``s``) before the lines go out -- but a mid-turn overflow rebase already
-        moved the guard's counter onto the marker's post position, and the marker dropped every record queued
-        before it: a rebased guard's records are in the log's anchor coordinates already, so ``s`` then
-        counts only the lines written AFTER the marker (the steers drained past it) and the placement is
-        compared unshifted -- the same translation applies to the placement and to every turn number, so it
-        cancels in the position test (review G1).
+        """The turn's messages and its queued edit records as ONE commit's lines, interleaved in stream order. The fold
+        counts the anchor stream as it reads the log, so a record must sit where the fold's counter gives back the
+        numbers the guard showed: a replace stands its summary in at its placement, so it goes just before the first
+        message numbered after it; a delete takes no number of its own, so it goes just before the first message
+        numbered at or after the moment it was made. A steer another writer put in the log while the turn ran sits ahead
+        of the turn's lines, so the turn's numbers and the records' are translated up by its length (``s``) before the
+        lines go out.
         """
         view = await self._log_view()
         # A live turn reads the floor off its guard (set by the rebase); a resumed park has
         # no guard, so the floor travels in the park state (review G1).
         rebase = soft.guard.rebase_point if soft.guard is not None else soft.rebase_point
         if rebase is not None:
-            # The rebase's floor is where the fold continues past the marker's kept tail; only the lines
-            # the fold wrote after the marker (the drained steers) move the stream from there (review G1).
+            # The rebase's floor is where the fold continues past the marker's kept tail; only the lines the fold wrote
+            # after the marker (the drained steers) move the stream from there.
             base = rebase
             s = view.next_anchor - rebase
         else:
             base = soft.next_anchor
             s = view.next_anchor - base
         if s < 0:
-            # A rewind (or another rewrite) took part of the stream back while the turn ran; the guard
-            # already showed the turn's changed messages as unnameable, so the records go out unshifted.
+            # A rewind (or another rewrite) took part of the stream back while the turn ran; the guard already showed
+            # the changed messages as unnameable, so the records go out unshifted.
             logger.warning(
                 "session %s: the log's stream shrank under a soft-compaction turn; writing its records unshifted",
                 self._session.session_id,
@@ -362,13 +300,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         )
         now = datetime.now(timezone.utc)
         lines: list[Message | SessionMessageRecord] = []
-        # (placement, its index in the queue, whether the record takes a stream slot of its own): creation
-        # order is the placement order, the guard's counter only advances. The placement is the guard's
-        # OWN number at the moment the edit was made -- the SAME coordinate as the turn's numbers below --
-        # so the position test compares them directly. The ``s`` translation (steers written after the
-        # baseline) applies to both sides of the fold equally and cancels here; it is applied to the
-        # PERSISTED anchors and summary anchor in ``_history_edit_record``, where the guard's numbers
-        # must become the fold's numbers (review G1).
+        # (placement, its index in the queue, whether the record takes a stream slot of its own): creation order is the
+        # placement order, the guard's counter only advances. The placement is the guard's OWN number at the moment the
+        # edit was made -- the SAME coordinate as the turn's numbers below -- so the position test compares them
+        # directly. The ``s`` translation applies to both sides of the fold equally and cancels here; it is applied to
+        # the PERSISTED anchors and summary anchor in ``_history_edit_record``, where the guard's numbers must become
+        # the fold's numbers.
         pending: list[tuple[int, int, bool]] = [
             (placed_at, i, saved.op == "replace")
             for i, (saved, placed_at, _before, _after) in enumerate(soft.records)
@@ -376,10 +313,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
 
         def _before(message_number: int | None) -> bool:
             placement, _i, takes_slot = pending[0]
-            # A replace's summary takes the placement's number, so the record sits before the first message
-            # numbered after it; a delete was made when the counter held the placement, so the first message
-            # numbered after it carries the placement itself. An unnumbered message (one the guard never
-            # numbered) sits after everything the guard numbered.
+            # A replace's summary takes the placement's number, so the record sits before the first message numbered
+            # after it; a delete was made when the counter held the placement, so the first message after it carries the
+            # placement itself. An unnumbered message sits after everything the guard numbered.
             if message_number is None:
                 return True
             return message_number > placement if takes_slot else message_number >= placement
@@ -399,9 +335,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     def _history_edit_record(
         self, soft: _SoftTurn, i: int, s: int, base: int, now: datetime, seq: int
     ) -> SessionMessageRecord:
-        """Queued edit ``i`` as its ``history_edit`` record: the payload replay applies after the last
-        compaction marker and the session's history-edited event carries (its op, count and the guard's
-        measured figures), translated to the final numbers when a steer moved the stream (``s`` > 0)."""
+        """Queued edit ``i`` as its ``history_edit`` record: the payload replay applies after the last compaction marker
+        and the session's history-edited event carries (its op, count and the guard's figures), translated to the final
+        numbers when a steer moved the stream (``s`` > 0).
+        """
         saved, _placed_at, tokens_before, tokens_after = soft.records[i]
         anchors = [a + s if a >= base else a for a in saved.anchors]
         payload: dict[str, Any] = {
@@ -425,30 +362,20 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def inject_resume_messages(
         self, messages: list[Message],
     ) -> None:
-        """Append ``messages`` to the session's history without driving
-        a new turn.
-
-        The worker pool's resume path calls this with the
-        [assistant_message_with_tool_use, tool_result_message] pair
-        rehydrated from ParkedState. After persistence the worker
-        clears the park columns and re-enqueues the session;
-        a subsequent normal claim picks up and runs the next LLM
-        turn against the augmented history.
-
-        Thin wrapper around ``_persist_turn`` so the worker doesn't
-        have to reach into a protected method. No status mutation —
-        the worker drives the session through the scheduler API.
+        """Append ``messages`` to the session's history without driving a new turn. The worker pool's resume path calls
+        this with the [assistant_message_with_tool_use, tool_result_message] pair rehydrated from ParkedState. Thin
+        wrapper around ``_persist_turn`` so the worker doesn't have to reach into a protected method. No status mutation
+        -- the worker drives the session through the scheduler API.
         """
         if not messages:
             return
         await self._persist_turn(messages)
 
     def soft_park_state(self) -> "dict[str, Any] | None":
-        """The turn's soft-compaction state for a park (review P1): a parked turn is written
-        LATER, by the resume, so its queued records and the live numbering they were made under
-        travel with the park -- the resume's fresh executor restores them before its commit
-        interleaves the records with the turn's messages. ``None`` when the turn queued no
-        edit: the resume then writes the turn's messages alone, as before.
+        """The turn's soft-compaction state for a park: a parked turn is written LATER, by the resume, so its queued
+        records and the live numbering they were made under travel with the park -- the resume's fresh executor restores
+        them before its commit interleaves the records with the turn's messages. ``None`` when the turn queued no edit:
+        the resume then writes the turn's messages alone, as before.
         """
         soft = self._soft_turn
         if soft is None or not soft.records:
@@ -458,9 +385,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             if soft.guard is not None
             else list(soft.numbers or ())
         )
-        # The rebase's floor (review G1): a park after a mid-turn overflow recovery carries
-        # post-rebase records whose numbers are already in the log's anchor coordinates, so
-        # the resume's commit must translate them from the floor, not the turn's start.
+        # The rebase's floor: a park after a mid-turn overflow recovery carries post-rebase records whose numbers are
+        # already in the log's anchor coordinates, so the resume's commit must translate them from the floor, not the
+        # turn's start.
         rebase_point = soft.guard.rebase_point if soft.guard is not None else soft.rebase_point
         return {
             "next_anchor": soft.next_anchor,
@@ -478,16 +405,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         }
 
     def restore_soft_park_state(self, state: "dict[str, Any] | None") -> None:
-        """The park's other half (review P1): the resume's executor is fresh, so the parked
-        turn's queued records and numbering come back to it -- ``_persist_turn`` then
-        interleaves the records with the turn's messages in stream order under the parked
-        numbers, and the next turn's fold reproduces the guard's numbering exactly.
-
-        A damaged blob (a missing key, a non-numeric figure, a malformed record) is DROPPED
-        with one warning and the turn resumes with no restored edits (the pre-field
-        behaviour), instead of raising at the resume site (review N3): the blob is
-        platform-written, so damage is out-of-band, and failing the resume over it would lose
-        the turn's already-run rounds."""
+        """The park's other half: the resume's executor is fresh, so the parked turn's queued records and numbering come
+        back to it -- ``_persist_turn`` then interleaves the records with the turn's messages in stream order under the
+        parked numbers, and the next turn's fold reproduces the guard's numbering exactly. A damaged blob is DROPPED
+        with one warning and the turn resumes with no restored edits, instead of raising at the resume site: failing the
+        resume over it would lose the turn's already-run rounds.
+        """
         if not state:
             return
         try:
@@ -502,8 +425,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 for rec in state["records"]
             ]
             numbers = [int(n) for n in state.get("numbers") or ()]
-            # The rebase's floor (review G1): absent on a park from before the field (no rebase
-            # then); present but malformed is damage like any other and drops the whole blob.
+            # The rebase's floor: absent on a park from before the field; present but malformed is damage like any other
+            # and drops the whole blob.
             raw_rebase = state.get("rebase_point")
             rebase_point = int(raw_rebase) if raw_rebase is not None else None
         except (KeyError, ValueError, TypeError, ValidationError) as exc:
@@ -535,45 +458,19 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         summary_input_reduced: "dict[str, int] | None" = None,
         snapshot: "list[Message] | None" = None,
     ) -> "list[Message]":
-        """Record a compaction by APPENDING one ``compaction_marker`` record.
-
-        ``messages.jsonl`` is APPEND-ONLY: this NEVER whole-file-replaces the
-        file (the old behaviour, which wiped the event log and every
-        pre-compaction message from the live file). Instead it appends ONE
-        ``SessionMessageRecord`` of kind ``COMPACTION_MARKER`` whose payload
-        mirrors the chat surface (primer/chat/executor.py). On the NEXT load,
-        the two history readers (:meth:`_read_messages_jsonl` and
-        :meth:`AgentSession.take_pending_messages`, both via
-        :func:`reconstruct_compacted_history`) fold every Message line
-        physically before the LAST marker into one synthetic assistant
-        summary. The in-memory compacted history for THIS turn is already
-        applied by the base loop; this hook only records the marker for future
-        loads. Nothing is deleted.
-
-        ``summary_message is None`` => pruning-only compaction (tier 1): there
-        is nothing to summarise, so NO marker is written -- the (unpruned)
-        Message lines stay live on disk and pruning is re-derived in-memory
-        each turn. Writing an empty-summary marker would instead drop the
-        pruned head entirely on the next load.
-
-        The messages lock is held across the read+append so it cannot
-        interleave with a concurrent O_APPEND event row or another full-file
-        rewriter. The lock is NOT held across the compaction LLM call (that
-        already completed before this hook runs).
-
-        Message lines written AFTER ``snapshot`` was taken (a steer drained after an
-        earlier marker in the same turn, a mid-turn steer before an overflow's forced
-        compaction) are not in ``compacted``, and the marker folds every line before
-        it: they are read again here, under the lock, and appended to the marker's kept
-        tail, after the strategy's own tail.
+        """Record a compaction by APPENDING one ``compaction_marker`` record. ``messages.jsonl`` is APPEND-ONLY: this
+        NEVER whole-file-replaces the file. On the NEXT load, the two history readers fold every Message line physically
+        before the LAST marker into one synthetic assistant summary. The in-memory compacted history for THIS turn is
+        already applied by the base loop; this hook only records the marker for future loads. Nothing is deleted.
+        ``summary_message is None`` => pruning-only compaction (tier 1): there is nothing to summarise, so NO marker is
+        written. Message lines written AFTER ``snapshot`` was taken are not in ``compacted``: they are read again here,
+        under the lock, and appended to the marker's kept tail.
         """
         if summary_message is None:
             return []
-        # ``compacted`` is the kept messages with the summary at its place (CompactionStrategy._place):
-        # in front, or after the user run that opened the turn when the turn's early rounds were
-        # summarised. The marker must carry the kept messages too, or the next load folds them into
-        # the summary along with every line before the marker (including the turn's own input), and
-        # where the summary sits among them.
+        # ``compacted`` is the kept messages with the summary at its place (CompactionStrategy._place): in front, or
+        # after the user run that opened the turn when the turn's early rounds were summarised. The marker must carry
+        # the kept messages too, or the next load folds them into the summary along with every line before the marker.
         at = next((i for i, m in enumerate(compacted) if m is summary_message), None)
         kept_tail = [m for i, m in enumerate(compacted) if i != at] if at is not None else []
         summary_after = at or 0
@@ -584,11 +481,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         ).strip()
         if not summary_text:
             return []
-        # Through the turn's event-log writer when there is one: a marker written mid-turn (the overflow
-        # recovery) would otherwise take the file's next seq while the writer's buffered events still
-        # hold higher ones, and the next event the writer assigns would repeat the marker's. Reserving
-        # the seq flushes what is buffered first and advances the writer past it. This takes the
-        # messages lock itself, so it runs before ours.
+        # Through the turn's event-log writer when there is one: a marker written mid-turn (the overflow recovery) would
+        # otherwise take the file's next seq while the writer's buffered events still hold higher ones, and the next
+        # event it assigns would repeat the marker's. Reserving the seq flushes what is buffered first and advances the
+        # writer past it. This takes the messages lock itself, so it runs before ours.
         reserved = await self._event_log.reserve_seq() if self._event_log is not None else None
         async with self._session.messages_lock:
             view = await self._log_view()
@@ -611,19 +507,18 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                         {"kept_tail_messages": [json.loads(m.model_dump_json()) for m in kept_tail]}
                         if kept_tail else {}
                     ),
-                    # The anchors the tail holds in the log's anchor stream (compaction controls),
-                    # parallel to the messages above: the reader re-anchors the tail exactly as
-                    # counted here, so an edit that names one of them stays valid across the compaction.
+                    # The anchors the tail holds in the log's anchor stream, parallel to the messages above: the reader
+                    # re-anchors the tail exactly as counted here, so an edit that names one of them stays valid across
+                    # the compaction.
                     **(
                         {"kept_tail_anchors": kept_tail_anchors}
                         if kept_tail_anchors else {}
                     ),
                     **({"summary_after": summary_after} if summary_after and kept_tail else {}),
                     "replaced_from_seq": 1,
-                    # Message lines are seqless, so physical position in the
-                    # append-only file IS the boundary; ``replaced_to_seq`` is
-                    # the last event-log seq at/before the marker, recorded so
-                    # tap/UI consumers know the seq-space boundary too.
+                    # Message lines are seqless, so physical position in the append-only file IS the boundary;
+                    # ``replaced_to_seq`` is the last event-log seq at/before the marker, recorded so tap/UI consumers
+                    # know it too.
                     "replaced_to_seq": boundary_seq,
                     "model": self._model.model_name,
                     "tokens_before": tokens_before,
@@ -633,12 +528,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                     "outcome": outcome,
                     "unreducible": unreducible,
                     "trigger_tokens": trigger_tokens,
-                    # ``tokens_before`` / ``tokens_after`` and the trigger count this part of the
-                    # prompt too (system prompt and tool schemas): it is no history's to give back.
+                    # ``tokens_before`` / ``tokens_after`` and the trigger count of the fixed part (system prompt and
+                    # tool schemas): it is no history's to give back.
                     "fixed_overhead_tokens": fixed_overhead_tokens,
-                    # Only when the summariser's own call overflowed (A.4): what was done about it (its input
-                    # reduced, or its tool loop ended early), so the summary is not read as a summary of the
-                    # whole head.
+                    # Only when the summariser's own call overflowed (A.4): what was done about it, so the summary is
+                    # not read as a summary of the whole head.
                     **({"summary_input_reduced": summary_input_reduced} if summary_input_reduced else {}),
                     "created_at": now.isoformat(),
                 },
@@ -646,11 +540,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             )
             summary = f"{self._session.session_id}: compaction marker"
             await self._append_log_record(summary, (marker.model_dump_json() + "\n").encode())
-            # The marker supersedes everything written before it, and the turn's queued records name
-            # anchors in that superseded region (spec section 4.6): a later marker voids every edit
-            # made before it, so the turn's records drop here, not at its commit. The guard's own
-            # view keeps the edits, and the overflow recovery rebases the guard on this marker's
-            # compacted history (its kept-tail anchors are kept for that rebase, review F3).
+            # The marker supersedes everything written before it, and the turn's queued records name anchors in that
+            # superseded region: a later marker voids every edit made before it, so the turn's records drop here, not at
+            # its commit. The guard's own view keeps the edits, and the overflow recovery rebases the guard on this
+            # marker's compacted history (its kept-tail anchors are kept for that rebase).
             self._last_kept_tail_anchors = kept_tail_anchors
             if self._soft_turn is not None:
                 self._soft_turn.records.clear()
@@ -659,12 +552,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     def _lines_after_snapshot(
         self, current: "list[Message]", snapshot: "list[Message] | None",
     ) -> list["Message"]:
-        """The Message lines in the persisted history that ``snapshot`` does not hold.
-
-        ``snapshot`` is the history the compaction was computed from, which is a prefix of
-        what the reader returns now unless something rewrote the history meanwhile (another
-        marker, a rewind); the roles are compared to notice that, and then nothing is added
-        rather than something wrong."""
+        """The Message lines in the persisted history that ``snapshot`` does not hold. ``snapshot`` is the history the
+        compaction was computed from, which is a prefix of what the reader returns now unless something rewrote the
+        history meanwhile (another marker, a rewind); the roles are compared to notice that, and then nothing is added
+        rather than something wrong.
+        """
         if not snapshot:
             return []
         if len(current) <= len(snapshot):
@@ -682,32 +574,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self, view, strategy_tail: "list[Message]", carried: "list[Message]", snapshot: "list[Message] | None",
         *, summary_after: int = 0,
     ) -> "list[int] | None":
-        """The anchors the marker's kept tail holds in the log's anchor stream (compaction controls), parallel to
-        ``[*strategy_tail, *carried]``: the next fold hands the tail back exactly these anchors, so an edit that
-        names one of them stays valid across the compaction.
-
-        ``None`` -- and the marker omits the field, so the fold gives the tail its deterministic placeholders
-        (Review Focus 4) -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of
-        the history as it is now (a concurrent rewrite), or a tail position holds an unanchored message (an older
-        marker's synthetic summary reached the tail).
-
-        The tail is ``[*strategy_tail, *carried]``. ``strategy_tail`` is the compaction's kept whole, whose newest
-        units are the turn's own rounds (kept whole at the end by the forced compaction) and whose older part is
-        the pre-turn kept whole (the head user run and the newest pre-turn rounds); ``carried`` is the lines written
-        to the log after the snapshot (a mid-turn steer, before the turn's commit). Each takes the anchor it will
-        hold in the log's anchor stream: the pre-turn messages their TRUE snapshot anchors (a non-contiguous
-        selection, so read off by identity, not sliced from the snapshot's tail, review F2), the turn's rounds the
-        guard's live numbers shifted PAST the carried lines (a steer written before the turn's commit numbers the
-        turn's rounds after it, the same translation the queued records get, review F1), and the carried lines
-        their fold anchors right after the snapshot.
-
-        When ``summary_after`` > 0 the tail trim summarised the turn's EARLIER rounds and the kept tail is the
-        turn's own [user run, newest rounds]: the user run keeps the turn's FIRST live numbers and the newest
-        rounds keep their OWN last live numbers, so the turn's part takes two slices of the live numbers, not
-        the contiguous run that follows the user run (whose numbers the summarised rounds held, review M1).
-        Only when the turn opened with its user run (``turn_user_run`` > 0) is the kept tail's head part of the
-        turn's live stream; a user run the trim kept that belongs to the PRE-turn history is in the pre-turn
-        part, read off by identity, and the turn's part stays the live numbers' contiguous tail.
+        """The anchors the marker's kept tail holds in the log's anchor stream, parallel to ``[*strategy_tail,
+        *carried]``: the next fold hands the tail back exactly these anchors, so an edit naming one stays valid across
+        the compaction. ``None`` -- and the marker omits the field, so the fold gives the tail its deterministic
+        placeholders -- when the tail's positions cannot be read off the fold: the snapshot is not a prefix of the
+        history as it is now (a concurrent rewrite), or a tail position holds an unanchored message. Each of the tail
+        takes the anchor it holds in the log's stream.
         """
         if not strategy_tail and not carried:
             return None
@@ -728,9 +600,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         snapshot_anchored = view.anchored_history[: len(snapshot)]
         snapshot_anchors = {id(am.message): am.anchor for am in snapshot_anchored}
         anchors: list[int] = []
-        # Pre-turn part: each kept message's TRUE anchor in the snapshot. The part is a non-contiguous
-        # selection (the head user run plus the newest pre-turn rounds), so a slice of the snapshot's
-        # tail would take the wrong anchors (review F2).
+        # Pre-turn part: each kept message's TRUE anchor in the snapshot. The part is a non-contiguous selection (the
+        # head user run plus the newest pre-turn rounds), so a slice of the snapshot's tail would take the wrong
+        # anchors.
         for m in strategy_tail[:head]:
             if id(m) in snapshot_anchors:
                 anchor = snapshot_anchors[id(m)]
@@ -740,11 +612,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             if anchor is None:
                 return None
             anchors.append(anchor)
-        # Turn's part: the guard's live numbers, shifted PAST the carried lines (review F1). When the
-        # tail trim summarised the turn's own earlier rounds the kept tail is [user run, newest rounds]:
-        # the user run keeps the turn's FIRST live numbers and the newest rounds keep their OWN last
-        # live numbers -- two slices, not the contiguous run after the user run, whose numbers the
-        # summarised rounds held (review M1).
+        # Turn's part: the guard's live numbers, shifted PAST the carried lines. When the tail trim summarised the
+        # turn's own earlier rounds the kept tail is [user run, newest rounds]: the user run keeps the turn's FIRST live
+        # numbers and the newest rounds keep their OWN last live numbers -- two slices, not the contiguous run after the
+        # user run, whose numbers the summarised rounds held.
         if summary_after and user_run and t == len(strategy_tail) and user_run < len(strategy_tail):
             kept = len(strategy_tail) - user_run
             turn_part = [*turn_numbers[:user_run], *turn_numbers[len(turn_numbers) - kept :]]
@@ -764,14 +635,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     # ---- Soft compaction (compaction controls) --------------------------------
 
     async def _soft_compaction_guard(self, history: "list[Message]") -> "PromptGuard | None":
-        """This turn's soft-compaction guard (compaction controls), or ``None`` when the agent has no
-        ``soft_compaction`` setting. The history is the turn's prompt history re-anchored from the log's
-        fold (the ``ctx__`` tools name those anchors, and a persisted edit is replayed against them), the
-        budget is the model's usable context (the soft and hard triggers agree on the figure), and the
-        ``persist`` callback queues each edit's record for the turn's commit (section 4.6).
-
-        The guard numbers the current turn's messages too (section 4.3), continuing the stream from the
-        log's length at the turn's start -- the same view the fold will count when the turn is written.
+        """This turn's soft-compaction guard, or ``None`` when the agent has no ``soft_compaction`` setting. The history
+        is the turn's prompt history re-anchored from the log's fold (the ``ctx__`` tools name those anchors, and a
+        persisted edit is replayed against them), the budget is the model's usable context, and the ``persist`` callback
+        queues each edit's record for the turn's commit.
         """
         if self._agent.soft_compaction is None:
             return None
@@ -794,13 +661,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def _persist_history_edit(
         self, plan: "HistoryEdit", tokens_before: int, tokens_after: int, placed_at: int
     ) -> "HistoryEdit":
-        """The turn's ``persist`` callback (compaction controls, section 4.6): the edit applies to the
-        turn's view at once, but its record is QUEUED -- written with the turn's messages, interleaved in
-        stream order, at the turn's commit. A replace's ``summary_anchor`` is the guard's number: the
-        turn's next number at the moment the edit was made (``placed_at``: the same figure for a delete,
-        where it is the record's position in the turn's commit). The session's history-edited event is
-        the record's payload -- its op, count and the guard's measured figures -- which is what the tap
-        maps the record to when the turn's commit lands it in the log.
+        """The turn's ``persist`` callback: the edit applies to the turn's view at once, but its record is QUEUED --
+        written with the turn's messages, interleaved in stream order, at the turn's commit. A replace's
+        ``summary_anchor`` is the guard's number: the turn's next number at the moment the edit was made.
         """
         import dataclasses
 
@@ -812,14 +675,11 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return saved
 
     async def _open_compaction_window(self) -> list["Message"]:
-        """Set the ``compacting`` flag AND snapshot history atomically.
-
-        Both happen under the SAME per-session messages lock so a steer can
-        never land between the snapshot and the flag: any steer either lands
-        BEFORE (included in the snapshot, correctly summarised) or AFTER (sees
-        the flag, is deferred and drained past the marker). The lock is
-        released here -- it is NEVER held across the compaction LLM await.
-        Returns the marker-aware history snapshot the base loop compacts.
+        """Set the ``compacting`` flag AND snapshot history atomically. Both happen under the SAME per-session messages
+        lock so a steer can never land between the snapshot and the flag: any steer either lands BEFORE (included in the
+        snapshot, correctly summarised) or AFTER (sees the flag, is deferred and drained past the marker). The lock is
+        released here -- it is NEVER held across the compaction LLM await. Returns the marker-aware history snapshot the
+        base loop compacts.
         """
         async with self._session.messages_lock:
             token = self._window_token = self._session._state.begin_compaction(self._session.session_id)
@@ -832,36 +692,25 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             except BaseException:
                 # The callers open the window outside the try that closes it: a read that fails or is cancelled closes
                 # it here, or the flag stays set and the next wake's message is held in memory (AG-M6). No steer can
-                # have been deferred to it: the lock has been held since the flag was set.
+                # have been deferred to it: the lock was held since the flag was set.
                 self._session._state.end_compaction(self._session.session_id, token)
                 raise
             self._window_last_compaction = (last.tokens_after, last.noted)
             return history
 
     async def _close_compaction_window(self) -> "list[Message]":
-        """Clear the ``compacting`` flag AND drain deferred steers; returns the steers applied.
-
-        Held under the messages lock so the flag-clear + drain + append are
-        atomic vs a concurrent :meth:`AgentSession.append_instruction`. Drained
-        steers are appended (FIFO submission order) AFTER the compaction marker
-        that :meth:`_replace_compacted_head` wrote earlier this turn, so the
-        next load reads ``[summary(from marker), tail, steer...]``. The flag is
-        cleared BEFORE the append so a failure there cannot strand the session
-        in a permanently-compacting state.
-
-        The steers are only *removed* from the queue after the write is
-        durable: we peek, persist, and drain-on-success. If the append or
-        commit raises (e.g. a git/IO failure, or ``commit_state`` raising
-        ``ConflictError`` because a concurrent cancel just moved the session
-        to ENDED) the steers stay queued and a later close re-attempts them --
-        the whole point of Decision 5 is that a deferred steer is NEVER lost.
-        The failure is logged, not re-raised, so it cannot mask the in-flight
-        turn's own exception (this runs in ``invoke``'s ``finally``).
+        """Clear the ``compacting`` flag AND drain deferred steers; returns the steers applied. Held under the messages
+        lock so the flag-clear + drain + append are atomic vs a concurrent :meth:`AgentSession.append_instruction`.
+        Drained steers are appended AFTER the compaction marker that :meth:`_replace_compacted_head` wrote earlier this
+        turn. The flag is cleared BEFORE the append so a failure there cannot strand the session in a
+        permanently-compacting state. The steers are only *removed* from the queue after the write is durable: we peek,
+        persist, and drain-on-success. The failure is logged, not re-raised, so it cannot mask the in-flight turn's own
+        exception.
         """
         async with self._session.messages_lock:
             if not self._session._state.end_compaction(self._session.session_id, self._window_token):
-                # Not this window's to close: a later turn on the session has opened its own (this close was chained to a
-                # commit that outlasted its turn). Its flag stays set and the steers deferred so far belong to ITS close.
+                # Not this window's to close: a later turn on the session has opened its own. Its flag stays set and the
+                # steers deferred so far belong to ITS close.
                 logger.info(
                     "session %s: a stale compaction-window close is a no-op (a later window is open)",
                     self._session.session_id,
@@ -896,10 +745,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             return list(pending)
 
     async def _ensure_artifact_dir(self) -> None:
-        """Best-effort create ``<workspace_root>/artifacts/<session_id>/``.
-
-        Local repos only (sandbox repos have no local path and rely on
-        create-on-write via the workspace write tool). Never fatal.
+        """Best-effort create ``<workspace_root>/artifacts/<session_id>/``. Local repos only (sandbox repos have no
+        local path and rely on create-on-write via the workspace write tool). Never fatal.
         """
         root = self._session.workspace_root
         if root is None:
@@ -943,26 +790,21 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         self._window_last_compaction = None
         self._persisted_assistant = None
         try:
-            # ``aclosing``: when this generator is closed (dispatch does that on an error path) the inner
-            # one must be closed NOW, not whenever the garbage collector gets to it, because its close is
-            # where the turn's completed tool rounds are persisted.
+            # ``aclosing``: when this generator is closed (dispatch does that on an error path) the inner one must be
+            # closed NOW, not when the garbage collector gets to it, because its close is where the turn's completed
+            # tool rounds are persisted.
             async with aclosing(super().invoke(messages, response_format=response_format)) as events:
                 async for ev in events:
                     if ev.type == "done":
                         last_done_reason = ev.stop_reason  # type: ignore[union-attr]
                     yield ev
         except (YieldToWorker, ToolWaitPark):
-            # A park (tool approval, ask_user, subscribe_to_trigger,
-            # watch_files, sleep) is NOT a failure: the base executor raises
-            # YieldToWorker to hand the turn back to the worker, which parks
-            # the session row for resume. Let it propagate WITHOUT marking the
-            # on-disk session slot ENDED/failed -- otherwise the slot is killed
-            # at the gate and the resuming claim (especially a cross-process
-            # worker that rehydrates the slot) hits "cannot commit state on
-            # ENDED session" on inject_resume_messages (see FINDINGS F10/F10c).
-            # ToolWaitPark (a claimable tool batch parked by the 7a flag) is the
-            # same kind of hand-back, and is a plain Exception: without this arm
-            # it fell through to the failure branch below.
+            # A park (tool approval, ask_user, subscribe_to_trigger, watch_files, sleep) is NOT a failure: the base
+            # executor raises YieldToWorker to hand the turn back to the worker, which parks the session row for resume.
+            # Let it propagate WITHOUT marking the on-disk session slot ENDED/failed -- otherwise the slot is killed at
+            # the gate and the resuming claim hits "cannot commit state on ENDED session" on inject_resume_messages.
+            # ToolWaitPark (a claimable tool batch parked by the 7a flag) is the same kind of hand-back, and is a plain
+            # Exception: without this arm it fell through to the failure branch below.
             raise
         except Exception:
             try:
@@ -977,13 +819,12 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 )
             raise
 
-        # A max_tool_turns trip ends on the model's Done(tool_use) like a turn that is
-        # mid-chain, and so does a max_turn_seconds trip (the turn ends between rounds,
-        # on whatever the last round's Done carried): nothing will queue a continuation
-        # after either, so publish the trip itself, or the status mapper reads "tool_use"
-        # as RUNNING and the row rests RUNNING with no lease, which boot recovery re-arms
-        # and resumes with no user input. The wall trip wins the attribution if both
-        # flags were ever set (its check runs at the round boundary, before the cap's).
+        # A max_tool_turns trip ends on the model's Done(tool_use) like a turn that is mid-chain, and so does a
+        # max_turn_seconds trip (the turn ends between rounds, on whatever the last round's Done carried): nothing will
+        # queue a continuation after either, so publish the trip itself, or the status mapper reads "tool_use" as
+        # RUNNING and the row rests RUNNING with no lease, which boot recovery re-arms and resumes with no user input.
+        # The wall trip wins the attribution if both were ever set (its check runs at the round boundary, before the
+        # cap's).
         if self.hit_turn_wall_clock:
             last_done_reason = "turn_wall_clock"
         elif self.hit_tool_turn_cap:
@@ -1003,10 +844,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             )
             return
 
-        # Heuristic: if the assistant's final text ends with a question
-        # mark, treat it as a user-input wait. Crude but workable for
-        # v1; a structured ``ask_user`` tool replaces this in a future
-        # spec.
+        # Heuristic: if the assistant's final text ends with a question mark, treat it as a user-input wait. Crude but
+        # workable; a structured ``ask_user`` tool replaces this in a future spec.
         last_assistant_text = await self._fetch_last_assistant_text()
         if last_assistant_text and _ends_with_question(last_assistant_text):
             await self._session.set_status(
@@ -1023,11 +862,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     # ---- Internals -------------------------------------------------------
 
     def _turn_is_autonomous(self) -> bool:
-        # The session row's interactive-vs-autonomous signal (primer/session/
-        # autonomy.py, read at build time: one executor is built per turn): the
-        # turn-continuation gate (primer/agent/loop.py) applies to self-driving
-        # turns only - with a user present, the model ending the turn is the
-        # correct thing.
+        # The session row's interactive-vs-autonomous signal (primer/session/autonomy.py, read at build time: one
+        # executor is built per turn): the turn-continuation gate (primer/agent/loop.py) applies to self-driving turns
+        # only - with a user present, the model ending the turn is the correct thing.
         return self._autonomous
 
     def _append_only(self) -> bool:
@@ -1036,9 +873,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return bool(append_only()) if callable(append_only) else False
 
     async def _append_log_record(self, summary: str, line: bytes) -> None:
-        """Commit one record line (the compaction marker, a history edit): the line alone when the log is
-        append-only, else the whole file rewritten from what was read. The caller holds the session's
-        messages lock across this, either way."""
+        """Commit one record line (the compaction marker, a history edit): the line alone when the log is append-only,
+        else the whole file rewritten from what was read. The caller holds the messages lock across this, either way.
+        """
         if self._append_only():
             await self._session.commit_state(summary=summary, op="message", appends={"messages.jsonl": line})
         else:
@@ -1047,10 +884,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def _commit_messages(
         self, *, summary: str, op: str, new_messages: list[Message | SessionMessageRecord],
     ) -> None:
-        """Add ``new_messages`` (Message lines and, beside them in stream order, the turn's context-edit
-        records -- compaction controls, section 4.6) to ``messages.jsonl`` and commit: the new lines alone
-        when the log is append-only, else the whole file rewritten from what was read. The caller holds
-        the session's messages lock across this, either way."""
+        """Add ``new_messages`` (Message lines and, beside them in stream order, the turn's context-edit records) to
+        ``messages.jsonl`` and commit: the new lines alone when the log is append-only, else the whole file rewritten
+        from what was read. The caller holds the session's messages lock across this, either way.
+        """
         if self._append_only():
             payload = ("\n".join(m.model_dump_json() for m in new_messages) + "\n").encode()
             await self._session.commit_state(summary=summary, op=op, appends={"messages.jsonl": payload})  # type: ignore[arg-type]
@@ -1058,8 +895,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             await self._rewrite_log(summary=summary, op=op, new_lines=("\n".join(m.model_dump_json() for m in new_messages) + "\n").encode())
 
     async def _log_view(self):
-        """The session's cached view of ``messages.jsonl`` (see :meth:`AgentSession.log_view`); a duck-typed session with no such method
-        (a test double) gets a cache of this executor's own over its ``read_state_file``."""
+        """The session's cached view of ``messages.jsonl`` (see :meth:`AgentSession.log_view`); a duck-typed session
+        without it (a test double) gets a cache of this executor's own over its ``read_state_file``.
+        """
         log_view = getattr(self._session, "log_view", None)
         if log_view is not None:
             return await log_view()
@@ -1072,38 +910,28 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return await cache.view_log(SessionLog(StateRepoSource(self._session._state), f"sessions/{self._session.session_id}"))
 
     def _messages_jsonl_rel(self) -> str:
-        """Return the ``messages.jsonl`` path relative to the state repo root.
-
-        Forward-slash, ``.state``-relative (e.g.
-        ``"sessions/sess-1/messages.jsonl"``) -- the contract of
-        :meth:`StateRepo.read_state_file`, which both the local and sandbox
-        (container/k8s) backends implement. Using the protocol read instead
-        of a direct ``self._session._state.path`` filesystem access is what
-        lets agent sessions run on sandbox backends, whose state lives in the
-        workspace pod and exposes no local ``.path`` (see FINDINGS F-K8S-AGENT).
+        """Return the ``messages.jsonl`` path relative to the state repo root. Forward-slash, ``.state``-relative (e.g.
+        ``"sessions/sess-1/messages.jsonl"``) -- the contract of :meth:`StateRepo.read_state_file`, which both the local
+        and sandbox (container/k8s) backends implement. Using the protocol read instead of a direct
+        ``self._session._state.path`` filesystem access is what lets agent sessions run on sandbox backends, whose state
+        lives in the workspace pod and exposes no local ``.path``.
         """
         return f"sessions/{self._session.session_id}/messages.jsonl"
 
     async def _read_messages_jsonl(self) -> list[Message]:
-        """Rebuild the LLM history, honoring the last compaction marker.
-
-        messages.jsonl is shared between the LLM conversation history
-        (role/parts Messages, written by AgentSession + ``_persist_turn``) and
-        the session event log (seq/kind/ts SessionMessageRecords, written by
-        the dispatch WorkspaceMessageWriter for WS replay). Only the
-        Message-shaped lines are LLM history; the event records are skipped
-        (see FINDINGS F10b). When a ``compaction_marker`` record is present,
-        every Message line physically at/before the LAST marker is folded into
-        one synthetic assistant summary (see
-        :func:`reconstruct_compacted_history`).
+        """Rebuild the LLM history, honoring the last compaction marker. messages.jsonl is shared between the LLM
+        conversation history and the session event log. Only the Message-shaped lines are LLM history; the event records
+        are skipped. When a ``compaction_marker`` record is present, every Message line physically at/before the LAST
+        marker is folded into one synthetic assistant summary (see :func:`reconstruct_compacted_history`).
         """
-        # The session's cached view of the log (Task 14, stage 1): one read, only the lines appended since the last read are parsed, and the
-        # decode and parse run off the loop.
+        # The session's cached view of the log: one read, only the lines appended since the last read are parsed, and
+        # the decode and parse run off the loop.
         return (await self._log_view()).history
 
     async def _last_compaction(self) -> tuple[int | None, tuple[str, str] | None]:
         """``(tokens_after, noted)`` of the newest compaction: what the window's snapshot read already said when the
-        invoke has just opened it (consumed once), else read from ``messages.jsonl``."""
+        invoke just opened it (consumed once), else read from ``messages.jsonl``.
+        """
         cached, self._window_last_compaction = self._window_last_compaction, None
         if cached is not None:
             return cached
@@ -1118,8 +946,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return raw.decode("utf-8") if raw else ""
 
     async def _rewrite_log(self, *, summary: str, op: str, new_lines: bytes) -> None:
-        """Write the log whole (a repo that cannot append, or the flag off): the active segment as read under the messages lock, plus ``new_lines``;
-        the repo rotates to the next segment when the active one is full (see :class:`primer.int.state_repo.LogRewrite`)."""
+        """Write the log whole (a repo that cannot append, or the flag off): the active segment as read under the
+        messages lock, plus ``new_lines``; the repo rotates to the next segment when the active one fills (see
+        :class:`primer.int.state_repo.LogRewrite`).
+        """
         from primer.int.state_repo import LogRewrite
         from primer.workspace.segments import read_active_segment
 
@@ -1129,10 +959,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         await self._session.commit_state(summary=summary, op=op, log_rewrite=LogRewrite(name, existing, new_lines))  # type: ignore[arg-type]
 
     async def _fetch_last_assistant_text(self) -> str | None:
-        """Return the text of the most recent assistant message, or None.
-
-        The turn that just ended persisted it, so it is taken from there; the history is read only when the
-        invoke persisted no assistant message of its own."""
+        """Return the text of the most recent assistant message, or None. The turn that just ended persisted it, so it
+        is taken from there; the history is read only when the invoke persisted no assistant message of its own.
+        """
         newest = self._persisted_assistant
         msgs = [newest] if newest is not None else await self._read_messages_jsonl()
         for msg in reversed(msgs):
@@ -1146,11 +975,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
 
 
 def _max_event_log_seq(text: str) -> int:
-    """Return the highest ``seq`` among event-log records in ``text``, else 0.
-
-    Only :class:`SessionMessageRecord` lines carry a ``seq`` (the interleaved
-    role/parts Message lines are seqless). Used to give an appended compaction
-    marker a strictly-greater monotonic seq than every prior event-log record.
+    """Return the highest ``seq`` among event-log records in ``text``, else 0. Only :class:`SessionMessageRecord` lines
+    carry a ``seq`` (the interleaved role/parts Message lines are seqless). Used to give an appended compaction marker a
+    strictly-greater monotonic seq than every prior event-log record.
     """
     max_seq = 0
     for line in text.splitlines():
@@ -1186,14 +1013,10 @@ _SUMMARY_MAX_CHARS = 72
 
 
 def _summary_excerpt_from_messages(messages: "list[Message]") -> str | None:
-    """Build a single-line excerpt from the turn's assistant text + any
-    tool-call surface, so the commit subject in ``git log`` is actually
-    informative.
-
-    Picks the LAST assistant message in ``messages`` and joins any text
-    parts; trims to ``_SUMMARY_MAX_CHARS`` characters with an ellipsis.
-    Falls back to listing the tool names called when there's no text
-    (pure tool-use turn). Returns ``None`` when neither is available.
+    """Build a single-line excerpt from the turn's assistant text + any tool-call surface, so the commit subject in
+    ``git log`` is actually informative. Picks the LAST assistant message in ``messages`` and joins any text parts;
+    trims to ``_SUMMARY_MAX_CHARS`` characters with an ellipsis. Falls back to listing the tool names called when
+    there's no text (pure tool-use turn). Returns ``None`` when neither is available.
     """
     last_assistant = None
     for m in messages:

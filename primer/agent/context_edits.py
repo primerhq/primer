@@ -1,21 +1,10 @@
-"""The pure core of the compaction controls: anchors and history edits.
-
-An anchored view is a sequence of :class:`AnchoredMessage`: each stored
-message carries the stable number (anchor) it holds in the history's
-anchor stream, and the current turn's messages carry theirs too, from the
-first call they appear in, continuing the stream. The two runtime tools
-(``ctx__delete`` and ``ctx__replace``) and replay all reduce to
-:func:`plan_delete`, :func:`plan_replace` and :func:`apply_edits` on such
-a view, so the rules live here once, with no store, provider or I/O.
-
-Blocks stay whole: an assistant message with tool calls and the tool
-messages that answer those calls are one unit; edits name whole blocks
-only. Edits are total: applying a recorded edit whose anchors the view
-no longer shows hides what is left of them instead of raising, so a
-replay of a log can never fail on a stale anchor.
-
-See ``docs/superpowers/specs/2026-12-05-compaction-controls-design.md``
-for the surrounding design (sections 4.3, 4.4 and 4.5).
+"""The pure core of the compaction controls: anchors and history edits. An anchored view is a sequence of
+:class:`AnchoredMessage`: each stored message carries the stable number (anchor) it holds in the history's anchor
+stream. The two runtime tools and replay all reduce to :func:`plan_delete`, :func:`plan_replace` and :func:`apply_edits`
+on such a view, so the rules live here once, with no store, provider or I/O. Blocks stay whole: an assistant message
+with tool calls and the tool messages that answer those calls are one unit; edits name whole blocks only. Edits are
+total: applying a recorded edit whose anchors the view no longer shows hides what is left of them instead of raising, so
+a replay of a log can never fail on a stale anchor.
 """
 
 from __future__ import annotations
@@ -46,16 +35,10 @@ _ANCHOR_TRAILING = re.compile(r"\s*\[#\d+\]\s*$")
 
 @dataclass(frozen=True)
 class AnchoredMessage:
-    """One message of a view.
-
-    ``anchor`` is its number in the history's anchor stream (the order
-    entries were added: the messages and the replace summaries). The
-    current turn's messages are anchored too, from the first call they
-    appear in, continuing the stream (the guard numbers them from the
-    stream's next number); ``None`` marks the few messages a view holds
-    that the writer did not number (the marker's synthetic tail when the
-    fold had to give it a placeholder, a message the history changed
-    under the turn), which render as is and cannot be named.
+    """One message of a view. ``anchor`` is its number in the history's anchor stream (the order entries were added: the
+    messages and the replace summaries). The current turn's messages are anchored too, from the first call they appear
+    in, continuing the stream; ``None`` marks the few messages a view holds that the writer did not number, which render
+    as is and cannot be named.
     """
 
     anchor: int | None
@@ -64,13 +47,9 @@ class AnchoredMessage:
 
 @dataclass(frozen=True)
 class HistoryEdit:
-    """One recorded edit of a history.
-
-    ``anchors`` names the messages the edit hides, in view order. A
-    ``replace`` carries the summary's ``text``; ``summary_anchor`` (the
-    summary's own anchor) and ``after_messages`` (a run's position hint)
-    are filled in by the store when the edit is persisted, so a planned
-    edit leaves them ``None``.
+    """One recorded edit of a history. ``anchors`` names the messages the edit hides, in view order. A ``replace``
+    carries the summary's ``text``; ``summary_anchor`` and ``after_messages`` (a run's position hint) are filled in by
+    the store when the edit is persisted, so a planned edit leaves them ``None``.
     """
 
     op: Literal["delete", "replace"]
@@ -105,11 +84,8 @@ def edit_from_dict(data: dict[str, Any]) -> HistoryEdit:
 
 
 class ContextEditError(Exception):
-    """A refused edit.
-
-    ``kind`` is ``not-found``, ``bad-request`` or ``validation-error``
-    (exactly the kinds the tools answer with) and the message names the
-    problem and the anchors involved.
+    """A refused edit. ``kind`` is ``not-found``, ``bad-request`` or ``validation-error`` (exactly the kinds the tools
+    answer with) and the message names the problem and the anchors involved.
     """
 
     def __init__(
@@ -125,11 +101,9 @@ class ContextEditError(Exception):
 
 
 def _blocks(view: Sequence[AnchoredMessage]) -> dict[int, frozenset[int]]:
-    """Map each visible anchor to the anchors of its whole block.
-
-    An assistant message with tool calls, together with every tool
-    message after it that answers one of those calls (by part id), is one
-    block; any other message is a block of one.
+    """Map each visible anchor to the anchors of its whole block. An assistant message with tool calls, together with
+    every tool message after it that answers one of those calls (by part id), is one block; any other message is a block
+    of one.
     """
     blocks: dict[int, frozenset[int]] = {}
     for i, am in enumerate(view):
@@ -172,12 +146,9 @@ def _named(anchors: Sequence[int]) -> str:
 
 
 def plan_delete(view: Sequence[AnchoredMessage], ids: Sequence[int]) -> HistoryEdit:
-    """Plan the ``ctx__delete`` edit: hide the whole blocks that ``ids`` names.
-
-    Refusals: an anchor the view does not show (``not-found``); a set that
-    splits a block, or names the newest user input the model has not
-    answered yet (``bad-request``). The returned edit names the blocks'
-    anchors in view order.
+    """Plan the ``ctx__delete`` edit: hide the whole blocks that ``ids`` names. Refusals: an anchor the view does not
+    show (``not-found``); a set that splits a block, or names the newest user input the model has not answered yet
+    (``bad-request``). The returned edit names the blocks' anchors in view order.
     """
     blocks = _blocks(view)
     unknown = [a for a in dict.fromkeys(ids) if a not in blocks]
@@ -200,17 +171,11 @@ def plan_delete(view: Sequence[AnchoredMessage], ids: Sequence[int]) -> HistoryE
 def plan_replace(
     view: Sequence[AnchoredMessage], first: int, last: int, text: str
 ) -> HistoryEdit:
-    """Plan the ``ctx__replace`` edit: hide ``first``..``last`` (inclusive) and stand the summary in for them.
-
-    The range spans the anchor numbers, not view positions: anchors the
-    view no longer shows (already deleted, replaced or compacted) are
-    simply skipped, so the edit hides the messages still shown between
-    ``first`` and ``last``. Refusals: ``first`` after ``last`` or a text
-    over :data:`REPLACE_TEXT_MAX` (``validation-error``); a range with
-    nothing left in it (``not-found``); a range that splits a block or
-    covers the newest user input the model has not answered yet
-    (``bad-request``). ``summary_anchor`` is left ``None`` for the store
-    to fill when it persists the edit.
+    """Plan the ``ctx__replace`` edit: hide ``first``..``last`` (inclusive) and stand the summary in for them. The range
+    spans the anchor numbers, not view positions: anchors the view no longer shows are simply skipped. Refusals:
+    ``first`` after ``last`` or a text over :data:`REPLACE_TEXT_MAX` (``validation-error``); a range with nothing left
+    in it (``not-found``); a range that splits a block or covers the newest user input the model has not answered yet
+    (``bad-request``).
     """
     if first > last:
         raise ContextEditError("validation-error", f"first is after last: {first} > {last}")
@@ -244,12 +209,9 @@ def plan_replace(
 def apply_edits(
     view: Sequence[AnchoredMessage], edits: Sequence[HistoryEdit]
 ) -> list[AnchoredMessage]:
-    """Apply recorded edits to a view, in order. Total: never raises.
-
-    A delete hides its anchors; a replace hides its anchors and stands its
-    summary (``summary_anchor``) where the first hidden message was. An
-    edit whose anchors the view no longer shows hides what is left of
-    them; a replace with nothing left hides nothing and inserts nothing.
+    """Apply recorded edits to a view, in order. Total: never raises. A delete hides its anchors; a replace hides its
+    anchors and stands its summary (``summary_anchor``) where the first hidden message was. An edit whose anchors the
+    view no longer shows hides what is left of them; a replace with nothing left hides nothing and inserts nothing.
     """
     result = list(view)
     for edit in edits:
@@ -271,14 +233,10 @@ def apply_edits(
 
 
 def render_anchors(view: Sequence[AnchoredMessage]) -> list[Message]:
-    """The view the model sees: every stored message prefixed with its anchor.
-
-    ``[#<n>] `` (trailing space) goes at the start of the first text part
-    of user and assistant messages and on each tool result's output; a
-    tool-call-only assistant message gets a leading ``TextPart("[#<n>]")``
-    in front of its calls. Current-turn messages (``anchor is None``)
-    pass through unchanged. Anchored messages come back as new message
-    objects.
+    """The view the model sees: every stored message prefixed with its anchor. ``[#<n>] `` (trailing space) goes at the
+    start of the first text part of user and assistant messages and on each tool result's output; a tool-call-only
+    assistant message gets a leading ``TextPart("[#<n>]")`` in front of its calls. Current-turn messages (``anchor is
+    None``) pass through unchanged. Anchored messages come back as new message objects.
     """
     rendered: list[Message] = []
     for am in view:
@@ -311,11 +269,9 @@ def render_anchors(view: Sequence[AnchoredMessage]) -> list[Message]:
 
 
 def strip_anchor(text: str) -> str:
-    """Drop an anchor the model echoed at the very start or end of a text part.
-
-    Only ``^[#<digits>]`` at the start and ``[#<digits>]`` at the end are
-    stripped (one of each); an anchor in the middle of a reply, where the
-    model is quoting one, is left alone.
+    """Drop an anchor the model echoed at the very start or end of a text part. Only ``^[#<digits>]`` at the start and
+    ``[#<digits>]`` at the end are stripped (one of each); an anchor in the middle of a reply, where the model is
+    quoting one, is left alone.
     """
     text = _ANCHOR_LEADING.sub("", text, count=1)
     return _ANCHOR_TRAILING.sub("", text, count=1)
@@ -337,13 +293,10 @@ def _result_name(view: Sequence[AnchoredMessage], i: int) -> str:
 
 
 def largest(view: Sequence[AnchoredMessage], k: int = 10) -> list[tuple[int, int, str]]:
-    """The up-to-``k`` largest anchored messages of the view: ``(anchor, estimated_tokens, label)``, largest first.
-
-    Ties keep view order. ``label`` is ``"text"``, ``"call <tool
-    name>"``, ``"result <tool name>"`` or ``"summary"``; the current
-    turn's messages are in too, since they are anchored. Token estimates
-    come from ``count_tokens_char_fallback``, the estimator the hard
-    trigger uses.
+    """The up-to-``k`` largest anchored messages of the view: ``(anchor, estimated_tokens, label)``, largest first. Ties
+    keep view order. ``label`` is ``"text"``, ``"call <tool name>"``, ``"result <tool name>"`` or ``"summary"``; the
+    current turn's messages are in too, since they are anchored. Token estimates come from
+    ``count_tokens_char_fallback``, the estimator the hard trigger uses.
     """
     entries: list[tuple[int, int, str]] = []
     for i, am in enumerate(view):

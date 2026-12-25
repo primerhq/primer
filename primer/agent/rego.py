@@ -1,11 +1,6 @@
-"""Thin wrapper around regopy for the tool-approval gate.
-
-Exposes :func:`evaluate_policy` for one-shot evaluation and
-:class:`RegoEvaluator` for the long-lived in-process cache used by
-:class:`primer.agent.approval.ApprovalResolver`.
-
-The cache is keyed by ``(policy_id, hash(policy_text))`` so a policy
-edit invalidates its own entry automatically without an explicit flush.
+"""Thin wrapper around regopy for the tool-approval gate. Exposes :func:`evaluate_policy` for one-shot evaluation and
+:class:`RegoEvaluator` for the long-lived in-process cache used by :class:`primer.agent.approval.ApprovalResolver`. The
+cache is keyed by ``(policy_id, hash(policy_text))`` so a policy edit invalidates its own entry automatically.
 """
 
 from __future__ import annotations
@@ -42,13 +37,8 @@ _PACKAGE_QUERY = "data.primer.tool_approval"
 
 
 def _coerce_verdict(raw: Any) -> RegoVerdict:
-    """Project a regopy Output (or its parsed dict) into a :class:`RegoVerdict`.
-
-    The regopy ``Output.__str__`` renders JSON like::
-
-        {"expressions":[{"required":true, "reason":"..."}]}
-
-    We parse that string and extract the first expression value.
+    """Project a regopy Output (or its parsed dict) into a :class:`RegoVerdict`. We parse the JSON string and extract
+    the first expression value.
     """
     # raw may be an Output object (has __str__) or already a dict
     if not isinstance(raw, dict):
@@ -105,13 +95,10 @@ def _regopy() -> Any:
     try:
         import regopy
     except (ImportError, OSError) as exc:
-        # ImportError = regopy not installed.
-        # OSError = regopy installed but its ctypes shared object
-        # (`rego` cdll) can't be loaded — typically a missing
-        # system dep like libatomic.so.1 on slim Docker images.
-        # Either case is an environmental misconfiguration, not a
-        # bad policy; surface as a RegoCompileError so the
-        # validator returns a clean 422 instead of leaking 500.
+        # ImportError = regopy not installed. OSError = regopy installed but its ctypes shared object can't be loaded -
+        # typically a missing system dep like libatomic.so.1 on slim Docker images. Either case is an environmental
+        # misconfiguration, not a bad policy; surface as a RegoCompileError so the validator returns a clean 422 instead
+        # of leaking 500.
         raise RegoCompileError(
             f"regopy unavailable for tool-approval policies: {exc}"
         ) from exc
@@ -148,11 +135,10 @@ def evaluate_policy(policy_text: str, input: dict[str, Any]) -> RegoVerdict:
 
 
 class RegoEvaluator:
-    """Long-lived evaluator: one compiled interpreter per ``(policy_id, sha256(policy_text))``.
-
-    An edit to a policy gets a new key, and the superseded version of that policy id is dropped, so the cache holds one interpreter per policy.
-    The interpreter is not re-entrant (``set_input`` then ``query`` is one critical section), so evaluations take one lock; they are short and
-    CPU-bound, and compiling is the cost this saves.
+    """Long-lived evaluator: one compiled interpreter per ``(policy_id, sha256(policy_text))``. An edit to a policy gets
+    a new key, and the superseded version of that policy id is dropped, so the cache holds one interpreter per policy.
+    The interpreter is not re-entrant (``set_input`` then ``query`` is one critical section), so evaluations take one
+    lock; they are short and CPU-bound, and compiling is the cost this saves.
     """
 
     def __init__(self) -> None:
