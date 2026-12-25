@@ -179,8 +179,8 @@ DOCS: dict[str, ToolDoc] = {
             "one queues it until its next turn; a parked one has its gate closed, "
             "then switches. One running tool jobs queues it, and is stopped if it "
             "waits for a person. profile_id optionally changes the model in the "
-            "same gesture. The target must exist and be readable by the caller: "
-            "an unreadable target answers not-found, as a missing one does."
+            "same gesture. A target you cannot read answers not-found, as a "
+            "missing one does."
             + _FULL
         ),
         returns=(
