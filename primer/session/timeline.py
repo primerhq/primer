@@ -1,16 +1,11 @@
-"""Read-side derivation of a turn's execution tree (12-s7-design.md section 6).
+"""Read-side derivation of a turn's execution tree. No trace system is built: the session's on-disk record IS the
+execution trace. messages.jsonl supplies the child records, turns.jsonl supplies the turn envelope (lifecycle timing,
+wait segments), and this module folds the two into a tree. Pure derivation, no new write path, works on any historical
+session.
 
-No trace system is built: the session's on-disk record IS the execution
-trace. messages.jsonl supplies the child records, turns.jsonl supplies the
-turn envelope (lifecycle timing, wait segments), and this module folds the
-two into a tree. Pure derivation, no new write path, works on any
-historical session.
-
-Windows come from terminal counting over EVERY parsed record, because
-the turn log they are joined to is never folded; each window's CONTENTS
-are then filtered to what :func:`primer.session.replay.visible_records`
-still shows, so a compaction or a rewind folds the trace exactly the way
-it folds the transcript without renumbering the turns.
+Windows come from terminal counting over EVERY parsed record, because the turn log they are joined to is never folded;
+each window's CONTENTS are then filtered to what :func:`primer.session.replay.visible_records` still shows, so a
+compaction or a rewind folds the trace the way it folds the transcript without renumbering the turns.
 """
 
 from __future__ import annotations
@@ -37,10 +32,11 @@ _YIELDED_RECORD = SessionMessageKind.YIELDED.value
 # turn-log envelope event, not a messages.jsonl row.
 _YIELDED = TurnLogKind.YIELDED.value
 
-# The turn-log kinds that end a turn (the session's own run, not a graph node's), and the ones that open an envelope: a resume writes ``resumed`` and
-# then ``started`` for ONE envelope, a fresh run writes ``started`` alone. ``turn_envelopes`` opens a new envelope at an own event whose kind is in
-# _RESUME_EVENT_KINDS, except a ``started`` that directly follows an own ``resumed``; ``_waits`` dates a resume by the first of them. An ENVELOPE ends
-# at a terminal or at the ``yielded`` of a park.
+# # The turn-log kinds that end a turn (the session's own run, not a graph node's), and the ones that open an envelope:
+# a resume writes ``resumed`` then ``started`` for ONE envelope, a fresh run writes ``started`` alone.
+# ``turn_envelopes`` opens a new envelope at an own event whose kind is in _RESUME_EVENT_KINDS, except a ``started``
+# that directly follows an own ``resumed``; ``_waits`` dates a resume by the first of them. An ENVELOPE ends at a
+# terminal or at the ``yielded`` of a park.
 _RESUMED = TurnLogKind.RESUMED.value
 _STARTED = TurnLogKind.STARTED.value
 _TURN_LOG_TERMINALS = frozenset({
@@ -53,11 +49,9 @@ _ENVELOPE_ENDS = _TURN_LOG_TERMINALS | {_YIELDED}
 
 
 def _parse_records(message_lines: list[str]) -> list[dict[str, Any]]:
-    """Every event-log record in file order, folded or not.
-
-    Same parse rule as :mod:`primer.session.replay` (a record is a dict
-    carrying both ``kind`` and ``seq``), so plain role/parts message lines
-    and half-written crash tails are skipped.
+    """Every event-log record in file order, folded or not. Same parse rule as :mod:`primer.session.replay` (a record is
+    a dict carrying both ``kind`` and ``seq``), so plain role/parts message lines and half-written crash tails are
+    skipped.
     """
     out: list[dict[str, Any]] = []
     for line in message_lines:
@@ -87,24 +81,19 @@ def _window(
 
 
 def turn_windows(message_lines: list[str]) -> list[dict[str, Any]]:
-    """Split the log into one window per turn, in order.
+    """Split the log into one window per turn, in order. Each window is ``{"turn_no", "terminal_seq", "records"}``; a
+    trailing run with no terminal is returned as the last (open) window.
 
-    Each window is ``{"turn_no", "terminal_seq", "records"}``. A trailing
-    run with no terminal is returned as the last (open) window.
+    A window ends at the record :class:`primer.session.terminals.TurnWindowScanner` says ends it: a FAILED turn is one
+    window, ended by the first error of the failure (``terminal_seq`` is its seq). The rest of the failure is a copy: it
+    ends nothing and is filed with the window it copies, together with whatever was written between that window's end
+    and the copy, so the next turn's window does not open with the last turn's leftovers.
 
-    A window ends at the record :class:`primer.session.terminals.TurnWindowScanner` says ends it: a FAILED turn is one window, ended by the first
-    error of the failure (``terminal_seq`` is its seq). The rest of the failure (dispatch's error with the same words, the release marker) is a
-    copy: it ends nothing, and it is filed with the window it copies, together with whatever was written between that window's end and the copy,
-    so the next turn's window does not open with the last turn's leftovers (ticket 01a11ca5).
-
-    Turns are COUNTED over every parsed record, never over the visible
-    ones: :func:`primer.session.replay.visible_records` replaces the whole
-    visible set with a compaction marker and drops rewound rows, so the
-    visible window count shrinks while turns.jsonl stays unfolded, and the
-    ordinal join in :func:`envelopes_for_window` would then serve one
-    turn's tree from another turn's envelope. Window CONTENTS are filtered
-    to the visible set instead, so a fully folded turn keeps its ordinal
-    and renders empty (12-s7-design.md section 6, crosscheck m4).
+    Turns are COUNTED over every parsed record, never over the visible ones:
+    :func:`primer.session.replay.visible_records` replaces the whole visible set with a compaction marker and drops
+    rewound rows, so the visible window count shrinks while turns.jsonl stays unfolded, and the ordinal join in
+    :func:`envelopes_for_window` would then serve one turn's tree from another turn's envelope. Window CONTENTS are
+    filtered to the visible set instead, so a fully folded turn keeps its ordinal and renders empty.
     """
     visible_seqs = {
         rec["seq"]
@@ -132,29 +121,18 @@ def turn_windows(message_lines: list[str]) -> list[dict[str, Any]]:
 
 
 def turn_envelopes(turn_log_lines: list[str]) -> list[list[dict[str, Any]]]:
-    """Group turn-log events into envelopes, ascending by ``turn_no``, seq-ordered within.
+    """Group turn-log events into envelopes, ascending by ``turn_no``, seq-ordered within. The turn log is observability
+    data, not a contract: unparseable lines and events with no turn_no are skipped rather than raising.
 
-    The turn log is observability data, not a contract: unparseable lines
-    and events with no turn_no are skipped rather than raising.
+    A ``turn_no`` can hold more than one envelope. A FAILED turn does not bump it (``SessionClaimAdapter.on_release``
+    bumps on success only), so the turn that follows writes under the same one; a turn whose end entry never landed (a
+    worker crash, a lost lease) leaves the same shape. Without a split the failed turn and its successor were one group
+    whose last event is the successor's ``completed``, so the failed turn's trace read "completed". A new envelope opens
+    at an own event (no ``node_id``) whose kind is in ``_RESUME_EVENT_KINDS``, except a ``started`` that directly
+    follows an own ``resumed``. Whether two envelopes are ONE turn is :func:`envelopes_for_window`'s question.
 
-    A ``turn_no`` can hold more than one envelope. A FAILED turn does not bump
-    it (``SessionClaimAdapter.on_release`` bumps on success only), so the turn
-    that follows (a message to the failed session reopens it) writes under the
-    same one; a turn whose end entry never landed (a worker crash, a lost
-    lease) leaves the same shape. Without a split the failed turn and its
-    successor were one group whose last event is the successor's
-    ``completed``, so the failed turn's trace read "completed" and every later
-    window was served another turn's envelope (ticket 01a11ce4). A new
-    envelope opens at an own event (no ``node_id``: a graph node's events never
-    split anything) whose kind is in ``_RESUME_EVENT_KINDS``, except a
-    ``started`` that directly follows an own ``resumed`` (a resume writes
-    ``resumed`` and then ``started`` for ONE envelope). Whether two envelopes
-    are ONE turn is :func:`envelopes_for_window`'s question.
-
-    The node scoping covers the GROUPING (and :func:`_last_own_end`) only: a
-    group's status, times and waits (:func:`_turn_status`, :func:`_started_at`,
-    :func:`_ended_at`, :func:`_waits`) still read every event in it, a graph
-    node's included.
+    The node scoping covers the GROUPING (and :func:`_last_own_end`) only: a group's status, times and waits still read
+    every event in it, a graph node's included.
     """
     by_turn: dict[int, list[dict[str, Any]]] = {}
     for line in turn_log_lines:
@@ -198,25 +176,17 @@ def _last_own_end(group: list[dict[str, Any]]) -> dict[str, Any] | None:
 def envelopes_for_window(
     groups: list[list[dict[str, Any]]], index: int,
 ) -> list[list[dict[str, Any]]]:
-    """Return the envelope groups belonging to window ``index``.
+    """Return the envelope groups belonging to window ``index``. ``index`` is the window's ``turn_no`` from
+    :func:`turn_windows`, which counts terminals over the UNFOLDED record stream: the turn log is never folded, so a
+    folded window count on one side of this join would serve one turn's tree from another turn's envelope.
 
-    ``index`` is the window's ``turn_no`` from :func:`turn_windows`, which
-    counts terminals over the UNFOLDED record stream: the turn log is
-    never folded, so a folded window count on one side of this join would
-    serve one turn's tree from another turn's envelope.
-
-    A park leaves turn_no untouched (the park branch of
-    primer/claim/adapters/sessions.py returns before the bump) while the
-    resume injection releases with success and no park, which DOES bump
-    it. One logical turn therefore spans a run of envelopes: a group whose
-    last END event (``phase`` events follow a ``yielded``, so not simply its
-    last event) is ``yielded`` is continued by the next group, which carries a
-    later ``turn_no``. A ``yielded`` followed by a ``resumed`` on the SAME
-    ``turn_no`` is not that: ``abandon_session_gate`` clears the park but leaves
-    ``parked_at`` set and writes no turn-log event and no release, so the next
-    ``run_one_session_turn`` writes ``resumed`` on the ``turn_no`` the park
-    never bumped. That continues the session as a new turn, so those are two
-    runs.
+    A park leaves turn_no untouched while the resume injection releases with success and no park, which DOES bump it.
+    One logical turn therefore spans a run of envelopes: a group whose last END event (``phase`` events follow a
+    ``yielded``, so not simply its last event) is ``yielded`` is continued by the next group, which carries a later
+    ``turn_no``. A ``yielded`` followed by a ``resumed`` on the SAME ``turn_no`` is not that: ``abandon_session_gate``
+    clears the park but leaves ``parked_at`` set and writes no turn-log event and no release, so the next
+    ``run_one_session_turn`` writes ``resumed`` on the ``turn_no`` the park never bumped. That continues the session as
+    a new turn, so those are two runs.
     """
     runs: list[list[list[dict[str, Any]]]] = []
     current: list[list[dict[str, Any]]] = []
@@ -245,11 +215,9 @@ _TOOL_RESULT = SessionMessageKind.TOOL_RESULT.value
 # earlier. A leaf under the call it delivered, not a root child.
 _CLIENT_ACTION = SessionMessageKind.CLIENT_ACTION.value
 
-# Dogfood round 2: the trace overlay's expanded form shows a call's
-# result alongside its arguments - a tool's output (a read's full file,
-# a long command's stdout) can be arbitrarily large, and this is a debug
-# view riding the timeline response, not the transcript's own paginated
-# rendering, so it needs its own bound rather than inheriting one.
+# # The trace overlay's expanded form shows a call's result alongside its arguments - a tool's output can be arbitrarily
+# large, and this is a debug view riding the timeline response, not the transcript's own paginated rendering, so it
+# needs its own bound.
 _RESULT_OUTPUT_CAP = 4000
 
 
@@ -293,9 +261,9 @@ def _turn_status(
             return "cancelled"
         if kind == _YIELDED:
             return "parked"
-    # Read from the last record, but only a terminal of the SESSION's own run says how the turn went: a subagent's
-    # failed / cancelled / done (payload.delegated) is the end of the subagent's turn, and its parent carries on. So does a graph's: a node's
-    # terminal (one that names a node) ends the node, not the graph turn, which is closed by the graph's own end.
+    # # Read from the last record, but only a terminal of the SESSION's own run says how the turn went: a subagent's
+    # failed / cancelled / done (payload.delegated) is the end of the subagent's turn, and its parent carries on. So
+    # does a graph's: a node's terminal ends the node, not the graph turn, which is closed by the graph's own end.
     last = records[-1] if records else None
     if last is not None and is_session_terminal(last) and not last.get("node_id"):
         kind = last.get("kind")
@@ -304,7 +272,7 @@ def _turn_status(
         if kind == _CANCELLED:
             return "cancelled"
         if kind == _DONE and closes_turn(last):
-            # A ``done`` with ``stop_reason: "error"`` is the FAILURE end of a turn (the window scanner files what follows it as copies of it): a failed graph's own end is one.
+            # # A ``done`` with ``stop_reason: "error"`` is the FAILURE end of a turn: a failed graph's own end is one.
             return "failed" if payload_of(last).get("stop_reason") == "error" else "completed"
     return "running"
 
@@ -338,37 +306,19 @@ def _attach(
 ) -> None:
     """Place one child entry: delegation wins, then node, else the root.
 
-    Delegated records (C1: an inline subagent run appends to the PARENT
-    log) carry the delegating tool_call_id, so they nest under that call
-    rather than sitting beside it. That id is always the RAW provider id
-    (primer.session.delegation's DelegationRecorder stamps it from a
-    completely separate _CoalesceState that never sees the delegating
-    call's scoped-id minting - see persistence.py's ToolCallEnd handler),
-    so this looks it up in ``calls_by_raw_id`` (raw id -> entry, no node
-    scoping - the delegating call and the delegated records don't
-    reliably share a node_id either, see _tree()'s docstring), NOT
-    ``calls`` (node+scoped-id -> entry, for TOOL_RESULT/CLIENT_ACTION
-    pairing).
+    Delegated records (an inline subagent run appends to the PARENT log) carry the delegating tool_call_id, so they nest
+    under that call. That id is always the RAW provider id (the DelegationRecorder stamps it from a separate
+    _CoalesceState that never sees the delegating call's scoped-id minting), so this looks it up in ``calls_by_raw_id``
+    (raw id -> entry, no node scoping), NOT ``calls`` (node+scoped-id -> entry, for TOOL_RESULT/CLIENT_ACTION pairing).
 
-    The raw id is not unique, and a raw-id lookup alone mis-nests when two
-    runs reuse one (a child's own call reuses its parent's id and replaces
-    the parent's entry in the map, so everything after it nests under the
-    CHILD's call, and a grandchild's records under whichever entry came
-    last). A record that carries ``delegate_run_id`` (everything written
-    since the recorder stamps one) is therefore looked up by the run that
-    MADE the delegating call, ``(delegate_parent_run_id, raw id)`` in
-    ``calls_by_run``, which is exact; a record that is not found that way
-    stays at the node or the root rather than under a wrong call. A record
-    without a run id (written before) keeps the raw-id lookup.
+    The raw id is not unique, and a raw-id lookup alone mis-nests when two runs reuse one. A record that carries
+    ``delegate_run_id`` is looked up by the run that MADE the delegating call, ``(delegate_parent_run_id, raw id)`` in
+    ``calls_by_run``, which is exact; a record not found that way stays at the node or the root rather than under a
+    wrong call. A record without a run id (written before) keeps the raw-id lookup.
 
-    In a graph that is still not exact: two fan-out siblings can delegate
-    under the same raw id at once, both parent runs are ``None``, and the
-    last call wins. A record that carries ``delegate_node_id`` (the node
-    whose agent made the call) is looked up by it and ONLY by it: another
-    node's call is the wrong answer, not a fallback, so a stamped record
-    whose call is not there stays where an un-nestable record stays. A
-    record without it (outside a graph, or from before the stamp) takes the
-    last call as before (ticket 01a11cca).
+    In a graph two fan-out siblings can delegate under the same raw id at once and the last call wins. A record that
+    carries ``delegate_node_id`` is looked up by it and ONLY by it: another node's call is the wrong answer, not a
+    fallback. A record without it takes the last call as before.
     """
     delegate = payload.get("delegate_tool_call_id")
     if payload.get("delegated"):
@@ -389,10 +339,11 @@ def _attach(
 
 
 def _call_scope(payload: dict[str, Any]) -> str | None:
-    """The run a call or a result belongs to, as the key that pairs them; mirrors ``SH_callScope`` in ``ui/foundation/shell-turns.js`` so both readers pair alike.
-
-    A delegated record carries its run's id; one written before run ids carries only the delegating call's raw id (``call:<id>``); the parent turn's own records carry neither (``None``).
-    The recorder numbers a delegated run's scoped ids from a counter of its own, so the scoped id alone cannot pair them.
+    """The run a call or a result belongs to, as the key that pairs them; mirrors ``SH_callScope`` in
+    ``ui/foundation/shell-turns.js`` so both readers pair alike. A delegated record carries its run's id; one written
+    before run ids carries only the delegating call's raw id (``call:<id>``); the parent turn's own records carry
+    neither. The recorder numbers a delegated run's scoped ids from a counter of its own, so the scoped id alone cannot
+    pair them.
     """
     run = payload.get("delegate_run_id")
     if run:
@@ -412,7 +363,8 @@ def _register_call(
 ) -> None:
     """Make a placed tool call findable: by its scoped id (for its result), by its raw id, and by the run and node that made it (for the records it delegates)."""
     calls[(_call_scope(payload), rec.get("node_id"), payload["id"])] = entry
-    # A record predating the raw_id field (01a0518f) has no separate raw id at all - payload["id"] WAS the raw id at write time, so falling back to it here is correct, not just defensive.
+    # # A record predating the raw_id field has no separate raw id at all - payload["id"] WAS the raw id at write time,
+    # so falling back to it here is correct, not just defensive.
     raw_id = payload.get("raw_id") or payload["id"]
     calls_by_raw_id[raw_id] = entry
     call_run = payload.get("delegate_run_id")
@@ -423,39 +375,26 @@ def _register_call(
 
 
 def _tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Fold a window's records into ordered child nodes.
+    """Fold a window's records into ordered child nodes. Three grouping rules, applied in order: a delegated record
+    nests under the tool_call that delegated it, a node-attributed record nests under its graph node, everything else is
+    a root child. tool_result rows are never children of their own: they close the tool_call they answer.
 
-    Three grouping rules, applied in order: a delegated record nests under
-    the tool_call that delegated it, a node-attributed record nests under
-    its graph node, everything else is a root child. tool_result rows are
-    never children of their own: they close the tool_call they answer.
-
-    ``calls`` is keyed by ``(delegate_run_id, node_id, tool_call_id)``, not
-    tool_call_id alone. The run is ``None`` for the parent turn's own calls;
-    a delegated run numbers its scoped ids from a counter of its own, so its
-    first call and the parent's (or another run's) share ``x:tool:1:1`` and
-    a result would pair with whichever was registered last (ticket 01a11cd4).
-    The node is there for a reason of its own (01a0518f defense-in-depth): the write side now mints a
-    node+turn+seq-scoped id for every NEW record (primer.session.
-    persistence's _CoalesceState.scoped_call_ids), so a live collision
-    shouldn't reach here at all - but a record persisted before that fix
-    landed still carries the bare provider id, and two such records from
-    concurrent fan-out siblings sharing one raw id would otherwise
-    overwrite each other's ``calls`` entry / mispair a TOOL_RESULT to the
-    wrong sibling's TOOL_CALL. ``calls_by_raw_id`` is a SEPARATE, bare
-    (no node scoping) raw-id -> entry map used only by the delegation
-    lookup in :func:`_attach` - see its docstring for why that lookup
-    can't use the scoped/node-keyed ``calls`` map.
+    ``calls`` is keyed by ``(delegate_run_id, node_id, tool_call_id)``, not tool_call_id alone. A delegated run numbers
+    its scoped ids from a counter of its own, so its first call and the parent's (or another run's) share ``x:tool:1:1``
+    and a result would pair with whichever was registered last. The node key is defense-in-depth: the write side now
+    mints a scoped id for every NEW record, but a record persisted before that fix landed still carries the bare
+    provider id, and two such records from concurrent fan-out siblings sharing one raw id would otherwise overwrite each
+    other's ``calls`` entry. ``calls_by_raw_id`` is a SEPARATE, bare raw-id -> entry map used only by the delegation
+    lookup in :func:`_attach`.
     """
     roots: list[dict[str, Any]] = []
     nodes: dict[str, dict[str, Any]] = {}
     calls: dict[tuple[str | None, str | None, str], dict[str, Any]] = {}
     calls_by_raw_id: dict[str, dict[str, Any]] = {}
-    # (the run that made the call, the graph node, raw id) -> entry: the run is ``None`` for a call the parent turn itself made, otherwise the
-    # ``delegate_run_id`` the call's own record carries (it is a delegated record). Every call is registered under ``None`` for the node too (the
-    # last call with that run and raw id wins, which is all a record without ``delegate_node_id`` can ask for) and, when it has one, under its node
-    # (``delegate_node_id`` of the run that made it, else the record's own ``node_id``), so two fan-out siblings that delegate under one raw id
-    # do not replace each other.
+    # # (the run that made the call, the graph node, raw id) -> entry: the run is ``None`` for a call the parent turn
+    # itself made. Every call is registered under ``None`` for the node too (the last call with that run and raw id
+    # wins, all a record without ``delegate_node_id`` can ask for) and, when it has one, under its node, so two fan-out
+    # siblings that delegate under one raw id do not replace each other.
     calls_by_run: dict[tuple[str | None, str | None, str], dict[str, Any]] = {}
     for rec in records:
         kind = rec.get("kind")
@@ -540,13 +479,10 @@ def _tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 })
             continue
         elif kind == _ERROR:
-            # A turn that fails before writing any call record still names
-            # its failure here: the error record terminates the window, and
-            # the trace is where an operator goes to diagnose it (audit
-            # G12-01). Placement follows the house rules: a delegated error
-            # nests under the delegating call, a node-attributed one under
-            # its node, else it is a root child where it lands last (it IS
-            # the turn's end).
+            # # A turn that fails before writing any call record still names its failure here: the error record
+            # terminates the window, and the trace is where an operator goes to diagnose it. A delegated error nests
+            # under the delegating call, a node-attributed one under its node, else it is a root child where it lands
+            # last.
             entry = {
                 "kind": "error",
                 "seq": rec.get("seq"),
@@ -568,12 +504,9 @@ def _tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _waits(
     groups: list[list[dict[str, Any]]], records: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Wait segments between a park and the continuation that resumed it.
-
-    Primary source is the turn log: a group that closes with ``yielded``
-    is followed by the group that continued it, whose first resumed (or
-    started) event dates the resume. The record stream is the fallback for
-    sessions running the Noop turn-log writer.
+    """Wait segments between a park and the continuation that resumed it. Primary source is the turn log: a group that
+    closes with ``yielded`` is followed by the group that continued it, whose first resumed (or started) event dates the
+    resume. The record stream is the fallback for sessions running the Noop turn-log writer.
     """
     out: list[dict[str, Any]] = []
     for index, group in enumerate(groups[:-1]):
@@ -610,11 +543,10 @@ def _waits(
 
 
 class TimelineSources:
-    """What a turn's timeline is derived from, parsed once per log identity: the turn windows and the turn-log envelopes.
-
-    A finished session's logs do not change, and the timeline view asks for one turn after another; the route keeps these per
-    ``(session, size and mtime of both files, last_seq, turn_no)`` (the key of the usage totals) in a small LRU, so a second turn of the same
-    session reads and parses nothing. Bounded to a few sessions: the parsed records of a long log are not small.
+    """What a turn's timeline is derived from, parsed once per log identity: the turn windows and the turn-log
+    envelopes. The route keeps these per ``(session, size and mtime of both files, last_seq, turn_no)`` in a small LRU,
+    so a second turn of the same session reads and parses nothing. Bounded to a few sessions: the parsed records of a
+    long log are not small.
     """
 
     def __init__(self, max_entries: int = 8) -> None:
@@ -644,13 +576,10 @@ def parse_sources(
 def build_turn_timeline_from(
     sources: tuple[list[dict[str, Any]], list[list[dict[str, Any]]]], turn_no: int,
 ) -> dict[str, Any] | None:
-    """Fold one turn into its execution tree from parsed ``sources``, or None if it does not exist.
-
-    ``turn_no`` is the window ordinal from :func:`turn_windows`, counted
-    by terminals over the unfolded record stream, and it selects the
-    turn-log envelope RUN at the same ordinal. It is NOT an index into a
-    folded list and it is NOT generally the envelope's own turn_no: a
-    parked turn absorbs its continuation envelope.
+    """Fold one turn into its execution tree from parsed ``sources``, or None if it does not exist. ``turn_no`` is the
+    window ordinal from :func:`turn_windows`, counted by terminals over the unfolded record stream, and it selects the
+    turn-log envelope RUN at the same ordinal. It is NOT an index into a folded list and NOT generally the envelope's
+    own turn_no: a parked turn absorbs its continuation envelope.
     """
     windows, envelopes = sources
     if turn_no < 0 or turn_no >= len(windows):
