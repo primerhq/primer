@@ -238,7 +238,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
         kind = target.get("kind")
         ids = {k: target[k] for k in ("workspace_id", "session_id", "tool_call_id")}
         if target.get("gate_id"):
-            ids["gate_id"] = target["gate_id"]          # the gate the Reject button belonged to (C-033)
+            ids["gate_id"] = target["gate_id"]          # the gate the Reject button belonged to
         if kind == "reject":
             accepted = await adapter._handle_decision(
                 **ids, decision="rejected", reason=msg.text or "",

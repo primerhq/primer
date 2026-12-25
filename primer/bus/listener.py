@@ -1,15 +1,12 @@
 """Background listener that flips parked sessions to resumable.
 
-For each bus event, find every session parked on that ``event_key``, flip the row ``parked -> resumable`` (stamping the
-resume payload) and re-arm the engine lease so the claim loop resumes it.
+For each bus event it flips every session parked on that ``event_key`` and re-arms the engine lease, so the claim loop
+resumes it. The filter is a DENY-list of noise topics (:data:`_NOISE_KEY_PREFIXES`): an unknown park key costs one
+query, where an allow-list would silently lose its wake.
 
-The filter is a DENY-list of known noise topics (:data:`_NOISE_KEY_PREFIXES`: token deltas, ticks, hint, invalidation),
-not an allow-list of park keys: an unknown park key costs one query, where an allow-list would silently lose its wake.
-
-The bounded mailbox drops the oldest events when the listener falls behind. A drop is a loss, signalled via
-``on_reconnect`` and logged rate-limited; the listener never scans the parked rows (that read would run under the
-overload that caused the drop). Lost events recover from their durable second paths. The flip only advances a row still
-``'parked'``, so a second event for the same key is a no-op and one listener per app suffices.
+The bounded mailbox drops the oldest events when the listener falls behind; a drop is logged, and the lost wakes recover
+from their durable second paths. The listener never scans the parked rows: that read would run under the same overload.
+Only a row still ``parked`` is flipped, so a second event for its key does nothing and one listener per app is enough.
 """
 
 from __future__ import annotations

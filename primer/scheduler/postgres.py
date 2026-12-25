@@ -163,23 +163,12 @@ class PostgresScheduler(Scheduler):
     async def aclose(self) -> None:
         """Release every LISTEN connection still checked out of the pool.
 
-        A watcher's own ``finally`` releases its connection whenever the
-        generator is closed. A consumer that returns from ``async for``
-        leaves the generator suspended rather than closed; if nothing
-        references it any more, asyncio's async-generator finalizer closes it
-        on the next loop iteration, which is how the production consumer
-        (``WorkerPool._cancel_loop``) is cleaned up, well before the pool
-        closes. This method is defence in depth for a suspended generator
-        that something STILL references: the finalizer never fires for it,
-        its connection stays acquired, and ``Pool.close()`` waits forever for
-        acquired connections. So the scheduler releases what it handed out;
-        a watcher that is closed later finds its listener already gone and
-        does nothing.
+        A watcher's own ``finally`` releases it when the generator is closed, and asyncio closes a generator nothing
+        references. This covers a suspended one that something STILL references: its connection would stay acquired, and
+        ``Pool.close()`` waits for ever for acquired connections.
         """
         for listener in list(self._listeners):
             await self._close_listener(listener)
-
-    # ---- methods filled in by Task 9 -----------------------------------
 
     async def register_worker(
         self, *, worker_id: str, host: str, pid: int, capacity: int, label: str | None = None,
@@ -213,13 +202,12 @@ class PostgresScheduler(Scheduler):
             )
 
     async def heartbeat_worker(self, worker_id: str) -> None:
-        """Stamp the liveness time. A row a peer's boot sweep marked ``dead`` is restored by the next
-        heartbeat: to ``draining`` when this process drained it (the dead mark is a liveness verdict,
-        not a change out of the drain), otherwise to ``active``; each revival is logged once. A row
-        ``purge_dead_workers`` deleted is registered again from what this process registered with (a
-        draining worker comes back draining): a live worker must not vanish from the registry because
-        its writes were slow once. A worker this process never registered (or deregistered) is not
-        brought back."""
+        """Stamp the liveness time. A row a peer's boot sweep marked ``dead`` is restored by the next heartbeat: to
+        ``draining`` when this process drained it, otherwise to ``active``; each revival is logged once. A row
+        ``purge_dead_workers`` deleted is registered again from what this process registered with (a live worker must
+        not vanish because its writes were slow once). A worker this process never registered (or deregistered) is not
+        brought back.
+        """
         restore = "draining" if worker_id in self._draining_here else "active"
         async with self._storage.pool.acquire() as conn:
             # The first statement only touches DEAD rows, so its row count IS the revival
@@ -291,8 +279,6 @@ class PostgresScheduler(Scheduler):
             for r in rows
         ]
 
-    # ---- methods filled in by Task 10 ----------------------------------
-
     async def enqueue(
         self, session_id: str, *, ready_at: datetime | None = None,
     ) -> None:
@@ -301,16 +287,13 @@ class PostgresScheduler(Scheduler):
                 "SELECT pg_notify('session_ready', $1)", session_id,
             )
 
-    # ---- LISTEN/NOTIFY (Task 11) ----------------------------------------
+    # ---- LISTEN/NOTIFY -----------------------------------------------
 
     async def _open_listen_connection(self, channel: str) -> _Listener:
-        """Acquire a dedicated connection from the pool and add a LISTEN
-        callback that pushes payloads onto an asyncio.Queue.
+        """Acquire a dedicated connection and add a LISTEN callback that puts payloads on an asyncio.Queue.
 
-        The returned listener is registered with the scheduler. The caller
-        must hand it back to :meth:`_close_listener` when the iterator is
-        closed or the connection drops; :meth:`aclose` does so for any that
-        were abandoned.
+        The caller hands the listener back to :meth:`_close_listener` when the iterator closes or the connection drops;
+        :meth:`aclose` does so for abandoned ones.
         """
         queue: asyncio.Queue[str | None] = asyncio.Queue()
         conn = await self._storage.pool.acquire()
@@ -331,13 +314,10 @@ class PostgresScheduler(Scheduler):
             await conn.add_listener(channel, _on_notify)
         except BaseException:
             self._forget_termination(conn, _on_termination, channel)
-            # Not registered yet, so nothing else will ever release it. The
-            # release can itself fail (asyncpg re-raises errors from reset or
-            # from waiting out a cancelled query); that must be logged and
-            # swallowed so the bare `raise` below always re-raises the ORIGINAL
-            # exception. A CancelledError replaced by an ordinary Exception
-            # would be treated by the watcher as "open failed, retry", using up
-            # the task's single cancel() and hanging drain_and_stop.
+            # Not registered yet, so nothing else will ever release it. The release can itself fail; that must be logged
+            # and swallowed so the bare `raise` below always re-raises the ORIGINAL exception. A CancelledError replaced
+            # by an ordinary Exception would be treated by the watcher as "open failed, retry", using up the task's
+            # single cancel() and hanging drain_and_stop.
             try:
                 await self._storage.pool.release(conn)
             except Exception as exc:  # noqa: BLE001
@@ -414,21 +394,13 @@ class PostgresScheduler(Scheduler):
         return self._watch_channel("session_cancel")
 
     def _watch_channel(self, channel: str) -> AsyncIterator[str]:
-        """Generic LISTEN-backed iterator with reconnect on drop.
+        """A LISTEN-backed iterator that reconnects.
 
-        A dropped server connection is detected through asyncpg's termination
-        listener (see :class:`_Listener`): the watcher logs a WARNING naming the
-        channel, releases the dead connection, waits ``listen_reconnect_seconds``,
-        and reopens. ``listen_reconnects_total`` counts every open ATTEMPT after
-        the first one, failed or successful, so an outage that outlasts several
-        intervals reads as several reconnects, not one.
-
-        NOTIFYs sent while it is down are lost (Postgres does not replay them).
-        For ``session_ready`` that costs nothing, because claims also poll. For
-        ``session_cancel`` it costs the hard preempt of a running turn: the
-        cancel is still recorded on the session row (honored at the next turn
-        boundary) and is also published on the event bus, which has its own
-        LISTEN supervisor.
+        On a drop (asyncpg's termination listener) it logs a WARNING naming the channel, releases the connection, waits
+        ``listen_reconnect_seconds`` and reopens; ``listen_reconnects_total`` counts every open ATTEMPT after the first.
+        NOTIFYs sent meanwhile are lost. ``session_ready`` loses nothing, since claims also poll; a ``session_cancel``
+        is still on the session row (honored at the next turn boundary) and on the event bus, which has its own LISTEN
+        supervisor.
         """
         config = self._config
         scheduler = self
@@ -473,10 +445,8 @@ class PostgresScheduler(Scheduler):
                         channel, exc,
                     )
                 finally:
-                    # CancelledError, a dropped connection, AND GeneratorExit
-                    # (a consumer that stops iterating, or aclose()) all land
-                    # here. The release used to live in the except arms, which
-                    # GeneratorExit skips, leaking the pooled connection.
+                    # In the finally, because GeneratorExit (a consumer that stops iterating, or aclose()) skips the
+                    # except arms and would leak the pooled connection.
                     await scheduler._close_listener(listener)
                 try:
                     await asyncio.sleep(config.listen_reconnect_seconds)

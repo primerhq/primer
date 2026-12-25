@@ -21,8 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 REJECT_MODAL_CUSTOM_ID_PREFIX = "rm"
-"""The reject modal's custom_id verb. It used to be ``primer_reject_modal`` (19 characters), which made the modal's id the longest of the three
-and the only one that decided whether the gate token fitted; it is now shorter than ``approve``, so the buttons decide."""
+"""The reject modal's custom_id verb, shorter than ``approve`` so that the modal's id is never the one too long for the
+gate token."""
 
 LEGACY_REJECT_MODAL_CUSTOM_ID_PREFIX = "primer_reject_modal"
 """The verb of a modal opened before the rename: still recognised, so a modal left open across a deploy is not dropped."""

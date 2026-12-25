@@ -151,14 +151,12 @@ class _PostgresSubscription(EventSubscription):
         self._queue.put_nowait(event)
 
     async def _safe_release(self, conn, on_termination=None) -> None:
-        """Release the LISTEN connection back to the pool; log and swallow failures so a release error cannot mask the
-        original cause.
+        """Release the LISTEN connection to the pool; a failure is logged and swallowed, so it cannot mask the original
+        cause.
 
-        ``on_termination`` is taken off the connection first: asyncpg leaves it attached when a healthy connection
-        returns to the pool, so every subscription would otherwise pile one callback onto a hot pooled connection (about
-        one per session turn) until the connection is closed. The release runs on EVERY exit in a ``finally``: a cancel
-        landing inside ``remove_listener`` raises CancelledError, which is not an ``Exception``, and without the
-        ``finally`` the stranded connection would hang ``Pool.close()`` at shutdown.
+        ``on_termination`` comes off first: asyncpg leaves it attached to a healthy pooled connection, which would
+        collect one callback per subscription. The release runs in a ``finally``: a cancel inside ``remove_listener`` is
+        not an ``Exception``, and a stranded connection would hang ``Pool.close()``.
         """
         if conn is None:
             return

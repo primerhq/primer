@@ -1,26 +1,10 @@
-"""Background tasks: timer-driven event publishing + timeout sweeper.
+"""Background tasks that wake parks and sessions nothing external will wake.
 
-Spec: ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md`` §6.3, §6.4.
+* :class:`TimerScheduler` publishes an empty event for each ``timer:*`` park that is due.
+* :class:`TimeoutSweeper` publishes the ``__yield_timeout__`` marker for every other park past its deadline, so the
+resume hook produces a YieldTimeout result.
 
-These two tasks are the "publishers without external sources" — the
-internal drivers that make the timer-based parks (sleep) wake on
-schedule and that catch parks whose external event never fires
-within the parked_until deadline.
-
-* :class:`TimerScheduler` polls the sessions table for ``timer:*``
-  parks whose ``parked_until`` is due (or close to due) and
-  publishes an empty event on the bus for each. Wakes only the
-  sleep tool's parks today; future timer-style yields can use the
-  same prefix.
-* :class:`TimeoutSweeper` catches non-timer parks (ask_user,
-  watch_files, MCP tasks) whose deadline elapsed without their
-  external event firing. Publishes the ``__yield_timeout__``
-  marker payload so the resume hook produces a YieldTimeout result.
-
-Both run on a single asyncio task per app. Errors are logged and
-the loop continues — neither is critical-path on the happy flow
-(real events from the bus + the post-flip session_ready NOTIFY do
-the wake), but they're the safety net.
+Each is one asyncio task per app; an error is logged and the loop goes on.
 """
 
 from __future__ import annotations
@@ -82,13 +66,8 @@ class _BackgroundTask:
     def start(self, elector: "LeaderElector | None" = None) -> None:
         """Start the supervisor loop.
 
-        With an elector, work runs only while leadership for ``self.role``
-        is held; on loss-of-leadership the work loop is cancelled and the
-        supervisor immediately tries to re-acquire.
-
-        Without an elector (legacy callers), the work loop runs
-        unconditionally. This path is to be removed once all subclasses
-        thread an elector through.
+        With an elector, work runs only while ``self.role`` is led: losing it cancels the work loop, and the supervisor
+        tries to get it back. Without one the work loop runs unconditionally.
         """
         if self._task is not None:
             return
@@ -343,14 +322,9 @@ class TimeoutSweeper(_BackgroundTask):
     async def _report_unwakeable_parks(self) -> None:
         """Log an ERROR, once per session, for a park nothing here can ever time out.
 
-        Only the rows missing a deadline or a key are read (the predicate selects
-        them in storage), so the 30 s tripwire costs no full-row reads of healthy parks.
-
-        The sweeps above select on ``parked_until`` and ``parked_event_key``; a parked row
-        missing either is skipped silently, so a park with no deadline would sit forever
-        with nothing recording that it is stuck. The one park with no deadline on purpose is
-        a round of tool jobs (``parked_state.kind == "tool_wait"``): its jobs wake it, so it
-        is skipped. Anything else without a deadline is a tripwire for a future writer.
+        The sweeps select on ``parked_until`` and ``parked_event_key``, so a parked row missing either would sit for
+        ever with no trace. Only such rows are read. A round of tool jobs (``parked_state.kind == "tool_wait"``) has no
+        deadline on purpose, since its jobs wake it, and is skipped.
         """
         current: set[str] = set()
         async for sess in _page_parked(self._storage, _unwakeable_parked_predicate()):
@@ -381,22 +355,12 @@ WAIT_RETRY_GRACE_SECONDS = 5.0
 
 
 class WaitSweeper(_BackgroundTask):
-    """Expires and retries waits (non-blocking waits, Task 3).
+    """Fires due waits and retries their delivery.
 
-    Each tick fires the due waiting waits: a key with the ``timer:`` prefix
-    fires with an empty payload (the timer scheduler wakes a timer park the
-    same way), every other due wait times out (``YieldTimeout`` through the
-    wait's own resume hook). Then it retries a ``fired``/``timed_out`` wait
-    whose delivery did not land (``delivered`` False), once the fire is past
-    the retry grace: a delivery still in flight (or slower than a poll) is
-    not a failed one, and the next sweep must not double it. The fired row
-    is the record (at-least-once, the way the report-back retry owns its
-    row). A session that is gone ends its wait ``cancelled`` with a note -
-    the retry would otherwise loop on the missing row forever; any other
-    session gets its delivery retried with the result the fire stored on the
-    row (the hook is re-run, with the stored payload, for a row that lost
-    the result write, and with None for a row fired before the payload was
-    stored).
+    A due ``timer:`` wait fires with an empty payload, any other times out (``YieldTimeout`` through its own resume
+    hook). A ``fired`` or ``timed_out`` wait whose delivery did not land is retried after the grace with the result
+    stored on the row (at-least-once). A wait whose session is gone ends ``cancelled``, or the retry would loop on it
+    for ever.
     """
 
     role = "wait_sweeper"
@@ -525,13 +489,9 @@ class WaitSweeper(_BackgroundTask):
                 )
                 continue
             timed_out = wait.state == "timed_out"
-            # The stored result is the record: the retry delivers it and never
-            # re-runs the hook. A row that fired but lost the result write
-            # (a crash between the flip and the result write) re-runs the hook
-            # with the payload the flip stored - never payload=None; a row
-            # fired before the payload was stored (the deploy's pre-payload
-            # rows) re-runs with None until they die out (shortcut: drop the
-            # None leg when none remain).
+            # The stored result is the record: the retry delivers it and never re-runs the hook. A row that fired but
+            # lost its result (a crash between the two writes) re-runs the hook with the payload the flip stored.
+            # shortcut: a row from before the payload was stored re-runs with None; drop that leg when none remain.
             if wait.result is not None:
                 await deliver_wait(self._deps, wait, wait.result, timed_out=timed_out)
                 continue
@@ -584,36 +544,12 @@ _MAX_PAGE = 200
 class StuckSessionSweeper(_BackgroundTask):
     """Ends sessions that were ASKED to run (status RUNNING, ``auto_start`` or a wake) but whose first turn never ran.
 
-    Nothing else reaps these. ``TimeoutSweeper`` only handles parks (a turn that started and
-    is waiting), and ``cancel`` merely sets a flag the worker reads on its next step - with no
-    turn running there is nobody to read it, so a stuck row cannot even be cancelled.
+    Nothing else can: no turn is there to read a cancel, and one such session keeps a ``parallelism="skip"``
+    subscription from ever firing again. A session that HAS started is never touched, however long its turn runs.
 
-    Left alone, one such row is not merely litter: a ``parallelism="skip"`` subscription
-    declines to fire while any attributed session is non-terminal, so a single stuck session
-    silently halts its trigger - observed in production as a cron job that stopped for 14h
-    with no error recorded anywhere.
-
-    Sessions that HAVE started are never touched however long they run: a turn may
-    legitimately take hours, and ending it from underneath the worker would be far worse
-    than leaving it alone.
-
-    Establishing "has started" needs the claim engine, and getting this wrong is what the
-    ``claim_engine`` argument exists to prevent. ``turn_no`` alone cannot answer it: the
-    counter is bumped on RELEASE, so a first turn that has been running for hours still
-    reads 0 and looks identical to one that was never claimed. Gating on ``turn_no == 0``
-    plus a 10-minute age therefore reaped live sessions — observed on a daily rating job
-    whose turns run ~3.5h: the row was flipped to ENDED at the 10-minute mark while its
-    worker computed happily for another three hours, which both lied about session state
-    and released the ``parallelism="skip"`` gate, letting the next cron tick start a
-    second concurrent run. The lease table is the signal that actually distinguishes the
-    two cases: a started or queued session HAS a lease row (claimed and heartbeated, or
-    armed and waiting for a worker, or claimed by a worker that has since died and awaiting
-    reclaim), and only a session whose claim was LOST has none. The check is for the row,
-    not for a live claim: ``has_live_lease`` is False for an armed lease no worker has
-    claimed yet, so a fresh first turn waiting more than ten minutes behind a saturated
-    pool used to be ended while its lease sat in the queue. A session whose worker died
-    keeps its row, and the claim loop reclaims it and re-runs the turn, which is the
-    system's ordinary at-least-once recovery; ending it here would defeat that.
+    ``turn_no`` cannot tell, since it is bumped on RELEASE; the lease row can. A queued or started session has one, also
+    when its worker died (the claim loop re-runs that turn), and only a lost claim has none. The check is for the row,
+    not for a live claim: ``has_live_lease`` is False for an armed lease no worker has claimed yet.
     """
 
     role = ROLE_STUCK_SESSION_SWEEPER
@@ -733,8 +669,7 @@ class StuckSessionSweeper(_BackgroundTask):
 
     async def _find_stuck(self) -> list:
         """Every never-started session, paged. Pages rather than taking one capped slice:
-        a backlog can exceed a page, and a silent truncation would leave the tail stuck
-        exactly as before while looking like the sweeper had run."""
+        a backlog can exceed a page, and a silent truncation would leave the tail stuck."""
         predicate = Predicate(
             left=FieldRef(name="turn_no"),
             op=Op.EQ,
@@ -777,18 +712,9 @@ class StuckSessionSweeper(_BackgroundTask):
 def _never_started(session, grace_seconds: float) -> bool:
     """Whether *session* is non-terminal and its first turn never ran, past the grace.
 
-    A session PARKED in its first turn did start. A park neither bumps ``turn_no`` (that is
-    bumped only by a completed turn) nor leaves a lease behind (the park releases it), so
-    such a row is indistinguishable from a never-started one by the two checks this
-    function and its caller make: ``turn_no == 0`` and no lease row. Without this guard a
-    first turn waiting on a human approval, ``ask_user`` or a timer for ten minutes was
-    ended ``failed`` / ``never_started`` while the human was still deciding. A park has its
-    own end: the dispatch and resume park writers set ``parked_until``, and
-    ``TimeoutSweeper`` / ``TimerScheduler`` wake it when that passes; a round of tool jobs has
-    no deadline, and its jobs wake it.
-
-    So did a first turn that FAILED and left the session resting (``last_turn_error``, C-024): it is not selected unless its row is still RUNNING, which
-    means its failure exit stamped it and never finished (see the guard below).
+    A session PARKED in its first turn did start, though it too has ``turn_no == 0`` and no lease row: ending it would
+    fail a run a person is still deciding on, and its own deadline wakes it. So did a first turn that FAILED and left
+    the session resting (``last_turn_error``), unless its row is still RUNNING.
     """
     if session.status == SessionStatus.ENDED:
         return False
@@ -802,10 +728,11 @@ def _never_started(session, grace_seconds: float) -> bool:
     if session.parked_status is not None:
         return False
     if session.last_turn_error is not None and session.status != SessionStatus.RUNNING:
-        # A first turn that FAILED and left the session resting (C-024): a failed turn does not bump turn_no and its release drops the lease, so
-        # it has every other mark of a session that never started. The row says it did. Every row that is not RUNNING: a resting row is WAITING,
-        # and the user can pause it (``pause_session`` moves WAITING to PAUSED and keeps the stamp). A stamped row that is still RUNNING is one whose
-        # failure exit did not finish (the status transition raised) and nothing else would end it, so it stays reapable.
+        # A first turn that FAILED and left the session resting: a failed turn does not bump turn_no and its release
+        # drops the lease, so it has every other mark of a session that never started. The row says it did. Every row
+        # that is not RUNNING: a resting row is WAITING, and the user can pause it (``pause_session`` moves WAITING to
+        # PAUSED and keeps the stamp). A stamped row that is still RUNNING is one whose failure exit did not finish (the
+        # status transition raised) and nothing else would end it, so it stays reapable.
         return False
     ref = session.started_at or session.created_at
     if ref is None:
@@ -818,27 +745,15 @@ def _never_started(session, grace_seconds: float) -> bool:
 
 
 class SessionMessagingSweeper(_BackgroundTask):
-    """Delivers the queued messages of a session that nothing else will (audit G7-14), and trims the peer-message ledger (audit G7-15).
+    """Delivers the queued messages of a session at rest, and trims the peer-message ledger.
 
-    A message that waits in a session's pending queue (``PendingSessionMessage``) is realized at a turn boundary: the drain checkpoint of the
-    turn that ends, the pool's ``_end_session``, the completed-turn guard. A session that comes to rest with messages still queued and no turn
-    to come (the worker died between the turn's terminal write and its drain, a realize whose wake failed and left the message queued, a
-    message queued behind older ones on an idle session) used to keep them until some later message arrived, which then ran first. Each tick,
-    and first when the task takes the role (at boot on the first process to win it), this realizes the queue head of every such session
-    through the same ``realize_next_pending`` a turn boundary uses: the conditional arm of ``wake_session`` (one turn per wake), and the row
-    deleted only after its wake lands. One message per session per tick, as a checkpoint does; the turn it starts drains the rest.
+    Queued messages (``PendingSessionMessage``) are realized at a turn boundary, and a resting session has none to come.
+    Each tick realizes the queue head of every such session through the conditional arm of ``wake_session``, one message
+    and one turn per wake; the row is deleted only after its wake lands.
 
-    A session qualifies when it is live and at rest: CREATED, RUNNING or WAITING, ``turn_status`` idle, not parked, no pause requested (a
-    paused session holds its queue on purpose; an ENDED one is reopened by the next message, after which its turn boundary drains it), and with
-    no SESSION lease row. A lease row means a turn is running, queued or awaiting reclaim, and that turn's own boundary drains the queue, so
-    the sweep never races a drain on another process. A queued row whose session no longer exists is deleted: nothing can deliver it.
-
-    Each tick first deletes the peer-message ledger rows (``PeerMessage``) older than ``PEER_LEDGER_TTL``: the rate check counts only rows
-    inside its window, and the per-sender trim runs only when that sender sends again, so the rows of a session that ended or was deleted
-    (the delete route takes a session's own rows with it) were kept for ever.
-
-    Leader-elected (``ROLE_SESSION_MESSAGING_SWEEPER``), so one process sweeps at a time. Without a claim engine it cannot tell a session a
-    turn holds from one at rest, and realizes nothing (it still trims the ledger).
+    At rest means CREATED, RUNNING or WAITING, ``turn_status`` idle, not parked, no pause requested and no SESSION lease
+    row: with one, a turn is running or queued and drains the queue itself, so the sweep never races it. Leader-elected
+    (``ROLE_SESSION_MESSAGING_SWEEPER``).
     """
 
     role = ROLE_SESSION_MESSAGING_SWEEPER
@@ -909,17 +824,11 @@ class SessionMessagingSweeper(_BackgroundTask):
     async def _repair_resumable_parks(self) -> int:
         """Re-arm accepted park wakes whose lease write never landed.
 
-        A durable wake writes ``parked_status='resumable'`` before it arms the
-        SESSION lease. If every arm attempt fails, the event dispatcher can
-        eventually retire its one-shot subscription while that half-applied
-        row remains. Re-drive the shared redelivery helper for CREATED,
-        RUNNING and WAITING sessions only; PAUSED parks deliberately have no
-        lease until ``/resume``. The helper fresh-reads the row and requires
-        the same live park occurrence, event key and exact stored payload
-        before its idempotent re-arm. An end or re-park that overtakes this
-        scan is therefore refused; the helper's accepted post-check race is
-        still harmless because the claim path re-checks the stored lifecycle
-        and park before any executor or resume hook runs.
+        A durable wake writes ``parked_status='resumable'`` before it arms the SESSION lease, so a failed arm can leave
+        the row half applied. This re-drives the shared redelivery helper for CREATED, RUNNING and WAITING sessions; a
+        PAUSED park has no lease until ``/resume``. The helper re-reads the row and requires the same park, event key
+        and stored payload, so an end or a re-park that overtakes the scan is refused, and the claim path checks again
+        before anything runs.
         """
         from primer.model.workspace_session import WorkspaceSession
         from primer.session.yields import durably_mark_session_resumable
@@ -989,8 +898,10 @@ class SessionMessagingSweeper(_BackgroundTask):
             offset += _MAX_PAGE
 
     async def _trim_peer_ledger(self) -> int:
-        """Delete the peer-message ledger rows older than ``PEER_LEDGER_TTL`` (audit G7-15): they count for no rate check, and the per-sender
-        trim never reaches the rows of a sender that is gone or stopped sending. Never fails the tick: the queue sweep runs anyway."""
+        """Delete the peer-message ledger rows older than ``PEER_LEDGER_TTL``: they count for no rate check, and the
+        per-sender trim never reaches the rows of a sender that is gone or stopped sending. Never fails the tick: the
+        queue sweep runs anyway.
+        """
         from primer.session.peer_messages import trim_stale_peer_ledger
 
         try:
@@ -1010,22 +921,19 @@ class SessionMessagingSweeper(_BackgroundTask):
         return stale_arm_grace_seconds()
 
     async def _heal_unclaimed_turns(self) -> int:
-        """Heal a turn a wake took and never settled, and give a claim to a turn left armed with none (audit G7-03). Returns how many rows
-        were healed.
+        """Heal a turn a wake took and never settled, and give a claim to a turn left armed with none. Returns how many
+        rows were healed.
 
-        * ``arming`` (any status): the wake that took the turn stamped ``armed_at``. Past the grace (above a live wake's documented worst case,
-          derived from the configured message write timeout: ``persistence.stale_arm_grace_seconds``) the wake is judged dead, WHETHER OR
-          NOT the session has a lease row (a claim armed by ``/resume`` or boot recovery is handed back while the turn is arming, so a lease
-          proves nothing about the wake; review N2). A PAUSED or ENDED row goes back to ``idle``; any other is decided by the log: a USER_INPUT
-          nobody answered (``has_open_turn`` from the drain cursor) makes it ``claimable`` and claimed, none gives it back to ``idle``, and a
-          log that cannot be read counts as holding one (a turn that runs with nothing new costs one model call; a message nobody answers
-          costs the person). A wake still alive that finds its turn given back takes it again once its message is written.
-        * ``claimable`` with no SESSION lease row (a promotion whose claim upsert failed): arm it immediately. Unlike ``arming``, claimable means
-          the USER_INPUT and closing row mutation are already durable; racing the producer's own idempotent upsert is safe, while waiting the
-          message-write grace can strand an accepted turn for minutes. A PAUSED row is left to ``/resume``; a row a lease holds is left to its turn.
+        * ``arming`` (any status): the wake that took the turn stamped ``armed_at``. Past the grace the wake is judged
+          dead, WHETHER OR NOT the session has a lease row. A PAUSED or ENDED row goes back to ``idle``; any other is
+          decided by the log: a USER_INPUT nobody answered makes it ``claimable`` and claimed, none gives it back to
+          ``idle``, and a log that cannot be read counts as holding one. A wake still alive that finds its turn given
+          back takes it again once its message is written.
+        * ``claimable`` with no SESSION lease row: arm it immediately. A PAUSED row is left to ``/resume``; a row a
+          lease holds is left to its turn.
 
-        Each heal is one ``patch_if`` fenced on what it was judged on. The candidates are read first and healed after, so healing a row never
-        shifts the pages being read (review N12).
+        Each heal is one ``patch_if`` fenced on what it was judged on. The candidates are read first and healed after,
+        so healing a row never shifts the pages being read.
         """
         from primer.model.workspace_session import WorkspaceSession
 
@@ -1270,10 +1178,10 @@ def _at_rest(session) -> bool:
 
 
 class SessionRetentionSweeper(_BackgroundTask):
-    """Deletes ENDED sessions older than ``session_retention_days``, oldest first, in bounded batches (GR-6, ruling D16).
+    """Deletes ENDED sessions older than ``session_retention_days``, oldest first, in bounded batches.
 
-    Leader-elected like the other sweepers. A tick that filled its batch runs the next one soon; an idle tick waits the full interval. With no
-    retention configured the sweeper is never started.
+    Leader-elected like the other sweepers. A tick that filled its batch runs the next one soon; an idle tick waits the
+    full interval. With no retention configured the sweeper is never started.
     """
 
     role = ROLE_SESSION_RETENTION
@@ -1369,15 +1277,8 @@ class WebhookDeliveryRetentionPruner(_BackgroundTask):
                 break
 
 
-# ===========================================================================
-# Storage-based lookup helpers
-# ===========================================================================
-#
-# Both helpers query the session Storage backend directly (the same
-# source the YieldEventListener uses). This works across all backends
-# (in-memory SQLite, Postgres) without type-dispatching, and correctly
-# reflects the post-F10c world where park state is written to session
-# storage by the claim adapter, not to the scheduler's _sessions dict.
+# Storage-based lookup helpers: they read session storage, where the claim adapter writes the park state, so they work
+# the same on every backend.
 
 
 # Window size for the parked-session sweeps. Both sweeps must consider
@@ -1412,34 +1313,21 @@ def _unwakeable_parked_predicate() -> Predicate:
 
 
 def _parked_until_bound(now: datetime) -> str:
-    """The text a ``parked_until <= now`` predicate binds against.
+    """The text a ``parked_until <= now`` predicate binds against: ``now`` cut to the whole second.
 
-    The storage layer holds datetimes in the pydantic dump's ISO form
-    (UTC as ``...Z``, with a fraction only when there is one), and both
-    backends compare that text lexicographically. A whole second
-    (``...05Z``) sorts AFTER a fractional one in the same second
-    (``...05.3Z``: ``Z`` > ``.``), so a bound with a fraction would skip a
-    whole-second row that is due. The bound is therefore ``now`` truncated
-    to the whole second: every row due at ``now`` compares <= it, in either
-    form. The cost is a read that is up to a second EARLY (a row with a
-    fraction past the bound's second also sorts under it) - harmless,
-    because the sweeps' per-key check in Python is the exact judgement.
+    Datetimes are stored in pydantic's ISO form and compared as text, where ``...05Z`` sorts AFTER ``...05.3Z``: a bound
+    with a fraction would skip a whole-second row that is due. The cut bound covers every due row and reads some up to a
+    second early, which the sweeps' per-key check in Python then judges exactly.
     """
     whole = now.astimezone(timezone.utc).replace(microsecond=0)
     return whole.isoformat().replace("+00:00", "Z")
 
 
 def _due_parked_predicate(now: datetime) -> Predicate:
-    """``parked_status == 'parked' AND parked_until <= now`` (6.4).
+    """``parked_status == 'parked' AND parked_until <= now``.
 
-    ``parked_until`` is the EARLIEST deadline of the park (every current
-    park writer sets it from the pending entries' earliest deadline,
-    ``_CheckpointMixin._seconds_to_earliest_deadline``; a single park's is
-    its only one), so a key whose own deadline is due can live on no row
-    past its deadline: the predicate is a safe superset, and the per-key
-    judgement (``pending_key_deadlines``) stays the exact one. A row with
-    no ``parked_until`` has no due key (the unwakeable-parks tripwire logs
-    it) and is skipped without being read.
+    ``parked_until`` is the EARLIEST deadline of the park, so the predicate is a safe superset and the per-key judgement
+    (``pending_key_deadlines``) stays the exact one. A row with no ``parked_until`` has no due key and is not read.
     """
     return Predicate(
         left=_parked_predicate(),
@@ -1453,12 +1341,8 @@ def _due_parked_predicate(now: datetime) -> Predicate:
 
 
 def _escape_like_prefix(prefix: str) -> str:
-    """Escape the LIKE metacharacters of a literal prefix.
-
-    The ILIKE renderer emits ``ESCAPE '\\'``, so the escape char, ``%``
-    and ``_`` are escaped here, in that order: ``mcp_task:``'s ``_`` must
-    stay literal (a bare ``LIKE`` renders no ESCAPE clause, and an
-    unescaped ``_`` matches any single character).
+    """Escape the LIKE metacharacters of a literal prefix (the escape character first): the ``_`` of ``mcp_task:`` must
+    not match any character. Only the ILIKE renderer emits ``ESCAPE '\\'``.
     """
     return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -1485,21 +1369,18 @@ async def _iter_parked_sessions(session_storage: Storage):
 
 
 async def _iter_parked_sessions_due(session_storage: Storage, now: datetime):
-    """The parked rows the deadline sweeps need (6.4): ``parked_until <= now``
+    """The parked rows the deadline sweeps need: ``parked_until <= now``
     (see :func:`_due_parked_predicate`); idle parks cost no reads per tick."""
     async for sess in _page_parked(session_storage, _due_parked_predicate(now)):
         yield sess
 
 
 async def _iter_parks(scheduler: Any, prefix: str):
-    """Yield every parked session whose ``parked_event_key`` starts with ``prefix``, read from session storage.
+    """Yield every parked session whose ``parked_event_key`` starts with ``prefix``, from session storage and through
+    every page.
 
-    The prefix is pushed into the predicate (ILIKE, ``_`` escaped so
-    ``mcp_task:`` matches literally): the 2 s watcher loop and the 5 s
-    mcp loop no longer page through every parked row to filter in Python
-    (6.4). The scheduler only carries the storage provider; a scheduler
-    built without one has no parks to find. Paged through every matching
-    row (the old Postgres query stopped at 200 with no order).
+    The prefix is part of the predicate, so the loops that run every few seconds do not read every parked row. A
+    scheduler built without a storage provider has no parks to find.
     """
     provider = getattr(scheduler, "_storage", None)
     if provider is None:
@@ -1545,9 +1426,8 @@ async def _iter_waits(scheduler: Any, prefix: str):
 async def _find_due_timer_keys(session_storage: Storage) -> list[str]:
     """Find the ``timer:*`` keys of parked sessions whose deadline is due.
 
-    Every key of a park is judged on its own deadline (GR-4, ``pending_key_deadlines``): a graph park's ``sleep`` that is not its primary key
-    fires too, at its own deadline. The row predicate (``parked_until <= now``) reads only the rows that can hold a due key (6.4); the per-key
-    prefix and deadline checks stay in Python.
+    Every key of a park is judged on its own deadline (``pending_key_deadlines``), so a graph park's ``sleep`` that is
+    not its primary key fires too. The row predicate reads only the rows that can hold a due key.
     """
     from primer.session.pending_gates import pending_key_deadlines
 
@@ -1561,12 +1441,8 @@ async def _find_due_timer_keys(session_storage: Storage) -> list[str]:
 
 
 async def _find_expired_non_timer_keys(session_storage: Storage) -> list[str]:
-    """Find the non-``timer:`` keys of parked sessions whose deadline elapsed.
-
-    These are the waits whose external event never fired -- the
-    sweeper publishes a timeout marker so the resume hook produces
-    a YieldTimeout result. Each key on its own deadline, as above; the
-    row predicate (``parked_until <= now``) as above (6.4).
+    """The non-``timer:`` keys of parked sessions whose own deadline elapsed: their event never fired, so the sweeper
+    publishes a timeout marker for each.
     """
     from primer.session.pending_gates import pending_key_deadlines
 

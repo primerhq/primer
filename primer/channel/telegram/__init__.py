@@ -1,1 +1,1 @@
-"""Telegram channel adapter (Spec 3.2)."""
+"""Telegram channel adapter."""
