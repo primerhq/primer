@@ -2492,7 +2492,7 @@ def build_workspaces_toolset(
     async def _interrupt_workspace_session(
         arguments: dict[str, Any], ctx: ToolContext | None = None,
     ) -> ToolCallResult:
-        # No scheduler / claim engine check (unlike the tools above): a Stop touches neither, only the session row and the bus.
+        # No scheduler / claim engine check (unlike the tools above): a Stop needs neither; the engine only wakes a round of jobs at once.
         try:
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
@@ -2507,7 +2507,7 @@ def build_workspaces_toolset(
         )
 
         deps = SessionInterruptDeps(
-            storage_provider=storage_provider, event_bus=event_bus,
+            storage_provider=storage_provider, event_bus=event_bus, claim_engine=claim_engine,
         )
         try:
             session = await interrupt_session(
@@ -2539,7 +2539,9 @@ def build_workspaces_toolset(
             "nothing was recorded (the session was idle, paused or not "
             "started). ``type=conflict`` when the session has ended or is "
             "parked waiting on an approval, an answer or a timer (cancel it "
-            "instead). A session may stop itself; an autonomous session that "
+            "instead); a session waiting on tool calls that run as jobs takes "
+            "the Stop, also when paused, and its jobs are ended. A session may "
+            "stop itself; an autonomous session that "
             "does waits until something wakes it, and a graph session stops "
             "between graph events, not at the next model call. " + ACCESS_NOTE
         ),

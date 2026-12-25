@@ -2926,6 +2926,7 @@ async def interrupt_session(
     session_id: str = Path(...),
     storage_provider=Depends(get_storage_provider),
     event_bus=Depends(get_event_bus),
+    engine=Depends(get_claim_engine),
 ) -> WorkspaceSession:
     """Stop (interrupt) the running turn without ending the session.
 
@@ -2939,7 +2940,8 @@ async def interrupt_session(
     approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
-    text, because a graph or subagent resume runs model calls inline. Access (P2 Task 3):
+    text, because a graph or subagent resume runs model calls inline. A session parked on a
+    round of tool jobs takes the Stop, and its jobs are ended. Access (P2 Task 3):
     full on the session's workspace (it inherits its access), before anything is recorded
     or published; a stranger answers the session's missing-row text.
     """
@@ -2952,7 +2954,7 @@ async def interrupt_session(
     return await _interrupt_session_helper(
         workspace_id=workspace_id,
         session_id=session_id,
-        deps=SessionInterruptDeps(storage_provider=storage_provider, event_bus=event_bus),
+        deps=SessionInterruptDeps(storage_provider=storage_provider, event_bus=event_bus, claim_engine=engine),
     )
 
 

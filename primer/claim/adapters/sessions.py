@@ -232,7 +232,7 @@ class SessionClaimAdapter(ClaimAdapter):
                 "resumable_at": None,
                 "pending_park": None,
             }
-            if p.drained_reply_keys is None:
+            if p.drained_reply_keys is None and not is_tool_wait_park(p.parked_state):
                 await self._patch_owned(
                     entity_id, sess, conn, owned, bump=False, protect_park_lifecycle=True,
                 )
@@ -251,12 +251,15 @@ class SessionClaimAdapter(ClaimAdapter):
         # parked_state intact) so a later /resume can replay the hook. The
         # pause completion still counts as a turn, so bump turn_no /
         # last_turn_at on success, mirroring the non-park branch; a failed
-        # one writes nothing at all (nothing else is owned here).
+        # one writes nothing at all (nothing else is owned here). A round of
+        # jobs is matched to its turn by turn_no, so its pause does not bump it.
         if outcome.preserve_park:
             if outcome.success:
                 # A pause may overtake recovery of a park whose first release rolled back. The pause wins, so its
                 # successful release retires that stash while preserving any already-committed park columns.
-                await self._patch_owned(entity_id, sess, conn, {"pending_park": None}, bump=True)
+                await self._patch_owned(
+                    entity_id, sess, conn, {"pending_park": None}, bump=not is_tool_wait_park(sess.parked_state),
+                )
             return
 
         # Non-park release: clear any park columns. Only bump turn_no /
@@ -287,7 +290,8 @@ class SessionClaimAdapter(ClaimAdapter):
             await self._write_terminal_record(written, outcome, conn)
 
     async def _repark_carrying_replies(self, entity_id: str, sess, conn, owned: dict, park) -> None:
-        """The park branch of a graph re-park (GR-3): the new park, plus every reply accepted while the resume ran.
+        """The park branch of a graph re-park (GR-3) and of every park of a round of jobs: the new park, plus every reply accepted
+        while the resume ran. A round whose row holds a Stop is parked ``resumable``, so that the Stop ends it.
 
         A multi-event row takes a reply to another of its keys while ``resumable`` (``durably_mark_session_resumable``), so one can land
         while the resume runs, into ``resume_event_payloads``. Writing the new ``parked_state`` whole erased it, and the dropped lease left
@@ -305,16 +309,18 @@ class SessionClaimAdapter(ClaimAdapter):
         for attempt in range(2):
             lifecycle = self._park_release_lifecycle_fence(entity_id, sess)
             state = sess.parked_state or {}
+            drained = park.drained_reply_keys or frozenset()
             kept = {
                 leaf: entry for leaf, entry in (state.get("resume_event_payloads") or {}).items()
-                if leaf not in park.drained_reply_keys and isinstance(entry, dict)
+                if leaf not in drained and isinstance(entry, dict)
                 and (round_of_jobs or entry.get("event_key") in keys)
             }
             patch = dict(owned)
-            if kept:
-                last = next(reversed(kept.values()))
+            if kept or (round_of_jobs and sess.interrupt_requested):
                 patch["parked_status"] = "resumable"
                 patch["resumable_at"] = datetime.now(timezone.utc)
+            if kept:
+                last = next(reversed(kept.values()))
                 patch["parked_state"] = {
                     **park.parked_state, "resume_event_payloads": kept,
                     "resume_event_key": last["event_key"], "resume_event_payload": last.get("payload"),
@@ -324,6 +330,8 @@ class SessionClaimAdapter(ClaimAdapter):
                 "workspace_id": [raw_generation(sess, "workspace_id")],
                 ("parked_state", "resume_event_key"): [state.get("resume_event_key")],
             }
+            if round_of_jobs:
+                where["interrupt_requested"] = [raw_generation(sess, "interrupt_requested")]
             try:
                 if await self._storage.patch_if(entity_id, to_jsonable_python(patch), where=where, conn=conn) is not None:
                     return

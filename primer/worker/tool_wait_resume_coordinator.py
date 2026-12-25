@@ -92,7 +92,9 @@ if TYPE_CHECKING:
     from primer.int.claim import Lease as ClaimLease
     from primer.model.tool_call_task import ToolCallTask
     from primer.model.workspace_session import WorkspaceSession
+    from primer.session.dispatch import SessionDispatchDeps
     from primer.worker.pool import WorkerPool
+    from primer.worker.yield_runtime import ToolWaitParkedState
 
 
 logger = logging.getLogger(__name__)
@@ -193,31 +195,14 @@ async def resume_engine_tool_wait(
     fail-closed posture.
     """
     from primer.int.claim import ReleaseOutcome
-    from primer.model.chat import Message, ToolResultPart
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
     from primer.session.task_gates import forward_task_wakes, park_round_again
-    from primer.worker.yield_runtime import ToolWaitParkedState
+
+    parked = _parked_round(session)
+    if parked is None or pool._storage is None:
+        return await pool._end_session(session, reason="failed")
 
     sid = session.id
-    blob = session.parked_state or {}
-    try:
-        parked = ToolWaitParkedState.from_jsonable(blob)
-    except (KeyError, ValueError, TypeError):
-        logger.exception(
-            "resume_engine_tool_wait: malformed tool_wait parked_state for"
-            " session %s - ending failed",
-            sid,
-        )
-        return await pool._end_session(session, reason="failed")
-
-    if pool._storage is None:
-        logger.error(
-            "resume_engine_tool_wait: session %s has no storage bound -"
-            " ending failed",
-            sid,
-        )
-        return await pool._end_session(session, reason="failed")
-
     task_storage = pool._storage.get_storage(ToolCallTask)
     handed = await forward_task_wakes(session, task_storage, engine=pool._engine)
 
@@ -233,21 +218,81 @@ async def resume_engine_tool_wait(
         # graph_checkpoint['pending_tool_waits'] instead.
         return await resume_graph_tool_wait(pool, session, parked, handed=handed)
 
-    all_ids = [*parked.outstanding_task_ids, *parked.notifying_task_ids]
-    tasks: list[ToolCallTask] = []
-    for task_id in all_ids:
-        task = await task_storage.get(task_id)
-        if task is None:
-            logger.error(
-                "resume_engine_tool_wait: session %s missing ToolCallTask"
-                " %r - ending failed",
-                sid, task_id,
-            )
-            return await pool._end_session(session, reason="failed")
-        tasks.append(task)
+    tasks = await _batch_tasks(task_storage, parked, sid)
+    if tasks is None:
+        return await pool._end_session(session, reason="failed")
 
     if any(task.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED) for task in tasks):
         return park_round_again(session, handed=handed)
+
+    if not await _give_results_to_turn(pool, session, parked, tasks):
+        return await pool._end_session(session, reason="failed")
+
+    return ReleaseOutcome(success=True, drop_lease=False)
+
+
+async def stop_round(pool: "WorkerPool", deps: "SessionDispatchDeps", session: "WorkspaceSession"):
+    """A Stop of a round of jobs: its unfinished jobs are ended, every result is given to the turn, and the session waits."""
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL, _STOPPED_REFUSAL
+    from primer.model.tool_call_task import ToolCallTask
+    from primer.session.dispatch import land_stopped_round
+    from primer.session.end_jobs import end_open_jobs
+    from primer.worker.session_resume_coordinator import _mark_resume_applied
+
+    parked = _parked_round(session)
+    if parked is None or pool._storage is None:
+        return await pool._end_session(session, reason="failed")
+
+    task_storage = pool._storage.get_storage(ToolCallTask)
+    await end_open_jobs(
+        pool._storage, session.id, not_started=_STOPPED_REFUSAL, started=_PARK_STOPPED_REFUSAL, claim_engine=pool._engine,
+    )
+    if parked.graph_checkpoint is None:
+        tasks = await _batch_tasks(task_storage, parked, session.id)
+        if tasks is None or not await _give_results_to_turn(pool, session, parked, tasks):
+            return await pool._end_session(session, reason="failed")
+    else:
+        # A graph's nodes keep no history to add to: the results go to the log only.
+        _parts, by_node = await resolve_ready_graph_tool_waits(
+            task_storage, parked.graph_checkpoint.get("pending_tool_waits") or [],
+        )
+        await persist_resume_tool_result_records(
+            pool, session, [task for tasks in by_node.values() for task in tasks],
+            node_id_by_task_id={task.id: node for node, tasks in by_node.items() for task in tasks},
+        )
+    outcome = await land_stopped_round(deps, session)
+    await _mark_resume_applied(pool, session)  # a release that does not commit must not run this Stop again
+    return outcome
+
+
+def _parked_round(session: "WorkspaceSession") -> "ToolWaitParkedState | None":
+    """The round ``session`` is parked on, or ``None`` when its park cannot be read."""
+    from primer.worker.yield_runtime import ToolWaitParkedState
+
+    try:
+        return ToolWaitParkedState.from_jsonable(session.parked_state or {})
+    except (KeyError, ValueError, TypeError):
+        logger.exception("resume_engine_tool_wait: malformed tool_wait parked_state for session %s - ending failed", session.id)
+        return None
+
+
+async def _batch_tasks(task_storage, parked: "ToolWaitParkedState", session_id: str) -> "list[ToolCallTask] | None":
+    """The jobs of the round, in the order its calls were made; ``None`` when a row is missing."""
+    tasks: list[ToolCallTask] = []
+    for task_id in [*parked.outstanding_task_ids, *parked.notifying_task_ids]:
+        task = await task_storage.get(task_id)
+        if task is None:
+            logger.error("resume_engine_tool_wait: session %s missing ToolCallTask %r - ending failed", session_id, task_id)
+            return None
+        tasks.append(task)
+    return tasks
+
+
+async def _give_results_to_turn(
+    pool: "WorkerPool", session: "WorkspaceSession", parked: "ToolWaitParkedState", tasks: "list[ToolCallTask]",
+) -> bool:
+    """Add the round's results to the turn's history and to the log. ``False`` when the history could not be written."""
+    from primer.model.chat import Message, ToolResultPart
 
     result_parts: list[ToolResultPart] = []
     for task in tasks:
@@ -287,13 +332,12 @@ async def resume_engine_tool_wait(
         logger.exception(
             "resume_engine_tool_wait: persist failed for session %s -"
             " ending failed",
-            sid,
+            session.id,
         )
-        return await pool._end_session(session, reason="failed")
+        return False
 
     await persist_resume_tool_result_records(pool, session, tasks)
-
-    return ReleaseOutcome(success=True, drop_lease=False)
+    return True
 
 
 async def resume_graph_tool_wait(

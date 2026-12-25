@@ -74,6 +74,7 @@ from primer.session.reset import OnlyAPersonReopens, _reopen_ended_locked, no_tu
 from primer.session.responder_attribution import ReservationFences
 from primer.session.seq_reservation import reserve_next_seq
 from primer.session.title import derive_title_from_text
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.storage import raw_generation
 
 logger = logging.getLogger(__name__)
@@ -1052,7 +1053,6 @@ def _pending_question(row: WorkspaceSession) -> tuple[str, dict[str, Any]] | Non
     one came first.
     """
     from primer.session.pending_gates import undecided_pending_gates
-    from primer.session.tool_wait_batches import is_tool_wait_park
 
     blob = row.parked_state or {}
     if is_tool_wait_park(blob):
@@ -1220,8 +1220,10 @@ async def _write_the_wake(
         # earlier Stop: left on the row, the flag would stop the very turn their message starts,
         # before its first token. Only when no turn is executing: a message sent WHILE a turn runs
         # is queued behind it, and the Stop is aimed at that running turn. And only a human's
-        # message, never an automated wake (a trigger must not override a human's Stop).
-        if human_intent and instruction and decided.turn_status != "running":
+        # message, never an automated wake (a trigger must not override a human's Stop). A round
+        # of jobs is a turn that runs: its Stop stays for it to consume.
+        round_of_jobs = decided.parked_status is not None and is_tool_wait_park(decided.parked_state)
+        if human_intent and instruction and decided.turn_status != "running" and not round_of_jobs:
             fields["interrupt_requested"] = False
         if instruction:
             # The hop count of the message that starts this turn: a peer's, else 0. A person, a trigger and a channel start a fresh chain, so
