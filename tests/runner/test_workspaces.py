@@ -1390,8 +1390,10 @@ async def test_the_kinds_are_asked_together(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr(DockerKindDriver, "available", silent)
     monkeypatch.setattr(KubernetesKindDriver, "available", silent)
 
+    machine = _machine(tmp_path, _FakeAdapter(tmp_path))
+    machine.sandbox()  # builds the local kind, which tries the real sandbox once: not part of what is timed
     async with asyncio.timeout(5):
-        kinds = await _machine(tmp_path, _FakeAdapter(tmp_path)).kinds()
+        kinds = await machine.kinds()
 
     assert [kind.kind for kind in kinds] == ["local", "container", "kubernetes"]
     assert [kind.reason for kind in kinds[1:]] == ["silent", "silent"]
