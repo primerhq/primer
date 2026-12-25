@@ -131,6 +131,6 @@ def test_the_lifespan_hands_the_trigger_toolset_what_the_rest_route_passes():
 
 
 def test_the_test_app_hands_the_trigger_toolset_what_app_state_carries():
-    call = _call("primer/api/app.py", "trigger_toolset = build_trigger_toolset_provider(")
+    call = _call("tests/_support/app.py", "trigger_toolset = build_trigger_toolset_provider(")
     for arg in ("workspace_registry=workspace_registry", "scheduler=_test_scheduler", "event_bus=_test_event_bus", "claim_engine=_claim_engine"):
         assert arg in call, f"the test app builds the trigger toolset without {arg}"

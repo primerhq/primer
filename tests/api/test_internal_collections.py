@@ -45,7 +45,6 @@ async def _bootstrap_and_wait(
 
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.int.vector_store import VectorStore
 from primer.model.agent import Agent, AgentModel
@@ -61,6 +60,7 @@ from primer.model.provider import (
     SemanticSearchProviderType,
 )
 from primer.model.storage import OffsetPage, OffsetPageResponse
+from tests._support.app import create_test_app
 
 
 # ===========================================================================

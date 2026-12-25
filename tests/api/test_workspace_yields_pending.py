@@ -21,7 +21,6 @@ import pytest
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import WorkspaceRegistry
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.principal import PrincipalRef
@@ -39,6 +38,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from tests._support.app import create_test_app
 
 
 # ===========================================================================

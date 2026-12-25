@@ -11,8 +11,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from primer.workspace.local.tools.read import Read, ReadArgs
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools.read import SandboxRead
+from tests._support.fake_sandbox import FakeSandbox
 
 from tests.workspace.sandbox.test_sandbox_1_8_tools import _ctx
 

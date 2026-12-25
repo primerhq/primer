@@ -36,7 +36,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 
 from tests.events._users import seed_account_of
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.canvas.lang import parse_program
@@ -58,6 +57,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.canvas import build_canvas_toolset
 from primer.toolset.events_wait import make_wait_for_event_handler, wait_for_event_resume
 from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
+from tests._support.app import create_test_app
 
 #: The bound on every test body.
 BODY_TIMEOUT_S = 60

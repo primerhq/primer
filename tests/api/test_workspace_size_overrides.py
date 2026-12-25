@@ -14,10 +14,10 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.model.storage import OffsetPage
 from pydantic import SecretStr
+from tests._support.app import create_test_app
 
 from primer.model.workspace import (
     ContainerConnectionSocket,

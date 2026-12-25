@@ -24,7 +24,6 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.model.workspace_session import (
     AgentSessionBinding,
@@ -32,6 +31,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from tests._support.segmented_io import ListsFiles
+from tests._support.app import create_test_app
 
 pytestmark = pytest.mark.asyncio
 

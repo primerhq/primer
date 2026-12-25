@@ -379,8 +379,8 @@ The API binds `127.0.0.1` by default, because the first registration mints an ad
 
 ## 7. Testing patterns
 
-Router tests are under `tests/api/`; `tests/api/conftest.py` gives `create_test_app`, the fake storage and registries,
-and the `app` and `client` fixtures. CRUD factory options are in `tests/api/routers/`. Cross-process behaviour (the
+Router tests are under `tests/api/`. `tests/_support/app.py` gives `create_test_app` (the app without its lifespan);
+`tests/api/conftest.py` gives the fake storage and registries and the `app` and `client` fixtures. CRUD factory options are in `tests/api/routers/`. Cross-process behaviour (the
 invalidation bus, rate limits, claims) is in the two-process harness under `tests/distributed/`.
 
 ## 8. Historical decisions

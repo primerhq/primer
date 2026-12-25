@@ -20,7 +20,6 @@ from pydantic import SecretStr
 
 from primer.access.acting import acting_as
 from primer.access.person import Person
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.api.route_tools import _DISPATCH_TIMEOUT_S
 from primer.knowledge.system_collection import regenerate_system_collection
@@ -42,6 +41,7 @@ from tests.api.test_internal_collections import (
     _config_body,
 )
 from tests.knowledge.test_index_lifecycle import _Emb
+from tests._support.app import create_test_app
 
 
 class _SlowEmbedder(_Emb):

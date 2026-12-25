@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import pytest
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.mcp.safety import is_exposable, tool_scoped_id
+from tests._support.app import create_test_app
 
 
 @pytest.fixture

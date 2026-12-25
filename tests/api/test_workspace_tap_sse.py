@@ -35,7 +35,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.bus.in_memory import InMemoryEventBus
 from primer.model.workspace_session import (
@@ -45,6 +44,7 @@ from primer.model.workspace_session import (
 )
 from primer.tap.router import WorkspaceTapRouter
 from tests._support.segmented_io import ListsFiles
+from tests._support.app import create_test_app
 
 
 _NOW = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)

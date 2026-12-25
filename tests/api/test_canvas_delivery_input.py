@@ -28,7 +28,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 
 from tests.events._users import seed_account_of
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.canvas.delivery import (
@@ -58,6 +57,7 @@ from primer.toolset.canvas import build_canvas_toolset, canvas_wait_resume
 from primer.worker.yield_resume_registry import ResumeContext
 from tests.canvas._fakes import FakeBus, FakeRegistry
 from tests._support.fake_engines import TypedSilentScheduler as _Scheduler
+from tests._support.app import create_test_app
 
 BODY_TIMEOUT_S = 60
 

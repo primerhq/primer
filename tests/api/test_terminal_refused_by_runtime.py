@@ -13,11 +13,11 @@ import pytest
 from starlette.testclient import TestClient as SyncTestClient
 from starlette.websockets import WebSocketDisconnect
 
-from primer.api.app import create_test_app
 from primer.api.routers.terminal import _RuntimePtyAdapter
 from primer.workspace.runtime.protocol import ErrorCode
 from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
 from tests.api.test_terminal import _login, _StubRegistry
+from tests._support.app import create_test_app
 
 
 class _Refused:

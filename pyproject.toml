@@ -206,8 +206,6 @@ omit = [
     # tests skip and this file shows ~25% coverage; same treatment as
     # the primer/storage/postgres.py family in CI-with-DSN runs.
     "primer/scheduler/postgres.py",
-    # FakeSandbox is a test seam (production-importable but only used by tests).
-    "primer/workspace/sandbox/fake.py",
     # ContainerRuntimeAdapter ABC has no concrete impls in Phase A.
     "primer/workspace/runtime/adapter.py",
     # Runtime adapters need real Docker/Podman/containerd daemons;

@@ -579,7 +579,7 @@ CURATED_TOOLSET_IDS = frozenset({
 async def _reserved_toolset_providers(fake_storage_provider) -> tuple[object, dict[str, object]]:
     """The registry the production lifespan wires: fixed built-ins plus the generated route
     toolsets compiled from the mounted routers (the completeness suite's pattern)."""
-    from primer.api.app import create_test_app
+    from tests._support.app import create_test_app
     from primer.api.registries import ProviderRegistry
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 

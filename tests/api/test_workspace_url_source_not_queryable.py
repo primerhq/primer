@@ -22,7 +22,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.model.access import Access
@@ -31,6 +30,7 @@ from primer.model.user import User
 from primer.model.workspace import FileMount, Workspace, WorkspaceRuntimeMeta, WorkspaceTemplateOverrides, _UrlSource
 from primer.storage.sqlite import SqliteStorageProvider
 from tests._support.api_rows import forge_cursor as _forge_cursor
+from tests._support.app import create_test_app
 
 _TEMPLATE_PASSWORD = "s3cr3t"
 _OVERRIDE_PASSWORD = "ovpass99"

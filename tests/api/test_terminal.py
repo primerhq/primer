@@ -23,10 +23,10 @@ from pydantic import SecretStr
 from starlette.testclient import TestClient as SyncTestClient
 from starlette.websockets import WebSocketDisconnect
 
-from primer.api.app import create_test_app
 from primer.model.access import Access
 from primer.model.except_ import NotFoundError
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
+from tests._support.app import create_test_app
 
 _LINUX = sys.platform == "linux" and hasattr(__import__("os"), "openpty")
 

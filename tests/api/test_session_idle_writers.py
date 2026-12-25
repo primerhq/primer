@@ -31,7 +31,6 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from pydantic_core import to_jsonable_python
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
@@ -43,6 +42,7 @@ from primer.model.yield_ import Yielded
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.worker.yield_runtime import ParkedState, ToolWaitParkedState
 from tests.api.test_sessions import _FakeBackendForSessions, _FakeClaimEngine, _runtime_meta
+from tests._support.app import create_test_app
 
 WID = "ws-idle"
 SID = "sess-idle"

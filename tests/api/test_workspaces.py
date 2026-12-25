@@ -19,7 +19,6 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from tests._support.keep_destroyed_sessions import keep_destroyed_sessions  # noqa: F401  (the fixture)
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
 from primer.api.registries import WorkspaceRegistry
@@ -41,6 +40,7 @@ from primer.workspace.runtime.ws_sandbox import WSSandbox
 from primer.workspace.sandbox.state import SandboxStateRepo
 from primer.model.storage import CursorPageResponse, OffsetPage, OffsetPageResponse
 from pydantic import SecretStr
+from tests._support.app import create_test_app
 
 from primer.model.workspace import (
     FileEntry,

@@ -21,8 +21,8 @@ from primer.model.workspace import (
     WorkspaceTemplate,
     ContainerTemplateConfig,
 )
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
+from tests._support.fake_sandbox import FakeSandbox
 
 
 def _runtime_meta(workspace_id: str = "ws-test") -> WorkspaceRuntimeMeta:

@@ -23,7 +23,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 
 from tests.events._users import seed_account_of
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.events import visibility
@@ -48,6 +47,7 @@ from primer.model.yield_ import ToolContext, Yielded
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.events_wait import make_wait_for_event_handler
 from tests._support.fake_bus import RecordingBus as _RecordingBus
+from tests._support.app import create_test_app
 
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
 ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")

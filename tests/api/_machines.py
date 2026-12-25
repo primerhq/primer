@@ -18,7 +18,6 @@ import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.model.provider import SqliteConfig
 from primer.model.runner import (
@@ -43,6 +42,7 @@ from primer.runner.settings import RunnerSettings
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.workspace.remote.hub import MachineHub
 from primer.workspace.remote.proof import public_key_text, sign_challenge
+from tests._support.app import create_test_app
 
 REPORT = RunnerReport(runner_version="1.0.0", os="Linux 6", arch="x86_64")
 

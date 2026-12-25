@@ -26,7 +26,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.canvas.lang import parse_program
@@ -38,6 +37,7 @@ from primer.model.user import User
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.app import create_test_app
 
 #: The bound on every test body: one SQLite file, a handful of requests.
 BODY_TIMEOUT_S = 60

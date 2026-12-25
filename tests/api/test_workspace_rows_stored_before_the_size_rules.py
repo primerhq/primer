@@ -19,7 +19,6 @@ import pytest
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.model.common import STORAGE_LOAD_CONTEXT
 from primer.model.provider import SqliteConfig
@@ -35,6 +34,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests._support.caller import caller
 from tests.api.test_workspaces import _FakeBackend
+from tests._support.app import create_test_app
 
 #: Snapshots the rules of the G5 audit refuse on a write, as rows stored before them hold them.
 _LEGACY = {

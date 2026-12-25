@@ -19,7 +19,6 @@ import pytest
 import pytest_asyncio
 from pydantic import create_model
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.tokens import sign_session
 from primer.auth.user_writes import write_user_fields
@@ -30,6 +29,7 @@ from primer.model.user import User
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
+from tests._support.app import create_test_app
 
 _WHAT = "the welcome atomic-write parity tests"
 

@@ -24,7 +24,6 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from primer.api.app import create_test_app
 from primer.model.agent import Agent, AgentModel
 from primer.model.workspace_session import (
     AgentSessionBinding,
@@ -35,6 +34,7 @@ from tests.api.conftest import fake_provider_registry  # noqa: F401
 from tests.conftest import _FakeStorageProvider  # noqa: F401
 from tests._support.api_rows import session_row as _row
 from tests._support.fake_workspaces import AppendingFilesWorkspace as _FakeWorkspace
+from tests._support.app import create_test_app
 
 WID = "ws-switch"
 

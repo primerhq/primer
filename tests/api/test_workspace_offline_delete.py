@@ -13,7 +13,6 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.api.registries.workspace_registry import WorkspaceRegistry
 from primer.model.workspace import Workspace as WorkspaceRow
@@ -21,6 +20,7 @@ from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.workspace_session import AgentSessionBinding, PendingSessionMessage, SessionStatus, WorkspaceSession
 from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
 from primer.toolset.workspaces import build_workspaces_toolset
+from tests._support.app import create_test_app
 
 from tests.api.test_workspaces import _SP, _FakeBackend, _provider, _template
 from tests.toolset.test_workspaces import _sessionless_admin

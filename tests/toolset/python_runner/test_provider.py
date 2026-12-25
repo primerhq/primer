@@ -469,7 +469,7 @@ async def test_a_real_sandbox_runner_over_fake_sandbox_serves_a_python_tool(tmp_
     """The wiring end to end without a container: the real SandboxRunner
     (the real shim, the real exec contract) over the production FakeSandbox."""
     from primer.toolset.python_runner.runners import SandboxRunner
-    from primer.workspace.sandbox.fake import FakeSandbox
+    from tests._support.fake_sandbox import FakeSandbox
 
     sandbox = FakeSandbox(tmp_path / "ws")
 

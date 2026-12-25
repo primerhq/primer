@@ -16,13 +16,13 @@ from tempfile import TemporaryDirectory
 
 import pytest_asyncio
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.mcp.meta_tools import META_TOOL_DESCRIPTIONS, META_TOOL_SCHEMAS
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 from primer.toolset.tool_catalog import collect_tool_entries
+from tests._support.app import create_test_app
 
 # Measured: meta_bytes = 5729, kit_bytes = 11858.
 META_BUDGET = 6912  # ceil(5729 * 1.2 / 256) * 256

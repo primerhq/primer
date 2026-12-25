@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from primer.workspace.sandbox.fake import FakeSandbox
+from tests._support.fake_sandbox import FakeSandbox
 
 
 @pytest.mark.asyncio

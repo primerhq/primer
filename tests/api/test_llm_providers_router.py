@@ -519,7 +519,7 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
 
     @staticmethod
     async def _app_on_sqlite(tmp_path):
-        from primer.api.app import create_test_app
+        from tests._support.app import create_test_app
         from primer.api.registries import ProviderRegistry
         from primer.model.provider import SqliteConfig
         from primer.storage.sqlite import SqliteStorageProvider

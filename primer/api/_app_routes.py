@@ -1,4 +1,4 @@
-"""Router registration, shared by ``create_app`` and ``create_test_app``."""
+"""Router registration for the app."""
 
 from __future__ import annotations
 

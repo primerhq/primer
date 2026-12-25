@@ -66,8 +66,8 @@ def _assert_app_state_initialized(request: Request) -> None:
     if missing:
         raise ConfigError(
             f"API state not initialised; missing attributes on app.state: "
-            f"{', '.join(missing)}. The lifespan handler (or "
-            "create_test_app) must set storage_provider and "
+            f"{', '.join(missing)}. The lifespan handler "
+            "must set storage_provider and "
             "provider_registry before any request is served."
         )
 
@@ -150,7 +150,7 @@ def get_workspace_registry(request: Request) -> WorkspaceRegistry:
     if registry is None:
         raise ConfigError(
             "WorkspaceRegistry not on app.state — lifespan handler "
-            "(or create_test_app) must build one."
+            "must build one."
         )
     return registry
 
@@ -346,7 +346,7 @@ def get_mcp_oauth(request: Request) -> "ToolsetOAuthService":
     if service is None:
         raise ConfigError(
             "MCP OAuth service not on app.state; the lifespan handler "
-            "(or create_test_app) must build one."
+            "must build one."
         )
     return service
 
