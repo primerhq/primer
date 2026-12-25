@@ -2,422 +2,393 @@
 
 ## 1. Purpose
 
-The REST API is the single HTTP surface in front of every Primer subsystem. It is a FastAPI application under `primer/api/` whose `create_app(config: AppConfig) -> FastAPI` factory installs the middleware stack, mounts every router under a `/v1` prefix, serves the operator console at `/console/`, exposes an inbound MCP server at `/v1/mcp`, and wires an `async` lifespan handler that stands up the whole runtime (storage, registries, claim engine, worker pool, background tasks, MCP mount) before the first request.
+The REST API is the single HTTP surface in front of every subsystem. `create_app(config)` in `primer/api/app.py`
+installs the middleware, mounts every router under `/v1`, serves the console at `/console/` and an MCP server at
+`/v1/mcp`, and runs a lifespan handler that builds the runtime before the first request.
 
-The doc describes the foundation that all routers share: the app factory and middleware order, the RFC 7807 error envelope, the pagination and predicate translators, the `make_crud_router` factory that most entity routers are built from, the cookie-plus-bearer authentication model, and the lifespan seam where everything is wired together. It does not re-document each subsystem's domain logic; per-subsystem detail lives in the subsystem docs and the originating specs. The single seam where sessions, workspaces, channels, triggers, the worker system, observability, and auto-bootstrap all connect is the lifespan handler in `primer/api/_app_lifespan.py`, so this doc cross-links to `architecture/worker-system.md`, `architecture/observability.md`, `architecture/auto-bootstrap.md`, and the model-providers subsystem doc rather than duplicating them.
+This page covers what all routers share: the request path, the error envelope, limits, authentication, the CRUD
+factory, the tools generated from routes, and the wiring. Each subsystem's own behaviour is on its page under
+[subsystems](../subsystems/).
 
-Code: `primer/api/app.py`, `primer/api/_app_lifespan.py`, `primer/api/_app_lifespan_phases.py`, `primer/api/_app_middleware.py`, `primer/api/config.py`, `primer/api/errors.py`, `primer/api/pagination.py`, `primer/api/deps.py`, `primer/api/version.py`, `primer/api/__main__.py`, `primer/api/routers/`, `primer/api/registries/`, `primer/api/middleware/auth.py`.
+| Area | Code (under `primer/api/`) |
+|---|---|
+| App factory, router mounting, middleware | `app.py`, `_app_routes.py`, `_app_middleware.py` |
+| Lifespan | `_app_lifespan.py`, `_app_lifespan_phases.py` |
+| Config, version, dependencies | `config.py`, `version.py`, `deps.py` |
+| Errors, pagination | `errors.py`, `pagination.py` |
+| Authentication, body limit | `middleware/` |
+| Routers, CRUD factory | `routers/`, `routers/_crud.py` |
+| Generated route tools | `route_tools.py` |
 
 ## 2. Visual overview
 
-The API is a request-flow surface: a request crosses the middleware stack, is authenticated, routed, and either handled by a `make_crud_router` instance or a hand-written router, with errors normalised into RFC 7807 problem+json on the way out. The class diagram below shows the factory and the shared building blocks the routers compose from.
-
 ```mermaid
-classDiagram
-    class create_app {
-        +create_app(config) FastAPI
-        +_make_lifespan(config)
-        +_mount_routers(app, runtime_mode)
-    }
-    class AppConfig {
-        +db StorageProviderConfig|None
-        +runtime_mode RuntimeMode
-        +observability ObservabilityConfig
-        +auth AuthConfig
-        +auto_bootstrap bool
-        +mcp_stdio_allowed_commands list
-        +subprocess_timeout_seconds float
-    }
-    class make_crud_router {
-        +model_cls type
-        +storage_dep Callable
-        +scope_field str|None
-        +managed_by_field str|None
-        +references Sequence~ReferenceCheck~
-        +cdc_kind str|None
-    }
-    class AuthMiddleware {
-        +cookie + bearer ASGI auth
-        +sets state.user/principal/api_token
-    }
-    class ProblemDetails {
-        +type str
-        +title str
-        +status int
-        +detail str
-        +instance str
-        +extensions dict
-    }
-    class parse_page {
-        +limit/offset/cursor -> PageRequest
-    }
-    class FindRequest {
-        +predicate Predicate|None
-        +page PageRequest
-        +order_by list~OrderBy~|None
-    }
-    create_app --> AppConfig : reads
-    create_app --> AuthMiddleware : installs
-    create_app --> make_crud_router : mounts N routers
-    make_crud_router --> ProblemDetails : errors as
-    make_crud_router --> parse_page : list endpoints
-    make_crud_router --> FindRequest : find endpoint
+flowchart TD
+    Req[HTTP or WebSocket request] --> Auth[AuthMiddleware: sets state.user]
+    Auth --> Hdr[request id, console CSP, security headers]
+    Hdr --> Limit[body size limit]
+    Limit --> Gzip[gzip, bypassed for event streams]
+    Gzip --> Gate[router dependency: require_user or require_admin]
+    Gate --> Handler[CRUD factory route or hand-written route]
+    Handler --> Store[(Storage)]
+    Handler -->|any error| Problem[application/problem+json]
 ```
 
 ## 3. Public surface
 
-The HTTP contract has a few cross-cutting shapes that every router shares, plus a versioned route prefix.
+### Version and docs
 
-**Versioning.** `API_VERSION = "v1"` is the URL-prefix segment; every router mounts under `/v1/<resource>` (`primer/api/version.py`). `APP_VERSION = "0.1.0"` is the semver surfaced in OpenAPI `info.version` and the `GET /v1/health` payload. Swagger (`/v1/docs`), ReDoc (`/v1/redoc`), and the OpenAPI JSON (`/v1/openapi.json`) are mounted unconditionally; an earlier plan to gate them behind a log level was reversed as security theatre (section 8).
+Every router mounts under `/v1` (`API_VERSION`). `APP_VERSION` is read from the installed `primer-ai` distribution
+(`0.0.0+dev` in a bare source tree) and appears in OpenAPI and `GET /v1/health`. Swagger (`/v1/docs`), ReDoc
+(`/v1/redoc`) and `/v1/openapi.json` are always mounted: the API is exposed whatever the log level, and the console
+links to them.
 
-**Errors (RFC 7807).** Every error is `application/problem+json` with a single `ProblemDetails` model (`type`, `title`, `status`, `detail`, `instance`, `extensions`), defined in `primer/model/problem_details.py` and re-exported from `primer/api/errors.py`. `_PRIMER_ERROR_MAP` maps each `PrimerError` subclass to a stable relative type URI and status, most-specific first: `BadRequestError` (400), `AuthenticationError` / `AuthRequiredError` (401), `ModelNotFoundError` / `NotFoundError` (404; its subclass `GateNotPendingError`, `primer/api/gate_fence.py`, is the approval and `ask_user` respond routes' "this gate is no longer pending" and carries `extensions.code = "gate_not_pending"`), `McpSignInRequiredError` (409 `mcp-sign-in-required`, before its generic base), `ConflictError` (409), `ValidationError` / `UnsupportedContentError` (422), `RateLimitError` (429), `ServerError` (502 provider-server-error), `ProviderError` (502), `NetworkError` (504), `ContextOverflowUnrecoverable` (413 context-overflow-unrecoverable), `PayloadTooLargeError` (413 payload-too-large, from `primer/model/payload_too_large.py`, carrying `extensions.code = "payload_too_large"` and the exceeded cap as `limit_bytes` or `limit_entries`), `WorkspaceUnreachableError` (503 workspace-unreachable: a session's workspace exists but its runtime does not answer a read of the session's files; the messages, turn-log, turn-timeline and graph turn-log routes raise it for a read that fails in the transport or the OS (`OSError` including connection and permission errors, `TimeoutError`, aiohttp's errors, and the runtime client's own errors, which are a plain `Exception` and are read by their CODE so they never reach the bare-exception handler: `ENOENT` is a log that was never written (an empty 200), `EISDIR` and `ENOTDIR` are a path that is not a file (400 bad-request), and every other code is an outage, `EACCES` exactly as a local `PermissionError` is and a code nobody has heard of by default), a log that was never written is still an empty 200, a domain error the workspace raised keeps its own status, and any other exception is a bug and stays a 500; an outage is logged once per workspace AND file with its traceback until a read of that file is answered again (it returns or it is not there), then as one short debug line per read that names the file, and the traceback repeats every 300 s of a long outage), `ConfigError` (503 service-unavailable), and `PrimerError` (500 internal). `RequestValidationError` becomes a 422 `validation-error` with the field error list under `extensions.errors`. Raw `HTTPException`s (Starlette's and FastAPI's, including every `require_auth` / `require_user` / `require_admin` / `require_scope` rejection and 404-for-unknown-route) render the same envelope via `_http_exception_handler`, which maps the status onto a type URI with `_HTTP_STATUS_PROBLEM`: a string `detail` passes through verbatim, a dict `detail` (the `{"code": ..., "message": ...}` shape several routers raise) is preserved key-for-key under `extensions` with its human-readable message promoted to `detail`, and any `headers` on the exception (e.g. `WWW-Authenticate`) survive. The one deliberate exception is the `/v1/mcp` auth gate, which is raw ASGI and hand-rolls its own `{"detail": ...}` body before the exception machinery runs. The request id from `request.state.request_id` is threaded into `extensions.request_id` on every 4xx/5xx envelope. A request-validation 422 (`_validation_error_handler`) lists its errors in `extensions.errors` (`type`, `loc`, `msg`, and `ctx` / `url` when pydantic has them) and NEVER the `input` of the field that failed: it is what the caller typed, and it can be a credentialed Base URL or a whole config dict with its key (an embedding provider's `config.url = http://svc:pw@host:badport/v1` came back with the password); the console reads `loc` and `msg` only. The system tools' "argument validation failed" text is made the same way (`primer/common/validation_errors.py` `without_input`, used by the handler and by every tool module that renders a pydantic error), and a static test fails any module under `primer/` that renders `json.dumps(exc.errors())` again. The storage read paths apply the same no-input rule to stored rows: `RowDecodeError` (a `PrimerError` raised by the backends when a stored row no longer decodes: shape drift, a hand edit, non-object JSON, or invalid JSON) maps to the base row, 500 `internal`, and its detail is fixed text naming the model and the row id, never the stored values; the decode failure stays on `cause` for the server-side traceback only.
+### Errors
 
-**Request-body size limit.** FastAPI reads a route's body before any dependency runs, auth included, so without a cap any client could make the process buffer an arbitrarily large body. `BodySizeLimitMiddleware` (`primer/api/middleware/body_limit.py`, pure ASGI) enforces one app-wide cap, `limits.max_body_bytes` (default 32 MiB, `PRIMER_LIMITS__MAX_BODY_BYTES`), with one per-route override for the route that legitimately takes a big body: `PUT /v1/workspaces/{id}/files` (`limits.workspace_file_max_body_bytes`, default 128 MiB). An anonymous request (the auth middleware ran and found no user, publishing `user = None` on the scope state, a Starlette `State` read by attribute) gets the smaller `limits.anonymous_max_body_bytes` cap (default 1 MiB, `PRIMER_LIMITS__ANONYMOUS_MAX_BODY_BYTES`) applied on top of the route's cap (review 4.4): register and login are a few KB of JSON and webhook deliveries are small events, so an unauthenticated client can no longer pre-auth buffer a 128 MiB body on a big-body route; authenticated callers keep the route caps, and a scope with no auth state at all (the bare-app test harnesses) keeps the historical caps. A declared `Content-Length` over the cap is answered 413 before the route runs; a chunked body is counted as it is received and cut off at the cap by a 413 `HTTPException` raised from `receive` (FastAPI re-raises an `HTTPException` from body parsing rather than turning it into a 400). Both answers are the `/errors/payload-too-large` envelope with `extensions.code = "payload_too_large"` and `extensions.limit_bytes`. Both `create_app` and `create_test_app` install it (the test app with the defaults). A route may still apply a tighter cap of its own: the webhook receiver keeps its 1 MB limit, and the collection zip import its 32 MiB archive cap plus entry-count and inflated-size caps (see [knowledge](../subsystems/knowledge.md)). `common_responses(*codes)` returns a FastAPI `responses=` map so routers declare their error responses uniformly in OpenAPI; contributors should reach for it rather than rolling their own per-route map.
+Every error is `application/problem+json` with one `ProblemDetails` model (`type`, `title`, `status`, `detail`,
+`instance`, `extensions`; `primer/model/problem_details.py`). `type` is a stable relative URI. `_PRIMER_ERROR_MAP`
+(`errors.py`) maps each `PrimerError` subclass by class and MRO, so a subclass must be listed before its base.
 
-**Pagination + predicates** (`primer/api/pagination.py`). The translation layer is identity over the storage types. `parse_page` accepts `?limit` (default 20, clamped `ge=1, le=200`), `?offset`, and `?cursor`, rejecting offset-plus-cursor with a 400 `BadRequestError`. `parse_order_by` parses repeated `?order_by=field[:asc|desc]` entries. `FindRequest` is the JSON body for `POST /v1/<resource>/find`: `predicate` (a `Predicate` tree, `null` to match all), `page` (offset or cursor, discriminated by `kind`), and `order_by`. A predicate or `order_by` on a secret-bearing field (one whose type tree carries a `SecretStr`, a masked URL or another masking serializer anywhere; see [storage](storage.md)) is refused with a 422 `validation-error` before the query runs, because the stored row holds the secret in clear while the read masks it, so such a query would be an oracle on the hidden value (ticket 01a1212a); `make_crud_router`'s list / find and the bespoke `POST /v1/workspaces/find` and `GET /v1/workspaces` routes call `refuse_secret_fields`, and the storage backends refuse it too as a backstop. A `?cursor` that does not belong to the current request (its seek keys are not exactly the `order_by` keys plus the `id` tiebreaker, or it names another field) is refused like a malformed cursor, a 400 `BadRequestError`.
+| Status | `type` under `/errors/` |
+|---|---|
+| 400 | `bad-request`, `toolset-unreachable` |
+| 401 | `authentication-failed`, `auth-required` |
+| 403 | `forbidden` |
+| 404 | `not-found`, `model-not-found` |
+| 409 | `conflict`, `mcp-sign-in-required`, `workspace-refused` |
+| 413 | `payload-too-large`, `context-overflow-unrecoverable` |
+| 422 | `validation-error`, `unsupported-content`, `dimension-mismatch`, `secret-not-usable` |
+| 429 | `rate-limited` |
+| 500 | `internal` |
+| 502 | `provider-error`, `provider-server-error` |
+| 503 | `service-unavailable`, `machine-offline`, `workspace-unreachable` |
+| 504 | `network-error` |
 
-Internal storage-only model fields are not a REST surface. Pydantic excludes
-them from ordinary dumps and serialization schemas, so response models,
-OpenAPI component names and keys, the workspace tap, tools and manual JSON dumps
-retain their existing public shape. Only `dump_for_storage` includes them.
+- A raw `HTTPException` (every auth refusal, a 404 for an unknown route) renders the same envelope: a string `detail`
+  passes through, a dict `detail` is kept key for key under `extensions` with its message as `detail`, and headers
+  such as `WWW-Authenticate` survive. The one exception is the `/v1/mcp` auth gate, which is raw ASGI and writes its
+  own `{"detail": ...}` body.
+- `extensions.request_id` is set on every envelope.
+- The catch-all handler is registered for status 500, not for `Exception`: Starlette's outermost error middleware
+  reads only status codes.
+- A request-validation 422 lists its errors in `extensions.errors` and **never the failing input**, which can be a
+  credentialed URL or a config with its key. `without_input` (`primer/common/validation_errors.py`) is shared with the
+  system tools, and a static test fails `json.dumps(exc.errors())` anywhere in `primer/`.
+- A stored row that no longer decodes (`RowDecodeError`) is a 500 whose text names the model and the row id only,
+  never stored values.
+- Reads of a session's files (messages, turn log, turn timeline) answer 503 `workspace-unreachable` when the runtime
+  does not answer. A log that was never written is an empty 200, a path that is not a file is 400, and anything else
+  unexpected stays a 500 (`routers/sessions.py`). An outage is logged with its traceback once per workspace and file,
+  then as debug lines, and again every 300 s while it lasts.
 
-**Authentication.** `AuthMiddleware` (`primer/api/middleware/auth.py`) is a pure-ASGI middleware that authenticates both HTTP and WebSocket scopes. It runs the signed `primer_session` cookie path first, then falls back to `Authorization: Bearer <token>` (a sha256 lookup against `ApiToken` storage that rejects missing/revoked/expired rows). On success it populates `request.state.user`, `request.state.principal`, and `request.state.api_token`. The `get_principal` dependency reads `request.state.principal`; `require_auth` raises 401 when no `User` is in scope; `require_auth_ws` is the WebSocket counterpart; `require_scope(scope)` is a dependency factory that enforces bearer-token scopes (cookie sessions bypass because `api_token` is `None`). See section 8 for why this replaced the spec's `X-Primer-Principal` passthrough. `GET /v1/auth/status` also reports how the request is signed in, read from `request.state.actor` (the `Principal` the middleware resolves, `primer/model/principal.py`): `sign_in_method` is `password`, `sso` (with `sign_in_provider`, the OIDC provider's name, or its id when the provider is gone or cannot be read), `api_token` or `auth_disabled`; both are null when signed out. Only an SSO session reads storage for it.
+`common_responses(*codes)` declares a route's error responses in OpenAPI. Use it.
 
-**First registration.** `POST /v1/auth/register` is the first-boot operator account: it answers 409 problem+json (`extensions.error` = `user_already_exists`) as soon as any user exists, and the first account always gets `role=admin` (single-user v1). The check and the insert are not atomic on their own (two concurrent first registrations can both pass the check and both become admin), so the route hashes the password first (the slow work stays out of the critical section), then takes the provider's global lock (`StorageProvider.migration_lock`: the same advisory lock / sidecar flock migrations take, so Postgres and SQLite both serialise it) and re-checks and inserts under it; of two concurrent first registrations exactly one wins and the loser answers the same 409. Only one registration at a time may WAIT on that lock (a Postgres waiter holds a pooled connection while it polls); the rest queue on a per-app gate without a connection. Both waits are bounded by `REGISTRATION_LOCK_WAIT_S` (X3.7): the gate wait (an unbounded `gate.acquire()` would let a held gate park anonymous registrations forever) and the lock wait, and past either bound the call answers the retryable 503 (`registration_busy`). The lock deadline covers the lock WAIT ONLY: once the lock is held, the critical section (the re-check + insert) runs to completion, so a committed insert never answers 503 -- the winner gets its session cookie even if the deadline expired while the insert committed. Pinned by `tests/auth/test_register_race.py`.
+### Request body limit
 
-**Session revocation.** The signed cookie payload carries `ep`, the user's `User.session_epoch` at mint time (`primer/auth/tokens.py`; a legacy cookie without `ep` counts as 0, a malformed one is rejected). The cookie path already re-reads the user on every request, so `AuthMiddleware._try_cookie_auth` compares `payload.epoch` with `user.session_epoch` there and treats a mismatch as no cookie: revocation adds no read and takes effect on the next request, in every process. Three writers bump the epoch and so end every session of the account: `POST /v1/auth/change-password` (which re-issues the caller's cookie at the new epoch), an admin password reset through `PATCH /v1/admin/users/{id}` (`password` or `generate_password`), and `POST /v1/auth/logout-all`. `POST /v1/auth/logout` deliberately clears only the caller's cookie. Bearer tokens are separate and unaffected. Every write to a `User` row from these routes and from login is field-scoped (`primer/auth/user_writes.py`): login stamps only `last_login_at` through `patch_if`, guarded on the password hash it verified and `disabled = false`, and signs the cookie with the epoch the row holds after that write; the other three write only their own fields through `write_user_fields`, a compare-and-set on `session_epoch` (`patch_if_checked` with `raw_generation`) that re-reads and retries when another bump won (8 attempts, then 409). The boot-time admin promotion (`primer/auth/bootstrap_admin.py`) is a one-field `patch_if` of `role` for the same reason, so a rolling deploy cannot undo a concurrent revocation. A login whose account is deleted, disabled or re-passworded while its hash is being verified answers 401. A whole-document `storage.update` of a row read before the argon2 await would put back an epoch a concurrent revocation had moved. `change-password` re-issues a cookie only when the request came in on one (`state.api_token is None`). The per-request check runs when a request is authenticated; a connection that is already OPEN is re-checked by `primer/api/middleware/revalidate.py`. A request that is still running after `auth.revalidate_interval_s` (default 5 s, 0 turns it off) gets a watcher beside it (a short request never does, so it costs no extra read): every interval it re-reads the user, and the API token for a bearer connection, from storage (so it works across API processes with no registry or bus) and ends the connection when the user is gone or disabled, a cookie session's `session_epoch` moved (sign-out-everywhere, a password change, an admin reset), the user's role was weakened (a demoted admin must not keep the authority the connection was gated with; reconnecting re-runs the role gate; a promotion cuts nothing, and a role outside the known ranking counts as weakened), a cookie connection outlived its cookie (the cookie is valid for `session_ttl_days` from when it was signed, and `SessionPayload.issued_at` carries that moment, so a connection opened just before the end does not stay open past it), or a bearer connection's token is gone, revoked or expired. It cancels the downstream app (its `finally` blocks run: the terminal tears its PTY down) and closes properly: a WebSocket with code 4401 `auth_revoked`, an HTTP stream completed rather than left half-written; an app that is still running 5 s after it was cancelled is closed over anyway, and a debug line says so. This covers the terminal WebSocket, the tap SSE stream and the MCP streamable-HTTP GET streams (a mounted app is inside the middleware). The MCP server runs a POST tool call in the session manager's own task group, not in the request's task, so after a revocation the response is cut but a tool call already started keeps running to its end; only the GET streams stop at once. A storage error is tolerated for two consecutive checks and fails closed on the third, but only for what is open-ended (a WebSocket, a GET, HEAD or OPTIONS stream): a POST, PUT, PATCH or DELETE in flight is left to finish, because an outage is when its own write is likeliest to fail by itself. A real revocation (a disabled account, a moved epoch) is not a guess and still cancels a write in flight. The worst case between a change and the close is one interval. The clean end of an HTTP stream holds for a chunked, uncompressed response (the SSE and MCP streams this exists for); a response framed differently, such as one with a declared Content-Length or one a compression layer outside this middleware is framing, may reach the client as a truncated body.
+FastAPI reads a body before any dependency runs, auth included, so `BodySizeLimitMiddleware`
+(`middleware/body_limit.py`) caps it first. A declared `Content-Length` over the cap is 413 before the route runs; a
+chunked body is counted and cut off. `extensions` carries `code=payload_too_large` and `limit_bytes`.
 
-**Sign-in throttle.** `POST /v1/auth/login` counts attempts per `(username, client address)` in `primer/auth/throttle.py` (`LoginThrottle`). When authentication is disabled, every request already runs as the synthetic system admin, so the routes that would mint or revoke signed auth state or a session (`POST /v1/auth/register`, `POST /v1/auth/login`, SSO login, link and callback, and SSO identity unlink) are unavailable: they answer `400` problem+json (`extensions.error` = `auth_disabled`) before provider access, a user lookup, password check, throttle reservation, user or identity read/write, or cookie signing. This mode guard precedes the SSO login/callback browser-redirect adapter because there is no sign-in failure for a login screen to resolve. Only read-only SSO provider discovery and linked-identity listing keep the synthetic-admin behavior of the rest of the API. With authentication enabled, the first five attempts in a row are free; from the fifth on, the next attempt must wait 2, 4, 8, ... seconds (capped at 15 minutes), and an attempt made during the wait is answered `429` problem+json (`extensions.error` = `too_many_attempts`, `extensions.retry_after_seconds`) with a `Retry-After` header, before the account is looked up: the refusal is the same for a real and an invented username, a correct password is refused too, and the refused attempt neither counts nor extends the wait. The attempt is counted when it STARTS (`reserve` never awaits), because the password check is slow and a count taken after it would let a burst of parallel guesses all through. A success forgets the key, a key idle for an hour starts again, and the number of tracked keys is bounded, idle keys leaving first. A refusal is logged once per wait (`LoginThrottle.first_refusal`), not once per refused request. Limits to know: the state is in this process only, so several API replicas (or uvicorn `--workers` above 1) each count on their own and the limit is multiplied until the state is shared; the address is `request.client.host` and never `X-Forwarded-For` (a client writes that), so behind a reverse proxy uvicorn must trust the proxy (`FORWARDED_ALLOW_IPS`) or every client shares the proxy's address and the key degrades to the username alone; and an IPv6 client is keyed on its /64 and an IPv4-mapped one on the IPv4 address. A second budget (`LOGIN_ADDRESS_FREE_ATTEMPTS`, 30) counts the FAILED logins of one address across every username with the same backoff: one address spraying a password over many usernames hits a `429` although every `(username, address)` key was fresh; a success (`LoginThrottle.refund`) and a refusal by the username key give their attempt back, so an office behind one address that signs in correctly never spends it. `change-password` verifies the current password through its own throttle keyed on the user id (not the address), so a stolen session or token is not an unthrottled password oracle. Password work is bounded: every hash and verify of the sign-in routes holds one of `HASH_CONCURRENCY` (4) slots of a per-app `HashGate` on a dedicated 4-thread pool (`primer/auth/passwords.py`; the argon2 parameters are untouched), at most `HASH_MAX_WAITING` (16) more wait, and any further request answers `503` (`extensions.error` = `busy`, `Retry-After: 1`) before anything is hashed, so a login flood with fresh usernames cannot starve the process. Login, register and change-password passwords are at most 4096 characters (`422` above). There is no address-independent per-username ceiling (it would let an attacker keep one account in backoff for everybody). Pinned by `tests/auth/test_login_throttle.py` (through the route) and `tests/auth/test_login_throttle_unit.py` (the arithmetic on a fake clock).
+| Cap | Default | Setting (`PRIMER_LIMITS__...`) |
+|---|---|---|
+| Any route | 32 MiB | `MAX_BODY_BYTES` |
+| Anonymous caller (applied on top of the route's cap) | 1 MiB | `ANONYMOUS_MAX_BODY_BYTES` |
+| `PUT /v1/workspaces/{id}/files` | 128 MiB | `WORKSPACE_FILE_MAX_BODY_BYTES` |
+| Canvas events and ops | 64 KiB and 8 MiB, never above the first row | none |
 
-**Bearer `last_used_at` throttle.** A bearer-authenticated request rewrites `ApiToken.last_used_at` through a fire-and-forget background task, and the write is throttled so a busy token causes at most one UPDATE a minute: the row is only rewritten when `last_used_at` is null or older than 60 seconds, and the middleware keeps in-process per-token-id records of the in-flight write task and of the last attempt, so at most one write per token is in flight per window (a slow store does not accumulate one task per request) and a failing write logs a WARNING with traceback at most once per window (a failure inside the same window logs at debug). The per-token records are bounded (X3.6): a record whose window has closed reads exactly like a missing record, and when more distinct tokens than the cap (1024) have records, the stale ones go first and then the oldest -- the eviction cost is at most one duplicate stamp write, or one duplicate failure WARNING, per evicted token per window, so the memory stays flat while the token population grows. In-flight write records go only once their task completes, and at the cap a token with no write of its own starts none (X3 round 1, B-M2): a store whose writes never return would otherwise keep one in-flight entry per distinct token, and a skipped stamp is best-effort (the next request retries). A write failure never affects the request itself. Pinned by `tests/api/middleware/test_auth_bearer.py`.
+A route may apply a tighter cap of its own (the webhook receiver 1 MB, the collection zip import 32 MiB plus entry and
+inflated-size caps, see [knowledge](../subsystems/knowledge.md)).
 
-**Route surface.** The router modules ship under `primer/api/routers/`: `health`, `workers`, `auth`, `api_tokens`, `providers` (llm / embedding / cross_encoder / toolset / builtin_toolsets), `tools`, `semantic_search`, `web_search`, `web_fetch`, `webhooks`, `compute` (agent / graph), `knowledge` (collection / document), `internal_collections`, `workspaces` (provider / template / workspace / sessions / files / log), `sessions`, `yields`, `tool_approval`, `channels`, `triggers`, `mcp_exposure`, `artifact_storage`, `capabilities`, and the env-gated `_test_endpoints`, plus the shared helpers `_crud`, `_managed`, `_references`, `_cdc_hooks`. Notable non-CRUD shapes: the workspace tap, a read-only SSE stream at `GET /v1/workspaces/{wid}/tap` (optional `?selector=`, resumed from `Last-Event-ID` or `?cursor=`), the per-session turn-log routes (`/v1/sessions/{id}/turn_log`, `/v1/graphs/{gid}/runs/{rid}/turn_log`), the ask_user / tool-approval pending+respond endpoints, the trigger `fire_now` operation endpoint, and the inbound MCP mount at `/v1/mcp`. A handful of UI-driven endpoints were deferred with recorded shapes (section 8): a recent-errors feed under `/v1/health` (no such route yet), out-of-session tool invoke, multipart file upload, and SSE session/worker streams (the session stream has since shipped as the workspace tap).
+### Pagination and predicates
 
-**Generated route tools.** A route that carries immutable `RouteToolMetadata`
-(`primer/api/route_tools.py`) also publishes a generated tool unless its
-declaration says that an existing curated tool owns the operation or that the
-operation is a reviewed human-sign-in skip. The provider id derives from the
-declared resource and the bare tool id from the declared operation; explicit
-overrides are used where those names would collide with a fixed built-in
-provider. Canonicalisation is deterministic and a collision fails app
-construction rather than gaining an order-dependent suffix. `make_crud_router`
-requires an explicit `CrudToolDeclaration` from each caller. That declaration
-names exactly which of create, get, update, delete, list and find are generated;
-the other verbs remain owned by their curated `_crud_tools_for` twins. Agent
-and graph declarations also hold the same `CrudGuards` objects as those curated
-twins, so the manifest and tests can prove the guard contract is shared rather
-than inferred from endpoint names.
+- `parse_page`: `?limit` (default 20, 1 to 200), `?offset`, `?cursor`; offset with cursor is 400. `?order_by=field`
+  or `field:desc` repeats. `POST /v1/<resource>/find` takes a `FindRequest`: `predicate` (null matches all), `page`
+  and `order_by`, the same shapes `Storage[T].find()` takes.
+- A cursor that does not belong to the request (its keys are not the `order_by` keys plus `id`) is 400.
+- A predicate or `order_by` on a secret-bearing field is 422 (`refuse_secret_fields`, and the storage backends as a
+  backstop): the stored row holds the value in clear while reads mask it, so a query on it would reveal it.
+  See [storage](storage.md).
+- Internal storage-only model fields are not part of the REST surface; only `dump_for_storage` includes them.
 
-Raw `Request.json()` and `Request.body()` handlers must declare their body in
-`openapi_extra.requestBody`; otherwise the generated tool has no body argument.
-Use an object schema for JSON argument dictionaries and `string/format: binary`
-with `application/octet-stream` for exact bytes (the tool exposes base64).
-Declaring this metadata leaves the handler's existing auth and validation order
-intact. In particular, signed webhook bytes must never pass through JSON
-re-encoding. Declared query objects with OpenAPI `style: form, explode: true`
-serialize each scalar property as its own query parameter. Ordinary query wire
-names remain reserved even when their argument is omitted or aliased; overlapping
-keys from two maps are rejected before dispatch. Repeated items within one
-array and same-named headers remain valid. Declared header text is encoded as
-raw bytes (Latin-1 where representable, UTF-8 otherwise), preserving ASCII
-signatures while letting handlers refuse malformed non-ASCII signatures.
+### Authentication
 
-The process compiles OpenAPI paths, components and immutable tool blueprints
-once for a stable route contract, after all routers and error handlers are
-installed, and keeps them in a bounded cache. Prefixes, dependencies, schema
-inputs and the unique-id function are part of the cache key. The two house app
-factories also reuse structural route-key parts only for the exact same source
-route and endpoint objects; a fresh closure endpoint always derives its own
-part. Every app decodes fresh mutable tool schemas and receives new Tool
-models, app-bound handlers and providers, so a test app or catalogue consumer
-cannot change another app's dispatch or descriptor state. The process-wide
-latest-snapshot pointer used by catalogue and inventory readers keeps only a
-weak link from each handler to its owning app, so a stopped app remains
-collectable. The resulting snapshot supplies
-per-resource `InternalToolsetProvider`s to the normal `ProviderRegistry`, `ToolCatalog`,
-approval and MCP-exposure paths. It is not rebuilt per call. Generated dispatch
-sends an in-process ASGI request through the complete FastAPI application, so
-body and parameter validation, dependencies, access checks and RFC 7807 error
-handlers are the REST implementations. The ASGI scope is trusted only through a
-private object-identity marker that no header or serialised request can create.
-Beside it, the dispatcher carries the exact `Person` returned by
-`person_for_tool(ctx)`. `AuthMiddleware` re-reads that person's real `User` row
-before dependencies run and refuses a missing, disabled, or role-changed user;
-it installs the exact carried person in `acting_as`. The explicit user-id-less
-`system` person keeps system compatibility even when a generated call crosses
-an auth-enabled app; an unattributed person never gains that identity. There is
-no localhost, cookie, or role-only surrogate. Dispatch has a 30 second bound,
-propagates task cancellation, rejects recursive generated dispatch, caps a
-response at 1 MiB, and writes a bounded audit record without arguments.
+`AuthMiddleware` (`middleware/auth.py`) is pure ASGI, so HTTP and WebSocket share it. It tries the signed
+`primer_session` cookie, then `Authorization: Bearer` (a SHA-256 lookup in `ApiToken` that rejects missing, revoked and
+expired rows), re-reads the user on every request, and treats a disabled user as signed out. It sets `state.user`,
+`principal`, `api_token` and `actor`. It never answers 401 itself; the dependencies do. With auth disabled every request
+runs as a synthetic system admin.
 
-**Originating credential.** The trusted scope also carries the whole
-originating `PrincipalRef`: the call's `ToolContext.initiated_by` when it
-carries one, otherwise the MCP request's live actor, otherwise none.
-`AuthMiddleware` reads that ref beside the carried `Person`: after the owner
-user-row re-read succeeds, an `api_token` origin rebuilds `state.actor` as an
-`api_token` actor (id, display and source from the ref, the role from the
-re-read row), so a call that originated from a bearer token is an `api_token`
-actor everywhere and every route that persists a creator (for example a
-session's `initiated_by`) stores that kind exactly as a direct bearer REST
-call would be recorded; a cookie (user) origin rebuilds the ordinary user
-actor, unchanged. The middleware also publishes `state.originating_credential`
-(the ref's type) for the cookie-only route rules (`require_cookie_session`),
-which refuse a bearer origin on the generated tool path too: a call
-initiated by a bearer token or by an MCP client cannot mint or manage API
-tokens, not even through a session that call created.
+| Dependency (`deps.py`) | Requires |
+|---|---|
+| `require_auth` | any signed-in user, else 401 |
+| `require_user` | role `user` or `admin`, else 403 `forbidden_role` |
+| `require_admin` | role `admin`, else 403 |
+| `require_auth_ws`, `require_user_ws` | WebSocket forms; the handler closes 4401 or 4403 |
+| `require_scope` | a bearer token carries the scope; cookie sessions pass |
+| `require_cookie_session` | no bearer origin, direct or through a generated tool (token management) |
 
-**Path arguments.** Before the in-process request is built, dispatch
-validates every path argument: a value that is empty, `.` or `..`, or that
-contains `/`, is refused with the fixed `route-tool-invalid-path-argument`
-tool error, except for parameters whose route convertor is `path` (Starlette's
-whole-segment convertor, written `{param:path}` in the route template): there `/` is allowed between
-segments, but no segment may be empty, `.` or `..`. The convertor set is
-derived from the raw route template at blueprint build time, because the
-OpenAPI path spelling the blueprints store drops convertors. The refusal
-exists because `quote(..., safe="")` leaves `.` and `..` untouched and a
-request URL is normalized before routing, so an unchecked value would reach a
-DIFFERENT REST operation than the tool names (for example a token id of `..`
-on a revoke-token route re-routed to the delete-user operation), and every
-tool-level control would have judged the named tool instead.
+`GET /v1/auth/status` reports `sign_in_method`: `password`, `sso` (with the provider), `api_token` or `auth_disabled`.
+A cookie from SSO stops working when its provider is disabled or deleted.
 
-Generated dispatch also copies `ToolContext.session_id` into that request's
-private trusted scope. `calling_session_id(request)` in `primer/api/route_tools.py`
-returns the carried string only when the object-identity trust marker matches;
-ordinary HTTP requests, direct tool calls without context and contexts without a session
-return `None`. A path or body `session_id`, a supplied `parent_session_id`, and
-headers cannot select the calling session. The wrapper always overwrites its
-scope slot, including with `None`, while leaving the incoming scope untouched.
-Each call owns its wrapper and scope, so concurrent requests and later calls
-after errors or cancellation do not inherit another caller's session. Recursive
-generated dispatch remains refused by the existing depth guard.
+A bearer request stamps `ApiToken.last_used_at` in a background task, at most once a minute per token, with one write in
+flight per token and at most 1024 tracked tokens. A failed stamp warns once per minute and never fails the request.
 
-The carried ID is internal provenance only. It does not prove that the session
-still exists, is running, has a particular priority or may access a target.
-Any consumer must perform its own current-row authorization and lifecycle
-fencing. No current route changes its authorization or scheduling behavior from
-this field, and no request argument, persisted schema or public response is added.
-Older processes and direct callers require no migration or new argument.
+### First registration
 
-Its private transport advertises ASGI HTTP spec 2.4 so cancellation reaches a
-streaming producer without a legacy disconnect task group's repeated
-cancellation of the producer's own async finalizer. Explicit iterator closure
-and producer shutdown run on their own tasks using the shared shielded-cleanup
-pattern, with a separate one-second wait bound. The transport owns one cancel
-request per dispatch. A per-dispatch context shares the active bounded iterator
-cleanup owners with the transport: if the producer wait expires first, dispatch
-still drains those owners instead of returning before iterator cancellation.
-An iterator that exceeds its close bound is cancelled and receives one further
-bounded settlement interval; one that suppresses cancellation remains referenced
-by the shared background helper, without holding dispatch indefinitely. This
-context is inherited only by that app task and is restored in the caller before
-waiting, so concurrent dispatches do not share cleanup owners. The transport's
-cancel request is independent of the producer's historical cancellation
-counter. Repeated caller cancellation is recorded while waiting with
-`asyncio.wait`, then propagated without cancelling the cleanup task. A primary
-producer/caller failure takes precedence over closure failure; an otherwise
-successful stream with failed closure is still a failure. Bytes sent after a
-terminal response body are ignored, and sending after a transport abort raises
-`OSError` as required by the advertised HTTP spec. A producer exception after a
-response starts, including after middleware terminates partial successful
-bytes, returns the fixed `route-tool-stream-failed` tool error and a
-`stream_failed` audit outcome. Exception details remain only in the private
-cause chain and never enter the tool/MCP response. Fully delivered HTTP errors
-retain their RFC 7807 payload and status.
-Mutating routes are non-interruptible unless their declaration explicitly
-proves otherwise, and their generated tools join the same default
-approval-policy seed as curated writes; reads remain ungated.
+`POST /v1/auth/register` creates the first account, which is always an admin; once any user exists it is 409
+`user_already_exists`. The check and the insert are serialised: the password is hashed first, then
+`StorageProvider.migration_lock` is taken and the check repeated, with only one registration waiting on that lock and
+the rest queued on a per-app gate. Each wait is bounded by `REGISTRATION_LOCK_WAIT_S` (15 s), past which the answer
+is 503 `registration_busy`; once the lock is held the insert runs to completion.
 
-**The Tools Universal M5 coverage contract.** A route whose operation is
-owned by hand-written (curated) tools declares that ownership explicitly
-instead of it being inferred: `RouteToolMetadata` carries
-`curated_tool_ids` (a plural of scoped ids, valid only in the `curated`
-mapping state and `None` for every other state; the empty tuple is refused,
-unlike the zero-argument preview card convention) in the order the tools
-were declared, and `CrudToolDeclaration` carries the `curated_tool_ids` verb
-map (CRUD verb to plural scoped ids; the map and each id tuple are copied
-and frozen at declaration time, and the map's keys plus
-`generated_operations` must cover the six CRUD verbs exactly once, and a
-verb cannot be both). The declared order is never published: the production
-projection exposes only the canonically sorted ids, and the two publication
-sets stay apart by construction (a curated id naming a generated scoped id
-fails the build in `_compile_route_tool_blueprints`). The projection is the
-`coverage_projection` reader: one frozen `OperationCoverage` row per OpenAPI
-operation (identity, `generated` / `curated` / `skip` / `gap` state,
-canonical tool ids, `aggregation_id`, `skip_code`, and the `module:function`
-`route_source`), derived from route metadata plus the compiled generated
-snapshot alone, sorted by (operation id, method, path), deterministic, and
-cached on the app keyed by the snapshot's identity. A `gap` row (no
-generated declaration, no curated annotation and no reviewed skip) is the
-production analogue of the inventory script's strict mode and is pinned
-empty on the current app by the freeze tests: a route added later without an
-annotation fails the freeze instead of drifting silently. Liveness is a
-separate lifespan guard, `validate_curated_route_declarations`, run after
-`app.state.provider_registry` is set: every declared curated id must name a
-live tool of a built-in provider (a toolset an operator switched off by
-design still validates, because the registry's canonical provider map is
-read, not `get_toolset`), an unknown id raises `ConfigError` and fails boot,
-and an app without a registry fails closed. No production module imports the
-inventory script or reads the reviewed manifest JSON: the freeze digests
-(398 operation identities, 481 scoped tool ids, 255 generated declared ids,
-the 135 canonically sorted curated pairs, the 8 reviewed skips and the empty
-aggregation set) and the non-vacuous meta-tool and core-kit prompt budgets
-are pinned against the live inventory in
-`tests/tooling/test_tools_universal_m5_frozen_contract.py` and
-`tests/mcp/test_meta_prompt_budget.py`. The full-lifespan test
-`tests/tooling/test_tools_universal_m5_lifespan.py` checks fixed-provider
-liveness, including a deliberately disabled canvas, and renders reference
-pages from all boot descriptors. The REST / catalogue / MCP
-parity is pinned by the ten representative rows in
-`tests/api/test_tools_universal_m5_parity.py`. Parity preserves the distinct
-surface boundaries: the console catalogue is an authenticated, unfiltered
-picker for built-ins, whereas MCP discovery filters by exposure and role.
-The MCP argument schema may reject an invalid body before REST dispatch,
-and a live approval policy may refuse a tool write that the REST caller can
-perform directly. Neither catalogue presence nor a public REST route grants
-anonymous MCP access.
+### Session revocation
 
-**The console tool coverage catalogue (M6).** `GET /v1/tools/catalogue`
-keeps the existing ordered picker items and capability fields. It adds
-`origin` (`generated`, `curated`, or `user`), the canonical `reference_path`,
-the shipped `default_approval` (`required`, `policy`, or null), and
-`operation` (`operation_id`, `method`, `path`, or null). Curated aliases
-of one REST operation carry the same mapping; curated tools without a
-REST owner and user-defined tools carry null. The frozen 406-operation
-projection originally supplied the mapping. The current projection includes the parked-session priority route.
+The cookie carries `ep`, the user's `session_epoch` when it was signed; a mismatch counts as no cookie, so revocation
+takes effect on the next request in every process. A password change, an admin reset and
+`POST /v1/auth/logout-all` bump the epoch. `POST /v1/auth/logout` only clears the caller's cookie, and bearer tokens
+are unaffected.
 
-The services feature (the `/svc` and `/v1/services` routes and its two curated
-publisher tools) is removed, and the reviewed surface is restamped to the
-service-free universe: 398 operations, 271 paths, 481 reviewed tools, 255
-generated mappings, 135 curated route mappings, eight skips and zero gaps. The
-earlier revisions of this chain (the `parked-session-priority-v1` PUT route and
-`sessions__set_parked_session_priority`, and the model-settings route and
-`llm_providers__get_llm_provider_model_settings`) remain inside the restamped
-universe. The manifest retains the original M0 `base_commit` and
-`reviewed_surface_revision: parked-session-priority-v1` (the last revision
-before this removal). The curated-pair, skip and empty-set digests and the fixed
-prompt byte caps are unchanged by the removal. This inventory does not grant
-execution; the approval gates still apply.
+**Never write a whole `User` row read before an `await`** (the argon2 check): it would put back an epoch that a
+concurrent revocation moved. Sign-in routes write single fields through `primer/auth/user_writes.py`, and an epoch
+bump is a compare-and-set, retried.
 
-The existing built-in item list remains unfiltered by role for picker
-compatibility. New operation mappings for admin REST operations are omitted
-from non-admin items. `admin_operation_keys(app)` derives that visibility
-from mounted dependencies, including nested guards, independently of stricter curated tool roles; it is cached per
-generated snapshot. `skips` contains the visible reviewed skip rows
-(`operation_id`, `method`, `path`, `skip_code`, `reason`). Only admins get
-`coverage_counts` (operations, generated, curated, skip) and per-item
-`exposure` (exposable, reason, currently_allowed, mode); non-admin exposure
-is null. Exposure reads the MCP singleton once and uses the same
-`is_exposable` predicate as the existing availability endpoint, without
-enumerating providers twice. It describes configuration, not a promise
-that a caller can invoke the tool. The default approval is likewise shipped
-policy, not the live ApprovalResolver's decision. Provider concurrency,
-the ten-second enumeration bound and skip-broken-provider behavior remain.
+Connections already open are re-checked by `middleware/revalidate.py`: a request still running after
+`auth.revalidate_interval_s` (default 5 s, 0 turns it off) gets a watcher that re-reads the user (and the token) from
+storage each interval.
+
+- It ends the connection when the user is gone or disabled, the epoch moved, the role was weakened, the cookie's
+  lifetime ran out, or the token is gone, revoked or expired. A WebSocket closes 4401 `auth_revoked`; an HTTP stream
+  is completed; the app is cancelled and given 5 s.
+- A storage error is tolerated twice in a row, then it fails closed for WebSockets and `GET`, `HEAD`, `OPTIONS`
+  streams. A write in flight is left to finish.
+- A tool call that has already started may run to its end after the connection is cut.
+
+### Sign-in throttle
+
+`LoginThrottle` (`primer/auth/throttle.py`) limits `POST /v1/auth/login` per `(username, client address)`. The first
+five attempts in a row are free; after that the next one must wait 2, 4, 8 ... seconds (at most 15 minutes). An
+attempt during the wait is 429 `too_many_attempts` with `Retry-After`, decided before the account is looked up, so it
+reads the same for any username. An attempt counts when it starts, a success forgets the key, and an idle hour resets
+it.
+
+- A second budget counts failed logins per address across all usernames (30 free). No limit is keyed on a username
+  alone, so nobody can lock somebody else's account from elsewhere.
+- `change-password` has its own throttle keyed on the user id.
+- Password hashing runs on a `HashGate` (4 at once, 16 waiting, then 503 `busy`). Passwords are at most 4096
+  characters.
+- The counts are per API process. The address is the connection's peer, never a forwarded header: behind a reverse
+  proxy set `FORWARDED_ALLOW_IPS` so it is the client's. An IPv6 client is keyed on its /64.
+
+With auth disabled, the routes that would mint or revoke sign-in state (register, login, SSO login, link, callback and
+unlink) answer 400 `auth_disabled` before touching anything.
+
+### Browser callbacks and SSO providers
+
+- `GET /v1/auth/sso/{id}/login`, its callback and `GET /v1/toolsets/{id}/oauth/callback` are top-level navigations: a
+  request that accepts `text/html` gets a 303 to the console with a short result code (never the error message), and
+  any other client the JSON or problem document. An SSO link-mode refusal stays JSON. The OAuth callback is public
+  and bound to the browser that started it by a nonce cookie ([mcp-oauth](../subsystems/mcp-oauth.md)).
+- An enabled OIDC provider is a button on the sign-in screen, so the router refuses a dead one: a discovery URL that
+  is not a full http(s) URL is 422 `discovery_url_invalid`, and enabling a provider, or changing an enabled one's URL,
+  fetches the document first (422 `discovery_failed`). A disabled provider saves without a fetch, so an IdP outage
+  never blocks a rename. Documents are cached for up to an hour.
+
+### Other routes
+
+- `GET /v1/workspaces/{wid}/tap`: a read-only SSE stream, resumable from `Last-Event-ID` or `?cursor=`
+  ([sessions](../subsystems/sessions.md)).
+- `GET /v1/health` answers 200 whenever the process serves HTTP. `GET /v1/ready` makes one database round-trip (3 s
+  bound, 503 on failure). No Kubernetes probe uses `/ready`: with one API replica, failing readiness on a database
+  blip would take the service down.
+- `/v1/mcp` (Streamable HTTP): the gate only refuses anonymous callers. The `mcp` scope and the `restricted` floor are
+  checked per call (`invoke_exposed`, `primer/mcp/dispatch.py`). `tools/call` resolves a scoped id through a map cached
+  on `McpExposure.updated_at` (`build_routing_map`), so **a change that makes a new id callable must move that stamp**;
+  validation passes `use_cache=False`.
+
+### Generated route tools
+
+A route that carries `RouteToolMetadata` publishes a tool, unless its declaration says a hand-written (curated) tool
+owns the operation or that it is a reviewed skip (human sign-in). The provider id comes from the resource and the tool
+id from the operation; a collision fails app construction. Mutating generated tools are not interruptible unless
+declared so, and count as writes for the seeded approval policies, which are created switched off.
+
+**Dispatch.** A generated tool sends an in-process ASGI request through the whole app, so validation, dependencies,
+access checks and errors are the REST ones.
+
+- The request is trusted only through a private object marker that no header or serialised request can create.
+- It carries the acting person, whose `User` row is re-read: missing, disabled or role-changed is refused. A call with
+  no person gets no identity.
+- A call initiated by a bearer token or an MCP client stays an `api_token` actor, so it is recorded as one and cannot
+  manage API tokens.
+- A path argument that is empty, `.`, `..` or contains `/` is refused (`route-tool-invalid-path-argument`; only a
+  `{param:path}` segment may contain `/`), so the request reaches the route the tool names.
+- `calling_session_id(request)` gives the calling tool's session, from that trusted scope only, never from the path,
+  body or headers. It is provenance, not authorisation.
+- Bounds: 30 s per dispatch, 1 MiB per response, no recursive dispatch, one audit record without arguments. A stream
+  that fails after it started is `route-tool-stream-failed`, without the exception text.
+
+A handler that reads `Request.json()` or `Request.body()` must declare `openapi_extra.requestBody`, or its tool has no
+body argument (binary uses `string/binary` with `application/octet-stream`, exposed as base64). Signed webhook bytes
+must not be re-encoded as JSON.
+
+The blueprints are compiled once per route contract and cached; each app gets its own fresh tool objects, so one app
+cannot change another's.
+
+**Coverage.** `coverage_projection(app)` classifies every OpenAPI operation as `generated`, `curated`, `skip` or `gap`.
+`tests/tooling/test_tools_universal_m5_frozen_contract.py` pins no gaps and the exact counts, so a new route needs a
+declaration and a restamp. At boot `validate_curated_route_declarations` (after `app.state.provider_registry` is set)
+refuses a curated id that names no live built-in tool.
+
+**Catalogue.** `GET /v1/tools/catalogue` lists every reachable tool with `origin`, `reference_path`,
+`default_approval` and `operation`, plus the reviewed `skips`. Items are not filtered by role (it is a picker), but
+admin operation mappings are hidden from non-admins, and only admins get `coverage_counts` and per-tool `exposure`.
+A provider that does not enumerate within 10 s is skipped.
 
 ## 4. How to add a new implementation
 
-Most persisted entities get a router from `make_crud_router` (`primer/api/routers/_crud.py`) rather than hand-written handlers. To add a new entity surface:
+Most stored entities get their routes from `make_crud_router` (`routers/_crud.py`).
 
-1. Define the persisted Pydantic model (an `Identifiable` subclass) and a per-model `Storage[T]` dependency in `primer/api/deps.py` (one of the `get_<model>_storage` helpers).
-2. Call `make_crud_router(model_cls=..., storage_dep=..., plural="...", tag="...")`. This yields the six standard shapes: `POST /v1/<plural>` (201), `GET /v1/<plural>/{id}` (404 on miss), `PUT /v1/<plural>/{id}` (body id must match path id), `DELETE /v1/<plural>/{id}`, `GET /v1/<plural>` (paginated list), and `POST /v1/<plural>/find` (predicate body).
-3. Opt into the factory's declarative extensions instead of hand-wiring hooks:
-   - `scope_field` + `parent_path_segment` mount a scoped variant at `/v1/{parent}/{parent_id}/{plural}` that pins the scope field from the path (no router uses it today; its one consumer, the channel association entities under `/v1/workspaces/{wid}/channel_associations`, was removed when the association became a workspace field, the reply binding). The two params must be set together.
-   - `managed_by_field` auto-wires three guards: 422 on CREATE if the body sets the field, 409 on UPDATE/DELETE if the existing row is owned (used by the events router via `managed_by_field="managed_by"`).
-   - `references=[ReferenceCheck(...)]` (`primer/api/routers/_references.py`) builds a pre-delete hook that answers 409 `ConflictError` (`in_use_by: 1 <child_kind>(s) reference '<id>' (first: '<child id>')`) when a delete would orphan children. A reference the field query cannot express sets `lookup=` (a session counts only while it is not ended; an agent is named inside a graph's `nodes` list, an array of objects the predicate language cannot match into). What blocks an agent's and a graph's delete is declared once in `primer/storage/references.py` (`AGENT_REFERENCES`, `GRAPH_REFERENCES`: graphs, live sessions, trigger subscriptions), and both the routers (`ReferenceCheck.from_spec`) and the system delete tools (`ToolReference.from_spec`) are built from it, so the route and the tool cannot disagree about what blocks. A DISABLED subscription blocks too (the block is on the reference, not on whether it would fire). The graph walk goes by `CursorPage`, so a graph deleted between two pages cannot move a row across the boundary, and a graph row the model cannot decode does not fail every delete: the walk steps through that page one row at a time and returns an `UnreadableRow` as the blocker (logged with its traceback), named by the readable graph before it because the typed storage API has no id to give for a row it cannot decode. Only a `ValidationError`, a `JSONDecodeError` or a `TypeError` raised under the backend's row decoder (`_from_row`) counts as an unreadable row; any other error from the storage call propagates. **Repairing one:** a corrupt graph row blocks EVERY agent and graph delete, the typed API cannot read it (so `GET` and `DELETE /v1/graphs/{id}` cannot reach it, and a list page that holds it fails), and removing it needs a direct database edit until an admin repair route exists (ticket 01a11aa7-a6df-7f43-8b81-2fc2271674ce). The rows live in the table `graph` (columns `id`, `data`) on SQLite and in `"<schema>"."graph"` on PostgreSQL, where `<schema>` is the storage provider's `db_schema` (default `public`); the statements below are written for SQLite, so on PostgreSQL write `FROM "public"."graph"` (or your schema) in each of them. The refusal reads `unreadable graph row after g-2` (or `that comes first`), and the server logs a warning `references: a graph row (after g-2) cannot be decoded; it blocks the delete of '<id>' until it is fixed or removed` with the traceback, so grep the log for `cannot be decoded`. The corrupt row is the first one after that id in id order: `SELECT id, data FROM graph WHERE id > 'g-2' ORDER BY id LIMIT 1;` (for `that comes first`: `SELECT id, data FROM graph ORDER BY id LIMIT 1;`). Repair its `data` JSON, or `DELETE FROM graph WHERE id = '<that id>';`, and the deletes work again; a second corrupt row shows up the same way, one at a time. `tests/storage/test_references_graph_walk.py` runs this SQL against a planted row. Not covered, on purpose: the check is not atomic with the delete (TOCTOU), so a graph, session or subscription created between the lookup and the delete is not seen, as with every reference block here; a session that ended while bound to a since-deleted agent or graph can be re-opened by `reset_session` (ENDED to CREATED; `POST .../resume` answers 409 for an ended session) and then fails at its next turn. The agent named by `SystemState.default_agent_id` (the one a session created without a binding runs) is refused the same way, except the seeded `primer`: the setting is a `system_state` column read through `get_system_state`, not a `Storage` row, so it is not one of `AGENT_REFERENCES`; the agent router's `on_pre_delete` hook (after its reference blocks) and `CrudGuards.delete_blockers` (after the tool's) both call `default_agent_refusal` in `primer/storage/references.py`. The primer stays deletable because it is the default on every install and the setup note (`delete_agent`) says deleting it is allowed. No route or tool sets the default and the seed pass re-stamps it to the primer, so another agent is the default only if it was written to the database directly; the refusal is for that state, and it names the one way out: `POST /v1/setup/seed` (or a server restart) re-stamps the default to the primer (the seed pass does nothing while no model profile exists), after which the delete goes through. Saying "point the default at another agent" there would send the caller to a step no route or tool offers (`tests/api/test_agent_default_delete.py` follows the reset end to end).
-   - `cdc_kind` registers the kind in the central `_CDC_KINDS` registry (`primer/api/routers/_cdc_hooks.py`) and auto-wires the CDC create/update/delete hooks ahead of any user hooks.
-   - `tool_declaration=CrudToolDeclaration(...)` declares generated-tool
-     ownership for all six CRUD operations. List every generated verb
-     explicitly, and name every curated verb and its scoped ids in
-     `curated_tool_ids`; those two sets must cover all six verbs without
-     overlap. Reuse the
-     resource's existing `CrudGuards` object where one exists. A bespoke route
-     uses `@route_tool(...)` instead. Human sign-in routes use the explicit
-     `mapping_state="skip"` form and a stable `skip_code`; do not leave an
-     undecorated gap or infer publication from a function name.
-4. For pre-write validation beyond the declarative knobs, supply the composable hooks: `on_pre_create`, `on_pre_update`, `on_pre_delete`, `on_pre_delete_id` (fires before the storage lookup, for reserved-id 403 guards regardless of storage state), and the post-mutate `on_create` / `on_update` / `on_delete` (used by provider routers to invalidate cached adapters). Auto-wired guards always run before user-supplied hooks, which is what makes a router's reference/managed/CDC enforcement structurally impossible to silently disable. Provider-shaped entities with `SecretStr` fields wire `preserve_masked_secrets_on_update` as their `on_pre_update`: GET serves every secret masked (`**********` plus the last four characters) and PUT is a full replace, so a client that writes a row back unchanged would otherwise store the mask as the credential. A plain `SecretStr` with no custom serializer (a channel provider's tokens) is served as the bare mask `**********`, with no tail, and the channel provider router's `on_pre_update` restores first and validates after (`preserve_masked_secrets`, then `check_channel_provider_secrets` in `primer/channel/checks.py`): its token validators let the bare mask through so that the stored token can be put back, and a secret that is still a mask after the restore, or a restored token that breaks its platform's rule, is a 422 at `body.config.<field>`. The system toolset's generic `update_*` tools (`primer/toolset/_system_crud.py`) call the same pure helper, `primer.model.common.preserve_masked_secrets`, for every entity (a no-op where there are no secrets), so an agent's read-then-write cannot destroy a stored key; a secret it really changed still replaces the stored one. Restoring a mask is only safe while the row still points where it did, so the helper restores a secret only for the origin (scheme, host and port, or `hostname` and `port`) it was stored for and REFUSES a served mask under another origin with a 422 for every caller, an admin included (`api_key: re-enter the secret: the stored one is kept only for the same origin (scheme, host and port)`; an admin-started agent run is an admin caller, see [model-providers](../subsystems/model-providers.md)). For an existing OAuth toolset, an update that changes the URL or any OAuth setting is admin-only (`toolset_admin_reason`), and an accepted change removes the shared sign-in. This is separate from the origin guard: every caller still re-enters a masked secret before moving its endpoint, while a real typed secret can make the move safe but cannot make it non-admin. `make_crud_router` calls `refuse_served_masks` on every create before `on_pre_create` (the hand-written creates call it too: the workspaces toolset's handler): a POST body that carries a served mask (the copy-a-row move) is a 422, since a create has nothing stored to restore it from.
-5. Mount the router in `_mount_routers` (`primer/api/app.py`) with `dependencies=[Depends(require_auth)]`. Declare error responses with `common_responses(...)` so OpenAPI shows the ProblemDetails schema per code.
+1. Define the `Identifiable` model and its `Storage[T]` dependency in `deps.py`.
+2. Call `make_crud_router(model_cls=..., storage_dep=..., plural=..., tag=...)`: create (201), get, put (body id must
+   match), delete (204), list and find.
+3. Use the declarative options instead of hooks:
 
-The system toolset's generic `create_` / `update_` / `delete_<entity>` tools carry the same guards, declared per entity as a `CrudGuards` (`primer/toolset/_system_guards.py`, applied in `_crud_tools_for`) and answering with the same classes of error: `bad-request` for a body that sets the managed field, `conflict` for creating a reserved id, for a managed row, and for a row another entity still references, `forbidden` for deleting a reserved id (checked before the row lookup, as `on_pre_delete_id`) and for updating a reserved workspace provider or template. The reference query (`primer/storage/references.py`) and the reserved toolset row ids (`RESERVED_TOOLSET_ROW_IDS`: every built-in provider the registry answers before it reads storage, plus the tool-manager scope ids `external`, `workspace`, `workspace_ext` and `client`) are single definitions the router and the tools both use; a stored row under one of those ids would be a ghost that `GET /v1/toolsets` lists and nothing runs. The `crud` (builder) toolset re-homes the agent and graph create and update tools from the same factory and passes the same `AGENT_GUARDS` / `GRAPH_GUARDS` declarations the system toolset's table uses; the factory's default is no guards, so every caller has to pass them, and a structural test requires `guards=` on every call of `_crud_tools_for`. The workspaces toolset's provider and template tools take the same `CrudGuards`; templates are deliberately not reference-guarded, as in REST (each Workspace stores the full template snapshot it consumed at materialisation). One check is stricter than REST: a tool update that sets the managed field on a row that has none is refused. `update_model_profile` and `delete_model_profile` drop the cached aggregated LLM, as the model-profile router does. The routers' pre-create / pre-update validators are mirrored too (the paragraph after next).
+| Option | What it adds |
+|---|---|
+| `managed_by_field` | 422 when a create sets the field, 409 on update or delete of a managed row |
+| `references` | 409 before deleting a row that others still name |
+| `cdc_kind` | storage emits create, update and delete events (the system collection follows them) |
+| `scope_field` with `parent_path_segment` | routes nested under a parent (unused today) |
+| `owned`, `grantable`, `row_guard`, `list_filter` | per-row access ([access-control](access-control.md)) |
+| `tool_declaration` | which of the six verbs are generated and which curated tools own the rest |
 
-Channel and channel-provider mutations through REST or system tools publish a post-commit invalidation hint. Registries reconcile from storage after hints and periodically. The API process that owns inbound events opens listeners for rooms where messages may start sessions and for rooms with stored reply routes. See [channels](../subsystems/channels.md) for failover and retry behavior.
+4. Add `on_pre_create` / `on_pre_update` / `on_pre_delete` / `on_pre_delete_id` (runs before the lookup, for reserved
+   ids) or post-write hooks. **The automatic guards run first**, so a router that opted in cannot lose them.
+5. Mount it in `_mount_routers` (`_app_routes.py`) with `require_user` (a feature) or `require_admin` (provider and
+   system configuration), and declare errors with `common_responses`.
 
-The artifact-storage provider also supports cross-process invalidation. `ArtifactStorageRegistry.invalidate` publishes on the `artifact_storage_provider` topic (`InvalidationTopic.ARTIFACT_STORAGE_PROVIDER`) once the lifespan has called `bind_invalidation_bus`, and every process, the publisher included, drops its own cached store from its subscription; a reconnect of the subscription flushes the whole cache without closing the stores, and a `get_provider` that was building its store while an eviction or a flush landed does not cache what it built. The REST hooks and the `update_` / `delete_artifact_storage_provider` tools both call it (`build_system_toolset` takes the registry), so an edit made in a worker reaches the API process, and those two descriptors carry no restart caveat. The active-store setting is not cached, so the topic carries provider-row evictions only.
+Hand-write a router for anything that is not CRUD, reusing `parse_page`, `FindRequest`, `common_responses` and the
+`Q[Model]` predicate builder (`primer/storage/q.py`).
 
-**The reserved artifact provider stays the database backend (ticket 01a1226f).** `artifact-storage-default` is the database fallback: the routing store reads every artifact without an `ArtifactLocation` row directly from the database. New artifacts may be sent elsewhere by selecting another provider through `PUT /v1/artifact_storage_active_config` or `system::set_active_artifact_store`, but changing the reserved row's `provider` would make the fallback lie once other backends are buildable. `check_artifact_provider_write(entity)` (`primer/artifact/checks.py`) therefore requires that row to remain `db`; the REST create and update hooks answer 422 with `error: artifact_default_must_be_db`, `field: provider`, and the system tools answer `type=validation-error`. A default already changed outside these surfaces can be repaired by writing it back to `db`, a missing default can be recreated only as `db`, and every other provider row may name any backend. `DEFAULT_ARTIFACT_PROVIDER_ID` is defined in `primer/model/providers/artifact.py` and re-exported by `primer/artifact/factory.py` and `primer/api/registries/artifact_storage_registry.py`, because `primer.artifact` must not import `primer.api`: the system toolset imports the check at module level and `primer.api` imports the system toolset, so either import order would otherwise form a cycle (`tests/artifact/test_checks.py` pins both orders in fresh interpreters).
+**A 204 has no body.** Return `Response(status_code=204)`, never `JSONResponse(status_code=204, content=None)`: the
+latter writes `null`, which errors in uvicorn and breaks the keep-alive connection. A test fails the pattern anywhere
+in `primer/`.
 
-The routers' pre-write validators are shared functions over `(entity, storage_provider)` that raise `EntityCheckError` (`primer/common/entity_checks.py`; `kind` `conflict`, `validation` or `forbidden` (a field the platform owns; REST 403, tool `forbidden`: `primer/knowledge/checks.py` refuses a client that sets or changes `Collection.system`), with the stable `code`, the `field` and any `extra`): `primer/agent/approval_checks.py` (a tool-approval policy: one per `(toolset_id, tool_name)`, where a retired `_system`-style id and its current id are one toolset, Rego must compile, an LLM judge names a stored provider and a model it publishes), `primer/toolset/toolset_checks.py` (a python toolset's source must register, and `source_version` is server-owned: bumped when the source changes, kept when it does not, whatever the caller sends), `primer/model_profile/checks.py` (a single profile's provider exists; an aggregate names two or more distinct, existing, single members and not itself; a member cannot become an aggregate while another aggregate lists it) and `primer/channel/checks.py` (on create the provider exists, the channel declares that provider's platform, and `(provider_id, external_id)` is unique; on update the provider exists, the platform still matches, and no OTHER channel holds the pair, the row's own id being ignored). `primer/knowledge/checks.py` also validates new graph and collection ids on create (`check_graph_id`, `check_collection_id`): a new Graph or Collection `id` must match `[a-z0-9._-]+` and not be `.` or `..` (422 `RequestValidationError` at `body.id` with `type` `graph_id_invalid` or `collection_id_invalid` on REST, and `type=validation-error` from the system `create_graph` / `create_collection` tools and the `crud` `create_graph`; the `crud` toolset has no collection tools; checked on create only so older rows remain editable). A new Collection `id` may also not be one the platform reserves: any id that starts with `_internal_` (`RESERVED_COLLECTION_ID_PREFIX`, the internal collections) or the platform wiki's id `system` (`SYSTEM_COLLECTION_ID`) is refused with a 422 at `body.id` whose `type` is `collection_id_reserved` (`type=validation-error` naming `id` from `create_collection`, and so from `system__call_tool` and MCP `tools/call`), ticket 01a16cad. The platform writes those rows straight to storage, so the boot never meets the check; ids are immutable, so an update cannot plant one; a row an older install already stores under a reserved id stays readable and editable. `primer/agent/agent_checks.py` is the same shape for an agent (finding A-09): `model.profile_id` must name a stored ModelProfile (422 `model_profile_not_found`, field `model.profile_id`) and every toolset its `tools` name must resolve (422 `toolset_not_found`, field `tools`, every missing id named once and sorted). Before those two, a NEW agent's id must match `AGENT_ID_PATTERN` (`^(?!.*__)[a-z0-9][a-z0-9_-]{0,62}$`: the characters a URL path needs, and no two underscores in a row, because that separator scopes tool ids (`<toolset>__<tool>`) and a REST-created `acme__assistant` would be indistinguishable from the tool `assistant` of toolset `acme`; checked on create only, since an id is immutable, an older deployment may hold ids that break it, and the seeded agents are written straight to storage, so they are not subject to it) and its description must not be blank (on create, and on an update that MAKES it blank; an agent already blank can still be edited). These two are about a field of the body, so `_agent_check_as_rest_error` answers them with a `RequestValidationError` at `body.id` / `body.description` whose `type` is `agent_id_invalid` / `agent_description_blank` (`AGENT_FIELD_CODES`), the shape the console's `fieldErrors` reads, instead of the `{error, field, message}` 422; the id is reported before the description and both before the references (ticket 01a11c1c). The tools' create and update descriptors carry `AGENT_WRITE_NOTE`, and `tests/ui/test_agent_form_validation.py` fails when the console form's regex and `AGENT_ID_PATTERN` differ. A tool id's toolset is the part before its last `__`, a tool id with no `__` is its own toolset here and in `/status` (but `primer/worker/_toolset_ids.py` `_toolset_ids_from_scoped` skips a bare id when the runtime resolves an agent's toolsets, so it never provides a tool: create and runtime judge it differently), and a toolset resolves when it is a built-in (`RESERVED_TOOLSET_IDS`, after a retired `_system`-style id is mapped by `canonical_toolset_id`) or a stored Toolset row (`search` is a stored row, not a built-in). An update refuses only a reference it ADDS, so an agent whose toolset or profile was deleted later can still be edited. The agent router (`compute.py` hooks re-raising the `{error, field, message}` 422 the profile and channel routers use for the two REFERENCE codes; the id and description rules answer a request-validation 422, below), the system `create_agent` / `update_agent` tools and the builder's `crud` toolset all run it, and `GET /v1/agents/{id}/status` resolves toolsets through the same `missing_toolset_ids`, so the two cannot disagree about what dangles (it used to flag a retired alias such as `_system__x` as a missing toolset). The provider behind a profile is not checked: a profile cannot be created without one, and a provider deleted later is what `/status` flags. The router hook keeps its name and re-raises EXACTLY the exception it always raised (a `ConflictError`, a `RequestValidationError` with the `body.<field>` loc the console reads, or an `HTTPException(422)`), so the REST wire bodies of the moved checks are unchanged by construction. The channel platform rule and the channel router's pre-update hook are the exception: they are NEW REST behaviour, answering 422 (the detail names both platforms) when a create or a PUT declares another platform than its provider's, and when a PUT names a provider that does not exist, and a PUT onto ANOTHER channel's `(provider_id, external_id)` pair now answers 409 (the detail names the holder), where it answered 200 and left two rows on one pair (create always answered 409; two rows on a pair break inbound routing: events are dispatched by external id through a per-connection dict, the last adapter to initialise takes the key, and closing either adapter drops it). `_crud_tools_for` takes `pre_create` / `pre_update` hooks that run the same functions after the guards and the masked-secret restore and before the write, and answers `conflict` or `validation-error` naming the field. One difference is deliberate: the tool does not run the toolset router's reachability probe for http / sse MCP toolsets (an 8 s outbound call, which the router itself skips under `?allow_unreachable`, together with the python check), because a tool runs inside an agent turn; the tool has no `allow_unreachable` argument and always validates a python source.
+### Masked secrets
 
-For surfaces that are not plain CRUD (WebSocket streams, operation endpoints, predicate-heavy lists like `sessions`), hand-write the router and reuse the shared pieces (`parse_page`, `FindRequest`, `common_responses`, the `Q[ModelT]` type-safe predicate builder in `primer/storage/q.py`).
+A `GET` serves secrets masked and `PUT` replaces the row, so a client writing a row back unchanged would store the
+mask.
 
-**A 204 has no body (ticket 01a12350-941b).** A route that answers 204 returns `Response(status_code=204)` (or declares `status_code=204` on the route and returns nothing, which is what `make_crud_router`'s delete does), never `JSONResponse(status_code=204, content=None)`: starlette renders `None` as the four bytes `null` and gives a 204 no `content-length`, so uvicorn expects zero body bytes and raises `Response content longer than Content-Length`, an ERROR logged for every such delete, and the keep-alive connection breaks for the client's next request. The client already has the 204, so a status assertion cannot see it. `tests/api/test_delete_routes_answer_an_empty_204.py` asserts the empty body of the five routes that did it (the trigger and subscription deletes, the API token revoke, the admin revoke of a user's token, the SSO identity unlink) and fails on any `JSONResponse(..., status_code=204)` found in `primer/`.
+- A provider-shaped router wires `preserve_masked_secrets_on_update`; the system `update_*` tools call the same
+  `preserve_masked_secrets`.
+- A mask is restored only for the same origin (scheme, host, port). A served mask sent with another origin is 422 for
+  every caller, admins included: re-enter the secret.
+- A create that carries a served mask is 422 (`refuse_served_masks`); a create has nothing to restore from.
+- A channel provider's router restores first and validates after, so a stored token passes its token rule.
+- Some toolset writes are admin only (`toolset_admin_reason`), and an accepted change of an OAuth toolset's URL or
+  OAuth settings removes the shared sign-in.
+
+### Deletes blocked by references
+
+The query for what blocks an agent's or a graph's delete is declared once in `primer/storage/references.py`
+(`AGENT_REFERENCES`, `GRAPH_REFERENCES`: graphs, live sessions, trigger subscriptions, disabled ones too), and both
+the routes and the system delete tools are built from it.
+
+- The check is not atomic with the delete.
+- The agent named by `SystemState.default_agent_id` cannot be deleted unless it is the seeded `primer`;
+  `POST /v1/setup/seed` or a restart re-stamps the default.
+- A graph row the model cannot decode blocks **every** agent and graph delete, and no API can read it. The log warns
+  `references: a graph row (after g-2) cannot be decoded`; the corrupt row is the first after that id in id order, in
+  table `graph` (columns `id`, `data`). Repair or delete it in the database
+  (`tests/storage/test_references_graph_walk.py` holds the SQL).
+
+### Tools and routes share the write checks
+
+The system toolset's generic `create_`, `update_` and `delete_` tools carry the same guards as the routes
+(`CrudGuards`, `primer/toolset/_system_guards.py`), and the `crud` toolset reuses the same factory and declarations;
+the factory's default is no guards, and a test requires `guards=` on every call. Reserved ids
+(`RESERVED_TOOLSET_ROW_IDS`) are one definition for both. A tool update that sets the managed field on a row that has
+none is refused, which is stricter than REST.
+
+Field rules are functions that raise `EntityCheckError` (`primer/common/entity_checks.py`), run by the router hooks
+and by the tools:
+
+| Module | Rules |
+|---|---|
+| `agent/approval_checks.py` | one policy per `(toolset_id, tool_name)`; Rego compiles; an LLM judge names a stored provider and a model it publishes |
+| `toolset/toolset_checks.py` | python source must register; `source_version` is server-owned |
+| `model_profile/checks.py` | the provider exists; an aggregate names two or more existing single profiles; a member cannot become an aggregate |
+| `channel/checks.py` | the provider exists, the platform matches, and `(provider_id, external_id)` is unique |
+| `knowledge/checks.py` | `Collection.system` is platform-owned (403); a new graph or collection id is `[a-z0-9._-]+`, not `.` or `..`; new collection ids may not start `_internal_` or be `system` |
+| `agent/agent_checks.py` | a new id matches `AGENT_ID_PATTERN`; the description is not blank; the profile and toolsets exist (an update refuses only a reference it adds) |
+| `artifact/checks.py` | `artifact-storage-default` stays `db` |
+
+- Id rules apply on create only, so older rows stay editable. The platform writes its own reserved rows straight to
+  storage.
+- Agent id and description answer a request-validation 422 at `body.id` or `body.description`
+  (`agent_id_invalid`, `agent_description_blank`), which the console form reads; a missing profile or toolset answers
+  422 `{error, field, message}`.
+- `artifact-storage-default` must stay the database backend because every artifact without a location row is read from
+  the database: the 422 carries `error: artifact_default_must_be_db`, `field: provider`, and the tools answer
+  `validation-error`.
+- The toolset router's reachability probe for HTTP and SSE MCP toolsets is not run by the tools.
 
 ## 5. Existing implementations
 
-The factory and the foundation are consumed by these representative routers (full list in section 3):
-
-- **CRUD-factory routers**: providers (llm / embedding / cross_encoder / toolset), `compute` (agent / graph with `managed_by_field` + `cdc_kind`), `knowledge` (collection / document), `semantic_search`, `web_search`, `channels` (provider / channel; the old association entities were removed - a workspace's outbound binding is now the `reply_binding` field, set via the channel binding tools), `tool_approval` policies, `api_tokens`, and `mcp_exposure`. These declare reference checks and managed-by guards through the factory parameters rather than bespoke handlers.
-- **Hand-written routers**: `capabilities` (`GET /v1/capabilities`: which optional extras this deployment has, computed live from importability rather than recorded, so a pip install plus restart is reflected without bookkeeping; see [subsystems/modularity.md](../subsystems/modularity.md)), `health` (liveness plus inline scheduler/worker-pool metric snapshots), `sessions` (still hand-rolls workspace-scoped predicates and the WebSocket stream rather than `scope_field`), `yields` and `tool_approval` (ask_user / approval pending+respond, cancel), `triggers` (CRUD plus `fire_now` and subscriptions), `workers` (list plus drain), and the turn-log routes on `sessions` and `compute`.
-- **OIDC provider checks** (`/v1/admin/oidc-providers`, `primer/api/routers/oidc_providers.py`): every enabled provider is a "Sign in with ..." button on the signed-out login screen, whose login start fetches the discovery document on every sign-in, so the router refuses what would put a dead button there. A discovery URL must be a full http(s) URL (422 `discovery_url_invalid`, checked on every save, no network; the URL is trimmed and stored trimmed, and the malformed ones that `urlsplit` alone lets through are refused the same way, not as a 500: a bracketed host such as `https://[idp.example.com/x`, a port that is not a number or is out of range such as `:abc` or `:80:90` (`urlsplit` only fails when `.port` is read), and a space or control character inside the URL); a provider that is enabled on create, being enabled, or enabled with a changed URL has its document fetched and parsed through `primer.auth.oidc.discover` (422 `discovery_failed`, nothing stored). `oidc.discover`, `fetch_jwks` and `exchange_code` turn any URL httpx cannot even build a request for (`httpx.InvalidURL`, which is not an `HTTPError`, and the `idna.IDNAError` a host such as `xn--` raises) into an `OidcError`, so a URL that passes the shape check but cannot be encoded is a 422 `discovery_failed` on the router and, in the login flow, the answer every other `OidcError` gets (502 `provider_unreachable` on the login start, 400 `sso_validation_failed` on the callback), never a 500; the IdP's own `jwks_uri` and `token_endpoint` take the same path. That function caches a document per URL for up to an hour, process-wide, so the check is "answered live or within the last hour": an IdP that answered a minute ago still counts, and re-enabling a provider inside that window does not reach the IdP again. A disabled provider saves without any network call, and an unrelated edit to an enabled one does not refetch, so an IdP outage never blocks a rename. `tests/api/test_oidc_provider_discovery_check.py` starts every test from an empty cache and clears it between the create and update steps of the tests that depend on whether a save reaches the IdP; without that, a refetch would be answered from the cache the create step filled.
-- **Reserved-id guards**: provider routers compose reserved-id create/delete guards (`_make_reserved_create_guard` / `_make_reserved_delete_guard` with `on_pre_delete_id`) so the auto-bootstrap rows (`huggingface` embedder, `lance` SSP, `huggingface-ce` cross-encoder, `local` workspace provider) reject POST 409 / DELETE 403.
+- **CRUD factory:** LLM, embedding, cross-encoder and toolset providers, model profiles, agents and graphs,
+  collections and documents, semantic search, web search and fetch, speech, artifact storage, channels and channel
+  providers, tool approval policies, events, secrets, OIDC providers, workspaces.
+- **Hand-written:** auth, sessions, yields and waits, triggers, workers, capabilities (computed from what is
+  importable), health, the tap, turn logs.
+- **Reserved-id guards:** the auto-bootstrapped provider rows reject create with 409 and delete with 403
+  ([auto-bootstrap](auto-bootstrap.md)).
+- **Cross-process invalidation:** provider and channel edits publish a hint after commit, and each process drops its
+  cached adapters ([channels](../subsystems/channels.md), [artifact-storage](../subsystems/artifact-storage.md)).
 
 ## 6. Wiring
 
-`create_app` installs middleware and mounts routers in a fixed order; the lifespan handler then builds the runtime. The middleware is installed in this order, each later one wrapping the earlier (so `AuthMiddleware` is outermost and gzip innermost): `_GZipExceptMcp` (gzip with a `/v1/mcp` bypass to preserve SSE chunking), `BodySizeLimitMiddleware` (inside the header and request-id middleware so its 413 carries both), security headers, the `/console/*`-scoped CSP, request-id, then `AuthMiddleware`. After middleware, `_mount_routers` includes the routers under `/v1` (gated by the role dependencies, `require_user` for features and `require_admin` for system configuration, except `health`, `auth/*` and the two public reads of `workers` (`GET /v1/workers`, `GET /v1/workers/stats`, kept public for liveness probes); the global-settings routers (the web search / web fetch, speech and artifact-storage providers and their active configs, the canvas settings, and the MCP exposure singleton) are split by verb with `read_write_routers` (`primer/api/routers/_crud.py`): their read parts mount at the user tier (restricted users still get nothing) with every secret masked by the models' `SecretStr` serialization (fully, with URL userinfo stripped, for a non-admin: `serve_global_settings`), and their write parts (create / update / delete, `POST .../find`, the `_test` probes, the active-config and canvas and exposure `PUT`s) stay at the admin tier (ACL-P4 Task 9), and so does `GET /v1/mcp_exposure/available` (exposure administration: it lists and contacts every toolset row, so it is not a global setting); `POST /v1/workers/{id}/drain`, `POST /v1/workers/purge_dead` and `DELETE /v1/workers/{id}` are admin-only (A-01: they were `require_auth`, so a restricted user could drain a worker); in `RuntimeMode.WORKER` only those three groups mount). The session canvas's frame routes mount OUTSIDE `/v1` with no auth dependency, and never in `RuntimeMode.WORKER` (pivot P5, `canvas_public_router` in `primer/api/routers/canvas.py`): `GET /canvas/frame`, the static frame shell with its own CSP (`sandbox allow-scripts allow-forms`, `frame-ancestors 'self'`; the canvas's only script control), `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer` and a year's cache for the current version (`no-store` for any other), and `GET /canvas/sessions/{sid}/files/{token}`, a workspace file a canvas shows, by a signed capability URL (every refusal the same 404, `Cross-Origin-Resource-Policy: cross-origin`, a `sandbox` CSP). A token carries the start of its 5-minute window, so the URLs of one file minted in one window are one URL and the browser's cache hits; it is honoured 900 s from that start, so a URL lives 600 to 900 s after it is minted, and the file is cached no longer than its URL has left. The console's navigation of its iframe to `/canvas/frame` is same-site and carries the Lax session cookie, which these routes ignore; the requests made from the sandboxed frame (an opaque origin) carry no cookie, which is why a file URL is its own credential, and the log masks its token as it masks a webhook's. Both set their own headers, which the security-headers middleware's `setdefault` keeps; on an install without `ui/` the frame route answers 404 and the canvas read's `frame_url` is null. The canvas event and ops routes carry their own body caps in `BodySizeLimitMiddleware` (64 KiB and 8 MiB, never above `max_body_bytes`). Then the JSX bundle route, the `/console/` static mount, the Prometheus `/metrics` mount (when observability is enabled), the `GET / -> 307 /console/` redirect, and the RFC 7807 error handlers.
+**Middleware.** Outermost first: auth, request id, console CSP, security headers, body limit, gzip.
 
-The lifespan handler (`_make_lifespan` in `primer/api/_app_lifespan.py`, phase helpers in `primer/api/_app_lifespan_phases.py`) is the single seam where the subsystems wire together. There are more than two indirections between the routers and the runtime they consume, so the sequence below shows the wiring.
+- Gzip is skipped for `/v1/mcp` and `/v1/events/stream`, which buffering would break.
+- `X-Request-Id` is honoured when it is at most 100 safe characters, else minted, and always echoed.
+- A client that leaves before a stream's first chunk is answered as an empty 499, not logged as an error.
+- The console gets a strict CSP (no inline or eval scripts). `GET /` redirects to `/console/`. `/metrics` is mounted
+  when metrics are on and needs an admin unless `observability.metrics_public`.
 
-```mermaid
-sequenceDiagram
-    participant Main as __main__ / create_app
-    participant App as FastAPI app
-    participant Life as lifespan
-    participant State as app.state
-    participant Sub as subsystems
+**Role tiers.** Feature routers take `require_user` and configuration routers `require_admin`, so a `restricted` user
+reaches no entity route. The global settings (web search and fetch, speech, artifact storage, canvas, MCP exposure)
+are split by verb with `read_write_routers`: reads at the user tier with secrets masked (for a non-admin without the
+last characters or URL userinfo), writes, `find` and tests for admins. Public: health, worker reads, auth, SSO, the
+MCP OAuth callback, webhooks, the canvas frame routes (a signed URL is their credential, [canvas](../subsystems/canvas.md))
+and the remote machine routes (their own credentials). In `RuntimeMode.WORKER` only health, workers, auth, SSO and the
+OAuth callback mount.
 
-    Main->>App: create_app(config)
-    App->>App: install middleware + mount routers
-    App->>Life: enter lifespan on startup
-    Life->>Sub: build StorageProvider
-    Life->>Sub: BootstrapRunner (auto_bootstrap, idempotent)
-    Life->>Sub: ProviderRegistry, SemanticSearchRegistry, WorkspaceRegistry
-    Life->>Sub: ChannelRegistry / Inbox / Dispatcher, ApprovalResolver
-    Life->>Sub: Coordinator (RateLimiter, InvalidationBus, LeaderElector)
-    Life->>Sub: ClaimEngine, EventBus, WorkerPool
-    Life->>Sub: TimerScheduler, sweepers, WatcherManager, McpTaskBridge
-    Life->>Sub: reserved internal toolsets + web-search bootstrap
-    Life->>Sub: session lease recovery
-    Life->>Sub: WorkspaceTapRouter (the sole session tick subscription)
-    Life->>Sub: mount MCP StreamableHTTP at /v1/mcp
-    Life->>State: stash storage_provider, registries, engine, routers
-    Note over State: deps.py resolvers read these singletons per request
-    Sub-->>Life: teardown drains in reverse on shutdown
-```
+**Lifespan.** `_make_lifespan` builds, in order: storage, its schemas and data migrations, the first-boot
+auto-bootstrap, the channel, workspace and provider registries and built-in toolsets, the scheduler, event bus,
+coordinator and claim engine, the timers, sweepers and watchers, the tap router, then recovery of leases and
+deliveries, the curated-tool check, the worker pool and the MCP mount. **Recovery runs before the worker pool
+starts.** The `Depends` helpers in `deps.py` read these from `app.state`; a missing optional subsystem is its own 503
+or `ConfigError`.
 
-Per-request, the `Depends` helpers in `primer/api/deps.py` read the singletons stashed on `app.state` (`get_storage_provider`, `get_provider_registry`, `get_semantic_search_registry`, `get_workspace_registry`, `get_scheduler`, `get_event_bus`, `get_worker_pool`, `get_approval_resolver`, `get_channel_*`, `get_claim_engine`, the internal-collections subsystem) plus the per-model `Storage[T]` helpers. `_assert_app_state_initialized` guards that `storage_provider` and `provider_registry` are present; resolvers for optional subsystems raise their own 503 or `ConfigError` when their state is absent. `AppConfig` (pydantic-settings, `env_prefix="PRIMER_"`, `env_nested_delimiter="__"`) drives all of this; nested knobs use the delimiter, e.g. `PRIMER_AUTH__COOKIE_NAME` and `PRIMER_OBSERVABILITY__OTLP_ENDPOINT`. The zero-config path (no env, no TOML, no init args) boots on embedded SQLite at `~/.primer/db/data.sqlite`; `PRIMER_CONFIG_PATH` points at a TOML file, and `settings_customise_sources` orders init args over env over TOML over `.env` over the secrets file. The `primer api` CLI (`primer/cli.py` `_load_config`) reads a YAML file (`--config`, else `~/.primer/config.yaml` when present) and passes the parsed mapping as init kwargs, so a YAML value beats a `PRIMER_` env var (init args rank first); `python -m primer.api` skips the YAML loader and reads env plus the `PRIMER_CONFIG_PATH` TOML only. The bind host defaults to loopback (`127.0.0.1`; `PRIMER_HOST` overrides it): the first registration mints an admin, so a reachable bind must be a deliberate choice (review 7.2); the Docker entrypoint and `docker-compose.yml` set `PRIMER_HOST=0.0.0.0` explicitly, so container installs are unchanged. A Kubernetes manifest whose `command:` replaces the image ENTRYPOINT skips `entrypoint.sh` (which is what renders the config from `PRIMER_*` env vars and sets `PRIMER_HOST`), so such a pod must set `PRIMER_HOST=0.0.0.0` itself or the API binds loopback and nothing outside the pod can reach it.
+**Config.** `AppConfig` reads `PRIMER_` environment variables (`__` nests) with precedence: init arguments,
+environment, the TOML file at `PRIMER_CONFIG_PATH`, `.env`, secrets file. `primer api` loads `--config` or
+`~/.primer/config.yaml` and passes it as init arguments, so **a YAML value beats an environment variable**;
+`python -m primer.api` skips the YAML. With nothing set it boots on SQLite at `~/.primer/db/data.sqlite`.
+The API binds `127.0.0.1` by default, because the first registration mints an admin; the Docker entrypoint sets
+`PRIMER_HOST=0.0.0.0`, and a Kubernetes pod that replaces the entrypoint must set it itself.
 
 ## 7. Testing patterns
 
-Router and foundation tests live under `tests/api/`. `tests/api/conftest.py` supplies the shared fixtures: `create_test_app`, `fake_storage_provider`, `fake_provider_registry`, `fake_semantic_search_registry`, plus the `app` and `client` fixtures that every router test consumes. The foundation suite covers the factory and the cross-cutting pieces (`test_app_factory`, `test_config`, `test_errors`, `test_pagination`, `test_provider_registry` and `test_provider_registry_invalidation`, `test_semantic_search_registry`, `test_deps`, `test_health`); the CRUD-factory extensions have dedicated coverage under `tests/api/routers/` (`test_crud_scope_field`, `test_crud_managed_by_field`, `test_crud_references`, `test_crud_cdc_kind`, `test_cdc_registry`). Per-entity router suites cover every Phase 1-3 router and the follow-on surfaces (channels, sessions, yields, tool-approval, triggers, mcp_exposure, api_tokens, auth, bugs, turn-log routes). The workspace tap route (ordering with cursors, `Last-Event-ID` reconnect, live-from-connect, auth) is exercised in `tests/api/test_workspace_tap_sse.py` and `tests/tap/`; the inbound MCP mount auth gate in `tests/api/test_mcp_mount.py`; the bearer-scope contract in `tests/api/test_require_scope.py` and `tests/api/middleware/test_auth_bearer.py`. Cross-process behaviour (invalidation bus, rate-limit cap, claim arbitration) is covered by the two-process harness under `tests/distributed/`.
+Router tests are under `tests/api/`; `tests/api/conftest.py` gives `create_test_app`, the fake storage and registries,
+and the `app` and `client` fixtures. CRUD factory options are in `tests/api/routers/`. Cross-process behaviour (the
+invalidation bus, rate limits, claims) is in the two-process harness under `tests/distributed/`.
 
 ## 8. Historical decisions
 
-- **FastAPI with a single `create_app(config) -> FastAPI` factory and an asyncio lifespan handler was the framework shape.** Why: it generates OpenAPI/Swagger out of the box and integrates cleanly with the existing `Storage[T]` / Embedder / ToolsetProvider ABCs. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **Errors are RFC 7807 problem+json with one `ProblemDetails` model and a stable relative type URI per `PrimerError` subclass.** Why: RFC 7807 is the standard machine-readable envelope and permits relative type URIs, making UI error handling deterministic without hosting an ontology. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **`GET /v1/auth/sso/{id}/login` and `/callback` answer a browser navigation with a `303` to `/console/?sso_error=<code>` instead of the problem document, and every other client keeps the JSON.** Why: both routes are top-level navigations (the login button sets `window.location`, the IdP sends the browser back), so an unreachable IdP, a person with no account or a cancelled consent used to end on a bare JSON page with no way back but the browser button. A request whose `Accept` contains `text/html` is the browser; the URL carries only the error code from `primer/api/routers/sso.py` (never the message, which can hold an exception text) and the login screen (`auth.jsx`, `_takeSsoSignInError`) maps it to a sentence and strips it from the address bar. A refusal in link mode (an authenticated user attaching an identity, flagged once the signed state is read) is not a login and keeps its JSON. `tests/api/test_sso_browser_failures.py` pins both sides; `tests/ui/test_login_sso_error.py` fails if a login can fail with a code the screen has no sentence for.
-- **The public MCP OAuth callback uses the same browser-or-JSON rule.** `GET /v1/toolsets/{id}/oauth/callback` needs no Primer session because the authorization server redirects to it. A request whose `Accept` contains `text/html` gets a `303` to the console with a short result code; every other client gets the success JSON or RFC 7807 problem. The single-use state record alone does not finish the sign-in: like SSO's signed state cookie, a cookie binds the callback to the browser that started it (audit G4-01). `POST /v1/toolsets/{id}/oauth/start` sets `primer_mcp_oauth`, a fresh nonce in an HttpOnly, `SameSite=Lax` cookie scoped to the callback path, living as long as the pending sign-in (600 s) and `Secure` when the callback is https; the pending row keeps only the nonce's SHA-256. A callback without that cookie, or with another browser's, is `invalid_state` and leaves the sign-in open for its own browser, so an authorize URL that leaks and is completed with another account at the provider connects nothing. `SameSite=Lax` is what lets the cookie arrive: the provider's redirect back is a top-level GET (in the console, the popup the Connect button opens). This changed the callback's contract: a client that drives the flow itself must carry the cookie from the start answer to the callback. See [mcp-oauth](../subsystems/mcp-oauth.md).
-- **`ProblemDetails` was moved out of `primer/api/errors.py` into `primer/model/problem_details.py`.** Why: non-API surfaces (turn logs, CLI exits) reuse the same schema and a shared model module avoids a circular import from `primer/api/`. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **The bare-exception handler was registered against HTTP status 500 rather than the `Exception` class.** Why: Starlette's `ServerErrorMiddleware` lives outside `ExceptionMiddleware` and consults only the status-code registry, so a class registration would silently miss anything escaping a route handler. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **Find endpoints take a POST JSON body and the translation layer is identity over `Storage[T].find()`.** Why: predicate trees are too complex for query params, and keeping the API shape identical to the storage shape avoids drift. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **Zero-config boot is supported: `AppConfig()` with no env, no TOML, and no init args lands on embedded SQLite.** Why: a first-time single-developer install must work without provisioning, with auto-bootstrap and reserved-id providers covering the warm-disk path; operators opt into Postgres plus worker mode for production. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **The cookie-plus-bearer `AuthMiddleware` replaced the spec's "no auth in v1, `X-Primer-Principal` passthrough" plan.** Why: a single-user console plus an LLM-callable bearer surface (MCP exposure, automation) needed real auth; cookie sessions carry full authority and bearer tokens carry scoped authority, and `get_principal`'s contract stayed stable even though its source of truth changed. Spec: docs/superpowers/specs/2026-06-02-api-tokens-bearer-auth-design.md.
-- **sha256 (not argon2) hashes API tokens, the cookie path runs before the bearer fallback, cookie sessions bypass scope checks, and bearer tokens cannot mint or manage tokens.** Why: 256-bit `secrets.token_urlsafe` plaintext is not brute-forceable from a stolen hash, the cheap cookie path covers the console hot path, cookie operators have implicit admin authority, and a compromised bearer must not grant itself new credentials. Spec: docs/superpowers/specs/2026-06-02-api-tokens-bearer-auth-design.md.
-- **A per-row `SemanticSearchRegistry` keyed by `SemanticSearchProvider` id replaced the spec's single-active `VectorStoreRegistry`, and `SemanticSearchProvider` rows replaced `VectorStoreConfig` as the configuration shape.** Why: the single-active activation API had not stabilised when Phase 3 landed, and operators were managing lance and pgvector side by side, switching per collection. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **`make_crud_router` grew `scope_field`, `parent_path_segment`, `managed_by_field`, `references`, and `cdc_kind`, with auto-wired guards composed before user hooks.** Why: new entities (channels and triggers) were hand-rolling the same guard wiring, and deterministic hook ordering makes the silent-disable bug structurally impossible once a router opts in. Spec: docs/superpowers/specs/2026-05-27-crud-factory-levelup-design.md.
-- **The inbound MCP server mounts at `/v1/mcp` over Streamable HTTP with a `_GZipExceptMcp` bypass and a cookie-or-bearer auth gate that enforces the `mcp` scope.** Why: gzip buffering breaks the chunked SSE stream the StreamableHTTP transport needs, and a runtime catalogue built from operator-managed Toolset rows needs a per-request deps factory rather than FastMCP's static registry. Spec: docs/superpowers/specs/2026-06-02-mcp-server-endpoint-design.md.
-- **`tools/call` resolves the scoped id through a routing map cached on `McpExposure.updated_at`.** `build_routing_map` (`primer/mcp/exposure.py`) inverts the catalogue's scoped ids back to `(toolset_id, bare_name)`; rebuilding it per call enumerated the whole tool catalogue. It is now memoized per storage provider, keyed on the `McpExposure` singleton's `updated_at` stamp - a hit skips re-enumeration, a miss (first call or a stamp change) rebuilds. In allowlist mode this is airtight: a tool is only dispatchable once it is in `allowed_tools`, and the allowlist only changes through `update_exposure`, which bumps `updated_at`, so any change that could make a new scoped id routable also invalidates the cache. In RBAC mode a built-in toolset added without an exposure edit can become dispatchable before the stamp moves; a miss on the stale map is still safe because dispatch falls back to a first-`__` split of the scoped id and re-checks the live provider and tool (built-in scoped ids never embed `__` in the toolset part, so the split is exact), so a stale map at worst skips the alias-resolution benefit, never a dispatch. The validation path passes `use_cache=False` to always see an in-flight catalogue.
-- **Session turns were detached from the client connection: the live stream is a thin storage tailer (the workspace tap's SSE handler) over a per-process tick router (`WorkspaceTapRouter`), and the worker pool's unified `ClaimEngine` loop runs the turn.** Why: a connection-bound turn could not survive reconnects, multi-process hosts, or client disconnects; storage is the source of truth and the bus is advisory. (The tailer was first a per-session WebSocket handler; the tap replaced it.) Spec: docs/superpowers/specs/2026-05-27-chat-turn-detachment-design.md and docs/superpowers/specs/2026-05-27-workspace-session-streaming-design.md.
-- **Several UI-driven endpoints were deferred with recorded request/response shapes rather than left undefined: recent-errors aggregate, out-of-session tool invoke, multipart file upload, and SSE streams for sessions and workers.** Why: each needs its own sub-project or duplicates an existing surface (multipart duplicates PUT-with-base64; per-worker sessions duplicates `?worker_id` on `/v1/sessions`), and none blocked the v1 console ship; the workspace tap (SSE) is the live stream for sessions. Spec: docs/superpowers/specs/2026-05-16-ui-backend-deferred-endpoints.md.
-- **The `/v1/health` probe surfaces scheduler and worker-pool snapshots inline rather than being a bare 200, with `metrics_snapshot` failures degrading to empty dicts.** Why: dashboards can scrape `/v1/health` without a separate exporter, and an instrumentation glitch must never turn the probe red. Spec: docs/superpowers/specs/2026-05-16-ui-health-design.md.
-- **`/v1/ready` checks the database with a real round-trip and is deliberately wired to no Kubernetes probe.** Why: `/v1/health` reads in-process state only, so it stays 200 with Postgres gone; `/v1/ready` issues one `SELECT 1` through `StorageProvider.ping()` (bounded at 3s, 503 with a stable error code on failure, exception text kept out of the unauthenticated response). It is not a readiness or startup probe because the deployment runs one API replica behind one Service, so failing readiness on a database blip would turn a self-healing run of 500s into a total outage, and with the database unreachable at boot the lifespan already exits the process (no probe-observable state exists). Wiring readiness to it becomes safe with more than one API replica. See the handler docstring in `primer/api/routers/health.py`.
-- **Swagger, ReDoc, and OpenAPI JSON mount unconditionally under `/v1` regardless of log level.** Why: the API surface is exposed regardless of log level, so hiding the doc surface is security theatre and the console's "View OpenAPI" affordance needs it. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **`X-Request-Id` is honoured on inbound requests that match the expected pattern, otherwise minted fresh, and always echoed and threaded into the error envelope's `extensions.request_id`.** Why: clients correlate logs end-to-end while untrusted callers cannot poison the id space, and the console's "Copy request id" link works on both success and failure. Spec: docs/superpowers/specs/2026-05-16-ui-backend-additions-design.md.
-- **A client that leaves before a stream's first chunk is not an error (console review C-010).** The security-header, console-CSP and request-id layers are `BaseHTTPMiddleware` (`@app.middleware("http")` in `primer/api/_app_middleware.py`), and when the app finishes without sending a response, which a stream with a late first chunk (the workspace tap) does when its client is already gone, Starlette raises `RuntimeError("No response returned.")` in every layer; it reached the unhandled-exception handler and was logged at ERROR with a traceback once per closed connection. All three call `_next_unless_the_client_left`, which turns that one error into an empty 499 when `request.is_disconnected()` (nobody receives it) and re-raises it when the client is still there, so a real "no response" bug stays loud. A pure-ASGI rewrite of the three layers would remove the cause; this fixes the symptom they share.
+- **One FastAPI factory and lifespan**, so OpenAPI comes from the code and every process wires up the same way.
+- **RFC 7807 with relative type URIs**, so clients branch on the type without a hosted ontology.
+- **`ProblemDetails` lives in `primer/model/`**, so turn logs and CLI exits can use it without importing `primer.api`.
+- **Find is a POST body with the storage layer's own shapes**: predicate trees do not fit query strings.
+- **API tokens are hashed with SHA-256, not argon2**: they are 256-bit random, so a stolen hash cannot be guessed.
+- **Cookie first, then bearer**, because the cookie is the console's hot path. A cookie session carries the user's full
+  authority; a token carries scopes and can never mint tokens.

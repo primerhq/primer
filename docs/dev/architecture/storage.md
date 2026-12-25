@@ -2,496 +2,202 @@
 
 ## 1. Purpose
 
-The storage layer is how Primer persists every addressable entity (providers, agents, graphs, collections, documents, sessions, channels, triggers, API tokens, turn-log records, ...) behind a single backend-agnostic interface. Two ABCs define the contract: `StorageProvider` (`primer/int/storage_provider.py`) owns the shared backend state (connection pool or single embedded connection, schema setup) and hands out model-bound `Storage[ModelT]` handles; `Storage[ModelT]` (`primer/int/storage.py`) is the generic CRUD-plus-search surface for one Pydantic model type. Callers receive a concrete `Storage[Document]` or `Storage[Agent]` from `provider.get_storage(model_class)` and operate on it without knowing whether Postgres or SQLite is on the other side.
+Every addressable entity (providers, agents, graphs, collections, documents, sessions, channels, triggers, tokens, turn-log records) is persisted behind one backend-agnostic interface. `StorageProvider` (`primer/int/storage_provider.py`) owns the shared backend state (a connection pool, or one embedded connection) and hands out model-bound `Storage[ModelT]` handles (`primer/int/storage.py`), the CRUD and search surface for one Pydantic model. Callers ask `provider.get_storage(Model)` and never learn which backend answers.
 
-Two backends implement the contract: `PostgresStorageProvider` (`primer/storage/postgres.py`, asyncpg pool over JSONB tables with targeted expression indexes) and `SqliteStorageProvider` (`primer/storage/sqlite.py`, a single embedded aiosqlite connection over JSON-as-TEXT tables). `StorageProviderFactory.create` (`primer/storage/factory.py`) dispatches on a discriminated `StorageProviderConfig`. SQLite is the zero-config default for clone-and-run; Postgres is the production path that also unlocks cross-process workers, the Postgres scheduler, and the Postgres coordinator. Predicate translation, cursor encoding, and the type-safe `Q[ModelT]` query builder are shared utilities layered on top.
+Two backends exist: `PostgresStorageProvider` (`primer/storage/postgres.py`, an asyncpg pool over JSONB tables) and `SqliteStorageProvider` (`primer/storage/sqlite.py`, one aiosqlite connection over JSON text). SQLite is the zero-config default; Postgres is the production path and the only one for cross-process workers. `StorageProviderFactory.create` (`primer/storage/factory.py`) picks one from a discriminated `StorageProviderConfig`.
 
-This document covers the two ABCs, the two backend implementations, the predicate and pagination model that `find` consumes, the `Q` builder, and the wiring from `AppConfig` through the factory into the lifespan. Higher-level concerns that sit on top of storage (the claim engine's `leases` table, first-boot auto-bootstrap, the CRUD router factory, the semantic-search vector store) have their own docs and are cross-linked rather than re-described here.
+The claim engine's `leases` table ([claim-machine](claim-machine.md)), first boot ([auto-bootstrap](auto-bootstrap.md)), the CRUD router factory ([rest-api](rest-api.md)) and the vector store ([semantic-search](../subsystems/semantic-search.md)) have their own pages.
 
 ## 2. Visual overview
-
-`StorageProvider` is the factory ABC; `Storage[ModelT]` is the per-model handle. Each backend ships both halves as a pair.
 
 ```mermaid
 classDiagram
     class StorageProvider {
         <<abstract>>
-        +initialize() None
-        +aclose() None
-        +get_storage(model_class) Storage~ModelT~
-        +get_system_state() SystemState
-        +set_bootstrap_completed(ts) None
-        +set_session_secret(secret) None
+        +initialize()
+        +aclose()
+        +get_storage(model_class) Storage
+        +get_content_store() DocumentContentStore
+        +get_event_store() EventStore
     }
-    class Storage~ModelT~ {
+    class Storage {
         <<abstract>>
-        +get(id) ModelT | None
-        +create(entity) ModelT
-        +update(entity) ModelT
-        +delete(id) None
-        +list(page, order_by) PageResponse
-        +find(predicate, page, order_by) PageResponse
+        +get(id)
+        +create(entity)
+        +update(entity)
+        +patch_if(id, patch, where)
+        +delete(id)
+        +find(predicate, page, order_by)
     }
-    class PostgresStorageProvider {
-        +pool asyncpg.Pool
-        +schema str
-    }
-    class SqliteStorageProvider {
-        +connection aiosqlite.Connection
-    }
-    class PostgresStorage~ModelT~
-    class SqliteStorage~ModelT~
-
     StorageProvider <|-- PostgresStorageProvider
     StorageProvider <|-- SqliteStorageProvider
-    Storage~ModelT~ <|-- PostgresStorage~ModelT~
-    Storage~ModelT~ <|-- SqliteStorage~ModelT~
-    PostgresStorageProvider ..> PostgresStorage~ModelT~ : get_storage()
-    SqliteStorageProvider ..> SqliteStorage~ModelT~ : get_storage()
-    StorageProvider <.. StorageProviderFactory : create()
+    Storage <|-- PostgresStorage
+    Storage <|-- SqliteStorage
+    StorageProviderFactory ..> StorageProvider : create()
 ```
 
-A provider is constructed once per process at lifespan start, `initialize`-d, then queried for one `Storage` handle per model class. The provider caches handles by model class, so repeated `get_storage(Document)` calls return the same instance sharing the pool. Neither backend eagerly creates per-model tables; DDL runs lazily on first use of each handle.
+A provider is built once per process, initialised, and then caches one handle per model class. Per-model tables are created on a handle's first use, not at boot.
 
-`Identifiable` also provides one model-level storage-only serialization seam. A
-model may name fields in `_storage_only_fields` and mark those Pydantic fields
-`exclude=True`: ordinary `model_dump`, REST responses and serialization schemas
-omit them, while `dump_for_storage` adds their typed JSON values back under the
-same storage context used for secrets and masked URLs. Storage backends do not
-special-case model classes. The session responder ledger is the first consumer.
-Its S3a reservation helper replaces the whole bounded current-epoch map through
-`patch_if`, guarded by the current scalar epoch/sequence/version plus the
-caller's scalar lifecycle, binding and park occurrence generations. A refused
-write re-reads and retries from the winning map, so concurrent additions are
-not lost; pause/cancel/interrupt flags and their stored timestamps plus
-`last_seq` are in the fence, and no container value appears in `where`.
-S3b uses the same scalar fence for epoch rotation and reservation projection:
-rotation replaces the storage-only ledger envelope in one guarded patch, while
-projection patches only `turn_person` and its four storage-only receipt fields.
-S4.4a extends the same serialization seam with two optional typed contracts:
-`WorkspaceSession.pending_responder_intent` and
-`PendingSessionMessage.responder_proof`. They are persisted by
-`dump_for_storage`, round-trip through generic storage and remain absent from
-ordinary dumps and schemas. They define no writer or lifecycle behavior yet;
-missing fields on older rows mean no authenticated responder proof.
+A model may list fields in `_storage_only_fields` and mark them `exclude=True`: ordinary dumps, API responses and schemas omit them, and `dump_for_storage` (`primer/model/common.py`) adds them back. Backends do not special-case models. The session responder ledger uses this.
 
 ## 3. Public surface
 
-`StorageProvider` (`primer/int/storage_provider.py`) exposes:
+### Provider
 
-- `initialize()` opens the pool or embedded connection and runs one-time schema setup. Idempotent; must be awaited before any handle is used.
-- `aclose()` tears the backend down. Idempotent on a never-initialised or already-closed provider.
-- `get_storage(model_class)` returns a cached `Storage[ModelT]` handle. The handle shares the pool with siblings and does not eagerly create its table.
-- `get_content_store()` returns the backend's `DocumentContentStore` (`primer/int/document_content.py`): the path-keyed store for user-document bodies that sits beside the JSONB entity tables. See section 5.
-- `get_system_state()` returns the singleton `system_state` row (`primer/model/system_state.py`), guaranteed non-null because the row is inserted during `initialize`.
-- `set_bootstrap_completed(ts)` stamps `bootstrap_completed_at` on the singleton row; consumed by first-boot auto-bootstrap.
-- `set_session_secret(secret)` persists the cookie-signing HMAC secret on the singleton row so sessions survive restarts.
-- `get_event_store()` returns the backend's `EventStore` (`primer/int/event_store.py`): the append-only platform event log. Both backends append a `<kind>.created` / `<kind>.updated` / `<kind>.deleted` row to it on every `Storage` write of a model with a registered event kind (`primer.events.registry.kind_for_model`). The store exposes append and ordered reads (`read_after`, `read_horizon`, `max_id`), per-subscriber cursors (`get_cursor`, `set_cursor`, their batched twins, `delete_cursor`, and `active_cursor_floor`), and `prune` for the retention sweeper.
-
-The two concrete providers additionally expose `transaction()`, the backend-agnostic atomic-write entry point (it is intentionally a structural capability rather than a method on the `StorageProvider` ABC). The async context manager opens one transaction, using a pooled Postgres connection or the shared SQLite connection, and yields it so the caller threads it through the `conn` keyword of `Storage` and `DocumentContentStore` writes. It commits on clean exit and rolls back on any exception.
-
-### Opt-in model row-locking transactions
-
-`StorageProvider.locking_transaction(models=(ModelA, ModelB))` is a separate opt-in
-capability. The default implementation and `Storage.get_for_update` refuse
-unsupported backends. PostgreSQL, SQLite and the test fake implement it; no
-legacy call opts in automatically. It prepares the declared model tables
-and any registered CRUD event schema before opening the transaction, then yields
-an opaque `conn` token bound to that provider, task, declared models and lifetime.
-Pass it to every model read/write in the unit. Missing or foreign tokens,
-undeclared models and nested units refuse before accessing the database. The
-legacy `transaction()` API and its raw connection behavior remain separate.
-A task created inside the unit inherits its context, not authority to use it:
-its model operations and transaction entry refuse before database access, even
-without a token. Do not await an inherited child to perform storage work. A
-true independent peer must start outside that context (tests can explicitly use
-`asyncio.create_task(..., context=contextvars.Context())`). Independent SQLite
-readers retain the shared-connection visibility described below; this is not a
-new reader-isolation guarantee.
-
-`await rows.get_for_update(id, conn=conn)` reads a current row and locks it until
-the unit commits or rolls back. PostgreSQL uses `SELECT ... FOR UPDATE`; SQLite
-uses `BEGIN IMMEDIATE` and holds the shared writer guard for the whole unit; the
-fake serializes model operations and restores its snapshot on rollback. SQLite
-therefore excludes peer writers across the whole database, rather than one row.
-Existing reads on its shared connection retain their existing visibility; this
-API does not add independent reader snapshots. A missing row returns `None` and
-promises no gap lock: a PostgreSQL peer may insert it. Use `create`'s conflict
-result to arbitrate a missing id, never absence as proof of ownership.
-
-Acquire new rows in ascending `(storage table name, id)` order, including writes
-that implicitly lock a row. The token enforces this order, using Python string
-ordering, across all declared models; already held rows may be revisited. A
-missing or refused row is not recorded as held. This prevents opposing lock
-orders among callers of this API, not arbitrary legacy SQL or external writers.
-Declare all models up front, lock the rows needed for authorization and mutation,
-and perform no external service, claim engine, another-connection or non-model
-store I/O while holding these locks. Listing/search APIs do not accept `conn`
-and are unavailable inside this unit. Keep transactions short; database lock
-waits still follow backend timeouts, without a new application deadline.
-
-A clean exit commits model changes and their CRUD events together. A body error
-or cancellation rolls back. A storage-operation failure makes the unit
-rollback-only even if user code catches it; a later clean exit then raises
-`ConfigError` instead of committing partial work. Argument/ownership refusals
-before any operation do not poison an otherwise valid unit; this includes
-`get_for_update` id/order admission, just as for writes. Database, decoding and
-CDC failures after operation entry still make the unit rollback-only, including
-a `ConfigError` raised after SQL. SQLite drains queued
-BEGIN/rollback/commit cleanup, despite repeated cancellation, before releasing
-the shared writer guard. If rollback fails it closes and invalidates the
-connection; discard that provider. PostgreSQL drains rollback and pool reset
-before returning its connection. If cancellation first arrives during a clean
-PostgreSQL pool release, cleanup still finishes, then cancellation propagates
-(including an `asyncio.timeout` deadline). Cancellation during cleanup of an
-already failed body or COMMIT preserves that earlier failure. Cleanup may wait
-for the database/SQLite worker;
-releasing early would let another writer use an uncertain transaction.
-
-A failed or cancelled COMMIT has an **unknown outcome**, even when cleanup
-finishes: it may already be durable. Re-read durable receipts/state to reconcile;
-never interpret cancellation as proof of rollback or blindly replay side effects.
-This primitive supplies neither cross-resource atomicity nor a durable recovery
-protocol, priority scheduling, reserved provider capacity or caller authorization.
-
-The opaque internal token also carries a default-false `rollback_complete`
-receipt. Built-in providers confirm it only AFTER a body-triggered rollback and
-all owner/lock or pool-release cleanup succeeds. It stays false for BEGIN,
-COMMIT (including unknown outcomes), failed rollback/quarantine or failed
-cleanup. Custom/unknown tokens are unconfirmed; bounded memory collision recovery accepts
-only the built-in token after exit, owned by that same task. It is neither authorization nor
-a commit/durability receipt and does not make an operation replayable. A caller
-classifying a definite body failure for bounded recovery must independently
-refuse newly requested cancellation, even if cleanup preserves the body error.
-Existing exception precedence and ordinary transactions are unchanged.
-
-### Guarded conditional deletion
-
-`await rows.delete_if(id, where={"generation": [expected]}) -> bool` is an
-internal, opt-in storage capability, not caller authorization. Unsupported
-backends raise `NotImplementedError`; there is no read/check/unconditional-delete
-fallback. PostgreSQL, SQLite and the test fake support it. Every guard must match
-the current stored document. Guards use the same nonempty scalar or tuple-path
-rules as `patch_if`: multiple allowed values, strict JSON boolean/number/string
-types, null/absent leaves and old model defaults. Malformed guards raise
-`PatchSpecError`. Use `raw_generation` to obtain canonical guard values.
-
-With `conn` omitted and no existing transaction, the method opens a declared
-`locking_transaction` and returns only after that unit exits. A compound call
-must instead pass the active, current provider-issued token explicitly. The
-token must match the task, provider, declared model and lifetime. Legacy
-`transaction()` scopes, explicit raw connections and SQLite's untracked raw
-transaction refuse before deletion SQL, including legacy scopes with omitted
-`conn`. Existing APIs retain their old behavior. Arbitrary raw PostgreSQL work
-on an undisclosed separate connection cannot be detected by this API; never
-mix it into the unit.
-
-The backend executes one guarded `DELETE ... RETURNING id`. A missing row or
-mismatched guard returns `False`, emits no deletion event and does not poison
-the unit. It records the attempted ordering high-water but grants no held-row
-or gap-lock receipt. Exactly `True` records a held, revisitable key until unit
-end. The registered `<kind>.deleted` event, its acting-person attribution and
-id-only payload are written on the same owner connection. Preparation of model
-and event tables happens before locks. No per-operation savepoint permits a
-caller to recover and commit after an entered-operation failure.
-
-Caught cancellation, database or CDC failure makes the entire locking unit
-rollback-only, including its prior model writes and events. Queued cleanup must
-finish before a peer writer proceeds; failed SQLite rollback invalidates the
-connection. PostgreSQL keeps the delivered cleanup error precedence: a failing
-pool release can surface its own exception with the original failure chained.
-A failed or cancelled COMMIT still has an unknown outcome: deletion and CDC can
-both be durable even when the call raises. Reconcile durable state and audit;
-do not treat an exception as `False`, absence as attribution, or retry effects
-blindly. The operation adds no durable recovery, scheduling or reservation
-policy. Perform no external, claim-engine, other-connection or non-model-store
-I/O under the token.
-
-The fake stages token-owned deletion events until a successful unit exit and
-serializes independent event appends behind that unit, so rolled-back events
-cannot erase unrelated events or publish their IDs out of order. Its ordinary
-model CRUD and no-op legacy transaction behavior remain unchanged.
-Fake event appends and ID reservations require either the current owner token
-under its held guard or a standalone append that acquires that guard. These are
-internal lifecycle checks, not caller authorization. Publication is a separate
-commit phase. Its synchronous fake publisher is guarded: on publication/ack
-failure, both internal model/event snapshots are restored, but no body-rollback
-receipt is issued. Reserved event IDs are not rewound or reused. Independent
-appends wait through publication/restoration and keep their events and IDs.
-A guard-exit failure after successful publication can leave both rows/events
-committed; receipt stays false and callers must reconcile rather than retry.
+| Operation | What it does |
+|---|---|
+| `initialize()` / `aclose()` | Open the backend and run the eager schema setup / tear it down. Both idempotent |
+| `get_storage(model)` | The cached handle for a model |
+| `get_content_store()` | The path-keyed store of user-document bodies (section 5) |
+| `get_event_store()` | The append-only platform event log. Both backends append `<kind>.created` / `updated` / `deleted` on every write of a model with a registered kind (`primer.events.registry.kind_for_model`) |
+| `get_system_state()` and the `set_*` methods | The singleton `system_state` row (`primer/model/system_state.py`); see [auto-bootstrap](auto-bootstrap.md). `set_session_secret` writes only when none is stored, so racing processes converge on one |
+| `migration_lock()` | Cross-process lock around the migration chain |
+| `transaction()` | Both backends, not on the ABC: one transaction whose `conn` is passed to `Storage` and content-store writes; commit on clean exit, rollback on any exception |
+| `locking_transaction(models=...)` | The opt-in row-locking unit below |
 
 ### Model operations
 
-`Storage[ModelT]` (`primer/int/storage.py`, `ModelT` bound to `Identifiable`) exposes these operations:
+| Operation | Behaviour |
+|---|---|
+| `get(id)` | The entity or `None`; backend errors propagate, they are never read as missing |
+| `create(entity)` | `ConflictError` on a duplicate id |
+| `update(entity)` | Replaces the whole row; `NotFoundError` if absent |
+| `update_unless(entity, field=, forbidden=)` | An `update` skipped atomically (returns `None`) when the current row already holds `forbidden` |
+| `patch_if`, `patch_if_or_current` | Field-scoped compare-and-set, below |
+| `delete(id)` / `delete_if(id, where=)` | Unconditional (`NotFoundError` if absent) / guarded, below |
+| `list(page, order_by)`, `find(predicate, page, order_by)` | Paginated reads; `predicate=None` equals `list`. `BadRequestError` for an untranslatable field |
+| `count_by(field, values, predicate=)` | Counts per value of a text field, in one grouped query |
+| `find_ids(predicate)` | `(id, access)` for every match without decoding rows, for sharing checks |
 
-- `get(id)` returns the entity or `None` if missing; backend errors propagate rather than collapsing to `None`.
-- `create(entity)` inserts and returns the stored entity; raises `ConflictError` on duplicate id.
-- `update(entity)` replaces the row matching `entity.id`; raises `NotFoundError` if absent.
-- `update_unless(entity, field=, forbidden=)` is `update` that the backend atomically skips when the row's CURRENT `field` already equals `forbidden`; returns `None` when skipped, raises `NotFoundError` if absent.
-- `patch_if(id, patch, where=, set_paths=)` is the field-scoped compare-and-set, see below.
-- `patch_if_or_current(id, patch, where=, set_paths=)` is `patch_if` that answers a rejected write with the row as it stands: `(written, None)` when applied, `(None, current)` when the guard refused (the backends hand back the row their rejection probe already read). Raises exactly what `patch_if` raises, `NotFoundError` for a missing row included.
-- `delete_if(id, where=, conn=)` conditionally deletes using the opt-in unit above; returns a boolean.
-- `delete(id)` removes by id; raises `NotFoundError` if absent (callers wanting idempotent semantics suppress it).
-- `list(page, order_by)` paginated enumeration of every row.
-- `count_by(field, values, predicate=None)` returns `{value: matching row count}` for each of `values` of a text `field` (values with no matching row are absent) in one grouped query on the SQL backends.
-- `find_ids(predicate)` returns `(id, access)` for every row matching `predicate`, ordered by id, without decoding the rows: the two columns a sharing check needs; the backends answer it with one keyset-paged column select.
-- `find(predicate, page, order_by)` paginated query filtered by a `Predicate` tree; `predicate=None` is equivalent to `list`. Raises `BadRequestError` when the predicate references an untranslatable field or an unsupported operand layout.
+**Writers that must not erase each other use `patch_if`, never a whole-row `update` from a snapshot.** A snapshot write silently drops another writer's cancel flag or reply.
 
-**A stored row that no longer decodes fails the read, and never names the stored value (ticket 01a1261f-07e0).** A backend decodes a row in `_from_row` (parse the JSON, then `model_validate` against the bound model). A row whose shape drifted (a schema change, a hand edit), or that holds JSON that is not an object, or invalid JSON, raises `primer.model.except_.RowDecodeError` from `get` / `list` / `find` and from the `create` / `update` / `update_unless` read-back of the row the write produced (a `PrimerError`: 500 `/errors/internal`). On `list` / `find` one undecodable row fails the whole page: the backend decodes the page before it returns it. The message names the model and the row id and never the stored values: pydantic's own text carries the input, and the input is the stored document (a Base URL with its password, a config with its key), so the same no-input rule the 422 handler applies to the caller's input applies here; the decode failure stays on `cause` for the server-side traceback. `patch_if` is the one operation that decodes through the raw path: there the unreadable document is the one the caller's own patch produced, and it is reported as the raw `pydantic.ValidationError`, as itself (see the `patch_if` paragraph). `primer/storage/references.py` recognizes `RowDecodeError` as a row decode failure: an undecodable graph row is a delete blocker (`UnreadableRow`), not a pass.
+**A row that no longer decodes fails the read.** `get`, `list`, `find` and the write read-backs raise `RowDecodeError` (500), and one bad row fails the whole page. The message names model and id, never the stored values, which may include credentials; the pydantic error stays on `cause`. Reference checks treat an unreadable graph row as a delete blocker, not as a pass (`primer/storage/references.py`).
 
-**`patch_if`** writes ONLY the fields the caller names, and only if the row's current document matches `where`, in one statement the database evaluates against the row's current version (no read-modify-write). A whole-document `update` from a snapshot silently erases a concurrent writer's other fields (a cancel flag, a human reply accumulated into a nested map); `patch_if` cannot. `patch` is a shallow top-level merge. `set_paths` maps tuple paths to values (`("parked_state", "resume_event_payloads", key) -> {...}`) and sets nested leaves after the patch: every parent is first ensured to be an object, shallowest first (an absent, null or scalar parent is replaced by `{}`, because `jsonb_set` and `json_set` silently do nothing under a non-container), so sibling keys written by others survive. Paths are at most four deep, a spec may name at most 32 patch keys, 16 leaves and 4 distinct parent objects (each parent is repeated three times in the compiled expression, so statement size grows as 3^parents), and path elements and patch keys may not contain a quote, a backslash or a control character (rejected with `PatchSpecError`, a `ValueError` subclass importable as `primer.storage.PatchSpecError`, on every backend before any SQL, so the backends stay identical; Postgres binds paths as `text[]`, SQLite quotes keys inside a `$` path). A key that can be arbitrary text (a graph node id, a provider `tool_call_id`) goes through `primer.session.yields.leaf_key_for` before it is used as a path element: it percent-encodes exactly `%`, `"`, `\` and the characters below U+0020 (injectively, so `a"b` and the literal `a%22b` stay two keys) and returns every other key unchanged; a surrogate code point is still refused, nothing can store it. A string that cannot be UTF-8 encoded (a surrogate code point, alone or half of a split pair) anywhere in a spec, in a key, a patch value or a `where` value, is rejected the same way: it would otherwise pass the JSON check and then fail as a backend error (differently per backend) or be silently stored. An array parent is replaced by `{}` like any other non-object, which destroys the array. `where` is required and non-empty, and maps top-level fields (never `id`, which is a column, not stored data) to a LIST of allowed values (a bare string is rejected: it would be read as its characters and never match): all fields must match, any listed value matches, and values are compared as typed JSON scalars with one rule on every backend (`True` is not `1` and not `"true"`; numbers compare by value, so `1` equals `1.0`); `None` matches an absent field or JSON null. On Postgres each list is a filter on the row, `(data -> field) = ANY(ARRAY(SELECT jsonb_array_elements($n)))`, never `IN (SELECT ...)`: the planner turns an `IN` sub-select into a semi-join, and when the `UPDATE` waits on a concurrent writer's row lock, the READ COMMITTED re-check after that writer commits (EvalPlanQual) compares the committed row with only the list element the first pass joined, so a row the other writer moved to ANOTHER allowed value would be refused (and `patch_if_checked` would count the refusal as drift). `ARRAY(...)` is computed once per statement and `= ANY` is the same jsonb equality, re-checked against the whole list. The comparison value for "the row I read" must come from `primer.storage.raw_generation(row, field)`, the canonical stored value (`dump_for_storage`), never from a re-formatted Python value, or the guard never matches. That holds because `patch_if` stores canonical values: the caller's JSON (`"5"` for an int field, a `+00:00` timestamp, a mixed-case value a validator lower-cases) is written first, the resulting document is validated, and every top-level field the patch touched is then rewritten to the model's own dump, in the same transaction under the row lock (a second statement, issued only when the stored form differs). A guard that names the DEFAULT of a field that cannot hold null also matches a document that lacks the key, which is how the model reads a row older than the field; a nullable field is compared as stored (there `None` already means a stored null, so a stale read of the default could otherwise be applied over a newer null), and a factory or secret default is never consulted. The consequence for a document OLDER than a nullable field whose default is not null (the model reads it as that default): a guard naming the default never matches it, `raw_generation` of such a row returns the default, and so a guard built from that read is refused for that row until the key is written; guard it with `None` (which matches the absent key) or on another field, and write the key. A patch or path root that is not a field of the model is a `PatchSpecError` (a typo would otherwise write a key nothing reads), unless the model allows extras, and so is a `set_paths` leaf the validated model does not carry (a typo under a typed sub-model would be reported written and dropped by the rewrite): the write rolls back, including every OTHER field the same call patched. So is a touched field whose canonical dump strict JSON cannot hold (the string `"nan"` written into a float field, which the model reads as NaN and the rewrite could not store): `validate_patch` only sees the caller's raw JSON, so `canonical_fixup` runs the same JSON check on each value it is about to write and refuses it, naming the field and not echoing the value, instead of letting the driver fail with a backend error. The refusals that are about a supplied VALUE rather than the spec's shape (a value strict JSON cannot hold, a string or key that cannot be UTF-8 encoded, a canonical value that is one of those) raise `PatchValueError`, a `PatchSpecError` subclass importable as `primer.storage.PatchValueError`, so a caller writing values it was handed (the tool-call claim adapter) can tell an unstorable value from its own malformed spec. The backends re-raise `PatchSpecError` (and so `PatchValueError`) and a pydantic `ValidationError` as themselves; any other `ValueError` raised under the write (a corrupt stored document, a driver quirk) is wrapped as a backend failure, not reported as the caller's mistake. The rewrite replaces a touched top-level field wholesale with its canonical dump (so a typed sub-model drops keys it ignores), and treats `5` and `5.0` as different spellings. A field a validator DERIVES from its input (a lower-cased `tag`) is rewritten to the derived form like any touched field, so `raw_generation` returns the derived value; a model built with `model_copy(update=...)` runs no validators, so a value set that way and written with a whole-document `update` is stored as given and can differ from what the next read validates (`tag="MiXeD"` is stored as `"MiXeD"` and reads back as `"mixed"`). A guard built from that read (`"mixed"`) is then refused for ever, because the database compares the stored `"MiXeD"`, so a fresh read is not the remedy. Validate before writing instead (for example `Model.model_validate(copy.model_dump())`, so the stored value is the one a later read returns), or repair a row already written that way with a `patch_if` that names the field and is guarded on another field (the rewrite stores the derived form). A key the model ignores survives a patch (the patch is applied to the stored document) and is dropped by a whole-document `update`, which re-dumps the model. What a guard cannot know is a document that was written in a non-canonical form by something other than this layer (direct SQL, an older build that dumped a timestamp as `+00:00`): that guard is refused for ever, which is what the tripwire below is for. The document the write produces is validated against the model BEFORE it commits on both backends: a patch that leaves the row unreadable raises `ValidationError` and rolls back instead of poisoning every later read. It returns the stored entity when applied, `None` when `where` rejected it, and raises `NotFoundError` when the row does not exist ("someone else won" and "the row is gone" need different handling). A model with a registered event kind appends the same `<kind>.updated` event as `update`, with the new document as payload. `primer.storage.cas.patch_if_checked` adds a drift tripwire: after a rejection it re-reads the row and evaluates the same `where` in Python; if the fresh row still satisfies it, the refusal was a serialization disagreement rather than a race, which logs ERROR (naming the guarded fields, never their values) and increments `storage_cas_drift_total{model}` (the return value stays `None`). A single concurrent write that moves the row into the allowed set between the rejection and the re-read can raise a false alarm; it only catches over-rejection.
+### `patch_if`
 
-Pagination is bidirectional and discriminated on a `kind` tag (`primer/model/storage.py`). A request is either `OffsetPage(offset, length)` or `CursorPage(cursor, length)`; the response shape mirrors the request (`OffsetPageResponse[ModelT]` with a `total` count, or `CursorPageResponse[ModelT]` with an opaque `next_cursor`). Both backends must support both styles. `length` is clamped to 1..200 at the model level. Ordering is a left-to-right list of `OrderBy(field, direction)`; cursor pagination requires a stable total ordering, so both backends append an implicit `id ASC` tiebreaker.
+It writes only the named fields, and only if the row's current document matches `where`, in one statement the database evaluates against the current row version. It returns the stored entity, `None` when the guard refused, and `NotFoundError` when the row is gone. `patch_if_or_current` also returns the refused row: `(None, current)`.
 
-**A secret-bearing field is not queryable, and a cursor is bound to its request (ticket 01a1212a).** A row is stored with its secrets in clear (`dump_for_storage`) and served with them masked, so a predicate, an `order_by` key or a cursor seek key, which every backend compares against the STORED document, would answer questions about the value a read hides: a `LIKE` prefix match, a sort, or a `>=` comparison on such a field is an oracle on the clear secret. `primer.storage.secret_fields.holds_secret(model, path)` classifies a (possibly dotted) field as secret-bearing when its type tree carries a masked type ANYWHERE, inside lists, dicts, nested models, unions and `Optional`: a pydantic secret (`SecretStr` / `SecretBytes` / `Secret[...]`), a URL whose serializer masks the password of its userinfo, a `@field_serializer`, or a self-serializing model. The whole field is compared as one JSON value, so a secret nested below a plain top-level field (a `list[FileMount]` whose source URL is masked, a `dict[str, SecretStr]`) taints the field above it. `refuse_secret_fields(model, predicate=, order_by=)` is called by the REST list / find routes and by the system and workspaces list / find tools before they query (it raises `ValidationError`, which the REST surface answers 422 and the tools report as `type=validation-error`); both backend field renderers (`_render_field_expr` in `primer/storage/_predicate.py` and `primer/storage/_sqlite_predicate.py`) call `refuse_secret_path` as the backstop, so no internal caller can reach the stored document through a secret path either. The opaque cursor (`primer/storage/_cursor.py`) carries only the SERVED values of the keys the request sorts by plus the `id` tiebreaker, never the storage form (a client can decode it); `_decode_cursor_for(cursor, order_by, model)` accepts a cursor only when its keys are exactly the ones `_encode_cursor_for` would emit for THIS request's `order_by` (the same fields, in the same order and directions, then `id`), each a JSON scalar. The value is also checked against the key's declared type, for the plain types only: a `bool`, `int` or `float` field takes that type (an `Optional` of one counts), a `str`, `str`-enum, date or time field takes a string, and every `id` key (the tiebreaker and an explicit `id` sort key) takes a string. Any other key, an extra or missing key, a wrong direction, a key that names another field, or a value of the wrong type for a checked key is refused as a bad cursor (`BadRequestError`, a 400), where a mistyped value would otherwise bind against the backend's typed column expression and answer a 5xx on Postgres (and silently no rows on SQLite). The check does not cover every key: a `Literal`, an `Optional[Annotated[int, ...]]` (such as `PositiveInt | None`), a union or a dotted path falls back to any scalar, and on Postgres a non-string value on such a key still answers a 502. That gap, and the same 502 through a predicate value, is ticket 01a125c7-d883-7753-a93e-4c0967ca733c; the Postgres text comparison of `Optional[PositiveInt]` keys is ticket 01a125c7-e8c5-7d12-a4fe-30ca0c2e989c. A checked key can still answer a 502 for a value its type allows but the backend cannot bind: an integer outside the 64-bit range, or a string (on any key that takes one, the `id` keys included) holding a lone surrogate (both backends) or a NUL (Postgres); that is ticket 01a125c7-d883-7753-a93e-4c0967ca733c too. This closes the forged-cursor seek (a client-chosen key would be a search on a field the client never sorted by) and removes the masked-vs-stored seek mismatch (a secret can no longer be an `order_by` key, so a cursor never carries one, and every allowed key's served and stored forms are equal).
+- `patch` is a shallow top-level merge. `set_paths` sets nested leaves after it; a missing, null or scalar parent is first replaced by `{}`, so siblings survive. An **array** parent is replaced too, destroying the array.
+- Limits (`primer/storage/_patch.py`): paths 4 deep, 32 patch keys, 16 leaves, 4 distinct parents. Keys and path parts may not contain quotes, backslashes or control characters, and every string must be UTF-8 encodable; both fail with `PatchSpecError` before any SQL. Route arbitrary text (node ids, tool call ids) through `primer.session.yields.leaf_key_for`.
+- `where` is required, non-empty and maps top-level fields (never `id`) to a **list** of allowed values. Values compare as typed JSON scalars (`True` is not `1`; `1` equals `1.0`); `None` matches an absent or null field.
+- On Postgres the list is `= ANY(ARRAY(SELECT ...))`, never `IN (SELECT ...)`: the planner turns `IN` into a semi-join, and the re-check after waiting on a row lock then sees only the first matched value.
+- Take the value for "the row I read" from `raw_generation(row, field)`. Re-formatting it in Python never matches.
+- Values are stored canonically: the resulting document is validated before commit (a patch that would make the row unreadable rolls back), then each touched field is rewritten to the model's own dump in the same transaction. A field the model does not have (unless it allows extras) is refused and rolls back the whole call; so is a value strict JSON cannot hold (`PatchValueError`, a `PatchSpecError`).
+- A guard naming a non-nullable field's default also matches a row too old to have the key. For a **nullable** field with a non-null default it does not: guard such rows with `None` or on another field.
+- A model built with `model_copy(update=...)` runs no validators. A whole-row `update` can then store a value that later reads differently, and no guard built from a read will ever match. Validate before writing.
+- `primer.storage.cas.patch_if_checked` re-reads after a refusal; if the fresh row still satisfies `where`, it logs ERROR and counts `storage_cas_drift_total{model}` (a serialisation disagreement, not a race). A real concurrent write can raise a false alarm.
 
-The predicate language (`primer/model/storage.py`) is a strictly binary expression tree of `Predicate` nodes whose operands are `Predicate`, `FieldRef`, or `Value` (discriminated on `kind`, so Pydantic parses an operand from an untyped dict without ambiguity). `Op` covers comparison (`EQ`, `NE`, `LIKE`, `ILIKE`, `GT`, `LT`, `GE`, `LE`), set membership (`IN`), array membership (`CONTAINS`), null checks (`IS_NULL`, `IS_NOT_NULL`), and logical joins (`AND`, `OR`). `Value` is constrained to JSON-compatible scalars (or a list of scalars for `IN`) so the tree round-trips losslessly through any wire format. `ILIKE` is the case-insensitive `LIKE` (the backends render it with an explicit escape clause); `CONTAINS` tests whether a JSON array field holds a scalar (Postgres `jsonb ?`, SQLite `json_each`). `IdsOf` is a `Value` subclass the SERVER builds for an `IN` semi-join: `field IN IdsOf(model, where)` renders as `field IN (SELECT id FROM <model's table> WHERE <where>)`, so the id set never leaves the database (for example "the sessions whose binding agent is in this readable set"). It is not a wire operand: the `Operand` union carries no tag for it, so no request body can build one. Its `value` is always the empty list, so an evaluator that does not know it reads `field IN ()` and matches nothing (fail closed); the SQL backends render the subquery and say so with the `Storage.supports_ids_of` capability flag.
+### Row-locking transactions
 
-`Q[ModelT]` (`primer/storage/q.py`) is the type-safe builder for assembling a `Predicate`. It validates every field name against `model_cls.model_fields` at `where` / `where_in` / `where_null` / `where_not_null` / `where_op` call time (raising `KeyError` on an unknown field), supports dotted JSONB paths whose top segment must exist on the model and whose subsequent segments must match `^[A-Za-z_][A-Za-z0-9_]*$` (`ValueError` otherwise), folds multiple clauses into a left-leaning AND tree via `build()`, and offers a `Q.or_(*qs)` classmethod that requires at least two `Q` instances sharing the same `model_cls`. `Q` is purely additive: hand-written `Predicate` construction still works for the rare dynamic-field-name case, but `Q` makes the field-name injection vector structurally impossible for its callers.
+`locking_transaction(models=(A, B))` is opt-in: Postgres, SQLite and the test fake implement it, and nothing uses it implicitly. It prepares the model and event tables first, then yields a `conn` token bound to that provider, task, models and lifetime.
+
+- Declare every model up front and pass the token to every read and write. A missing or foreign token, an undeclared model, a nested unit or an operation from a child task (even without the token) is refused before the database is touched.
+- `get_for_update(id, conn=)` locks the row until the unit ends. Postgres uses `SELECT ... FOR UPDATE`; SQLite takes `BEGIN IMMEDIATE` and holds the writer lock, excluding every other writer of the database. A missing row returns `None` with **no gap lock**; settle a missing id with `create`'s conflict.
+- Lock rows in ascending `(table name, id)` order, counting writes that lock implicitly. The token enforces it.
+- While holding locks, do no external, claim-engine, other-connection or non-model-store I/O. `list` and `find` are not available. Keep it short.
+- A clean exit commits model changes and their events together. An error or cancellation rolls back. A failed storage operation inside makes the unit rollback-only even if caught: a clean exit then raises `ConfigError`. Argument refusals made before any SQL do not.
+- Cleanup completes before the writer lock or connection is released, even under repeated cancellation. SQLite closes and invalidates its connection if a rollback fails; discard that provider.
+- **A failed or cancelled COMMIT has an unknown outcome.** Re-read durable state; never read it as rolled back or replay side effects.
+- The token's `rollback_complete` is true only after a body-triggered rollback and all cleanup succeeded. It is not a commit receipt.
+
+### Guarded delete
+
+`delete_if(id, where=, conn=)` runs one `DELETE ... RETURNING` with the same guard rules as `patch_if`, returning `False` for a missing or mismatched row and emitting no event. On `True` the `<kind>.deleted` event is written on the same connection. With no `conn` it opens its own locking unit; inside one, pass the token. A legacy `transaction()` scope or a raw connection is refused. Unsupported backends raise `NotImplementedError`, with no read-then-delete fallback.
+
+### Queries and pagination
+
+A predicate (`primer/model/storage.py`) is a binary tree of `Predicate`, `FieldRef` and `Value` (discriminated on `kind`, so it round-trips through JSON). Operators: `EQ NE LIKE ILIKE GT LT GE LE IN CONTAINS IS_NULL IS_NOT_NULL AND OR`; `CONTAINS` tests a JSON array for a scalar. `IdsOf(model, where)` is a server-built `IN` sub-select (never accepted from a request); `Storage.supports_ids_of` says a backend renders it, and others match nothing.
+
+`Q[ModelT]` (`primer/storage/q.py`) builds predicates and checks field names against the model when `where` is called. Use it: field names are interpolated into SQL because columns cannot be bound.
+
+Pages are `OffsetPage(offset, length)` or `CursorPage(cursor, length)`, `length` 1 to 200, and the response mirrors the request. Ordering always ends with `id ASC`.
+
+- **A secret-bearing field cannot be filtered or sorted on**, because the database compares the stored document, which holds it in clear. `holds_secret` marks a field whose type tree holds a masked value anywhere. `refuse_secret_fields` is called by the list and find routes and tools (422), and both SQL renderers refuse the path again.
+- **A cursor belongs to its request.** It holds only the served values of this request's sort keys plus `id`; `_decode_cursor_for` accepts exactly those, with plain-type values checked, and answers 400 otherwise.
 
 ## 4. How to add a new implementation
 
-A new backend (for example MongoDB) ships two classes plus a factory branch:
-
-1. Subclass `StorageProvider` (`primer/int/storage_provider.py`). Implement its fourteen abstract operations: the five lifecycle/store operations `initialize` (open the pool, run eager schema setup, create the `system_state` singleton row), `aclose`, `get_storage` (construct and cache a per-model handle), `get_content_store` (the document content-store handle) and `get_event_store` (the platform event-log store); the eight singleton-row state operations `get_system_state`, `set_default_agent_id`, `set_default_workspace_id`, `set_bootstrap_completed`, `set_schema_version`, `set_session_secret`, `set_sso_jit_enabled` and `set_sso_default_access`; and the cross-process `migration_lock` that guards the migration chain stamping `schema_version` (the concrete `ping` defaults to `get_system_state`, so it needs no override).
-2. Subclass `Storage[ModelT]`. Implement the eight abstract operations (`get`, `create`, `update`, `update_unless`, `patch_if`, `delete`, `list`, `find`). Derive the table/collection name with the shared rule (see section 5), serialise via `dump_for_storage` so `SecretStr` fields round-trip as plaintext rather than the masked default, and translate `Predicate` trees and `OrderBy` lists into the backend's native query shape while preserving the same logical semantics.
-3. Reuse the shared cursor helpers (`primer/storage/_cursor.py`): `_encode_cursor_for(entity, order_by)` and `_decode_cursor(cursor)` produce and parse the opaque base64-JSON payload; only the keyset-seek `WHERE` fragment that consumes the decoded keys is backend-specific.
-4. Add a discriminated config arm. Extend `StorageProviderType` and the `StorageProviderConfig.config` union (`primer/model/provider.py`), and add a `model_validator` arm pairing the new provider discriminator to the new config class.
-5. Add the dispatch branch in `StorageProviderFactory.create` (`primer/storage/factory.py`), importing the concrete provider lazily inside the branch so its dependency stays off the cold path of the other backends. Unknown provider values raise `ConfigError`.
-6. Translate backend-native exceptions into the Primer domain exceptions (`ConflictError`, `NotFoundError`, `BadRequestError`, `ProviderError`, `ServerError`, `ConfigError`) the way `_wrap_sqlite_error` does for SQLite.
-
-The contract test in `tests/storage/test_storage_contract.py` runs the same scenarios against every backend, so a new implementation gets parity coverage by being added to that harness.
+1. Subclass `StorageProvider` and implement its abstract operations (lifecycle, the three stores, the `system_state` setters and `migration_lock`). `ping` has a default.
+2. Subclass `Storage` (`get`, `create`, `update`, `update_unless`, `patch_if`, `delete`, `list`, `find`). Use the shared table-name rule, serialise with `dump_for_storage`, and translate predicates with the same meaning.
+3. Reuse the cursor helpers (`primer/storage/_cursor.py`); only the keyset `WHERE` is backend-specific.
+4. Add the enum value and config arm with its validator (`primer/model/providers/storage.py`), and the factory branch with a lazy import.
+5. Map backend errors to `ConflictError`, `NotFoundError`, `BadRequestError`, `ProviderError`, `ServerError` and `ConfigError`.
+6. Add the backend to the contract test, which runs the same scenarios everywhere.
 
 ## 5. Existing implementations
 
-Two backends are live.
+### Shared rules
 
-`PostgresStorageProvider` / `PostgresStorage` (`primer/storage/postgres.py`) own an asyncpg pool sized by `PoolConfig`. Each model lives in its own JSONB table: `id` (text) is hoisted out of the document to be the primary key, everything else lives under a `data` jsonb column, plus `created_at` / `updated_at` timestamps. A table has no whole-document GIN index: the predicate translator emits `data->>'field' = $1` and `data->'field' ? $1`, which a `jsonb_path_ops` GIN cannot serve, so older releases' `<table>_data_gin` only added a GIN entry per JSON leaf to every write. New tables are created without it. An existing table keeps its copy, on purpose: rolling back to an older release would rebuild a dropped one inside that release's request path under the 30 s command timeout. Once a deployment no longer needs to roll back past this release it may drop each one out of band with `DROP INDEX CONCURRENTLY "<table>_data_gin"`. `initialize` is the only eager DDL: it creates the schema, the coordinator `rate_limit_lease` and `leader_lease` tables, the claim-engine `leases` table (plus its two partial indexes `leases_unclaimed_by_kind` and `leases_expiry_by_kind`, and drops the legacy `leases_claim_order` index where an older build created it; the SQLite backend still creates `leases_claim_order`), and the `system_state` singleton; per-model tables defer to first handle use. The schema name comes from `PostgresConfig.db_schema` (named `db_schema` to avoid shadowing Pydantic's `BaseModel.schema()`), is sanitised against a safe-identifier regex, and isolates two deployments that share a cluster.
+- Table names are the lowercased class name; `Session` and `WorkspaceSession` both use `sessions`.
+- Every write and comparison uses `dump_for_storage`: secrets and masked URLs are stored in clear, so a fingerprint taken from an ordinary dump is wrong.
+- Predicates have two translators (`_predicate.py`, `_sqlite_predicate.py`), kept in step by the contract test: numeric casts from field types, an empty `IN` is false, an unknown field is `BadRequestError`.
 
-Fields queried on hot paths get dedicated expression indexes (the scalar
-`data->>'field' = $1` equality fragments the predicate translator emits need
-one). These live in the `_HOT_FIELD_INDEXES` registry in
-`primer/storage/postgres.py`, keyed by table name. `_ensure_table` runs on a
-handle's first use (one pass per handle: concurrent first requests share it).
-For a table that does not exist yet it creates the table and its hot indexes
-in one transaction (the table is empty, so the build is instant, and the
-cold-start race handling in `primer/storage/_ddl.py` relies on the atomic
-commit). For a table that already exists:
+### Postgres
 
-- a missing UNIQUE hot index is built inline, before the table counts as
-  ensured, under `_INDEX_BUILD_TIMEOUT` (one hour, not the pool's 30 s command
-  timeout), because a write that landed first could insert the duplicates the
-  index exists to stop. The inline pass runs only when the index state fetched
-  in the same pass shows a unique index missing or INVALID: when every unique
-  index is already valid the pass takes no pool connection at all. After a
-  `UniqueViolationError` the index state is re-read: present means a peer
-  built it; absent means duplicate rows, which logs a WARNING naming the index
-  and table and, for an index outside the duplicate-tolerant list below,
-  raises `ProviderError` (the table stays unusable until the rows are
-  resolved);
-- a missing or INVALID non-unique hot index is built by a background task
-  (`PostgresStorage._maintain_indexes`) with `CREATE INDEX CONCURRENTLY`
-  outside any transaction, so writers are not blocked: single flight per handle
-  (nothing starts when nothing is missing), at most two builds at once per
-  provider, retried with backoff (30 s, 2 min, 10 min, 30 min) after a failure,
-  and cancelled and awaited by `aclose`. A failed CONCURRENTLY build leaves an
-  INVALID index; the next attempt drops it and rebuilds it, it is never counted
-  as present.
+Each table is `id` text primary key, `data` jsonb, `created_at` and `updated_at`. There is no whole-document GIN index (old tables keep one, safe to drop once no rollback past that release is needed). `initialize` creates only the schema (`PostgresConfig.db_schema`, checked as an identifier), the coordinator `rate_limit_lease` and `leader_lease` tables, `leases` with its indexes, and `system_state`. Lease ordering, including `work_priority`, is described in [claim-machine](claim-machine.md#work-priority).
 
-Every pool acquire the ensure pass makes while holding the per-handle ensure
-lock (the DDL pass, the inline unique pass and the trigram pass) is bounded by
-the pool's `acquire_timeout`: asyncpg's `Pool.acquire` has no default timeout
-of its own, so an unbounded wait under the lock would hang the process whenever
-peers hold the pool's connections inside transactions and queue on the lock
-(the cold-start herd). On timeout the pass raises a `ProviderError` naming the
-table and releases the lock; the trigram pass, which is best-effort, instead
-logs and continues. Since deferred X2.5 every pool primer builds is wrapped in
-a `BoundedPool` (`primer/storage/_pg_pool.py`) that applies this same bound to
-every `acquire()` that passes no explicit timeout - the ~90 unbounded call
-sites (claim engine, scheduler, bus, vector store, startup phases) included -
-and an acquire that outlasts the bound raises `TimeoutError`, so a saturated
-pool surfaces instead of hanging a caller for good.
+**Indexes** come from `_HOT_FIELD_INDEXES` (by table): expression indexes for hot equality lookups and listing order, and GIN indexes on `access.members` for the shareable tables. On a new table they are created with it in one transaction. On an existing table:
 
-A release that adds a non-unique index to a large table therefore no longer
-makes every request retry the build and fail: the table keeps working while the
-index builds. The scalar and compound entries cover:
+- A missing **unique** index is built inline before the table is usable (up to an hour), since a write could insert the duplicates it forbids. Duplicate rows make the table fail with `ProviderError`, except `user_username_uniq`, which is skipped with a warning until the rows are repaired and the process restarts.
+- A missing or invalid non-unique index is built in the background with `CREATE INDEX CONCURRENTLY`: at most 2 at once, retried after 30 s, 2 min, 10 min and 30 min, cancelled by `aclose`.
+- To avoid the inline lock on a large table, create the unique index yourself first with `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS` and the same name.
 
-- bearer auth (`apitoken.token_hash`, UNIQUE), usernames (`user.username`,
-  UNIQUE), artifact locations (`artifactlocation.provider_id`), and user
-  identities (`provider_id` plus `subject`, UNIQUE, and `user_id`);
-- session recovery, claiming and lists (`status`, `workspace_id`,
-  `parent_session_id`, `last_worker_id`, the binding agent/graph ids,
-  `turn_status`, `parked_status`, and the default `created_at DESC, id`
-  ordering);
-- inbound channel routing (`channel.provider_id` plus `external_id`),
-  collection and trigger children (`document.collection_id`, `document`'s
-  children walk on `collection_id` plus `parent_id`,
-  `subscription.trigger_id`), webhook delivery recovery
-  (`webhookdelivery.status`), and terminal delivery retention (a separate
-  `completed_at`, `id` index, partial only on literal `completed_at IS NOT
-  NULL`, so the parameterized status filter cannot prevent planner use and
-  both terminal statuses share one chronological order; SQLite prefixes the
-  otherwise-constant NULL-order expression emitted by its sorter);
-- cross-workspace tool lists (`toolapprovalrecord.workspace_id` and
-  `externaltoolcall.workspace_id`) and the UNIQUE
-  `toolapprovalrecord.gate_event_key` that makes competing decision writes
-  converge on one record.
+`modelprofile`, `agent` and `graph` also get `pg_trgm` indexes for `?q=` search; without the extension right, the search scans and boot continues.
 
-The same registry carries GIN membership indexes over `access.members` on
-the fifteen sharing-bearing tables: `agent`, `workspace`, `collection`,
-`trigger`, `channel`, `graph`, `toolset`, `workspacetemplate`, and
-the seven infrastructure tables (`modelprofile` plus the LLM, embedding,
-cross-encoder, semantic-search, workspace and channel providers).
+**Pool.** `PoolConfig` (`max_size` 25, `acquire_timeout` 30 s, also the command timeout). `BoundedPool` applies the acquire timeout to every `acquire()` that passes none, so a saturated pool raises instead of hanging. TCP keepalive (`tcp_keepalive_idle_seconds` 60, `interval` 10, `count` 3; idle 0 turns it off) makes a dead idle `LISTEN` connection surface in about 90 s; it reaches the socket through a private asyncpg attribute and degrades with a warning. The pgvector pool does the same. `max_lifetime` is accepted and not enforced.
 
-The one UNIQUE index that may meet dirty legacy rows
-(`user_username_uniq`) is created under a savepoint; SQLite lists the same
-one in `_DUP_TOLERANT_UNIQUE_INDEXES`. A database that already holds a
-duplicate boots, logs a warning and runs without that index until an admin
-repairs the rows and the process restarts. Beside those, `_TRIGRAM_FIELDS`
-gives `modelprofile`, `agent` and `graph` a `pg_trgm` GIN over the
-exact `ILIKE '%...%'` expression their router `?q=` search renders. A role
-that may not create the extension gets one log line and the search stays a
-scan; these indexes never fail a boot.
+### SQLite
 
-The expression indexes mirror the style of the `channelcorrelation` UNIQUE
-index in `primer/channel/correlation.py` and use `CREATE INDEX IF NOT EXISTS`. The inline
-build of a missing UNIQUE index on a large existing table takes a SHARE lock,
-which blocks writers for the build's duration. To avoid that, pre-create it out
-of band with `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS` using the same name
-and expression; boot then finds it present and does nothing.
+Tables are `id TEXT PRIMARY KEY, data TEXT` plus timestamps. `initialize` creates the parent directory, sets `journal_mode` (`wal`), `synchronous` (`normal`), `busy_timeout_ms` (5000) and `foreign_keys`, and creates `leases` and `system_state`.
 
-Startup session recovery (`primer/api/app.py` lifespan) re-arms the claim engine from persisted `WorkspaceSession` rows after a restart. It uses `find()` with a `status IN (<every non-ENDED status>)` predicate (built via `Q`) rather than `list()`-ing every row and dropping ENDED in Python, so it never loads the full session history into memory at scale; the `sessions_status` index keeps that scan cheap. The IN-set is computed as "all statuses except `ENDED`" so a newly added live status is recovered (fail-safe) rather than silently skipped.
+**One connection serves everything.** Every writer holds `_write_lock` from its first statement to its commit (`_write_guard`, `transaction`; `read_snapshot` holds it for consistent reads). A new writer that skips the guard can be rolled back by another task's cancellation. A cancelled `BEGIN` is rolled back, and a failing rollback never replaces the original error.
 
-Both Postgres pools built from `PoolConfig` (this provider's and the pgvector provider's) turn on kernel TCP keepalive for every connection, through an asyncpg `init` hook in `primer/storage/_pg_pool.py`, because asyncpg has no keepalive option of its own. An idle connection sends no packets, and a LISTEN connection is idle for its whole life, so a peer that vanishes without a FIN or RST (a conntrack or NAT idle timeout, a network partition) would otherwise never be noticed: the socket never errors, asyncpg's termination listeners never fire, and whatever is parked on that connection stays deaf for good. The connection that dies is the one a NOTIFY was in flight on, which can be a user's cancel. With `tcp_keepalive_idle_seconds` / `tcp_keepalive_interval_seconds` / `tcp_keepalive_count` (defaults 60 / 10 / 3; an idle of 0 turns it off; bounded by the Linux limits, 32767 / 32767 / 127) the loss surfaces as an ordinary connection termination within `idle + interval * count` seconds, 90 by default. The probes also keep a conntrack or NAT entry alive, which matters behind kube-proxy (it expires idle entries after 24 hours). The hook reaches the socket through `Connection._transport`, a private asyncpg attribute, so it degrades with one warning per pool, never a failed pool creation, if the platform lacks the socket options or a future asyncpg moves it. Two tests make such an upgrade fail instead of silently turning keepalive off: a no-DB test in `tests/storage/test_pg_pool_keepalive.py` (it runs in CI) asserts that asyncpg's `Connection` still has the `_transport` slot and that the options land on a real TCP socket, and `tests/storage/test_postgres_tcp_keepalive_live.py` (it runs wherever a Postgres gate is set) reads them back from a connection out of a real pool. Keepalive cannot see a server process that is frozen while its kernel still answers; that case heals itself when the server resumes. `PoolConfig.max_lifetime` is accepted but NOT enforced: asyncpg has no maximum connection age, and an age limit could only ever recycle idle pooled connections (which `max_idle` already closes), never the LISTEN connections a worker holds checked out for its whole life. It is kept only so saved configs that set it still validate, and a non-default value logs one warning when the pool is created.
-
-`SqliteStorageProvider` / `SqliteStorage` (`primer/storage/sqlite.py`) own a single `aiosqlite` connection (aiosqlite serialises every query through one background thread, so there is no pool). Tables are `id TEXT PRIMARY KEY, data TEXT NOT NULL` (JSON-encoded) plus text timestamps. `initialize` expands `~` in the path, `mkdir -p`s the parent, applies the `journal_mode` / `synchronous` / `busy_timeout` PRAGMAs plus `foreign_keys = ON`, and eagerly creates the `leases` table (plus its partial index), the `system_state` table, and the singleton row; a schema-evolution shim `PRAGMA table_info`s `system_state` and `ALTER TABLE ADD COLUMN session_secret` when missing. CRUD uses `RETURNING` for create/update and `cursor.rowcount` to raise `NotFoundError` on delete. `SqliteConfig` exposes `path`, `busy_timeout_ms` (5000), `synchronous` (`normal`), and `journal_mode` (`wal`); no pool knobs. `_wrap_sqlite_error` maps `IntegrityError` with `UNIQUE constraint failed` to `ConflictError`, other `IntegrityError` to `ProviderError`, `OperationalError` to `ServerError`, and `DatabaseError` / anything else to `ProviderError`.
-
-Both backends share rules so an operator can swap providers without renaming anything:
-
-- Table naming (`_table_name_for`) is the lowercased class name, with one special case: `Session` and `WorkspaceSession` both map to the `sessions` table (the Postgres scheduler hard-codes that name in its JOINs).
-- Serialisation goes through `dump_for_storage` (`primer/model/common.py`), which dumps in JSON mode and then re-injects `SecretStr` plaintext so credentials round-trip instead of being written as the masked placeholder. A field that masks something else in the JSON-mode dump (a provider's Base URL, `MaskedUserinfoUrl`, or the `str` URL fields served masked, `MaskedUserinfoStr` and its `MaskedGitUrl` alias) reads the dump's `context`: `dump_for_storage` passes `STORAGE_DUMP_CONTEXT` and gets the real value, every other JSON dump gets the mask. Anything that fingerprints or compares a row must use this form.
-- Predicate translation is split between two sibling translators: `_PredicateTranslator` (`primer/storage/_predicate.py`) emits `data->>'field'` with `$N` placeholders for Postgres; `_SqlitePredicateTranslator` (`primer/storage/_sqlite_predicate.py`) emits `json_extract(data, '$.field')` with `?` placeholders for SQLite. Both resolve field annotations to apply numeric casts (`::bigint` / `::double precision` versus `CAST(... AS INTEGER|REAL)`), short-circuit an empty `IN` list to a constant-false clause, and raise `BadRequestError` for a field absent on the model. The two translators are independent visitors with substantial overlap; this duplication is a known, accepted state held honest by the contract test.
-- Order-by rendering (`render_order_by` / `render_order_by_sqlite`) always appends the implicit `id ASC` tiebreaker for deterministic cursor seeks.
+`UNIQUE` violations become `ConflictError`, operational errors `ServerError`, others `ProviderError`.
 
 ### Data migrations
 
-Per-model tables are still created lazily and there is still no Alembic
-step: the DDL genuinely does not need versioning, because every entity
-lives in the same `id` + `data` shape. What DOES need versioning is the
-SHAPE OF THE DATA inside that column, and `primer/storage/migrations/`
-owns that.
+The tables are one `id` + `data` shape, so there is no DDL versioning. What is versioned is the shape of the data, by `primer/storage/migrations/`. The chain starts at `BASELINE = 49`, the version every 1.0 release ends at. An older or unversioned database is refused (`DatabaseTooOldError`) before anything changes: start it once with 1.0.x first. `primer api`, `worker` and `init` exit non-zero with that message.
 
-**The starting point.** The chain starts at `BASELINE = 49`, the schema
-version every 1.0 release ends at. No step below it is in the tree, so a
-database that was last used by a primer older than 1.0 is refused before any
-data is changed (`DatabaseTooOldError`, a `ConfigError`): start it once with
-primer 1.0.x, which upgrades it, then start this version. A missing version
-reads as older too, because no 0.x release stamped one. `primer api`,
-`primer worker` and `primer init` end with that message and a non-zero exit
-code.
+`prepare_storage` runs in every boot (API, worker, `primer init`) after `initialize()` and **before** auto-bootstrap: it refuses a too-old database, ensures the content and event schemas, then runs pending steps under `migration_lock` (a Postgres advisory lock; a file lock beside the SQLite database). Steps must be:
 
-`prepare_storage(sp)` is the storage preamble of every boot (the API and worker
-lifespan, and `primer init`). It runs after `initialize()` and BEFORE
-auto-bootstrap: it refuses a database that is too old, ensures the content and
-event stores' schemas, then applies the pending migrations (`run_migrations`),
-so a migration only ever transforms rows that were already there and never has
-to reason about whether a reserved row exists yet. Three properties keep it
-safe:
+- Backend-agnostic: through `Storage` handles, never SQL.
+- Idempotent: a stop between rewriting rows and stamping reruns the step. `schema_version` is stamped after each.
+- Forward only: a database newer than the build logs a warning and is left alone.
 
-- **Backend-agnostic.** Migrations operate through `Storage[T]` handles,
-  never raw SQL, so Postgres and SQLite behave identically with no
-  duplicated statements. The cost is paged reads plus per-row updates,
-  irrelevant at the scale of providers, agents, and collections.
-- **Idempotent.** A process death mid-step re-runs harmlessly.
-- **Forward-only.** `system_state.schema_version` is stamped after each
-  migration commits, so a crash resumes from the last completed version.
-  A database reporting a version NEWER than the running build logs a
-  warning and is left untouched; Primer has no rollback story, and
-  guessing at one would be worse than refusing.
+A fresh install (`is_fresh_install`, judged from the rows, not only the bootstrap marker) is stamped with `LATEST_VERSION` and runs nothing.
 
-A fresh install (`is_fresh_install`: decided from what the database holds, not
-from the bootstrap marker alone) is stamped with `LATEST_VERSION` and runs no
-step. `LATEST_VERSION` is the last migration's version, or `BASELINE` while
-there is none; it is never the number of entries in `MIGRATIONS`.
-
-**Adding number 50.** Create `m050_<slug>.py` exposing a class with `version`,
-`description` and `async apply(sp)`, then append an instance to `MIGRATIONS`.
-Page rows with `primer.storage.migrations._rows` (keyset, no COUNT). A
-migration reads rows written by the OLD schema from inside a build where the
-models have already changed, so it may need its own view classes: the table
-name is derived from `model_class.__name__.lower()`, so a class named
-`LLMProvider` declared inside the migration addresses the same table, and
-`extra="allow"` keeps every field the migration does not care about intact
-across the read-modify-write. A shipped step is never edited: a fix
-is a new version. If the step moves stored agent rows to a changed definition,
-freeze the previous definition beside it and move only rows that still equal it
-(`tests/bootstrap/test_ensure_seeded_agents.py` pins the current one).
+**Adding step 50:** add `m050_<slug>.py` with `version`, `description` and `async apply(sp)`, and append it to `MIGRATIONS`. Page rows with `primer.storage.migrations._rows`. Old rows may need a view class of the same name (the table comes from the class name) with `extra="allow"` so unknown fields survive. Never edit a shipped step. A step that moves seeded agents keeps the previous definition and moves only rows still equal to it.
 
 ### The `document_content` table
 
-Knowledge documents are path-addressed and their bodies are the source of truth, so the body does not live under the generic `data` JSONB column with the `Document` entity row, nor in the vector store. Instead each `StorageProvider` hands out a `DocumentContentStore` (`primer/int/document_content.py`) via `get_content_store()`, backed by a dedicated `document_content` table that is a sibling to the JSONB entity tables rather than another `Storage[ModelT]` handle. Its columns are `document_id` (PRIMARY KEY), `collection_id`, `path`, `content`, and `updated_at`, with a `UNIQUE(collection_id, path)` index (the authoritative `path -> document_id` resolver) plus a `(collection_id)` index for prefix listing. Postgres stores `content` as `text` and `updated_at` as `timestamptz`; SQLite stores both as `TEXT`. The store exposes path-keyed reads (`get`, `get_by_path`, `resolve_id`), `upsert`, `delete`, `move`, and a prefix `list`. `list` returns entries in path order and never reads a body: `size` is the UTF-8 byte length (`octet_length` on Postgres, which reads the TOAST header instead of decompressing every body; `length(CAST(content AS BLOB))` on SQLite). With no `limit` it returns every entry, which grep and the document routes rely on; the optional `limit` (below 1 is a `BadRequestError` on both backends) and `after_path` (the last path of the previous page) page it by keyset on the unique `(collection_id, path)` index. Postgres full-text search (`search_fulltext`) matches through the GIN index on `to_tsvector('english', content)` - the match is index-backed (the index stores the parsed vectors, so matching re-parses no body). The query it matches is the most-words rewrite of the user query, applied once before the SQL (`_most_words_query`): websearch_to_tsquery ANDs every word, so a natural-language question would be a total miss unless one page held all of its words; the OR of the query's positive atoms matches every page holding any of them, each `-term` exclusion is repeated on every positive atom (websearch binds the dash only to the atom it follows, and AND binds tighter than OR), operator words (AND/OR/NOT, any case) are dropped, a quoted phrase stays a phrase and a dash in front of a quoted phrase (`-"phrase"`) is one exclusion atom, and a query with no positive atom stands as the original text (a dash-only query keeps its exclusions). The same rewritten query feeds the match, the headline and the rank, so `ts_rank` still puts the page matching more of the words first (each matched lexeme adds to the score). SQLite builds the same shape for FTS5 (`_fts_query`): the OR of the quoted positive tokens, a `NOT` per exclusion repeated on every positive atom, bm25 ordering the same way, and the legacy quoted-token AND form as the fallback when no positive atom remains (FTS5 has no leading NOT, so a dash-only query keeps the behaviour it has always had). It ranks only a bounded candidate set: an inner select picks at most `_FULLTEXT_CANDIDATE_CAP` (1000) matching `document_id`s through the index, and `ts_rank` (which re-parses the body it scores) runs only over those, where the pre-change query re-parsed every matching body (deferred X2.5). A query that matches more documents than the cap is therefore ranked over up to 1000 matching documents picked by the index scan (not a stable prefix: the candidate select has no ORDER BY); the ranking orders within that set, and the page (`limit`, at most 50 at the tool rung) is best-first within it. A stored generated tsvector column was considered and rejected: the `ALTER TABLE` rewrites the whole table under an ACCESS EXCLUSIVE lock at boot, and retiring the expression index would break a rollback. It runs `ensure_schema()` at startup, as does the event store, and both treat the loser of a concurrent create (two pods booting together) as success (see `docs/dev/subsystems/knowledge.md`). It is the only first-class table outside the one-table-per-model rule; the vector index over the same bodies is separate and optional.
+Document bodies are the source of truth and live in their own table, reached through `get_content_store()` (`primer/int/document_content.py`): `document_id` (primary key), `collection_id`, `path`, `content`, `updated_at`, with a unique `(collection_id, path)` index that resolves paths. `list` returns path order without reading bodies and pages by keyset on `after_path`. Both this store and the event store call `ensure_schema()` at startup and treat losing a concurrent create as success.
 
-The vector / semantic-search store is a separate provider family (`VectorStoreProvider` with pgvector, pgvectorscale, and lance backends, configured by `SemanticSearchProvider` rows) and is not part of this entity-storage layer; see the semantic-search subsystem and provider-pattern docs.
+Full-text search uses the Postgres GIN index on `to_tsvector('english', content)` or SQLite FTS5. The query is rewritten to match **any** word (excluded words and phrases stay excluded), so a plain question is not a total miss. Postgres ranks at most 1,000 matching candidates (`_FULLTEXT_CANDIDATE_CAP`). Vector indexing is separate and optional.
 
 ## 6. Wiring
 
-Storage is selected once, at lifespan start, from `AppConfig`. `AppConfig` (`primer/api/config.py`) has no flat `db_*` fields: storage is a single `db: StorageProviderConfig | None` (default `None`) plus an optional `db_schema` string used only as a Postgres-schema override for test isolation. Because every field has a default, `AppConfig()` with no env vars and no TOML constructs successfully and lands on embedded SQLite. Env vars use the `PRIMER_` prefix with `__` as the nested delimiter, so `PRIMER_DB__PROVIDER` and `PRIMER_DB__CONFIG__PATH` map onto the discriminated `db` field; `settings_customise_sources` orders init args > env > TOML (`PRIMER_CONFIG_PATH`) > `.env` > secrets.
+`AppConfig.db` (default `None`) holds the provider config, and `db_schema` only overrides the Postgres schema for tests. With no `db`, `_build_storage_provider` (`primer/api/_app_bootstrap.py`) uses SQLite at `~/.primer/db/data.sqlite`. Variables are `PRIMER_DB__PROVIDER`, `PRIMER_DB__CONFIG__...`; precedence is in [rest-api](rest-api.md).
 
 ```mermaid
 sequenceDiagram
-    participant Lifespan as app.py lifespan
-    participant Build as _build_storage_provider
-    participant Factory as StorageProviderFactory
-    participant Provider as StorageProvider
-    participant Consumer as routers / deps / claim engine
-
-    Lifespan->>Build: _build_storage_provider(config)
-    Build->>Build: config.db is None? -> SQLite at ~/.primer/db/data.sqlite
-    Build->>Build: apply db_schema override only for PostgresConfig
-    Build->>Factory: create(StorageProviderConfig)
-    Factory->>Provider: PostgresStorageProvider | SqliteStorageProvider
-    Lifespan->>Provider: await initialize()
-    Lifespan->>Lifespan: stash on app.state.storage_provider
-    Consumer->>Provider: get_storage(ModelT)
-    Provider-->>Consumer: cached Storage[ModelT]
+    participant L as lifespan
+    participant P as StorageProvider
+    L->>P: build from config, initialize()
+    L->>P: prepare_storage (schema, migrations)
+    L->>P: resolve session secret, first-boot bootstrap
+    L->>P: get_storage(Model) on demand
 ```
 
-`_build_storage_provider` (`primer/api/app.py`) reads `config.db`; when `None` it constructs `StorageProviderConfig(provider=SQLITE, config=SqliteConfig(path=~/.primer/db/data.sqlite))`. The `db_schema` override is applied only when the resolved config wraps a `PostgresConfig` (SQLite has no schema concept). The lifespan then `initialize`s the provider, runs first-boot auto-bootstrap when `system_state.bootstrap_completed_at` is NULL, and stashes the provider on `app.state.storage_provider`. Routers and dependencies reach storage through `primer/api/deps.py`: `get_storage_provider` returns the singleton, and per-model `Storage[T]` helper deps (one per persisted type) call `get_storage(model_class)`. The CRUD router factory (`primer/api/routers/_crud.py`) and `Q` (`primer/storage/q.py`) are the two seams most router code uses on top of the bare `Storage` handle; routers across `channels`, `knowledge`, `api_tokens`, `tool_approval`, the auth middleware, and the trigger subsystem build their predicates through `Q` rather than hand-rolling `Predicate` trees.
-
-Storage and scheduler are independent provider-factory configs. SQLite storage pairs only with the in-memory scheduler (single-process); the `leases` table already exists in the SQLite schema anticipating a future SQLite scheduler, but cross-process workers against SQLite are unsupported. When `config.scheduler` is `None` and the runtime is a worker mode, the lifespan injects an in-memory scheduler rather than failing fast, so the clone-and-run path never throws a config error. Inside the scheduler block, the `config` sub-key may be omitted or left empty: it defaults to the provider's own config model, so `PRIMER_SCHEDULER__PROVIDER=postgres` alone is enough to boot. A non-empty `config` is validated as that provider's fields, and unknown keys (including a key belonging to the other provider) are dropped with a warning naming the provider and the keys, so an upgrade never breaks a config that worked.
+Routes reach the provider through `primer/api/deps.py`. The scheduler is configured separately: SQLite pairs only with the in-memory one (also the default when none is set), and `PRIMER_SCHEDULER__PROVIDER=postgres` alone boots the Postgres one, dropping unknown keys with a warning. At start, session recovery re-arms claims with a filtered `find()` (running sessions, and claimable ones that have not ended), so boot never loads the whole history.
 
 ## 7. Testing patterns
 
-Storage tests live under `tests/storage/`. `test_storage_contract.py` runs the same CRUD, pagination, predicate, ordering and `patch_if` scenarios (`_patch_scenarios.py`; the same scenarios also run against the shared in-memory test fake in `test_patch_if_fake.py`, so a fake that diverges fails a scenario instead of quietly misleading every test that uses it; the fake keeps the raw stored document per row, exactly as the backends do, and `test_patch_if_postgres_fixup.py` pins the Postgres statement sequence without a database) against both backends (Postgres skipped when no DSN is present), which is how the two backends stay behaviourally identical despite the duplicated translators. `test_patch_if_postgres_multi_value_guard.py` (Postgres lane only) races two real writers on one row lock and pins that a blocked `patch_if` is re-checked against the version the other writer committed, for a `where` list as for a single value. Backend-specific suites (`test_sqlite_provider.py`, `test_sqlite_storage.py`, `test_sqlite_predicate.py`) cover lifecycle, CRUD, and the SQLite translator; `test_factory.py` covers both factory branches plus the unknown-enum `ConfigError`; `test_cursor.py` covers the shared cursor helpers; `test_system_state.py` covers the singleton row; and `test_q.py` covers the `Q` builder (field validation, dotted-path regex, `or_` combinator, empty-build `ValueError`). The CRUD-factory extensions that sit on top of storage are covered under `tests/api/routers/` (`test_crud_scope_field.py`, `test_crud_managed_by_field.py`, `test_crud_references.py`, `test_crud_cdc_kind.py`, `test_cdc_registry.py`). The end-to-end SQLite journey at `tests/e2e/test_sqlite_multi_router_journey.py` boots the API against a `tmp_path`-resident SQLite file and exercises multiple routers. Per-test API-key and bearer-token values are read from env vars rather than inlined.
-
-`test_locking_transaction.py` checks token ownership, ordering (including missing
-rows), CDC atomicity, caught failures, real SQLite peer-process writers and queued
-cancellation at BEGIN, rollback and COMMIT. Its `@needs_postgres` cases run in the
-existing mandatory `tests/storage -m postgres` CI lane and must actually pass;
-serial SQLite/fake checks alone do not establish PostgreSQL acceptance.
+`tests/storage/test_storage_contract.py` runs one set of CRUD, paging, predicate, ordering and `patch_if` scenarios on every backend and, for `patch_if`, on the in-memory fake, so a diverging fake fails. Postgres cases run in the CI `postgres` lane (`@needs_postgres`); a SQLite or fake pass is not Postgres evidence. Locking has real SQLite peer-process and queued-cancellation tests, and the pool hook has tests that fail if an asyncpg upgrade moves the socket.
 
 ## 8. Historical decisions
 
-- **Entity storage is pluggable behind a `StorageProvider` ABC with the provider owning the pool and handing out per-model `Storage` handles.** Why: one application constructs one provider per backend at startup and shares its pool across every model handle, keeping connection management in one place. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **A second SQLite backend was added behind the same ABC, configured through a discriminated `StorageProviderConfig` so the factory dispatches on `provider`.** Why: a first-time or single-developer install must work with no provisioning, which embedded SQLite at `~/.primer/db/data.sqlite` provides while Postgres remains the production opt-in. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **A single shared aiosqlite connection per provider was chosen over a pool.** Why: aiosqlite already serialises every query through one background thread and SQLite writes are exclusive, so pooling adds no throughput; WAL mode still lets external readers inspect the file concurrently. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **WAL plus `synchronous=normal` were picked as the default PRAGMA pair.** Why: the standard recommendation for embedded write-heavy workloads, trading one fsync per checkpoint for acceptable durability in the embedded and dev use case. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **Two backend-specific predicate translators were kept rather than a shared AST plus per-backend emitter.** Why: the SQLite port alone did not justify the maintenance cost of an abstract op tree, and a parametrised contract test keeps both backends honest on identical scenarios; revisit only when a third backend appears. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **The opaque base64-JSON cursor encode/decode was extracted into a shared module while the keyset-seek `WHERE` clause stayed backend-specific.** Why: the cursor payload is provider-agnostic and worth sharing, but the SQL fragment that consumes the decoded keys is backend-specific and belongs with each storage class. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **Per-model tables are created lazily on first handle use rather than as a single migration.** Why: it mirrors the Postgres backend, keeps unused models out of the schema, and avoids an Alembic dependency. The deferred half of this, versioning the data shape inside the JSONB column, is now covered by the migration runner described above; the DDL itself still needs no versioning. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **`AppConfig` collapsed the spec's flat Postgres-only `db_*` knobs into a single optional `db: StorageProviderConfig | None` field defaulting to SQLite.** Why: every config field needed a default so `AppConfig()` constructs with zero provisioning, and the provider-factory shape keeps the storage knobs in one discriminated place. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **Find endpoints accept a POST JSON body of `(predicate, page, order_by)` and the API translation is identity over `Storage.find`.** Why: predicate trees are too complex for query params and the storage ABC already returns clean page-response shapes, so keeping the translation as identity avoids drift between the API and storage shapes. Spec: docs/superpowers/specs/2026-05-08-rest-api-foundation-design.md.
-- **`Q[ModelT]` was added to validate field names against `model_fields` at call time.** Why: `FieldRef.name` is interpolated into SQL because column references cannot be parameterised, so validating field names at the `Q.where` call site closes the field-name injection vector that the prior hardcoded-string convention only enforced informally. Spec: docs/superpowers/specs/2026-05-27-crud-factory-levelup-design.md.
-- **Pagination defaults were standardised at 20 in `parse_page` with no per-router factory override.** Why: there are no entities that need a non-default page size through the factory, so the spec's `default_page_size` parameter was designed away and the few hand-built endpoints that need a different default override it inline. Spec: docs/superpowers/specs/2026-05-27-crud-factory-levelup-design.md.
-- **The `TurnLogRecord` storage entity was added for the graph executor's turn-log path, materialised through the standard `Storage[T]` interface with no special semantics.** Why: turn-boundary observability data for the storage-backed graph executor fits the generic per-model table shape, so it needs no dedicated storage surface. Spec: docs/superpowers/specs/2026-06-05-per-session-turn-log-design.md.
-- **The env-var prefix is `PRIMER_` with `__` as the nested delimiter and `PRIMER_CONFIG_PATH` as the TOML override, not the spec-era `MATRIX_`.** Why: the implementation standardised on the `PRIMER_` namespace, so `PRIMER_DB__PROVIDER` and `PRIMER_DB__CONFIG__PATH` are the canonical keys for selecting a backend. Spec: docs/superpowers/specs/2026-05-24-sqlite-storage-and-optional-config-design.md.
-- **SQLite serves every request from one shared connection, and anything that unwinds on it rolls back without losing the exception it is unwinding.** Why: `SqliteStorageProvider` has one `aiosqlite` connection and one `_write_lock`; every writer holds the lock from its first statement to its commit (`_write_guard`, `transaction`, pinned structurally by `tests/storage/test_write_guard_coverage.py`) and `read_snapshot` holds it across a consistent pair of reads. `BEGIN` runs on aiosqlite's worker thread and a queued statement cannot be recalled, so a task cancelled while it awaits `BEGIN` (a browser leaving a page mid-request) used to leave the connection inside a transaction nothing tracked, after which every request failed with "cannot start a transaction within a transaction" until restart; `_begin` now rolls back on a cancellation, and `_rollback_while_unwinding` makes a rollback that itself fails log and let the original error or `CancelledError` propagate, on all four unwinding paths (`_begin`, `transaction`, `read_snapshot`, `_write_guard`). A `BEGIN` that fails on its own is untouched. The one residual is a future writer that executes on the connection without the guard: its uncommitted statement would be rolled back by a cancelled `BEGIN`, which the structural test exists to prevent. `tests/storage/test_sqlite_cancelled_begin.py` pins the mechanism with an injected cancellation and with a real task cancelled while `BEGIN` is queued behind a busy worker thread.
-
-## Dormant work-priority column
-
-`leases.work_priority` is an additive non-null integer with default zero and a
-0..1000000 check. Initialization does not backfill nonzero values or replace the
-legacy claim indexes. Existing creation-intent indexes are retained. Explicit bounded offline preparation and the mixed-version
-limits are described in [claim-machine](claim-machine.md#work-priority-groundwork-not-activated).
-Production factories do not enable priority ordering yet.
+- **A provider owns the pool and hands out per-model handles**, so connection management is in one place.
+- **SQLite was added as the zero-config default** so a single developer needs no database; one connection, because SQLite writes are exclusive and a pool would add nothing.
+- **Tables are created lazily**, keeping unused models out of the schema and avoiding Alembic.
+- **Two predicate translators rather than a shared operator AST**: the SQLite port did not justify it; revisit with a third backend.
+- **Find endpoints take a JSON body of predicate, page and order, passed through to `Storage.find` unchanged**, so API and storage shapes cannot drift.
