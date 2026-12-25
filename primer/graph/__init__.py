@@ -1,16 +1,4 @@
-"""Agent-graph runtime: declarative graphs of agent nodes.
-
-Public surface:
-
-* :class:`RouterRegistry` - registers callable routers keyed by ``callable_id`` (mirrors
-  :class:`primer.agent.ToolExecutionManager`).
-* :func:`first_matching_branch` - evaluates :class:`JsonPathBranch` against a parsed structured output dict using
-  :func:`evaluate_branch_condition`.
-* :func:`render_input_template` - Jinja2 sandboxed renderer for a node's ``input_template`` against a
-  :class:`GraphContext`.
-* :class:`_BaseGraphExecutor`, :class:`GraphExecutor`, :class:`WorkspaceGraphExecutor`, :class:`GraphThread`,
-  :class:`GraphNodeMessage`.
-"""
+"""The graph package's public surface."""
 
 from primer.graph.base import _BaseGraphExecutor
 from primer.graph.executor import GraphExecutor
