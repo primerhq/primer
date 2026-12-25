@@ -32,9 +32,8 @@ def new_schema() -> str:
 
 
 def new_cluster(home: Path, *, schema: str, start_port: int, api_count: int = 1, worker_count: int = 2) -> TestCluster:
-    """A primer deployment with tool jobs switched on: an API process and worker processes on Postgres."""
+    """A primer deployment on Postgres: an API process and worker processes, with tool jobs as they are by default."""
     env = {
-        "PRIMER_WORKER__TOOL_CALLS_AS_CLAIMS_ENABLED": "true",
         "PRIMER_WORKER__LEASE_TTL_SECONDS": "10",
         "PRIMER_WORKER__HEARTBEAT_INTERVAL_SECONDS": "3",
         "PRIMER_WORKER__POLL_INTERVAL_SECONDS": "0.5",
