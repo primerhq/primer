@@ -1,16 +1,8 @@
-"""A graph ToolCall node whose tool hits an INNER approval gate completes once the inner call is approved (ticket 01a1247f-b4de, found in the #712 round-2 re-review).
+"""A graph ToolCall node whose tool hits an INNER approval gate completes once the inner call is approved.
 
-A ToolCall node dispatches its tool through the manager. The manager gates the node's OWN call; a tool that runs a gated tool through the manager (any tool that calls ``manager.execute``) or the ``call_tool``
-meta-tool (whose handler gates the INNER tool against the inner tool's policy) raises a second gate from inside the dispatch, and that park's ``original_call`` is the INNER call. The graph resume re-dispatched
-the NODE's own tool with ``bypass_approval=True`` whatever the park said, which skips only the manager's gate for the node's own call: the inner gate fired again under a new id, so every approval re-parked and the
-node never completed (on main three approvals produced four distinct gates). The agent path re-dispatches ``resume_metadata.original_call`` (through the owning provider when the park carries ``via_call_tool``);
-the graph resume now does the same for a park whose ``original_call`` is not the node's own call.
-
-These cases drive the real ``WorkspaceGraphExecutor`` with a real ``ToolExecutionManager`` and policy-gated tools, the real ``resume_graph_from_checkpoint`` and the drain tap, after a live first run whose
-records go through the real ``translate_stream_event``. The ``call_tool`` cases build the executor the way the worker does (``executor_builders``) in three respects: no ``tool_manager``, the workspace session and the
-registry's ``get_toolset`` as the ``toolset_resolver``. They differ in two (round 3 of the #724 review, N4): they pass neither ``approval_resolver`` nor the identity, and ``executor_builders`` passes
-``approval_resolver=pool._approval_resolver``. With the storage-backed resolver the node's own ``system__call_tool`` call is gated first, under the inner tool's policy, so a ``call_tool`` node in the worker needs TWO
-approvals of that policy before the inner call runs; these cases pin the executor's handling of an inner gate (one approval, the inner call runs once), not the number of approvals. The sibling case drives the real ``resume_graph_engine`` (round 2 of the #724 review: a decision runs only the gate it named, the card shows the call that runs).
+The graph resume re-dispatched the NODE's own tool with ``bypass_approval=True``, which skipped only
+the manager's gate for the node's own call, so the inner gate fired again. The graph resume now
+re-dispatches the park's ``original_call`` when it is not the node's own call.
 """
 
 from __future__ import annotations
@@ -407,7 +399,7 @@ async def test_what_the_operator_is_shown_for_a_call_tool_gate_is_the_inner_tool
         assert meta["via_call_tool"]["toolset_id"] == SYSTEM_TOOLSET_ID, where
 
 
-# ---- pivot P1, task 4: the approved inner tool re-runs as the graph run, with the inner role checked again ----------------------------------------------------------------------------------
+# ---- The approved inner tool re-runs as the graph run, with the inner role checked again --------------------------------------------------------------------------------------------
 
 
 @pytest.fixture

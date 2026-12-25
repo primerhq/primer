@@ -1,16 +1,14 @@
 """A park whose release never committed is applied by the next claim, not re-run.
 
-A turn that parks has already committed its records (the YIELDED record, a tool_wait batch's ToolCallTask rows, ``last_seq``) when it
-returns its park outcome; the park COLUMNS exist only inside the release transaction (``SessionClaimAdapter.on_release``). A release
-abandoned at the pool's bound, or raising, rolls back, and the re-claim used to run a fresh turn over a log that ends in a dangling
-``yielded`` record: a second model call at the same ``turn_no`` (and, with tool calls as claims on, different record seqs that end
-the session ``failed``).
+A turn that parks has already committed its records; the park COLUMNS exist only inside the release
+transaction. A release abandoned at the pool's bound rolls back, and the re-claim used to run a
+fresh turn over a dangling ``yielded`` record.
 
-``WorkspaceSession.pending_park`` is the stash: the park arms write ``{"turn_no": n, "park": <the ParkRequest>}`` as one field-scoped
-``patch_if`` fenced on ``turn_no`` after their last durable write and before the release, the release's park branch clears it in the
-same transaction, and a claim that finds a stash for its own ``turn_no`` returns that park as its outcome instead of running the turn
-(``_apply_pending_park_if_stashed`` in ``primer/session/dispatch.py``). The scenarios are in ``test_release_rollback_reproductions.py``;
-these tests pin the rest of the contract through the real pool, claim engine and session adapter.
+``WorkspaceSession.pending_park`` is the stash: the park arms write the park as one field-scoped
+``patch_if`` before the release, and a claim that finds a stash for its own ``turn_no`` returns that
+park instead of running the turn.
+
+These tests pin the contract through the real pool, claim engine and session adapter.
 """
 
 from __future__ import annotations

@@ -1,11 +1,8 @@
 """A graph ``tool_call`` node that value-yields hands its resume hook a real ``ResumeContext``.
 
-The agent-session resume and the graph agent-node resume build the context from the session being resumed and the provider
-registry (``session_id``, ``resolve_provider=registry.get_toolset``). The graph ``tool_call`` node path
-(``_resume_value_yield_toolcall``) built a bare one, ``session_id=None, resolve_provider=None``, so a hook that needs either
-(every python-toolset tool does: it reaches its provider through ``ctx.resolve_provider``) could not work from a graph
-node. These tests drive the REAL ``resume_graph_from_checkpoint`` (the worker adapter both resume coordinators call) and the
-REAL ``GraphExecutor.resume_from_checkpoint`` with a value-yielding test hook that records the context it receives.
+The graph ``tool_call`` node path built a bare context, ``session_id=None, resolve_provider=None``, so a hook
+that needs either could not work from a graph node. These tests drive the REAL ``resume_graph_from_checkpoint``
+and the REAL ``GraphExecutor.resume_from_checkpoint`` with a value-yielding test hook.
 """
 
 from __future__ import annotations

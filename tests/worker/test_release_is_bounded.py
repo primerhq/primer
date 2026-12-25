@@ -1,16 +1,11 @@
 """``WorkerPool._release_lease`` bounds the release it makes.
 
-Once an execution's scope is marked ``lease_returned`` a lost-lease verdict can no longer push a
-release that hangs: a stuck connection after the lease was genuinely lost would otherwise keep the handler
-alive until the drain timeout. The release is therefore bounded by ``_release_timeout_seconds`` (the lease
-TTL minus one heartbeat interval): on timeout the release is cancelled, counted and logged, the
-``TimeoutError`` propagates like any failed release, the key leaves ``_in_flight`` (so nothing heartbeats the
-lease and it expires for a peer to re-claim), and an UNRELATED execution's release is untouched. A
-``TimeoutError`` raised by the engine itself (a command timeout) is not this bound and is not counted as it.
+The release is bounded by ``_release_timeout_seconds`` (the lease TTL minus one heartbeat interval): on
+timeout the release is cancelled, counted and logged, the key leaves ``_in_flight`` and expires for a
+peer to re-claim.
 
-The bound is no longer than that because a slow release is NOT harmless to the worker's other leases: on
-Postgres the heartbeat is one ``UPDATE`` over every in-flight key, including the one being released, and it
-waits on the row lock the release holds, so nothing the worker holds is refreshed until the release ends.
+The bound is no longer than that because a slow release is NOT harmless to the worker's other leases:
+on Postgres the heartbeat waits on the row lock the release holds.
 
 Every behavioural test runs two executions.
 """
@@ -210,18 +205,14 @@ def test_a_release_that_stalls_the_heartbeat_is_abandoned_before_the_workers_oth
     heartbeat, after_beat,
 ):
     """The Postgres stall, modelled on the in-memory engine: while the ``stuck`` release is open (it holds its row
-    lock) a heartbeat waits for it, and a heartbeat stamps ``expires_at`` from the moment it STARTED (``now()`` is
-    the statement's start). The ``other`` execution is still running, so its lease is refreshed only by heartbeats.
-    The bound is the one the config derives (TTL 5 s minus the heartbeat), not an override.
+    lock) a heartbeat waits for it, and a heartbeat stamps ``expires_at`` from the moment it STARTED. The bound is
+    the one the config derives (TTL minus the heartbeat), not an override.
 
-    Two alignments. The release starts right after a heartbeat completed (heartbeat 1 s, bound 4 s): ``other`` has a
-    full TTL left. Or it starts 1.6 s after one, just before the next 2 s tick (bound 3 s): ``other``'s last refresh
-    is 1.6 s old when the release begins, so it lapses 3.4 s into the release and the bound (3 s) must end the
-    release, and let the stalled heartbeat land, inside the 0.4 s left. A bound of a whole TTL (5 s) lapses it there.
-    (At the exact worst alignment the margin is only the cancel's round trip; see worker-system.md.)
+    Two alignments: the release starts right after a heartbeat completed, or just before the next tick so the bound
+    must end the release and let the stalled heartbeat land inside the margin.
 
-    It runs on a virtual-time loop and the engine reads that loop's time (``InMemoryClaimEngine(clock=...)``), so the
-    0.4 s margin is decided by the deadlines, not by how promptly a loaded host fires the bound's timer."""
+    It runs on a virtual-time loop (``InMemoryClaimEngine(clock=...)``), so the margin is decided by the deadlines,
+    not by how promptly a loaded host fires the bound's timer."""
     with asyncio.Runner(loop_factory=_VirtualTimeLoop) as runner:
         runner.run(_stall_scenario(heartbeat, after_beat))
 

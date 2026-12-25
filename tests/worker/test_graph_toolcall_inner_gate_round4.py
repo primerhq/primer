@@ -1,15 +1,14 @@
-"""Round 4 of the #724 review (security): the agent-session child-graph record lands on the decided sibling, and the no-gate rule is for APPROVALS only (reviewer's JSON ``/var/tmp/review724/r3/final.json``).
+"""The agent-session child-graph record lands on the decided sibling, and the no-gate rule is for APPROVALS only.
 
-* R3-B1 (MEDIUM, audit): on the AGENT-SESSION path through a child graph, ``write_approval_record_for_session`` built the record from the entry the FIRED KEY names, and on a shared key that is the FIRST sibling.
-  ``resume_engine_session`` read the wake's gate only AFTER the record write. Root approved ``tool[1]``, only ``danger`` ran, and the record said ``safe`` was approved by root; alice's later rejection of ``safe`` then lost
-  the ``gate_event_key`` unique-index race. The REAL writer runs here over SQLite (the unique index applies as on Postgres).
-* R3-B2 (MEDIUM, a regression of round 3): the no-gate rule dropped every selected inner-call entry whenever the wake named no gate, WHATEVER the decision. The deadline sweeper publishes a gate-less
-  ``__yield_timeout__`` on the park's key: with two sibling gates on it the timeout rejected neither, both re-parked with a fresh deadline (so the gates never expired and could be approved after it) and the timeout's
-  record landed on the first sibling, which stayed pending. A gate-less timeout, rejection or cancel rejects every selected entry again (fail closed, as before); only an APPROVAL that cannot be shown to be one
-  gate is refused.
-* R3-N1: a gate-less decision that selected several gated entries writes no record onto one of them.
+On the AGENT-SESSION path through a child graph, the approval record was built from the entry the
+FIRED KEY names, which on a shared key is the FIRST sibling. The REAL writer runs here over SQLite.
 
-The agent-session cases are the production shape: the REAL ``run_invoke_graph`` parks the child, the REAL ``resume_engine_session`` and continuation walk resume it.
+A gate-less timeout, rejection or cancel rejects every selected entry (fail closed); only an
+APPROVAL that cannot be shown to be one gate is refused. A gate-less decision that selected several
+gated entries writes no record onto one of them.
+
+The agent-session cases are the production shape: the REAL ``run_invoke_graph`` parks the child, the
+REAL ``resume_engine_session`` and continuation walk resume it.
 """
 
 from __future__ import annotations

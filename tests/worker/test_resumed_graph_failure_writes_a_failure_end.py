@@ -1,10 +1,9 @@
-"""A graph that parks and then FAILS inside its resume gets a failure end, through REAL executors (ticket 01a11f35, round 4 of #701, review B2-N3).
+"""A graph that parks and then FAILS inside its resume gets a failure end, through REAL executors.
 
-``end_graph`` writes the record that closes the graph's turn from ``graph_end_for(executor.last_done_reason, executor)``. The failure exits of ``resume_from_checkpoint`` (a rejected approval, a resumed agent
-node or tool_wait node that fails) saved ``ENDED/failed`` but never set the executor's outcome, so the record said ``done(stop, graph_ended, completed)``: the log claimed a clean end for a failed graph, and
-the turn window read as completed. The round 3 tests of the coordinators used ``SimpleNamespace`` stand-ins for the executor and could not see it; every test here builds the real executor, parks it, resumes
-a fresh one through ``resume_graph_engine`` or ``resume_graph_tool_wait`` and reads the record in the log: ``done(error, graph_failed, failed)``, node-less, with the graph's own end.
-(The label the coordinator returns, and the reason the pool ends the row with, are the known ticket: they say "completed" for a drained resume whatever its outcome; the RECORD is what this pins.)
+``end_graph`` writes the record that closes the graph's turn from ``graph_end_for(executor.last_done_reason, executor)``. The
+failure exits of ``resume_from_checkpoint`` saved ``ENDED/failed`` but never set the executor's outcome, so the record
+said ``done(stop, graph_ended, completed)``. Every test here builds the real executor, parks it, resumes
+a fresh one and reads the record in the log: ``done(error, graph_failed, failed)``.
 """
 
 from __future__ import annotations

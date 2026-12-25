@@ -1,4 +1,4 @@
-"""Task 6.1 - RESUME side: the worker's graph-session resume runs the
+"""RESUME side: the worker's graph-session resume runs the
 continuation walk for a node parked on a nested invoke_agent yield, then either
 delivers the unwound result into the node (Deliver) or re-parks the graph
 session (Repark).
@@ -98,7 +98,7 @@ def test_nested_agent_yield_detected_only_with_frames():
 
 
 def test_nested_agent_yield_detected_for_an_approval_leaf_too():
-    """01a07be5 gate-review-2 finding 1: the leaf a frames stack unwinds
+    """The leaf a frames stack unwinds
     can itself be an approval gate (a tool call somewhere inside a nested
     invoke_agent chain that was gated), not just ask_user. The nested-
     yield DETECTION is tool_name-agnostic -- it keys on frames alone --

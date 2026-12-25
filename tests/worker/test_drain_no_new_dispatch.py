@@ -1,16 +1,9 @@
 """A draining pool starts nothing new and hands back what it had just claimed.
 
-``drain_and_stop`` sets ``_stopping`` and then waits for in-flight turns. A claim that is ALREADY
-inside ``claim_due`` when that happens returns its leases afterwards, and ``_reserve_and_dispatch`` used to
-dispatch them without looking at ``_stopping``: the worker started turns it was already committed to killing
-at the drain timeout, so every rollout that coincided with a claim produced a failed or half-run turn. (The
-claim loop itself already exits at its next check once ``_stopping`` is set; only the iteration in flight
-was the hole, and cancelling it mid-``claim_due`` instead would strand rows claimed here with nothing
-running them until their TTL.)
+``drain_and_stop`` sets ``_stopping`` and then waits for in-flight turns. A claim that is ALREADY inside
+``claim_due`` when that happens used to dispatch them without looking at ``_stopping``.
 
-Now: a lease claimed across the boundary is returned untouched
-(``entity_noop``: no ``on_release``, the entity row is not read or written, so a resumable session's park
-survives) and requeued for a peer, and drain waits for those hand-backs.
+Now: a lease claimed across the boundary is returned untouched (``entity_noop``) and requeued for a peer.
 
 Every test uses two keys.
 """

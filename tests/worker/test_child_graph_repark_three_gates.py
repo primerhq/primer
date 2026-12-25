@@ -1,17 +1,11 @@
-"""An agent session parked on a child graph with THREE gates keeps all of them after ONE is answered (C-033 round 4, from the #683 round 3 review).
+"""An agent session parked on a child graph with THREE gates keeps all of them after ONE is answered.
 
-Child graph: begin -> {T1, T2, A}. T1 and T2 are graph tool_call nodes gated by approval (their key is the unscoped ``tool_approval:{session}:{uuid}`` the tool
-manager builds for a tool_call node, whose ctx.session_id is the agent session's: ``build_child_executor`` passes the agent session's workspace_session); A is
-an agent node with a node-scoped approval key. The park projects the first tool_call (T1 or T2) as the primary.
+Child graph: begin -> {T1, T2, A}. T1 and T2 are graph tool_call nodes gated by approval; A is an
+agent node with a node-scoped approval key. The park projects the first tool_call as the primary.
 
-Step 1: A (non-primary) is answered on its own key (what the REST respond does). The real resume resumes A and the child re-parks on [T1, T2] through
-``repark_continuation``. That re-park used to write NO top-level ``graph_checkpoint`` and to carry the first park's ``tool_call_id``, so the routes saw only the
-PROJECTION of the primary (which carries no ``approvers``) and the other gate was invisible: bob decided a gate routed to alice only, and an unidentified channel
-click ran it. Step 2: a click on the OTHER tool_call gate (non-primary, Tnp), through the real ``ChannelInbox.handle_response`` and a bus that flips like the
-listener. Step 3: the real resume again.
-
-Checked: (a) with Tnp routed to alice only an unidentified channel click is refused and nothing flips; (b) with Tnp open, the resume-time record names the
-gate that RAN; (c) the shape the re-park leaves is the first park's: the child's advanced checkpoint on the blob and the new primary's tool_call_id.
+The re-park after answering A used to write NO top-level ``graph_checkpoint``, so the other gate was
+invisible. Checked: an unidentified channel click is refused; the resume-time record names the gate
+that RAN; the shape the re-park leaves is the first park's.
 """
 
 from __future__ import annotations

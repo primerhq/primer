@@ -1,22 +1,14 @@
 """A child graph that FAILED is an error to the agent that invoked it, not an empty success.
 
-An agent calls ``system__invoke_graph``. When the child graph ends ``failed`` (an operator refused its approval gate, the
-gate timed out or was cancelled, the reply was unreadable, a tool crashed, a conditional edge matched nothing) the
-executor yields a terminal ``_GraphErrorEvent``. ``run_invoke_graph`` and ``resume_invoke_graph`` only collected the
-graph's output text and the end-output event, so the error event was dropped: the invoking agent received
-``{"output": ""}`` with ``error=False``, a success-shaped empty result for every one of those failures.
+An agent calls ``system__invoke_graph``. When the child graph ends ``failed`` the executor yields a
+terminal ``_GraphErrorEvent``, which used to be dropped: the invoking agent received an empty
+success-shaped result.
 
-What the agent must now see:
+What the agent must now see: an approval REFUSAL in the shape the flat approval gate delivers; any
+other child failure as an error; an approved gate that completes unchanged.
 
-* an approval REFUSAL (rejected, malformed reply, timeout, cancel) in the shape the flat agent-session approval gate
-  delivers (``yield_runtime._resume_tool_approval``): ``{"rejected": true, "reason", "tool_name"}``, ``error=True``, so a
-  model reads the same text for the same refusal wherever the gate sits;
-* any other child failure: ``{"error": <code>, "message", "node_id"}``, ``error=True``;
-* an approved gate that completes: unchanged (``{"output": <text>}``, ``error=False``).
-
-Driven through the real ``run_invoke_graph`` (parks the child, pushes the ``GraphFrame``), the production invocation
-services bundle and ``resume_continuation`` (the walk that reaches ``GraphFrame.resume_leaf``) over a real
-``GraphExecutor`` with only its tool dispatcher stubbed. The first-run failure goes through the real tool handler.
+Driven through the real ``run_invoke_graph`` and ``resume_continuation`` over a real ``GraphExecutor``
+with only its tool dispatcher stubbed.
 """
 
 from __future__ import annotations
@@ -220,12 +212,11 @@ async def test_a_child_graph_that_fails_on_its_first_run_is_an_error_result_from
     assert "disk on fire" in body["message"]
 
 
-# ---- a child that fails WITHOUT a _GraphErrorEvent (ticket 01a12625-436c, found by the #733 review) ---------------------------------------------------------------
+# ---- a child that fails WITHOUT a _GraphErrorEvent ---------------------------------------------------------------
 #
-# The main loop ends a run ``failed`` and yields no error event in two cases: an un-suppressed node failure whose exception carries no ``ended_detail`` (any agent node's exception
-# other than a stream failure or the tool-turn cap: an agent resolver for a deleted agent, a bad profile, a nested subgraph failure) and an edge ``ConfigError`` (a router that is not
-# registered, one that returns a node that does not exist). ``run_invoke_graph`` and ``resume_invoke_graph`` decided a failure ONLY by the event, so the invoking agent got
-# ``{"output": ""}`` with ``error=False``. The shared executor factory resolves no agent (``KeyError``), so an agent node in these graphs is a node whose exception names the agent.
+# The main loop ends a run ``failed`` and yields no error event in two cases: an un-suppressed node failure whose
+# exception carries no ``ended_detail``, and an edge ``ConfigError``. ``run_invoke_graph`` decided a failure ONLY by
+# the event, so the invoking agent got ``{"output": ""}`` with ``error=False``.
 
 
 def _agent_node_graph() -> Graph:

@@ -233,20 +233,12 @@ async def _drive_with_preseeded_storage(monkeypatch, sess, storage_provider):
 async def test_resume_skips_the_write_when_respond_time_already_recorded_it(
     monkeypatch, tmp_path,
 ):
-    """01a068da's core idempotency guarantee: if the respond route
-    already wrote the durable record for this gate (the normal case now
-    -- this resume-time write is a FALLBACK, not the primary write site
-    any more), the resume must not add a second row for the same
-    decision. gate_event_key's unique index is what makes this provably
-    true rather than merely likely: a duplicate insert attempt raises
-    ConflictError, which write_approval_record swallows as an expected
-    no-op (see tests/agent/test_approval_record.py).
+    """If the respond route already wrote the durable record for this gate,
+    the resume must not add a second row for the same decision.
+    gate_event_key's unique index makes this provably true.
 
-    Uses a REAL SqliteStorageProvider, not the shared _FakeStorageProvider
-    every other test in this file uses: the fake only enforces uniqueness
-    on the primary key (a plain id-keyed dict), it has no concept of a
-    hot-field unique index at all, so it would silently let a second
-    gate_event_key through and this test would prove nothing.
+    Uses a REAL SqliteStorageProvider, not the shared _FakeStorageProvider:
+    the fake has no concept of a hot-field unique index.
     """
     from primer.model.provider import SqliteConfig
     from primer.storage.sqlite import SqliteStorageProvider

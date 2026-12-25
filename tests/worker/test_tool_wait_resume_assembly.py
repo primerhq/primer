@@ -1,23 +1,12 @@
-"""resume_engine_tool_wait: how the tool-role message is assembled (Phase 3 stage 7a, slice S1-D).
+"""How the tool-role message is assembled for a tool_wait resume.
 
-The agent-only resume reads every sibling task by id and builds ONE tool-role message. Two things must not
-depend on timing or on a missing result: the ORDER of the parts (the order the park recorded, not the order
-the tasks happened to finish, which the 7a executor makes arbitrary), and what a task that owes the model a
-result but has none looks like (a synthesised error part, never a dropped id, which would leave a dangling
-tool_use). Both are pinned here before the executor can make them matter.
+The agent-only resume reads every sibling task by id and builds ONE tool-role message. The ORDER of
+the parts is the order the park recorded. A task that owes the model a result but has none gets a
+synthesised error part, never a dropped id.
 
-Two things the fixture glosses over, so a reader does not take more from these tests than they say:
-
-* The ORDER is the park's: outstanding ids, then the inline-answered ones. The executor's park must therefore
-  record the outstanding ids in the model's call order (Ollama pairs same-name calls by position; every other
-  adapter pairs by id and does not care). Only the model's interleaving of an inline call with a claimable one is
-  lost, which no adapter depends on.
-* IDS. Most tests give the park's tool_use ids and the task ids the same strings, because they pin ORDER, not
-  pairing. In production the park's messages carry the provider's RAW id while a task id is the session-qualified
-  scoped one and the row records the raw id in ``call_id``; ``test_every_synthesised_part_pairs_with_a_tool_use...``
-  below uses exactly those conventions and pins that the synthesised error part is stamped with ``call_id``.
-* The durable TOOL_RESULT records are stubbed here (only their order is pinned); for a task with no result the
-  real writer records ``output=None`` and ``error`` from the task state, not the synthesised part's text.
+The ORDER is the park's: outstanding ids, then the inline-answered ones. Most tests give the park's
+tool_use ids and the task ids the same strings, because they pin ORDER, not pairing. The durable
+TOOL_RESULT records are stubbed here.
 """
 
 from __future__ import annotations

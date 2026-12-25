@@ -1,14 +1,10 @@
 """``reply_payloads_equal`` and ``classify_marker_payload`` (worker/yield_runtime.py).
 
-``reply_payloads_equal`` is the one rule for "does this stored reply carry the same reply as that one": a cancel
-marker compares by its reason (its ``cancelled_at`` is stamped when the marker is BUILT, so a resend differs there),
-a timeout marker compares as the bare marker, anything else compares as it is, and the comparison is the JSON-typed
-``json_equal`` that a storage ``where`` uses (``True`` is not ``1``; ``1`` equals ``1.0``). A marker is recognised by
-its KEY being present, as the classifier recognises it.
+``reply_payloads_equal`` is the one rule for "does this stored reply carry the same reply as that one".
+A marker is recognised by its KEY being present.
 
-``classify_marker_payload`` is the classifier's body over a raw stored dict, so the multi-event graph drain can
-convert each accumulated entry exactly as the single-event path converts its one payload; the pins below hold the
-two to the same answer for a fixed ``now``.
+``classify_marker_payload`` is the classifier's body over a raw stored dict, so the multi-event graph drain
+can convert each accumulated entry exactly as the single-event path converts its one payload.
 """
 
 from __future__ import annotations

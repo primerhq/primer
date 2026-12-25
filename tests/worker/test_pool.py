@@ -116,12 +116,8 @@ async def test_pool_worker_id_is_unique(scheduler, engine):
 
 
 # ---------------------------------------------------------------------------
-# Phase 3 stage 7a - pool-class separation: claim_due kinds
-# filter + the reserved-split claim loop. Tested directly
-# against _claim_slice / _reserve_and_dispatch (bypassing start()'s
-# heavier side effects - scheduler registration, heartbeat loop, the
-# background claim task itself) so these are fast, deterministic unit
-# tests rather than poll-interval-timed end-to-end ones.
+# Pool-class separation: claim_due kinds filter + the reserved-split claim
+# loop, tested directly against _claim_slice / _reserve_and_dispatch.
 # ---------------------------------------------------------------------------
 
 
@@ -597,7 +593,7 @@ async def test_build_graph_executor_returns_graph_turn_driver(monkeypatch, tmp_p
             self.state_repo = sr
 
         async def get_session(self, session_id):
-            # Phase 2 graph dispatch reads the holder AgentSession via
+            # Graph dispatch reads the holder AgentSession via
             # workspace.get_session(session.id). For this unit test we
             # exercise the no-holder fallback path (workspace_session
             # is None → ToolExecutionManager() with no workspace tools).
@@ -683,7 +679,7 @@ async def test_build_graph_executor_seeds_graph_input_from_session_metadata(
 
 
 async def test_metrics_snapshot_includes_in_flight_and_capacity(scheduler, engine):
-    """metrics_snapshot exposes the spec §14 worker keys."""
+    """metrics_snapshot exposes the required worker keys."""
     pool = WorkerPool(
         config=WorkerConfig(concurrency=3),
         scheduler=scheduler,
@@ -693,7 +689,7 @@ async def test_metrics_snapshot_includes_in_flight_and_capacity(scheduler, engin
         engine=engine,
     )
     snap = pool.metrics_snapshot()
-    # Required keys per spec §14 (worker side).
+    # Required worker keys.
     assert "primer_worker_id" in snap
     assert "primer_worker_in_flight" in snap
     assert "primer_worker_capacity" in snap
@@ -817,7 +813,7 @@ async def test_cancel_loop_routes_to_active_scope(scheduler, engine, monkeypatch
 
 
 # ---------------------------------------------------------------------------
-# Task 8: _run_engine_session dispatches to run_one_session_turn
+# _run_engine_session dispatches to run_one_session_turn
 # ---------------------------------------------------------------------------
 
 
@@ -1023,7 +1019,7 @@ async def test_run_engine_session_survives_a_raised_terminal_write_failure(
 
 
 async def test_end_session_genuine_write_failure_already_propagates():
-    """01a08bf0 Site B — unlike the vanished-row branch, _end_session's
+    """Unlike the vanished-row branch, _end_session's
     write of the end (one field-scoped storage.patch_if since the review of the
     G7-03 fix; a whole-row storage.update() before) catches only a row that is
     gone: a real write failure (row exists, write itself errors) propagates uncaught. This
@@ -1075,17 +1071,10 @@ async def test_end_session_vanished_row_mislabel_is_inert_via_on_release_recheck
 
     'Vanished because something else already ended it' and 'vanished
     unexpectedly' are genuinely indistinguishable at the point
-    _end_session runs: fresh is None carries no reason either way. Its
-    success=True on that branch is left unchanged (see the comment in
-    pool.py) because it is observably inert today -- but ONLY because
-    SessionClaimAdapter.on_release does its OWN independent re-fetch of
-    the row and returns immediately, before ever consulting
-    outcome.success, if that re-fetch ALSO finds nothing. That is a
-    COINCIDENTAL property of on_release's re-check, not a contract either
-    function was written to guarantee. If on_release is ever changed to
-    trust the caller's outcome instead of re-fetching, this test starts
-    failing -- and the vanished-row branch's success=True actually needs
-    to be revisited at that point, not just this test's assertion."""
+    _end_session runs. Its success=True on that branch is observably inert
+    today because SessionClaimAdapter.on_release does its OWN independent
+    re-fetch of the row. If on_release is ever changed to trust the
+    caller's outcome, this test starts failing."""
     from tests.conftest import _FakeStorageProvider
     from primer.claim.adapters.sessions import SessionClaimAdapter
 
@@ -1110,7 +1099,7 @@ async def test_end_session_vanished_row_mislabel_is_inert_via_on_release_recheck
     )
 
     outcome = await pool._end_session(session_stub, reason="failed")
-    # Today's mislabel, left deliberately unchanged (01a08bf0 design call).
+    # Today's mislabel, left deliberately unchanged.
     assert outcome.success is True
     assert outcome.drop_lease is True
 
@@ -1144,20 +1133,8 @@ async def test_end_session_vanished_row_mislabel_is_inert_via_on_release_recheck
 
 
 async def test_steering_a_running_session_rearms_a_fresh_claim(scheduler, monkeypatch):
-    """C1 regression, end-to-end at the claim-engine level.
-
-    Uses a REAL InMemoryClaimEngine + SessionClaimAdapter (not the old
-    unconditionally-recording _FakeEngine) so the held-lease upsert-is-a-
-    no-op semantics of the real engine are exercised. Sequence:
-      1. Genuinely claim the session's lease (mirrors claim_due handing it
-         to this worker).
-      2. Simulate a wake_session() steer landing WHILE the lease is held:
-         set turn_status="claimable" and upsert -- on the real engine this
-         is a no-op on the held lease's claimed_by, exactly the bug.
-      3. Drive _run_engine_session to completion (a fake run_one_session_turn
-         mirrors dispatch.py's real behaviour: it always drops the lease).
-      4. Assert a FRESH claim is now possible -- proving the queued turn is
-         not stranded.
+    """End-to-end at the claim-engine level: steering a running session
+    re-arms a fresh claim. Uses a REAL InMemoryClaimEngine + SessionClaimAdapter.
     """
     from tests.conftest import _FakeStorageProvider
     from primer.claim.adapters.sessions import SessionClaimAdapter

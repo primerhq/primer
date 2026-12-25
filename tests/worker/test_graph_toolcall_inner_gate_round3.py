@@ -1,16 +1,8 @@
-"""Round 3 of the #724 review (security): the decided gate reaches a CHILD graph, the audit record lands on the gate that was decided, and what cannot be shown to be that gate stays parked.
+"""The decided gate reaches a CHILD graph, the audit record lands on the gate that was decided, and what cannot be shown to be that gate stays parked.
 
-Round 2 made a decision run only the inner call of the gate it named (``resumed_gate_id``) for the top-level graph session. Three holes were left (reviewer's JSON ``/var/tmp/review724/r2/final.json``):
-
-* B1-r2a (HIGH): ToolCall siblings inside a CHILD graph (``workspace_ext__invoke_graph`` from an agent session or from a graph agent node) still ran on ONE approval. The decided gate never reached
-  ``resume_invoke_graph``: both walks handed it only the classified payload, whose ``__yield_gate_id__`` is stripped. The wake's gate is read RAW now and carried down the walk to the child's resume.
-* B1-r2b (MEDIUM): ``write_approval_record_for_graph`` resolved the gate with no ``gate_id``, so on a shared key the record of a decision on the SECOND sibling landed on the FIRST, which is still pending; that
-  sibling's own later decision then lost the ``gate_event_key`` unique-index race and the record kept the wrong decider for good. The REAL writer runs here, over SQLite (the shared fakes stub it).
-* N1, N2, N5: an entry whose gate id cannot be read is not the gate a wake named; a wake that names no gate runs no inner call when several sibling gates share the key; the ``tool_wait`` wake-only reply
-  selects no human gate and writes no record, even if a provider chose the id the old sentinel used.
-
-The shape is the production one: the REAL ``run_invoke_graph`` produces the child's park, the REAL ``resume_engine_session`` and continuation walk resume it, and the siblings are fan-out ToolCall nodes
-whose tool runs a gated inner call in a separate manager under one provider-style id (``call_0``), so their inner gates share an event key.
+ToolCall siblings inside a CHILD graph ran on ONE approval: the decided gate never reached
+``resume_invoke_graph``. The wake's gate is read RAW now and carried down the walk to the child's
+resume.
 """
 
 from __future__ import annotations

@@ -1,22 +1,14 @@
 """Cancel reconciliation against a REAL Postgres: a lost NOTIFY must not cost the cancel.
 
-``cancel_session`` records ``cancel_requested`` on the session row and then sends a
-``session_cancel`` NOTIFY. The NOTIFY is what hard-preempts a turn blocked in a long
-LLM or tool call, and Postgres does not replay it: one sent while the pool's LISTEN
-connection is down (the watcher sleeps ``listen_reconnect_seconds`` before it
-resubscribes), or on a half-open connection nobody has noticed is dead, reaches
-nobody. Before the reconciler the API answered 200 and the turn simply kept running.
+``cancel_session`` records ``cancel_requested`` on the row and sends a NOTIFY. The NOTIFY is not
+replayed: one sent while the LISTEN connection is down reaches nobody, and the turn kept running.
 
-These tests use the real storage provider, the real ``PostgresScheduler`` (whose LISTEN
-backend is killed with ``pg_terminate_backend``) and a real started ``WorkerPool``.
-The only stand-in is the turn itself: a task parked on a never-set event, anchored to a
-real ``_CancelScope`` exactly as ``WorkerPool._run_turn`` registers one.
+These tests use the real storage provider, the real ``PostgresScheduler`` (whose LISTEN backend is
+killed with ``pg_terminate_backend``) and a real started ``WorkerPool``. The only stand-in is the
+turn itself.
 
-The reconnect sleep is far longer than every deadline below, so a turn preempted inside
-the deadline cannot have been rescued by the resubscribed watcher: it was the row read.
-
-Gated on the single Postgres test gate (tests/pg_gate.py: PRIMER_TEST_POSTGRES_URL). The
-no-DB twin is test_cancel_reconcile.py.
+Gated on the single Postgres test gate (tests/pg_gate.py: PRIMER_TEST_POSTGRES_URL). The no-DB
+twin is test_cancel_reconcile.py.
 """
 
 from __future__ import annotations

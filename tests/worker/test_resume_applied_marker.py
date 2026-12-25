@@ -1,16 +1,11 @@
 """A resume whose release never committed is not applied twice.
 
-A resume handler does its effects (injects the operator's reply, appends the TOOL_RESULT record, runs an approved tool) and
-only the RELEASE that follows clears the park. A release that is abandoned at the pool's bound, or raises, rolls back, so the
-row still says ``parked_status="resumable"`` and the re-claim took the resume branch again: the reply was injected twice and an
-approved tool ran twice. ``WorkspaceSession.resumed_park_at`` is the marker (the same shape as ``completed_turn_no``): the
-continue path writes the ``parked_at`` of the park it applied, after its effects and before the release, and the resume branch
-of the pool treats a row whose marker equals its ``parked_at`` as already applied: it does not run the handler, it returns the
-outcome the handler would have returned (the release then clears the park and bumps ``turn_no``, once).
+A resume handler does its effects and only the RELEASE that follows clears the park. A release that
+rolls back leaves the row ``parked_status="resumable"``, and the re-claim took the resume branch
+again: the reply was injected twice. ``WorkspaceSession.resumed_park_at`` is the marker: the resume
+branch treats a row whose marker equals its ``parked_at`` as already applied.
 
-These tests drive the real pool, claim engine and session adapter; the only stand-ins are the executor and the workspace.
-``tests/worker/test_release_rollback_reproductions.py`` holds the scenario this fixes (its behaviour test is the plain
-"the handler does not run again" assertion; these tests pin the rest of the contract).
+These tests drive the real pool, claim engine and session adapter.
 """
 
 from __future__ import annotations

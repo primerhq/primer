@@ -1,21 +1,11 @@
 """The heartbeat loop's lost-lease set is computed from the keys it SENT.
 
-``_heartbeat_loop`` sends ``list(self._in_flight)`` to ``engine.heartbeat`` and treats every sent
-key the engine does not confirm as a lost lease: it cancels that execution with ``"preempted"``.
-It used to diff the CONFIRMED set against the LIVE ``_in_flight`` after the await, so a key
-dispatched while the heartbeat's round trip was outstanding (never sent, so never confirmed) was
-reported lost and cancelled at its start. For a session that ended in a terminal ERROR record via
-the default ``success=False`` outcome. The window is one round trip per heartbeat interval and
-widens exactly when the database is slow, which is when a stall also makes leases expire.
+``_heartbeat_loop`` sends its in-flight keys to ``engine.heartbeat`` and treats every sent key the
+engine does not confirm as a lost lease. It used to diff against the LIVE state after the await, so
+a key dispatched during the round trip was reported lost and cancelled at its start.
 
-A second consequence of reading the live state after the await is pinned too: the lost-lease cancel
-must target the scope that was running when the keys were SENT (a key that finished and was
-re-dispatched during the round trip owns a new scope that must not be cancelled).
-
-The lost-lease cancel itself stays UNCONDITIONAL (``scope.cancel``, not ``cancel_once``): a lease lost
-mid-turn must be able to push a turn that is stuck unwinding, and
-``test_cancel_reconcile.py::test_a_lost_lease_still_forces_a_cancel_into_a_turn_that_is_already_unwinding``
-pins that.
+The lost-lease cancel stays UNCONDITIONAL: a lease lost mid-turn must be able to push a turn that is
+stuck unwinding.
 
 Every test uses more than one key.
 """

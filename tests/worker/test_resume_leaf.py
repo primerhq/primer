@@ -1,4 +1,4 @@
-"""Tests for per-frame ``resume_leaf`` (Task 3.3c).
+"""Tests for per-frame ``resume_leaf``.
 
 The INNERMOST frame on the continuation stack resolves its OWN leaf
 polymorphically:

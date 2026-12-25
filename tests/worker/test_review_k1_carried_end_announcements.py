@@ -1,27 +1,11 @@
-"""Review 2026-11-23 K1 carried: the pool's terminal ends must announce themselves.
+"""The pool's terminal ends must announce themselves.
 
-``pool._end_session`` used to write a bare ENDED status and announce nothing, and the
-preempt-cancel convergence of ``_run_engine_session`` took it. So a row ended there (a
-preempted turn whose row carries a user Cancel, or a resume whose handler raised an
-unclassified error) ended WITHOUT the durable ``session.ended`` event, WITHOUT the
-``session:{id}:terminal`` publish a webhook hold (primer/trigger/hold.py) waits on, and
-WITHOUT the CANCELLED transcript record a full cancelled terminal writes: the hold waited
-out its cap and ``session.ended`` subscribers never fired (review 2026-11-23, K1 round 2).
+``pool._end_session`` used to write a bare ENDED status and announce nothing. A row ended
+there ended WITHOUT the durable ``session.ended`` event and the terminal publish.
 
-The fix, in two halves:
-  * the preempt-cancel path routes a ``cancel_requested`` row through
-    ``_end_cancelled_at_claim`` (the same full cancelled terminal a normal turn's
-    claim-time exit uses: CANCELLED record, tick, session.ended, terminal publish);
-  * the ``WorkspaceRefusedError`` fallback of that exit -- and the failed-resume exit,
-    which ends through ``_end_session`` -- still end the row, and ``_end_session`` now
-    announces the end (session.ended + the terminal publish). Only the transcript record
-    write is skipped there, which is the one a refused workspace cannot take.
-
-Driven through the real ``WorkerPool`` and the real ``InMemoryClaimEngine`` +
-``SessionClaimAdapter``: the preempt is delivered the way ``_heartbeat_loop`` delivers
-it (``scope.cancel(CANCEL_REASON_PREEMPTED)`` on the registered scope), the workspace
-refusal the way the registry delivers it (a ``get_workspace`` that raises
-``WorkspaceRefusedError``), and the failed resume the way a raising handler does.
+The fix: the preempt-cancel path routes a ``cancel_requested`` row through the full cancelled
+terminal; ``_end_session`` now announces the end. Driven through the real ``WorkerPool`` and
+the real ``InMemoryClaimEngine`` + ``SessionClaimAdapter``.
 """
 
 from __future__ import annotations

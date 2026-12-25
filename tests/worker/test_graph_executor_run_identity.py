@@ -1,15 +1,11 @@
-"""The top-level graph executor's run identity is bound by the production builder (lane K2 round 1b).
+"""The top-level graph executor's run identity is bound by the production builder.
 
 The builder builds the session's executor with the default run id ``turn-<turn_no>``; without the
-session row's invocation in the identity, a reopened session - which bumps ``metadata.invocation``
-but NOT ``turn_no``, and whose failed turn was released with ``success=False`` so ``turn_no`` was
-never bumped either - matches the stale ``state.json`` the failed run left behind and resumes it
-instead of running fresh from Begin. A reclaim of the same turn must keep resuming.
+session row's invocation in the identity, a reopened session matches the stale ``state.json`` and
+resumes it instead of running fresh from Begin. A reclaim of the same turn must keep resuming.
 
-Both tests drive the worker's own builder (``pool._build_executor`` ->
-``executor_builders.build_graph_executor``, the path every graph turn and every graph resume takes)
-and seed the state subtree with the exact ``state.json`` the prior run's boundary commit would have
-left (the pre-bind default run id for the reopen case, the bound run id for the reclaim case).
+Both tests drive the worker's own builder and seed the state subtree with the exact ``state.json``
+the prior run's boundary commit would have left.
 """
 
 from __future__ import annotations

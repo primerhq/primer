@@ -1,22 +1,12 @@
-"""Task 7.2 - park-size bound for a max-depth nested-yield continuation.
+"""Park-size bound for a max-depth nested-yield continuation.
 
 A nested invoke_agent park serialises the WHOLE caller chain into the
-``parked_state`` JSONB blob: one :class:`~primer.worker.frames.AgentFrame` per
-in-flight caller, each carrying its own mid-flight ``llm_messages``. The depth is
-bounded by ``MAX_INVOCATION_DEPTH`` (the invocation-depth guard in
-``primer.agent.invoke``), so the park blob is bounded too. This test pins that
-bound: it builds a worst-case ``MAX_INVOCATION_DEPTH``-deep stack of frames each
-carrying a representative (non-trivial) message history, wraps it in a
-:class:`~primer.worker.yield_runtime.ParkedState`, and asserts the JSON blob
-serialises and stays under a documented size.
+``parked_state`` JSONB blob. The depth is bounded by ``MAX_INVOCATION_DEPTH``,
+so the park blob is bounded too. This test pins that bound.
 
-Measured size at MAX_INVOCATION_DEPTH=8 with the representative history below:
-**7160 bytes**. The bound is set to **12000 bytes** (~1.67x headroom over the
-measured size, comfortably above the 1.5x = 10740 floor) so realistic message
-growth per frame does not silently bust the JSONB park column, while still
-catching a regression that bloats the per-frame payload by an order of
-magnitude. If MAX_INVOCATION_DEPTH or the frame schema grows, re-measure and
-re-document here: the depth/size tradeoff is intentional and visible.
+Measured size at MAX_INVOCATION_DEPTH=8: **7160 bytes**. The bound is **12000
+bytes** (~1.67x headroom). If MAX_INVOCATION_DEPTH or the frame schema grows,
+re-measure and re-document here.
 """
 
 from __future__ import annotations

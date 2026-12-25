@@ -1,35 +1,10 @@
-"""Task 7.1 - faithful end-to-end nested-yield park/resume matrix.
+"""Faithful end-to-end nested-yield park/resume matrix.
 
-The layer units (apply_leaf, resume_subagent, AgentFrame/GraphFrame.resume +
-resume_leaf, resume_continuation, run_subagent's frame push, the GraphFrame
-two-id descent) are each already covered in isolation. This module proves they
-COMPOSE through the REAL worker park/resume path: a resumable session row whose
-``parked_state`` carries a non-empty frame stack is claimed and driven through
-``WorkerPool._run_engine_session`` -> the ``if parked.frames:`` continuation
-branch -> the REAL ``resume_continuation`` walk -> the REAL ``resume_subagent``
-(rebuilt over a fake-toolset-backed ToolExecutionManager + scripted LLM) -> the
-shared inject/continue tail (or a real re-park).
-
-Faithfulness: every scenario here runs the FULL session-worker loop
-(``pool._run_engine_session(lease)`` over a real InMemoryClaimEngine + real
-SessionClaimAdapter + real fake storage). The ONLY things stubbed are:
-
-* ``_load_workspace_for_persist`` (returns a noop persist holder), and
-* ``_build_agent_executor`` for the SESSION's own turn (returns a recording
-  executor exposing ``inject_resume_messages`` + a ``_tool_manager`` slot) -
-  exactly as ``tests/worker/test_engine_session_resume.py`` does.
-
-The subagent leg is NOT stubbed: the pool's ``_build_invocation_services`` reads
-the pool's real ``_storage`` / ``_provider_registry`` / ``_approval_resolver``,
-so the continuation walk re-dispatches the approval-gated tool, runs the
-ask_user resume hook, and re-runs the subagent LLM turn for real. The fakes here
-are the LLM (scripted streams) and the toolset providers - the same fakes the
-``tests/agent/test_*subagent*`` unit suites use to drive ``resume_subagent``.
-
-Scenario 5 (graph agent-node -> subagent -> ask_user) is intentionally NOT
-duplicated here: ``tests/worker/test_graph_node_subagent_resume.py`` already
-drives the faithful graph-session re-descent (real ``resume_continuation`` over
-a graph checkpoint's nested entry). See the note at the bottom of this file.
+This module proves the layer units COMPOSE through the REAL worker park/resume
+path. Every scenario runs the FULL session-worker loop over a real
+InMemoryClaimEngine + real SessionClaimAdapter. The ONLY things stubbed are
+``_load_workspace_for_persist`` and ``_build_agent_executor`` for the SESSION's
+own turn.
 """
 
 from __future__ import annotations
@@ -720,7 +695,7 @@ async def test_subagent_approval_gate_approve_redispatches_and_delivers(monkeypa
     assert row.parked_status is None  # park cleared on release
     assert row.status != SessionStatus.ENDED
 
-    # 01a07be5 gate-review-2 finding 1: the leaf gate here is an approval
+    # The leaf gate here is an approval
     # gate raised INSIDE a nested invoke_agent chain, resumed through the
     # `if parked.frames:` continuation branch -- before this fix, that
     # branch never called write_approval_record_for_session at all, so a
@@ -806,7 +781,7 @@ async def test_subagent_approval_gate_reject_clean_error_tool_never_runs(monkeyp
     part = _injected_tool_result(executor, invoke_tcid)
     assert json.loads(part.output) == {"output": "ok it was rejected"}
 
-    # 01a07be5 gate-review-2 finding 1: same audit-record gap as the
+    # Same audit-record gap as the
     # approve variant above, for a rejection this time.
     from primer.model.storage import OffsetPage
     from primer.model.tool_approval import ToolApprovalRecord
@@ -973,32 +948,24 @@ async def test_two_deep_ask_user_unwinds_s2_then_s1(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_subagent_approval_on_yielding_tool_reparks_then_completes(monkeypatch):
-    """FULL session loop, two-phase composition. agent -> invoke_agent S1 ->
-    invoke_agent S2; S2 called a tool that is BOTH approval-gated AND yielding.
-    The session PARKED on ``tool_approval:*`` with ``frames=[S1, S2]``.
+    """FULL session loop, two-phase composition: agent -> invoke_agent S1 ->
+    invoke_agent S2, where S2 called a tool that is BOTH approval-gated AND
+    yielding; the session PARKED with ``frames=[S1, S2]``.
 
-    Phase 1 - APPROVE: apply_leaf re-dispatches the real gated tool with
-    bypass_approval; the tool body ITSELF yields a BARE timer leaf (its own
-    ``YieldToWorker.frames`` is empty). S2's turn has NOT advanced - the same
-    ``do_wait`` tool_use is now awaiting the timer instead of approval - so S2's
-    ``AgentFrame`` must be RETAINED. ``resume_leaf`` prepends S2 (unchanged) onto
-    the bare re-yield, so the walk Reparks with the WHOLE stack ``[S1, S2]``
-    preserved (NOT just ``[S1]``) - re-parked on ``timer:*``.
+    First phase - APPROVE: apply_leaf re-dispatches the gated tool with
+    bypass_approval; the tool body yields a BARE timer leaf, so S2's
+    ``AgentFrame`` must be RETAINED and the walk re-parks with the WHOLE stack
+    ``[S1, S2]`` on ``timer:*``.
 
-    Phase 2 - fire the timer: S2 (the retained innermost frame) resolves the
-    timer leaf via its sleep hook, its subagent turn resumes to final text,
-    that result threads up to S1 (which resumes to its own text), and the
-    session's invoke-S1 call gets S1's wrapped result. This proves the
-    composition (apply_leaf re-dispatch -> tool re-yield -> mid-unwind repark
-    RETAINING the in-flight innermost subagent -> fire-the-event -> full
-    two-level unwind to completion) end to end."""
+    Second phase - fire the timer: S2 resolves the timer leaf, its subagent turn
+    resumes to final text, and the result threads up to S1 and the session."""
     sid = "sess-gated-yield"
     s1_invoke_tcid = "invoke-S1-gy"  # session -> S1
     s2_invoke_tcid = "invoke-S2-gy"  # S1 -> S2
     gated_call_id = "gated-yield-call"  # S2's gated+yielding tool call
 
     # TWO subagent LLM turns run in phase 2: S2 resumes (timer fired) -> text,
-    # then S1 resumes (S2's result) -> text. (Phase 1's gated re-dispatch yields
+    # then S1 resumes (S2's result) -> text. (The first phase's gated re-dispatch yields
     # before any LLM turn, so no script is consumed there.)
     llm = _ScriptedLLM(
         scripts=[
@@ -1071,7 +1038,7 @@ async def test_subagent_approval_on_yielding_tool_reparks_then_completes(monkeyp
     # gated tool re-yielded a bare timer) is RETAINED - its turn has not
     # advanced - so the stack is the FULL [S1, S2], not just [S1].
     assert [f.tool_call_id for f in reparked.frames] == [s1_invoke_tcid, s2_invoke_tcid]
-    # No subagent LLM turn ran in phase 1 (the gated re-dispatch yielded first).
+    # No subagent LLM turn ran in the first phase (the gated re-dispatch yielded first).
     assert len(llm._scripts) == 2
 
     # Fire the timer. Stamp a real timer payload onto the re-parked
@@ -1102,14 +1069,8 @@ async def test_subagent_approval_on_yielding_tool_reparks_then_completes(monkeyp
 # Scenario 5: graph agent-node -> subagent -> ask_user
 # ===========================================================================
 #
-# NOT duplicated here. tests/worker/test_graph_node_subagent_resume.py already
-# drives the faithful graph-session re-descent: a graph checkpoint carrying a
-# nested ``pending_agent_yields`` entry (frames + leaf) is resumed through the
-# REAL ``resume_continuation`` walk (test_continuation_real_walk_resumes_
-# subagent_then_delivers) into the node's agent_tool_result, plus the Repark
-# branch re-parks the graph session on the deeper leaf. Re-implementing the full
-# graph-session worker loop here would duplicate that coverage with heavier
-# scaffolding for no added faithfulness, so it is intentionally omitted.
+# NOT duplicated here: tests/worker/test_graph_node_subagent_resume.py already
+# drives the faithful graph-session re-descent.
 
 
 # ===========================================================================
@@ -1182,12 +1143,9 @@ async def test_a_frame_that_names_no_initiator_resumes_as_its_session_not_as_the
 
 @pytest.mark.asyncio
 async def test_a_principal_string_stored_in_a_park_is_never_what_a_resumed_subagent_calls_its_tools_with(monkeypatch):
-    """FULL session loop. The park's frame stores a principal STRING (``mallory``): ``run_subagent`` records the one it was started with, and a
-    park can hold any. A tool provider is handed that string with every call (``provider.call(principal=...)`` and ``ctx.principal``) and with every
-    listing, and an MCP toolset picks a user's OAuth credentials by it. An admin's session approves the gated ``rec__user_x``; the resumed subagent's
-    turn goes on with a call to ``rec__admin_x``. Both subagent callables of the worker's services are on the path: the approved re-run goes through
-    the manager ``build_subagent_toolmanager`` rebuilds, and the rest of the turn through ``resume_subagent``. Neither passes a principal string: the
-    session's own turn and every first run use none, and nothing in a park chooses an identity on resume."""
+    """FULL session loop. The park's frame stores a principal STRING (``mallory``). An admin's session approves the
+    gated ``rec__user_x``; the resumed subagent's turn goes on with a call to ``rec__admin_x``. Neither subagent
+    callable passes a principal string: nothing in a park chooses an identity on resume."""
     sid = "sess-sub-stored-principal"
     invoke_tcid = "invoke-tc-stored-principal"
     gated_call_id = "gated-call-stored-principal"
@@ -1246,18 +1204,10 @@ async def test_a_principal_string_stored_in_a_park_is_never_what_a_resumed_subag
     ids=["the-approved-inner-tool-runs", "a-park-written-for-an-admin-is-refused-in-a-users-session"],
 )
 async def test_subagent_call_tool_gate_approve_reruns_the_inner_tool_and_delivers(monkeypatch, tool, parked_for, ran):
-    """FULL session loop, in the shape pivot P2's agents take (the ``call_tool``
-    kit). A user's session called invoke_agent; the subagent asked
-    ``system__call_tool`` for the gated ``rec.<tool>``; the real handler parked
-    it, so the session PARKED with ``frames=[AgentFrame]`` on the handler's
-    ``_approval`` leaf (``via_call_tool``). Deliver APPROVE: ``apply_leaf`` runs
-    the inner tool through the re-run the session path uses, as the subagent
-    of this user's session, so the role is checked again (a park written for an
-    admin's run does not run an admin-only tool here); the subagent's turn goes
-    on with the result as its call_tool call's; and the session's invoke_agent
-    call gets the subagent's answer. Before the fix ``apply_leaf`` sent the bare
-    inner name to the subagent's manager, which could not route it: nothing ran
-    and the whole delegation failed."""
+    """FULL session loop. A user's session called invoke_agent; the subagent asked
+    ``system__call_tool`` for the gated tool; the real handler parked it. Deliver
+    APPROVE: ``apply_leaf`` runs the inner tool through the re-run the session path
+    uses, as the subagent of this user's session, so the role is checked again."""
     sid = f"sess-sub-call-tool-{tool}"
     invoke_tcid = "invoke-tc-ct"
     call_tool_id = "call-tool-ct"
@@ -1333,8 +1283,8 @@ async def _call_tool_gate_whose_inner_tool_pauses(monkeypatch, *, inner_tool: st
     ``system.<inner_tool>``, the real handler parked it, and the session PARKED with ``frames=[AgentFrame]`` on the handler's ``_approval`` leaf.
 
     ``ask_user``: the inner tool is the real ``ask_user``. ``invoke_agent``: it is the real ``invoke_agent``, and the child agent it starts asks
-    the user, so the pause carries the child's frame. Phase 1 delivers the APPROVE and phase 2 the user's answer to the question the park then
-    waits on. Asserts nothing: it returns what each phase left (``approved``: the session row and what the session was handed after phase 1)."""
+    the user, so the pause carries the child's frame. The first phase delivers the APPROVE and the second the user's answer to the question the park then
+    waits on. Asserts nothing: it returns what each phase left (``approved``: the session row and what the session was handed after the first phase)."""
     delegates = inner_tool == "invoke_agent"
     sid = f"sess-sub-call-tool-pause-{inner_tool}"
     invoke_tcid = "invoke-tc-pause"

@@ -1,21 +1,16 @@
-"""Phase 11 Task 11.1 — graph-parked session resume.
+"""Graph-parked session resume.
 
-When a graph-bound session parks at a ToolCall approval gate (Phase 6
-stamped ``YieldToWorker.graph_checkpoint`` on the way out), the
-worker's resume path must dispatch to
-:func:`primer.worker.graph_resume.resume_graph_from_checkpoint` rather
-than the agent ``inject_resume_messages`` path. This test exercises
-the adapter directly so the wiring stays decoupled from the full pool
-turn loop while still pinning the load-bearing contract:
+When a graph-bound session parks at a ToolCall approval gate, the worker's
+resume path must dispatch to ``resume_graph_from_checkpoint`` rather than the
+agent ``inject_resume_messages`` path. This test exercises the adapter directly
+and pins the load-bearing contract:
 
 * :attr:`ParkedState.graph_checkpoint` round-trips through
   :meth:`to_jsonable` / :meth:`from_jsonable`.
 * On the approved path, the adapter drains the executor's
   ``resume_from_checkpoint`` stream and runs the pending ToolCall(s)
   with ``bypass_approval=True``.
-* On the rejected path, the adapter monkeypatches the executor's
-  ``_dispatch_toolcall_with_bypass`` to raise ``_ToolApprovalRejected``
-  so the graph terminates ``failed`` per spec §4.8.
+* On the rejected path, the graph terminates ``failed``.
 * The agent-park codepath is unaffected (regression guard).
 """
 
@@ -302,7 +297,7 @@ async def test_resume_graph_from_checkpoint_approved_drains() -> None:
 
 
 # ===========================================================================
-# 01a0690a piece 3: the resume drain's events are durably tapped, not
+# The resume drain's events are durably tapped, not
 # discarded (Gap 2 -- worker/graph_resume.py's _ResumeDrainTap)
 # ===========================================================================
 

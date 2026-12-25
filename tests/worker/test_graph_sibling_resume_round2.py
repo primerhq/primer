@@ -1,12 +1,10 @@
-"""Fan-out siblings, the paths the first cut of C-033 PR 3 left on the raw id (console review C-033, #683 review, S-A and S-B; ticket 01a11fc6-0cce).
+"""Fan-out siblings: the paths the first cut left on the raw id.
 
-* S-A, the nested re-park: ``repark_graph_continuation`` rewrote the first pending agent entry whose RAW ``tool_call_id`` matched the answered one, so with two
-  siblings parked inside a nested ``invoke_agent`` under one raw id, B's subagent re-yielding rewrote A's entry. It rewrites the entry the reply resolved
-  (the same node and event key).
-* S-B, a child graph resumed through ``GraphFrame``: the frame resumed the child with only the node's raw id and no fired key, and the executor's raw-id
-  branch resumed EVERY pending entry with that id (one reply drained both siblings). The leaf's own event key rides down to the child executor
-  (``resume_invoke_graph(resumed_event_key=)``), to the agent-result builder (``graph_agent_tool_result(event_key=)``) and to the approval-gate check; and a
-  raw id with no key selects only the first entry that carries it, not all of them.
+* S-A, the nested re-park: ``repark_graph_continuation`` rewrote the first pending agent entry whose RAW
+  ``tool_call_id`` matched the answered one. It rewrites the entry the reply resolved (the same node and
+  event key).
+* S-B, a child graph resumed through ``GraphFrame``: the frame resumed the child with only the node's raw
+  id and no fired key. The leaf's own event key now rides down to the child executor.
 """
 
 from __future__ import annotations

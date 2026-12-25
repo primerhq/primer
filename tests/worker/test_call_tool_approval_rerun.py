@@ -1,21 +1,13 @@
 """The approved re-run of a ``call_tool`` inner tool runs as the resumed run, and the inner role is checked again.
 
-``system__call_tool`` gates the tool it was asked to run and parks with ``via_call_tool = {toolset_id, tool_name}``. When the gate is approved,
-``primer.worker.yield_runtime.resume_call_tool_dispatch`` runs that inner tool. It goes through the helper the ``call_tool`` handler uses,
-``primer.agent.inner_dispatch.dispatch_inner_tool``, so that:
+``system__call_tool`` gates the tool it was asked to run and parks with ``via_call_tool``. When the
+gate is approved, ``resume_call_tool_dispatch`` runs that inner tool through the helper the
+``call_tool`` handler uses, so the provider gets the context of the RESUMED run, the inner tool's
+``required_role`` is checked again, and a pause of the inner tool propagates and re-parks the
+session.
 
-* the provider gets the context of the RESUMED run (``tool_manager.context_for``: the session, identity and turn of the manager that is resuming
-  it), never a value stored with the park, and a manager that has none gives no context at all;
-* a ``principal`` stored in the park (a park from before the pivot carries one a model chose) is never read;
-* the inner tool's ``required_role`` is checked against that context's principal again: the approver decided about THIS call, not about who may
-  make it, so a stale or forged park cannot run an admin tool for a user-role run;
-* a pause of the inner tool (``YieldToWorker``) is not swallowed into an error result. It propagates, and the resume coordinator re-parks the
-  session on the tool's own event (``tests/worker/test_approval_yield_repark.py`` pins that half).
-
-A gate raised inside a SUBAGENT (a nested frame) is answered by ``primer.worker.frames.apply_leaf``, which runs the same re-run with the subagent's
-resumed manager: the inner tool runs as the subagent, which runs as its parent session, and a pause of it parks the whole chain again
-(``Reparked``), the subagent's frame kept. Before this, ``apply_leaf`` sent the park's bare inner tool name to the subagent's manager, which could
-not route it, and the whole delegation failed.
+A gate raised inside a SUBAGENT is answered by ``apply_leaf``, which runs the same re-run with the
+subagent's resumed manager.
 """
 
 from __future__ import annotations

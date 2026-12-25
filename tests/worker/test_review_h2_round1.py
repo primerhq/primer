@@ -1,13 +1,10 @@
-"""H-2 fix round 1: the drain cut, the heartbeat hang and the self-cancel, on the real paths.
+"""The drain cut, the heartbeat hang and the self-cancel, on the real paths.
 
-1. A cut turn whose unwind is slower than the drain's follow-up plain ``cancel()`` still hands the lease back
-   claimable with the park and the person's answer kept: the outcome is decided from the key the drain recorded,
-   not from the message of whichever cancel reaches the handler. Driven through the pool's resume
-   branch AND through the real ``run_one_session_turn`` over a real workspace.
-2. A heartbeat that HANGS (a partition fails only at the command timeout, as long as the lease TTL) counts as a
-   failure in time: the local turn is cancelled before a peer can claim the lease, real timing.
-3. The self-cancel hands the lease back instead of releasing with the default delete-the-lease outcome: the
-   lease stays claimable and the park and the answer survive, and the next claim runs the turn.
+1. A cut turn whose unwind is slower than the drain's follow-up plain ``cancel()`` still hands the lease
+   back claimable with the park and the person's answer kept.
+2. A heartbeat that HANGS counts as a failure in time: the local turn is cancelled before a peer can
+   claim the lease.
+3. The self-cancel hands the lease back instead of releasing with the default delete-the-lease outcome.
 """
 
 from __future__ import annotations

@@ -1,15 +1,13 @@
-"""A user Cancel's hard preempt, through the real pool and the real dispatch (console review 2026-10-08, C-011).
+"""A user Cancel's hard preempt, through the real pool and the real dispatch.
 
-``tests/session/test_hard_cancel_lands_the_cancelled_exit.py`` pins the dispatch half with the task cancelled by hand. This runs
-``WorkerPool._run_engine`` -> ``_run_engine_session`` -> the real ``run_one_session_turn`` over a real workspace, and delivers the
-cancel the way ``_cancel_loop`` / the row reconciler do (``scope.cancel_once``), so what the POOL does with the outcome is under
-test too: the lease is released as a success, the pool's own convergence (the full cancelled terminal of ``_end_cancelled_at_claim``,
-the bare ``_end_session`` write before review 2026-11-23, K1 round 2) does not run a second time, and the
-terminal event and the cancelled metric happen exactly once.
+This runs ``WorkerPool._run_engine`` -> ``_run_engine_session`` -> the real ``run_one_session_turn``
+over a real workspace, and delivers the cancel the way ``_cancel_loop`` does
+(``scope.cancel_once``), so what the POOL does with the outcome is under test too: the lease is
+released as a success, the pool's convergence does not run a second time, and the terminal event
+happens exactly once.
 
-The exit returns its outcome instead of re-raising the ``CancelledError``, on purpose: ``_finish_despite_cancel`` documents (and
-``tests/session/test_dispatch_interrupt.py`` pins) that a re-raise would drop the outcome, the pool's convergence would skip a row
-that is already ENDED, and ``on_release`` would write a terminal ERROR record after a clean exit.
+The exit returns its outcome instead of re-raising the ``CancelledError``, on purpose: a re-raise
+would drop the outcome and ``on_release`` would write a terminal ERROR record after a clean exit.
 """
 
 from __future__ import annotations
@@ -184,7 +182,7 @@ async def test_a_second_hard_cancel_during_the_landing_does_not_cut_it(tmp_path)
 async def test_a_lost_lease_preempt_of_a_flagged_row_is_left_to_the_pools_convergence(tmp_path) -> None:
     """The heartbeat's lost-lease verdict (``scope.cancel("preempted")``) on a row the user flagged: the dispatch must NOT land
     the exit (another worker may own the session), so the pool converges the row with the full cancelled terminal the
-    claim-time exit takes (review 2026-11-23, K1 round 2): ENDED/cancelled, the CANCELLED record and exactly one terminal
+    claim-time exit takes: ENDED/cancelled, the CANCELLED record and exactly one terminal
     event - all written by the POOL's convergence, not by the turn, which re-raised without landing anything."""
     from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
@@ -216,7 +214,7 @@ async def test_a_lost_lease_convergence_that_loses_the_race_to_the_new_owner_ann
     """Another worker may own the session: the heartbeat's lost-lease verdict reaches the stale turn while the NEW owner runs the
     same claim-time cancelled exit for the same Cancel. The new owner's fenced ENDED write lands first (its record and its
     announcement are its own); the stale worker's convergence must not add a second CANCELLED record, a second terminal
-    publish or a second ``session.ended`` (review 2026-11-23 round 1, minor 4)."""
+    publish or a second ``session.ended``."""
     from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
     def lose_the_lease_instead(scope) -> None:

@@ -1,15 +1,11 @@
 """A binding switch queued on a parked session is applied when its resume FAILS and the engine path ends the session.
 
-A switch queued while a turn runs (the route, or the agent's own ``switch_binding`` tool) sits in
-``pending_binding_switch`` until the turn's drain checkpoint applies it. A turn that parks on a ``tool_wait`` batch
-(or any other park) is continued by the resume, and the continuation turn reaches that checkpoint. When the resume
-takes one of its failure exits instead, every exit is ``pool._end_session(...)``: no checkpoint runs, the switch
-survives on the ENDED row, and after a later steer reopens the session the user's next message is answered by the
-OUTGOING binding (the switch applies only at that turn's own checkpoint). Every terminal exit of ``dispatch.py``
-applies the switch (the failed turn, the completed turn, the cancelled turn); the pool's ``_end_session`` did not.
+A switch queued while a turn runs sits in ``pending_binding_switch`` until the turn's drain checkpoint
+applies it. When the resume takes one of its failure exits, every exit is ``pool._end_session(...)``:
+no checkpoint runs, the switch survives on the ENDED row. Every terminal exit of ``dispatch.py``
+applies the switch; the pool's ``_end_session`` did not.
 
-Driven through the REAL ``WorkerPool._end_session`` and the real resume coordinators' failure exits (nothing about
-the end is stubbed); the workspace is an in-memory ``messages.jsonl`` behind the real io shim.
+Driven through the REAL ``WorkerPool._end_session`` and the real resume coordinators' failure exits.
 """
 
 from __future__ import annotations

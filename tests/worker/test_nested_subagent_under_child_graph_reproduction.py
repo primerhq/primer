@@ -1,16 +1,10 @@
 """A nested subagent parked under an invoked child graph continues before its node resumes.
 
-Shape: agent A calls ``invoke_graph(G1)``; G1's agent node calls ``invoke_agent(B)``; B parks on a leaf (an ``ask_user`` or an
-``_approval`` gate). The session parks with ONE frame, the ``GraphFrame`` of G1, and G1's checkpoint carries the node's pending
-entry WITH its nested subagent frame and leaf (``pending_agent_yields[0].frames == [agent]``). When the operator answers, the
-continuation walk gives the leaf's answer to ``GraphFrame.resume_leaf``.
+Agent A calls ``invoke_graph(G1)``; G1's agent node calls ``invoke_agent(B)``; B parks on a leaf. The
+continuation walk first resolves B's leaf, continues B exactly once, and only then delivers B's completed
+result into the child graph node.
 
-The continuation walk first resolves B's leaf through the existing leaf
-semantics, continues B exactly once, and only then delivers B's completed
-``invoke_agent`` result into the child graph node.
-
-Driven through the REAL ``resume_continuation`` walk, the real ``GraphFrame`` and a real child executor; only
-``services.resume_subagent`` is a spy (it answers "B's final answer"), so a continued B is observable.
+Driven through the REAL ``resume_continuation`` walk, the real ``GraphFrame`` and a real child executor.
 """
 
 from __future__ import annotations

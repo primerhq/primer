@@ -1,10 +1,7 @@
 """The respond-time write and the worker's resume-time fallback of ONE gated decision collapse into ONE row on a real unique index.
 
-Driven through the real respond helper (``_publish_decision``, what ``POST .../tool_approval/respond`` calls after its guards) and the real ``WorkerPool`` engine
-resume branch, against ``SqliteStorageProvider``: a respond, a retried respond and the resume of one gate leave one row (``<event key>@<gate id>``); a second round
-that repeats the raw id under a new gate writes a SECOND row (it used to collide with the first and be dropped); a park from before gates had ids keeps the bare key
-and collapses on it; and during a rolling deploy a decision whose respond-time write ran on an old pod (the bare key) and whose resume ran on a new one (the
-suffixed key) leaves two rows that agree. (The API test double enforces no unique index, so this is where the collapse is proven.)
+Driven through the real respond helper and the real ``WorkerPool`` engine resume branch, against
+``SqliteStorageProvider``: a respond, a retried respond and the resume of one gate leave one row.
 """
 
 from __future__ import annotations

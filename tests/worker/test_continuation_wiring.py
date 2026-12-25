@@ -1,20 +1,15 @@
-"""Worker wiring for the unified nested-yield continuation (Task 3.3b).
+"""Worker wiring for the unified nested-yield continuation.
 
 Focused unit tests for the two thin pool methods that bridge the worker to
 the pure continuation walk:
 
 * ``_build_invocation_services`` - asserts the returned InvocationServices'
-  closures forward to ``primer.agent.invoke`` with the worker's bound deps
-  (storage / provider_registry / approval_resolver) and the session's graph
-  services.
+  closures forward with the worker's bound deps.
 * ``_repark_continuation`` - asserts a ``Repark`` outcome is turned into the
-  right ParkedState (new frames + new leaf, session turn preserved) and a
-  drop-lease ParkRequest listening on the new leaf's event key.
+  right ParkedState.
 
 Both subagent callables are handed the frame's context with ``initiated_by``
-replaced by the resumed session's run principal and ``principal`` (the string a
-tool provider is handed with every call) cleared: a resumed subagent runs as its
-parent session, never as a principal stored in the park.
+replaced by the resumed session's run principal.
 """
 
 import dataclasses

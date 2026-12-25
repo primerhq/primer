@@ -1,17 +1,13 @@
 """An agent session whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round.
 
-The reviewer's reproduction of PR #800 (``test_m2_*``) drove the real ``run_agent_turn``, the park the session stamps and ``inject_resume_and_continue``: the
-gate parked the session in the middle of the round's batch, and the park kept only the assistant message that holds every tool_use of the round. On resume
-the result of a call that ran BEFORE the gate was lost, a call AFTER it never ran, and the next request carried tool_uses no result answers (asked
-``[a, g, b]``, answered ``[g]``), which a strict provider (Anthropic, OpenAI) rejects.
+The gate parked the session in the middle of the round's batch, and the park kept only the assistant
+message. On resume the result of a call that ran BEFORE the gate was lost, a call AFTER it never ran,
+and the next request carried tool_uses no result answers.
 
-The park now carries the round (``ParkedState.completed_results`` / ``remaining_calls``): on resume the decision is applied to the parked call as before,
-the calls after it run in order with the resumed run's own manager (each may park again: the round is carried forward), and ONE tool message that answers
-every call of the round once, in order, is injected before the continuation's model call.
+The park now carries the round: on resume the decision is applied to the parked call, the calls after
+it run in order, and ONE tool message that answers every call of the round is injected.
 
-Every case runs the real chain: the first turn through ``run_one_session_turn`` with the real ``WorkspaceAgentExecutor`` over a real local workspace and a
-real ``ToolExecutionManager`` whose tools an approval policy gates; the park blob that turn returns, flipped resumable as the wake leaves it; the resume
-through ``WorkerPool._resume_engine_session``; and the continuation turn, whose model request is what the assertions read.
+Every case runs the real chain through the real executor and tool manager.
 """
 
 from __future__ import annotations
@@ -419,7 +415,7 @@ async def test_an_approved_call_tool_inner_gate_in_a_round_re_runs_its_inner_too
     tmp_path: Path, monkeypatch: Any, sp: Any, pr: Any,  # noqa: F811 - the re-exported fixtures
 ) -> None:
     """The gated call is ``system__call_tool``'s inner tool: the approval re-runs it through ``dispatch_inner_tool`` as the resumed run (the
-    re-run of PR #787), and the calls around it in the round are answered too."""
+    re-run), and the calls around it in the round are answered too."""
     rec = _Recorder({"user_x": "user", "user_a": "user", "user_b": "user"})
     registry = _Registry(pr, {"rec": rec})
     system = build_system_toolset(storage_provider=sp, provider_registry=registry)

@@ -1,21 +1,11 @@
-"""Cancel reconciliation: a user cancel must reach a running turn even if its NOTIFY was lost.
+"""A user cancel must reach a running turn even if its NOTIFY was lost.
 
-``cancel_session`` records ``cancel_requested`` on the session row and sends a
-``session_cancel`` NOTIFY; the NOTIFY is what lets ``WorkerPool._cancel_loop`` hard-preempt
-a turn that is blocked in a long LLM or tool call. NOTIFY is not durable, so a cancel sent
-while the watcher is reconnecting, while a half-open connection has not been detected yet
-(up to 90s), or at startup before the first LISTEN, never reached the worker: the API said
-200 and the turn kept running until it next yielded an event. The row is the truth, so a
-separate pool loop now re-reads ``cancel_requested`` for the sessions this worker is running
-every ``heartbeat_interval_seconds`` and cancels the ones that are set.
+``cancel_session`` records ``cancel_requested`` on the row and sends a NOTIFY. The NOTIFY is not
+durable, so a cancel sent while the watcher is reconnecting never reached the worker. A separate
+pool loop now re-reads ``cancel_requested`` and cancels the sessions that are set.
 
-Two things are tested here that are easy to get wrong:
-
-* A SECOND cancel landing while a session is being converged to ENDED skips the
-  convergence and strands it (running, lease dropped). A double-clicked Cancel could do that
-  already, and a reconciler would make it likelier, so scope cancels are de-duplicated.
-* The reconcile read must never run inside ``_heartbeat_loop``: a storage read can block up
-  to ``command_timeout`` (30s), which would delay lease heartbeats past the 30s TTL.
+Two things are tested: a SECOND cancel landing during convergence is de-duplicated, and the
+reconcile read must never run inside ``_heartbeat_loop``.
 
 No database needed. The live-Postgres twin is test_cancel_reconcile_live.py.
 """
@@ -229,7 +219,7 @@ class _Store:
 async def test_a_second_cancel_no_longer_strands_a_session_being_ended():
     """The REAL WorkerPool._run_engine_session, storage stubbed. On a preempt it re-reads the
     row and ends the session through the full cancelled terminal (_end_cancelled_at_claim,
-    review 2026-11-23, K1 round 2); a second cancel landing in that await used to skip the
+    end_session_cancelled); a second cancel landing in that await used to skip the
     end and release the lease with success=False, leaving the session RUNNING and unclaimable."""
     gate = asyncio.Event()
     store = _Store(gate)

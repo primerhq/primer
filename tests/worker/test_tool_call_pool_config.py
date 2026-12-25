@@ -1,4 +1,4 @@
-"""Pool and config pins for the 7a tool-call executor (slice S1-C).
+"""Pool and config pins for the tool-call executor.
 
 None of this runs the executor; it fixes the contracts the executor slices build on, so a later change
 that breaks one fails here instead of in a flag-on e2e: the flag and reserve defaults, how the reserve is

@@ -1,6 +1,6 @@
 """The three agent re-park builders must carry the parked turn's own decisions.
 
-``repark_parked_round`` carried both; ``repark_resumed_yield_outcome`` (phase 2 of an
+``repark_parked_round`` carried both; ``repark_resumed_yield_outcome`` (the second phase of an
 approved yielding tool) and ``repark_continuation`` (a nested frame re-yielded) rebuild
 ``ParkedState`` without ``client_tools_attached`` and ``binding_epoch``, so the blob says
 ``client_tools_attached: false`` and ``binding_epoch: null``: the final resume rebuilds
