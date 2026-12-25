@@ -1,22 +1,9 @@
-"""The write-time check for ``${secret:NAME}`` placeholders in credential fields (spec 5.2).
+"""The write-time check for ``${secret:NAME}`` in credential fields.
 
-Every write surface of every row kind in spec 2 (the REST pre-write hooks and the system tools) runs
-:func:`check_secret_references` before it stores, so a misspelt name or a secret the writer may not
-use is refused at save (422 ``secret_not_usable`` at REST, ``type=validation-error`` from the tools),
-not at the first build. The check covers EVERY placeholder in a ``SecretStr`` field, not only a field
-whose whole value is exactly one placeholder (spec 5.1): a mixed literal-and-placeholder is refused
-just like a reference, so no name the writer may not use is ever stored.
-
-The refusal is one :class:`~primer.common.entity_checks.EntityCheckError` (kind ``validation``, code
-:data:`CODE`) whose ``field`` is the dotted path of the offending field and whose message names the
-secret - never a value - and both surfaces answer it: the REST hooks re-raise
-:func:`secret_not_usable_error` (a 422 whose RFC 7807 type is ``/errors/secret-not-usable``) and the
-tools map the same error to ``type=validation-error`` with the same text (the field path first).
-
-On a pass, the check returns the reference map it checked - the dotted ``SecretStr`` field path to
-the names its value names - so a write hook that knows the row it replaces can tell the NEW or
-CHANGED references from the unchanged ones (the ``secret_referrer`` stamp, Task 2): the map of the
-incoming row and of the stored one diff exactly where a reference entered or moved.
+Every write surface (REST pre-write hooks and system tools) runs :func:`check_secret_references` before storing, so a
+misspelt or unusable name is refused at save. Every placeholder counts, mixed with literal text or not. The refusal
+(``secret_not_usable``) names the field and the secret, never a value. A pass returns the reference map, so a hook can
+tell new references from unchanged ones.
 """
 
 from __future__ import annotations
@@ -49,13 +36,8 @@ __all__ = [
 
 
 def reference_fields(row: BaseModel) -> dict[str, list[str]]:
-    """The reference map of ``row``: every ``SecretStr`` field's dotted path to the secret names its
-    value names (first-appearance order), in field order.
-
-    Walks exactly the fields :func:`primer.secret.placeholders.resolve_row` resolves at build time -
-    the model's own ``SecretStr`` fields, the ``SecretStr`` fields of its nested models, and its
-    ``dict[str, SecretStr]`` fields (the dict key appended to the path) - so a stored row and its
-    reference map agree on what a build resolves. A row without placeholders maps to nothing.
+    """Each ``SecretStr`` field's dotted path (nested and dict keys included) to the secret names in it, walking exactly
+    what ``resolve_row`` resolves.
     """
     fields: dict[str, list[str]] = {}
     _walk(row, "", fields)
@@ -68,19 +50,11 @@ async def check_secret_references(
     person: "Person",
     provider: "SecretProvider | None",
 ) -> dict[str, list[str]]:
-    """Refuse a write that names a secret the writer may not use (spec 5.2).
+    """Refuse a write that names a secret the WRITER may not use; else return :func:`reference_fields`.
 
-    Checks every placeholder of :func:`reference_fields` with the WRITER's identity: a name with no
-    store row and no process environment secret is refused, a row the writer holds no level on is
-    refused, a name with no row but a ``PRIMER_SECRET_`` variable passes (the environment belongs to
-    the operator), and admins pass for any secret. The refusal raises
-    :class:`~primer.common.entity_checks.EntityCheckError` (kind ``validation``, code :data:`CODE`)
-    naming the dotted field path and the secret, never a value. On a pass the reference map is
-    returned (see the module docstring), so the caller can diff it against the row it replaces.
-
-    ``provider`` of ``None`` (an unwired install or a standalone builder) answers nothing: the row
-    would resolve no placeholder there either (``resolve_row`` returns it as is), so there is no
-    name to check.
+    A name with no row passes only if a ``PRIMER_SECRET_`` variable is set; a row needs a level on it; admins pass for
+    any. Raises ``EntityCheckError`` naming the field and secret, never a value. ``provider=None`` checks nothing, as
+    nothing would resolve.
     """
     fields = reference_fields(row)
     if provider is None:
@@ -105,13 +79,10 @@ def secret_not_usable_error(exc: EntityCheckError) -> SecretNotUsableError:
 def secret_referrer_after_write(
     incoming: BaseModel, stored: "BaseModel | None", writer_id: str | None,
 ) -> str | None:
-    """The row's ``secret_referrer`` after this write (spec 5.4): a NEW or CHANGED reference records the
-    writer, unchanged references keep the recorded person, and a create with no reference records nobody.
+    """The row's ``secret_referrer`` after a write: a new or changed reference records the writer.
 
-    The diff is the ``(field, name)`` pairs of :func:`reference_fields`: every incoming pair the stored
-    row's map lacks is a new or changed reference. A row that only DROPS references keeps its recorded
-    person (a drop writes no reference), and a principal without a user id (the auth-disabled system)
-    records nobody, so an unwired or non-user write keeps the row's stamp as is.
+    Unchanged or merely dropped references keep the recorded person; a principal with no user id records nobody, keeping
+    the stamp; a create with no reference records nobody.
     """
     if writer_id is None:
         return getattr(stored, "secret_referrer", None) if stored is not None else None
@@ -126,15 +97,11 @@ def secret_referrer_after_write(
 async def referrer_identity(
     row: BaseModel, storage_provider: "StorageProvider | None", *, site: str,
 ) -> "Person | None":
-    """The identity a build resolves ``row``'s references AS (spec 5.3): the LIVE user row of
-    ``row.secret_referrer`` when the row records one and references a secret, loaded fresh so the
-    current role counts (an admin's rights hold, a user's ``read`` is checked as of now). A deleted
-    (no row) or disabled referrer fails the build closed with a :class:`~primer.model.except_.ConfigError`
-    naming the secret and the reason.
+    """Who a build resolves ``row``'s references as: the LIVE user row of ``secret_referrer``, so their current role
+    counts.
 
-    ``None`` otherwise - no referrer, or the row references nothing, or the storage is unwired - and the
-    build keeps today's behaviour (it resolves as nobody). The user row is loaded only when a reference
-    would actually be resolved, so a row without placeholders costs nothing.
+    A deleted or disabled referrer is a ``ConfigError`` (fail closed). ``None`` without a referrer, a reference or
+    storage, and the build resolves as nobody.
     """
     from primer.access.person import Person
     from primer.model.user import User
@@ -174,8 +141,7 @@ def _join(names: list[str]) -> str:
 
 def _walk(model: BaseModel, path: str, fields: dict[str, list[str]]) -> None:
     """One model's fields of :func:`reference_fields`; nested models recurse with the dotted path so far."""
-    # The CLASS's fields, never the instance's (accessing model_fields on an instance is deprecated since Pydantic 2.11, and a
-    # filterwarnings=error test that hits this walk first in its worker process would turn the deprecation into a failure).
+    # The CLASS's fields: ``model_fields`` on an instance is deprecated since Pydantic 2.11.
     for field_name in type(model).model_fields:
         value = getattr(model, field_name, None)
         field_path = f"{path}.{field_name}" if path else field_name

@@ -1,21 +1,8 @@
-"""The process-wide registry of resolved secret values (review C-1, fix round 1).
+"""The process-wide registry of resolved secret values.
 
-Every resolution registers the ``(name, value)`` pairs it resolved: the
-per-call argument resolution at the two dispatch seams, and the config-time
-``resolve_row`` (workspace templates and re-attach, MCP toolset headers and
-env, provider credentials, channel tokens). Every redaction point masks
-against the whole registry, not only the current call's ``used`` pairs: a
-value resolved once stays redacted wherever it surfaces later - a tool output
-that dumps an environment the value was put into, an error a provider build
-raises, an event or a log record - because the in-flight window of the
-resolution that put the value in flight is long over by then.
-
-Empty values are skipped: a placeholder that resolved to an empty string
-would write the placeholder back into every empty stretch of text. The
-registry is bounded by the distinct (name, value) pairs and never removes
-one: a rotation adds the new value and keeps the old, because a retired
-provider or a container that keeps its environment may still surface an
-old value, and the old value stays redacted for the process's life.
+Every resolution registers its pairs and every redaction point masks against all of them, so a value stays redacted
+wherever it surfaces later. Empty values are skipped (they would mask everywhere) and nothing is removed: a rotated-out
+value may still surface from an old provider or container.
 """
 
 from __future__ import annotations
@@ -28,10 +15,7 @@ _pairs: dict[str, set[str]] = {}
 
 
 def register_pairs(pairs: Iterable[tuple[str, str]]) -> None:
-    """Register the ``(name, value)`` pairs a resolution produced.
-
-    Empty values are skipped; a name registered again keeps every value it
-    has held (a rotation adds the new value and never drops the old)."""
+    """Register resolved pairs; empty values are skipped and a name keeps every value it has held."""
     with _lock:
         for name, value in pairs:
             if value:

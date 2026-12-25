@@ -1,13 +1,7 @@
-"""Spec 5.7: a secret change refreshes every build that references it.
+"""A secret change drops every cached build that names it, so the next build resolves again and fails closed.
 
-Updating, deleting or changing the access of a secret drops every cached build of every row whose
-credential field names it, so the next build resolves again (and fails closed when the secret is
-gone or no longer usable); on a rename, the old and the new name both drop the builds. A referrer
-user who is disabled, deleted or demoted drops the builds that recorded them as ``secret_referrer``
-(spec 5.3's fail-closed must not wait for a cache to expire). The scan is the shared
-:func:`~primer.secret.usage.rows_referencing` / :func:`~primer.secret.usage.rows_with_referrer`,
-and the drop is each registry's own invalidation (the bus-publishing one when the lifespan bound
-the bus, the local evict otherwise), so the cache is dropped in every process.
+A rename drops the old and new names; a referrer who is disabled, deleted or demoted drops what recorded them. Each
+registry's own invalidation is used, so every process drops it.
 """
 
 from __future__ import annotations
@@ -31,12 +25,8 @@ async def invalidate_secret_builds(
     artifact_storage_registry: Any | None = None,
     workspace_registry: Any | None = None,
 ) -> None:
-    """Drop the cached build of every row whose credential field names one of ``names`` (spec 5.7).
-
-    ``names`` are the secret's name as stored (a rename passes the old and the new). A registry of
-    ``None`` (an unwired install or a test that mounted only some of them) drops nothing for its
-    kinds, and a kind whose builds are not cached (a template, an OIDC provider, a trigger,
-    a workspace) resolves per use and has nothing to drop.
+    """Drop the cached build of every row naming one of ``names`` (a rename passes both). A ``None`` registry drops
+    nothing, and kinds that resolve per use have nothing to drop.
     """
     usages = []
     for name in dict.fromkeys(names):
@@ -60,7 +50,7 @@ async def invalidate_referrer_builds(
     artifact_storage_registry: Any | None = None,
     workspace_registry: Any | None = None,
 ) -> None:
-    """Drop the cached build of every row that recorded ``user_id`` as its ``secret_referrer`` (spec 5.3)."""
+    """Drop the cached builds that recorded ``user_id`` as their ``secret_referrer``."""
     await _drop(await rows_with_referrer(user_id, storage_provider=storage_provider),
                 provider_registry=provider_registry, channel_registry=channel_registry,
                 web_search_registry=web_search_registry, web_fetch_registry=web_fetch_registry,
@@ -102,8 +92,5 @@ async def _drop(
                 await artifact_storage_registry.invalidate(eid)
             elif kind == "workspace_providers" and workspace_registry is not None:
                 await workspace_registry.invalidate(eid)
-            # workspace_templates, oidc_providers, triggers and workspaces cache nothing a drop
-            # could reach. The first three resolve per use. A workspace's resolved env lives only
-            # in the live instance it was created with (a container or a pod keeps its own env),
-            # and the re-attach (get_workspace) re-resolves it on every call, so the next attach
-            # picks up the change and a drop has nothing to evict.
+            # Templates, OIDC providers and triggers resolve per use, and a workspace's env lives in its instance (a
+            # re-attach resolves it again), so there is nothing to evict for them.

@@ -1,11 +1,5 @@
-"""Who references a secret: the rows that name it in a credential field.
-
-The shared scan behind the console's per-secret "rows that reference it" list and the
-invalidation caller (which needs the same scan to know what to drop). A match is any
-``${secret:NAME}`` placeholder in a row's ``SecretStr`` credential fields - whole-value or
-mixed (spec 5.5 serves a whole-value reference as itself, but a field that mixes a literal
-with a reference still names the secret and must be counted, so the scan keys off
-:func:`~primer.secret.placeholders.find_placeholders`, not the whole-value check).
+"""Who references a secret: the scan behind the console's list and cache invalidation. Any ``${secret:NAME}`` in a
+``SecretStr`` field counts, mixed with literal text or not.
 """
 
 from __future__ import annotations
@@ -20,9 +14,7 @@ from primer.access.policy import visible_predicate
 from primer.model.storage import OffsetPage
 from primer.secret.placeholders import find_placeholders
 
-#: The row kinds of spec section 2 that can carry a secret reference, as
-#: (the collection's plural, the stored model). The plural is what the
-#: console deep-links; the model is what ``get_storage`` wants.
+#: The row kinds that can carry a reference: (the collection plural the console links, the stored model).
 _ROW_KINDS: tuple[tuple[str, Any], ...] = (
     ("llm_providers", "primer.model.provider:LLMProvider"),
     ("embedding_providers", "primer.model.provider:EmbeddingProvider"),
@@ -45,12 +37,7 @@ _PAGE_SIZE = 200
 
 @dataclass(frozen=True)
 class SecretUsage:
-    """One row field that names a secret.
-
-    ``kind`` is the row kind's collection plural (what the console links), ``id``
-    the row's own id, and ``field`` the dotted path the placeholder sits in
-    (``config.api_key``, ``config.headers.Authorization``).
-    """
+    """One row field that names a secret: ``kind`` (collection plural), row ``id`` and dotted ``field``."""
 
     kind: str
     id: str
@@ -58,12 +45,7 @@ class SecretUsage:
 
 
 def _secret_fields(value: Any, prefix: str, out: list[tuple[str, str]]) -> None:
-    """Collect ``(dotted path, plaintext)`` of every ``SecretStr`` leaf under a ``model_dump(mode="python")`` tree.
-
-    A ``model_dump(mode="python")`` of a row is a plain dict/list/scalar tree except
-    that ``SecretStr`` fields keep their object (the JSON serializers only run in
-    ``json`` mode), so walking it finds every credential field at its dotted path.
-    """
+    """Collect ``(dotted path, plaintext)`` of every ``SecretStr`` leaf; a python-mode dump keeps them as objects."""
     if isinstance(value, SecretStr):
         out.append((prefix, value.get_secret_value()))
         return
@@ -93,15 +75,10 @@ async def rows_referencing(
     storage_provider: Any,
     person: Person | None,
 ) -> list[SecretUsage]:
-    """Every section-2 row whose credential field names ``name``.
+    """The rows whose credential field names ``name``.
 
-    With a ``person`` the scan is scoped to the rows that person may see (the same
-    visibility the row's own list serves: an admin sees everything, a user sees their
-    own, the shared and the public); with ``None`` (the invalidation caller) it scans
-    every row. A match is any ``${secret:NAME}`` occurrence in a ``SecretStr`` field,
-    whole-value or mixed. The Workspace row kind is an exception to the whole-row walk:
-    only its ``overrides.env`` values are checked (the template half is the
-    ``workspace_templates`` kind's, the runtime token is a connection coordinate).
+    With a ``person``, only rows they may see; ``None`` (invalidation) scans all. For workspaces only ``overrides.env``
+    counts.
     """
     predicate = None if person is None else visible_predicate(person)
     usages: list[SecretUsage] = []
@@ -121,11 +98,8 @@ async def rows_referencing(
             if len(page.items) < _PAGE_SIZE:
                 break
             offset += _PAGE_SIZE
-    # The Workspace row kind carries its references only in the override env,
-    # so it is scanned by hand instead of by the whole-row walk: a whole-row
-    # walk would double-count the template_snapshot (the workspace_templates
-    # kind already covers it) and drag in the runtime token, which is a
-    # connection coordinate, not a spec section 2 credential field.
+    # Workspaces are scanned by hand, only ``overrides.env``: the template half is counted as ``workspace_templates``,
+    # and the runtime token is a connection coordinate, not a credential field.
     from primer.model.workspace import Workspace
 
     storage = storage_provider.get_storage(Workspace)
@@ -145,11 +119,8 @@ async def rows_referencing(
 
 
 async def rows_with_referrer(user_id: str, *, storage_provider: Any) -> dict[str, set[str]]:
-    """``kind -> {row id}`` of every section-2 row that recorded ``user_id`` as its ``secret_referrer``.
-
-    The invalidation caller's twin of :func:`rows_referencing` (spec 5.3): a referrer who is disabled,
-    deleted or demoted must drop the builds that resolved as them, and the scan is the stored stamp
-    itself, so it is exact and needs no walk of the credential fields.
+    """``kind -> {row id}`` of rows recording ``user_id`` as ``secret_referrer``: what to drop when that user loses
+    access.
     """
     from primer.model.storage import Op
     from primer.storage.q import Q
