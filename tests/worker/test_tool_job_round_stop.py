@@ -15,7 +15,7 @@ from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
 from primer.model.scheduler import WorkerConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
@@ -41,8 +41,9 @@ def _job(task_id: str, **fields) -> ToolCallTask:
     return ToolCallTask(id=task_id, session_id=SID, turn_no=0, tool_name="t", record_seq=1, created_at=T0, **fields)
 
 
-async def _world(monkeypatch, **session_fields):
-    """A round of one finished, one queued and one running job, on a session that carries a Stop."""
+async def _world(monkeypatch, *, graph: bool = False, **session_fields):
+    """A round of one finished, one queued and one running job, on a session that carries a Stop. With ``graph`` the round
+    is that of a graph's node ``A``."""
     provider = _FakeStorageProvider()
     jobs = provider.get_storage(ToolCallTask)
     done = ToolResultPart(id=DONE, output="finished", error=False).model_dump(mode="json")
@@ -58,9 +59,13 @@ async def _world(monkeypatch, **session_fields):
             ToolCallPart(id=tid, name="t", arguments={}) for tid in (DONE, QUEUED, RUNNING)
         ]).model_dump(mode="json")],
         turn_no=0, started_at=T0,
+        graph_checkpoint={"pending_tool_waits": [
+            {"node_id": "A", "outstanding_task_ids": [DONE, QUEUED, RUNNING], "notifying_results": []},
+        ]} if graph else None,
     )
     session = WorkspaceSession(**{
-        "id": SID, "workspace_id": "w1", "binding": AgentSessionBinding(agent_id="ag1"),
+        "id": SID, "workspace_id": "w1",
+        "binding": GraphSessionBinding(graph_id="g1") if graph else AgentSessionBinding(agent_id="ag1"),
         "status": SessionStatus.RUNNING, "turn_status": "idle", "created_at": T0, "parked_status": "resumable",
         "parked_state": parked.to_jsonable(), "parked_event_key": "tool_wait:s1:x:tool:0:1", "parked_at": T0,
         "interrupt_requested": True, **session_fields,
@@ -80,8 +85,9 @@ async def _world(monkeypatch, **session_fields):
     async def _build_executor(_session, _workspace):
         return executor
 
-    async def _persist(_pool, _session, tasks, **_kwargs):
-        persisted.append([task.id for task in tasks])
+    async def _persist(_pool, _session, tasks, *, node_id_by_task_id=None):
+        ids = [task.id for task in tasks]
+        persisted.append(ids if node_id_by_task_id is None else {tid: node_id_by_task_id.get(tid) for tid in ids})
 
     monkeypatch.setattr(pool, "_load_workspace_for_persist", _load_workspace)
     monkeypatch.setattr(pool, "_build_agent_executor", _build_executor)
@@ -114,6 +120,20 @@ async def test_a_stop_of_a_round_answers_every_call_and_leaves_the_session_waiti
     assert row.agent_phase is None  # the jobs' phase: the console would go on showing a running tool
     assert row.resumed_park_at == row.parked_at
     assert _cancelled(io) == ["operator_interrupt"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_of_a_graphs_round_records_each_call_under_its_node_and_ends_the_turn(monkeypatch) -> None:
+    pool, deps, provider, session, _executor, persisted, io = await _world(monkeypatch, graph=True, agent_phase="executing")
+
+    await coordinator.stop_round(pool, deps, session)
+
+    assert persisted == [{DONE: "A", QUEUED: "A", RUNNING: "A"}]
+    row = await provider.get_storage(WorkspaceSession).get(SID)
+    assert (row.status, row.agent_phase) == (SessionStatus.WAITING, None)
+    records = [json.loads(line) for line in io.read_lines(SID)]
+    # The cancelled record names no node, so it ends the graph's turn: no graph end record, as after a Stop of a running one.
+    assert [(record["kind"], record.get("node_id")) for record in records] == [("cancelled", None)]
 
 
 @pytest.mark.asyncio
