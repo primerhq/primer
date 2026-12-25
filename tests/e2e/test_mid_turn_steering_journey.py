@@ -29,17 +29,8 @@ from tests._support.runs import (
     make_scripted_agent,
     start_agent_session,
     wait_completed,
+    wait_model_request,
 )
-
-
-async def _wait_round1_request(registry, model: str, timeout_s: float = 60.0) -> None:
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while loop.time() < deadline:
-        if any(r.get("model") == model for r in registry.requests):
-            return
-        await asyncio.sleep(0.2)
-    pytest.fail(f"round 1 never reached the mock LLM for {model}")
 
 
 async def _wait_turn_no(client, sid: str, timeout_s: float = 30.0) -> dict:
@@ -98,7 +89,7 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
 
         # 3. Once round 1's answer (the tool call) is in flight, the tool runs
         #    for ~8s: send the steer while the turn runs.
-        await _wait_round1_request(registry, scenario)
+        await wait_model_request(registry, scenario)
         resp = await authed_client.post(
             f"/v1/workspaces/{wid}/sessions/{sid}/steer",
             json={"instruction": steer_text},

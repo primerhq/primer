@@ -190,6 +190,15 @@ async def start_agent_session(
     return r.json()["id"]
 
 
+async def wait_model_request(registry: ScriptRegistry, model: str, *, timeout_s: float = 60.0) -> None:
+    """Return once the scripted model has been asked for ``model``: the turn is then in flight."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while not any(r.get("model") == model for r in registry.requests):
+        assert loop.time() < deadline, f"no request reached the scripted model for {model}"
+        await asyncio.sleep(0.2)
+
+
 async def wait_for_status(
     client: httpx.AsyncClient,
     session_id: str,

@@ -1,8 +1,7 @@
 """Fixtures that create reusable entities from the mock LLM + testconfig.
 
 These run against the live e2e server (per-test scoped). They mirror the
-entity create-body shapes used by the existing e2e tests (see
-tests/e2e/test_session_lifecycle_lmstudio.py).
+entity create-body shapes used by the existing e2e tests.
 """
 from __future__ import annotations
 
