@@ -42,6 +42,7 @@ from primer.session.persistence import (
 )
 from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
 from tests._support.resolved_models import resolved_model as _model
+from tests._support.fake_workspaces import BufferWorkspaceIO as _FakeWorkspaceIO
 
 
 class _FakeLLM:
@@ -68,18 +69,6 @@ class _FakeLLM:
             for ev in script:
                 yield ev
         return _replay()
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self.buffers: dict[str, bytearray] = {}
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.buffers.setdefault(session_id, bytearray()).extend(line)
-
-    def lines(self, session_id: str) -> list[str]:
-        raw = bytes(self.buffers.get(session_id, b""))
-        return [s for s in raw.decode("utf-8").split("\n") if s]
 
 
 async def _run_through_writer(

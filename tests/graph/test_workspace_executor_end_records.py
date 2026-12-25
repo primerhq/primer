@@ -11,16 +11,13 @@ Section 6 — DONE record on clean completion).
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from primer.graph.base import _GraphEndOutputEvent
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.agent import Agent
-from primer.model.chat import StreamEvent
 from primer.model.graph import (
     Graph,
     _BeginNode,
@@ -37,31 +34,8 @@ from primer.session.persistence import (
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
 from tests._support.resolved_models import resolved_model as _model
-
-
-class _FakeLLM:
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        async def _empty() -> AsyncIterator[StreamEvent]:
-            if False:
-                yield  # pragma: no cover
-        return _empty()
-
-
-class _FakeWorkspaceIO:
-    """In-memory ``WorkspaceIO`` capturing every appended jsonl line."""
-
-    def __init__(self) -> None:
-        self.buffers: dict[str, bytearray] = {}
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.buffers.setdefault(session_id, bytearray()).extend(line)
-
-    def lines(self, session_id: str) -> list[str]:
-        raw = bytes(self.buffers.get(session_id, b""))
-        return [s for s in raw.decode("utf-8").split("\n") if s]
+from tests._support.fake_llms import SilentLLM as _FakeLLM
+from tests._support.fake_workspaces import BufferWorkspaceIO as _FakeWorkspaceIO
 
 
 def test_translator_emits_assistant_token_for_end_output_event() -> None:

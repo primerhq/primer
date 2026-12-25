@@ -25,11 +25,7 @@ from primer.model.workspace_session import (
 from primer.session.persistence import WorkspaceMessageWriter
 from primer.worker.graph_resume import _ResumeDrainTap
 from tests._support.clock import utc_now as _now
-
-
-class _FakeWorkspaceIO:
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        return None
+from tests._support.fake_workspaces import AppendOnlyWorkspaceIO as _FakeWorkspaceIO
 
 
 class _FakePool:

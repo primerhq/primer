@@ -10,7 +10,6 @@ tools and a call to one is answered with an error result without being dispatche
 """
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from typing import Any
 
 import mcp.types as mcp_types
@@ -41,24 +40,9 @@ from primer.model.model_profile import ModelProfileConfig
 from primer.model.principal import PrincipalRef
 from primer.model_profile import ResolvedModel
 from tests.toolset.test_mcp_tasks import _FakeSession, _FakeStdioProvider
+from tests._support.fake_llms import RoundsThenStopLLM as _ScriptedLLM
 
 PLACEHOLDER = "delegated the detail to tools"
-
-
-class _ScriptedLLM:
-    def __init__(self, rounds: list[list[StreamEvent]]) -> None:
-        self._rounds = list(rounds)
-        self.calls: list[dict[str, Any]] = []
-
-    def stream(self, *, model: str, messages: list[Message], **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"messages": list(messages), **kwargs})
-        script = self._rounds.pop(0) if self._rounds else [Done(stop_reason="stop", raw_reason="stop")]
-
-        async def _gen() -> AsyncIterator[StreamEvent]:
-            for ev in script:
-                yield ev
-
-        return _gen()
 
 
 class _Tools:

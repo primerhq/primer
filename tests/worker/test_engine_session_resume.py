@@ -54,6 +54,7 @@ from tests._support.fake_engines import (
     NoopPersist as _NoopPersist,
     build_session_engine as _build_engine,
 )
+from tests._support.fake_workspaces import SessionLineIO as _FakeWorkspaceIO
 
 
 class _RecordingExecutor:
@@ -66,18 +67,6 @@ class _RecordingExecutor:
 
     async def inject_resume_messages(self, messages):
         self.injected.append(list(messages))
-
-
-class _FakeWorkspaceIO:
-    """Records ``append_message_line`` calls (the modern-record write
-    path); ``_NoopPersist`` above deliberately lacks this method so tests
-    that use it exercise the best-effort swallow instead."""
-
-    def __init__(self):
-        self.lines: list[tuple[str, bytes]] = []
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.lines.append((session_id, line))
 
 
 def _build_pool(storage, engine, *, event_bus=None) -> WorkerPool:

@@ -46,25 +46,12 @@ from primer.model.yield_ import YieldToWorker
 from primer.worker.frames import AgentResumeContext
 from tests._support.fake_engines import OneObjectStore as _Store
 from tests._support.fake_toolsets import YieldingToolsetProvider as _YieldingToolsetProvider
+from tests._support.fake_llms import EventsLLM as _FakeLLM
 
 
 # ===========================================================================
 # Fakes
 # ===========================================================================
-
-
-class _FakeLLM:
-    """Stub LLM emitting a single scripted stream (messages ignored)."""
-
-    def __init__(self, *, events: list) -> None:
-        self._events = events
-
-    def stream(self, *, model, messages, **kwargs):  # noqa: ANN001
-        async def _gen() -> AsyncIterator:
-            for ev in self._events:
-                yield ev
-
-        return _gen()
 
 
 class _RecordingScriptedLLM:

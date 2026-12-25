@@ -17,16 +17,13 @@ Two pieces are tested together:
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from primer.graph.base import _GraphErrorEvent
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.agent import Agent
-from primer.model.chat import StreamEvent
 from primer.model.graph import (
     Graph,
     _BeginNode,
@@ -38,17 +35,7 @@ from primer.session.persistence import _CoalesceState, translate_stream_event
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
 from tests._support.resolved_models import resolved_model as _model
-
-
-class _FakeLLM:
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        async def _empty() -> AsyncIterator[StreamEvent]:
-            if False:
-                yield  # pragma: no cover
-        return _empty()
+from tests._support.fake_llms import SilentLLM as _FakeLLM
 
 
 def test_translate_graph_error_event_to_error_record() -> None:

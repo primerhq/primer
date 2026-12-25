@@ -12,29 +12,7 @@ import pytest
 
 from primer.model.turn_log import TurnLogKind, TurnLogRecord
 from tests._support.clock import june_instant as _now
-
-
-class _FakeWorkspace:
-    """A workspace double whose `read_file` returns scripted bytes.
-
-    Exposes the public ``state_path`` property the route uses to build
-    JSONL paths. Real backends resolve this via
-    ``self.template.state_path`` (default ``.state``).
-    """
-
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
+from tests._support.fake_workspaces import FilesWorkspace as _FakeWorkspace
 
 
 @pytest.fixture

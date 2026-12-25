@@ -29,8 +29,8 @@ from primer.model.workspace_session import (
 from primer.tap.cursor import TapCursor
 from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector
-from tests._support.segmented_io import ListsFiles
 from tests._support.log_rows import messages_path as _msg_path
+from tests._support.fake_workspaces import TapWorkspaceIO as _FakeWorkspaceIO
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 T0 = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
@@ -41,28 +41,6 @@ T2 = T0 + timedelta(minutes=2)
 # ---------------------------------------------------------------------------
 # Fakes (same shape as tests/tap/test_reader.py)
 # ---------------------------------------------------------------------------
-
-
-class _FakeWorkspaceIO(ListsFiles):
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-        self.read_calls = 0
-
-    def write(self, path: str, content: bytes) -> None:
-        self._files[path] = content
-
-    def append(self, path: str, content: bytes) -> None:
-        self._files[path] = self._files.get(path, b"") + content
-
-    async def read_file(self, path: str) -> bytes:
-        self.read_calls += 1
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
 
 
 def _line(seq: int, kind: str = "done", at: datetime | None = None) -> bytes:

@@ -197,3 +197,15 @@ class MemArtifacts:
 
     async def get(self, aid):
         return self.blobs.get(aid)
+
+
+class EmptyStorageProvider:
+    """A storage provider with a system state and no tables."""
+
+    async def get_system_state(self):
+        from primer.model.system_state import SystemState
+
+        return SystemState()
+
+    def get_storage(self, model):
+        return None

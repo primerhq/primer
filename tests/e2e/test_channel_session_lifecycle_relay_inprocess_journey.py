@@ -21,7 +21,6 @@ Gated behind ``PRIMER_RUN_E2E`` like the other in-process journeys.
 from __future__ import annotations
 
 import os
-from collections import defaultdict
 from typing import Any
 
 import pytest
@@ -45,6 +44,7 @@ from primer.model.workspace_session import (
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests._support.channel_offline import OfflineChannelRegistry
 from tests._support.clock import utc_now as _now
+from tests._support.fake_workspaces import AppendOnlyWorkspaceIO as _FakeWorkspaceIO
 
 
 pytestmark = pytest.mark.skipif(
@@ -59,20 +59,6 @@ def _make_lease(session_id: str) -> Lease:
         kind=ClaimKind.SESSION, entity_id=session_id, claimed_by="worker-1",
         claimed_at=now, expires_at=now, attempt_count=1, last_error=None,
     )
-
-
-class _FakeWorkspaceIO:
-    """The pool's write adapter: it captures messages.jsonl lines and has NO read surface.
-
-    That is what ``_WorkspaceIOShim`` is in production (``append_message_line`` and nothing the relay can read
-    through). It used to expose ``read_lines``, which no production object has, so this journey passed while the
-    final-result relay never posted anything: the text is read through the session's workspace, below."""
-
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self._data[(session_id, "messages.jsonl")] += line
 
 
 class _FakeWorkspace:

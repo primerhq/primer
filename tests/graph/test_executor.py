@@ -2,24 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import datetime, timezone
-from typing import Any
 
 import pytest
 
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
 from primer.model.agent import Agent, AgentModel
-from primer.model.chat import (
-    Done,
-    ExtendedEvent,
-    Message,
-    StreamEvent,
-    TextDelta,
-    TextPart,
-    _GraphNodeEvent,
-)
+from primer.model.chat import Done, ExtendedEvent, TextDelta, TextPart, _GraphNodeEvent
 from primer.model.graph import (
     BranchCondition,
     Graph,
@@ -41,6 +31,7 @@ from primer.model.storage import CursorPage, OffsetPage
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.resolved_models import resolved_model as _model
 from tests.conftest import _InMemoryStorage
+from tests._support.fake_llms import RecordingScriptedLLM as _FakeLLM
 
 
 # ===========================================================================
@@ -51,37 +42,6 @@ from tests.conftest import _InMemoryStorage
 # ===========================================================================
 # FakeLLM
 # ===========================================================================
-
-
-class _FakeLLM:
-    """Stub :class:`LLM` returning scripted streams keyed by call count."""
-
-    def __init__(self, *, scripts: list[list[StreamEvent]]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        **kwargs: Any,
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._stream_impl(self._scripts[idx])
-
-    async def _stream_impl(
-        self,
-        events: list[StreamEvent],
-    ) -> AsyncIterator[StreamEvent]:
-        for ev in events:
-            yield ev
 
 
 # ===========================================================================

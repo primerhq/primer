@@ -28,7 +28,7 @@ from primer.model.workspace_session import (
 )
 from primer.tap.router import WorkspaceTick
 from primer.toolset.workspaces import build_workspaces_toolset
-from tests._support.segmented_io import ListsFiles
+from tests._support.fake_workspaces import TapWorkspaceIO as _FakeWorkspaceIO
 
 _NOW = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
 _WID = "ws-1"
@@ -37,28 +37,6 @@ _WID = "ws-1"
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
-
-
-class _FakeWorkspaceIO(ListsFiles):
-    """In-memory workspace IO exposing ``read_file`` (mirrors the reader fakes)."""
-
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: bytes) -> None:
-        self._files[path] = content
-
-    def append(self, path: str, content: bytes) -> None:
-        self._files[path] = self._files.get(path, b"") + content
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
 
 
 class _FakeRegistry:

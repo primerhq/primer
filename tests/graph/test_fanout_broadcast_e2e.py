@@ -13,18 +13,9 @@ Phase."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import Any
-
 import pytest
 
 from primer.graph.base import _FanoutInstance
-from primer.model.chat import (
-    Done,
-    Message,
-    StreamEvent,
-    TextDelta,
-)
 from primer.model.graph import (
     FanOutSpec,
     Graph,
@@ -38,40 +29,7 @@ from primer.model.storage import CursorPage
 from tests._support.async_waits import drain as _drain
 from tests._support.graph_builders import build_executor as _build_executor
 from tests.conftest import _InMemoryStorage  # noqa: F401  (other tests import it from here)
-
-
-class _FakeLLM:
-    """Echoes the last user-message's text back as a single TextDelta."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        **kwargs: Any,
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        last_user = next(
-            (m for m in reversed(messages) if m.role == "user"),
-            None,
-        )
-        text = ""
-        if last_user is not None:
-            for p in last_user.parts:
-                if getattr(p, "type", None) == "text":
-                    text = p.text  # type: ignore[union-attr]
-                    break
-        return self._stream_impl(text)
-
-    async def _stream_impl(self, text: str) -> AsyncIterator[StreamEvent]:
-        yield TextDelta(text=text, index=0)
-        yield Done(stop_reason="stop", raw_reason="stop")
+from tests._support.fake_llms import EchoInputLLM as _FakeLLM
 
 
 @pytest.mark.asyncio

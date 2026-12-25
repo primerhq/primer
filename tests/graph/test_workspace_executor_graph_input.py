@@ -15,15 +15,13 @@ of the messages list passed to ``invoke()``. Begin then materialises a
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.agent import Agent
-from primer.model.chat import Message, StreamEvent
+from primer.model.chat import Message
 from primer.model.graph import (
     Graph,
     _BeginNode,
@@ -33,20 +31,7 @@ from primer.model.graph import (
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
 from tests._support.resolved_models import resolved_model as _model
-
-
-class _FakeLLM:
-    """Minimal LLM stub — not used by Begin/End graphs but required by the
-    executor constructor signature."""
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        async def _empty() -> AsyncIterator[StreamEvent]:
-            if False:
-                yield  # pragma: no cover
-        return _empty()
+from tests._support.fake_llms import SilentLLM as _FakeLLM
 
 
 @pytest.mark.asyncio

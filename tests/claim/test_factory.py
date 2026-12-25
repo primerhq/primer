@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
 
 import pytest
 
@@ -14,6 +13,7 @@ from primer.claim.postgres import PostgresClaimEngine
 from primer.int.claim import ClaimKind, ReleaseOutcome
 
 from tests.conftest import _InMemoryStorage
+from tests._support.fake_workspaces import FakeWorkspaceIO as _FakeWorkspaceIO
 
 
 # ---------------------------------------------------------------------------
@@ -48,18 +48,6 @@ class _FakePostgresEventBus:
     """Non-InMemory bus — factory should choose PostgresClaimEngine."""
 
     pass
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self._data[(session_id, "messages.jsonl")] += line
-
-    def read_lines(self, session_id: str) -> list[str]:
-        raw = self._data.get((session_id, "messages.jsonl"), b"")
-        return [ln for ln in raw.decode().splitlines() if ln.strip()]
 
 
 class _FakeWorkspaceRegistry:

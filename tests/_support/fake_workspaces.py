@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
+
+from tests._support.segmented_io import ListsFiles
 
 
 class AppendingFilesWorkspace:
@@ -121,3 +124,111 @@ class MetadataSession:
     def __init__(self, workspace_id: str, metadata: dict[str, Any]) -> None:
         self.workspace_id = workspace_id
         self.metadata = metadata
+
+
+class DictWorkspace:
+    """``read_file`` over the dict it is given."""
+
+    def __init__(self, files):
+        self._files = files
+
+    async def read_file(self, path):
+        return self._files[path]
+
+
+class BytesWorkspace:
+    """Every ``read_file`` answers the same bytes."""
+
+    def __init__(self, raw: bytes) -> None:
+        self._raw = raw
+
+    async def read_file(self, _relative_path: str) -> bytes:
+        return self._raw
+
+
+class WrittenFilesWorkspace:
+    """Keeps what ``write_file`` was given."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+
+    async def write_file(self, path: str, content: bytes) -> None:
+        self.files[path] = content
+
+
+class AppendOnlyWorkspaceIO:
+    """The worker pool's write adapter as production has it: it takes messages.jsonl lines and reads nothing back."""
+
+    def __init__(self) -> None:
+        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
+
+    async def append_message_line(self, session_id: str, line: bytes) -> None:
+        self._data[session_id, "messages.jsonl"] += line
+
+
+class FakeWorkspaceIO(AppendOnlyWorkspaceIO):
+    """A write adapter whose lines can be read back and counted."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # one per writer flush, so it counts I/O writes however many records each one batched
+        self.append_calls: int = 0
+
+    async def append_message_line(self, session_id: str, line: bytes) -> None:
+        self.append_calls += 1
+        await super().append_message_line(session_id, line)
+
+    def read_lines(self, session_id: str, filename: str = "messages.jsonl") -> list[str]:
+        raw = self._data.get((session_id, filename), b"")
+        return [ln for ln in raw.decode().splitlines() if ln.strip()]
+
+
+class BufferWorkspaceIO:
+    """Keeps every appended line, one buffer per session."""
+
+    def __init__(self) -> None:
+        self.buffers: dict[str, bytearray] = {}
+
+    async def append_message_line(self, session_id: str, line: bytes) -> None:
+        self.buffers.setdefault(session_id, bytearray()).extend(line)
+
+    def lines(self, session_id: str) -> list[str]:
+        raw = bytes(self.buffers.get(session_id, b""))
+        return [s for s in raw.decode("utf-8").split("\n") if s]
+
+
+class SessionLineIO:
+    """Keeps each appended line with its session, in order."""
+
+    def __init__(self):
+        self.lines: list[tuple[str, bytes]] = []
+
+    async def append_message_line(self, session_id: str, line: bytes) -> None:
+        self.lines.append((session_id, line))
+
+
+class TapWorkspaceIO(ListsFiles):
+    """``read_file`` over appendable files; counts reads and bytes, so a test can show a read was incremental."""
+
+    state_path = ".state"
+
+    def __init__(self) -> None:
+        self._files: dict[str, bytes] = {}
+        self.read_calls: int = 0
+        self.bytes_read: int = 0
+
+    def write(self, path: str, content: bytes) -> None:
+        self._files[path] = content
+
+    def append(self, path: str, content: bytes) -> None:
+        self._files[path] = self._files.get(path, b"") + content
+
+    async def read_file(self, path: str) -> bytes:
+        self.read_calls += 1
+        if path not in self._files:
+            from primer.model.except_ import NotFoundError
+
+            raise NotFoundError(f"{path!r} not found")
+        data = self._files[path]
+        self.bytes_read += len(data)
+        return data

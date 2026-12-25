@@ -11,16 +11,7 @@ from __future__ import annotations
 from primer.model.chat import Tool, ToolCallResult
 from primer.toolset.internal import InternalToolsetProvider
 from primer.toolset.misc import build_misc_toolset
-
-
-class _SP:  # minimal storage_provider stub for build_workspace_ext_toolset
-    def get_storage(self, model):  # pragma: no cover - never dispatched here
-        return None
-
-    async def get_system_state(self):  # pragma: no cover - never dispatched here
-        from primer.model.system_state import SystemState
-
-        return SystemState()
+from tests._support.fake_storage import EmptyStorageProvider as _SP
 
 
 def test_workspace_ext_yielding_tools_flagged() -> None:

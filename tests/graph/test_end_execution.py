@@ -22,7 +22,6 @@ workspace executor end-to-end.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -46,34 +45,8 @@ from primer.session.persistence import (
 )
 from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
 from tests._support.resolved_models import resolved_model as _model
-
-
-class _FakeLLM:
-    """Stub LLM — End-only graphs never call it but the executor wires it
-    in to satisfy its constructor signature."""
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        async def _empty() -> AsyncIterator[StreamEvent]:
-            if False:
-                yield  # pragma: no cover
-        return _empty()
-
-
-class _FakeWorkspaceIO:
-    """In-memory ``WorkspaceIO`` capturing every appended jsonl line."""
-
-    def __init__(self) -> None:
-        self.buffers: dict[str, bytearray] = {}
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.buffers.setdefault(session_id, bytearray()).extend(line)
-
-    def lines(self, session_id: str) -> list[str]:
-        raw = bytes(self.buffers.get(session_id, b""))
-        return [s for s in raw.decode("utf-8").split("\n") if s]
+from tests._support.fake_llms import SilentLLM as _FakeLLM
+from tests._support.fake_workspaces import BufferWorkspaceIO as _FakeWorkspaceIO
 
 
 async def _run_through_writer(

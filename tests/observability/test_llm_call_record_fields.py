@@ -25,6 +25,7 @@ from primer.model.chat import (
 from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
 from primer.session.persistence import _CoalesceState, translate_stream_event
+from tests._support.fake_llms import EventsLLM as _FakeLLM
 
 PROMPT = [Message(role="user", parts=[TextPart(text="hi there, " * 40)])]
 
@@ -35,18 +36,6 @@ def _reset_metrics():
     m.reset_for_test()
     yield
     m.reset_for_test()
-
-
-class _FakeLLM:
-    def __init__(self, events):
-        self._events = list(events)
-
-    def stream(self, *, messages, **_kwargs):
-        async def _gen():
-            for ev in self._events:
-                yield ev
-
-        return _gen()
 
 
 def _model() -> ResolvedModel:

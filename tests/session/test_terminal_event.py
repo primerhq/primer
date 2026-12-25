@@ -7,7 +7,6 @@ webhook hold is an async wait on the completion event, never a poll.
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -21,18 +20,7 @@ from primer.model.workspace_session import (
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
 from tests._support.leases import session_lease as _lease
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self._data[(session_id, "messages.jsonl")] += line
-
-    def read_lines(self, session_id: str, filename: str = "messages.jsonl"):
-        raw = self._data.get((session_id, filename), b"")
-        return [ln for ln in raw.decode().splitlines() if ln.strip()]
+from tests._support.fake_workspaces import FakeWorkspaceIO as _FakeWorkspaceIO
 
 
 class _ScriptedExecutor:

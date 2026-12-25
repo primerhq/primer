@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections import defaultdict
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,6 +67,7 @@ from primer.session.peer_messages import MAX_PEER_HOPS, PeerMessageRefused, next
 from primer.session.pending_messages import store_pending_steer, text_of_pending
 from primer.session.persistence import WorkspaceMessageWriter
 from tests._resume_hook_fakes import drain as _drain
+from tests._support.fake_workspaces import FakeWorkspaceIO as _FakeWorkspaceIO
 
 ALICE = PrincipalRef(type="user", id="u-alice", display="Alice", source="local")
 BOB = PrincipalRef(type="user", id="u-bob", display="Bob", source="local")
@@ -119,20 +119,6 @@ class _Log:
 
 def _steer_records(log: Any) -> list[SessionMessageRecord]:
     return [r for r in log.records if r.kind == SessionMessageKind.STEER]
-
-
-class _FakeWorkspaceIO:
-    """The writer's backend: keeps every line appended to the session's log."""
-
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self._data[(session_id, "messages.jsonl")] += line
-
-    def read_lines(self, session_id: str) -> list[str]:
-        raw = self._data.get((session_id, "messages.jsonl"), b"")
-        return [ln for ln in raw.decode().splitlines() if ln.strip()]
 
 
 def _io_records(io: _FakeWorkspaceIO, session_id: str = "s1") -> list[dict[str, Any]]:

@@ -9,16 +9,9 @@ from __future__ import annotations
 import json
 
 from primer.api.routers.sessions import _read_workspace_turn_log
+from tests._support.fake_workspaces import BytesWorkspace as _FakeWorkspace
 
 _TB = 'Traceback (most recent call last):\n  File "/app/primer/session/dispatch.py", line 1\nValueError: x\n'
-
-
-class _FakeWorkspace:
-    def __init__(self, raw: bytes) -> None:
-        self._raw = raw
-
-    async def read_file(self, _relative_path: str) -> bytes:
-        return self._raw
 
 
 async def _read(rows: list[dict]) -> list[dict]:

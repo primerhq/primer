@@ -20,22 +20,9 @@ from primer.model.chat import Done, Message, TextDelta, TextPart, Usage
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
 from tests._support.resolved_models import numbered_model as _model
+from tests._support.fake_llms import RoundsLLM as _FakeLLM
 
 # asyncio_mode = "auto" in pyproject.toml: async tests need no marker.
-
-
-class _FakeLLM:
-    def __init__(self, rounds):
-        self._rounds = list(rounds)
-
-    def stream(self, **_kwargs):
-        events = self._rounds.pop(0)
-
-        async def _gen():
-            for ev in events:
-                yield ev
-
-        return _gen()
 
 
 class _BoomLLM:

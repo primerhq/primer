@@ -34,8 +34,8 @@ from primer.tap.cursor import TapCursor
 from primer.tap.event import TapEventClass
 from primer.tap.reader import read_batch, read_record_by_seq, read_session_since
 from primer.tap.selector import TapSelector
-from tests._support.segmented_io import ListsFiles
 from tests._support.log_rows import messages_path as _msg_path
+from tests._support.fake_workspaces import TapWorkspaceIO as _FakeWorkspaceIO
 
 _NOW = datetime(2026, 6, 30, 12, 0, 0, tzinfo=timezone.utc)
 _LATER = _NOW + timedelta(minutes=1)
@@ -44,38 +44,6 @@ _LATER = _NOW + timedelta(minutes=1)
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
-
-
-class _FakeWorkspaceIO(ListsFiles):
-    """In-memory workspace IO exposing ``read_file`` + ``state_path``.
-
-    ``read_calls`` counts every ``read_file`` invocation and ``bytes_read``
-    accumulates the total bytes returned, so tests can prove the incremental
-    path does not re-scan the whole file.
-    """
-
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-        self.read_calls: int = 0
-        self.bytes_read: int = 0
-
-    def write(self, path: str, content: bytes) -> None:
-        self._files[path] = content
-
-    def append(self, path: str, content: bytes) -> None:
-        self._files[path] = self._files.get(path, b"") + content
-
-    async def read_file(self, path: str) -> bytes:
-        self.read_calls += 1
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        data = self._files[path]
-        self.bytes_read += len(data)
-        return data
 
 
 def _line(seq: int, kind: str, **payload) -> bytes:

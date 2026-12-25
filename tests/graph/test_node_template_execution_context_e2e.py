@@ -11,15 +11,13 @@ from __future__ import annotations
 
 from primer.model_profile import ResolvedModel
 
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.agent import Agent
-from primer.model.chat import Message, StreamEvent
+from primer.model.chat import Message
 from primer.model.graph import (
     Graph,
     _BeginNode,
@@ -31,20 +29,7 @@ from primer.workspace.local.state import LocalStateRepo as StateRepo
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.graph_builders import graph_agent as _agent
 from tests._support.resolved_models import resolved_model as _model
-
-
-class _FakeLLM:
-    """Minimal LLM stub — Begin/End graphs never invoke it."""
-
-    async def list_models(self) -> list[str]:
-        return ["m"]
-
-    def stream(self, **kwargs: Any) -> AsyncIterator[StreamEvent]:
-        async def _empty() -> AsyncIterator[StreamEvent]:
-            if False:
-                yield  # pragma: no cover
-
-        return _empty()
+from tests._support.fake_llms import SilentLLM as _FakeLLM
 
 
 class _FakeWorkspaceSession:

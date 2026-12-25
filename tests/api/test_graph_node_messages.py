@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from primer.model.access import Access
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from tests._support.clock import june_instant as _now
+from tests._support.fake_workspaces import FilesWorkspace as _FakeWorkspace
 
 
 def _msg(role: str, text: str) -> dict:
@@ -34,24 +35,6 @@ def _thread_lines() -> list[str]:
         json.dumps(_msg("assistant", "on it")),
         json.dumps(_msg("tool", "the report is written")),
     ]
-
-
-class _FakeWorkspace:
-    """A workspace double whose ``read_file`` returns scripted bytes."""
-
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
 
 
 async def _seed_run(app, fake_storage_provider, *, graph_id: str, session_id: str,

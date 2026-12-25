@@ -6,14 +6,7 @@ import pytest
 
 from primer.worker.yield_runtime import _dispatch_to_channels, _resolve_files_to_media
 from tests._support.fake_storage import MemArtifacts as _MemArtifacts
-
-
-class _FakeWorkspace:
-    def __init__(self, files):
-        self._files = files
-
-    async def read_file(self, path):
-        return self._files[path]
+from tests._support.fake_workspaces import DictWorkspace as _FakeWorkspace
 
 
 class _FakeWsRegistry:
