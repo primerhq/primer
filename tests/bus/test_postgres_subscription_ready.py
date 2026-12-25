@@ -1,4 +1,4 @@
-"""A Postgres bus subscription can be awaited until it is really listening (core review finding 12).
+"""A Postgres bus subscription can be awaited until it is really listening.
 
 ``subscribe()`` returns at once and the LISTEN happens later on a task, so an event published right after (the hold-a-fire pattern: subscribe,
 then fire) could be missed. ``ready()`` resolves after the first successful LISTEN; callers that publish after subscribing await it.

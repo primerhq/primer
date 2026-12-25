@@ -1,4 +1,4 @@
-"""``watch_files`` and MCP task parks are found where they live, in session storage, on every scheduler (core review finding 1).
+"""``watch_files`` and MCP task parks are found where they live, in session storage, on every scheduler.
 
 The lookups read ``InMemoryScheduler._sessions``, which production never fills, so on the zero-config single-process install no watcher was ever
 started, a file written over REST woke nothing and an MCP task-style tool was never polled: each park ended only at its deadline.

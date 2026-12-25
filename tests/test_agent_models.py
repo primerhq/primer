@@ -153,7 +153,7 @@ class TestAgent:
         assert parsed.compaction_prompt == ["Keep the user's stated goal verbatim."]
 
     def test_use_workspace_instructions_defaults_true_for_old_rows(self) -> None:
-        """A row stored before the field existed has no key for it: it reads as on (pivot P2, Task 16)."""
+        """A row stored before the field existed has no key for it: it reads as on."""
         assert Agent.model_validate({"id": "a", "description": "d", "model": {"profile_id": "p"}}).use_workspace_instructions is True
 
     def test_use_workspace_instructions_off_round_trips_through_json(self) -> None:

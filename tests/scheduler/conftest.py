@@ -1,22 +1,12 @@
 """Shared fixtures for the scheduler test suite.
 
-Exposes a parametric ``scheduler`` fixture that runs each consuming
-test against both :class:`InMemoryScheduler` and
-:class:`PostgresScheduler`. The Postgres parametrisation is skipped
-automatically when ``PRIMER_TEST_POSTGRES_URL`` is unset, so the suite stays
-green on machines without a live database.
+Exposes a parametric ``scheduler`` fixture that runs each consuming test against both :class:`InMemoryScheduler` and
+:class:`PostgresScheduler`. The Postgres parametrisation is skipped automatically when ``PRIMER_TEST_POSTGRES_URL`` is
+unset, so the suite stays green on machines without a live database.
 
-A companion ``pg_storage_or_none`` fixture yields a real
-:class:`PostgresStorageProvider` when the DSN env var is set, and
-``None`` otherwise. The parametric scheduler fixture uses it to wire
-the Postgres impl, and behavioural tests use it together with the
-``_seed_session`` helper in ``test_correctness.py`` to seed synthetic
-session rows in an impl-agnostic way.
-
-The fixture is named ``pg_storage_or_none`` rather than
-``storage_provider`` to avoid shadowing the local ``storage_provider``
-fixture inside ``test_postgres.py`` (which is unconditional and
-therefore intentionally distinct from the optional one here).
+A companion ``pg_storage_or_none`` fixture yields a real :class:`PostgresStorageProvider` when the DSN env var is set,
+and ``None`` otherwise. It is named ``pg_storage_or_none`` rather than ``storage_provider`` to avoid shadowing the local
+fixture inside ``test_postgres.py``.
 """
 
 from __future__ import annotations

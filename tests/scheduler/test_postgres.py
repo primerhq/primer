@@ -235,17 +235,12 @@ async def test_signal_cancel_yields_to_watcher(sched):
     assert sid == "s-cancel-1"
 
 
-# ---------------------------------------------------------------------------
-# LISTEN watcher: the pooled connection must always go back
-# ---------------------------------------------------------------------------
-# A watcher holds one pooled connection for its LISTEN. asyncpg's Pool.close()
-# waits for every acquired connection to be released, with no timeout, so a
-# leaked one hangs shutdown forever. It used to be released only on
-# CancelledError / Exception, not when the consumer stops iterating
-# (GeneratorExit), and PostgresScheduler.aclose() could not release it because
-# it tracked nothing. These tests build their own provider (not the `sched`
-# fixture, whose teardown would hang the whole suite on a regression) and
-# bound every pool close.
+# LISTEN watcher: the pooled connection must always go back.
+#
+# A watcher holds one pooled connection for its LISTEN. asyncpg's Pool.close() waits for every acquired connection, with
+# no timeout, so a leaked one hangs shutdown forever. It used to be released only on CancelledError / Exception, not on
+# GeneratorExit, and aclose() tracked nothing to release it with. These tests build their own provider (the ``sched``
+# fixture's teardown would hang the suite on a regression) and bound every pool close.
 
 
 async def _fresh_pair(**scheduler_config):

@@ -1,21 +1,12 @@
-"""PostgresEventBus subscription supervisor: the pooled connection must go back
-if LISTEN setup is cancelled or fails.
+"""PostgresEventBus subscription supervisor: the pooled connection must go back if LISTEN setup is cancelled or fails.
 
-``_PostgresSubscription._run`` acquires a connection and then runs a LISTEN
-round trip. The connection is only handed to the cleanup (``self._conn``) after
-that round trip succeeds, so before this was fixed:
+``_PostgresSubscription._run`` acquires a connection and then runs a LISTEN round trip. The connection is only handed to
+the cleanup (``self._conn``) after that round trip succeeds, so a CANCELLED or FAILED setup used to leak the connection:
+the pool then ran dry and ``Pool.close()`` (which waits for every acquired connection with no timeout) hung
+``storage_provider.aclose()`` until the pod was SIGKILLed.
 
-* a supervisor CANCELLED during the round trip leaked the connection. This is
-  reachable on every session turn: ``dispatch._cancel_watcher`` subscribes at
-  turn start and cancels at turn end. The pool then holds one connection for
-  good and ``Pool.close()``, which waits for every acquired connection with no
-  timeout, hangs ``storage_provider.aclose()`` until the pod is SIGKILLed;
-* a LISTEN that FAILS on a connection that is still live (a timeout under the
-  pool's command_timeout, hot-standby recovery) leaked one connection per retry,
-  so the pool ran dry.
-
-No database needed: ``tests._listen_fakes`` models asyncpg. The live-Postgres
-twin is test_postgres_listen_setup_live.py.
+No database needed: ``tests._listen_fakes`` models asyncpg. The live-Postgres twin is
+test_postgres_listen_setup_live.py.
 """
 
 from __future__ import annotations
