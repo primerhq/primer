@@ -418,7 +418,6 @@ async def test_the_messaging_tools_say_what_the_plan_says():
         "{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, "
         "last_activity_at, self}], total}"
     )
-    assert listing.examples[1].args == {"state": "running", "limit": 10}
     assert set(listing.args_schema["properties"]) == {"state", "limit"} and not listing.args_schema.get("required")
 
     # Mid-turn steering moved the busy case to the current tool call (the
@@ -444,10 +443,6 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert sending.examples[0].args == {"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."}
     assert sending.examples[0].returns == (
         '{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}'
-    )
-    assert sending.examples[1].args == {"session_id": "ses-9", "text": "ping"}
-    assert sending.examples[1].returns == (
-        "error not-found: session 'ses-9' does not exist (or you hold no access to its workspace)"
     )
     assert set(sending.args_schema["required"]) == {"session_id", "text"}
     assert sending.args_schema["properties"]["text"]["maxLength"] == PEER_MESSAGE_MAX_CHARS

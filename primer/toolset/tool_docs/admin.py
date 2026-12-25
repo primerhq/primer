@@ -31,16 +31,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the named user does not exist",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is not an admin, or is not in a console session",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the token rows; retry",
             ),
         ),
         examples=(
@@ -50,12 +42,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"at-9c2b7e4d1f0a","name":"ci-deploy","prefix":"4fA2hQ9x",'
                     '"scopes":["mcp"],"created_at":"2026-11-20T09:15:00Z",'
                     '"last_used_at":"2026-12-01T08:02:00Z","expires_at":null,"revoked_at":null}]}'
-                ),
-            ),
-            ToolExample(
-                args={"user_id": "user-d41d8cd98f00"},
-                returns=(
-                    "error not-found: user 'user-d41d8cd98f00' does not exist"
                 ),
             ),
         ),
@@ -78,28 +64,14 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the user or the token does not exist",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is not an admin, or is not in a console session",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the revoke; retry",
             ),
         ),
         examples=(
             ToolExample(
                 args={"user_id": "user-3f9a1c8d5b2e", "token_id": "at-9c2b7e4d1f0a"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"user_id": "user-3f9a1c8d5b2e", "token_id": "at-000000000000"},
-                returns=(
-                    "error not-found: api token 'at-000000000000' does not exist"
-                ),
             ),
         ),
     ),

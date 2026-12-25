@@ -12,7 +12,7 @@ live ``args_schema`` at catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 _INTERNAL_500 = (
     "error backend-error: An unexpected error occurred. "
@@ -36,12 +36,6 @@ DOCS: dict[str, ToolDoc] = {
             "type, required flag, options and help text; limits flags that "
             "every row carries a limits block."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -57,7 +51,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"discoverable":true,"limits":true}}'
                 ),
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "list_embedding_provider_types": ToolDoc(
@@ -74,12 +67,6 @@ DOCS: dict[str, ToolDoc] = {
             "type, required flag and help text; limits flags that every row "
             "carries a limits block."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -92,7 +79,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"discoverable":false,"limits":true}}'
                 ),
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "list_cross_encoder_provider_types": ToolDoc(
@@ -109,12 +95,6 @@ DOCS: dict[str, ToolDoc] = {
             "type, required flag and help text; limits flags that every row "
             "carries a limits block."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -128,7 +108,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"discoverable":false,"limits":true}}'
                 ),
             ),
-            ToolExample(args={}, returns=_INTERNAL_500),
         ),
     ),
     "draft_test_embedding_provider": ToolDoc(
@@ -148,16 +127,6 @@ DOCS: dict[str, ToolDoc] = {
             "the failed ones when any fail. A draft that cannot be a row "
             "answers {ok: false, error: \"invalid draft: ...\"}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe (an upstream the probe calls cannot even be asked)",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing or is not an object",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -170,35 +139,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"ok":true,"models":["text-embedding-3-small",'
                     '"text-embedding-3-large"]}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "huggingface",
-                        "config": {"token": "hf_1aB2cD3E4fG5"},
-                        "models": [
-                            {"name": "BAAI/bge-base-en-v1.5"},
-                            {"name": "no-such-org/missing-model"},
-                        ],
-                    }
-                },
-                returns=(
-                    '{"ok":false,"models":["BAAI/bge-base-en-v1.5"],'
-                    '"checks":[{"name":"BAAI/bge-base-en-v1.5","ok":true,'
-                    '"status":"ok"},{"name":"no-such-org/missing-model",'
-                    '"ok":false,"status":"not_found"}],'
-                    '"error":"1 of 2 models failed the Hub check: '
-                    'no-such-org/missing-model (not_found)"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "gemini",
-                        "config": {"api_key": "AIzaSy-9f8e7d6c5b4a"},
-                    }
-                },
-                returns=_INTERNAL_500,
             ),
         ),
     ),
@@ -217,16 +157,6 @@ DOCS: dict[str, ToolDoc] = {
             "cannot be a row answers {ok: false, error: \"invalid draft: "
             "...\"}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe (an upstream the probe calls cannot even be asked)",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing or is not an object",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -237,34 +167,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"checks":[{"name":"BAAI/bge-reranker-v2-m3","ok":true,'
                     '"status":"ok"}]}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "models": [
-                            {"name": "BAAI/bge-reranker-v2-m3"},
-                            {"name": "no-such-org/missing-model"},
-                        ],
-                    },
-                },
-                returns=(
-                    '{"ok":false,"models":["BAAI/bge-reranker-v2-m3"],'
-                    '"checks":[{"name":"BAAI/bge-reranker-v2-m3","ok":true,'
-                    '"status":"ok"},{"name":"no-such-org/missing-model",'
-                    '"ok":false,"status":"not_found"}],'
-                    '"error":"1 of 2 models failed the Hub check: '
-                    'no-such-org/missing-model (not_found)"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "huggingface",
-                        "config": {"token": "hf_1aB2cD3E4fG5"},
-                        "models": [{"name": "BAAI/bge-reranker-v2-m3"}],
-                    },
-                },
-                returns=_INTERNAL_500,
             ),
         ),
     ),

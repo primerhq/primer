@@ -35,21 +35,12 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="conflict",
-                meaning="a user with that username already exists",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the username is not 1 to 64 characters of [a-z 0-9 _ . -], "
                     "the password is under 8 characters, or both password and "
                     "generate_password are supplied"
                 ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while storing the account; retry",
             ),
         ),
         examples=(
@@ -68,13 +59,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"last_login_at":null,"generated_password":"Xk3v-9Qm2-Lp7d-4Wt8"}'
                 ),
             ),
-            ToolExample(
-                args={"body": {"username": "sara.okafor", "password": "abc"}},
-                returns=(
-                    "error validation-error: body.password: String should have at "
-                    "least 8 characters"
-                ),
-            ),
         ),
     ),
     "list_admin_users": ToolDoc(
@@ -89,13 +73,6 @@ DOCS: dict[str, ToolDoc] = {
             "users__lookup_users."
         ),
         returns=f"`{{items: [...]}}`: one row per account, {_ROW}.",
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the accounts; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -108,10 +85,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"last_login_at":"2026-12-03T07:15:00Z"}]}'
                 ),
             ),
-            ToolExample(
-                args={},
-                returns="error forbidden: Your role does not allow this.",
-            ),
         ),
     ),
     "get_admin_user": ToolDoc(
@@ -122,14 +95,6 @@ DOCS: dict[str, ToolDoc] = {
             "Finding accounts by username prefix is users__lookup_users."
         ),
         returns=f"One account row, {_ROW}.",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no account has that id"),
-            ToolErrorDoc(type="forbidden", meaning="the caller is not an admin"),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the account; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"user_id": "user-8b2f4c7e1a3d"},
@@ -138,12 +103,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"email":"sara.okafor@example.com","role":"user","disabled":false,'
                     '"must_change_password":false,"created_at":"2026-12-03T10:00:00Z",'
                     '"last_login_at":null,"generated_password":null}'
-                ),
-            ),
-            ToolExample(
-                args={"user_id": "user-000000000000"},
-                returns=(
-                    "error not-found: user 'user-000000000000' does not exist"
                 ),
             ),
         ),
@@ -165,7 +124,6 @@ DOCS: dict[str, ToolDoc] = {
             "temp password was minted (shown exactly once)."
         ),
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no account has that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
@@ -191,13 +149,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"last_login_at":null,"generated_password":null}'
                 ),
             ),
-            ToolExample(
-                args={"user_id": "user-2", "body": {"role": "user"}},
-                returns=(
-                    "error forbidden: refused: this change would leave no enabled "
-                    "admin with a password; promote or enable another admin first"
-                ),
-            ),
         ),
     ),
     "delete_admin_user": ToolDoc(
@@ -218,7 +169,6 @@ DOCS: dict[str, ToolDoc] = {
             "retried call, it was already part-way gone and is now finished)."
         ),
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no account has that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
@@ -235,12 +185,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"user_id": "user-8b2f4c7e1a3d"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"user_id": "user-000000000000"},
-                returns=(
-                    "error not-found: user 'user-000000000000' does not exist"
-                ),
             ),
         ),
     ),

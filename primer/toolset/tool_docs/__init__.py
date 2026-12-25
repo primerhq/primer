@@ -2,9 +2,9 @@
 
 Every agent-facing tool gets its description from here, not from the inline
 text at its construction site: what the tool does, when to use it (with the
-near miss and the tool to use instead when one exists), what it returns, what
-its errors mean, and two or more worked examples (at least one showing an
-error result). The builders (``make_tool``, the generated route-tool build,
+near miss and the tool to use instead when one exists), what it returns, the
+errors that say more than ``primer.common.tool_errors``, and a worked example.
+The builders (``make_tool``, the generated route-tool build,
 the workspace descriptor, the MCP meta tools) look the doc up with
 :func:`doc_for`; when one exists it wins, and the tool may carry no inline
 text for the same fields.
@@ -43,15 +43,16 @@ class ToolDoc:
     """The full doc for one tool, in the layout render_doc emits.
 
     ``when`` starts with ``Use when`` and carries the near miss (the tool to
-    use instead when one exists). An error example is one whose ``returns``
-    starts with ``error <type>:``.
+    use instead when one exists). ``errors`` holds only what the general
+    explanation (``primer.common.tool_errors``) does not already say. An error
+    example is one whose ``returns`` starts with ``error <type>:``.
     """
 
     purpose: str
     when: str
     returns: str
-    errors: tuple[ToolErrorDoc, ...]
     examples: tuple[ToolExample, ...]
+    errors: tuple[ToolErrorDoc, ...] = ()
 
 
 # toolset id -> imported module (or None when the module does not exist).
@@ -108,7 +109,7 @@ def _errors_line(doc: ToolDoc) -> str:
 
 
 def render_doc(doc: ToolDoc) -> str:
-    """The doc in the fixed layout: purpose; Use when; Returns:; Errors:; Example: lines.
+    """The doc in the fixed layout: purpose; Use when; Returns:; Errors: (when it has any); Example: lines.
 
     The examples go through the existing ``render_description`` line format
     (``primer/toolset/_describe.py``), so the LLM prompt, the conformance
@@ -118,7 +119,9 @@ def render_doc(doc: ToolDoc) -> str:
     """
     from primer.toolset._describe import render_description
 
-    body = f"{doc.purpose}\n\n{doc.when}\nReturns: {doc.returns}\nErrors: {_errors_line(doc)}"
+    body = f"{doc.purpose}\n\n{doc.when}\nReturns: {doc.returns}"
+    if doc.errors:
+        body += f"\nErrors: {_errors_line(doc)}"
     return render_description(body, list(doc.examples))
 
 

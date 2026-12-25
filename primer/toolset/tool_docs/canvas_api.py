@@ -38,26 +38,10 @@ DOCS: dict[str, ToolDoc] = {
             "`{rev, changed: {removed: [...]}, warnings: []}`: the new rev and the "
             "elements the clear removed."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, or you hold no access to it",
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold below full access on the session's workspace"
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-3f9a1c8d2b7e"},
                 returns="{rev: 5, changed: {removed: [title, pick, go]}, warnings: []}",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-9", "session_id": "sess-3f9a1c8d2b7e"},
-                returns=(
-                    "error not-found: Session 'sess-3f9a1c8d2b7e' does not exist on "
-                    "workspace 'ws-9'"
-                ),
             ),
         ),
     ),
@@ -83,13 +67,6 @@ DOCS: dict[str, ToolDoc] = {
             "not take it)."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session on that workspace, or you hold no access to it",
-            ),
-            ToolErrorDoc(
-                type="forbidden", meaning="you hold below full access on the session's workspace"
-            ),
             ToolErrorDoc(
                 type="conflict",
                 meaning="the session has ended (code session_ended); nothing is recorded",
@@ -119,17 +96,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="{event_id: e7, rev: 4, event_seq: 9, delivery: \"woken\"}",
             ),
-            ToolExample(
-                args={
-                    "workspace_id": "ws-1",
-                    "session_id": "sess-3f9a1c8d2b7e",
-                    "body": {"element": "pick", "kind": "explode", "value": "Lo-fi"},
-                },
-                returns=(
-                    "error validation-error: body.kind: 'explode' is not one of "
-                    "click, change, emit, set_value, play, pause, ended, open"
-                ),
-            ),
         ),
     ),
     "put_canvas_settings": ToolDoc(
@@ -155,9 +121,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="forbidden", meaning="the caller is not an admin (the write is admin-only)"
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body names a field that is not a setting; a host is not a "
@@ -176,10 +139,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the updated settings row (media_policy allowlist, strict_mode true)",
-            ),
-            ToolExample(
-                args={"body": {"max_elements": 0}},
-                returns="error validation-error: body.max_elements: input should be greater than or equal to 1",
             ),
         ),
     ),

@@ -58,14 +58,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={},
                 returns="`{rev: 3, format: \"lang\", source: \"root = Column([...])\\n...\"}`",
             ),
-            ToolExample(
-                args={"ids": ["controls"], "full": True, "format": "json"},
-                returns="the stored form of controls and its children, with values and the unseen events",
-            ),
-            ToolExample(
-                args={"ids": ["Ghost"]},
-                returns="error validation-error: 'Ghost' is not an element id (ids start with a lowercase letter; letters, digits and _ only)",
-            ),
         ),
     ),
     "canvas_apply": ToolDoc(
@@ -125,10 +117,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="{rev: 1, changed: {added: [t, g]}, warnings: []}",
             ),
-            ToolExample(
-                args={"base_rev": -1},
-                returns="error validation-error: base_rev must be at least 0",
-            ),
         ),
     ),
     "canvas_wait": ToolDoc(
@@ -171,10 +159,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"ids": ["ok", "cancel"]},
                 returns="``{events: [{id, element, kind, ...}], values, rev}``",
                 note="yielding; worker released",
-            ),
-            ToolExample(
-                args={"ids": ["Ghost"]},
-                returns="error validation-error: 'Ghost' is not an element id (ids start with a lowercase letter; letters, digits and _ only)",
             ),
         ),
     ),

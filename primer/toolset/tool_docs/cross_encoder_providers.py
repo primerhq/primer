@@ -42,19 +42,6 @@ DOCS: dict[str, ToolDoc] = {
             "list_cross_encoder_providers. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -70,10 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
             ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "get_access": ToolDoc(
@@ -88,28 +71,10 @@ DOCS: dict[str, ToolDoc] = {
             "sees your_level and public with owners, grants and public_tools "
             "empty and rev 0; an admin sees every grant and the current rev."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no cross-encoder provider with that id, or the caller "
-                    "holds no access to it: both answers read as the same "
-                    "not-found"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "cross-encoder-provider-0c1d2e"},
                 returns=_VIEW,
-            ),
-            ToolExample(
-                args={"entity_id": "cross-encoder-provider-6f5e4d"},
-                returns="error not-found: CrossEncoderProvider 'cross-encoder-provider-6f5e4d' does not exist",
             ),
         ),
     ),
@@ -126,21 +91,6 @@ DOCS: dict[str, ToolDoc] = {
             "incremented; pass the rev you read back to guard a race."
         ),
         errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin; only admins change a provider's use grants",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no cross-encoder provider with that id",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the rev you passed is stale: the sharing changed after "
-                    "you read it, so reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -165,16 +115,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"level":"read"}],"public":false,"public_tools":[],"rev":2,"your_level":"owner"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity_id": "cross-encoder-provider-0c1d2e",
-                    "body": {"owners": [], "grants": {"u_9c8b7a6d": "read"}, "rev": 9},
-                },
-                returns=(
-                    "error conflict: the sharing of CrossEncoderProvider "
-                    "'cross-encoder-provider-0c1d2e' changed since rev 9; reload it"
-                ),
-            ),
         ),
     ),
     "get_cross_encoder_provider_models": ToolDoc(
@@ -185,24 +125,10 @@ DOCS: dict[str, ToolDoc] = {
             "call (there is no live-list probe for this kind). Admin only."
         ),
         returns="{models: [names]}: the model names stored on the row's models field.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no cross-encoder provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "cross-encoder-provider-0c1d2e"},
                 returns='{"models":["BAAI/bge-reranker-v2-m3"]}',
-            ),
-            ToolExample(
-                args={"provider_id": "cross-encoder-provider-6f5e4d"},
-                returns="error not-found: CrossEncoderProvider 'cross-encoder-provider-6f5e4d' does not exist",
             ),
         ),
     ),
@@ -215,20 +141,10 @@ DOCS: dict[str, ToolDoc] = {
             "tools. Admin only."
         ),
         returns="nothing: the cached adapter is dropped, the answer is an empty result.",
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while dropping the cache entry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "cross-encoder-provider-0c1d2e"},
                 returns="null",
-            ),
-            ToolExample(
-                args={"provider_id": "cross-encoder-provider-6f5e4d"},
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
             ),
         ),
     ),

@@ -12,7 +12,7 @@ error. Example args validate against the live args_schema at catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "session_pending": ToolDoc(
@@ -36,16 +36,6 @@ DOCS: dict[str, ToolDoc] = {
             "timeout_at, node_id}]}`: the session's pending calls, in enqueue "
             "order (empty when none)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such session, or you hold no read access to its workspace",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="you hold below read access on the workspace the session lives in",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-3f9a1c8d2b7e"},
@@ -54,10 +44,6 @@ DOCS: dict[str, ToolDoc] = {
                     "arguments: {url: \"https://api.example.com\"}, "
                     "timeout_at: \"2026-12-04T10:05:00Z\"}]}"
                 ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-missing"},
-                returns="error not-found: Session 'sess-missing' does not exist",
             ),
         ),
     ),
@@ -83,23 +69,10 @@ DOCS: dict[str, ToolDoc] = {
             "arguments, status, result, is_error, created_at, resolved_at, "
             "timeout_at), filtered and paged; total counts the matching rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 200, or offset is negative or too large to page at",
-            ),
-            ToolErrorDoc(
-                type="storage-error", meaning="a storage failure while running the query"
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"status": "pending", "limit": 20},
                 returns="{items: [...], total: 3, offset: 0, limit: 20}",
-            ),
-            ToolExample(
-                args={"limit": 500},
-                returns="error validation-error: limit must be between 1 and 200",
             ),
         ),
     ),

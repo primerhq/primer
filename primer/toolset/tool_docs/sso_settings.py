@@ -9,7 +9,7 @@ handler runs.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "get_sso_settings": ToolDoc(
@@ -27,24 +27,10 @@ DOCS: dict[str, ToolDoc] = {
             "restricted, user, or null, and null behaves like restricted "
             "(the new account starts at the lowest role)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the system state; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"sso_jit_enabled":true,"sso_default_access":"user"}',
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -62,20 +48,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{sso_jit_enabled, sso_default_access}`: the stored settings "
             "after the write."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="sso_default_access is not one of restricted, user or null",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the system state; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -85,13 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"sso_jit_enabled":true,"sso_default_access":"restricted"}',
-            ),
-            ToolExample(
-                args={"body": {"sso_jit_enabled": True, "sso_default_access": "admin"}},
-                returns=(
-                    "error validation-error: body.sso_default_access: Input should "
-                    "be 'restricted', 'user' or None"
-                ),
             ),
         ),
     ),

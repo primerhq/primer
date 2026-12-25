@@ -37,16 +37,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page of Workspace rows: ``{offset, length, total, items}`` in offset mode, "
             "``{next_cursor, items}`` in cursor mode."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page, a predicate or order_by the schema refuses, or a field "
-                    "that holds a secret (the runtime's token) in either"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -56,10 +46,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of Workspace rows, newest first",
-            ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0}}},
-                returns="error validation-error: body.page: field required (length)",
             ),
         ),
     ),
@@ -77,18 +63,6 @@ DOCS: dict[str, ToolDoc] = {
             "the updated Workspace row (the ``events`` field set, written alone: a "
             "concurrent phase change is never put back)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is not an object, or ``kinds`` names a kind outside "
-                    "file_changed, exec_started, exec_exited"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -103,10 +77,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated Workspace row",
             ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "body": {"config": {"kinds": ["nope"]}}},
-                returns="error validation-error: body.config.kinds: input is not a valid kind",
-            ),
         ),
     ),
     "set_workspace_terminal_access": ToolDoc(
@@ -119,20 +89,10 @@ DOCS: dict[str, ToolDoc] = {
             "the workspace (an owner or an admin)." + _ACCESS
         ),
         returns="the updated Workspace row (``terminal_user_access`` set, written alone).",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the body is missing ``enabled`` or it is not a boolean"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below owner access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "body": {"enabled": True}},
                 returns="the updated Workspace row",
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "body": {}},
-                returns="error validation-error: body: field required (enabled)",
             ),
         ),
     ),
@@ -154,28 +114,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="``command`` is missing, or ``timeout_seconds`` is outside 0 to 30",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning="the command starts with a program outside the whitelist, or an argument carries shell syntax",
             ),
             ToolErrorDoc(type="not-implemented", meaning="the workspace's backend does not implement the diagnostic surface"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below full access on the workspace"),
         ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "body": {"command": "echo hello", "timeout_seconds": 5}},
                 returns='{"stdout":"hello\\n","stderr":"","exit_code":0,"duration_seconds":0.02}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-1", "body": {"command": "curl http://10.0.0.1/"}},
-                returns=(
-                    "error bad-request: command not whitelisted (head 'curl'; allowed: "
-                    "echo, ls, printenv, pwd, uname, whoami)"
-                ),
             ),
         ),
     ),

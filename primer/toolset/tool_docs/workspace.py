@@ -37,10 +37,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the directory does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the path is a file, not a directory, or it resolves "
@@ -55,10 +51,6 @@ DOCS: dict[str, ToolDoc] = {
                     "f     2048 2026-12-03T10:02:11Z main.py\n"
                     "d          0 2026-12-01T08:00:00Z tests"
                 ),
-            ),
-            ToolExample(
-                args={"path": "missing-dir"},
-                returns="error not-found: 'missing-dir' not found",
             ),
         ),
     ),
@@ -83,10 +75,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the file does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the path is a directory or resolves outside the "
@@ -99,14 +87,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"path": "src/main.py", "offset": 0, "limit": 5},
                 returns="the first 5 lines, numbered 1 to 5",
-            ),
-            ToolExample(
-                args={"path": "src/main.py", "offset": 0, "limit": 2000, "pattern": "def "},
-                returns="only the window's lines matching ``def ``, still numbered",
-            ),
-            ToolExample(
-                args={"path": "no-such-file.py"},
-                returns="error not-found: 'no-such-file.py' not found",
             ),
         ),
     ),
@@ -147,13 +127,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"path": "notes/todo.md", "content": "- ship the docs\n"},
                 returns="wrote 18 bytes to notes/todo.md",
             ),
-            ToolExample(
-                args={"path": "src/main.py", "content": "print('new')"},
-                returns=(
-                    "error conflict: refusing to overwrite 'src/main.py': "
-                    "read it first or pass force=True"
-                ),
-            ),
         ),
     ),
     "edit": ToolDoc(
@@ -174,10 +147,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the file does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "old_string is empty, identical to new_string, not "
@@ -196,17 +165,6 @@ DOCS: dict[str, ToolDoc] = {
                     "new_string": "timeout: 60",
                 },
                 returns="a unified diff with one changed line",
-            ),
-            ToolExample(
-                args={
-                    "path": "config.yaml",
-                    "old_string": "host:",
-                    "new_string": "host: example.com",
-                },
-                returns=(
-                    "error bad-request: old_string is non-unique in "
-                    "'config.yaml' (3 occurrences); pass replace_all=true"
-                ),
             ),
         ),
     ),
@@ -228,10 +186,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the search root does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the search root is not a directory, the pattern is "
@@ -244,10 +198,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"pattern": "**/*.py", "path": "src"},
                 returns="the matching .py paths, one per line",
-            ),
-            ToolExample(
-                args={"pattern": "docs/**"},
-                returns="error not-found: 'docs' not found",
             ),
         ),
     ),
@@ -272,10 +222,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the path to search does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the pattern is invalid or ran past its match budget "
@@ -288,14 +234,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"pattern": "TODO", "path": "src", "output_mode": "content"},
                 returns="src/main.py:12: TODO finish the retry loop",
-            ),
-            ToolExample(
-                args={"pattern": "(", "path": "src"},
-                returns=(
-                    "error bad-request: grep stopped at src/main.py line "
-                    "412: one search ran past the 2 s per-search bound. "
-                    "Simplify the pattern."
-                ),
             ),
         ),
     ),
@@ -324,10 +262,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the workdir does not exist",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the command timed out (the process group is killed), "
@@ -345,17 +279,6 @@ DOCS: dict[str, ToolDoc] = {
                     "description": "run the test suite",
                 },
                 returns="0\n12 passed in 3.2s\n",
-            ),
-            ToolExample(
-                args={
-                    "command": "make build",
-                    "description": "build the project",
-                    "check": True,
-                },
-                returns=(
-                    "error bad-request: 'make build' exited 2: "
-                    "src/main.c:14: error: implicit declaration"
-                ),
             ),
         ),
     ),

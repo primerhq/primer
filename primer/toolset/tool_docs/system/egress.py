@@ -23,27 +23,10 @@ DOCS: dict[str, ToolDoc] = {
             "CIDR, a single IP or an exact host name), or an empty list "
             "until a set stores one."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the setting is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"allow":["100.64.0.0/10","registry.internal"]}',
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error forbidden: the caller is not an admin (the "
-                    "setting is admin-only)"
-                ),
             ),
         ),
     ),
@@ -79,26 +62,11 @@ DOCS: dict[str, ToolDoc] = {
                     "names it and nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the setting is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while writing the row",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"allow": ["100.64.0.0/10", "registry.internal"]},
                 returns='{"allow":["100.64.0.0/10","registry.internal"]}',
-            ),
-            ToolExample(
-                args={"allow": "10.0.0.0/8"},
-                returns=(
-                    "error validation-error: argument validation failed "
-                    "(allow must be a list of entries)"
-                ),
             ),
         ),
     ),

@@ -55,25 +55,15 @@ DOCS: dict[str, ToolDoc] = {
                 type="bad-request",
                 meaning="the toolset has no OAuth settings (its Authentication is none or a header)",
             ),
-            ToolErrorDoc(type="forbidden", meaning="the caller holds below full access on a client-credentials toolset"),
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller may not use it"),
             ToolErrorDoc(
                 type="conflict",
                 meaning="a below-full start would replace the registered client from another address (the answer names it)",
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the authorization server refused the sign-in start or timed out",
             ),
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp"},
                 returns="the authorize URL, the redirect URI, the expiry and the status",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -110,16 +100,11 @@ DOCS: dict[str, ToolDoc] = {
                     "mid-sign-in (no token was written)"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the sign-in"),
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp", "code": "ac-123", "state": "st-9"},
                 returns='{ok: true, toolset_id: "github-mcp", status: the connected status}',
-            ),
-            ToolExample(
-                args={"toolset_id": "github-mcp", "code": "ac-123", "state": "st-wrong"},
-                returns="error bad-request: the sign-in of the MCP toolset github-mcp did not complete: invalid_state",
             ),
         ),
     ),
@@ -135,18 +120,10 @@ DOCS: dict[str, ToolDoc] = {
             "not_applicable."
         ),
         returns=_STATUS + ".",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller may not use it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the toolset or its sign-in"),
-        ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp"},
                 returns="{toolset_id, mode: oauth, state: connected, reason: null, expires_at: 2026-12-04T18:00:00Z, per_user: true}",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -164,19 +141,10 @@ DOCS: dict[str, ToolDoc] = {
             "does."
         ),
         returns=_STATUS + ".",
-        errors=(
-            ToolErrorDoc(type="forbidden", meaning="the caller holds below full access on a client-credentials toolset"),
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller may not use it"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while dropping the sign-in"),
-        ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp"},
                 returns="the disconnected status (state needs_sign_in)",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),

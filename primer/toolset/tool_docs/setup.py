@@ -32,16 +32,6 @@ DOCS: dict[str, ToolDoc] = {
             "redacted) when it is not ok; missing lists the keys that are "
             "not ok."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="a live predicate round-trips the LLM provider or the workspace and the dispatch timed out; retry",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the setup state; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -58,10 +48,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"key":"system_collection","label":"System collection exists",'
                     '"ok":true,"live":false,"detail":null}]}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error route-tool-timeout: generated REST dispatch timed out",
             ),
         ),
     ),
@@ -85,10 +71,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the pass touches many rows and external providers and the dispatch timed out; retry",
-            ),
-            ToolErrorDoc(
                 type="backend-error",
                 meaning="an internal failure inside the ensure pass; read the errors list for per-item detail",
             ),
@@ -101,10 +83,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"skipped":[],"errors":[],'
                     '"setup_complete":true,"setup_missing":[]}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error route-tool-timeout: generated REST dispatch timed out",
             ),
         ),
     ),
@@ -133,22 +111,11 @@ DOCS: dict[str, ToolDoc] = {
                     "retries); try again"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the agents; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"reset":["primer"]}',
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error unavailable: cannot reset the seeded agents: no model "
-                    "profile exists (finish first-run setup first)"
-                ),
             ),
         ),
     ),

@@ -37,20 +37,6 @@ DOCS: dict[str, ToolDoc] = {
             "rows {id, provider_id, provider, external_id, label, config, "
             "access}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a forged cursor, or an order-by that touches a secret field",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the page is not parseable (offset and cursor given together)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20},
@@ -61,10 +47,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"label":"#deploys"}],"length":1,"total":1,'
                     '"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be at least 1",
             ),
         ),
     ),
@@ -80,28 +62,12 @@ DOCS: dict[str, ToolDoc] = {
             "label, config, access}; a secret in the config is served "
             "masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no level on the channel",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "channel-5a9e1c4d8b02"},
                 returns=(
                     '{"id":"channel-5a9e1c4d8b02","provider_id":"channel-provider-7c3e9b2a8f4d",'
                     '"provider":"slack","external_id":"C01AB2C3D4","label":"#deploys"}'
-                ),
-            ),
-            ToolExample(
-                args={"id": "channel-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: Channel 'channel-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -128,16 +94,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the Channel schema",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a Channel with the same id already exists",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
             ),
         ),
         examples=(
@@ -155,15 +113,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"channel-5a9e1c4d8b02","provider":"slack",'
                     '"external_id":"C01AB2C3D4","label":"#deploys"}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "provider_id": "channel-provider-7c3e9b2a8f4d",
-                        "provider": "slack",
-                    }
-                },
-                returns="error validation-error: entity.external_id: Field required",
             ),
         ),
     ),
@@ -187,24 +136,8 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated Channel row.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no level on the channel",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read access only; the update needs full",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the body id does not equal the path id, or the stored sharing changed meanwhile",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning="the body does not match the schema, or a served mask cannot be restored (the origin moved; re-enter the secret)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
             ),
         ),
         examples=(
@@ -223,13 +156,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"channel-5a9e1c4d8b02","label":"#releases"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "id": "channel-5a9e1c4d8b02",
-                    "entity": {"provider": "slack"},
-                },
-                returns="error validation-error: entity.external_id: Field required",
-            ),
         ),
     ),
     "delete_channel": ToolDoc(
@@ -247,30 +173,10 @@ DOCS: dict[str, ToolDoc] = {
             "or retrying."
         ),
         returns="``{deleted: true, id}``.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown, or the caller holds no level on the channel",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not the channel's owner",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while deleting the row; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "channel-5a9e1c4d8b02"},
                 returns='{"deleted":true,"id":"channel-5a9e1c4d8b02"}',
-            ),
-            ToolExample(
-                args={"id": "channel-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: Channel 'channel-0f1e2d3c4b5a' does not exist"
-                ),
             ),
         ),
     ),
@@ -290,20 +196,6 @@ DOCS: dict[str, ToolDoc] = {
             "rows {id, provider_id, provider, external_id, label, config, "
             "access}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the predicate or sort touches a secret field, or the cursor is forged",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the page is not parseable (offset and cursor given together)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -320,10 +212,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"external_id":"C01AB2C3D4"}],"length":1,"total":1,'
                     '"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be at least 1",
             ),
         ),
     ),
@@ -345,20 +233,6 @@ DOCS: dict[str, ToolDoc] = {
             "ChannelProvider rows {id, provider, config, access} with "
             "every secret masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a forged cursor, or an order-by that touches a secret field",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the page is not parseable (offset and cursor given together)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20},
@@ -367,10 +241,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"provider":"slack","config":{"bot_token":"[redacted]"}}],'
                     '"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be at least 1",
             ),
         ),
     ),
@@ -387,29 +257,12 @@ DOCS: dict[str, ToolDoc] = {
             "the ChannelProvider row {id, provider, config, access}; a "
             "secret in the config is served masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "channel-provider-7c3e9b2a8f4d"},
                 returns=(
                     '{"id":"channel-provider-7c3e9b2a8f4d","provider":"slack",'
                     '"config":{"bot_token":"[redacted]","app_token":"[redacted]"}}'
-                ),
-            ),
-            ToolExample(
-                args={"id": "channel-provider-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: ChannelProvider "
-                    "'channel-provider-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -436,16 +289,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the ChannelProvider schema",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a ChannelProvider with the same id already exists",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
             ),
         ),
         examples=(
@@ -462,12 +307,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"id":"channel-provider-7c3e9b2a8f4d","provider":"slack",'
                     '"config":{"bot_token":"[redacted]","app_token":"[redacted]"}}'
-                ),
-            ),
-            ToolExample(
-                args={"entity": {"provider": "slack", "config": {}}},
-                returns=(
-                    "error validation-error: entity.config.bot_token: Field required"
                 ),
             ),
         ),
@@ -490,20 +329,8 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated ChannelProvider row, its secrets served masked.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the body id does not equal the path id, or the stored sharing changed meanwhile",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning="the body does not match the schema, or a served mask cannot be restored (the origin moved; re-enter the secret)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
             ),
         ),
         examples=(
@@ -523,15 +350,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"channel-provider-7c3e9b2a8f4d","provider":"slack"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "id": "channel-provider-7c3e9b2a8f4d",
-                    "entity": {"provider": "slack"},
-                },
-                returns=(
-                    "error validation-error: entity.config: Field required"
-                ),
-            ),
         ),
     ),
     "delete_channel_provider": ToolDoc(
@@ -549,29 +367,14 @@ DOCS: dict[str, ToolDoc] = {
         returns="``{deleted: true, id}``.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id is unknown",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a Channel still references the provider; the delete is refused until it is removed or points elsewhere",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while deleting the row; retry",
             ),
         ),
         examples=(
             ToolExample(
                 args={"id": "channel-provider-7c3e9b2a8f4d"},
                 returns='{"deleted":true,"id":"channel-provider-7c3e9b2a8f4d"}',
-            ),
-            ToolExample(
-                args={"id": "channel-provider-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: ChannelProvider "
-                    "'channel-provider-0f1e2d3c4b5a' does not exist"
-                ),
             ),
         ),
     ),
@@ -591,20 +394,6 @@ DOCS: dict[str, ToolDoc] = {
             "ChannelProvider rows {id, provider, config, access} with "
             "every secret masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the predicate or sort touches a secret field, or the cursor is forged",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the page is not parseable (offset and cursor given together)",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -621,10 +410,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"provider":"slack","config":{"bot_token":"[redacted]"}}],'
                     '"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be at least 1",
             ),
         ),
     ),
@@ -646,36 +431,12 @@ DOCS: dict[str, ToolDoc] = {
             "``{ok: true, workspace_id, channel_id, anchor}`` once the "
             "binding is stored on the Workspace row."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="workspace_id or channel_id is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the workspace or channel is unknown, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the workspace",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-7c3e9b2a8f4d", "channel_id": "channel-5a9e1c4d8b02"},
                 returns=(
                     '{"ok":true,"workspace_id":"ws-7c3e9b2a8f4d",'
                     '"channel_id":"channel-5a9e1c4d8b02","anchor":null}'
-                ),
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-0f1e2d3c4b5a", "channel_id": "channel-5a9e1c4d8b02"},
-                returns=(
-                    "error not-found: Workspace 'ws-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -693,34 +454,10 @@ DOCS: dict[str, ToolDoc] = {
             "does not exist."
         ),
         returns="``{ok: true, workspace_id}``.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="workspace_id is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the workspace is unknown, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the workspace",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-7c3e9b2a8f4d"},
                 returns='{"ok":true,"workspace_id":"ws-7c3e9b2a8f4d"}',
-            ),
-            ToolExample(
-                args={"workspace_id": "ws-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: Workspace 'ws-0f1e2d3c4b5a' does not exist"
-                ),
             ),
         ),
     ),
@@ -754,10 +491,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="not-found",
                 meaning="the trigger is unknown, the target workspace or session is out of the caller's reach, or an explicit reply target names no channel",
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds no full access to the trigger or no level on its channel",
-            ),
         ),
         examples=(
             ToolExample(
@@ -780,10 +513,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"command_name":"deploy"},"enabled":true,"parallelism":"skip"}'
                 ),
             ),
-            ToolExample(
-                args={"trigger_id": "trg-2b6f8d1c4a5e"},
-                returns="error validation-error: config: Field required",
-            ),
         ),
     ),
     "list_channel_bindings": ToolDoc(
@@ -801,16 +530,6 @@ DOCS: dict[str, ToolDoc] = {
             "description, last_fired_at, created_at, owner); a "
             "non-manager sees only the owner's display name and role."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger is unknown, or the caller holds no read access to it",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the trigger_id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"trigger_id": "trg-2b6f8d1c4a5e"},
@@ -818,12 +537,6 @@ DOCS: dict[str, ToolDoc] = {
                     '[{"id":"sb-4e1d2c3b9a08","trigger_id":"trg-2b6f8d1c4a5e",'
                     '"event_matcher":{"event_type":"command.invoked",'
                     '"command_name":"deploy"},"enabled":true}]'
-                ),
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: trigger 'trg-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -839,31 +552,10 @@ DOCS: dict[str, ToolDoc] = {
             "and deletes nothing."
         ),
         returns="``{ok: true}``.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger or binding is unknown, or the binding is out of the caller's reach",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds no full access to the trigger",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the trigger_id or subscription_id argument is missing or empty",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"trigger_id": "trg-2b6f8d1c4a5e", "subscription_id": "sb-4e1d2c3b9a08"},
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-2b6f8d1c4a5e", "subscription_id": "sb-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: subscription 'sb-0f1e2d3c4b5a' does "
-                    "not belong to trigger 'trg-2b6f8d1c4a5e'"
-                ),
             ),
         ),
     ),
@@ -887,16 +579,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="kind is missing or is not agent / graph",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning="the call is not inside a workspace session, or the named kind has no id",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the target agent or graph is unknown or not readable by the caller",
             ),
             ToolErrorDoc(
                 type="conflict",
@@ -914,10 +598,6 @@ DOCS: dict[str, ToolDoc] = {
                     "binding switch to 'agent-coder' queued; applies at the "
                     "end of this turn"
                 ),
-            ),
-            ToolExample(
-                args={"kind": "graph"},
-                returns="error bad-request: kind 'graph' requires graph_id",
             ),
         ),
     ),

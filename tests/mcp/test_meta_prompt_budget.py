@@ -15,7 +15,6 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import pytest
 import pytest_asyncio
 
 from primer.api.app import create_test_app
@@ -26,17 +25,9 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.core_kit import CORE_KIT_TOOLS
 from primer.toolset.tool_catalog import collect_tool_entries
 
-# Pinned at implementation (head of feat/tools-universal-m5):
-# measured meta_bytes = 1316, kit_bytes = 6447.
-# Re-pinned at batch 7 (the three core-kit system tools and the three MCP
-# meta tools moved to their registry docs), then at the batch 7 fix round
-# (the review trims and the tool-call-error/invalid_cursor error lines):
-# measured meta_bytes = 5729, kit_bytes = 8313.
-# Re-pinned at the integration stack (batch 2's registry docs for the two
-# core-kit tools ask_user and inform_user), then at the ask_user choices
-# follow-up: measured meta_bytes = 5729, kit_bytes = 11337.
+# Measured: meta_bytes = 5729, kit_bytes = 9615.
 META_BUDGET = 6912  # ceil(5729 * 1.2 / 256) * 256
-KIT_BUDGET = 13824  # ceil(11323 * 1.2 / 256) * 256
+KIT_BUDGET = 11776  # ceil(9615 * 1.2 / 256) * 256
 KIT_FLOOR = 2048
 META_TOOL_NAMES = ("list_tools", "find_tools", "call_tool")
 

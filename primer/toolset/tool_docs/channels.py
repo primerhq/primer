@@ -12,7 +12,7 @@ owners change it.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "find": ToolDoc(
@@ -28,26 +28,6 @@ DOCS: dict[str, ToolDoc] = {
             "a page: {items, length, total, next_cursor}; items are Channel "
             "rows {id, provider_id, provider, external_id, label, config, "
             "access, ...}."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the page or sort is not parseable (a missing length, an "
-                    "unknown order-by field), the cursor is forged or does "
-                    "not belong to this request, or the predicate is not "
-                    "translatable to the backend (a field or operator it "
-                    "cannot interpret)"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -70,15 +50,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"next_cursor":null}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "predicate": None,
-                        "page": {"kind": "offset", "offset": 0},
-                    }
-                },
-                returns="error validation-error: page.length is required (1-200)",
-            ),
         ),
     ),
     "get_access": ToolDoc(
@@ -95,20 +66,6 @@ DOCS: dict[str, ToolDoc] = {
             "shared with everyone, the revision to send back on the next "
             "change, and the caller's own level."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the channel does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "channel-5a9e1c4d8b02"},
@@ -116,12 +73,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-3f9a1c8d5b2e","username":"amira"}],'
                     '"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"full"}],'
                     '"public":false,"public_tools":[],"rev":2,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "channel-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: Channel 'channel-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -138,32 +89,6 @@ DOCS: dict[str, ToolDoc] = {
             "the updated sharing, the same shape as ``get_access`` (with the "
             "new rev)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the channel does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not the channel's owner (an admin is)",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the sent rev is stale: the sharing changed since you read it; reload it",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema (a missing owners list, an unknown grant level)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while writing the sharing; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -179,16 +104,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-3f9a1c8d5b2e","username":"amira"}],'
                     '"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"full"}],'
                     '"public":false,"public_tools":[],"rev":3,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "channel-5a9e1c4d8b02",
-                    "body": {"owners": ["user-3f9a1c8d5b2e"], "rev": 2},
-                },
-                returns=(
-                    "error conflict: the sharing of Channel "
-                    "'channel-5a9e1c4d8b02' changed since rev 2; reload it"
                 ),
             ),
         ),

@@ -33,28 +33,6 @@ DOCS: dict[str, ToolDoc] = {
             "document rows (the entity fields: collection, place in the "
             "tree, title and meta), bodies not included."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page request, length is "
-                    "outside 1 to 200, the predicate is malformed, a sort "
-                    "direction is not asc or desc, or the predicate or "
-                    "the sort touches a field the route refuses"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "the cursor does not belong to this request, or the "
-                    "predicate cannot be translated to a query"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -74,10 +52,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"slug":"intro","path":"guides/intro"}]}'
                 ),
             ),
-            ToolExample(
-                args={"body": {}},
-                returns="error validation-error: the body is missing its page request",
-            ),
         ),
     ),
     "list": ToolDoc(
@@ -93,23 +67,6 @@ DOCS: dict[str, ToolDoc] = {
             "(the entity fields, bodies not included), offset-paged with "
             "a default page of 20."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or a sort "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 200, or the sort names a field the route refuses",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "offset": 0},
@@ -117,13 +74,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"offset":0,"length":1,"total":1,"items":['
                     '{"id":"document-a1b2c3d4e5f6","slug":"intro",'
                     '"path":"guides/intro"}]}'
-                ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "abc123"},
-                returns=(
-                    "error bad-request: supply either ?offset or ?cursor, "
-                    "not both"
                 ),
             ),
         ),
@@ -154,21 +104,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="conflict",
-                meaning="the body id does not match the path id",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level on the document's collection that is below the write level",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the document does not exist, or it lives in a "
-                    "collection the caller cannot read"
-                ),
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning=(
                     "the body changes the path, slug, parent or "
@@ -192,21 +127,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"document-a1b2c3d4e5f6","collection_id":"kb-1",'
                     '"slug":"intro","path":"guides/intro",'
                     '"title":"Getting started"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "document-a1b2c3d4e5f6",
-                    "body": {
-                        "id": "document-999999999999",
-                        "collection_id": "kb-1",
-                        "slug": "intro",
-                        "path": "guides/intro",
-                    },
-                },
-                returns=(
-                    "error conflict: path id 'document-a1b2c3d4e5f6' does "
-                    "not match body id 'document-999999999999'"
                 ),
             ),
         ),

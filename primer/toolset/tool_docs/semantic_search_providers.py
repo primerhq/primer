@@ -12,7 +12,7 @@ validate against the live ``args_schema`` at catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 _ROW = (
     '{"id":"semantic-search-provider-3e4f5a","provider":"pgvector",'
@@ -40,31 +40,10 @@ DOCS: dict[str, ToolDoc] = {
             f"{_PAGE}. Each row carries "
             "`{id, provider, config}` with the password masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor were supplied, or an order_by "
-                    "entry has a direction other than asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 200 (it defaults to 20), or offset is past the page bound",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 50, "order_by": ["id:asc"]},
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "ssp-page-2"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -75,19 +54,6 @@ DOCS: dict[str, ToolDoc] = {
             "them; for an unfiltered page, use list. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -103,10 +69,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
             ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "list_semantic_search_provider_types": ToolDoc(
@@ -121,12 +83,6 @@ DOCS: dict[str, ToolDoc] = {
             "one entry per kind: {label, config_fields, row_fields, "
             "discoverable}, each config field with its key, label, type, "
             "required flag and help text."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while building the metadata",
-            ),
         ),
         examples=(
             ToolExample(
@@ -144,10 +100,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"row_fields":[],"discoverable":false}}'
                 ),
             ),
-            ToolExample(
-                args={},
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
-            ),
         ),
     ),
     "test_semantic_search_provider_draft": ToolDoc(
@@ -164,16 +116,6 @@ DOCS: dict[str, ToolDoc] = {
             "failure answers {ok: false, error}, including a draft whose "
             "config does not validate."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="provider or config is missing from the body",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -183,22 +125,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "lance",
-                        "config": {"path": "/var/lib/primer/lance-2"},
-                    }
-                },
-                returns=(
-                    '{"ok":false,"error":"ValueError: neither '
-                    '/var/lib/primer/lance-2 nor its parent directory exists"}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {"provider": "pgvector"}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
             ),
         ),
     ),
@@ -214,24 +140,10 @@ DOCS: dict[str, ToolDoc] = {
             "{ok: true} when the backend answers; a failure answers "
             "{ok: false, error}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no semantic-search provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while running the probe",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "semantic-search-provider-3e4f5a"},
                 returns='{"ok":true}',
-            ),
-            ToolExample(
-                args={"entity_id": "semantic-search-provider-0b1c2d"},
-                returns="error not-found: SemanticSearchProvider 'semantic-search-provider-0b1c2d' does not exist",
             ),
         ),
     ),

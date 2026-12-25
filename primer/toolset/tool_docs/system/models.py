@@ -56,7 +56,6 @@ DOCS: dict[str, ToolDoc] = {
             "last_probe_at, last_probe_ok, last_error."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the entity argument is missing"),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -84,13 +83,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"limits": {"max_concurrency": 4}, ...}'
                 ),
             ),
-            ToolExample(
-                args={"entity": {"id": "anthropic-1", "provider": "anthropic"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "config and limits are required"
-                ),
-            ),
         ),
     ),
     "get_llm_provider": ToolDoc(
@@ -110,10 +102,6 @@ DOCS: dict[str, ToolDoc] = {
             "the full row: id, provider, config (secrets masked), limits, "
             "last_probe_at, last_probe_ok, last_error."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "anthropic-1"},
@@ -122,10 +110,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config": {"api_key": "**********IjKl"}, '
                     '"limits": {"max_concurrency": 4}, ...}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: LLMProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -137,31 +121,10 @@ DOCS: dict[str, ToolDoc] = {
             f"(use find_llm_providers). {_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "order_by": ["id:asc"]},
                 returns="a page of provider rows (secrets masked)",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -180,20 +143,6 @@ DOCS: dict[str, ToolDoc] = {
             "and order_by at the top level. Admin role."
         ),
         returns="the same page object as list_llm_providers.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -206,13 +155,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -234,8 +176,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated row, secrets masked.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the id or entity argument is missing"),
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="conflict",
                 meaning="the path id differs from the body id, or a concurrent write changed the row first",
@@ -248,7 +188,6 @@ DOCS: dict[str, ToolDoc] = {
                     "names a secret the writer may not use"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -263,28 +202,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={
-                    "id": "anthropic-1",
-                    "entity": {
-                        "id": "anthropic-1",
-                        "provider": "anthropic",
-                        "config": {"api_key": "${secret:ANTHROPIC_KEY}"},
-                        "limits": {"max_concurrency": 8},
-                    },
-                },
-                returns=(
-                    "the updated row, api_key served as the reference "
-                    "${secret:ANTHROPIC_KEY} (not masked, not the value)"
-                ),
-            ),
-            ToolExample(
-                args={"id": "anthropic-1"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_llm_provider": ToolDoc(
@@ -297,18 +214,10 @@ DOCS: dict[str, ToolDoc] = {
             "the cached LLM adapter. Admin role."
         ),
         returns="{deleted: true, id}.",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "anthropic-1"},
                 returns='{"deleted": true, "id": "anthropic-1"}',
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: LLMProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -334,8 +243,6 @@ DOCS: dict[str, ToolDoc] = {
             "runtime object."
         ),
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
             ToolErrorDoc(
                 type="provider-error",
                 meaning="the upstream failed or refused the model listing",
@@ -348,10 +255,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"models": [{"name": "claude-sonnet-4-6", '
                     '"context_length": 200000}, ...]}'
                 ),
-            ),
-            ToolExample(
-                args={"provider_id": "no-such-1"},
-                returns="error not-found: LLMProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -377,7 +280,6 @@ DOCS: dict[str, ToolDoc] = {
             "api_key; huggingface: token; secrets masked), limits."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the entity argument is missing"),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -408,13 +310,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"limits": {"max_concurrency": 4}, ...}'
                 ),
             ),
-            ToolExample(
-                args={"entity": {"id": "hf-1", "provider": "huggingface"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "models and config are required"
-                ),
-            ),
         ),
     ),
     "get_embedding_provider": ToolDoc(
@@ -433,10 +328,6 @@ DOCS: dict[str, ToolDoc] = {
             "the full row: id, provider, models, config (secrets masked), "
             "limits."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "hf-1"},
@@ -445,10 +336,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"models": [{"name": "all-MiniLM-L6-v2"}], '
                     '"config": {"token": "**********G7h8"}, ...}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: EmbeddingProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -461,31 +348,10 @@ DOCS: dict[str, ToolDoc] = {
             f"{_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
                 returns="a page of embedding provider rows (secrets masked)",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -504,20 +370,6 @@ DOCS: dict[str, ToolDoc] = {
             "limit, offset, cursor and order_by at the top level. Admin role."
         ),
         returns="the same page object as list_embedding_providers.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -530,13 +382,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -554,12 +399,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated row, secrets masked.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the id or entity argument is missing"),
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the path id differs from the body id, or a concurrent write changed the row first",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -567,7 +406,6 @@ DOCS: dict[str, ToolDoc] = {
                     "restored to the stored secret"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -586,13 +424,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={"id": "hf-1"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_embedding_provider": ToolDoc(
@@ -605,24 +436,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id}.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the reserved id huggingface cannot be deleted",
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
                 args={"id": "hf-1"},
                 returns='{"deleted": true, "id": "hf-1"}',
-            ),
-            ToolExample(
-                args={"id": "huggingface"},
-                returns=(
-                    "error forbidden: id 'huggingface' is a reserved "
-                    "embedding_provider and cannot be deleted"
-                ),
             ),
         ),
     ),
@@ -667,25 +489,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"ok": true, "models": ["text-embedding-3-small", ...]}',
             ),
-            ToolExample(
-                args={
-                    "provider": "huggingface",
-                    "config": {"token": "hf_A1b2C3d4E5f6G7h8"},
-                    "models": [{"name": "BAAI/bge-small-en-v1.5"}],
-                },
-                returns=(
-                    '{"ok": true, "models": ["BAAI/bge-small-en-v1.5"], '
-                    '"checks": [{"name": "BAAI/bge-small-en-v1.5", "ok": true, '
-                    '"status": "ok", ...}]}'
-                ),
-            ),
-            ToolExample(
-                args={"models": "all-MiniLM-L6-v2"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "models must be a list"
-                ),
-            ),
         ),
     ),
     "fetch_embedding_provider_models": ToolDoc(
@@ -702,22 +505,10 @@ DOCS: dict[str, ToolDoc] = {
             "row exists (use test_embedding_provider). Admin role."
         ),
         returns="{models: [names]}: the model names stored on the row's models field.",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "hf-1"},
                 returns='{"models": ["all-MiniLM-L6-v2", "BAAI/bge-small-en-v1.5", ...]}',
-            ),
-            ToolExample(
-                args={"provider_id": "no-such-1"},
-                returns="error not-found: EmbeddingProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -741,7 +532,6 @@ DOCS: dict[str, ToolDoc] = {
             "max_pair_length), config (token, masked), limits."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the entity argument is missing"),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -771,13 +561,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"limits": {"max_concurrency": 2}, ...}'
                 ),
             ),
-            ToolExample(
-                args={"entity": {"id": "ce-1", "provider": "openai"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "provider must be huggingface"
-                ),
-            ),
         ),
     ),
     "get_cross_encoder_provider": ToolDoc(
@@ -796,10 +579,6 @@ DOCS: dict[str, ToolDoc] = {
             "the full row: id, provider, models (names with optional "
             "max_pair_length), config (token masked), limits."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "ce-1"},
@@ -807,10 +586,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id": "ce-1", "provider": "huggingface", '
                     '"models": [{"name": "BAAI/bge-reranker-v2-m3"}], ...}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: CrossEncoderProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -823,31 +598,10 @@ DOCS: dict[str, ToolDoc] = {
             f"{_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
                 returns="a page of cross-encoder provider rows (secrets masked)",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -866,20 +620,6 @@ DOCS: dict[str, ToolDoc] = {
             "offset, cursor and order_by at the top level. Admin role."
         ),
         returns="the same page object as list_cross_encoder_providers.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -892,13 +632,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -916,12 +649,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated row, secrets masked.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the id or entity argument is missing"),
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the path id differs from the body id, or a concurrent write changed the row first",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -929,7 +656,6 @@ DOCS: dict[str, ToolDoc] = {
                     "restored to the stored secret"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -950,13 +676,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={"id": "ce-1"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_cross_encoder_provider": ToolDoc(
@@ -969,24 +688,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id}.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the reserved id huggingface-ce cannot be deleted",
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
                 args={"id": "ce-1"},
                 returns='{"deleted": true, "id": "ce-1"}',
-            ),
-            ToolExample(
-                args={"id": "huggingface-ce"},
-                returns=(
-                    "error forbidden: id 'huggingface-ce' is a reserved "
-                    "cross_encoder_provider and cannot be deleted"
-                ),
             ),
         ),
     ),
@@ -1008,15 +718,6 @@ DOCS: dict[str, ToolDoc] = {
             "detail}], error?}: ok is true when every model passes the Hub "
             "check, with error naming the ones that do not."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments are not the draft shape, for example models "
-                    "is a bare string instead of a list of {name} rows"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -1028,13 +729,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"ok": true, "models": ["BAAI/bge-reranker-v2-m3"], '
                     '"checks": [{"name": "BAAI/bge-reranker-v2-m3", "ok": true, '
                     '"status": "ok", ...}]}'
-                ),
-            ),
-            ToolExample(
-                args={"models": "BAAI/bge-reranker-v2-m3"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "models must be a list"
                 ),
             ),
         ),
@@ -1052,22 +746,10 @@ DOCS: dict[str, ToolDoc] = {
             "test_cross_encoder_provider). Admin role."
         ),
         returns="{models: [names]}: the model names stored on the row's models field.",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="provider_id is missing or empty"),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "ce-1"},
                 returns='{"models": ["BAAI/bge-reranker-v2-m3", ...]}',
-            ),
-            ToolExample(
-                args={"provider_id": "no-such-1"},
-                returns="error not-found: CrossEncoderProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -1096,7 +778,6 @@ DOCS: dict[str, ToolDoc] = {
             "lance; secrets masked)."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the entity argument is missing"),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -1130,13 +811,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"password": "**********sW0r", "database": "primer", ...}}'
                 ),
             ),
-            ToolExample(
-                args={"entity": {"id": "ssp-1", "provider": "pgvector"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "config is required"
-                ),
-            ),
         ),
     ),
     "get_semantic_search_provider": ToolDoc(
@@ -1156,10 +830,6 @@ DOCS: dict[str, ToolDoc] = {
             "the full row: id, provider (pgvector, pgvectorscale or lance), "
             "config (secrets masked)."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "ssp-1"},
@@ -1168,10 +838,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config": {"hostname": "db.internal", "username": "primer", '
                     '"password": "**********sW0r", ...}}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: SemanticSearchProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -1185,31 +851,10 @@ DOCS: dict[str, ToolDoc] = {
             f"same paging through the REST surface. {_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
                 returns="a page of semantic-search provider rows (secrets masked)",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -1229,20 +874,6 @@ DOCS: dict[str, ToolDoc] = {
             "order_by at the top level. Admin role."
         ),
         returns="the same page object as list_semantic_search_providers.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -1255,13 +886,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -1281,12 +905,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated row, secrets masked.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the id or entity argument is missing"),
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the path id differs from the body id, or a concurrent write changed the row first",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -1295,7 +913,6 @@ DOCS: dict[str, ToolDoc] = {
                     "that cannot be restored"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -1315,13 +932,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={"id": "ssp-1"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_semantic_search_provider": ToolDoc(
@@ -1334,24 +944,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id}.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the reserved id lance or pgvector cannot be deleted",
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
                 args={"id": "ssp-1"},
                 returns='{"deleted": true, "id": "ssp-1"}',
-            ),
-            ToolExample(
-                args={"id": "pgvector"},
-                returns=(
-                    "error forbidden: id 'pgvector' is a reserved "
-                    "semantic_search_provider and cannot be deleted"
-                ),
             ),
         ),
     ),
@@ -1369,20 +970,10 @@ DOCS: dict[str, ToolDoc] = {
             "changing the row (use update_semantic_search_provider). Admin role."
         ),
         returns="{invalidated: true, id}.",
-        errors=(
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "ssp-1"},
                 returns='{"invalidated": true, "id": "ssp-1"}',
-            ),
-            ToolExample(
-                args={"id": ""},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "id must not be empty"
-                ),
             ),
         ),
     ),
@@ -1412,7 +1003,6 @@ DOCS: dict[str, ToolDoc] = {
             "addressing_style, access_key and secret_key masked)."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the entity argument is missing"),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -1422,7 +1012,6 @@ DOCS: dict[str, ToolDoc] = {
                     "is stored then"
                 ),
             ),
-            ToolErrorDoc(type="conflict", meaning="the id already names a stored row"),
         ),
         examples=(
             ToolExample(
@@ -1445,13 +1034,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"region": "eu-central-1", "access_key": "**********EKEY", ...}}'
                 ),
             ),
-            ToolExample(
-                args={"entity": {"id": "artifact-storage-1"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "provider is required"
-                ),
-            ),
         ),
     ),
     "get_artifact_storage_provider": ToolDoc(
@@ -1469,10 +1051,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the full row: id, provider, config (secrets masked)."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "artifact-storage-1"},
@@ -1480,10 +1058,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id": "artifact-storage-1", "provider": "s3", '
                     '"config": {"bucket": "primer-artifacts", ...}}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: ArtifactStorageProvider 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -1496,31 +1070,10 @@ DOCS: dict[str, ToolDoc] = {
             f"{_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
                 returns="a page of artifact-storage provider rows (secrets masked)",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -1540,20 +1093,6 @@ DOCS: dict[str, ToolDoc] = {
             "order_by at the top level. Admin role."
         ),
         returns="the same page object as list_artifact_storage_providers.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -1566,13 +1105,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -1597,8 +1129,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated row, secrets masked.",
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the id or entity argument is missing"),
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -1615,7 +1145,6 @@ DOCS: dict[str, ToolDoc] = {
                     "or a served mask that cannot be restored"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -1635,13 +1164,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={"id": "artifact-storage-1"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_artifact_storage_provider": ToolDoc(
@@ -1658,7 +1180,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id}.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the reserved id artifact-storage-default cannot be deleted",
@@ -1670,19 +1191,11 @@ DOCS: dict[str, ToolDoc] = {
                     "holds files"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
                 args={"id": "artifact-storage-1"},
                 returns='{"deleted": true, "id": "artifact-storage-1"}',
-            ),
-            ToolExample(
-                args={"id": "artifact-storage-default"},
-                returns=(
-                    "error forbidden: id 'artifact-storage-default' is a "
-                    "reserved artifact_storage_provider and cannot be deleted"
-                ),
             ),
         ),
     ),
@@ -1705,21 +1218,10 @@ DOCS: dict[str, ToolDoc] = {
             "initialize, put, get or delete) and error the failure text with "
             "secrets redacted."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no provider row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "artifact-storage-1"},
                 returns="{ok: true}",
-            ),
-            ToolExample(
-                args={"id": ""},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "id must not be empty"
-                ),
             ),
         ),
     ),
@@ -1736,20 +1238,10 @@ DOCS: dict[str, ToolDoc] = {
             "backend kind (db, filesystem or s3); provider is null when the "
             "selected row no longer exists."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while reading the selection row or the provider row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"provider_id": "artifact-storage-default", "provider": "db"}',
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the storage backend failed while reading the selection row",
             ),
         ),
     ),
@@ -1791,13 +1283,6 @@ DOCS: dict[str, ToolDoc] = {
                 args={"provider_id": "artifact-storage-1"},
                 returns='{"provider_id": "artifact-storage-1", "provider": "s3"}',
             ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "provider_id is required"
-                ),
-            ),
         ),
     ),
     # ---- Model profiles --------------------------------------------------
@@ -1826,10 +1311,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity is missing",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "an unknown provider_id, an invalid member list, a "
@@ -1856,20 +1337,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"context_length": 200000, ...}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "anthropic-1--claude-sonnet-4-6",
-                        "provider_id": "anthropic-1",
-                        "model_name": "claude-sonnet-4-6",
-                        "context_length": 200000,
-                    }
-                },
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "description is required"
-                ),
-            ),
         ),
     ),
     "get_model_profile": ToolDoc(
@@ -1887,10 +1354,6 @@ DOCS: dict[str, ToolDoc] = {
             "context_length, members, strategy, failover_point, failover_on, "
             "config, description, access."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no profile row with that id"),
-            ToolErrorDoc(type="validation-error", meaning="the id is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "anthropic-1--claude-sonnet-4-6"},
@@ -1899,10 +1362,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"provider_id": "anthropic-1", "model_name": "claude-sonnet-4-6", '
                     '"context_length": 200000, ...}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: ModelProfile 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -1917,31 +1376,10 @@ DOCS: dict[str, ToolDoc] = {
             f"{_PAGE_ARGS_NOTE} Admin role."
         ),
         returns="a page object like the other list tools; items are the full profile rows.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, an order_by that names a secret "
-                    "field, or a cursor that does not belong to this request"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
                 returns="a page of profile rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -1960,20 +1398,6 @@ DOCS: dict[str, ToolDoc] = {
             "and order_by at the top level. Admin role."
         ),
         returns="the same page object as list_model_profiles.",
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "limit outside 1 to 200, a predicate or order_by that "
-                    "names a secret field, or a bad cursor"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -1986,13 +1410,6 @@ DOCS: dict[str, ToolDoc] = {
                     "limit": 20,
                 },
                 returns="a page of the matching rows",
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
-                ),
             ),
         ),
     ),
@@ -2015,11 +1432,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated row.",
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or entity is missing",
-            ),
-            ToolErrorDoc(type="not-found", meaning="no profile row with that id"),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the path id differs from the body id, or a concurrent "
@@ -2034,7 +1446,6 @@ DOCS: dict[str, ToolDoc] = {
                     "over-long description; the stored row is unchanged"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
@@ -2051,13 +1462,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated row",
             ),
-            ToolExample(
-                args={"id": "anthropic-1--claude-sonnet-4-6"},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "entity is required"
-                ),
-            ),
         ),
     ),
     "delete_model_profile": ToolDoc(
@@ -2072,7 +1476,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="{deleted: true, id}.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no profile row with that id"),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -2080,16 +1483,11 @@ DOCS: dict[str, ToolDoc] = {
                     "references it"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
         ),
         examples=(
             ToolExample(
                 args={"id": "anthropic-1--claude-sonnet-4-6"},
                 returns='{"deleted": true, "id": "anthropic-1--claude-sonnet-4-6"}',
-            ),
-            ToolExample(
-                args={"id": "no-such-1"},
-                returns="error not-found: ModelProfile 'no-such-1' does not exist",
             ),
         ),
     ),
@@ -2118,13 +1516,6 @@ DOCS: dict[str, ToolDoc] = {
             "next_cursor, items} with cursor paging; items are "
             "{id, description, kind, context_length}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit outside 1 to 200, or offset and cursor supplied together",
-            ),
-            ToolErrorDoc(type="storage-error", meaning="the storage backend failed"),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -2133,13 +1524,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items": [{"id": "lp-claude--claude-sonnet-4-6", '
                     '"description": "Claude Sonnet on the lp-claude provider", '
                     '"kind": "single", "context_length": 200000}]}'
-                ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "limit must be at least 1"
                 ),
             ),
         ),
@@ -2166,12 +1550,6 @@ DOCS: dict[str, ToolDoc] = {
             "ok, gated, not_found, bad_token, disabled, invalid_name or "
             "error, and ok is true only for status ok."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="models is empty or lists more than 50 names",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"models": ["BAAI/bge-small-en-v1.5", "BAAI/bge-reranker-v2-m3"]},
@@ -2179,13 +1557,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"models": [{"name": "BAAI/bge-small-en-v1.5", "ok": true, '
                     '"status": "ok", ...}, {"name": "BAAI/bge-reranker-v2-m3", '
                     '"ok": true, "status": "ok", ...}]}'
-                ),
-            ),
-            ToolExample(
-                args={"models": []},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "models needs at least one entry"
                 ),
             ),
         ),

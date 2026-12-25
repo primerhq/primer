@@ -42,19 +42,6 @@ DOCS: dict[str, ToolDoc] = {
             "list_embedding_providers. Admin only."
         ),
         returns=_PAGE,
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is missing its page, or the page's length is "
-                    "outside 1 to 200"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the rows",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -70,10 +57,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
             ),
-            ToolExample(
-                args={"body": {"page": {"kind": "offset", "offset": 0, "length": 500}}},
-                returns="error validation-error: One or more request parameters or body fields failed validation.",
-            ),
         ),
     ),
     "get_access": ToolDoc(
@@ -88,26 +71,8 @@ DOCS: dict[str, ToolDoc] = {
             "sees your_level and public with owners, grants and public_tools "
             "empty and rev 0; an admin sees every grant and the current rev."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no embedding provider with that id, or the caller "
-                    "holds no access to it: both answers read as the same "
-                    "not-found"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(args={"entity_id": "embedding-provider-f7a8b9"}, returns=_VIEW),
-            ToolExample(
-                args={"entity_id": "embedding-provider-5c4d3b"},
-                returns="error not-found: EmbeddingProvider 'embedding-provider-5c4d3b' does not exist",
-            ),
         ),
     ),
     "put_access": ToolDoc(
@@ -123,21 +88,6 @@ DOCS: dict[str, ToolDoc] = {
             "incremented; pass the rev you read back to guard a race."
         ),
         errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin; only admins change a provider's use grants",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no embedding provider with that id",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the rev you passed is stale: the sharing changed after "
-                    "you read it, so reload it and retry"
-                ),
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -160,16 +110,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"owners":[],"grants":[{"user":{"id":"u_9c8b7a6d","username":"sam.okafor"},'
                     '"level":"read"}],"public":false,"public_tools":[],"rev":3,"your_level":"owner"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "embedding-provider-f7a8b9",
-                    "body": {"owners": [], "grants": {"u_9c8b7a6d": "read"}, "rev": 9},
-                },
-                returns=(
-                    "error conflict: the sharing of EmbeddingProvider "
-                    "'embedding-provider-f7a8b9' changed since rev 9; reload it"
                 ),
             ),
         ),
@@ -200,10 +140,6 @@ DOCS: dict[str, ToolDoc] = {
                     "message"
                 ),
             ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="provider or config is missing from the body",
-            ),
         ),
         examples=(
             ToolExample(
@@ -218,20 +154,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"name":"text-embedding-3-large"}]}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "provider": "huggingface",
-                        "config": {"token": "hf_1aB2cD3E4fG5"},
-                    }
-                },
-                returns=(
-                    "error bad-request: live model discovery is not "
-                    "supported for embedding provider 'huggingface'; "
-                    "populate the models list manually or use the UI's "
-                    "'Suggest models' fallback."
-                ),
-            ),
         ),
     ),
     "get_embedding_provider_models": ToolDoc(
@@ -244,24 +166,10 @@ DOCS: dict[str, ToolDoc] = {
             "Admin only."
         ),
         returns="{models: [names]}: the model names stored on the row's models field.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no embedding provider with that id",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "embedding-provider-f7a8b9"},
                 returns='{"models":["text-embedding-3-small","text-embedding-3-large"]}',
-            ),
-            ToolExample(
-                args={"provider_id": "embedding-provider-5c4d3b"},
-                returns="error not-found: EmbeddingProvider 'embedding-provider-5c4d3b' does not exist",
             ),
         ),
     ),
@@ -274,20 +182,10 @@ DOCS: dict[str, ToolDoc] = {
             "invalidate tools. Admin only."
         ),
         returns="nothing: the cached adapter is dropped, the answer is an empty result.",
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while dropping the cache entry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"provider_id": "embedding-provider-f7a8b9"},
                 returns="null",
-            ),
-            ToolExample(
-                args={"provider_id": "embedding-provider-5c4d3b"},
-                returns="error backend-error: An unexpected error occurred. The incident has been logged.",
             ),
         ),
     ),

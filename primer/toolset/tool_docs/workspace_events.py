@@ -13,7 +13,7 @@ catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 #: The sentence a tool that names a workspace adds to its ``when``: what the caller's
 #: access decides (``_require_workspace`` in the router).
@@ -40,20 +40,10 @@ DOCS: dict[str, ToolDoc] = {
             "session whose log has not flushed yet contributes nothing rather than "
             "erroring."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no access to it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="validation-error", meaning="``limit`` is outside 1 to 500"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the session logs"),
-        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "limit": 50},
                 returns="{items: [the 50 most-recent tap events, oldest-first]}",
-            ),
-            ToolExample(
-                args={"workspace_id": "nope", "limit": 50},
-                returns="error not-found: the workspace does not exist",
             ),
         ),
     ),

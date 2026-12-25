@@ -28,20 +28,6 @@ DOCS: dict[str, ToolDoc] = {
             "shared with everyone, the revision to send back on the next "
             "change, and the caller's own level."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "trg-9f2c7a41d0be"},
@@ -49,12 +35,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-3f9a1c8d5b2e","username":"amira"}],'
                     '"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":3,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "trg-3d81c4a9e2f7"},
-                returns=(
-                    "error not-found: Trigger 'trg-3d81c4a9e2f7' does not exist"
                 ),
             ),
         ),
@@ -71,32 +51,6 @@ DOCS: dict[str, ToolDoc] = {
             "the updated sharing, the same shape as ``get_access`` (with the "
             "new rev)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not the trigger's owner (an admin is)",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the sent rev is stale: the sharing changed since you read it; reload it",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body does not match the schema (a missing owners list, an unknown grant level)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the sharing; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -112,16 +66,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-3f9a1c8d5b2e","username":"amira"}],'
                     '"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":4,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "trg-9f2c7a41d0be",
-                    "body": {"owners": ["user-3f9a1c8d5b2e"], "rev": 3},
-                },
-                returns=(
-                    "error conflict: the sharing of Trigger 'trg-9f2c7a41d0be' "
-                    "changed since rev 3; reload it"
                 ),
             ),
         ),
@@ -145,24 +89,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the trigger does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning="the trigger is not of kind webhook",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds read or full access only; rotating needs owner",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the new token; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -173,13 +101,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"config":{"kind":"webhook",'
                     '"token":"0f3a7c2e91b4d65830f2a4c6e8b0d2f4"},'
                     '"enabled":true}'
-                ),
-            ),
-            ToolExample(
-                args={"trigger_id": "trg-9f2c7a41d0be"},
-                returns=(
-                    "error bad-request: rotate_webhook_token requires "
-                    "kind='webhook', got 'scheduled'"
                 ),
             ),
         ),

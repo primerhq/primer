@@ -45,6 +45,7 @@ from primer.model.workspace_session import (
 )
 
 
+from primer.common.tool_errors import COMMON_TOOL_ERRORS
 from primer.workspace.segments import LOG_NAME
 
 if TYPE_CHECKING:
@@ -74,7 +75,8 @@ def workspace_system_prompt_fragment(session_id: str) -> str:
 
     A function of the session id alone, so a caller with no live session (the manual compaction route,
     which sizes the fixed part of the prompt) renders exactly what the executor does."""
-    return _SYSTEM_PROMPT_TEMPLATE.format(session_id=session_id, log_name=LOG_NAME)
+    fragment = _SYSTEM_PROMPT_TEMPLATE.format(session_id=session_id, log_name=LOG_NAME)
+    return f"{fragment}\n{COMMON_TOOL_ERRORS}\n"
 
 
 _SYSTEM_PROMPT_TEMPLATE = """\

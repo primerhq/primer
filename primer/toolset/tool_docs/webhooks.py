@@ -37,10 +37,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no webhook trigger holds this token",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the webhook trigger is disabled",
             ),
@@ -51,14 +47,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="unavailable",
                 meaning="this token's rate limit is exhausted; slow down",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while looking up the trigger; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -72,12 +60,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"delivery_id":"fire-trg-5a9e1c4d8b02-0851-a3f2c1b0",'
                     '"status":"accepted"}'
-                ),
-            ),
-            ToolExample(
-                args={"token": "1a2b3c4d5e6f708192a3b4c5d6e7f809"},
-                returns=(
-                    "error not-found: no webhook found for this token"
                 ),
             ),
         ),
@@ -98,20 +80,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no webhook trigger holds this token, or the delivery does not belong to it",
-            ),
-            ToolErrorDoc(
                 type="unavailable",
                 meaning="this token's rate limit is exhausted; slow down",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the delivery row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -124,15 +94,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"delivery_id":"fire-trg-5a9e1c4d8b02-0851-a3f2c1b0",'
                     '"status":"completed","fire_id":"fire-trg-5a9e1c4d8b02-0851",'
                     '"results":[{"subscription_id":"sb-4e1d2c3b9a08","ok":true}]}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "token": "0f3a7c2e91b4d65830f2a4c6e8b0d2f4",
-                    "delivery_id": "fire-trg-5a9e1c4d8b02-0851-9f8e7d6c",
-                },
-                returns=(
-                    "error not-found: no delivery found for this webhook"
                 ),
             ),
         ),

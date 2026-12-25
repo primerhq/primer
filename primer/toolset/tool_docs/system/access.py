@@ -38,20 +38,6 @@ DOCS: dict[str, ToolDoc] = {
             "public and your_level filled, so it reads like nothing is "
             "shared."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the entity does not exist, or you cannot read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="on grantable infrastructure (a profile or provider) you are not an admin",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the kind is unknown, or the id is blank",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"kind": "agent", "id": "primer"},
@@ -61,10 +47,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"level":"read"}],"public":false,"public_tools":[],"rev":3,'
                     '"your_level":"full"}'
                 ),
-            ),
-            ToolExample(
-                args={"kind": "agent", "id": "agent-000000000000"},
-                returns="error not-found: Agent 'agent-000000000000' does not exist",
             ),
         ),
     ),
@@ -87,21 +69,6 @@ DOCS: dict[str, ToolDoc] = {
             "bumped."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the entity does not exist, or you cannot read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "you are not an owner, or on grantable infrastructure you "
-                    "are not an admin"
-                ),
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the rev you sent does not match the current one; reload and retry",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -128,18 +95,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"your_level":"owner"}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "kind": "agent",
-                    "id": "primer",
-                    "owners": ["user-1"],
-                    "rev": 1,
-                },
-                returns=(
-                    "error conflict: the sharing of Agent 'primer' changed "
-                    "since rev 1; reload it"
-                ),
-            ),
         ),
     ),
     "lookup_users": ToolDoc(
@@ -157,16 +112,6 @@ DOCS: dict[str, ToolDoc] = {
             "A list of `{id, username}` rows, ordered by username, at most "
             "limit (default 10, up to 20)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="you are not a full account; restricted users cannot look up users",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="limit is outside 1 to 20, or the prefix is over 64 characters",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"q": "ali", "limit": 5},
@@ -174,10 +119,6 @@ DOCS: dict[str, ToolDoc] = {
                     '[{"id":"user-1","username":"alice.wong"},'
                     '{"id":"user-7","username":"alicia.ross"}]'
                 ),
-            ),
-            ToolExample(
-                args={"q": "ali", "limit": 50},
-                returns="error validation-error: limit: Input should be less than or equal to 20",
             ),
         ),
     ),

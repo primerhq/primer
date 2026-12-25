@@ -38,12 +38,6 @@ DOCS: dict[str, ToolDoc] = {
             "user_id}`; sign_in_method is password, sso, api_token or "
             "auth_disabled, with sign_in_provider the provider name for sso."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the state (such as a database read); retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -56,10 +50,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"setup_complete":true,"setup_missing":[],'
                     '"sign_in_method":"password","sign_in_provider":null}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -87,34 +77,11 @@ DOCS: dict[str, ToolDoc] = {
                     "account kept changing mid-call; refresh and retry"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's role does not allow a welcome",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the account is gone (deleted mid-call)",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body's role is not one of admin or user",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the deployment runs with authentication disabled",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"body": {"role": "user"}},
                 returns='{"variant":"user","show":false}',
-            ),
-            ToolExample(
-                args={"body": {"role": "admin"}},
-                returns=(
-                    "error conflict: Your role changed; refresh the welcome "
-                    "before trying again."
-                ),
             ),
         ),
     ),
@@ -140,34 +107,11 @@ DOCS: dict[str, ToolDoc] = {
                     "account kept changing mid-call; refresh and retry"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's role does not allow a welcome",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the account is gone (deleted mid-call)",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body's role is not one of admin or user",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the deployment runs with authentication disabled",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"body": {"role": "admin"}},
                 returns='{"variant":"admin","show":true}',
-            ),
-            ToolExample(
-                args={"body": {"role": "admin"}},
-                returns=(
-                    "error conflict: Your role changed; refresh the welcome "
-                    "before trying again."
-                ),
             ),
         ),
     ),
@@ -191,20 +135,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="conflict",
-                meaning="the user already has a token with that name",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the name is blank after trimming, or expires_at is not in the future",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is a bearer token, not a console session",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while storing the token; retry",
             ),
         ),
         examples=(
@@ -223,10 +155,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"created_at":"2026-12-03T10:00:00Z",'
                     '"expires_at":"2027-01-15T00:00:00Z"}'
                 ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns="error validation-error: body.name: field required",
             ),
         ),
     ),
@@ -247,10 +175,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="forbidden",
                 meaning="the caller is a bearer token, not a console session",
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the token rows; retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -259,14 +183,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"at-9c2b7e4d1f0a","name":"ci-deploy","prefix":"4fA2hQ9x",'
                     '"scopes":["mcp"],"created_at":"2026-11-20T09:15:00Z",'
                     '"last_used_at":"2026-12-01T08:02:00Z","expires_at":null,"revoked_at":null}]}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error forbidden: api tokens may only be managed by an "
-                    "operator with a cookie session; bearer credentials "
-                    "cannot mint or manage other tokens"
                 ),
             ),
         ),
@@ -287,31 +203,14 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the token does not exist or belongs to another user, "
-                    "both answered identically so existence cannot be probed"
-                ),
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is a bearer token, not a console session",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while writing the revoke; retry",
             ),
         ),
         examples=(
             ToolExample(
                 args={"token_id": "at-9c2b7e4d1f0a"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"token_id": "at-000000000000"},
-                returns=(
-                    "error not-found: api token 'at-000000000000' does not exist"
-                ),
             ),
         ),
     ),
@@ -326,18 +225,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=f"The updated token row, {_TOKEN_ROW}.",
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the token does not exist or belongs to another user",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="another of the user's tokens already has that name",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the name is blank after trimming",
-            ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller is a bearer token, not a console session",
@@ -355,15 +242,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"last_used_at":null,"expires_at":null,"revoked_at":null}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "token_id": "at-9c2b7e4d1f0a",
-                    "body": {"name": "ci-deploy"},
-                },
-                returns=(
-                    "error conflict: a token named 'ci-deploy' already exists"
-                ),
-            ),
         ),
     ),
     "list_sso_providers": ToolDoc(
@@ -378,20 +256,10 @@ DOCS: dict[str, ToolDoc] = {
             "ones."
         ),
         returns="A list of `{id, name}` rows, one per enabled provider.",
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the providers; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns='[{"id":"oidc-provider-8d2f1a0b3c4e","name":"Okta EU"}]',
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -410,12 +278,6 @@ DOCS: dict[str, ToolDoc] = {
             "created_at}` rows; a provider deleted since the link is shown by "
             "its id as the display name."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the identities; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -424,10 +286,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"provider_name":"Okta EU","subject":"00u1a2b3c4d5e6f7g8h9",'
                     '"email":"sara.okafor@example.com","created_at":"2026-10-02T11:20:00Z"}]'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error backend-error: internal error",
             ),
         ),
     ),
@@ -443,32 +301,10 @@ DOCS: dict[str, ToolDoc] = {
             "is verified server-side."
         ),
         returns="Nothing: an empty response means the identity is unlinked.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the identity does not exist or belongs to another user, "
-                    "both answered the same so another user's identities cannot "
-                    "be probed"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the deployment runs with authentication disabled",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while deleting the identity; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"identity_id": "user-identity-4c7e9d2a1b3c"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"identity_id": "user-identity-000000000000"},
-                returns="error not-found: identity not found",
             ),
         ),
     ),

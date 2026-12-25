@@ -12,7 +12,7 @@ args_schema at catalogue build.
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "open_file": ToolDoc(
@@ -28,20 +28,10 @@ DOCS: dict[str, ToolDoc] = {
             '``{"delivered": true}``: the runner\'s acknowledgement; the file opens in '
             "the console when a client is attached."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="``path`` is missing, or ``line`` is below 1",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"path": "docs/report.md", "line": 12},
                 returns='{"delivered": true}',
-            ),
-            ToolExample(
-                args={"path": "docs/report.md", "line": 0},
-                returns="error validation-error: line: input should be greater than or equal to 1",
             ),
         ),
     ),

@@ -38,23 +38,11 @@ DOCS: dict[str, ToolDoc] = {
                     "failure"
                 ),
             ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while reading the row",
-            ),
         ),
         examples=(
             ToolExample(
                 args={},
                 returns='{"id":"_active_web_search_config","config":{"mode":"single","provider_id":"DuckDuckGo"}}',
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error unavailable: the active web search config row "
-                    "is missing; bootstrap should have created it at "
-                    "startup. Check server logs for bootstrap failures."
-                ),
             ),
         ),
     ),
@@ -72,15 +60,6 @@ DOCS: dict[str, ToolDoc] = {
             "a map of provider type to `{config_fields}`: the names of "
             "the config fields the operator must fill in."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="backend-error",
-                meaning=(
-                    "the server failed internally while answering (the "
-                    "metadata is static, so this is rare)"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -89,13 +68,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"tavily":{"config_fields":["api_key"]},'
                     '"firecrawl":{"config_fields":["api_key"]},'
                     '"exa":{"config_fields":["api_key"]}}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error backend-error: internal error (the provider-"
-                    "type metadata is static and does not fail by itself)"
                 ),
             ),
         ),
@@ -120,17 +92,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the body is not a provider draft: it must name an "
-                    "id, a provider_type and a config"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the probe keeps the write tier)",
-            ),
-            ToolErrorDoc(
                 type="backend-error",
                 meaning=(
                     "the server failed internally while running the "
@@ -154,26 +115,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"snippet":"The agent platform."}]}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "id": "exa-probe",
-                        "provider_type": "duckduckgo",
-                        "config": {"type": "exa", "api_key": "xx-000000000000000000"},
-                    }
-                },
-                returns=(
-                    '{"ok":false,"error":"invalid draft: the config kind '
-                    'does not match provider_type"}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns=(
-                    "error validation-error: the body must name an id, a "
-                    "provider_type and a config"
-                ),
-            ),
         ),
     ),
     "put_active_config": ToolDoc(
@@ -194,35 +135,10 @@ DOCS: dict[str, ToolDoc] = {
             "the stored config row: `{id, config}` with the new config "
             "(a repeated id is kept once)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "config does not match the schema, or names a "
-                    "provider id that does not exist; nothing is stored "
-                    "then"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the write side is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while writing the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"body": {"config": {"mode": "single", "provider_id": "DuckDuckGo"}}},
                 returns='{"id":"_active_web_search_config","config":{"mode":"single","provider_id":"DuckDuckGo"}}',
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns=(
-                    "error validation-error: the body must carry the "
-                    "config to store (single or aggregated mode)"
-                ),
             ),
         ),
     ),

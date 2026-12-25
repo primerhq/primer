@@ -42,13 +42,6 @@ DOCS: dict[str, ToolDoc] = {
                     "bootstrap failure"
                 ),
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning=(
-                    "the storage backend failed while reading the config "
-                    "or the provider rows"
-                ),
-            ),
         ),
         examples=(
             ToolExample(
@@ -57,14 +50,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"config":{"mode":"single","provider_id":"DuckDuckGo"},'
                     '"providers":[{"id":"DuckDuckGo","provider_type":"duckduckgo"},'
                     '{"id":"tavily-1","provider_type":"tavily"}]}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error unavailable: the active web search config is "
-                    "missing; the server creates it at startup, so check "
-                    "the server logs for a bootstrap failure"
                 ),
             ),
         ),
@@ -88,32 +73,11 @@ DOCS: dict[str, ToolDoc] = {
             "provider_id}` or `{mode: \"aggregated\", provider_ids}` (a "
             "repeated id is kept once)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "config does not match the schema, names a provider "
-                    "id that does not exist, or lists no provider; nothing "
-                    "is stored then"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while writing the config row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"config": {"mode": "aggregated", "provider_ids": ["tavily-1", "DuckDuckGo"]}},
                 returns=(
                     '{"config":{"mode":"aggregated","provider_ids":["tavily-1","DuckDuckGo"]}}'
-                ),
-            ),
-            ToolExample(
-                args={"config": {"mode": "single"}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "the single-mode config is missing its provider_id"
                 ),
             ),
         ),
@@ -144,13 +108,6 @@ DOCS: dict[str, ToolDoc] = {
                     "bootstrap failure"
                 ),
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning=(
-                    "the storage backend failed while reading the config "
-                    "or the provider rows"
-                ),
-            ),
         ),
         examples=(
             ToolExample(
@@ -159,14 +116,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"config":{"mode":"single","provider_id":"local"},'
                     '"providers":[{"id":"jina-1","provider_type":"jina"},'
                     '{"id":"local","provider_type":"local"}]}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error unavailable: the active web fetch config is "
-                    "missing; the server creates it at startup, so check "
-                    "the server logs for a bootstrap failure"
                 ),
             ),
         ),
@@ -190,32 +139,10 @@ DOCS: dict[str, ToolDoc] = {
             "provider_id}` or `{mode: \"aggregated\", provider_ids}` (a "
             "repeated id is kept once)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "config does not match the schema, names a fetcher "
-                    "id that does not exist, or lists no fetcher; nothing "
-                    "is stored then"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage backend failed while writing the config row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"config": {"mode": "single", "provider_id": "local"}},
                 returns='{"config":{"mode":"single","provider_id":"local"}}',
-            ),
-            ToolExample(
-                args={"config": {"mode": "aggregated", "provider_ids": []}},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "the aggregated config's provider_ids must name at "
-                    "least one provider"
-                ),
             ),
         ),
     ),
@@ -238,12 +165,6 @@ DOCS: dict[str, ToolDoc] = {
             "max_canvas_bytes, max_events and "
             "max_waking_events_per_minute."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="any argument at all (the tool takes none)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -253,14 +174,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"strict_mode":false,"max_elements":200,'
                     '"max_html_bytes":65536,"max_canvas_bytes":524288,'
                     '"max_events":100,"max_waking_events_per_minute":10}'
-                ),
-            ),
-            ToolExample(
-                args={"strict_mode": True},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "an extra input strict_mode is not permitted (the tool "
-                    "takes no arguments)"
                 ),
             ),
         ),
@@ -282,16 +195,6 @@ DOCS: dict[str, ToolDoc] = {
             "the stored settings row: every settings field, the given "
             "ones changed and the rest as they were."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a value is out of range, a host is not a valid "
-                    "allowlist host, or an unknown setting name is given; "
-                    "nothing changes then"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"media_policy": "allowlist", "media_allowlist": ["media.example.com", "*.cdn.example.com"]},
@@ -302,13 +205,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"strict_mode":false,"max_elements":200,'
                     '"max_html_bytes":65536,"max_canvas_bytes":524288,'
                     '"max_events":100,"max_waking_events_per_minute":10}'
-                ),
-            ),
-            ToolExample(
-                args={"max_elements": 0},
-                returns=(
-                    "error validation-error: argument validation failed: "
-                    "max_elements must be at least 1"
                 ),
             ),
         ),

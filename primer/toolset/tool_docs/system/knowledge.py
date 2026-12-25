@@ -42,10 +42,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity body is missing",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body does not validate, or its id is not a valid "
@@ -63,10 +59,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="forbidden",
                 meaning="the body sets the platform-owned ``system`` flag",
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while storing the row; retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -75,10 +67,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"kb-1","description":"Team wiki","system":false,'
                     '"search":null}'
                 ),
-            ),
-            ToolExample(
-                args={"entity": {}},
-                returns="error validation-error: the body is missing its description",
             ),
         ),
     ),
@@ -90,19 +78,6 @@ DOCS: dict[str, ToolDoc] = {
             "read answers exactly like a missing id."
         ),
         returns="the stored Collection row.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's level on the collection is below read",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "kb-1"},
@@ -110,10 +85,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"kb-1","description":"Team wiki","system":false,'
                     '"search":null}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "kb-missing"},
-                returns="error not-found: Collection 'kb-missing' does not exist",
             ),
         ),
     ),
@@ -129,26 +100,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{items, length, total, next_cursor}`: a page of Collection "
             "rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or an order_by "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the limit is outside 1 to 200, or a cursor does not "
-                    "belong to this request"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20},
@@ -156,10 +107,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"kb-1","description":"Team wiki"}],'
                     '"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "abc"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -178,44 +125,17 @@ DOCS: dict[str, ToolDoc] = {
         returns="the updated Collection row.",
         errors=(
             ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity body is missing",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning=(
                     "the body changes the ``system`` flag or the ``search`` "
                     "block, or the caller's level is below full"
                 ),
             ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the entity body does not validate",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing the row; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "kb-1", "entity": {"id": "kb-1", "description": "Team wiki, revised"}},
                 returns="the updated Collection row",
-            ),
-            ToolExample(
-                args={"id": "kb-1", "entity": "not-an-object"},
-                returns="error validation-error: the entity body must be an object",
             ),
         ),
     ),
@@ -233,14 +153,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="`{deleted: true, id}`.",
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist",
-            ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
@@ -262,19 +174,11 @@ DOCS: dict[str, ToolDoc] = {
                     "index; nothing was changed"
                 ),
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while deleting; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "kb-1"},
                 returns='{"deleted":true,"id":"kb-1"}',
-            ),
-            ToolExample(
-                args={"id": "kb-missing"},
-                returns="error not-found: Collection 'kb-missing' does not exist",
             ),
         ),
     ),
@@ -292,27 +196,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{items, length, total, next_cursor}`: a page of the matching "
             "Collection rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or an order_by "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the limit is outside 1 to 200, a cursor does not "
-                    "belong to this request, or a predicate the backend "
-                    "cannot translate"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -324,10 +207,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the non-system collections",
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "abc"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -342,22 +221,6 @@ DOCS: dict[str, ToolDoc] = {
             "caller cannot read answers exactly like a missing id."
         ),
         returns="the stored Document row.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the document does not exist, or its collection does "
-                    "not exist or the caller holds no level on it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "the caller's level on the document's collection is "
-                    "below read"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "document-a1b2c3d4e5f6"},
@@ -365,10 +228,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"document-a1b2c3d4e5f6","collection_id":"kb-1",'
                     '"slug":"intro","path":"guides/intro","title":"Intro"}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "document-missing"},
-                returns="error not-found: Document 'document-missing' does not exist",
             ),
         ),
     ),
@@ -387,27 +246,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{items, length, total, next_cursor}`: a page of the matching "
             "Document rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or an order_by "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the limit is outside 1 to 200, a cursor does not "
-                    "belong to this request, or a predicate the backend "
-                    "cannot translate"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -419,10 +257,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="a page of the documents in the collection",
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "abc"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -443,37 +277,6 @@ DOCS: dict[str, ToolDoc] = {
             "rows (the entity fields: collection, place in the tree, "
             "title and meta)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or an order_by "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the limit is outside 1 to 200, or a cursor does not "
-                    "belong to this request"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's level on the collection is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1", "limit": 20},
@@ -482,10 +285,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"guides/intro"}],"length":1,"total":1,'
                     '"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-missing"},
-                returns="error not-found: Collection 'kb-missing' does not exist",
             ),
         ),
     ),
@@ -501,37 +300,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{items, length, total, next_cursor}`: a page of the matching "
             "Document rows."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "both offset and cursor are supplied, or an order_by "
-                    "direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the limit is outside 1 to 200, or a cursor does not "
-                    "belong to this request"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's level on the collection is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1", "meta_filter": {"source": "web"}},
@@ -539,10 +307,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"document-a1b2c3d4e5f6","path":'
                     '"web/notes"}],"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "offset": 5, "cursor": "abc"},
-                returns="error bad-request: supply either offset or cursor, not both",
             ),
         ),
     ),
@@ -565,13 +329,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the collection or query argument is missing, or top_k "
-                    "is outside 1 to 100"
-                ),
-            ),
-            ToolErrorDoc(
                 type="unavailable",
                 meaning=(
                     "no search registry is wired into this process; the "
@@ -593,17 +350,6 @@ DOCS: dict[str, ToolDoc] = {
                     "provider it names, does not exist"
                 ),
             ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning=(
-                    "the embedder or the vector store failed while running "
-                    "the search"
-                ),
-            ),
-            ToolErrorDoc(
-                type="search-error",
-                meaning="the similarity search itself failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -612,13 +358,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"hits":[{"document_id":"document-a1b2c3d4e5f6",'
                     '"chunk_id":"chunk-01","score":0.91,"text":"Welcome '
                     'to the team...","meta":{}}]}'
-                ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "query": "onboarding"},
-                returns=(
-                    "error conflict: semantic search is not enabled on this "
-                    "collection"
                 ),
             ),
         ),
@@ -634,17 +373,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="a refresh acknowledgement once implemented.",
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the collection argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
@@ -667,10 +395,6 @@ DOCS: dict[str, ToolDoc] = {
                     "error not-implemented: refresh requires the "
                     "SearchService ingestion pipeline; not yet implemented"
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error validation-error: the collection argument is missing",
             ),
         ),
     ),
@@ -702,17 +426,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the entity body does not validate",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection or the parent document does not exist, "
-                    "or the caller holds no level on the collection"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="a document already lives at the path",
             ),
@@ -722,10 +435,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the caller's level on the collection is below full, "
                     "or the collection is system-owned and read-only"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing; retry",
             ),
         ),
         examples=(
@@ -739,19 +448,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the created Document row, with its assigned id",
-            ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "collection_id": "kb-1",
-                        "slug": "notes",
-                        "path": "wrong/path",
-                    }
-                },
-                returns=(
-                    "error bad-request: path is derived from parent_id and "
-                    "slug: expected 'notes', got 'wrong/path'"
-                ),
             ),
         ),
     ),
@@ -777,21 +473,10 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the entity body does not validate",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "the body id differs from the path id, or the document "
                     "was moved while the update ran; nothing was changed"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the document does not exist, or its collection does "
-                    "not exist or the caller holds no level on it"
                 ),
             ),
             ToolErrorDoc(
@@ -800,10 +485,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the caller's level on the collection is below full, "
                     "or the collection is system-owned and read-only"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing; retry",
             ),
         ),
         examples=(
@@ -821,13 +502,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated Document row",
             ),
-            ToolExample(
-                args={"id": "document-0123456789ab", "entity": {}},
-                returns=(
-                    "error validation-error: the entity is missing "
-                    "collection_id, slug and path"
-                ),
-            ),
         ),
     ),
     "delete_document": ToolDoc(
@@ -844,17 +518,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="`{deleted: true, id}`.",
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the document does not exist, or its collection does "
-                    "not exist or the caller holds no level on it"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the document still has child documents",
             ),
@@ -865,22 +528,11 @@ DOCS: dict[str, ToolDoc] = {
                     "or the collection is system-owned and read-only"
                 ),
             ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while deleting; retry",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "document-0123456789ab"},
                 returns='{"deleted":true,"id":"document-0123456789ab"}',
-            ),
-            ToolExample(
-                args={"id": "document-a1b2c3d4e5f6"},
-                returns=(
-                    "error conflict: document 'guides' has child documents; "
-                    "delete them first"
-                ),
             ),
         ),
     ),
@@ -908,22 +560,11 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="a write the content service refuses for the path",
             ),
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
-            ToolErrorDoc(
                 type="forbidden",
                 meaning=(
                     "the caller's level on the collection is below full, "
                     "or the collection is system-owned and read-only"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while writing; retry",
             ),
         ),
         examples=(
@@ -935,10 +576,6 @@ DOCS: dict[str, ToolDoc] = {
                     "title": "Onboarding Guide",
                 },
                 returns="the stored Document entity",
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "path": "onboarding.md"},
-                returns="error validation-error: the content argument is missing",
             ),
         ),
     ),
@@ -955,30 +592,6 @@ DOCS: dict[str, ToolDoc] = {
             "`{documents: [{path, document_id, size}], "
             "next_after_path}` (null on the last page)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the arguments do not validate (the limit is outside 1 "
-                    "to 1000)"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the collection does not exist, or the caller holds no "
-                    "level on it"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller's level on the collection is below read",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while listing; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1", "prefix": "concepts/"},
@@ -987,10 +600,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"document_id":"document-a1b2c3d4e5f6","size":1024}],'
                     '"next_after_path":null}'
                 ),
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "limit": 5000},
-                returns="error validation-error: the limit must be between 1 and 1000",
             ),
         ),
     ),
@@ -1017,19 +626,6 @@ DOCS: dict[str, ToolDoc] = {
                 ),
             ),
             ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the collection, from or to argument is missing"
-                ),
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the source path holds no document, or the collection "
-                    "does not exist or the caller holds no level on it"
-                ),
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the destination path is already taken",
             ),
@@ -1039,10 +635,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the caller's level on the collection is below full, "
                     "or the collection is system-owned and read-only"
                 ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="a backend storage failure while moving; retry",
             ),
         ),
         examples=(
@@ -1055,17 +647,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"moved":true,"collection_id":"kb-1","from":"draft.md",'
                     '"to":"concepts/final.md"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "collection_id": "kb-1",
-                    "from": "draft.md",
-                    "to": "onboarding.md",
-                },
-                returns=(
-                    "error conflict: 'onboarding.md' is already taken in "
-                    "the collection"
                 ),
             ),
         ),
@@ -1094,26 +675,12 @@ DOCS: dict[str, ToolDoc] = {
             "cap that cut the list sets ``truncated``)."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="a missing argument, a negative offset, or a limit below 1"),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "an unknown collection, a collection you hold no access to, or a "
-                    "path that names no document"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="a level below read on the collection"),
             ToolErrorDoc(type="bad-request", meaning="an invalid pattern, or one that overruns its match budget"),
-            ToolErrorDoc(type="storage-error", meaning="a content-store failure while reading the body"),
         ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-1", "path": "concepts/slo.md", "offset": 0, "limit": 40},
                 returns="{id, collection_id, path, title, content, total_lines, start_line, end_line, truncated}",
-            ),
-            ToolExample(
-                args={"collection_id": "kb-1", "path": ""},
-                returns="error validation-error: path: input should have at least 1 character",
             ),
         ),
     ),
@@ -1136,18 +703,6 @@ DOCS: dict[str, ToolDoc] = {
             "the sync, with its fresh source state."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the collection_id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller lacks full access to the collection",
-            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -1181,10 +736,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"deleted":[],"skipped":[]},"collection":{"source":{"state":{"status":"idle"}}}}'
                 ),
             ),
-            ToolExample(
-                args={"collection_id": "kb-plain"},
-                returns="error bad-request: collection 'kb-plain' has no git source to sync",
-            ),
         ),
     ),
     "push_collection": ToolDoc(
@@ -1205,14 +756,6 @@ DOCS: dict[str, ToolDoc] = {
             "note for the forges this release does not open requests through."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the collection_id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the collection does not exist or is not visible to the caller",
-            ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
@@ -1236,23 +779,12 @@ DOCS: dict[str, ToolDoc] = {
                     "the last sync (sync first; a push never forces)"
                 ),
             ),
-            ToolErrorDoc(
-                type="tool-error",
-                meaning=(
-                    "a git or backend failure while committing or pushing "
-                    "that the handler could not classify more precisely"
-                ),
-            ),
         ),
         examples=(
             ToolExample(
                 args={"collection_id": "kb-runbooks", "message": "docs: add backup runbook"},
                 # a direct push: the code only sets branch in pull_request mode
                 returns='{"commit":"4c8e0d1f","branch":null,"pr":null,"manual":null}',
-            ),
-            ToolExample(
-                args={"collection_id": "kb-mirror"},
-                returns="error forbidden: this collection mirrors a git repository and is read-only",
             ),
         ),
     ),

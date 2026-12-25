@@ -45,18 +45,6 @@ DOCS: dict[str, ToolDoc] = {
                     "managed_by, or an unsafe expr / field regex"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a subscription with the same id already exists",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while writing the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
         ),
         examples=(
             ToolExample(
@@ -73,15 +61,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"paused":false,"managed_by":null}'
                 ),
             ),
-            ToolExample(
-                args={
-                    "body": {
-                        "description": "deploy alerts to the log",
-                        "filter": {"event_types": ["deploy.*"]},
-                    }
-                },
-                returns="error validation-error: body.sink: Field required",
-            ),
         ),
     ),
     "get": ToolDoc(
@@ -95,20 +74,6 @@ DOCS: dict[str, ToolDoc] = {
             "the EventSubscription row: {id (evsub-...), description, "
             "filter, sink, paused, managed_by}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the subscription does not exist",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "evsub-3f9a1c8d5b2e"},
@@ -116,13 +81,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"evsub-3f9a1c8d5b2e","description":"deploy alerts to the log",'
                     '"filter":{"event_types":["deploy.*"]},"sink":{"kind":"log"},'
                     '"paused":false,"managed_by":null}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "evsub-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: event subscription 'evsub-0f1e2d3c4b5a' "
-                    "does not exist"
                 ),
             ),
         ),
@@ -140,24 +98,6 @@ DOCS: dict[str, ToolDoc] = {
             "EventSubscription rows {id, description, filter, sink, paused, "
             "managed_by}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="offset and cursor supplied together, or a bad order_by direction",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the page is not parseable (a missing length) or the cursor is forged",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20},
@@ -167,10 +107,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"sink":{"kind":"log"},"paused":false}],'
                     '"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 0},
-                returns="error validation-error: limit: Input should be at least 1",
             ),
         ),
     ),
@@ -189,24 +125,6 @@ DOCS: dict[str, ToolDoc] = {
             "EventSubscription rows {id, description, filter, sink, paused, "
             "managed_by}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the page is not parseable (a missing length), the cursor "
-                    "is forged, or the predicate is not translatable to the "
-                    "backend"
-                ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -224,15 +142,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"evsub-7c3e9b2a8f4d","paused":true}],'
                     '"length":1,"total":1,"next_cursor":null}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "predicate": None,
-                        "page": {"kind": "offset", "offset": 0},
-                    }
-                },
-                returns="error validation-error: page.length is required (1-200)",
             ),
         ),
     ),
@@ -253,10 +162,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the subscription does not exist",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the row is system-managed (or the body's id does not match the path id)",
             ),
@@ -267,14 +172,6 @@ DOCS: dict[str, ToolDoc] = {
                     "an unsafe expr / field regex (the schema admits it, the "
                     "service refuses it)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while writing the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -294,13 +191,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"sink":{"kind":"log"}}'
                 ),
             ),
-            ToolExample(
-                args={"entity_id": "evsub-0f1e2d3c4b5a", "body": {}},
-                returns=(
-                    "error not-found: event subscription 'evsub-0f1e2d3c4b5a' "
-                    "does not exist"
-                ),
-            ),
         ),
     ),
     "delete": ToolDoc(
@@ -315,33 +205,14 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the subscription does not exist",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning="the row is system-managed and cannot be deleted",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while deleting the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
             ToolExample(
                 args={"entity_id": "evsub-3f9a1c8d5b2e"},
                 returns="(no content)",
-            ),
-            ToolExample(
-                args={"entity_id": "evsub-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: event subscription 'evsub-0f1e2d3c4b5a' "
-                    "does not exist"
-                ),
             ),
         ),
     ),

@@ -35,24 +35,6 @@ DOCS: dict[str, ToolDoc] = {
             "of secret rows, each ``value`` the mask ``\"***\"`` beside its "
             "``fingerprint``."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the cursor does not belong to this request, or the predicate cannot be translated",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is malformed (a missing or mis-kinded ``page``), or the predicate or ``order_by`` names a secret field",
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the store backend failed to run the query (the 502 the route answers for a storage fault)",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal fault with no more specific type (the 500 catch-all)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -71,10 +53,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"value":"***","fingerprint":"9f86d081"}],"length":1,"total":1}'
                 ),
             ),
-            ToolExample(
-                args={"body": {"predicate": None}},
-                returns="error validation-error: page is required",
-            ),
         ),
     ),
     "get": ToolDoc(
@@ -90,20 +68,6 @@ DOCS: dict[str, ToolDoc] = {
             "mask ``\"***\"``, ``fingerprint``, ``last_used_at``, "
             "``created_at``, ``updated_at`` and the row's ``access``."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such secret exists, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the store backend failed to read the row (the 502 the route answers for a storage fault)",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal fault with no more specific type (the 500 catch-all)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "secret-1"},
@@ -111,10 +75,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"secret-1","name":"deploy_key","value":"***",'
                     '"fingerprint":"9f86d081","last_used_at":null}'
                 ),
-            ),
-            ToolExample(
-                args={"entity_id": "secret-9"},
-                returns="error not-found: Secret 'secret-9' does not exist",
             ),
         ),
     ),
@@ -135,20 +95,6 @@ DOCS: dict[str, ToolDoc] = {
             "the public flag, and the caller's own level (absent once the "
             "caller has given theirs away)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such secret exists, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the store backend failed to read the row or the user references (the 502 the route answers for a storage fault)",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal fault with no more specific type (the 500 catch-all)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "secret-1"},
@@ -157,10 +103,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"grants":[{"user":{"id":"u-2","username":"lee"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":3,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={"entity_id": "secret-9"},
-                returns="error not-found: Secret 'secret-9' does not exist",
             ),
         ),
     ),
@@ -182,18 +124,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="no such secret exists, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than owner on the row",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the ``rev`` sent is not the current one, or a writer moved the sharing meanwhile",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body leaves the row without an owner, names a new "
@@ -201,14 +131,6 @@ DOCS: dict[str, ToolDoc] = {
                     "restricted user, or sets ``public_tools`` (a secret has "
                     "no tools to make public)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the store backend failed to write the access block (the 502 the route answers for a storage fault)",
-            ),
-            ToolErrorDoc(
-                type="internal",
-                meaning="an internal fault with no more specific type (the 500 catch-all)",
             ),
         ),
         examples=(
@@ -227,13 +149,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"grants":[{"user":{"id":"u-2","username":"lee"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":4,"your_level":"owner"}'
                 ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "secret-1",
-                    "body": {"owners": ["u-1"], "grants": {}, "public": False, "rev": 1},
-                },
-                returns="error conflict: the sharing of Secret 'secret-1' changed since rev 1; reload it",
             ),
         ),
     ),

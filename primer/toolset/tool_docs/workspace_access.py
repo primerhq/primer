@@ -35,19 +35,10 @@ DOCS: dict[str, ToolDoc] = {
             "grants as user refs, the public flag, and the caller's own level (null after "
             "they gave their own access away)."
         ),
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="you hold below read access on the workspace"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the row"),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "ws-1"},
                 returns="the sharing view",
-            ),
-            ToolExample(
-                args={"entity_id": "nope"},
-                returns="error not-found: Workspace 'nope' does not exist",
             ),
         ),
     ),
@@ -73,10 +64,6 @@ DOCS: dict[str, ToolDoc] = {
                     "restricted, disabled or missing"
                 ),
             ),
-            ToolErrorDoc(type="forbidden", meaning="you hold below owner access on the workspace"),
-            ToolErrorDoc(type="not-found", meaning="no such workspace, or you hold no level on it"),
-            ToolErrorDoc(type="conflict", meaning="``rev`` is stale, or the sharing changed under the call"),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -90,13 +77,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated sharing view",
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "ws-1",
-                    "body": {"owners": ["user-1"], "grants": {"user-2": "write"}},
-                },
-                returns="error validation-error: body.grants: input is not a valid level",
             ),
         ),
     ),

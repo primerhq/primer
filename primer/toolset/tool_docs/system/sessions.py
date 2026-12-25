@@ -65,18 +65,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns="{response: \"yes, go ahead\"}",
                 note="yielding; worker released",
             ),
-            ToolExample(
-                args={
-                    "prompt": "Pick the environment",
-                    "response_schema": {"properties": {"env": {"pattern": "^(prod|staging)$"}}},
-                },
-                returns=(
-                    "error forbidden: this run's principal is not an admin, so "
-                    "its response_schema may not use pattern or patternProperties "
-                    "(the server runs those regular expressions on the answer); "
-                    "refused at: '#/properties/env/pattern'"
-                ),
-            ),
         ),
     ),
     "wait_for_event": ToolDoc(
@@ -136,14 +124,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns="{event: {event_type: \"session.ended\", ...}}",
                 note="yielding; worker released",
             ),
-            ToolExample(
-                args={"event_types": ["collection.document_pushed"]},
-                returns=(
-                    "error forbidden: 'collection.document_pushed' is not a kind "
-                    "this run may wait on (the kinds a non-admin may wait on are "
-                    "named in this tool's description)"
-                ),
-            ),
         ),
     ),
     "list_waits": ToolDoc(
@@ -169,14 +149,6 @@ DOCS: dict[str, ToolDoc] = {
                 type="bad-request",
                 meaning="no session is named and the call is not from a session",
             ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the session does not exist or the caller may not read it",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than full on the session's workspace",
-            ),
         ),
         examples=(
             ToolExample(
@@ -185,13 +157,6 @@ DOCS: dict[str, ToolDoc] = {
                     "{items: [{id: \"wait-…\", on: \"waiting for a timer "
                     "(sleep)\", deadline: \"2026-12-11T10:00:00+00:00\", "
                     "state: \"waiting\"}]}"
-                ),
-            ),
-            ToolExample(
-                args={"session_id": "sess-1"},
-                returns=(
-                    "error forbidden: the caller holds less than full on the "
-                    "session's workspace"
                 ),
             ),
         ),
@@ -212,12 +177,8 @@ DOCS: dict[str, ToolDoc] = {
             "as its end note."
         ),
         errors=(
-            ToolErrorDoc(type="validation-error", meaning="wait_id is missing"),
             ToolErrorDoc(
                 type="bad-request", meaning="the call is not from a session"
-            ),
-            ToolErrorDoc(
-                type="not-found", meaning="no such wait of this session"
             ),
             ToolErrorDoc(
                 type="conflict",
@@ -225,10 +186,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the wait is not waiting any more (it fired, timed out or "
                     "was cancelled first)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than full on the session's workspace",
             ),
         ),
         examples=(
@@ -240,13 +197,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     "{id: \"wait-…\", state: \"cancelled\", "
                     "end_note: \"the event is no longer of interest\", …}"
-                ),
-            ),
-            ToolExample(
-                args={"wait_id": "wait-…"},
-                returns=(
-                    "error conflict: the wait is not waiting any more (it "
-                    "fired, timed out or was cancelled first)"
                 ),
             ),
         ),

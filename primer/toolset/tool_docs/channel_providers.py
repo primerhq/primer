@@ -30,30 +30,6 @@ DOCS: dict[str, ToolDoc] = {
             "ChannelProvider rows {id, provider, config, access, ...} with "
             "every secret masked."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the page or sort is not parseable (a missing length, an "
-                    "unknown order-by field), the cursor is forged or does "
-                    "not belong to this request, or the predicate or sort "
-                    "touches a secret field, which the schema admits but the "
-                    "service refuses"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the rows; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -66,18 +42,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"items":[{"id":"channel-provider-7c3e9b2a8f4d",'
                     '"provider":"slack","config":{"bot_token":"[redacted]"}},'
                     '"length":1,"total":1,"next_cursor":null}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "body": {
-                        "predicate": None,
-                        "page": {"kind": "offset", "offset": 0},
-                    }
-                },
-                returns=(
-                    "error validation-error: page.length is required "
-                    "(1-200)"
                 ),
             ),
         ),
@@ -96,20 +60,6 @@ DOCS: dict[str, ToolDoc] = {
             "{owners, grants, public, public_tools, rev, your_level}; for a "
             "non-admin caller, owners and grants come back empty."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the provider does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while reading the row; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"entity_id": "channel-provider-7c3e9b2a8f4d"},
@@ -117,13 +67,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"owners":[{"id":"user-3f9a1c8d5b2e","username":"amira"}],'
                     '"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":1,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={"entity_id": "channel-provider-0f1e2d3c4b5a"},
-                returns=(
-                    "error not-found: ChannelProvider "
-                    "'channel-provider-0f1e2d3c4b5a' does not exist"
                 ),
             ),
         ),
@@ -142,18 +85,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the provider does not exist or is not visible to the caller",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the sent rev is stale: the sharing changed since you read it; reload it",
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body does not match the schema (a missing owners "
@@ -161,14 +92,6 @@ DOCS: dict[str, ToolDoc] = {
                     "owners, a full grant, or public_tools: the schema "
                     "admits them, the service refuses them"
                 ),
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="a backend storage failure while writing the grants; retry",
-            ),
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning="the REST dispatch timed out; the API is up but this call was slow; retry",
             ),
         ),
         examples=(
@@ -185,16 +108,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"owners":[],"grants":[{"user":{"id":"user-8b2e6f4c1a09","username":"dev-bot"},"level":"read"}],'
                     '"public":false,"public_tools":[],"rev":2,"your_level":"full"}'
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity_id": "channel-provider-7c3e9b2a8f4d",
-                    "body": {"rev": 1},
-                },
-                returns=(
-                    "error validation-error: owners is required (send the "
-                    "full owner list; a use-grant-only row keeps it empty)"
                 ),
             ),
         ),

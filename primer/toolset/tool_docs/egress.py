@@ -29,28 +29,11 @@ DOCS: dict[str, ToolDoc] = {
             "is the env baseline (`AppConfig.egress_allow`), "
             "read-only and not changeable by the routes."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the setting is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while reading the row",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns=(
                     '{"allow":["100.64.0.0/10","registry.internal"],"baseline":[]}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    "error forbidden: the caller is not an admin (the "
-                    "setting is admin-only)"
                 ),
             ),
         ),
@@ -87,27 +70,12 @@ DOCS: dict[str, ToolDoc] = {
                     "names it and nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an admin (the write side is admin-only)",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="the server failed internally while writing the row",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"body": {"allow": ["100.64.0.0/10", "registry.internal"]}},
                 returns=(
                     '{"allow":["100.64.0.0/10","registry.internal"],"baseline":[]}'
-                ),
-            ),
-            ToolExample(
-                args={"body": {}},
-                returns=(
-                    "error validation-error: the body must carry the allow "
-                    "list to store (an empty list is a valid clear)"
                 ),
             ),
         ),

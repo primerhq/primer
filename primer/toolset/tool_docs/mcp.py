@@ -34,18 +34,10 @@ DOCS: dict[str, ToolDoc] = {
             "the exposure row: ``{id: singleton, enabled, mode (allowlist "
             "or rbac), allowed_tools, updated_at, updated_by}``."
         ),
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading or creating the row"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while reading the install state"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{id: singleton, enabled: false, mode: allowlist, allowed_tools: [], updated_by: null}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the exposure row could not be read",
             ),
         ),
     ),
@@ -83,7 +75,6 @@ DOCS: dict[str, ToolDoc] = {
                     "a body that is not an object"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -95,10 +86,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the updated exposure row",
-            ),
-            ToolExample(
-                args={"body": {"mode": "bogus"}},
-                returns="error validation-error: body.mode: the mode is not allowlist or rbac",
             ),
         ),
     ),
@@ -120,18 +107,10 @@ DOCS: dict[str, ToolDoc] = {
             "reason (null when exposable), currently_allowed, the "
             "capability flags}]}``."
         ),
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the toolset rows"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while enumerating the catalogue"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{items: [the catalogue tools, each with its exposable verdict and allowlist flag]}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the toolset rows could not be read",
             ),
         ),
     ),

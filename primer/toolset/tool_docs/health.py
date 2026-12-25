@@ -33,15 +33,6 @@ DOCS: dict[str, ToolDoc] = {
             "in_flight, capacity and metrics; workspaces is null when this "
             "process has no workspace registry."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="route-tool-timeout",
-                meaning=(
-                    "the in-process dispatch timed out; the process is "
-                    "responsive but this call was slow; retry"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={},
@@ -51,10 +42,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"degraded_reason":null,"detail":null,"metrics":{}},'
                     '"worker_pool":{"in_flight":2,"capacity":8},"workspaces":null}'
                 ),
-            ),
-            ToolExample(
-                args={},
-                returns="error route-tool-timeout: generated REST dispatch timed out",
             ),
         ),
     ),
@@ -90,13 +77,6 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"status":"ready","version":"2.14.0",'
                     '"checks":{"database":{"ok":true,"latency_ms":1.8,"error":null}}}'
-                ),
-            ),
-            ToolExample(
-                args={},
-                returns=(
-                    'error unavailable: {"status":"not_ready","version":"2.14.0",'
-                    '"checks":{"database":{"ok":false,"latency_ms":2500.0,"error":"timeout"}}}'
                 ),
             ),
         ),

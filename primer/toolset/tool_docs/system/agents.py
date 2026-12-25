@@ -33,23 +33,6 @@ DOCS: dict[str, ToolDoc] = {
             "a cursor page {kind, items, next_cursor}; total is null when the "
             "backend cannot count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a bad or forged cursor, or order_by names a secret field",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage read failed; nothing was changed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "offset": 0},
@@ -58,10 +41,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items":[{"id":"code-reviewer","description":"Reviews "'
                     'diffs","model":{"profile_id":"anthropic-1--claude-sonnet-4-6"}}]}'
                 ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
             ),
         ),
     ),
@@ -77,16 +56,6 @@ DOCS: dict[str, ToolDoc] = {
             "(scoped tool ids), system_prompt, its turn limits and its "
             "sharing."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no agent, or the caller holds no level on it",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "code-reviewer"},
@@ -95,10 +64,6 @@ DOCS: dict[str, ToolDoc] = {
                     'diffs","model":{"profile_id":"anthropic-1--claude-sonnet-4-6"},'
                     '"tools":["misc__get_datetime"]}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-agent"},
-                returns="error not-found: Agent 'no-such-agent' does not exist",
             ),
         ),
     ),
@@ -123,18 +88,6 @@ DOCS: dict[str, ToolDoc] = {
                     "description, profile or tool checks; nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="an agent with that id already exists; choose a different id",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity argument is missing",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage write failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -146,10 +99,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the stored Agent row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "code-reviewer"}},
-                returns="error validation-error: the body is missing description and model",
             ),
         ),
     ),
@@ -172,31 +121,12 @@ DOCS: dict[str, ToolDoc] = {
         returns="The updated Agent row; the stored sharing is kept whatever the body sent.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no agent, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write; reload and retry"
-                ),
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body fails the model or the pre-write checks (a "
                     "newly named profile or tool is missing, or the "
                     "description goes blank)"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the row",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -210,10 +140,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated Agent row",
-            ),
-            ToolExample(
-                args={"id": "code-reviewer", "entity": {"id": "code-reviewer"}},
-                returns="error validation-error: the body is missing description and model",
             ),
         ),
     ),
@@ -241,10 +167,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="{deleted: true, id: <the agent id>}.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no agent, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "a graph node, a live session or a trigger subscription "
@@ -252,23 +174,11 @@ DOCS: dict[str, ToolDoc] = {
                     "agent; remove the references first"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an owner of the row",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage delete failed",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "code-reviewer"},
                 returns='{"deleted":true,"id":"code-reviewer"}',
-            ),
-            ToolExample(
-                args={"id": ""},
-                returns="error validation-error: the id must not be empty",
             ),
         ),
     ),
@@ -283,26 +193,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "An offset page {kind, offset, length, total, items: [Agent]} or "
             "a cursor page {kind, items, next_cursor}."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad or untranslatable predicate, a forged cursor, or "
-                    "order_by names a secret field"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage query failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -320,10 +210,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items":[{"id":"code-reviewer","description":"Reviews diffs"}]}'
                 ),
             ),
-            ToolExample(
-                args={"limit": 20, "offset": 5, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
-            ),
         ),
     ),
     "list_graphs": ToolDoc(
@@ -340,23 +226,6 @@ DOCS: dict[str, ToolDoc] = {
             "a cursor page {kind, items, next_cursor}; total is null when the "
             "backend cannot count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a bad or forged cursor, or order_by names a secret field",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage read failed; nothing was changed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "offset": 0},
@@ -364,10 +233,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"kind":"offset","offset":0,"length":1,"total":1,'
                     '"items":[{"id":"incident-pipeline","description":"Begin to End"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
             ),
         ),
     ),
@@ -382,16 +247,6 @@ DOCS: dict[str, ToolDoc] = {
             "The Graph row: id, description, nodes (agent, sub-graph and "
             "terminal nodes), edges, max_iterations and its sharing."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no graph, or the caller holds no level on it",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "incident-pipeline"},
@@ -400,10 +255,6 @@ DOCS: dict[str, ToolDoc] = {
                     'End","nodes":[{"kind":"begin","id":"begin"},{"kind":"end","id":"end"}],'
                     '"edges":[{"kind":"static","from_node":"begin","to_node":"end"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "no-such-graph"},
-                returns="error not-found: Graph 'no-such-graph' does not exist",
             ),
         ),
     ),
@@ -432,18 +283,6 @@ DOCS: dict[str, ToolDoc] = {
                     "missing or unusable; nothing is stored"
                 ),
             ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a graph with that id already exists; choose a different id",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity argument is missing",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage write failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -459,10 +298,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the stored Graph row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "incident-pipeline"}},
-                returns="error validation-error: the body is missing description",
             ),
         ),
     ),
@@ -480,31 +315,12 @@ DOCS: dict[str, ToolDoc] = {
         returns="The updated Graph row; the stored sharing is kept whatever the body sent.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no graph, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write; reload and retry"
-                ),
-            ),
-            ToolErrorDoc(
                 type="validation-error",
                 meaning=(
                     "the body fails the model, the id is not a valid slug, "
                     "or a newly named agent-node profile is missing or "
                     "unusable"
                 ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds a level below full on the row",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity argument is missing",
             ),
         ),
         examples=(
@@ -523,10 +339,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated Graph row",
             ),
-            ToolExample(
-                args={"id": "incident-pipeline", "entity": {"id": "incident-pipeline"}},
-                returns="error validation-error: the body is missing description",
-            ),
         ),
     ),
     "delete_graph": ToolDoc(
@@ -541,10 +353,6 @@ DOCS: dict[str, ToolDoc] = {
         returns="{deleted: true, id: <the graph id>}.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning="the id names no graph, or the caller holds no level on it",
-            ),
-            ToolErrorDoc(
                 type="conflict",
                 meaning=(
                     "a sub-graph node, a live session or a trigger "
@@ -552,23 +360,11 @@ DOCS: dict[str, ToolDoc] = {
                     "references first"
                 ),
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not an owner of the row",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage delete failed",
-            ),
         ),
         examples=(
             ToolExample(
                 args={"id": "incident-pipeline"},
                 returns='{"deleted":true,"id":"incident-pipeline"}',
-            ),
-            ToolExample(
-                args={"id": ""},
-                returns="error validation-error: the id must not be empty",
             ),
         ),
     ),
@@ -583,26 +379,6 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "An offset page {kind, offset, length, total, items: [Graph]} or "
             "a cursor page {kind, items, next_cursor}."
-        ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad or untranslatable predicate, a forged cursor, or "
-                    "order_by names a secret field"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage query failed",
-            ),
         ),
         examples=(
             ToolExample(
@@ -619,10 +395,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"kind":"offset","offset":0,"length":1,"total":1,'
                     '"items":[{"id":"incident-pipeline","description":"Begin to End"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 20, "offset": 5, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
             ),
         ),
     ),
@@ -641,23 +413,6 @@ DOCS: dict[str, ToolDoc] = {
             "[GraphThread]} or a cursor page {kind, items, next_cursor}; "
             "total is null when the backend cannot count."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a bad or forged cursor, or order_by names a secret field",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage read failed; nothing was changed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"limit": 20, "offset": 0},
@@ -666,10 +421,6 @@ DOCS: dict[str, ToolDoc] = {
                     '"items":[{"id":"gthread-1","graph_id":"incident-pipeline",'
                     '"status":"running","iteration":0}]}'
                 ),
-            ),
-            ToolExample(
-                args={"offset": 0, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
             ),
         ),
     ),
@@ -686,19 +437,6 @@ DOCS: dict[str, ToolDoc] = {
             "node_states (the per-node runtime states), created_at and "
             "last_activity_at."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the id names no run, or the caller may not read the run "
-                    "of its graph"
-                ),
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "gthread-1"},
@@ -706,10 +444,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"id":"gthread-1","graph_id":"incident-pipeline",'
                     '"status":"running","iteration":0,"node_states":{}}'
                 ),
-            ),
-            ToolExample(
-                args={"id": "gt-deadbeef0000"},
-                returns="error not-found: GraphThread 'gt-deadbeef0000' does not exist",
             ),
         ),
     ),
@@ -725,24 +459,6 @@ DOCS: dict[str, ToolDoc] = {
             "is subject to the run's graph's access."
         ),
         returns="The stored GraphThread row.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing graph_id, created_at or last_activity_at",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a run with that id already exists; choose a different id",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the entity argument is missing",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage write failed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -754,10 +470,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the stored GraphThread row",
-            ),
-            ToolExample(
-                args={"entity": {"id": "gthread-1"}},
-                returns="error validation-error: the body is missing graph_id, created_at and last_activity_at",
             ),
         ),
     ),
@@ -772,34 +484,6 @@ DOCS: dict[str, ToolDoc] = {
             "id and the caller needs full access to the run's graph."
         ),
         returns="The updated GraphThread row.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the id names no run, or the caller may not read the run "
-                    "of its graph"
-                ),
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning=(
-                    "the body id differs from the path id, or the sharing "
-                    "changed between the read and the write; reload and retry"
-                ),
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the body is missing graph_id, created_at or last_activity_at",
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than full on the run's graph",
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning="the id or the entity argument is missing",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -814,10 +498,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated GraphThread row",
             ),
-            ToolExample(
-                args={"id": "gthread-1", "entity": {"id": "gthread-1"}},
-                returns="error validation-error: the body is missing graph_id, created_at and last_activity_at",
-            ),
         ),
     ),
     "delete_graph_thread": ToolDoc(
@@ -827,35 +507,10 @@ DOCS: dict[str, ToolDoc] = {
             "the run's graph."
         ),
         returns="{deleted: true, id: <the run id>}.",
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the id names no run, or the caller may not read the run "
-                    "of its graph"
-                ),
-            ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller holds less than full on the run's graph",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the id argument is missing or empty",
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage delete failed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"id": "gthread-1"},
                 returns='{"deleted":true,"id":"gthread-1"}',
-            ),
-            ToolExample(
-                args={"id": ""},
-                returns="error validation-error: the id must not be empty",
             ),
         ),
     ),
@@ -875,26 +530,6 @@ DOCS: dict[str, ToolDoc] = {
             "An offset page {kind, offset, length, total, items: "
             "[GraphThread]} or a cursor page {kind, items, next_cursor}."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad or untranslatable predicate, a forged cursor, or "
-                    "order_by names a secret field"
-                ),
-            ),
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "offset and cursor are supplied together, or an order_by "
-                    "entry's direction is not asc or desc"
-                ),
-            ),
-            ToolErrorDoc(
-                type="storage-error",
-                meaning="the storage query failed",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -910,10 +545,6 @@ DOCS: dict[str, ToolDoc] = {
                     '{"kind":"offset","offset":0,"length":1,"total":1,'
                     '"items":[{"id":"gthread-1","graph_id":"incident-pipeline"}]}'
                 ),
-            ),
-            ToolExample(
-                args={"limit": 20, "offset": 5, "cursor": "cmRfMQ"},
-                returns="error bad-request: supply either ``offset`` or ``cursor``, not both",
             ),
         ),
     ),
@@ -936,14 +567,6 @@ DOCS: dict[str, ToolDoc] = {
             "turn-wall-clock and the text it had so far (partial_output)."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the agent id is unknown, or the caller cannot read the agent",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="agent_id or prompt is missing or empty",
-            ),
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
@@ -968,10 +591,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='{"output":"Two blocking issues: a missing null check in merge.py:41 and an unhandled timeout in client.py:17."}',
             ),
-            ToolExample(
-                args={"agent_id": "no-such-agent", "prompt": "Summarise the RFC."},
-                returns="error not-found: agent 'no-such-agent' does not exist",
-            ),
         ),
     ),
     "switch_to_agent": ToolDoc(
@@ -991,19 +610,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(
-                type="validation-error",
-                meaning="agent_id or prompt is missing or empty",
-            ),
-            ToolErrorDoc(
                 type="bad-request",
                 meaning="the call is made outside a workspace session",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "the agent id is unknown, the caller cannot read the "
-                    "agent, or the session row is gone"
-                ),
             ),
             ToolErrorDoc(
                 type="conflict",
@@ -1017,10 +625,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"agent_id": "code-reviewer", "prompt": "Take over: review the diff above."},
                 returns="binding switch to 'code-reviewer' queued; applies at the end of this turn",
-            ),
-            ToolExample(
-                args={"agent_id": "no-such-agent", "prompt": "Take over."},
-                returns="error not-found: agent 'no-such-agent' does not exist",
             ),
         ),
     ),

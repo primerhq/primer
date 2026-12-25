@@ -8,7 +8,7 @@ search and the id-naming mode both call the same
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "lookup_users": ToolDoc(
@@ -30,35 +30,10 @@ DOCS: dict[str, ToolDoc] = {
             "disabled or restricted users are resolved when named by id "
             "(unlike the prefix search, which lists shareable accounts only)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="forbidden",
-                meaning="the caller is not a full account; restricted users cannot look up users",
-            ),
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="more than 200 ids in one ids list, or limit outside 1 to 20",
-            ),
-            ToolErrorDoc(
-                type="backend-error",
-                meaning="an internal failure while reading the user rows; retry",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"q": "mar"},
                 returns='[{"id":"user-2","username":"marco.pellegrini"}]',
-            ),
-            ToolExample(
-                args={"ids": "user-1,user-2"},
-                returns=(
-                    '[{"id":"user-1","username":"sara.okafor"},'
-                    '{"id":"user-2","username":"marco.pellegrini"}]'
-                ),
-            ),
-            ToolExample(
-                args={"q": "mar", "limit": 100},
-                returns="error validation-error: limit: Input should be less than or equal to 20",
             ),
         ),
     ),

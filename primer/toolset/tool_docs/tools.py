@@ -16,7 +16,7 @@ build (both routes take no arguments).
 from __future__ import annotations
 
 from primer.model.chat import ToolExample
-from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
+from primer.toolset.tool_docs import ToolDoc
 
 DOCS: dict[str, ToolDoc] = {
     "list_tools": ToolDoc(
@@ -42,18 +42,10 @@ DOCS: dict[str, ToolDoc] = {
             "routes the operator skipped with their reasons, and the "
             "coverage tally."
         ),
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the toolset rows"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while building the catalogue"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{items: [the scoped tools, each with schema and flags], skips: []}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the toolset rows could not be read",
             ),
         ),
     ),
@@ -76,18 +68,10 @@ DOCS: dict[str, ToolDoc] = {
             "tagline, available, tools or unavailable_reason, and auth for "
             "a signing-in user toolset]}``."
         ),
-        errors=(
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while reading the toolset rows"),
-            ToolErrorDoc(type="backend-error", meaning="an internal failure while probing the toolsets"),
-        ),
         examples=(
             ToolExample(
                 args={},
                 returns="{items: [the toolset entries, each with its tools]}",
-            ),
-            ToolExample(
-                args={},
-                returns="error storage-error: the toolset rows could not be read",
             ),
         ),
     ),

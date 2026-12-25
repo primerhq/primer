@@ -78,7 +78,6 @@ DOCS: dict[str, ToolDoc] = {
                     "python) or on a re-pointed URL/OAuth endpoint"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -94,42 +93,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the stored toolset row",
             ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "system",
-                        "provider": "mcp",
-                        "config": {
-                            "transport": "http",
-                            "config": {"url": "https://mcp.example.com"},
-                        },
-                    }
-                },
-                returns=(
-                    "error conflict: id 'system' is reserved and cannot be "
-                    "created via the API"
-                ),
-            ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "github-mcp-sref",
-                        "provider": "mcp",
-                        "config": {
-                            "transport": "http",
-                            "config": {
-                                "url": "https://mcp.example.com",
-                                "headers": {"Authorization": "${secret:GITHUB_TOKEN}"},
-                            },
-                        },
-                    }
-                },
-                returns=(
-                    "the stored toolset row (the header served as the "
-                    "reference ${secret:GITHUB_TOKEN}, not masked and not the "
-                    "value)"
-                ),
-            ),
         ),
     ),
     "get_toolset": ToolDoc(
@@ -142,19 +105,10 @@ DOCS: dict[str, ToolDoc] = {
             "re-sending a served mask on a write is refused."
         ),
         returns="the Toolset row (stored secrets masked).",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller holds no level on it"),
-            ToolErrorDoc(type="forbidden", meaning="the caller holds a level below read on the row"),
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or not a string"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "github-mcp"},
                 returns="the toolset row, secrets masked",
-            ),
-            ToolExample(
-                args={"id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -171,24 +125,10 @@ DOCS: dict[str, ToolDoc] = {
             "secret may not be sorted."
         ),
         returns="a page of Toolset rows (stored secrets masked).",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a bad page (limit outside 1 to 200, a negative offset, a "
-                    "forged or foreign cursor) or an order_by on a secret field"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20},
                 returns="a page of toolset rows",
-            ),
-            ToolExample(
-                args={"offset": -1},
-                returns="error validation-error: offset: input should be greater than or equal to 0",
             ),
         ),
     ),
@@ -203,16 +143,6 @@ DOCS: dict[str, ToolDoc] = {
             "pagination is the same as ``list_toolsets``."
         ),
         returns="a page of the matching Toolset rows (stored secrets masked).",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "a predicate, page or order_by the schema refuses (an "
-                    "unknown operator, a bad cursor) or one that names a secret field"
-                ),
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -224,10 +154,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the toolset rows whose provider is mcp",
-            ),
-            ToolExample(
-                args={"offset": -1},
-                returns="error validation-error: offset: input should be greater than or equal to 0",
             ),
         ),
     ),
@@ -260,18 +186,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated Toolset row (stored secrets masked).",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller holds no level on it"),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "the caller holds below full on the row, or the run is "
-                    "not admin on a host-executing or re-pointed write"
-                ),
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="the body id differs from the argument",
-            ),
             ToolErrorDoc(
                 type="validation-error",
                 meaning=(
@@ -281,7 +195,6 @@ DOCS: dict[str, ToolDoc] = {
                     "use"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -297,41 +210,6 @@ DOCS: dict[str, ToolDoc] = {
                     },
                 },
                 returns="the updated toolset row",
-            ),
-            ToolExample(
-                args={
-                    "id": "github-mcp",
-                    "entity": {
-                        "id": "other",
-                        "provider": "mcp",
-                        "config": {
-                            "transport": "http",
-                            "config": {"url": "https://mcp.example.com"},
-                        },
-                    },
-                },
-                returns="error conflict: path id 'github-mcp' does not match body id 'other'",
-            ),
-            ToolExample(
-                args={
-                    "id": "github-mcp-sref",
-                    "entity": {
-                        "id": "github-mcp-sref",
-                        "provider": "mcp",
-                        "config": {
-                            "transport": "http",
-                            "config": {
-                                "url": "https://mcp.example.com",
-                                "headers": {"Authorization": "${secret:GITHUB_TOKEN}"},
-                            },
-                        },
-                    },
-                },
-                returns=(
-                    "the updated toolset row (the header served as the "
-                    "reference ${secret:GITHUB_TOKEN}, not masked and not "
-                    "the value)"
-                ),
             ),
         ),
     ),
@@ -350,7 +228,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="``{deleted, id}``.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no such toolset, or the caller holds no level on it"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the caller holds below owner on the row, or the id is reserved",
@@ -371,10 +248,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"id": "github-mcp"},
                 returns='{deleted: true, id: "github-mcp"}',
-            ),
-            ToolExample(
-                args={"id": "system"},
-                returns="error forbidden: id 'system' is a reserved toolset and cannot be deleted",
             ),
         ),
     ),
@@ -414,7 +287,6 @@ DOCS: dict[str, ToolDoc] = {
                     "the same (toolset_id, tool_name)"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -428,17 +300,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the stored policy row",
             ),
-            ToolExample(
-                args={
-                    "entity": {
-                        "id": "tap-1",
-                        "toolset_id": "system",
-                        "tool_name": "delete_agent",
-                        "approval": {"type": "bogus"},
-                    }
-                },
-                returns="error validation-error: approval.type: the type is not required, policy or llm",
-            ),
         ),
     ),
     "get_tool_approval_policy": ToolDoc(
@@ -449,18 +310,10 @@ DOCS: dict[str, ToolDoc] = {
             "``find_tool_approval_policies``). Admin role."
         ),
         returns="the ToolApprovalPolicy row.",
-        errors=(
-            ToolErrorDoc(type="not-found", meaning="no such policy"),
-            ToolErrorDoc(type="validation-error", meaning="the id argument is missing or not a string"),
-        ),
         examples=(
             ToolExample(
                 args={"id": "tap-1"},
                 returns="the policy row",
-            ),
-            ToolExample(
-                args={"id": "no-such-policy"},
-                returns="error not-found: ToolApprovalPolicy 'no-such-policy' does not exist",
             ),
         ),
     ),
@@ -474,21 +327,10 @@ DOCS: dict[str, ToolDoc] = {
             "order_by names the sort fields."
         ),
         returns="a page of ToolApprovalPolicy rows.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a bad page (limit outside 1 to 200, a negative offset, a forged or foreign cursor)",
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={"offset": 0, "limit": 20},
                 returns="a page of approval policies",
-            ),
-            ToolExample(
-                args={"offset": -1},
-                returns="error validation-error: offset: input should be greater than or equal to 0",
             ),
         ),
     ),
@@ -504,13 +346,6 @@ DOCS: dict[str, ToolDoc] = {
             "Admin role."
         ),
         returns="a page of the matching ToolApprovalPolicy rows.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="a predicate, page or order_by the schema refuses (an unknown operator, a bad cursor)",
-            ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while running the query"),
-        ),
         examples=(
             ToolExample(
                 args={
@@ -522,10 +357,6 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns="the policies that gate a system toolset tool",
-            ),
-            ToolExample(
-                args={"offset": -1},
-                returns="error validation-error: offset: input should be greater than or equal to 0",
             ),
         ),
     ),
@@ -545,7 +376,6 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="the updated ToolApprovalPolicy row.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no such policy"),
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
@@ -561,7 +391,6 @@ DOCS: dict[str, ToolDoc] = {
                     "does not compile"
                 ),
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while writing the row"),
         ),
         examples=(
             ToolExample(
@@ -577,18 +406,6 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the updated policy row",
             ),
-            ToolExample(
-                args={
-                    "id": "tap-1",
-                    "entity": {
-                        "id": "tap-1",
-                        "toolset_id": "system",
-                        "tool_name": "delete_agent",
-                        "approval": {"type": "bogus"},
-                    },
-                },
-                returns="error validation-error: approval.type: the type is not required, policy or llm",
-            ),
         ),
     ),
     "delete_tool_approval_policy": ToolDoc(
@@ -601,21 +418,15 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns="``{deleted, id}``.",
         errors=(
-            ToolErrorDoc(type="not-found", meaning="no such policy"),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the id is reserved and cannot be deleted",
             ),
-            ToolErrorDoc(type="storage-error", meaning="a storage failure while deleting the row"),
         ),
         examples=(
             ToolExample(
                 args={"id": "tap-1"},
                 returns='{deleted: true, id: "tap-1"}',
-            ),
-            ToolExample(
-                args={"id": "no-such-policy"},
-                returns="error not-found: ToolApprovalPolicy 'no-such-policy' does not exist",
             ),
         ),
     ),
@@ -634,28 +445,14 @@ DOCS: dict[str, ToolDoc] = {
         returns="``{tools: [Tool, ...]}``: the toolset's tools as listed, each with its id, description and args schema.",
         errors=(
             ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such toolset (a user-defined one the run holds no "
-                    "level on answers the same way)"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the run holds a level below read on the toolset row"),
-            ToolErrorDoc(
                 type="sign-in-required",
                 meaning="an MCP toolset that signs in has no usable sign-in for this person",
             ),
-            ToolErrorDoc(type="provider-error", meaning="the toolset's provider failed to list its tools"),
-            ToolErrorDoc(type="validation-error", meaning="the toolset_id argument is missing or empty"),
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "system"},
                 returns="{tools: [the system toolset's tools]}",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -677,11 +474,6 @@ DOCS: dict[str, ToolDoc] = {
             "(a pausing or approval-parking tool propagates through it)."
         ),
         errors=(
-            ToolErrorDoc(type="bad-request", meaning="the tool is not a scoped id (no ``__`` separator, or an empty side)"),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such toolset, or the toolset lists no such tool (the answer names the tools it does list)",
-            ),
             ToolErrorDoc(
                 type="forbidden",
                 meaning="the inner tool's required role is above the run's principal",
@@ -691,20 +483,11 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="an enabled approval policy gates the call and there is no session or chat to park it on",
             ),
             ToolErrorDoc(type="sign-in-required", meaning="an MCP toolset that signs in has no usable sign-in for this person"),
-            ToolErrorDoc(type="provider-error", meaning="the toolset's provider failed to list or to run the tool"),
-            ToolErrorDoc(type="tool-call-error", meaning="the inner dispatch raised: the toolset's own handler failed the call"),
         ),
         examples=(
             ToolExample(
                 args={"tool": "misc__get_datetime", "arguments": {}},
                 returns="the dispatched tool's output and is_error",
-            ),
-            ToolExample(
-                args={"tool": "no-separator"},
-                returns=(
-                    "error bad-request: tool must be '<toolset_id>__<tool>', "
-                    "for example 'misc__get_datetime'"
-                ),
             ),
         ),
     ),
@@ -732,29 +515,12 @@ DOCS: dict[str, ToolDoc] = {
             "approval gate, the call to send and its wiki reference path."
         ),
         errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning=(
-                    "no such toolset, or the toolset lists no such tool (the "
-                    "answer names the tools it does list)"
-                ),
-            ),
-            ToolErrorDoc(type="forbidden", meaning="the run holds a level below read on the toolset row"),
             ToolErrorDoc(type="sign-in-required", meaning="an MCP toolset that signs in has no usable sign-in for this person"),
-            ToolErrorDoc(type="provider-error", meaning="the toolset's provider failed to list its tools"),
-            ToolErrorDoc(type="validation-error", meaning="the toolset_id or tool_name argument is missing or empty"),
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "system", "tool_name": "get_toolset"},
                 returns="the tool's schema, role, live approval gate and the call to send",
-            ),
-            ToolExample(
-                args={"toolset_id": "system", "tool_name": "no_such_tool"},
-                returns=(
-                    "error not-found: no tool 'no_such_tool' in toolset "
-                    "'system'; its tools: the toolset's tool names"
-                ),
             ),
         ),
     ),
@@ -776,21 +542,10 @@ DOCS: dict[str, ToolDoc] = {
             "counts every match."
         ),
         returns="``{tools: [the ranked matches, each with its scoped id and a one-sentence summary], total: the match count}``.",
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="the query is empty or over 200 characters, or limit is outside 1 to 50",
-            ),
-            ToolErrorDoc(type="provider-error", meaning="the toolset catalogue could not be read"),
-        ),
         examples=(
             ToolExample(
                 args={"query": "create workspace"},
                 returns="{tools: [the ranked workspace tools], total: the match count}",
-            ),
-            ToolExample(
-                args={"limit": 500},
-                returns="error validation-error: limit: input should be less than or equal to 50",
             ),
         ),
     ),
@@ -817,25 +572,10 @@ DOCS: dict[str, ToolDoc] = {
             "client credentials), state, the reason it is not connected, the "
             "expiry, and per_user (a browser sign-in is the caller's own)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="not-found",
-                meaning="no such toolset, or the person may not use it",
-            ),
-            ToolErrorDoc(
-                type="unavailable",
-                meaning="the MCP OAuth service is not wired in this process",
-            ),
-            ToolErrorDoc(type="validation-error", meaning="the toolset_id argument is missing or empty"),
-        ),
         examples=(
             ToolExample(
                 args={"toolset_id": "github-mcp"},
                 returns="the person's sign-in mode, state, reason, expiry and per_user",
-            ),
-            ToolExample(
-                args={"toolset_id": "no-such-set"},
-                returns="error not-found: Toolset 'no-such-set' does not exist",
             ),
         ),
     ),
@@ -868,25 +608,12 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="no page at the path (the answer names the siblings), or no heading with the anchor (the answer lists the page's anchors)",
             ),
             ToolErrorDoc(type="bad-request", meaning="an invalid or over-budget pattern"),
-            ToolErrorDoc(type="storage-error", meaning="a failure reading the system collection"),
             ToolErrorDoc(type="validation-error", meaning="the path is over 300 characters"),
         ),
         examples=(
             ToolExample(
                 args={"path": "start-here/calling-tools"},
                 returns="{path, title, summary, kind, audience, body, children}",
-            ),
-            ToolExample(
-                args={"path": "reference/tools/system/wiki_read#what-it-does", "offset": 0, "limit": 20},
-                returns="{..., body: the section's window, section: 'what-it-does', total_lines, start_line, end_line, truncated}",
-            ),
-            ToolExample(
-                args={"path": "no/such/page"},
-                returns="error not-found: no such path 'no/such/page'; siblings of no/such: (none)",
-            ),
-            ToolExample(
-                args={"path": "start-here", "pattern": "("},
-                returns="error bad-request: pattern: invalid regex: missing ) at position 1",
             ),
         ),
     ),
@@ -907,27 +634,10 @@ DOCS: dict[str, ToolDoc] = {
             "words the answer also carries a one-line ``hint`` (literal "
             "matches exact substrings; use auto for a question)."
         ),
-        errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning=(
-                    "the query is empty, the mode is not auto, semantic, "
-                    "fulltext or literal, or limit is outside 1 to 50"
-                ),
-            ),
-            ToolErrorDoc(
-                type="provider-error",
-                meaning="the collections search backend failed (or is not bootstrapped)",
-            ),
-        ),
         examples=(
             ToolExample(
                 args={"query": "call_tool", "mode": "fulltext"},
                 returns="{hits: [{path, excerpt, score}], truncated: false, mode_used: fulltext}",
-            ),
-            ToolExample(
-                args={"query": "", "mode": "fulltext"},
-                returns="error validation-error: query: string should have at least 1 character",
             ),
         ),
     ),

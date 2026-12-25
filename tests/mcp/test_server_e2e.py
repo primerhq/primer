@@ -36,6 +36,7 @@ from mcp import ClientSession
 from mcp.client._memory import InMemoryTransport
 from mcp.server.lowlevel import Server
 
+from primer.common.tool_errors import COMMON_TOOL_ERRORS
 from primer.mcp.exposure import ExposureDeps, update_exposure
 from primer.mcp.server import build_mcp_server, current_actor
 from primer.model.principal import Principal
@@ -54,6 +55,14 @@ async def _connected_client_session(server: Server) -> AsyncIterator[ClientSessi
 
 
 _SAFE = "misc__uuid_v4"
+
+
+@pytest.mark.asyncio
+async def test_a_client_is_told_the_general_errors_once(fake_storage_provider, fake_provider_registry_with_tools) -> None:
+    """The tool texts leave the general errors out, so the server's instructions carry them."""
+    deps = _deps(fake_storage_provider, fake_provider_registry_with_tools)
+    async with _connected_client_session(build_mcp_server(lambda: deps)) as session:
+        assert session.instructions == COMMON_TOOL_ERRORS
 
 
 @pytest.mark.asyncio
