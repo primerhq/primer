@@ -426,19 +426,20 @@ async def _write_job_result(pool, log, task_storage, task, token: str, node_id: 
     """
     from primer.model.tool_call_task import ToolCallTaskState
     from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
-    from primer.session.persistence import publish_tick
+    from primer.session.persistence import TOOL_RESULT_ORDER, publish_tick
 
     try:
-        row = await task_storage.get(task.id)
-        if row is None or row.claim_token != token or row.state is not ToolCallTaskState.RUNNING:
-            return
-        seq = await log.append(SessionMessageRecord(
-            seq=1,  # overwritten by the writer
-            kind=SessionMessageKind.TOOL_RESULT,
-            payload={"call_id": task.scoped_call_id, "output": result.output, "error": result.error, "metadata": result.metadata},
-            node_id=node_id,
-            created_at=_now(),
-        ))
+        async with TOOL_RESULT_ORDER.acquire(task.session_id):
+            row = await task_storage.get(task.id)
+            if row is None or row.claim_token != token or row.state is not ToolCallTaskState.RUNNING:
+                return
+            seq = await log.append(SessionMessageRecord(
+                seq=1,  # overwritten by the writer
+                kind=SessionMessageKind.TOOL_RESULT,
+                payload={"call_id": task.scoped_call_id, "output": result.output, "error": result.error, "metadata": result.metadata},
+                node_id=node_id,
+                created_at=_now(),
+            ))
         await publish_tick(pool._event_bus, task.session_id, seq)
     except Exception:  # noqa: BLE001 - the call was made: its result stands whatever the log does
         logger.warning("tool-call task %s: its result could not be written to the log", task.id, exc_info=True)

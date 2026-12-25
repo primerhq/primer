@@ -526,7 +526,7 @@ async def persist_resume_tool_result_records(
         SessionMessageRecord,
         WorkspaceSession,
     )
-    from primer.session.persistence import WorkspaceMessageWriter
+    from primer.session.persistence import TOOL_RESULT_ORDER, WorkspaceMessageWriter
     from primer.session.seq_reservation import advance_last_seq
     from primer.worker.graph_resume import fresh_session_row_and_last_seq
 
@@ -538,7 +538,9 @@ async def persist_resume_tool_result_records(
             lease=pool._storage.get_storage(WorkspaceSession), shared=True,     # a graph node's jobs may still be writing
         )
         new_seq = last_seq
-        recorded = await read_tool_result_records(ws, tasks)
+        # The rows are ended by now: a job either finishes its append before this read, or sees its row ended and writes nothing.
+        async with TOOL_RESULT_ORDER.acquire(session.id):
+            recorded = await read_tool_result_records(ws, tasks)
         for task in tasks:
             if task.id in recorded:
                 continue

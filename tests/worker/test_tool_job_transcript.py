@@ -235,6 +235,30 @@ async def test_a_job_whose_claim_moved_during_the_call_writes_no_result():
     assert log.results() == []
 
 
+async def test_a_call_ended_while_its_job_writes_the_result_gets_one_record():
+    pool, engine, sessions, tasks, _toolset, log, scheduler = await _job_world()
+    writing, release = asyncio.Event(), asyncio.Event()
+    append = log.append_message_line
+
+    async def _held(session_id: str, line: bytes) -> None:
+        writing.set()
+        await release.wait()
+        await append(session_id, line)
+
+    log.append_message_line = _held  # type: ignore[method-assign]
+    job = asyncio.create_task(_run(pool, engine, scheduler))
+    await writing.wait()  # the job has looked at its row and not yet appended
+    _update_row(tasks, state=ToolCallTaskState.FAILED, last_error="interrupted")  # a Stop ends the row
+    resume = asyncio.create_task(
+        persist_resume_tool_result_records(pool, await sessions.get(SESSION_ID), [await tasks.get(TASK_ID)]),
+    )
+    await asyncio.sleep(0.01)  # the resume gets as far as it can
+    release.set()
+    await asyncio.gather(job, resume)
+
+    assert [r["payload"]["output"] for r in log.results()] == ["ok-from-do_thing"]
+
+
 async def test_a_result_that_cannot_be_written_does_not_change_the_jobs_result():
     pool, engine, _sessions, tasks, _toolset, log, scheduler = await _job_world()
     log.broken = True
