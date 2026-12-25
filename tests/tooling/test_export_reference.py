@@ -431,6 +431,6 @@ def test_a_role_becomes_a_code_span():
 
 def test_public_texts_name_no_ticket_spec_or_plan():
     """The site, the console and every API client show these descriptions exactly as the code has them."""
-    public = json.dumps([create_app().openapi(), AppConfig.model_json_schema()], indent=1, ensure_ascii=False)
+    public = json.dumps([create_app(AppConfig()).openapi(), AppConfig.model_json_schema()], indent=1, ensure_ascii=False)
     lines = public.replace("\\n", "\n").splitlines()
     assert [line for line in lines if "RFC" not in line and HISTORY.search(line)] == []
