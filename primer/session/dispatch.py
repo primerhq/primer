@@ -1,14 +1,9 @@
 """Worker-side session-turn dispatch.
 
-One ``run_one_session_turn`` invocation per claimed session lease. The worker pool calls this with the :class:`Lease` it
-received from the :class:`ClaimEngine`; the function drives one full execution turn, persists every :class:`StreamEvent`
-as a :class:`SessionMessageRecord` to the workspace's ``messages.jsonl``, publishes a ``session:{sid}:tick`` event per
-record, honours cancel signals delivered over the event bus, and handles :class:`YieldToWorker` parks.
-
-Return value: a :class:`ReleaseOutcome` the caller passes to ``engine.release(lease, outcome=...)``:
-  - Normal completion: ``ReleaseOutcome(success=True, drop_lease=True)``
-  - Parked (YieldToWorker): ``ReleaseOutcome(success=True, drop_lease=True, park=ParkRequest(...))`` - lease dropped,
-    park columns written by the session adapter's on_release.
+One ``run_one_session_turn`` invocation per claimed session lease: it drives one turn, persists every StreamEvent as a
+:class:`SessionMessageRecord` in the workspace's ``messages.jsonl``, publishes ``session:{sid}:tick`` per record,
+honours cancel signals and handles :class:`YieldToWorker` parks. Normal completion releases with ``drop_lease=True``; a
+park also carries ``park=ParkRequest(...)``, which the session adapter's on_release writes.
 """
 
 from __future__ import annotations
@@ -124,7 +119,8 @@ _RESTING_FAILURE_CODES: frozenset[str] = frozenset({
     "server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout", "llm_stream_error",
 })
 
-#: The code of a RAISED transport error that carries none (``AggregatedLLM``'s exhausted-pool ``RateLimitError`` is one): its class says what it is.
+#: The code of a RAISED transport error that carries none (``AggregatedLLM``'s exhausted-pool ``RateLimitError`` is
+#: one): its class says what it is.
 _TRANSPORT_CODE_BY_CLASS: tuple[tuple[type[PrimerError], str], ...] = (
     (RateLimitError, "rate_limit"),
     (ServerError, "server_error"),
@@ -192,13 +188,16 @@ class SessionDispatchDeps:
     scheduler: Any | None = None
     claim_engine: Any | None = None
 
-    # Send the turn's delta and phase frames to this process's subscribers only (``EventBus.publish_local``: no NOTIFY on Postgres). Set from
-    # ``WorkerConfig.deltas_in_process_only``, only by an operator whose one process also serves every tap/SSE reader.
+    # Send the turn's delta and phase frames to this process's subscribers only (``EventBus.publish_local``: no NOTIFY
+    # on Postgres). Set from ``WorkerConfig.deltas_in_process_only``, only by an operator whose one process also serves
+    # every tap/SSE reader.
     deltas_in_process_only: bool = False
 
 
 def _delta_publish(deps: "SessionDispatchDeps") -> Any:
-    """The bus call the turn's delta and phase frames use: ``publish_local`` when the deployment keeps them in process, else ``publish``."""
+    """The bus call the turn's delta and phase frames use: ``publish_local`` when the deployment keeps them in process,
+    else ``publish``.
+    """
     bus = deps.event_bus
     if deps.deltas_in_process_only and hasattr(bus, "publish_local"):
         return bus.publish_local
@@ -214,14 +213,12 @@ async def run_one_session_turn(
     lease: Lease,
     deps: SessionDispatchDeps,
 ) -> ReleaseOutcome:
-    """Run one full execution turn on the claimed session lease, persisting every :class:`StreamEvent` as a
-    :class:`SessionMessageRecord` and returning a :class:`ReleaseOutcome` for the caller to pass to ``engine.release``.
+    """Run one full execution turn on the claimed session lease and return the :class:`ReleaseOutcome` for
+    ``engine.release``.
 
-    Cancellation contract: a cancellation delivered to the calling task WHILE the turn is in its cancelled exit is
-    absorbed, consumed (``uncancel``) and the exit's outcome returned (see ``_finish_despite_cancel``), so the call
-    swallows that cancel and returns normally. A caller must therefore not wrap this in ``asyncio.timeout`` or a
-    ``TaskGroup`` and rely on the cancellation propagating out of it: the timeout would not fire its ``TimeoutError``
-    and the group would not see its child cancelled. The worker pool is the production caller and relies on the return.
+    A cancellation delivered WHILE the turn is in its cancelled exit is absorbed (``uncancel``) and the exit's outcome
+    returned (see ``_finish_despite_cancel``): never wrap this in ``asyncio.timeout`` or a ``TaskGroup`` and rely on the
+    cancellation propagating out of it.
     """
     assert lease.kind == ClaimKind.SESSION, (
         f"run_one_session_turn called with wrong kind: {lease.kind!r}"
@@ -237,11 +234,10 @@ async def run_one_session_turn(
         logger.warning("session %s vanished before dispatch", session_id)
         return ReleaseOutcome(success=False, drop_lease=True)
 
-    # Early-exit checks that don't need an executor:
-    # * If the row is already ENDED just drop the lease; nothing to do.
-    # * If cancel_requested is set on the row, transition to ENDED/cancelled without running another turn. This is what
-    #   makes
-    # "I cancelled it but nothing happened" actually terminate after the api restarts.
+    # Early-exit checks that need no executor:
+    # * an ENDED row: drop the lease, nothing to do.
+    # * cancel_requested on the row: transition to ENDED/cancelled without running another turn, which is what makes "I
+    #   cancelled it but nothing happened" terminate after an API restart.
     if session.status == SessionStatus.ENDED:
         # A lease that leaked through onto an already-ENDED row can still
         # carry a stale turn_status="running" from whatever crashed before
@@ -258,12 +254,10 @@ async def run_one_session_turn(
     # columns are left untouched so a parked session keeps its 'resumable' marker and a later /resume can replay the
     # hook.
     if session.pause_requested:
-        # Serialize the status transition + interrupt-flag clear against a
-        # concurrent resume/pause/cancel/interrupt API call (T0432-style
-        # lost update; see primer.session.mutation_lock). A stale
-        # interrupt_requested carried into the PAUSED row must not leak
-        # into the turn that eventually resumes it, else it could downgrade
-        # a later genuine Cancel to a Stop.
+        # Serialize the status transition + interrupt-flag clear against a concurrent resume/pause/cancel/interrupt API
+        # call (lost update; see primer.session.mutation_lock). A stale interrupt_requested carried into the PAUSED row
+        # must not leak into the turn that eventually resumes it, else it could downgrade a later genuine Cancel to a
+        # Stop.
         async with session_lifecycle_lock().acquire(session_id):
             await _transition_session_status(
                 session_storage,
@@ -295,32 +289,17 @@ async def run_one_session_turn(
     # ------------------------------------------------------------------
     # 1.45 A park whose release never committed is applied, not re-run.
     # ------------------------------------------------------------------
-    # The park arms stash their park on the row before the release (ticket 01a10b54-3212). A claim that finds a stash
-    # for its own turn hands that park on as its outcome: no executor, no model call, no second record.
+    # The park arms stash their park on the row before the release. A claim that finds a stash for its own turn hands
+    # that park on as its outcome: no executor, no model call, no second record.
     stashed = await _apply_pending_park_if_stashed(deps, session_storage, session_id)
     if stashed is not None:
         return stashed
 
-    # Consume the interrupt signal under the session lifecycle lock (same lock ``wake_session`` uses for its own
-    # read-modify- write) so a queued steer is not stranded:
-    #   * a ``wake_session()`` call that lands BEFORE this point is exactly what ``executor.invoke()`` below will read
-    #     from ``messages.jsonl`` - no re-arm needed.
-    #   * a ``wake_session()`` call that lands AFTER this point re-sets ``turn_status`` to ``"claimable"`` again, which
-    #     the caller detects post-release and re-arms a fresh lease for.
-    # Without this consume step a ``turn_status="claimable"`` written by a much earlier, already-serviced steer would
-    # never be cleared and would spin-claim this session forever.
-    #
-    # Capture the row's CURRENT ``last_seq`` under the lifecycle lock so the per-turn writer is seeded with a value that
-    # already reflects any seq a preceding ``wake_session`` wrote.
-    #
-    # Same write also flips ``turn_status`` to ``"running"`` with a fresh ``turn_started_at`` - unconditionally, not
-    # just when it was ``"claimable"`` - since every path reaching this point is genuinely about to build an executor
-    # and stream a turn. ``_clear_turn_running`` (below) is the matching cleanup for every exit this turn can take.
-    #
-    # The flip is ONE conditional, field-scoped write (``patch_if`` of exactly the fields it owns, guarded on the row
-    # not being PAUSED or ENDED): a whole-document update would write the stale status back over a pause or an end that
-    # another process committed after the top read above. When it is refused the row is judged like the completed-turn
-    # guard judges it (gone: the vanished exit; ENDED: the ENDED exit; PAUSED: the pause exit, park kept).
+    # Consume the interrupt signal under the lifecycle lock (``wake_session``'s): a wake before this is read by
+    # ``executor.invoke()``, a later one re-sets ``claimable`` and the caller re-arms; without it an old ``claimable``
+    # spin-claims for ever. The same write flips ``running`` and reads ``last_seq`` for the writer: one ``patch_if``
+    # refusing a PAUSED or ENDED row (a whole-document update would write over them), and a refusal is judged as the
+    # completed-turn guard judges it.
     _phase_stamp = _now()
     async with session_lifecycle_lock().acquire(session_id):
         flipped, refusal = await _flip_to_running(session_storage, session, _phase_stamp)
@@ -337,17 +316,18 @@ async def run_one_session_turn(
     try:
         executor = await deps.build_executor(session)
     except WorkspaceRefusedError as refused:
-        # The deployment refuses this session's workspace (ticket 01a1072f). That is not a failure of the
-        # session: its workspace is intact and usable once moved, so the turn fails and the session stays
-        # resumable instead of ending ``failed``.
+        # The deployment refuses this session's workspace. That is not a failure of the session: its workspace is intact
+        # and usable once moved, so the turn fails and the session stays resumable instead of ending ``failed``.
         return await pause_session_for_refused_workspace(session_storage, session_id, refused)
     except ProfileUnusable as unusable:
-        # The person this turn runs as may not use its model profile: the turn fails, the session stays resumable (park kept).
+        # The person this turn runs as may not use its model profile: the turn fails, the session stays resumable (park
+        # kept).
         return await pause_session_for_unusable_profile(session_storage, deps.workspace_io, flipped, unusable, event_bus=deps.event_bus)
     except Exception as build_error:
         if isinstance(build_error, RunRefused):
-            # The session's creator can no longer run it (G6-6; review of #853, N5): not a fault, so a warning without a traceback, and the
-            # transcript and the row say why (an ERROR record with a fixed message, ``last_turn_error``) before the session ends failed.
+            # The session's creator can no longer run it: not a fault, so a warning without a traceback, and the
+            # transcript and the row say why (an ERROR record with a fixed message, ``last_turn_error``) before the
+            # session ends failed.
             logger.warning("session %s does not run: %s; ending failed", session_id, build_error)
             await record_refused_run(session_storage, deps.workspace_io, flipped, event_bus=deps.event_bus, refused=build_error)
         else:
@@ -355,26 +335,24 @@ async def run_one_session_turn(
                 "session %s failed to build executor; ending failed",
                 session_id,
             )
-            # The console draws the ERROR record, and a bare "The turn failed." names nothing: record the exception's own words, as a failure
-            # mid-turn does (``to_problem_details``: the message with credentials redacted, never a traceback).
+            # The console draws the ERROR record, and a bare "The turn failed." names nothing: record the exception's
+            # own words, as a failure mid-turn does (``to_problem_details``: the message with credentials redacted,
+            # never a traceback).
             problem = to_problem_details(build_error)
             await record_turn_refusal(
                 session_storage, deps.workspace_io, flipped, event_bus=deps.event_bus,
                 message=f"The turn could not start: {problem.title}: {problem.detail}", code="executor_build_failed",
             )
-        # Serialize the terminal transition + interrupt-flag clear against
-        # a concurrent resume/pause/cancel/interrupt API call (T0432-style
-        # lost update; see primer.session.mutation_lock).
+        # Serialize the terminal transition + interrupt-flag clear against a concurrent resume/pause/cancel/interrupt
+        # API call (lost update; see primer.session.mutation_lock).
         async with session_lifecycle_lock().acquire(session_id):
             await _transition_session_status(
                 session_storage,
                 session,
                 new_status=SessionStatus.ENDED,
                 ended_reason="failed",
-                # 01a06cbc: no executor was ever built (that's what just
-                # raised), so the AgentSession-slot mirror has nothing to
-                # unwrap via .session -- workspace_registry lets it fall
-                # back to loading the slot independently instead.
+                # No executor was ever built (that's what just raised), so the AgentSession-slot mirror has nothing to
+                # unwrap via .session -- workspace_registry lets it fall back to loading the slot independently instead.
                 workspace_registry=deps.workspace_registry,
             )
             await _clear_interrupt_requested(session_storage, session_id)
@@ -400,12 +378,13 @@ async def run_one_session_turn(
         # the per-session (session_id, seq) sequence monotonically instead of
         # restarting at seq=1 and colliding with prior turns / USER_INPUT rows.
         start_seq=seed_seq,
-        # Leases seqs on the row while the turn runs, so a record another writer reserves meanwhile cannot repeat one of ours.
+        # Leases seqs on the row while the turn runs, so a record another writer reserves meanwhile cannot repeat one of
+        # ours.
         lease=session_storage,
     )
-    # Bounded: the production turn log writes over the same workspace connection as the message log, so on a dead connection every
-    # entry (and its first-append bootstrap read) would hold the turn's exits, the park arms' first statement among them. The first
-    # one that misses the best-effort bound breaks it; the rest are skipped at once.
+    # Bounded: the production turn log writes over the same workspace connection as the message log, so on a dead
+    # connection every entry (and its first-append bootstrap read) would hold the turn's exits, the park arms' first
+    # statement among them. The first one that misses the best-effort bound breaks it; the rest are skipped at once.
     turn_log = BoundedTurnLogWriter(
         deps.turn_log_writer_factory(deps.workspace_io, session_id), timeout_s=_BEST_EFFORT_IO_TIMEOUT_S,
     )
@@ -425,13 +404,10 @@ async def run_one_session_turn(
             storage_provider=deps.storage_provider,
             workspace_id=session.workspace_id,
             session_id=session_id,
-            # The identity this turn RUNS as, the run principal's own rule
-            # (``session_run_principal``): ``turn_person``, else the creator
-            # the row carries. A session created with its opening instruction
-            # (auto_start) has no ``turn_person`` yet, and its first turn runs
-            # as ``initiated_by``; comparing a queued row's ``by`` against the
-            # bare column would hold every message of the session's own
-            # creator out of the turn that runs as them.
+            # The identity this turn RUNS as (``session_run_principal``): ``turn_person``, else the row's creator. An
+            # auto_start session has no ``turn_person`` yet and its first turn runs as ``initiated_by``; comparing a
+            # queued row's ``by`` with the bare column would hold the creator's messages out of the turn that runs as
+            # them.
             turn_person=session.turn_person or session.initiated_by,
             event_log=writer,
         ))
@@ -484,16 +460,13 @@ async def run_one_session_turn(
         seq=0, ts=_now(), turn_no=session.turn_no, phase=_agent_phase,
     ))
 
-    # Intentionally no start acknowledgement here. Per-session channel threads are created LAZILY: the first eager post
-    # to a workspace's reply binding is what GET-OR-CREATES the Discord/Slack per-session thread, so posting a "started"
-    # ack on turn 0 of EVERY session that happens to run in a binding-bearing workspace opened an empty thread the
-    # session never used. There is no per-session channel-origin marker to gate on, so the start ack is dropped
-    # entirely. A thread now forms only on the first REAL outbound signal: a gate forward / inform (post_prompt) or a
-    # non-empty final result.
+    # No "started" ack on purpose: a session's channel thread is created LAZILY by the first post to the workspace's
+    # reply binding, so an ack opened an empty thread for every session that never used one. A thread forms on the first
+    # real outbound signal (a gate forward or inform, or a non-empty final result).
 
     cancel_requested = False
-    # The cancellations this task already carried when the turn began (an outer scope may have absorbed one without uncancel()):
-    # a hard Cancel absorbed below consumes only what arrived after.
+    # The cancellations this task already carried when the turn began (an outer scope may have absorbed one without
+    # uncancel()): a hard Cancel absorbed below consumes only what arrived after.
     _task_now = asyncio.current_task()
     _entered_cancelling = _task_now.cancelling() if _task_now is not None else 0
 
@@ -560,13 +533,10 @@ async def run_one_session_turn(
     if delta_buffer is not None:
         await delta_buffer.start()
 
-    # The failure exit of the turn below: an ERROR record, ENDED/failed, the terminal publish and the checkpoint hooks.
-    # Shared by the catch-all ``except Exception`` and the park arms, whose own TurnInvariantError is raised inside an
-    # except handler the catch-all never sees. Output the model had already streamed is still only in the coalesce
-    # buffers when a turn ends without reaching a tool call or Done: it becomes a record at neither. A Stop or Cancel
-    # makes it durable (the finally below) and so does a FAILED turn (_end_turn_failed), ahead of the terminal record
-    # that explains why the answer ends there. Best effort and bounded: the appends can run the writer's age flush, and
-    # the terminal exit waits on this.
+    # The failure exit of the turn below (ERROR record, ENDED/failed, terminal publish, checkpoint hooks), shared by the
+    # catch-all and the park arms, whose TurnInvariantError is raised inside an except handler the catch-all never sees.
+    # Streamed output still in the coalesce buffers is made durable by a Stop or Cancel and by a FAILED turn, ahead of
+    # the terminal record; best effort and bounded, as the terminal exit waits on it.
     async def _make_partial_output_durable(what: str, then: str) -> None:
         try:
             async with asyncio.timeout(_BEST_EFFORT_IO_TIMEOUT_S):
@@ -638,30 +608,33 @@ async def run_one_session_turn(
                 session_id,
             )
         failure_code = _failure_code(exc)
-        # C-024: a transport failure of the model call leaves an interactive session RESTING (WAITING, no ended_reason); the row still says
-        # the turn failed (last_turn_error), so the next send continues the same invocation. A graph, trigger or webhook one-shot has no human
-        # to resume it (a resting one-shot would hold a parallelism="skip" gate shut forever), so it ends as before: a graph binding is
-        # autonomous whatever an explicit ``autonomous=False`` says.
+        # A transport failure of the model call leaves an interactive session RESTING (WAITING, no ended_reason); the
+        # row still says the turn failed (last_turn_error), so the next send continues the same invocation. A graph,
+        # trigger or webhook one-shot has no human to resume it (a resting one-shot would hold a parallelism="skip" gate
+        # shut forever), so it ends as before: a graph binding is autonomous whatever an explicit ``autonomous=False``
+        # says.
         may_rest = failure_code in _RESTING_FAILURE_CODES and not (
             isinstance(session.binding, GraphSessionBinding) or session_is_autonomous(session)
         )
         async with session_lifecycle_lock().acquire(session_id):
-            # Every record of the turn is on the row before its status moves: a wake on another process that sees the row ENDED reopens it at
-            # the next seq, so it must never read a last_seq the turn has already written past (audit G7-03, review H2).
+            # Every record of the turn is on the row before its status moves: a wake on another process that sees the
+            # row ENDED reopens it at the next seq, so it must never read a last_seq the turn has already written past.
             await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
-            # BEFORE the status moves: a reader that sees the row after the transition must see why (C-024).
+            # BEFORE the status moves: a reader that sees the row after the transition must see why.
             stamped = await _record_last_turn_error(session_storage, session_id, failure_code, session.binding_epoch)
-            # Without its stamp a rested first-turn failure has every mark of a session that never started, so it ends. A Cancel that lands
-            # (on any process: the lock above is this one's) is not lost either: the rest is a conditional write that refuses a row with
-            # ``cancel_requested`` set, and then the session ends, as the clean-completion arm ends one.
+            # Without its stamp a rested first-turn failure has every mark of a session that never started, so it ends.
+            # A Cancel that lands (on any process: the lock above is this one's) is not lost either: the rest is a
+            # conditional write that refuses a row with ``cancel_requested`` set, and then the session ends, as the
+            # clean-completion arm ends one.
             rested = (
                 await _rest_session(session_storage, session, expected_epoch=session.binding_epoch) if may_rest and stamped else None
             )
             if rested is not None:
-                # WAITING, or PAUSED when a pause landed while the turn ran (ticket 01a16d9f).
+                # WAITING, or PAUSED when a pause landed while the turn ran.
                 written = _TerminalWrite(True, rested, None)
-                # The executor ended the on-disk slot when the turn failed. The row now says the session is alive, so the slot must too, or the
-                # next send (or a trigger's append, or the follow-up realized below) meets an ENDED slot and is refused.
+                # The executor ended the on-disk slot when the turn failed. The row now says the session is alive, so
+                # the slot must too, or the next send (or a trigger's append, or the follow-up realized below) meets an
+                # ENDED slot and is refused.
                 await _reopen_agent_session_slot(executor)
             else:
                 written = await _transition_session_status(
@@ -669,24 +642,22 @@ async def run_one_session_turn(
                     session,
                     new_status=SessionStatus.ENDED,
                     ended_reason="failed",
-                    # 01a070d6: a TurnStreamFailure means the LLM stream itself
-                    # is why the turn failed - ended_detail_code always resolves
-                    # to something usable (a real classifier code, or its own
-                    # fallback), so monitoring can tell "the LLM was
-                    # unreachable" apart from "some other internal error"
-                    # instead of both reading as an undifferentiated "failed".
+                    # A TurnStreamFailure means the LLM stream itself is why the turn failed - ended_detail_code always
+                    # resolves to something usable (a real classifier code, or its own fallback), so monitoring can tell
+                    # "the LLM was unreachable" apart from "some other internal error" instead of both reading as an
+                    # undifferentiated "failed".
                     ended_detail=exc.ended_detail_code if isinstance(exc, _NamesWhyItEndedTheTurn) else None,
                     executor=executor,
                     expected_epoch=session.binding_epoch,
                 )
             await _clear_interrupt_requested(session_storage, session_id)
             await _advance_drain_cursor(session_storage, session_id)
-            # Last: a wake that sees the turn idle finds every record of it on the row, and the drain below realizes the queue head into an
-            # idle turn, as every other wake does (audit G7-03).
+            # Last: a wake that sees the turn idle finds every record of it on the row, and the drain below realizes the
+            # queue head into an idle turn, as every other wake does.
             await _clear_turn_running(session_storage, session_id)
-        # Every failed turn is announced, ended or resting: ``session.ended`` is only for an ended one, and a session that rests after a
-        # transport failure would otherwise fail without a word on the event log (C-024). First, so a consumer that reacts to
-        # ``session.ended`` already has the failure that ended it.
+        # Every failed turn is announced, ended or resting: ``session.ended`` is only for an ended one, and a session
+        # that rests after a transport failure would otherwise fail without a word on the event log. First, so a
+        # consumer that reacts to ``session.ended`` already has the failure that ended it.
         await _event_recorder(deps).emit(
             "session.turn_failed",
             workspace_id=session.workspace_id,
@@ -702,23 +673,21 @@ async def run_one_session_turn(
         _observe_turn(session, "failed", _turn_started_at)
         return ReleaseOutcome(success=False, drop_lease=True)
 
-    # Held so the finally below can explicitly aclose() it on every exit path (break, exception, or normal exhaustion -
-    # aclose() on an already-finished generator is a no-op). A bare `break` alone leaves the generator suspended
-    # mid-yield; for a graph session that generator is `_run_superstep_loop`, whose own node-task-cancellation cleanup
-    # lives in ITS `finally`, reached only once this generator is actually closed.
+    # Held so the finally below can aclose() it on every exit path: a bare ``break`` leaves the generator suspended, and
+    # a graph's node-task cleanup runs only once it is closed.
     #
-    # The turn's structured-output schema (AG-M3): the one-turn override the running flip consumed, else the session's;
-    # with neither the agent executor falls back to its agent's own. A graph executor takes none (each agent node
-    # carries its own), and an executor is handed the argument only when there is a schema.
+    # The turn's structured-output schema: the one-turn override the running flip consumed, else the session's; with
+    # neither, the agent's own. A graph executor takes none, and the argument is passed only when there is a schema.
     response_format = None if isinstance(session.binding, GraphSessionBinding) else effective_response_format(session)
     turn_events = executor.invoke([], **({"response_format": response_format} if response_format is not None else {}))
-    # Set where the stream falls through to the cancelled or the clean-completion exit below: those exits flip the turn back to idle
-    # themselves, as the LAST write of their terminal block, so the finally leaves it to them (audit G7-03, see _clear_turn_running).
+    # Set where the stream falls through to the cancelled or the clean-completion exit below: those exits flip the turn
+    # back to idle themselves, as the LAST write of their terminal block, so the finally leaves it to them (see
+    # _clear_turn_running).
     terminal_block_clears_running = False
-    # A Cancel this turn does NOT land (a lost lease, or a drain timeout on a row that carries no user Cancel) re-raises out of the
-    # except below; the finally must not flip turn_status to idle on its way out: on a lost lease the row may already be a peer's, and
-    # this stale turn's idle write would stomp the new owner's own "running" stamp (review 2026-11-23, 1.9); on a drain cut the row must
-    # stay exactly as it is so the next claim re-runs the turn, as a crash leaves it (review 2026-11-23, 1.1).
+    # A Cancel this turn does NOT land (a lost lease, or a drain timeout on a row that carries no user Cancel) re-raises
+    # out of the except below, and the finally must not flip turn_status to idle: on a lost lease the row may be a
+    # peer's, whose "running" stamp this stale write would stomp; on a drain cut it must stay as it is so the next claim
+    # re-runs the turn, as after a crash.
     unlanded_cancel = False
     try:
         async for event in turn_events:
@@ -836,12 +805,9 @@ async def run_one_session_turn(
         timeout = yielded.timeout if yielded.timeout is not None else 3600.0
         parked_until = parked_at + timedelta(seconds=timeout)
 
-        # The durable TOOL_CALL SessionMessageRecord this park will answer was minted with the SCOPED id, not
-        # park.tool_call_id (the raw provider id LLM-context reconstruction needs). coalesce_state processed this call's
-        # ToolCallEnd earlier in the same async-for loop above, and no _ExecutorToolResult ever popped the mapping since
-        # this call yielded instead of returning - so the scoped id is still sitting in scoped_call_ids right now. Stash
-        # it so the resume coordinator can pair the eventual TOOL_RESULT display record correctly instead of falling
-        # back to the raw id.
+        # The TOOL_CALL record this park will answer has the SCOPED id, not ``park.tool_call_id`` (the provider's, which
+        # history reconstruction needs). The call yielded, so its id is still in ``scoped_call_ids``: stash it so the
+        # resume coordinator pairs the TOOL_RESULT record with it.
         scoped_tool_call_id = coalesce_state.scoped_call_ids.get(
             (None, park.tool_call_id)
         )
@@ -883,12 +849,10 @@ async def run_one_session_turn(
         # drain needs to avoid re-minting colliding ids. {}/None for an agent-bound park.
         node_tool_call_seq = stash_graph_scoped_ids(graph_checkpoint, coalesce_state)
 
-        # A co-pending tool_wait batch (one or more graph nodes independently dispatched claims in the SAME superstep as
-        # this gate) rides along in graph_checkpoint - materialize its ToolCallTask rows here, exactly like the pure
-        # except-ToolWaitPark branch below does, and extend this park's OWN event_keys so
-        # durably_mark_session_resumable's multi-event accumulation recognizes each batch's wake key too. A no-op for an
-        # agent-bound park or a graph park with no co-pending tool_wait. A deterministic bookkeeping break here ends the
-        # turn failed (a retry would hit it again); the turn log is closed only after this.
+        # A co-pending tool_wait batch (graph nodes that dispatched claims in this gate's superstep) is in the
+        # checkpoint: write its ToolCallTask rows here, as the ``except ToolWaitPark`` branch does, and add each batch's
+        # wake key to this park's ``event_keys``. A no-op otherwise. A bookkeeping break ends the turn failed (a retry
+        # would hit it again); the turn log closes only after this.
         try:
             extra_wake_keys = await materialize_pending_tool_wait_rows(
                 deps.storage_provider, deps.claim_engine, session.id, session.turn_no,
@@ -900,11 +864,10 @@ async def run_one_session_turn(
             return await _end_turn_failed(exc)
         await turn_log.aclose()
 
-        # Forward the prompt to every channel associated with this session's workspace (ask_user / tool_approval gates).
-        # Only once the co-pending batch above is materialized: a TurnInvariantError there ends the session, and an
-        # ENDED session must not have asked a human anything. Awaited so delivery is attempted before the lease drops;
-        # the fan-out is BEST EFFORT: _dispatch_to_channels never raises and no-ops when no dispatcher is wired.
-        # Function-local import mirrors the ParkedState import above to avoid the worker->dispatch circular import.
+        # Forward the prompt to the workspace's channels (ask_user / tool_approval gates), only after the co-pending
+        # batch is written: a TurnInvariantError there ends the session, and an ENDED session must not have asked a
+        # human. Awaited before the lease drops, and best effort: _dispatch_to_channels never raises. Imported here to
+        # avoid the worker -> dispatch cycle.
         from primer.worker.yield_runtime import dispatch_park_prompts
 
         graph_checkpoint = getattr(park, "graph_checkpoint", None)
@@ -956,8 +919,8 @@ async def run_one_session_turn(
             # The round the park left (see above): the resume answers every call of it.
             **parked_round.stored_fields(),
             remaining_scoped_call_ids=remaining_scoped_call_ids,
-            # The turn's queued soft-compaction edits and live numbering (review P1): the
-            # resume's fresh executor restores them before its commit writes the records.
+            # The turn's queued soft-compaction edits and live numbering: the resume's fresh executor restores them
+            # before its commit writes the records.
             soft_state=_soft_park_state(executor),
         )
 
@@ -987,7 +950,7 @@ async def run_one_session_turn(
         async with session_lifecycle_lock().acquire(session_id):
             await _clear_interrupt_requested(session_storage, session_id)
             await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
-            # LAST, after every durable write of the park (ticket 01a10b54-3212).
+            # LAST, after every durable write of the park.
             await _stash_pending_park(session_storage, session_id, session.turn_no, park_request)
 
         # The park is committed. The turn's messages are durable (the parked
@@ -1002,12 +965,9 @@ async def run_one_session_turn(
         return ReleaseOutcome(success=True, drop_lease=True, park=park_request)
 
     except ToolWaitPark as tool_wait:
-        # 5b. Tool-wait batch park - this turn's tool-call batch becomes independently-claimable ToolCallTask rows
-        # instead of running them in-process. Mirrors the YieldToWorker branch above at BATCH granularity: write the
-        # turn-log + "waiting" phase signal, persist one ToolCallTask row per outstanding/notifying call, write the
-        # tool_wait-shaped parked_state, and return a park outcome. No channel dispatch here - a tool_wait park is not a
-        # human-facing gate itself (an individual task going GATED later is handled by ToolCallClaimAdapter.on_release,
-        # task-granular, not here).
+        # 5b. Tool-wait batch park: the turn's tool calls become claimable ToolCallTask rows (one per outstanding or
+        # notifying call) with a tool_wait ``parked_state``, like the YieldToWorker branch above. No channel dispatch: a
+        # task that goes GATED later is handled by ToolCallClaimAdapter.on_release.
         from primer.model.tool_call_task import (
             ToolCallTask,
             ToolCallTaskState,
@@ -1155,12 +1115,10 @@ async def run_one_session_turn(
                         ),
                         session_id=session_id,
                     )
-            # The FUNCTIONAL wake key, a pure function of a task id of the batch (see tool_wait_event_key). The batch's
-            # ids are stamped on every row as batch_task_ids (the key itself is not stored), so a terminal release can
-            # return a PostReleaseWake candidate whose factory hook re-reads the batch after commit and wakes only when
-            # every row is DONE or FAILED. Distinct from tool_wait.event_key (observability-only). A graph park keys on
-            # its first batch that parses; a park with no wake key at all is never written: it would have no
-            # parked_event_key, hence no timeout backstop either.
+            # The functional wake key, a pure function of a batch task id (tool_wait_event_key); ``tool_wait.event_key``
+            # is observability only. The ids are stamped on every row as ``batch_task_ids``, so a terminal release
+            # re-reads the batch after commit and wakes only when every row is DONE or FAILED. A graph park keys on its
+            # first batch that parses; one with no key is never written (it would have no timeout backstop).
             if graph_checkpoint is not None:
                 wake_key = per_node_wake_keys[0] if per_node_wake_keys else None
             else:
@@ -1187,7 +1145,7 @@ async def run_one_session_turn(
             started_at=_turn_started_at,
             graph_checkpoint=graph_checkpoint,
             node_tool_call_seq=node_tool_call_seq,
-            # The turn's queued soft-compaction edits and live numbering (review P1).
+            # The turn's queued soft-compaction edits and live numbering.
             soft_state=_soft_park_state(executor),
         )
 
@@ -1208,7 +1166,7 @@ async def run_one_session_turn(
         async with session_lifecycle_lock().acquire(session_id):
             # A Stop that landed on this turn stays on the row: it ends the round (no clear here).
             await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
-            # LAST, after every durable write of the park (ticket 01a10b54-3212).
+            # LAST, after every durable write of the park.
             await _stash_pending_park(session_storage, session_id, session.turn_no, park_request)
 
         # The park is committed. The turn's messages are durable (the parked
@@ -1223,18 +1181,10 @@ async def run_one_session_turn(
         return ReleaseOutcome(success=True, drop_lease=True, park=park_request)
 
     except asyncio.CancelledError as preempt:
-        # The pool hard-cancelled this task wherever it was awaiting. A user Cancel reaches a turn blocked in a long
-        # model call (one that never yields the event loop's cancel_event a look) this way, via ``_cancel_loop`` / the
-        # row reconciler's ``cancel_once``.
-        #
-        # Three things tell a user Cancel from the other causes of this exception, and only a Cancel is this turn's to
-        # land:
-        # * the REASON: a lost lease (``CANCEL_REASON_PREEMPTED``, from the heartbeat) means the session may belong to
-        #   another worker now, so this execution must not write to it on its way out. It propagates even when the row
-        #   is flagged. A drain timeout (``worker_drain_timeout``) differs: this worker still holds the lease, so a
-        #   flagged row is landed;* the ROW: ``cancel_requested`` set and the row not ended (a force-deleted row is
-        #   already ENDED, left to the delete);
-        # * a row that cannot be read decides nothing, and must not turn the cancellation into its own error.
+        # The pool hard-cancelled this task (a user Cancel: ``_cancel_loop`` / the reconciler's ``cancel_once``). Only a
+        # Cancel is this turn's to land. A lost lease (``CANCEL_REASON_PREEMPTED``) propagates even on a flagged row, as
+        # the session may belong to another worker; a drain timeout on a flagged row is landed. The row must have
+        # ``cancel_requested`` and not be ENDED, and an unreadable row decides nothing.
         if preempt.args[:1] == (CANCEL_REASON_PREEMPTED,):
             # A lost lease: the session may belong to another worker now. Mark the cancel unlanded so the finally does
             # not write idle over the row on the way out, then re-raise as before.
@@ -1254,13 +1204,10 @@ async def run_one_session_turn(
             # leaves it, re-runnable by the next claim - then re-raise.
             unlanded_cancel = True
             raise preempt
-        # Make the streamed-but-unrecorded output durable in the cleanup below, then take the one exit after it. The
-        # cancellation is consumed DELIBERATELY, down to what the task carried on entry, so that code which checks
-        # ``cancelling()`` afterwards does not read a cancel that was already handled as one still pending. A later
-        # preempt (a second ``cancel_once`` from the reconciler, the drain timeout) is absorbed by
-        # ``_finish_despite_cancel`` around the exit, which runs it as its own task. The exit's outcome is returned
-        # rather than the cancellation re-raised: a re-raise would drop it, the pool's convergence skips a row that is
-        # already ENDED, and ``on_release`` would write a terminal ERROR record.
+        # Make the streamed-but-unrecorded output durable in the cleanup below, then take the one exit. The cancel is
+        # consumed DELIBERATELY, down to what the task carried on entry, so later ``cancelling()`` checks do not see it;
+        # ``_finish_despite_cancel`` absorbs a later preempt. The outcome is returned, not re-raised: a re-raise would
+        # drop it, the pool's convergence skips an ENDED row and ``on_release`` would write a terminal ERROR record.
         cancel_requested = True
         terminal_block_clears_running = True
         if _task_now is not None:
@@ -1272,12 +1219,10 @@ async def run_one_session_turn(
         return await _end_turn_failed(exc)
 
     finally:
-        # 01a0692f: close the turn's event stream explicitly and first -
-        # a graph session's generator chain (_run_superstep_loop) cancels
-        # any still-in-flight fan-out node tasks in ITS OWN finally, which
-        # only runs once this aclose() actually reaches it. See turn_events'
-        # own comment above for why relying on implicit GC-driven closure
-        # instead would only delay that cleanup, not skip it.
+        # Close the turn's event stream explicitly and first - a graph session's generator chain (_run_superstep_loop)
+        # cancels any still-in-flight fan-out node tasks in ITS OWN finally, which only runs once this aclose() actually
+        # reaches it. See turn_events' own comment above for why relying on implicit GC-driven closure instead would
+        # only delay that cleanup, not skip it.
         try:
             await turn_events.aclose()
         except Exception:  # noqa: BLE001 - best-effort, never blocks release
@@ -1301,20 +1246,18 @@ async def run_one_session_turn(
             pass
         if delta_buffer is not None:
             await delta_buffer.aclose()
-        # Every exit that leaves from inside the try (a park, the failure exit, an exception) has done its terminal
-        # writes by now, so the turn goes back to "idle" here. The cancelled and the clean-completion exits fall through
-        # to below and do it themselves, last in their terminal blocks: a wake on another process that sees the row idle
-        # must find every record of the turn already on it, or its USER_INPUT repeats a seq the turn wrote and lands
-        # before the turn's terminal record. _clear_turn_running no-ops if turn_status isn't "running", so it can never
-        # stomp a fresh claim. Skipped entirely when the turn was cut by a non-user cancel (unlanded_cancel): on a lost
-        # lease the row may already be a peer's, and a drain cut must leave turn_status as a crash leaves it.
+        # Exits from inside the try have done their terminal writes, so the turn goes back to ``idle`` here; the
+        # cancelled and clean exits do it last in their own blocks, as a wake that sees ``idle`` must find every record
+        # of the turn on the row, or its USER_INPUT repeats a seq. ``_clear_turn_running`` only clears ``running``.
+        # Skipped on a non-user cancel: on a lost lease the row may be a peer's, and a drain cut must leave it as a
+        # crash does.
         if not terminal_block_clears_running and not unlanded_cancel:
             async with session_lifecycle_lock().acquire(session_id):
                 await _clear_turn_running(session_storage, session_id)
 
-    # The exits below flip the turn back to idle as the last write of their terminal block (see the finally above). Anything that raises
-    # before that block has run must not leave the row "running" for ever (no wake would arm it again): it is put back to idle on the way
-    # out, as the finally did for every exit before.
+    # The exits below flip the turn back to idle as the last write of their terminal block (see the finally above).
+    # Anything that raises before that block has run must not leave the row "running" for ever (no wake would arm it
+    # again): it is put back to idle on the way out, as the finally did for every exit before.
     try:
         # A Cancel that landed AFTER the stream's last event (the model's terminal event is in, the executor ended
         # normally) was never seen by the loops above. Left alone the turn would complete WAITING with cancel_requested
@@ -1334,14 +1277,9 @@ async def run_one_session_turn(
                 started_at=_turn_started_at,
             ))
 
-        # 6. Clean completion: an agent turn's DONE record is written by translate_stream_event; a GRAPH run's end
-        #    record (a node-less
-        # done, primer.session.graph_end) is appended here. Then flush, final tick, then transition the
-        # scheduler-visible row based on what the executor did.
-        #
-        # A graph run's stream ends with the End node's output: none of its records ends the graph's turn (they all
-        # carry a node_id), so the graph's own end is appended here, after everything the stream wrote and flushed with
-        # it, as the one terminal of the turn. An agent turn has none.
+        # 6. Clean completion. An agent turn's DONE record is written by translate_stream_event. A graph run's records
+        #    all carry a node_id, so none ends its turn: its node-less end record (``primer.session.graph_end``) is
+        #    appended here, after everything the stream wrote. Then flush, final tick and the row transition.
         last_done_reason = getattr(executor, "last_done_reason", None)
         await _flush_and_tick(deps, writer, session_id, graph_end_for(last_done_reason, executor))
 
@@ -1350,13 +1288,10 @@ async def run_one_session_turn(
             last_done_reason, agent_status,
             autonomous=session_is_autonomous(session),
         )
-        # _post_turn_status returns ended_reason "completed", "failed" or None (max_tokens / content_filter park the
-        # session in WAITING with no ended_reason). Only "failed" is a failure; a None reason means the turn ran to a
-        # clean stop the session can continue from, so it counts as completed.
-        #
-        # Serialize the terminal transition + interrupt-flag clear against a concurrent resume/pause/cancel/interrupt
-        # API call. A clean completion can still carry a stale interrupt_requested, so clear it here too - every
-        # terminal path must, or it leaks into a future turn and can downgrade a later genuine Cancel to a Stop.
+        # ``_post_turn_status`` gives ``completed``, ``failed`` or None; None (max_tokens, content_filter) rests WAITING
+        # and counts as completed. The terminal transition and interrupt-flag clear are serialised against
+        # resume/pause/cancel/interrupt calls, and every terminal path must clear ``interrupt_requested``, or a stale
+        # one downgrades a later Cancel to a Stop.
         late_cancel = False
         written: _TerminalWrite | None = None
         async with session_lifecycle_lock().acquire(session_id):
@@ -1370,8 +1305,8 @@ async def run_one_session_turn(
                 # relay), which re-decides and writes inside its own acquisition of this lock below.
                 late_cancel = True
             else:
-                # Every record of the turn is on the row before its status moves: a wake on another process that sees it ENDED reopens it at
-                # the next seq (audit G7-03, review H2).
+                # Every record of the turn is on the row before its status moves: a wake on another process that sees it
+                # ENDED reopens it at the next seq.
                 await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
                 written = await _transition_session_status(
                     session_storage,
@@ -1383,7 +1318,7 @@ async def run_one_session_turn(
                 )
                 await _clear_interrupt_requested(session_storage, session_id)
                 await _advance_drain_cursor(session_storage, session_id)
-                # Only now, with every record of the turn on the row, may a wake see the turn idle (audit G7-03 (c)).
+                # Only now, with every record of the turn on the row, may a wake see the turn idle.
                 await _clear_turn_running(session_storage, session_id)
                 # Last write of the block: present means the cursor already advanced. Not for a row another path
                 # ended meanwhile (the turn's own write was skipped).
@@ -1440,8 +1375,9 @@ async def run_one_session_turn(
         deps, session, written.status, written.ended_reason,
     )
     if ended_reason == "failed" and not overridden:
-        # A turn the clean arm ends ``failed`` (``Done(stop_reason="error")``, a failed graph run) is a failed turn too (C-024): announced like the
-        # exception exit's, with the stop reason as its code. It stamps no ``last_turn_error`` (only the exception exit does).
+        # A turn the clean arm ends ``failed`` (``Done(stop_reason="error")``, a failed graph run) is a failed turn too:
+        # announced like the exception exit's, with the stop reason as its code. It stamps no ``last_turn_error`` (only
+        # the exception exit does).
         await _event_recorder(deps).emit(
             "session.turn_failed",
             workspace_id=session.workspace_id,
@@ -1472,10 +1408,9 @@ async def run_one_session_turn(
     ))
     await turn_log.aclose()
 
-    # Final-result relay: on a clean finish, post the last-turn assistant
-    # text to the session's reply binding. A thread-mapped interactive
-    # session (crosscheck M4) relays after EVERY drained turn, not only at
-    # session end, because a channel conversation continues turn by turn.
+    # Final-result relay: on a clean finish, post the last-turn assistant text to the session's reply binding. A
+    # thread-mapped interactive session relays after EVERY drained turn, not only at session end, because a channel
+    # conversation continues turn by turn.
     relay_every_turn = bool(
         (session.metadata or {}).get(RELAY_EVERY_TURN_KEY)
     )
@@ -1586,12 +1521,9 @@ async def run_one_session_turn(
 
 async def _final_text_source(deps: SessionDispatchDeps, session: WorkspaceSession) -> Any:
     """What ``read_session_final_text`` reads ``messages.jsonl`` through: the session's REAL workspace.
-
-    ``deps.workspace_io`` is the pool's ``_WorkspaceIOShim``, a WRITE adapter (``append_message_line``): it has neither
-    ``read_lines`` nor ``read_file``, so the reader found nothing to read and returned None. The workspace the registry
-    resolves does (``read_file`` over its ``state_path``), the same object the trigger hold reads the final text
-    through. ``deps.workspace_io`` stays the fallback for a deployment without a registry (and for the test fakes that
-    expose ``read_lines``)."""
+    ``deps.workspace_io`` is a write-only shim (no ``read_lines``/``read_file``), so it is only the fallback with no
+    registry (and for test fakes with ``read_lines``).
+    """
     registry = deps.workspace_registry
     if registry is not None:
         try:
@@ -1628,10 +1560,10 @@ def _binding_ref(session: WorkspaceSession) -> str:
 def _observe_turn(
     session: WorkspaceSession, status: str, started_at: datetime,
 ) -> None:
-    """Record one turn against the S7 turn instruments.
+    """Record one turn against the turn instruments.
 
-    Boundary is run_one_session_turn: called once on each of the four
-    exits a started turn can take (parked, failed, cancelled, completed).
+    Boundary is run_one_session_turn: called once on each of the four exits a started turn can take (parked, failed,
+    cancelled, completed).
     """
     ref = _binding_ref(session)
     _metrics.turns_total.labels(ref, status).inc()
@@ -1640,27 +1572,14 @@ def _observe_turn(
     )
 
 
-# Maps the actual event_key prefixes emitted by the toolset / tool_manager / graph paths to the three turn-log
-# yield_kind enum values:
-#   primer/toolset/misc.py        "ask_user:<sid>:<tcid>"
-#   primer/agent/tool_manager.py  "tool_approval:<sid_or_chat>:<call.id>"
-#   primer/graph/base.py          approval-yield key (also tool_approval:)
-#   primer/toolset/misc.py        "timer:<sid>:<tcid>" (a graph node adds ":<node>" before the tcid)
-#   primer/toolset/workspaces.py  "watch:<sid>:<tcid>"
-#   primer/toolset/mcp.py         "mcp_task:<tsid>:<task_id>"
-#   primer/toolset/trigger.py     "trigger:<sid>:<tid>"
-# Order matches the most-specific prefix-first principle so "tool_approval:" doesn't accidentally match an earlier
-# shorter prefix.
+# The event_key prefixes that name the turn-log yield_kind. Order matters: the most specific prefix first, so
+# ``tool_approval:`` is not matched by a shorter one.
 _YIELD_KIND_PREFIXES = YIELD_KIND_PREFIXES
 
 
 def _classify_yield_kind(park: YieldToWorker) -> str:
-    """Map a YieldToWorker.event_key prefix to the turn-log yield_kind enum.
-
-    Returns "approval" for tool-approval yields, "ask_user" for the
-    ask_user tool, and "subscribe_to_trigger" for every other source
-    (timers, watch, mcp_task, trigger, ...) since they all subscribe to
-    an external event-bus key.
+    """Map a YieldToWorker.event_key prefix to the turn-log yield_kind: "approval", "ask_user", else
+    "subscribe_to_trigger".
     """
     key = park.yielded.event_key or ""
     for prefix, kind in _YIELD_KIND_PREFIXES:
@@ -1673,13 +1592,8 @@ def _make_scoped_call_resolver(
     coalesce_state: _CoalesceState,
 ) -> "Callable[[str], tuple[str, int]]":
     """Build the per-turn resolver the claim-based dispatch seam uses to turn a raw provider tool-call id into
-    ``(scoped_id, record_seq)``.
-
-    Two-step lookup against THIS turn's ``coalesce_state``: ``scoped_call_ids`` (raw id -> scoped id, minted at
-    ``ToolCallStart``) then ``tool_call_record_seq`` (scoped id -> the durable TOOL_CALL record's own seq, populated by
-    the append loop above right after the record is flushed). A miss on either means the ordering invariant the whole
-    design depends on - the TOOL_CALL record is durable BEFORE its scoped id is ever resolvable through this callable -
-    broke somewhere upstream. Raise loudly rather than silently degrading into a malformed ``ToolCallTask``.
+    ``(scoped_id, record_seq)``, from THIS turn's ``coalesce_state``. A miss means the TOOL_CALL record was not durable
+    before its scoped id resolved: raise loudly rather than build a malformed ``ToolCallTask``.
     """
     def _resolve(raw_call_id: str) -> tuple[str, int]:
         scoped_id = coalesce_state.scoped_call_ids.get((None, raw_call_id))
@@ -1714,12 +1628,8 @@ def _yielded_record(park: YieldToWorker) -> SessionMessageRecord:
 
 
 def _tool_wait_yielded_record(tool_wait: ToolWaitPark) -> SessionMessageRecord:
-    """Build a YIELDED SessionMessageRecord for a tool_wait batch park.
-
-    Batch-shaped counterpart to ``_yielded_record`` above: there is no
-    single ``tool_name``/``tool_call_id`` to report (the park spans N
-    independently-claimable tasks), so the payload carries the task id
-    lists instead.
+    """A YIELDED SessionMessageRecord for a tool_wait batch park: there is no single ``tool_name``/``tool_call_id``, so
+    the payload carries the task id lists.
     """
     return SessionMessageRecord(
         seq=1,
@@ -1741,22 +1651,19 @@ def _tool_wait_yielded_record(tool_wait: ToolWaitPark) -> SessionMessageRecord:
 _STOP_REASON = "operator_interrupt"
 _CANCEL_REASON = "operator_cancel"
 
-# How long the CANCELLED record may take to reach the workspace while the session's lifecycle lock is held.
-# A workspace whose runtime connection dropped (a common reason to press Stop) blocks the write until it
-# reconnects, which may be never, and every Cancel, Stop, steer, pause, resume and switch of the session
-# queues behind that lock. Long enough for a slow healthy write, short enough that the session is not wedged.
-# (The shared in-lock deadline, ``mutation_lock.IN_LOCK_IO_TIMEOUT_S``; this name is kept for the cancelled exit.)
+# How long the CANCELLED record may take while the lifecycle lock is held: a dropped workspace connection blocks a write
+# until it reconnects (maybe never), with every Cancel, Stop, steer, pause, resume and switch queued behind the lock.
+# The same value as ``mutation_lock.IN_LOCK_IO_TIMEOUT_S``.
 _CANCELLED_RECORD_WRITE_TIMEOUT_S = IN_LOCK_IO_TIMEOUT_S
 
 # The same bound for the ENDED transition's mirror onto the executor's on-disk slot (``session.json``), which
 # commits through the same runtime connection and runs inside the same lock on a Cancel.
 _SLOT_MIRROR_TIMEOUT_S = 10.0
 
-# The bound for the cancelled exit's best-effort workspace I/O OUTSIDE the lock (the output streamed before the Stop,
-# the turn-log entry, the turn log's close). Nothing else waits on those, but the terminal publish and the lease release
-# come after them. Shorter than the others so the whole exit adds up to _TERMINAL_EXIT_GRACE_S:
-# _CANCELLED_RECORD_WRITE_TIMEOUT_S + _SLOT_MIRROR_TIMEOUT_S under the lock, then two of these with NO margin, so a step
-# that is merely slow lets the grace cancel the tail; what that skips is only what comes after the terminal publish.
+# Bound for the cancelled exit's best-effort workspace I/O OUTSIDE the lock (the streamed output, turn-log entry and
+# close), which the terminal publish and lease release follow. The exit totals _TERMINAL_EXIT_GRACE_S (record + mirror
+# under the lock, then two of these) with NO margin, so a slow step lets the grace cancel the tail: only what follows
+# the publish.
 _BEST_EFFORT_IO_TIMEOUT_S = 5.0
 
 # The bound for the final-result post to the session's channel, which also runs before the lease release (see
@@ -1774,22 +1681,9 @@ _TERMINAL_EXIT_GRACE_S = 30.0
 async def _finish_despite_cancel(exit_coro: "Awaitable[ReleaseOutcome]") -> ReleaseOutcome:
     """Run a turn's terminal exit to completion even if the task awaiting it is cancelled meanwhile.
 
-    The worker pool delivers a Cancel two ways: the cooperative signal this turn watches, and a HARD preempt that
-    cancels the whole task wherever it is. The Cancel route KEEPS the lease of a RUNNING session (it flags the row,
-    publishes the key and sends the NOTIFY), so the hard path of a Cancel is ``_cancel_loop``'s and the row reconciler's
-    ``cancel_once``. The heartbeat's lost-lease verdict (``scope.cancel("preempted")``) comes from a force-delete, which
-    drops the lease, or from a lease that was really stolen or expired; and the drain timeout cancels unconditionally.
-    By the time a turn is in its cancelled exit it has already decided to end, and the exit IS the convergence the hard
-    preempt asks for. Cut mid-way, the exit would leave the row unended.
-
-    So this wrapper runs the exit in its OWN task (immune to the caller's cancel), consumes exactly the cancellations
-    that arrived while it ran, and returns the exit's outcome; a caller that is cancelled again mid-way gets the same
-    absorbed behaviour, one level up.
-
-    The absorbed cancellations must not be dropped on the floor: each is uncancel()led so the caller's own cancellation
-    accounting is honest, and the outcome is returned unchanged. A hard preempt of a LOST lease is NOT absorbed here:
-    ``_land_cancelled_turn`` has already decided from the row whether this turn lands anything, and a row another worker
-    now owns is left to that worker.
+    The exit runs in its OWN task; each cancel that arrives meanwhile is absorbed and ``uncancel``led and the exit's
+    outcome returned, as a cut exit would leave the row unended. A hard preempt of a LOST lease is NOT absorbed here:
+    ``_land_cancelled_turn`` has already decided from the row, and a row another worker owns is left to it.
     """
     task = asyncio.ensure_future(exit_coro)
     loop = asyncio.get_running_loop()
@@ -1858,41 +1752,26 @@ async def _land_cancelled_turn(
     turn_log: Any,
     started_at: datetime,
 ) -> ReleaseOutcome:
-    """The ONE exit of a cancelled turn: a Stop (the session stays alive) or a Cancel (it ends).
+    """The ONE exit of a cancelled turn that ran: a Stop (the session stays alive) or a Cancel (it ends).
 
-    Both the cancel arm and the arm that lands a Cancel found after the stream's last event come here, so they cannot
-    drift apart again.
-
-    Stop-versus-Cancel is decided from the row INSIDE the lifecycle lock, and the CANCELLED record is written there too,
-    after the decision and before the status transition. The Cancel route takes the same lock, so a Cancel that lands
-    between the turn noticing the signal and this lock is seen. That lock is process-local (see
-    ``primer.session.mutation_lock``): it serializes a worker and an API handler that share a process, and not one on
-    another host, where only the committed flag this read sees is shared. The late-cancel arm drops the lock after
-    finding the Cancel and takes it again here, so the row can change in between: this re-reads and decides again, and a
-    row that is already ENDED, or gone (a force-delete), is left alone (no record, no overwrite; the slot is mirrored
-    with the row's own reason when it accepts one) while the terminal event and the release still happen. Not every
-    cancelled turn comes through here: a turn whose Cancel was already on the row when it was claimed never runs and
-    takes :func:`_end_cancelled_at_claim`. A Cancel ALWAYS sets ``cancel_requested`` before it publishes, so that flag
-    alone separates the two: not set means a Stop. ``interrupt_requested`` is deliberately NOT read: a human steer that
-    lands mid-turn flips ``turn_status`` to claimable and ``wake_session`` then clears it, which turned a Stop into a
-    hard End for exactly the user who pressed Stop and then typed. The record is written before the transition so a
-    reader that sees the new status finds the record that explains it, and its ``reason`` follows the decision.
+    Decided from the row INSIDE the lifecycle lock (process-local), where the CANCELLED record is also written, before
+    the status transition. A Cancel ALWAYS sets ``cancel_requested`` before it publishes, so that flag alone separates
+    the two; ``interrupt_requested`` is deliberately NOT read (``wake_session`` clears it on a mid-turn steer, which
+    would turn a Stop into a hard End). A row already ENDED or gone is left alone (no record, no overwrite), while the
+    terminal event and release still happen.
     """
     session_id = session.id
     session_storage = deps.storage_provider.get_storage(WorkspaceSession)
-    # Serialize the terminal transition + interrupt-flag clear against a concurrent resume/pause/cancel/
-    # interrupt API call (T0432-style lost update; see primer.session.mutation_lock). The flag is cleared on
-    # BOTH branches so one that lost the decision (a Cancel won) cannot persist into a future turn either.
+    # Serialize the terminal transition + interrupt-flag clear against a concurrent resume/pause/cancel/ interrupt API
+    # call (lost update; see primer.session.mutation_lock). The flag is cleared on BOTH branches so one that lost the
+    # decision (a Cancel won) cannot persist into a future turn either.
     async with session_lifecycle_lock().acquire(session_id):
         fresh = await session_storage.get(session_id)
         if fresh is None or fresh.status == SessionStatus.ENDED:
-            # The row's fate was decided while this turn ran: a force-delete flagged it, wrote ENDED/force_deleted and
-            # is removing the row and its on-disk slot, or the row is already gone. Leave it alone: no CANCELLED record
-            # (it would recreate a transcript in the workspace of a deleted session), no overwrite of the reason. The
-            # slot follows the row's own reason, as in the terminal write's skip; a force-deleted row gets no mirror
-            # (the delete is removing the slot, and the reason is not one the slot accepts), nor does a row that is
-            # gone. The rest of the exit still runs so the terminal event (the webhook hold waits on it) and the lease
-            # release are not lost.
+            # The row's fate was decided while this turn ran (a force-delete, or it is already gone): leave it alone. No
+            # CANCELLED record (it would recreate a deleted session's transcript) and no overwrite. The slot follows the
+            # row's own reason; a force-deleted or gone row gets no mirror. The terminal event and lease release still
+            # run.
             logger.info(
                 "session %s: the row is %s; the cancelled exit leaves it as it is",
                 session_id, "gone" if fresh is None else f"already ENDED ({fresh.ended_reason})",
@@ -1904,8 +1783,8 @@ async def _land_cancelled_turn(
                 ended_reason = "force_deleted"
             else:
                 ended_reason = fresh.ended_reason
-                # The status stays the row's, but the seqs the writer numbered are the turn's: a later reopen or release marker
-                # must start after them (AG-L2).
+                # The status stays the row's, but the seqs the writer numbered are the turn's: a later reopen or release
+                # marker must start after them.
                 await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
                 await _mirror_ended_row_onto_slot(session, fresh, executor=executor, workspace_registry=None)
                 await _clear_turn_running(session_storage, session_id)
@@ -1917,8 +1796,8 @@ async def _land_cancelled_turn(
                 new_status, ended_reason = _interrupt_post_status()
             else:
                 new_status, ended_reason = SessionStatus.ENDED, "cancelled"
-            # The CANCELLED record and every other record of the turn are on the row before its status moves: a wake on another process that
-            # sees it ENDED reopens it at the next seq (audit G7-03, review H2: "Cancel, then type straight away").
+            # The CANCELLED record and every other record of the turn are on the row before its status moves: a wake on
+            # another process that sees it ENDED reopens it at the next seq ("Cancel, then type straight away").
             await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
             written = await _transition_session_status(
                 session_storage,
@@ -1934,8 +1813,8 @@ async def _land_cancelled_turn(
             new_status, ended_reason = written.status, written.ended_reason
             await _clear_interrupt_requested(session_storage, session_id)
             await _advance_drain_cursor(session_storage, session_id)
-            # Only now, with the CANCELLED record and every other record of the turn on the row, may a wake see the turn idle (audit
-            # G7-03 (c)).
+            # Only now, with the CANCELLED record and every other record of the turn on the row, may a wake see the turn
+            # idle.
             await _clear_turn_running(session_storage, session_id)
             # Last write of the block: present means the cursor already advanced. Not for a row another path
             # ended meanwhile (the turn's own write was skipped), as in the early branch above.
@@ -1956,13 +1835,9 @@ async def _land_cancelled_turn(
 
 
 async def _end_cancelled_at_claim(deps: "SessionDispatchDeps", session_storage: Any, session_id: str) -> ReleaseOutcome:
-    """A Cancel already on the row when the turn is claimed: the session ends cancelled without running a turn (AG-L1).
-
-    The steps of the cancelled exit that apply to a turn that never ran, under the lifecycle lock and decided from a row
-    read inside it: a seq reserved on the row, ONE field-scoped ``patch_if`` fenced on the row not being ENDED, and only
-    when that write landed the CANCELLED record at the reserved seq, the drain cursor, the tick and the terminal
-    announcement (so an end that lost a race to another worker announces nothing and adds no second record). This is
-    also a crash-recovery path (the flag carried over from a process that died mid-turn), so ``turn_status`` goes back
+    """A Cancel already on the row at claim: the session ends cancelled without running a turn. Under the lifecycle
+    lock, from a row read inside it: reserve a seq, ONE ``patch_if`` fenced on not ENDED, and only if it landed the
+    CANCELLED record, drain cursor, tick and terminal announcement. Also a crash-recovery path, so ``turn_status`` goes
     to idle whatever it says.
     """
     seq = None
@@ -2014,8 +1889,9 @@ async def _end_cancelled_at_claim(deps: "SessionDispatchDeps", session_storage: 
 
 
 async def land_stopped_round(deps: "SessionDispatchDeps", session: "WorkspaceSession") -> ReleaseOutcome:
-    """A Stop of a round of jobs, once its jobs are ended and their results given to the turn: the CANCELLED record, and the
-    session waits for input as after a Stop of a turn. The release clears the park and counts the turn."""
+    """A Stop of a round of jobs, once its jobs are ended and their results given to the turn: the CANCELLED record, and
+    the session waits for input as after a Stop of a turn. The release clears the park and counts the turn.
+    """
     from primer.model.external_tool import ExternalToolCall
     from primer.session.external_tools import cancel_pending_external
 
@@ -2063,16 +1939,10 @@ async def land_stopped_round(deps: "SessionDispatchDeps", session: "WorkspaceSes
 async def _cancel_the_stopped_external_call(
     deps: "SessionDispatchDeps", session: "WorkspaceSession", executor: Any,
 ) -> None:
-    """Cancel the pending ``ExternalToolCall`` row of an ``external_tool`` call that a Stop ended instead of parking.
-
-    That is a park the Stop ended (``executor.stopped_park``), or a call of an invoker-supplied tool that the Stop
-    cancelled or abandoned before it reached its yield (``executor.stopped_calls``).
-
-    The invoker-supplied tool provider writes the row BEFORE it yields (``primer/agent/external_tools.py``), and a turn
-    that ends instead of parking would leave it listed as pending (``GET .../external_tools/pending``, the global list)
-    and answerable only with a 409 (an answer needs a parked row). The cancel, delete, restart and steer routes cancel
-    such rows with the same call. Row-side only: there is no park to wake. It runs just BEFORE the terminal publish
-    (outside the lifecycle lock).
+    """Cancel the pending ``ExternalToolCall`` row of an external tool call that a Stop ended instead of parking
+    (``executor.stopped_park`` or ``executor.stopped_calls``). The provider writes the row BEFORE it yields, so it would
+    stay listed as pending and answerable only with a 409. Row-side only, just BEFORE the terminal publish, outside the
+    lifecycle lock.
     """
     from primer.agent.external_tools import external_event_key, is_external_tool_name
 
@@ -2124,9 +1994,10 @@ async def _best_effort_io(what: str, session_id: str, work: "Awaitable[Any]") ->
 async def _row_holds_a_cancel(session_storage: Any, session_id: str) -> bool:
     """True when the row says a user Cancel is pending: ``cancel_requested`` set and the row not ended.
 
-    The same test as the pool's preempt convergence. A row that is already ENDED (a force-delete wrote ENDED/``force_deleted`` and
-    is removing it) or gone is not a Cancel to land: ``_land_cancelled_turn`` would leave it alone, and the pool's convergence
-    skips it."""
+    The same test as the pool's preempt convergence. A row that is already ENDED (a force-delete wrote
+    ENDED/``force_deleted`` and is removing it) or gone is not a Cancel to land: ``_land_cancelled_turn`` would leave it
+    alone, and the pool's convergence skips it.
+    """
     row = await session_storage.get(session_id)
     return row is not None and bool(row.cancel_requested) and row.status != SessionStatus.ENDED
 
@@ -2135,16 +2006,10 @@ async def _flush_and_tick(
     deps: "SessionDispatchDeps", writer: "WorkspaceMessageWriter", session_id: str,
     record: "SessionMessageRecord | None" = None,
 ) -> int:
-    """Make everything the writer holds durable, THEN tell the tap how far the log now goes. Returns that seq.
-
-    ``record`` is appended first, UNDER THE SAME CATCH as the flush: a park arm's own record (YIELDED, tool_wait) is
-    appended inside an ``except YieldToWorker`` / ``except ToolWaitPark`` handler, where nothing catches a sibling
-    error, and that append runs the writer's age flush, so it is the call that meets a dead batch. A park whose record
-    is lost still parks: the row's park columns are what wake it.
-
-    The tap reads the durable log when a ``session:{sid}:tick`` wakes it and has no reason to look again before the next
-    one. The per-record tick right after ``append`` goes out while the record is still in the writer's buffer; this tick
-    goes out only after the flush, so a tap woken by it sees the record.
+    """Make everything the writer holds durable, THEN tick the tap, which reads the durable log only when a tick wakes
+    it; returns that seq. ``record`` is appended first UNDER THE SAME CATCH as the flush: a park arm appends it inside
+    an except handler that catches nothing, and the append can meet a dead batch. A park whose record is lost still
+    parks.
     """
     try:
         if record is not None:
@@ -2163,13 +2028,9 @@ async def _flush_and_tick(
 async def _write_cancelled_record(
     writer: "WorkspaceMessageWriter", session_id: str, reason: str,
 ) -> int | None:
-    """Write the CANCELLED record, bounded, for a caller that holds the session's lifecycle lock.
-
-    Returns the record's seq, or ``None`` when the workspace did not take the write within
-    ``_CANCELLED_RECORD_WRITE_TIMEOUT_S``. A record that is lost is logged and the exit carries on: the row's
-    status and ``ended_reason`` still say how the turn ended, and the alternative is a lock that every other
-    operation on the session queues behind for as long as the workspace stays unreachable. Any other failure
-    of the write is not swallowed. A cancellation of the caller is not a timeout and passes through.
+    """Write the CANCELLED record, bounded, for a caller holding the lifecycle lock; returns its seq, or None after
+    ``_CANCELLED_RECORD_WRITE_TIMEOUT_S``. A lost record is logged, as the row still says how the turn ended and an
+    unreachable workspace must not hold the lock. Other failures raise, and a cancel of the caller passes through.
     """
     try:
         async with asyncio.timeout(_CANCELLED_RECORD_WRITE_TIMEOUT_S):
@@ -2196,13 +2057,8 @@ def _cancelled_record(reason: str) -> SessionMessageRecord:
 
 
 async def _read_agent_session_status(executor) -> SessionStatus | None:
-    """Read the on-disk AgentSession's status after a clean turn.
-
-    The agent executor (see primer/agent/workspace_executor.py) sets
-    the AgentSession status as a side effect: ENDED on stop_reason=error,
-    WAITING when the assistant ends with a question, etc. The dispatch
-    propagates that decision to the scheduler-visible WorkspaceSession
-    row. Returns None if the executor doesn't expose ``.session.status()``.
+    """The on-disk AgentSession's status after a clean turn (the executor sets ENDED on stop_reason=error, WAITING on a
+    question). None if the executor has no ``.session.status()``.
     """
     inner = getattr(executor, "session", None)
     if inner is None:
@@ -2252,16 +2108,9 @@ def _post_turn_status(
     *,
     autonomous: bool = False,
 ) -> tuple[SessionStatus, str | None]:
-    """Decide the WorkspaceSession.status to write after a clean turn.
-
-    Precedence: a definitive AgentSession decision wins (the executor set ENDED on internal error, WAITING on a
-    user-input prompt heuristic, etc.). Otherwise fall back to the LLM's last stop reason. The default when neither is
-    informative is ENDED/completed.
-
-    With ``_CLEAN_TURN_RESTS_PARKED`` now on by default, a clean agent turn rests the session WAITING (served as
-    session_state="parked") instead of ENDING it. Sending a NEW message to a resting session resumes it in place
-    (``wake_session``'s existing ``_RESUMABLE`` set already includes WAITING); a genuinely ENDED session still reopens
-    via ``wake_session``'s ENDED branch.
+    """Decide the WorkspaceSession.status after a clean turn: a definitive AgentSession decision wins, else the LLM's
+    last stop reason, else ENDED/completed. With ``_CLEAN_TURN_RESTS_PARKED`` on (the default) a clean agent turn rests
+    WAITING and a new message resumes it in place; an ENDED session reopens through ``wake_session``'s ENDED branch.
     """
     if (
         _CLEAN_TURN_RESTS_PARKED
@@ -2275,14 +2124,12 @@ def _post_turn_status(
         # Translate ended-but-stop-reason into a finer reason when we can.
         mapped = _STOP_REASON_TO_STATUS.get(last_done_reason or "", (None, None))
         return (SessionStatus.ENDED, mapped[1] or "completed")
-    # Executor-set WAITING (e.g. assistant asked a question heuristic). An autonomous session has nobody to answer it, so it
-    # falls through to the stop reason and ends (AG-M4).
+    # Executor-set WAITING (e.g. assistant asked a question heuristic). An autonomous session has nobody to answer it,
+    # so it falls through to the stop reason and ends.
     if agent_status == SessionStatus.WAITING and not autonomous:
         return (SessionStatus.WAITING, None)
-    # PHASE 1 item 3 of the execution-lifecycle revamp - USER-CONFIRMED: a clean stop/end_turn rests the session PARKED
-    # (resumable) rather than ENDED+reopen-gate, matching how a yielding-tool park already behaves. Default is now True;
-    # the module-level flag stays in place as a test seam (_post_turn_status checks it at call time, not baked into the
-    # frozen _STOP_REASON_TO_STATUS dict above, so a test can still flip it per-case).
+    # A clean stop/end_turn rests the session PARKED (resumable) rather than ENDED, like a yielding-tool park. The
+    # module-level flag is a test seam: _post_turn_status reads it at call time, not from _STOP_REASON_TO_STATUS.
     if last_done_reason in ("tool_turn_cap", "turn_wall_clock", "continuation_exhausted"):
         if autonomous:
             return (SessionStatus.ENDED, last_done_reason)
@@ -2293,13 +2140,13 @@ def _post_turn_status(
     mapped = _STOP_REASON_TO_STATUS.get(last_done_reason)
     if mapped is None or (autonomous and mapped[0] == SessionStatus.WAITING):
         # An autonomous session never rests WAITING (``max_tokens``, ``content_filter``): a resting one-shot holds a
-        # ``parallelism="skip"`` gate shut for ever (AG-M4).
+        # ``parallelism="skip"`` gate shut for ever.
         return (SessionStatus.ENDED, "completed")
     return mapped
 
 
 def _has_client_toolset(executor: Any) -> bool:
-    """Did this turn's tool manager carry the client toolset (S3 s4)?"""
+    """Did this turn's tool manager carry the client toolset ?"""
     from primer.toolset.client import CLIENT_TOOLSET_ID
 
     inner = getattr(executor, "_executor", executor)
@@ -2309,10 +2156,10 @@ def _has_client_toolset(executor: Any) -> bool:
 
 
 def _soft_park_state(executor: Any) -> "dict[str, Any] | None":
-    """The turn's queued soft-compaction state for a park blob (compaction controls, review P1):
-    a parked turn is written by the resume, which restores this into its fresh executor.
-    ``None`` when the executor carries none (a turn with no queued edit, or a wrapper without
-    the method)."""
+    """The turn's queued soft-compaction state for a park blob: a parked turn is written by the resume, which restores
+    this into its fresh executor. ``None`` when the executor carries none (a turn with no queued edit, or a wrapper
+    without the method).
+    """
     inner = getattr(executor, "_executor", executor)
     capture = getattr(inner, "soft_park_state", None)
     return capture() if callable(capture) else None
@@ -2321,33 +2168,22 @@ def _soft_park_state(executor: Any) -> "dict[str, Any] | None":
 async def _persist_last_seq(
     session_storage, session_id: str, seq: int, writer: Any = None,
 ) -> None:
-    """Persist the turn writer's advancing seq back to the session row.
-
-    Seeds the NEXT turn's :class:`WorkspaceMessageWriter` (and any later ``wake_session`` / ``reset_session``) so
-    ``(session_id, seq)`` stays strictly monotonic across turns instead of every turn restarting at seq=1. Only ADVANCES
-    ``last_seq`` (never downgrades) so a concurrent steer that already wrote a higher USER_INPUT seq is not clobbered:
-    ONE field-scoped ``patch_if`` fenced on the value read (:func:`primer.session.seq_reservation.advance_last_seq`).
-    Called from inside a ``session_lifecycle_lock`` critical section, the same lock ``wake_session``/``reset_session``
-    use for their own ``last_seq`` writes; the fence is what protects it from a writer that does not take that lock.
+    """Persist the turn writer's advancing seq to the row, which seeds the next writer, so ``(session_id, seq)`` stays
+    monotonic. Only ADVANCES ``last_seq`` (a concurrent steer may be higher), in ONE ``patch_if`` fenced on the value
+    read. Called inside ``session_lifecycle_lock``; the fence protects it from writers that do not take it.
     """
     from primer.session.seq_reservation import advance_last_seq
 
     if writer is not None:
-        # The turn's writer holds a lease on the row's ``last_seq`` (ticket 01a16c3a N6): it gives back what it did not use.
+        # The turn's writer holds a lease on the row's ``last_seq``: it gives back what it did not use.
         await writer.settle()
     await advance_last_seq(session_storage, session_id, seq)
 
 
 async def _advance_drain_cursor(session_storage, session_id: str) -> None:
-    """Advance the drain checkpoint cursor at a fully drained turn.
-
-    The cursor marks where the next turn scan starts. It moves ONLY here, at a checkpoint the loop reached by finishing
-    a turn, and only forwards: on the chat surface, advancing it mid-turn let a crash replay records the previous turn
-    had already consumed.
-
-    ``last_seq`` is by definition the highest seq assigned to this session, so the next unconsumed record is the one
-    after it: this needs no log read. Re-reads fresh and never downgrades, so a concurrent steer that pushed the cursor
-    further is not clobbered.
+    """Advance the drain checkpoint cursor. It moves ONLY here, at a fully drained turn, and only forwards (a mid-turn
+    advance could replay consumed records after a crash). The next unconsumed record is ``last_seq + 1``; it re-reads
+    fresh and never downgrades a cursor a concurrent steer pushed further.
     """
     for _ in range(5):
         fresh = await session_storage.get(session_id)
@@ -2356,7 +2192,7 @@ async def _advance_drain_cursor(session_storage, session_id: str) -> None:
         target = fresh.last_seq + 1
         if target <= fresh.next_unprocessed_seq:
             return
-        # ONE field-scoped write fenced on the two values it was computed from (audit G7-03, review M5): a whole row read moments ago, written
+        # ONE field-scoped write fenced on the two values it was computed from: a whole row read moments ago, written
         # back, put back whatever a wake on another process reserved or armed in between.
         try:
             written = await session_storage.patch_if(
@@ -2371,12 +2207,9 @@ async def _advance_drain_cursor(session_storage, session_id: str) -> None:
 
 
 def _ended_by_another_path(written: "_TerminalWrite", status: SessionStatus, ended_reason: str | None) -> bool:
-    """The turn's terminal write was skipped because something else ended the row first (a force-delete, the pool's
-    preempt convergence, the reconciler), so the row does not carry this turn's outcome.
-
-    Not the same as ``not written.landed``: an identical repeat (the row already had the outcome asked for) and an
-    epoch-voided write also do not land, yet the turn's own outcome stands there. Nor is a rest that a pause made PAUSED
-    where the turn asked for WAITING: the turn's outcome stands, the session rests paused.
+    """The turn's terminal write was skipped because something else ended the row first, so the row does not carry this
+    turn's outcome. Not the same as ``not written.landed``: an identical repeat, an epoch-voided write, or a rest a
+    pause made PAUSED leave the turn's own outcome standing.
     """
     return (
         not written.landed
@@ -2386,16 +2219,9 @@ def _ended_by_another_path(written: "_TerminalWrite", status: SessionStatus, end
 
 
 async def _mark_turn_completed(session_storage, session_id: str, turn_no: int, deps: "SessionDispatchDeps | None" = None) -> None:
-    """Record that turn ``turn_no`` has committed every effect it has (``WorkspaceSession.completed_turn_no``).
-
-    Called ONLY as the last write of the two terminal lock blocks of a turn that ran (the clean completion and the
-    Stop/Cancel exit), and there only when the turn's own outcome stands (not when another path ended the row first:
-    ``_ended_by_another_path``). Never from ``_end_turn_failed`` (a failed release does not bump ``turn_no``, so a
-    reopened session would match its own marker), a park or an early exit.
-
-    One field-scoped ``patch_if`` fenced on the turn's own ``turn_no``: it writes nothing else, and it writes nothing if
-    the row has moved on to another turn. Best-effort: a rejected fence or a storage error is logged and never fails the
-    turn.
+    """Record that turn ``turn_no`` has committed every effect (``completed_turn_no``). ONLY as the last write of the
+    terminal lock blocks of a turn that ran, when its own outcome stands; never from ``_end_turn_failed`` (a reopened
+    session would match its own marker), a park or an early exit. ONE ``patch_if`` fenced on ``turn_no``, best effort.
     """
     try:
         written = await session_storage.patch_if(
@@ -2418,39 +2244,13 @@ async def _mark_turn_completed(session_storage, session_id: str, turn_no: int, d
 async def _noop_if_turn_already_completed(
     deps: SessionDispatchDeps, session_storage, session_id: str,
 ) -> ReleaseOutcome | None:
-    """The no-op path for a claim of a turn that already completed; ``None`` means run the turn.
+    """The no-op path for a claim of a turn that already completed (``completed_turn_no == turn_no``: its release never
+    committed); None means run the turn (also a CREATED row, an unreadable log or another storage error).
 
-    A completed turn commits everything BEFORE its release (records, status, ``last_seq``, the cursor, then
-    ``completed_turn_no``); only ``turn_no + 1`` is written inside the release transaction. A release that is abandoned
-    at the pool's bound, or raises, rolls that back and leaves the lease claimed until it expires, and the re-claim used
-    to run a NEW turn over the same history. A fresh row with ``completed_turn_no == turn_no`` is exactly that state, so
-    this claim does not run the turn: it returns ``success=True`` and its own release applies the lost bump (once; the
-    adapter fences it), after which the marker trails ``turn_no`` and every later claim runs normally. ``turn_no`` is
-    never bumped here.
-
-    What the claim leaves armed depends on whether input is unanswered, decided in this order under the lock:
-
-    * ``turn_status == "claimable"``: a steer is queued; the pool re-arms it after the release.
-    * otherwise the log is read and ``has_open_turn`` decides. An open input is armed with a ``turn_status``-only patch
-      (``claimable``, fenced on a RUNNING or WAITING row), so the pool re-arms it and the next claim answers it.
-    * no open input: the drain checkpoint the turn would have run is run here (a queued binding switch, then ONE queued
-      steer), recovering a crash between the marker and the checkpoint.
-
-    The row is judged by its status, on every read the guard makes under the lock. A row another process PAUSED or ENDED
-    after this turn's own top read is settled, whatever its ``turn_status`` and its input:
-
-    * ENDED: the lease is dropped as the ENDED exit does, and the input is not answered;
-    * PAUSED: the no-op with the pause exit's outcome (``preserve_park=True``), leaving the input for /resume;
-    * RUNNING or WAITING: the rules above;
-    * CREATED: ``None``, the turn runs, as it did before this guard;
-    * GONE: the vanished-before-dispatch outcome of ``run_one_session_turn``, logged as a vanished row.
-
-    The same rule applies after an arming patch the row refuses: the row is read again under the same lock acquisition
-    and judged the same way. A ``NotFoundError`` from the patch is a gone row; any other storage error from it, and a
-    log that cannot be read, return ``None``.
-
-    A PAUSED or ENDED release counts in ``session_completed_turn_noop_total`` and logs the no-op WARNING; neither runs
-    the drain checkpoint.
+    No model call: its ``success=True`` release applies the lost ``turn_no`` bump once, never bumped here. Judged by the
+    row's status on every read under the lock: ENDED drops the lease, input unanswered; PAUSED keeps the park and input
+    for ``/resume``; a gone row gets the vanished outcome; RUNNING or WAITING leaves ``claimable`` to the pool, else
+    arms an open input, else runs the drain checkpoint.
     """
     async with session_lifecycle_lock().acquire(session_id):
         fresh = await session_storage.get(session_id)
@@ -2514,13 +2314,9 @@ async def _noop_if_turn_already_completed(
 
 
 async def _stash_pending_park(session_storage, session_id: str, turn_no: int, park: ParkRequest) -> None:
-    """Stash ``park`` on the row (``WorkspaceSession.pending_park``) so a release that never commits does not lose it.
-
-    Called by the two park arms as the LAST write of the turn, inside the lifecycle lock they already hold for the
-    ``last_seq`` write, and before the release whose transaction writes the park columns and clears the stash. One
-    field-scoped ``patch_if`` fenced on the turn's own ``turn_no``: it writes nothing else, and nothing if the row has
-    moved on to another turn. Best-effort, like ``completed_turn_no``: a rejected fence or a storage error is logged and
-    never fails the park (without the stash a rolled-back release re-runs the turn, as it did before).
+    """Stash ``park`` on the row (``pending_park``) so a release that never commits does not lose it. The park arms'
+    LAST write, under their lifecycle lock: one ``patch_if`` fenced on ``turn_no``, best effort (a failure never fails
+    the park).
     """
     stash = {"turn_no": turn_no, "park": to_jsonable_python(asdict(park))}
     try:
@@ -2558,24 +2354,12 @@ def _park_from_stash(stash: dict) -> ParkRequest:
 async def _apply_pending_park_if_stashed(
     deps: "SessionDispatchDeps", session_storage, session_id: str,
 ) -> ReleaseOutcome | None:
-    """The outcome of a claim whose previous attempt parked but whose release never committed; ``None`` means run the
-    turn.
+    """The outcome of a claim whose previous attempt parked but whose release never committed; None means run the turn.
 
-    A park arm commits everything the park needs BEFORE its release (the YIELDED record, a tool_wait batch's
-    ToolCallTask rows, ``last_seq``, then the ``pending_park`` stash); only the park columns are written inside the
-    release transaction. A release abandoned at the pool's bound, or raising, rolls that back and leaves the lease
-    claimed until it expires.
-
-    The decision is made from a fresh row under the lifecycle lock. A stash that names that row's ``turn_no`` and has no
-    current Cancel or pause is exactly the lost-release state, so this claim returns ``success=True`` with the stashed
-    park and its own release writes the park columns and clears the stash. A Cancel that arrived after the dispatch's
-    first read takes the claim-time cancel exit instead; a pause that arrived in that window writes PAUSED and takes the
-    usual preserve-park pause outcome. In particular, a pause cannot leave the row RUNNING with both
-    ``parked_status='parked'`` and ``pause_requested=True``, which would be ineligible and impossible to resume.
-
-    A stash for another ``turn_no`` is stale and ignored (the turn's own release clears it); a settled row takes its
-    settled release outcome. A row that is gone and a stash that cannot be read return ``None``, so the rest of the turn
-    judges them as it always did.
+    From a fresh row under the lifecycle lock: a stash for its ``turn_no`` with no current Cancel or pause returns the
+    stashed park. A Cancel takes the claim-time cancel exit; a pause writes PAUSED (never RUNNING with a park and
+    ``pause_requested``, which could not be resumed). A stale stash is ignored; a settled row takes its settled outcome,
+    and a gone row or unreadable stash returns None.
     """
     cancel_requested = False
     park: ParkRequest | None = None
@@ -2643,13 +2427,9 @@ def _drop_vanished_row(session_id: str, where: str = "under the completed-turn g
 
 
 async def _settled_release(session_storage, row: WorkspaceSession) -> ReleaseOutcome:
-    """The release of a claim whose row another process PAUSED or ENDED (called under the lifecycle lock).
-
-    ENDED returns the ENDED exit's outcome and PAUSED the pause exit's (``preserve_park=True``: the park is kept for
-    a later /resume, and the adapter still applies the lost ``turn_no`` bump once on success). A stale
-    ``turn_status == "running"`` is healed on both, a stale ``interrupt_requested`` cleared on PAUSED (the pause
-    exit does both: it must not leak into the turn that eventually resumes the row and downgrade a later Cancel to a
-    Stop).
+    """The release of a claim whose row another process PAUSED or ENDED (under the lifecycle lock): the ENDED exit's
+    outcome, or the pause exit's (``preserve_park=True``, for /resume). A stale ``running`` is healed on both and a
+    stale ``interrupt_requested`` cleared on PAUSED, or it downgrades a later Cancel to a Stop.
     """
     if row.turn_status == "running":
         await _clear_turn_running(session_storage, row.id)
@@ -2685,14 +2465,9 @@ _ARMING_REQUEUE_AFTER = timedelta(seconds=1)
 
 
 def _failure_code(exc: BaseException) -> str:
-    """Why the turn failed, in one code.
-
-    A stream that failed carries its own (``TurnStreamFailure.ended_detail_code``: the stream's code, else
-    ``llm_stream_error``). A model call that RAISED before a stream opened carries its code on the exception
-    (``ServerError.code == "server_error"``); one that names no code is classified by its CLASS (rate limit, server,
-    network, timeout). Anything else, or a generic ``PrimerError`` with no code, is ``turn_failed``. The code of a
-    raised error is not written as ``ended_detail``: it is the row's ``last_turn_error``, the event, and the rule for
-    whether an interactive session rests.
+    """Why the turn failed, in one code: a stream failure's own (else ``llm_stream_error``), else the raised exception's
+    code or its class (rate limit, server, network, timeout), else ``turn_failed``. A raised error's code goes to
+    ``last_turn_error``, the event and the resting rule, never ``ended_detail``.
     """
     if isinstance(exc, _NamesWhyItEndedTheTurn):
         return exc.ended_detail_code
@@ -2705,7 +2480,9 @@ def _failure_code(exc: BaseException) -> str:
 
 @dataclass
 class _TickOnly:
-    """What :func:`_flush_and_tick` reads of the dispatch deps (the bus), for a writer outside a turn; with no bus there is no tap to tell."""
+    """What :func:`_flush_and_tick` reads of the dispatch deps (the bus), for a writer outside a turn; with no bus there
+    is no tap to tell.
+    """
 
     event_bus: Any = None
 
@@ -2722,9 +2499,10 @@ class _NoTap:
 async def record_turn_refusal(
     session_storage: Any, workspace_io: Any, session: WorkspaceSession, *, message: str, code: str, event_bus: Any = None,
 ) -> None:
-    """Record a refused turn: ``last_turn_error`` (``code``) on the row and an ERROR record carrying ``message`` in the transcript, at a seq
-    reserved on the row first. Best effort: a failure is logged and the caller's exit still lands. The shared body of
-    :func:`record_refused_run` and :func:`pause_session_for_unusable_profile`."""
+    """Record a refused turn: ``last_turn_error`` (``code``) on the row and an ERROR record carrying ``message`` in the
+    transcript, at a seq reserved on the row first. Best effort: a failure is logged and the caller's exit still lands.
+    The shared body of :func:`record_refused_run` and :func:`pause_session_for_unusable_profile`.
+    """
     try:
         await _record_last_turn_error(session_storage, session.id, code, session.binding_epoch)
         reserved = await reserve_next_seq(session_storage, session.id)
@@ -2745,14 +2523,10 @@ async def record_turn_refusal(
 async def pause_session_for_unusable_profile(
     session_storage: Any, workspace_io: Any, session: WorkspaceSession, unusable: ProfileUnusable, *, event_bus: Any = None,
 ) -> ReleaseOutcome:
-    """Fail the TURN of a session whose model profile the person it runs as may not use, and leave the session
-    resumable.
-
-    Unlike ``RunRefused`` this never ends the session: a peer without the grant who steers must not end the owner's
-    session. An ERROR record (the reason) goes into the transcript and ``last_turn_error.code`` is stamped
-    ``model_profile_unusable``; the session goes PAUSED with its park kept (only the fields below are written, in ONE
-    ``patch_if`` guarded on the row not being ENDED), so ``/resume`` re-runs the turn once an admin grants use, or the
-    owner's next turn runs as the owner. The lease is given back with ``entity_noop``.
+    """Fail the TURN of a session whose model profile the person it runs as may not use, leaving it resumable: a peer
+    without the grant who steers must not end the owner's session. Writes an ERROR record and ``last_turn_error``
+    ``model_profile_unusable``, then PAUSED with the park kept (one ``patch_if`` guarded on not ENDED); the lease is
+    returned ``entity_noop``.
     """
     logger.warning("session %s: its turn failed and the session is paused, resumable: %s", session.id, unusable.message)
     await record_turn_refusal(
@@ -2778,13 +2552,9 @@ async def pause_session_for_unusable_profile(
 async def record_refused_run(
     session_storage: Any, workspace_io: Any, session: WorkspaceSession, *, event_bus: Any = None, refused: Any = None,
 ) -> None:
-    """Record that a run of ``session`` was refused because its creator can no longer run it (``RunRefused``).
-
-    ``last_turn_error`` (code :data:`~primer.authz.RUN_REFUSED_CODE`) on the row, and an ERROR record whose ``message``
-    is the fixed :data:`~primer.authz.RUN_REFUSED_MESSAGE` in the transcript, at a seq reserved on the row first. Called
-    by the turn's exit when the executor cannot be built for it, and by the worker pool when a resume is refused, before
-    either ends the session ``failed``. Best effort: a failure is logged and the session still ends. ``refused`` (the
-    ``RunRefused`` raised) supplies its own fixed words and code; without one the creator's words are recorded.
+    """Record that a run was refused because its creator can no longer run it (``RunRefused``): ``last_turn_error`` and
+    an ERROR record with the fixed :data:`~primer.authz.RUN_REFUSED_MESSAGE` (or ``refused``'s own words and code), at a
+    seq reserved first. The turn and the pool call it before they end the session ``failed``; best effort.
     """
     await record_turn_refusal(
         session_storage, workspace_io, session, event_bus=event_bus,
@@ -2793,19 +2563,16 @@ async def record_refused_run(
 
 
 async def _record_last_turn_error(session_storage, session_id: str, code: str, binding_epoch: int) -> bool:
-    """Stamp ``last_turn_error`` (the failure's code and time) on the row: ONE ``patch_if`` of that field, guarded on
-    the row not being ENDED and on the binding epoch the turn started under (a binding that switched while the turn ran
-    is not this turn's failure to record).
-
-    ``code`` is :func:`_failure_code`. Advisory: the failure exit's job is to release the lease, so a write that cannot
-    land is logged and the exit goes on. Returns whether it landed: a session may REST only with its stamp. Called under
-    the lifecycle lock, before the status transition. Cleared by :func:`_flip_to_running` at the next turn.
+    """Stamp ``last_turn_error`` on the row, under the lifecycle lock before the status transition: one ``patch_if``
+    guarded on not ENDED and the turn's binding epoch. Returns whether it landed: a session may REST only with its
+    stamp. A failure is logged, as the exit must still release the lease. Cleared at the next turn.
     """
     patch = to_jsonable_python({"last_turn_error": {"code": code, "at": _now()}})
     try:
         written = await session_storage.patch_if(
             session_id, patch,
-            # like the transition right after it: a binding that switched while the turn ran is not this turn's failure to record
+            # like the transition right after it: a binding that switched while the turn ran is not this turn's failure
+            # to record
             where={"status": NON_ENDED_STATUSES(), "binding_epoch": [binding_epoch]},
         )
     except NotFoundError:
@@ -2818,10 +2585,10 @@ async def _record_last_turn_error(session_storage, session_id: str, code: str, b
 
 
 async def _stamp_workspace_last_used(storage_provider: StorageProvider, workspace_id: str, stamp: datetime) -> None:
-    """Best-effort ``last_used_at`` stamp on the workspace a turn is about to run in (workspaces-as-pets 3.2).
+    """Best-effort ``last_used_at`` stamp on the workspace a turn is about to run in.
 
-    One guarded write per turn start, never fatal: a storage failure here is logged and the turn runs anyway
-    (lead ruling 4, rejected: stamping on every file write is noisy).
+    One guarded write per turn start (one per file write would be noisy), never fatal: a storage failure here is logged
+    and the turn runs anyway.
     """
     try:
         await storage_provider.get_storage(Workspace).patch_if(
@@ -2834,40 +2601,34 @@ async def _stamp_workspace_last_used(storage_provider: StorageProvider, workspac
 async def _flip_to_running(
     session_storage, session: WorkspaceSession, stamp: datetime,
 ) -> tuple[WorkspaceSession | None, ReleaseOutcome | None]:
-    """Mark ``session`` running for the turn about to start (called under the lifecycle lock).
-
-    ONE ``patch_if`` of ``turn_status``, ``turn_started_at`` and the ``agent_phase`` stamps, guarded on the row not
-    being PAUSED or ENDED (``NON_ENDED_STATUSES_NOT_PAUSED``); nothing else is written, so a wake or a flag another
-    process committed since the top read survives. Returns ``(the row as written, None)`` when it landed. When refused
-    the row is read again and judged: gone -> the vanished-before-dispatch outcome; ENDED or PAUSED -> the ENDED or
-    pause exit's outcome (:func:`_settled_release`); live again -> tried again, and after ``_RUNNING_FLIP_ATTEMPTS``
-    refusals the claim is requeued unrun. Returns ``(None, the outcome)`` for every case that must not run the turn.
+    """Mark ``session`` running (under the lifecycle lock): one ``patch_if`` guarded on not PAUSED or ENDED, so a wake
+    or flag committed since the top read survives. Returns ``(row, None)``, or ``(None, outcome)`` when the turn must
+    not run: a refusal is judged from a fresh row, and the claim requeued after ``_RUNNING_FLIP_ATTEMPTS``.
     """
     session_id = session.id
     patch = to_jsonable_python({
         "turn_status": "running",
         "turn_started_at": stamp,
-        # agent_phase (01a04d91-a7a0, PHASE 1 of the execution-lifecycle revamp): "thinking" the instant the turn
-        # is claimed, mirroring turn_status="running" in the same write. The streaming loop advances it on real
-        # transitions (see infer_agent_phase); _clear_turn_running's callers reset it to None alongside
-        # turn_status="idle" on every exit.
+        # agent_phase is "thinking" the instant the turn is claimed, in the same write as turn_status="running". The
+        # streaming loop advances it on real transitions, and every exit resets it with turn_status="idle".
         "agent_phase": "thinking",
         "agent_phase_turn_no": session.turn_no,
         "agent_phase_stamped_at": stamp,
-        # A turn that starts is past any earlier refusal of its workspace (ticket 01a1072f); the refusal arm writes it
-        # again if this attempt is refused too.
+        # A turn that starts is past any earlier refusal of its workspace; the refusal arm writes it again if this
+        # attempt is refused too.
         "workspace_refusal": None,
-        # Likewise the last turn's failure (C-024): this turn is past it, and the failure exit writes it again if this one fails too.
+        # Likewise the last turn's failure: this turn is past it, and the failure exit writes it again if this one fails
+        # too.
         "last_turn_error": None,
     })
-    # The one-turn structured-output override is consumed by the turn that runs with it (AG-M3): cleared in this same write, so a
-    # retry of the turn falls back to the session's schema. Only a row that carries one is touched.
+    # The one-turn structured-output override is consumed by the turn that runs with it: cleared in this same write, so
+    # a retry of the turn falls back to the session's schema. Only a row that carries one is touched.
     once = {("metadata", EPHEMERAL_KEY): None} if (session.metadata or {}).get(EPHEMERAL_KEY) is not None else None
     for _ in range(_RUNNING_FLIP_ATTEMPTS):
         try:
             written = await session_storage.patch_if(
                 session_id, patch,
-                # Never over a wake's ``arming``: that wake is writing the message this turn would answer (audit G7-03, review H1).
+                # Never over a wake's ``arming``: that wake is writing the message this turn would answer.
                 where={"status": NON_ENDED_STATUSES_NOT_PAUSED(), "turn_status": ["idle", "claimable", "running"]},
                 set_paths=once,
             )
@@ -2885,9 +2646,10 @@ async def _flip_to_running(
             )
             return None, await _settled_release(session_storage, now)
         if now.turn_status == "arming":
-            # A claim that reached the session while a wake is writing its message (a lease armed by /resume or by boot recovery): the turn
-            # must not start without that message. The claim is handed back untouched and comes round again in a moment; the wake promotes
-            # the turn to claimable and the turn then runs with it (a stale arm is healed by the session-messaging sweep).
+            # A claim that reached the session while a wake is writing its message (a lease armed by /resume or by boot
+            # recovery): the turn must not start without that message. The claim is handed back untouched and comes
+            # round again in a moment; the wake promotes the turn to claimable and the turn then runs with it (a stale
+            # arm is healed by the session-messaging sweep).
             logger.info("session %s: a wake is arming its turn; the claim is handed back to come round again", session_id)
             return None, ReleaseOutcome(
                 success=False, requeue_after=_ARMING_REQUEUE_AFTER, entity_noop=True,
@@ -2913,10 +2675,11 @@ _REARMABLE_STATUSES = [SessionStatus.RUNNING.value, SessionStatus.WAITING.value]
 
 
 async def _read_message_lines(workspace_io, row: WorkspaceSession) -> list[str] | None:
-    """The session's ``messages.jsonl`` lines from the drain cursor on (the whole log when the IO cannot read a range), or ``None`` when they cannot be read (logged).
+    """The session's ``messages.jsonl`` lines from the drain cursor on (the whole log when the IO cannot read a range),
+    or ``None`` when they cannot be read (logged).
 
-    Through the worker's IO shim (``read_state_file``, which resolves the workspace's own state path and returns
-    nothing for an absent file) or a test fake's ``read_lines``. Bounded like the other workspace I/O of a turn exit.
+    Through the worker's IO shim (``read_state_file``, which resolves the workspace's own state path and returns nothing
+    for an absent file) or a test fake's ``read_lines``. Bounded like the other workspace I/O of a turn exit.
     """
     try:
         async with asyncio.timeout(_BEST_EFFORT_IO_TIMEOUT_S):
@@ -3007,15 +2770,9 @@ async def _publish_terminal(
     status: SessionStatus,
     ended_reason: str | None,
 ) -> None:
-    """Announce that this turn reached a terminal state.
-
-    The interactive webhook hold (primer/trigger/hold.py) awaits this key
-    instead of polling the row, per S6 section 9. Advisory: a publish
-    failure must never block the lease release, so it is swallowed with a
-    log and the hold falls back to its wait cap.
-
-    An ENDED status additionally lands a durable ``session.ended`` on
-    the platform event log (the recorder swallows its own failures).
+    """Announce that this turn reached a terminal state; the webhook hold (primer/trigger/hold.py) awaits it. Advisory:
+    a publish failure never blocks the lease release. An ENDED status also lands a durable ``session.ended`` on the
+    platform event log.
     """
     session_id = session.id
     if status == SessionStatus.ENDED:
@@ -3043,16 +2800,9 @@ async def _publish_terminal(
 async def publish_session_ended(
     *, storage_provider: Any, event_bus: Any, session: "WorkspaceSession", ended_reason: str, claim_engine: Any = None,
 ) -> int | None:
-    """Land the durable ``session.ended`` for a session end that never passes through a worker's terminal transition.
-
-    Every end path lands this event, exactly once per end: a path that ends a session without a worker (an inline cancel
-    of a created/waiting/ paused row, a force delete) calls this directly. The recorder is the sole writer of the event
-    row and swallows its own failures, so a failed publish never fails the end it rides on; the row is the source of
-    truth either way.
-
-    Returns the id of the landed event (``None`` when the recorder swallowed its failure): a caller that deletes the
-    session's rows right after (the force delete) delivers the session's pending report inline against that exact event,
-    so the later async delivery finds the record and sends nothing.
+    """Land the durable ``session.ended`` for an end no worker's terminal transition covers (an inline cancel, a force
+    delete): every end path lands it exactly once. Returns the event id, or None when the recorder swallowed a failure;
+    a force delete reports against that exact event before it deletes the rows.
     """
     from primer.events.recorder import recorder_for
 
@@ -3094,16 +2844,8 @@ def _snapshot_resolver(storage_provider):
 async def _apply_pending_switch_at_checkpoint(
     deps: "SessionDispatchDeps", session,
 ) -> None:
-    """Apply a switch queued during this turn, before the queue drains.
-
-    Ordering is the point: realizing a queued steer first would run the
-    user's follow-up under the OUTGOING binding, which is exactly what
-    next-turn switch semantics forbid.
-
-    Runs outside the lifecycle lock for the same reason the realize
-    does, and swallows failures for the same reason too: the turn has
-    already terminated and released its lease. The request stays queued
-    and applies at the next checkpoint.
+    """Apply a switch queued during this turn BEFORE the queue drains, or a queued steer would run under the outgoing
+    binding. Outside the lifecycle lock; failures are swallowed (the lease is released) and the request stays queued.
     """
     await apply_queued_binding_switch(
         storage_provider=deps.storage_provider, workspace_io=deps.workspace_io, session_id=session.id,
@@ -3113,20 +2855,11 @@ async def _apply_pending_switch_at_checkpoint(
 async def apply_queued_binding_switch(
     *, storage_provider, workspace_io, session_id: str, guard: Mapping[str, Sequence[Any]] | None = None,
 ) -> None:
-    """Apply the switch queued on a session's row, if any. Best effort: a failure is logged and the request stays
-    queued.
-
-    The body of the drain checkpoint, callable without a ``SessionDispatchDeps``: the pool's ``_end_session`` ends a
-    session whose resume failed, and no checkpoint runs on that exit, so it applies the switch itself.
-
-    Under ``session_lifecycle_lock``, with the row read INSIDE it, and the in-lock snapshot resolve, marker append and
-    flush bounded by ``mutation_lock.IN_LOCK_IO_TIMEOUT_S``: an unreachable workspace must not hold the lock Cancel's
-    closure and every steer need. A timeout leaves the switch pending (and a reserved gap in the seqs); a rejected
-    reservation (the row changed) writes nothing and the switch stays pending for the next checkpoint. The queued-steer
-    realize that follows is NOT called inside this lock: ``wake_session`` takes it itself.
-
-    ``guard`` is the precondition on the row (default ``{"parked_status": [None]}``: a turn that ran has no park). The
-    pool's ``_end_session`` passes ``{"status": ["ended"]}`` instead, so a "no park" guard does not always reject there.
+    """Apply the switch queued on a session's row, if any; best effort, and a failure or timeout leaves it pending.
+    Under ``session_lifecycle_lock`` with the row read inside, bounded by ``IN_LOCK_IO_TIMEOUT_S``: an unreachable
+    workspace must not hold the lock Cancel and steers need. The steer realize that follows is NOT inside it
+    (``wake_session`` takes it). ``guard`` is the row precondition (the pool's ``_end_session`` passes ``{"status":
+    ["ended"]}``).
     """
     from primer.session import mutation_lock
 
@@ -3164,20 +2897,9 @@ async def apply_queued_binding_switch(
 async def _realize_pending_at_checkpoint(
     deps: "SessionDispatchDeps", session,
 ) -> None:
-    """Turn exactly one queued steer into a real turn.
-
-    A steer that arrived while this turn was open was stored as a
-    seq-less pending row rather than written into the log. The turn has
-    now terminated, so the queue head can safely become a USER_INPUT and
-    arm the next turn.
-
-    Exactly one, because realizing the whole queue would write several
-    user messages against a single turn and break the 1:1 pairing the
-    drain counts. The rest follow at later checkpoints.
-
-    Failures are swallowed: the turn already reached a terminal state and
-    released its lease, so a storage hiccup here must not unwind that.
-    The row stays queued for the next checkpoint.
+    """Turn exactly ONE queued steer into a USER_INPUT and arm the next turn; the rest follow at later checkpoints, as
+    several messages against one turn would break the 1:1 pairing the drain counts. Failures are swallowed; the row
+    stays queued.
     """
     await realize_queued_steer(
         storage_provider=deps.storage_provider,
@@ -3194,13 +2916,9 @@ async def realize_queued_steer(
     *, storage_provider, workspace_id: str, session_id: str, scheduler, claim_engine, workspace_registry,
     event_bus=None,
 ) -> None:
-    """Realize the oldest steer queued on a session, if any. Best effort: a failure is logged and the steer stays queued.
-
-    The body of the drain checkpoint, callable without a ``SessionDispatchDeps``: the pool's ``_end_session`` ends a
-    session (a failed resume, a cancelled park, a finished graph resume) with no turn behind it and so no checkpoint, and
-    a steer queued on that session (``route_steer`` counts a parked session as busy) would otherwise wait for some LATER
-    message to reopen it, or forever. A no-op when the wiring a wake needs (scheduler, claim engine, workspace registry)
-    is absent.
+    """Realize the oldest steer queued on a session, if any; best effort. Callable without ``SessionDispatchDeps``: the
+    pool's ``_end_session`` runs no checkpoint, so the steer would wait for a later message or for ever. A no-op without
+    the wake wiring.
     """
     if scheduler is None or claim_engine is None:
         return
@@ -3228,15 +2946,12 @@ async def realize_queued_steer(
 
 
 async def _clear_interrupt_requested(session_storage, session_id: str) -> None:
-    """Best-effort clear of a (possibly stale) ``interrupt_requested`` flag.
-
-    Called on every terminal/park exit from :func:`run_one_session_turn` so a flag this turn didn't consume cannot leak
-    into a future turn and downgrade a later genuine Cancel to a Stop. Always called from inside a
-    ``session_lifecycle_lock`` critical section alongside the terminal transition so the two writes can't interleave
-    with a racing resume/pause/cancel/interrupt API call.
+    """Best-effort clear of ``interrupt_requested`` on every terminal or park exit, or a stale flag downgrades a later
+    Cancel to a Stop. Always called inside ``session_lifecycle_lock`` with the terminal transition.
     """
-    # ONE field-scoped patch_if guarded on the flag being set: no read, and nothing else on the row is written, so a pause, a cancel flag or a park another
-    # process committed in between is never put back (a whole-row write of a read row did, and a pause lost that way rested the turn WAITING).
+    # ONE field-scoped patch_if guarded on the flag being set: no read, and nothing else on the row is written, so a
+    # pause, a cancel flag or a park another process committed in between is never put back (a whole-row write of a read
+    # row did, and a pause lost that way rested the turn WAITING).
     try:
         await session_storage.patch_if(session_id, {"interrupt_requested": False}, where={"interrupt_requested": [True]})
     except NotFoundError:
@@ -3244,13 +2959,8 @@ async def _clear_interrupt_requested(session_storage, session_id: str) -> None:
 
 
 async def clear_interrupt_for_resume(session_storage, session_id: str) -> None:
-    """Drop a Stop that was recorded before a park is resumed.
-
-    A later explicit human action (an approval, an answer) wins over an earlier Stop. The
-    ``/interrupt`` route refuses a Stop on a parked session, so a flag can only be on the row here
-    through a race with the park itself; left alone it would be honoured by the first poll of the
-    turn that runs after the resume and kill the continuation before its first token. Taken under
-    the lifecycle lock like every other write of this flag.
+    """Drop a Stop recorded before a park is resumed: a later human action wins, and a flag (possible only through a
+    race with the park) would kill the continuation before its first token. Under the lifecycle lock.
     """
     async with session_lifecycle_lock().acquire(session_id):
         await _clear_interrupt_requested(session_storage, session_id)
@@ -3259,20 +2969,10 @@ async def clear_interrupt_for_resume(session_storage, session_id: str) -> None:
 async def pause_session_for_refused_workspace(
     session_storage, session_id: str, refused: WorkspaceRefusedError,
 ) -> ReleaseOutcome:
-    """Fail the turn of a session whose workspace the deployment refuses, and leave the session resumable.
-
-    The session goes PAUSED (the existing ``/resume`` re-arms it), carrying the refusal text on the row because
-    ``messages.jsonl`` lives INSIDE the refused workspace and cannot hold it. The turn stamps are cleared so nothing
-    re-claims it in a loop, and an ENDED row is never brought back. Never ``workspace_lost``: the workspace is intact.
-
-    ONE ``patch_if`` of exactly the fields this owns (the status, the reason, the Stop flag, the turn stamps), guarded
-    on the row not being ENDED: never a write of a copy of the row it read, which would put back whatever another
-    process committed since. ``turn_status`` goes to ``idle`` even where a wake had armed it ``claimable``: the pool
-    re-arms only a RUNNING or WAITING row.
-
-    The lease is given back with ``entity_noop``: the engine does not call the session adapter's release, which would
-    clear the park, bump ``turn_no`` for a turn that never ran and try to write its error record into the very workspace
-    that was refused.
+    """Fail the turn of a session whose workspace the deployment refuses, leaving it PAUSED for ``/resume`` with the
+    reason on the row (``messages.jsonl`` is inside the workspace). One ``patch_if`` guarded on not ENDED, never
+    ``workspace_lost``; ``turn_status`` goes idle even if ``claimable``. The lease is returned ``entity_noop``, or the
+    adapter would clear the park, bump ``turn_no`` and write into the refused workspace.
     """
     logger.warning(
         "session %s: the deployment refuses its workspace, so the turn failed and the session is paused, "
@@ -3297,26 +2997,10 @@ async def pause_session_for_refused_workspace(
 
 
 async def _clear_turn_running(session_storage, session_id: str, *, round_stopped: bool = False) -> None:
-    """Best-effort reset of ``turn_status``/``turn_started_at`` (and the finer-grained
-    ``agent_phase``/``agent_phase_turn_no``/ ``agent_phase_stamped_at``) to idle.
-
-    The counterpart to the "set running" write made right before build_executor (step 2). Every exit of a turn calls it,
-    and WHERE is the point: idle is what lets a wake on any process arm the next turn and write its USER_INPUT at the
-    row's next seq, so the turn flips idle only once everything it wrote is on the row. The failure, the cancelled and
-    the clean-completion exits call it as the last write of their terminal block (after the records, ``last_seq`` and
-    the cursor; before ``completed_turn_no``); the park exits and the pre-streaming exits through the streaming phase's
-    finally or their own block; and an exception before a terminal block ran through the safety net after the finally.
-
-    Only clears when turn_status is CURRENTLY "running" - never when it reads "claimable" - so a wake that armed the
-    next turn is never stomped back to idle and stranded. ONE field-scoped ``patch_if`` guarded on ``turn_status ==
-    "running"``: the backend evaluates the guard against the row's current value in the same statement as the write, and
-    nothing else on the row is written. Called inside a ``session_lifecycle_lock`` critical section, which serialises it
-    with this process only.
-
-    A worker that hard-crashes between the "running" write and reaching any of these cleanup points never calls this -
-    the row is left at turn_status="running" with a real turn_started_at.
-    primer.workspace.session_reconcile.reconcile_sessions_to_workspace_lost covers the case where the crash took the
-    workspace down with it; a worker crash that leaves the workspace reachable is not covered by any reconciler today.
+    """Best-effort reset of ``turn_status`` and the turn and phase stamps to idle: one ``patch_if`` guarded on
+    ``turn_status == "running"``, so a wake's ``claimable`` is never stomped. Call it only once everything the turn
+    wrote is on the row, as idle lets a wake on any process write the next USER_INPUT at the row's next seq. Called
+    under the lifecycle lock (this process only). A hard-crashed worker never calls it and leaves ``running`` behind.
     """
     # agent_phase is a sub-state of turn_status: the same write and guard clear it, so it never survives the turn.
     phase = {"agent_phase": None, "agent_phase_turn_no": None, "agent_phase_stamped_at": None}
@@ -3336,20 +3020,14 @@ async def _clear_turn_running(session_storage, session_id: str, *, round_stopped
 async def _write_agent_phase(
     session_storage, session_id: str, turn_no: int, phase: str,
 ) -> None:
-    """Best-effort agent_phase row write.
-
-    No session_lifecycle_lock here, unlike every other read-modify-write in this module:
-    agent_phase/agent_phase_turn_no/agent_phase_stamped_at have exactly ONE writer for the lifetime of a turn (this
-    dispatch call). But model_copy(update=...) + a plain update() replaces the WHOLE row, so a stale ``fresh`` snapshot
-    still risks reverting a DIFFERENT field a concurrent writer touched in the gap between this function's own read and
-    write - most notably wake_session() flipping turn_status to "claimable" mid-turn. Guarding with ``update_unless``
-    closes that: the backend evaluates "is turn_status currently claimable" against the row's CURRENT value in the same
-    statement as the write. A rejected write (turn_status already claimable) is a silent no-op here: the turn is
-    ending/being steered either way, so one skipped phase transition is harmless.
+    """Best-effort agent_phase row write without the lifecycle lock (this turn is its only writer). ``update_unless`` on
+    ``turn_status == "claimable"``, as a whole-row update from a stale snapshot would revert a mid-turn
+    ``wake_session``; a refused write is a silent no-op.
     """
-    # ONE field-scoped patch_if of the three phase fields, guarded on turn_status not being "claimable" (the backend evaluates the guard against the row's
-    # current value in the same statement as the write): no read, and nothing else on the row is written, so a pause flag, a Cancel or a park committed
-    # since is never reverted by a stale snapshot, which a whole-row write did.
+    # ONE field-scoped patch_if of the three phase fields, guarded on turn_status not being "claimable" (the backend
+    # evaluates the guard against the row's current value in the same statement as the write): no read, and nothing else
+    # on the row is written, so a pause flag, a Cancel or a park committed since is never reverted by a stale snapshot,
+    # which a whole-row write did.
     try:
         await session_storage.patch_if(
             session_id,
@@ -3369,13 +3047,9 @@ async def _write_agent_phase(
 
 
 class _TerminalWrite(NamedTuple):
-    """What a turn's terminal write left on the row, for the callers that ANNOUNCE the outcome.
-
-    ``landed`` is True when this write changed the row. ``status`` / ``ended_reason`` are what the row now
-    says: the outcome the turn asked for when it landed or when there was nothing to protect (an identical
-    repeat, an epoch-voided write, a vanished row), and the row's OWN outcome when the row was already
-    ENDED and the write was skipped. A caller announces these, not the outcome it computed, so the durable
-    event log cannot contradict the row.
+    """What a turn's terminal write left on the row, for callers that ANNOUNCE it: ``landed`` when this write changed
+    the row; ``status`` / ``ended_reason`` are what the row says now (its OWN outcome when it was already ENDED), so the
+    event log cannot contradict it.
     """
 
     landed: bool
@@ -3396,17 +3070,9 @@ async def _leave_ended_row_alone(
     executor: Any,
     workspace_registry: Any | None,
 ) -> _TerminalWrite:
-    """The first terminal reason wins: report the row's own outcome instead of writing the turn's.
-
-    Something else ended this session while the turn ran (a force-delete wrote ENDED/force_deleted, the pool's preempt
-    convergence ENDED/cancelled, the reconciler ENDED/workspace_lost) and the turn's own outcome arrives after it.
-    Writing it would hide why the session ended, resurrect the row (a WAITING over an ENDED one) and mirror the wrong
-    reason onto the on-disk slot. Every caller is a turn writing ITS outcome; none reopens a session (that is
-    wake_session's job, not a turn's).
-
-    The slot is brought in line with the ROW, not left as it was: the pool's ``_end_session`` ends a row without
-    touching the slot, so with the turn's own mirror skipped nothing else would take ``session.json`` out of RUNNING.
-    Only a reason the slot accepts is mirrored (``force_deleted`` and ``workspace_lost`` are not).
+    """The first terminal reason wins: report the row's own outcome instead of writing the turn's, which would hide why
+    the session ended or resurrect it. Only a turn calls this (reopening is ``wake_session``'s job). The on-disk slot
+    follows the ROW when it accepts the reason (not ``force_deleted`` or ``workspace_lost``).
     """
     logger.info(
         "session %s: the row is already ENDED (%s); not overwriting it with %s/%s",
@@ -3423,12 +3089,9 @@ async def _mirror_ended_row_onto_slot(
     executor: Any,
     workspace_registry: Any | None,
 ) -> None:
-    """Bring the on-disk slot in line with an ENDED row's OWN reason, when the slot accepts that reason.
-
-    The one slot policy for a row that was ended by something else: the terminal write's skip
-    (:func:`_leave_ended_row_alone`) and the cancelled exit's early branch both use it, so the same row cannot get
-    a mirror or not depending on which side of a race the turn saw it on. Bounded by ``_SLOT_MIRROR_TIMEOUT_S``
-    inside :func:`_sync_agent_session_ended`.
+    """Bring the on-disk slot in line with an ENDED row's OWN reason when the slot accepts it: the one policy for a row
+    ended by something else, so the mirror does not depend on which side of a race saw it. Bounded by
+    ``_SLOT_MIRROR_TIMEOUT_S``.
     """
     if ended.ended_reason in _SLOT_ENDED_REASONS:
         await _sync_agent_session_ended(
@@ -3447,23 +3110,10 @@ async def _transition_session_status(
     expected_epoch: int | None = None,
     workspace_registry: Any | None = None,
 ) -> _TerminalWrite:
-    """Update the WorkspaceSession row in storage. Idempotent on no-op.
-
-    Returns what the row says afterwards (:class:`_TerminalWrite`); callers that announce the outcome use it.
-
-    A WAITING ``new_status`` is a turn's rest (the clean end, a Stop): :func:`_come_to_rest` writes it, PAUSED instead
-    when a pause is on the row, as one field-scoped write.
-
-    When ``new_status`` is ENDED and an ``executor`` is supplied, the terminal status is ALSO mirrored onto the
-    executor's on-disk :class:`AgentSession` slot (``session.json``). The scheduler-visible row (postgres) and the
-    workspace-visible slot (on disk) are two separate views of the same session: the worker decides ENDED here and
-    writes the row, but the executor's AgentSession was left at RUNNING after a clean ``stop`` turn. Without this mirror
-    the workspace tools that read the slot report a terminated session as permanently ``running``, because the worker
-    ran in a different process (or workspace-cache instance) than the one those reads resolve.
-
-    ``workspace_registry`` is the fallback for the one caller that has no ``executor`` at all -- a ``build_executor``
-    failure, which means no executor object was ever created. See :func:`_sync_agent_session_ended`'s docstring for why
-    the slot is still reachable in that case.
+    """Update the WorkspaceSession row, idempotent on no-op; returns what it says afterwards (:class:`_TerminalWrite`).
+    A WAITING ``new_status`` is a rest (:func:`_come_to_rest`, PAUSED when a pause is on the row). ENDED is also
+    mirrored onto the on-disk ``session.json`` that the workspace tools read, through ``executor`` or, without one,
+    ``workspace_registry``.
     """
     # Re-read the current row so we don't overwrite concurrent changes.
     fresh = await session_storage.get(session.id)
@@ -3481,7 +3131,7 @@ async def _transition_session_status(
         )
         return _TerminalWrite(False, new_status, ended_reason)
     if new_status == SessionStatus.WAITING and fresh.status != SessionStatus.ENDED:
-        # A turn that comes to rest (its clean end, a Stop): PAUSED instead when a pause landed while it ran (ticket 01a16d9f).
+        # A turn that comes to rest (its clean end, a Stop): PAUSED instead when a pause landed while it ran.
         return await _come_to_rest(session_storage, session, fresh, expected_epoch=expected_epoch, executor=executor, workspace_registry=workspace_registry)
     if fresh.status == new_status and (
         ended_reason is None or fresh.ended_reason == ended_reason
@@ -3499,16 +3149,9 @@ async def _transition_session_status(
             updates["ended_reason"] = ended_reason
         if ended_detail is not None:
             updates["ended_detail"] = ended_detail
-    # Let a genuine storage failure propagate instead of swallowing it. run_one_session_turn's single production caller
-    # (WorkerPool._run_engine_session) pre-sets a safe ReleaseOutcome(success=False, drop_lease=True) before its try and
-    # releases with it in a finally regardless of what raises, so an exception here converges on an honest
-    # failed-release rather than stranding the lease - and the ENDED-only code below never runs for a status this
-    # process never actually persisted.
-    #
-    # A CONDITIONAL write: the check above is on this helper's own snapshot, and the lifecycle lock does not cover every
-    # writer. It is process-local, and the reconciler and the pool's _end_session do not take it at all, so the row can
-    # be ended between that read and this write. The backend refuses the write in the same statement if the stored
-    # status is ENDED.
+    # A real storage failure propagates: the caller pre-sets ``success=False, drop_lease=True`` and releases in a
+    # finally, and the ENDED-only code below never runs for an unpersisted status. The write is CONDITIONAL on not
+    # ENDED, as the lock is process-local and neither the reconciler nor ``_end_session`` takes it.
     where = {"status": [raw_generation(fresh, "status")]}
     if expected_epoch is not None:
         where["binding_epoch"] = [raw_generation(fresh, "binding_epoch")]
@@ -3543,18 +3186,15 @@ async def _transition_session_status(
 
 
 def _resting_status(row: WorkspaceSession) -> SessionStatus:
-    """Where a turn that did not end the session leaves it: PAUSED when a pause is on ``row``, WAITING otherwise.
-
-    A pause is on the row when it landed while the turn ran (``pause_requested``: the pause found the row RUNNING) or
-    when it was written as a status (PAUSED: the pause found the row WAITING, a turn claimed off a rested row). Either
-    way the turn finishes and the session then rests PAUSED, instead of WAITING with the flag set. Only a rest becomes a
-    pause: a turn that ENDS the session still ends it, since a pause acts between turns and an ended session runs no
-    further turn.
+    """Where a turn that did not end the session leaves it: PAUSED when a pause landed while it ran
+    (``pause_requested``, or PAUSED on the row), else WAITING. A turn that ENDS the session still ends it, as a pause
+    acts between turns.
     """
     return SessionStatus.PAUSED if row.pause_requested or row.status == SessionStatus.PAUSED else SessionStatus.WAITING
 
 
-#: How many times a turn's rest is decided again after its conditional write was refused (the row's status or pause flag moved since the read).
+#: How many times a turn's rest is decided again after its conditional write was refused (the row's status or pause flag
+#: moved since the read).
 _REST_ATTEMPTS = 3
 
 
@@ -3567,19 +3207,10 @@ async def _come_to_rest(
     executor: Any,
     workspace_registry: Any | None,
 ) -> _TerminalWrite:
-    """Rest a turn's session WAITING, or PAUSED when a pause is on the row (:func:`_resting_status`); ``fresh`` is the
-    row just read, not ENDED.
-
-    ONE field-scoped ``patch_if`` of ``status`` alone, fenced on the status and the pause flag it was decided from (and
-    on the binding epoch the turn ran under): a pause or an end committed on another process after the read refuses the
-    write and is decided again on a fresh read, never written over. Nothing else is written: the pause flag stays set,
-    as every other PAUSED write of a turn boundary leaves it, and ``/resume`` clears it. A row found ENDED is left alone
-    (:func:`_leave_ended_row_alone`), a row that vanished or moved to another binding epoch is not written.
-
-    The fence is built from the stored values (``raw_generation``) and written with ``patch_if_checked``, so a refusal
-    while a fresh read still matches the guard is counted on ``storage_cas_drift_total``. Refused ``_REST_ATTEMPTS``
-    times, the rest is given up at ERROR and the row is read again: the turn reports what the row says, never a rest
-    that did not land.
+    """Rest a turn's session WAITING or PAUSED (:func:`_resting_status`). One ``patch_if`` of ``status``, fenced on the
+    status, pause flag and binding epoch it was decided from; refused, it is decided again on a fresh read, up to
+    ``_REST_ATTEMPTS`` times, then the turn reports what the row says. The pause flag stays set until ``/resume``; an
+    ENDED row is left alone. A refusal while a fresh read still matches counts on ``storage_cas_drift_total``.
     """
     for _ in range(_REST_ATTEMPTS):
         target = _resting_status(fresh)
@@ -3618,15 +3249,9 @@ async def _come_to_rest(
 
 
 async def _rest_session(session_storage, session: WorkspaceSession, *, expected_epoch: int) -> SessionStatus | None:
-    """Leave ``session`` RESTING after a failed turn: ONE field-scoped ``patch_if`` of ``status``. The status it rested
-    at, or None when it did not.
-
-    WAITING, or PAUSED when a pause landed while the turn ran, whichever way the pause was written: three conditional
-    writes, tried in turn, each fenced on the shape it rests: a RUNNING or WAITING row with no pause flag rests WAITING;
-    one with the flag rests PAUSED; a row the pause already wrote PAUSED stays PAUSED. A pause committed between two
-    writes is never rested WAITING. Every write also carries the conditions that hold on any process (the lifecycle lock
-    is this one's): the row is not ended, no Cancel is pending (``cancel_requested`` is false) and the binding epoch is
-    the one the turn started under. All three refused, the session ends instead.
+    """Leave ``session`` RESTING after a failed turn: WAITING, or PAUSED when a pause landed. Returns the status, or
+    None (the session then ends). Three ``patch_if`` writes in turn, each fenced on the shape it rests plus not ENDED,
+    no ``cancel_requested`` and the turn's binding epoch; a pause between them is never rested WAITING.
     """
     live = [SessionStatus.RUNNING.value, SessionStatus.WAITING.value]
     for target, shape in (
@@ -3647,13 +3272,9 @@ async def _rest_session(session_storage, session: WorkspaceSession, *, expected_
 
 
 async def _reopen_agent_session_slot(executor) -> None:
-    """Put the executor's on-disk AgentSession slot (``session.json``) back to RUNNING after a failed turn left the
-    session resting.
-
-    ``WorkspaceAgentExecutor.invoke`` ends the slot on every failed turn; when the row ENDED too, the reopen path
-    (``wake_session``'s ENDED branch) reopened it. A row that RESTS takes the in-place path, which never does.
-    ``reopen`` is the one sanctioned way out of ENDED and a no-op on a slot that is not; bounded like the mirror in the
-    other direction, since it commits over the workspace runtime connection under the lifecycle lock.
+    """Put the executor's on-disk slot back to RUNNING after a failed turn left the session resting (``invoke`` ends it
+    on every failed turn). ``reopen`` is the one sanctioned way out of ENDED; bounded, as it commits over the runtime
+    connection under the lifecycle lock.
     """
     inner = getattr(executor, "session", None)
     reopen = getattr(inner, "reopen", None)
@@ -3679,24 +3300,10 @@ async def _sync_agent_session_ended(
     session: WorkspaceSession | None = None,
     workspace_registry: Any | None = None,
 ) -> None:
-    """Mirror a terminal ENDED transition onto the on-disk AgentSession slot.
-
-    Commits ``session.json`` (status=ENDED) so the workspace-side reads (``get_session`` / ``list_sessions``) agree with
-    the scheduler row. Best-effort: a missing executor / already-ENDED slot / commit failure must never block the lease
-    release, so every branch is swallowed with a log. ``ended_reason`` is constrained to the six terminal reasons the
-    AgentSession transition table accepts (``completed``, ``failed``, ``cancelled``, ``tool_turn_cap``,
-    ``turn_wall_clock``, ``continuation_exhausted``); an unknown value falls back to ``"completed"`` so the on-disk slot
-    still reaches a terminal state. A reason missing from that list is a bug, not a harmless default: the MCP workspace
-    tools read this slot, so they would report it as completed while REST reports the real reason.
-
-    When a ``build_executor`` failure means no executor was ever created, there is no ``.session`` to unwrap -- but the
-    on-disk slot itself isn't a build_executor artifact at all. It was allocated by the REST API at session-creation
-    time; both ``build_agent_executor`` / ``build_graph_executor`` just LOAD it mid-build, after the steps that actually
-    fail. So its existence doesn't depend on the rest of the build succeeding, and it can be re-resolved independently
-    from nothing but ``(workspace_id, session_id)`` via ``workspace_registry`` -- the SAME primitive
-    (``workspace.get_session(session.id)``) the builders already call. Only attempted when the executor path found
-    nothing. A graph- bound session can have no slot at all (``get_session`` returns ``None``) -- that's a normal no-op
-    here.
+    """Mirror a terminal ENDED transition onto the on-disk slot (``session.json``) so workspace reads agree with the
+    row; best effort, it never blocks the lease release. An ``ended_reason`` outside those the slot accepts falls back
+    to ``completed``, which the MCP workspace tools would report: a missing one is a bug. With no executor the slot is
+    re-resolved through ``workspace_registry``; a graph session may have none.
     """
     inner = getattr(executor, "session", None) if executor is not None else None
     if inner is None and workspace_registry is not None and session is not None:
@@ -3766,15 +3373,9 @@ async def _cancel_watcher(
     *,
     session_storage: Any | None = None,
 ) -> None:
-    """Set ``cancel_event`` when a Stop or Cancel is requested, from two independent sources.
-
-    * The bus key ``session:{sid}:cancel``: the fast path, delivered in milliseconds.
-    * The session row's ``interrupt_requested`` flag, polled every ``_INTERRUPT_POLL_S`` (the first read is immediate):
-      the durable fallback. The bus is not durable, so a Stop whose publish failed, a bus that cannot subscribe, a Stop
-      recorded before this turn began and the window before the subscription is live would otherwise be lost silently,
-      and nothing else reads the flag during a turn.
-
-    Either source ending the watch ends the other. A bus that fails is logged and the poll carries on alone. Without
+    """Set ``cancel_event`` on a Stop or Cancel: the bus key ``session:{sid}:cancel`` (fast) or the row's
+    ``interrupt_requested``, polled every ``_INTERRUPT_POLL_S`` (first read immediate), since the bus is not durable and
+    nothing else reads the flag during a turn. A failed bus is logged and the poll carries on; without
     ``session_storage`` only the bus is watched.
     """
     watchers = [
@@ -3803,7 +3404,8 @@ async def _watch_bus_for_cancel(
 ) -> None:
     sub = None
     try:
-        # Only this session's cancel key, and only the newest of it: a stop request is never lost behind a backlog and the watcher reads nothing else.
+        # Only this session's cancel key, and only the newest of it: a stop request is never lost behind a backlog and
+        # the watcher reads nothing else.
         sub = event_bus.subscribe(key=f"session:{session_id}:cancel", coalesce=True)
         await sub.ready()
         async for event in sub:

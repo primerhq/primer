@@ -1,20 +1,8 @@
-"""Session auto-wake - the keystone that unifies invoke = steer = resume.
+"""Session auto-wake: an inbound message re-arms a session's claim in any lifecycle state (invoke = steer = resume).
 
-An inbound user message re-arms a session's scheduler claim so the worker runs a fresh turn, regardless of the session's
-current lifecycle state. The session's on-disk ``messages.jsonl`` IS the FIFO queue
-(``AgentSession.append_instruction``); the scheduler-visible ``WorkspaceSession`` row carries the claim state.
-
-Behaviour by status:
-  * CREATED           -> invoke  (transition to RUNNING; run with the message)
-  * RUNNING / WAITING -> steer   (queue as the next turn; re-arm the claim)
-  * PAUSED, human_intent=True  -> resume (clear pause; transition to RUNNING)
-  * PAUSED, human_intent=False -> hold   (queue the message; pause untouched, see ``human_intent``)
-  * ENDED             -> restart (reopen + invocation divider, then invoke);
-                         a message no person wrote (a peer's, a trigger's, a tool's) does not restart a CANCELLED
-                         session (OnlyAPersonReopens)
-
-Uniform "send a message" semantics: sending a NEW message to an ENDED session reopens it instead of erroring. A
-non-restartable ``ended_reason`` (``workspace_lost``/``force_deleted``) still raises ConflictError.
+``messages.jsonl`` IS the FIFO queue; the ``WorkspaceSession`` row carries the claim state. CREATED is invoked; RUNNING
+or WAITING queues it as the next turn; PAUSED resumes on ``human_intent``, else holds it; ENDED is reopened in place (a
+CANCELLED one only for a person), except ``workspace_lost``/``force_deleted``, which raise ConflictError.
 """
 
 from __future__ import annotations
@@ -80,9 +68,10 @@ _RESUMABLE = {
 def queued_attribution(peer: PeerAttribution | None, *, by_a_person: bool) -> dict | None:
     """What a queued message carries about its sender, so the drain that realizes it later wakes with the right rule.
 
-    A message from another session carries its ``peer`` attribution (the hop count survives the queue); one no person wrote and no session sent (a
-    trigger fire, a tool call with no calling session) carries the machine marker (``{"machine": True}``), so it does not reopen a session an
-    operator cancelled when it is realized (lead ruling 1 of the G7 fixes); a person's message carries nothing, as it always did.
+    A message from another session carries its ``peer`` attribution (the hop count survives the queue); one no person
+    wrote and no session sent (a trigger fire, a tool call with no calling session) carries the machine marker
+    (``{"machine": True}``), so it does not reopen a session an operator cancelled when it is realized; a person's
+    message carries nothing, as it always did.
     """
     if peer is not None:
         return peer.as_attribution()
@@ -92,7 +81,7 @@ def queued_attribution(peer: PeerAttribution | None, *, by_a_person: bool) -> di
 
 
 def _delivered_canvas_event(extra_payload: dict | None) -> dict | None:
-    """The canvas click a wake delivers (pivot P5): ``extra_payload["canvas_event"]``, the event without what the user entered."""
+    """The canvas click a wake delivers: ``extra_payload["canvas_event"]``, the event without what the user entered."""
     found = extra_payload.get(CANVAS_EVENT_PAYLOAD_KEY) if isinstance(extra_payload, dict) else None
     return found if isinstance(found, dict) else None
 
@@ -100,10 +89,12 @@ def _delivered_canvas_event(extra_payload: dict | None) -> dict | None:
 def _attribution_to_queue(
     peer: PeerAttribution | None, *, by_a_person: bool, extra_payload: dict | None, may_answer_ask_user: bool = True,
 ) -> dict | None:
-    """What a routed message this wake queues instead of writing carries (:func:`queued_attribution`), plus the canvas click it delivers, so
-    the drain that realizes it later hands the click back (``realize_next_pending``) and marks it read then, not now; plus the channel
-    steer refusal (:data:`MAY_ANSWER_ASK_USER_KEY`), set only when ``may_answer_ask_user`` is False, so the drain that later wakes this
-    row never lets it resolve a park this wake itself was not allowed to."""
+    """What a routed message this wake queues instead of writing carries (:func:`queued_attribution`), plus the canvas
+    click it delivers, so the drain that realizes it later hands the click back (``realize_next_pending``) and marks it
+    read then, not now; plus the channel steer refusal (:data:`MAY_ANSWER_ASK_USER_KEY`), set only when
+    ``may_answer_ask_user`` is False, so the drain that later wakes this row never lets it resolve a park this wake
+    itself was not allowed to.
+    """
     attribution = queued_attribution(peer, by_a_person=by_a_person)
     delivered = _delivered_canvas_event(extra_payload)
     if delivered is not None:
@@ -114,20 +105,22 @@ def _attribution_to_queue(
 
 
 def _queueable(extra_payload: dict | None) -> bool:
-    """Whether a queued message can carry ``extra_payload``: none, or only the canvas click (its attribution holds it)."""
+    """Whether a queued message can carry ``extra_payload``: none, or only the canvas click (its attribution holds it).
+    """
     return not extra_payload or set(extra_payload) == {CANVAS_EVENT_PAYLOAD_KEY}
 
 
-#: How long a wake waits on the canvas (its digest read, its read marks) before it goes on without them (the lead's ruling 6 on #892 round
-#: 2): the wake holds the session's turn while it waits, so a canvas table that does not answer must not hold the session with it.
+#: How long a wake waits on the canvas (its digest read, its read marks) before it goes on without them: the wake holds
+#: the session's turn while it waits, so a canvas table that does not answer must not hold the session with it.
 _CANVAS_TIMEOUT_S = 2.0
 
 
 async def _canvas_digest(deps: "SessionWakeDeps", session_id: str, extra_payload: dict | None) -> Any:
-    """The canvas changes the agent has not read, to ride the instruction this wake writes (pivot P5, plan Decision 9), or ``None``.
+    """The canvas changes the agent has not read, to ride the instruction this wake writes, or ``None``.
 
-    The click this wake delivers is left out (it is the instruction). Session core reaches the canvas lazily, and a canvas never fails a
-    wake: a failure, or no answer within :data:`_CANVAS_TIMEOUT_S`, is logged once and the wake goes on without a digest.
+    The click this wake delivers is left out (it is the instruction). Session core reaches the canvas lazily, and a
+    canvas never fails a wake: a failure, or no answer within :data:`_CANVAS_TIMEOUT_S`, is logged once and the wake
+    goes on without a digest.
     """
     try:
         from primer.canvas.delivery import canvas_digest_for
@@ -147,9 +140,10 @@ async def _canvas_digest(deps: "SessionWakeDeps", session_id: str, extra_payload
 
 
 async def _mark_canvas_read(deps: "SessionWakeDeps", session_id: str, digest: Any, extra_payload: dict | None) -> None:
-    """Mark read the canvas events this wake handed the agent, and no other (audit G8-07): the digest's lines and the click it delivers
-    (the lead's ruling on #795, so a later ``canvas_get`` or ``canvas_wait`` does not return it again). Best effort: an event left unread
-    is listed again by the next digest, which is the safe way to fail."""
+    """Mark read the canvas events this wake handed the agent, and no other: the digest's lines and the click it
+    delivers (so a later ``canvas_get`` or ``canvas_wait`` does not return it again). Best effort: an event left unread
+    is listed again by the next digest, which is the safe way to fail.
+    """
     seqs = list(digest.seqs) if digest is not None else []
     delivered = _delivered_canvas_event(extra_payload)
     seq = delivered.get("seq") if delivered is not None else None
@@ -171,19 +165,16 @@ async def _mark_canvas_read(deps: "SessionWakeDeps", session_id: str, digest: An
 
 
 class CanvasClickDoesNotReopen(ConflictError):
-    """A canvas click (``extra_payload["canvas_event"]``) found its session ENDED: a click never reopens an ended or cancelled session
-    (design d.8; the lead's ruling 4 on #892 round 2, over ticket 01a1120e's rule for a person's typed steer). Raised before anything is
-    written. The delivery answers ``recorded``; the drain drops a queued click with a summary record, and the click stays unread."""
+    """A canvas click (``extra_payload["canvas_event"]``) found its session ENDED: a click never reopens an ended or
+    cancelled session. Raised before anything is written. The delivery answers ``recorded``; the drain drops a queued
+    click with a summary record, and the click stays unread.
+    """
 
 
 @dataclass
 class SessionWakeDeps:
-    """Collaborators :func:`wake_session` needs.
-
-    ``event_bus`` is optional: when present a ``session:{sid}:claimable``
-    event is published for observability (the scheduler enqueue + claim
-    upsert are the load-bearing pulse). ``workspace_registry`` is required
-    when an ``instruction`` is supplied (to reach the on-disk slot's FIFO).
+    """Collaborators of :func:`wake_session`. ``event_bus`` is optional (observability only); ``workspace_registry`` is
+    required with an ``instruction``.
     """
 
     storage_provider: Any
@@ -201,12 +192,9 @@ class SessionWakeReceipt:
 
 
 async def _reopen_a_stale_ended_slot(slot: Any) -> None:
-    """The row says the session is alive (this branch is for a row that is not ENDED), so a slot that says ENDED is a stale mirror: reopen it.
-
-    A turn that FAILED leaves the executor's on-disk slot ENDED, and a session that rests after it (C-024) takes this in-place path, not the
-    ENDED branch that reopens the slot. The worker reopens the slot it holds at the failure exit; this covers the handle THIS process holds
-    (a cached one never rewinds an ENDED view it adopted from disk) and a slot whose reopen there did not land. ``reopen`` is a no-op on a slot
-    that is not ENDED. A slot without ``status`` (a test double) is left alone.
+    """Reopen a slot that says ENDED while the row is alive, as a rested failed turn leaves it: this process's cached
+    handle never rewinds an ENDED view it adopted. No-op on a slot that is not ENDED (a test double without ``status``
+    is left alone).
     """
     status = getattr(slot, "status", None)
     reopen = getattr(slot, "reopen", None)
@@ -215,12 +203,9 @@ async def _reopen_a_stale_ended_slot(slot: Any) -> None:
 
 
 async def _workspace_is_gone(workspace_registry: Any, workspace_id: str) -> bool:
-    """Whether *workspace_id* has been, or is being, destroyed.
-
-    Used after a workspace write failed, to tell the destroy undoing the write from a fault of the write. True when this process is destroying the
-    workspace right now (``is_being_destroyed``: the runtime goes first and the row last, so the row alone cannot say so in between), when its row is
-    gone, or when the registry can hand out no live instance for it. False when it can say none of that, and when a check cannot be made at all: a
-    check that itself fails is no evidence that the workspace is gone, so the original failure stands.
+    """Whether the workspace has been, or is being, destroyed, to tell a destroy undoing a write from a fault of the
+    write: ``is_being_destroyed`` (a destroy takes the runtime first and the row last), its row gone, or no live
+    instance. A check that itself fails is no evidence, so the original failure stands.
     """
     if workspace_registry is None:
         return False
@@ -247,28 +232,16 @@ async def _workspace_is_gone(workspace_registry: Any, workspace_id: str) -> bool
 async def _workspace_write(
     deps: "SessionWakeDeps", *, workspace_id: str, what: str,
 ) -> AsyncIterator[None]:
-    """Run the workspace-side writes of a wake, and turn a failure that is the workspace going away under them into a
-    NotFoundError (404).
-
-    ``WorkspaceRegistry.destroy`` tears the runtime down, ends the sessions' rows and only then deletes the workspace
-    row, and none of that is serialised against a caller that already holds the live workspace. A delete that lands
-    during a wake therefore fails the writes that follow:
-
-    * a filesystem error (``OSError``) is reported as the removal it nearly always is;
-    * the local state repository's other failure, a git command that exits non-zero in a directory that is gone (a
-      ``RuntimeError``), is reported as one only when the registry says the workspace is gone or going
-      (:func:`_workspace_is_gone`); with the workspace alive it is a real fault and keeps its type and its traceback;
-    * a ``PrimerError`` already carries its own envelope (an ENDED slot refuses an instruction with a ConflictError,
-      409), and passes through, and so does the writer's timeout (503: the workspace is there and slow, which is not a
-      removal).
-
-    The original failure stays on ``__cause__`` for the log.
+    """Run a wake's workspace writes, mapping the workspace going away under them to NotFoundError (404): ``destroy`` is
+    not serialised against a caller holding the live workspace. An ``OSError`` is reported so; a ``RuntimeError`` (git
+    in a removed directory) only when :func:`_workspace_is_gone`; a ``PrimerError`` and the writer's timeout (503) pass
+    through. The failure stays on ``__cause__``.
     """
     try:
         yield
     except WorkspaceWriteTimeout:
-        # A TimeoutError is an OSError: without this the writer's "the workspace did not accept the write" would be reported as "the workspace was removed"
-        # (404). It is a 503 (WorkspaceUnreachableError) and passes through.
+        # A TimeoutError is an OSError: without this the writer's "the workspace did not accept the write" would be
+        # reported as "the workspace was removed" (404). It is a 503 (WorkspaceUnreachableError) and passes through.
         raise
     except PrimerError:
         raise
@@ -304,68 +277,23 @@ async def wake_session(
     trusted_responder_input: TrustedResponderInput | None = None,
     may_answer_ask_user: bool = True,
 ) -> WorkspaceSession:
-    """Append ``instruction`` (if any) and re-arm the session's claim.
+    """Append ``instruction`` (if any) and re-arm the session's claim; one turn per wake
+    (``docs/dev/subsystems/sessions.md``, "One turn per wake").
 
-    ``extra_parts`` (vision/document attachments) and ``extra_payload`` (the USER_INPUT display record's ``payload``
-    dict) ride the wake's message; both ``None`` is unchanged behaviour.
+    ``human_intent`` (REQUIRED, no default on purpose): a live human's decision to re-engage stands behind THIS wake.
+    False for a trigger, an agent's steer tool and a queued message's realization; such a wake of a session paused on
+    purpose (``pause_requested``, or PAUSED) queues instead of clearing the pause. ``by_a_person``: a person WROTE the
+    instruction (None means ``human_intent``); only such a message reopens a session that ended ``cancelled`` (else
+    :class:`~primer.session.reset.OnlyAPersonReopens`). It travels into the queue. ``by`` is the ``turn_person`` written
+    with the arm, or carried in a queued message. ``may_answer_ask_user``: False for the channel steer, whose thread
+    message must queue, never answer a parked ask_user. ``peer`` marks a message from another session and sets
+    ``peer_hops`` (every other landed instruction resets it to 0). ``queued_message_id`` is the drain realizing the
+    queue head: the caller deletes the queued row only when ``receipt`` says ``woken``.
 
-    ``peer`` says the instruction was sent by another session (``message_session``): it is recorded on the USER_INPUT
-    record (``payload["peer"]``), sets ``WorkspaceSession.peer_hops`` in the same row write (every other wake that lands
-    an instruction resets it to 0), and rides into the queued message when the pause hold below stores one.
-
-    The canvas: an instruction this wake writes carries the canvas changes the agent has not read as one more text part
-    (the ``<canvas_changes>`` digest), and the USER_INPUT record keeps them as ``payload["canvas_digest"]``. Once the
-    instruction is written the wake marks read the digest's events and that click, and no other; a message this wake
-    queues instead keeps the click, to be marked when it is realized. Neither the digest nor the marks ever fail the
-    wake.
-
-    ``human_intent`` (REQUIRED, no default on purpose): does a live human's decision to re-engage stand behind THIS
-    wake? True for the console steer endpoint and a channel thread reply. False for a trigger's session_append
-    subscription, an agent-to-agent steer tool call, and a queued message's own later realization (a replay of an
-    EARLIER human action, not fresh intent). A pause is a control a human exercised on purpose; a non-human wake of a
-    session paused on purpose (``pause_requested``, or status PAUSED with no flag) queues instead of clearing the pause,
-    so a new caller literally cannot compile without someone consciously stating which side of that line they're on.
-
-    ``by_a_person`` says whether a person WROTE the instruction, which is not always whether a person is acting now. It
-    decides whether the wake may reopen a session an operator cancelled, and it travels into the queue with a message
-    this wake stores. ``None`` means ``human_intent``.
-
-    ``by`` names the person whose input starts this wake's turn: A wake that arms a turn writes it on the row as
-    ``turn_person`` in the same write that arms; a wake that queues instead carries it into the queue's attribution.
-    ``None`` leaves the person the row already ran with in place.
-
-    ``may_answer_ask_user`` (default True) gates the owner-answers-ask_user rule: a channel thread reply reaches this
-    function matching that rule exactly, even though a channel has its own answer routing, and ANY other thread message
-    -- including one sent while the session is parked on an earlier ask_user -- must queue, never be taken as that
-    answer. The channel steer path passes False; every other caller keeps the default.
-
-    Raises NotFoundError (missing / workspace mismatch). An ENDED session is reopened in place before the normal invoke
-    flow; a non-restartable ``ended_reason`` still raises ConflictError. A message no person wrote does not restart a
-    session that ended as ``cancelled``: only a person's message does, so that one raises
-    :class:`~primer.session.reset.OnlyAPersonReopens` (a ConflictError) before anything is written. Taken under the
-    session lifecycle lock, which serialises a wake against a cancel, pause or resume of THIS process only: every
-    decision below is also fenced in the data, so it holds across processes.
-
-    The pause hold below stores a held message through ``store_pending_steer``, which refuses a message from another
-    session when the queue is full: that raises ``PendingQueueFull`` (a ConflictError) out of this function, before
-    anything is written, and the pause stays as it was.
-
-    One turn per wake. A routed caller passes ``receipt``. For a plain text instruction the wake decides the open turn
-    on the row read under the lock: a turn that is armed, running or parked, or older messages still waiting in the
-    pending queue, defer the message (queued, or ``skipped_busy`` when ``open_turn="skip"``); and an idle turn is armed
-    by ONE conditional write of the row (``turn_status`` idle -> claimable, fenced on the ``last_seq``, status and pause
-    flag it read, which also reserves the USER_INPUT's seq) BEFORE the USER_INPUT is written. Of two wakes of one idle
-    session in any two processes exactly one write lands; the other reads the row again, finds the turn armed and defers
-    its message. The USER_INPUT is written AT the reserved seq, never seeded from a row read earlier. A wake without a
-    receipt, or one carrying per-turn tools or attachment parts, still writes its USER_INPUT whatever the turn's state,
-    at a seq reserved the same way.
-
-    ``queued_message_id`` is the drain realizing the queue head: where another wake would be queued, it is left where it
-    is (the receipt says ``queued``), nothing is stored again, and the receipt says ``gone`` when another drain
-    delivered it since it was read. The caller deletes the queued row only when the receipt says ``woken``.
-
-    The closing write of the wake is ONE ``patch_if`` of the fields it owns, fenced on the status it decided from: a
-    Cancel or a pause that landed on another process since wins, and the session is not woken.
+    The unread canvas changes ride the message and are marked read once it is written; neither ever fails the wake.
+    Raises NotFoundError (missing or wrong workspace) and ConflictError (``workspace_lost``/``force_deleted``, or
+    ``PendingQueueFull`` for a peer on a paused session). The lifecycle lock serialises this process only, so every
+    decision is also fenced in the data; a Cancel or pause that landed since wins.
     """
     sent_by_a_person = human_intent if by_a_person is None else by_a_person
     if prepared_intent is not None and trusted_responder_input is not None:
@@ -375,9 +303,9 @@ async def wake_session(
     if trusted_responder_input is not None and not instruction:
         raise ValueError("trusted responder input requires an instruction")
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
-    # A plain text instruction from a routed caller can wait in the pending queue, so the open turn is decided for it here (see the docstring).
-    # Calls carrying per-turn tools or attachment parts stay on their existing path: PendingSessionMessage cannot represent those payloads. A
-    # canvas click (pivot P5) can: its attribution holds the event.
+    # A plain text instruction from a routed caller can wait in the pending queue, so the open turn is decided for it
+    # here (see the docstring). Calls carrying per-turn tools or attachment parts stay on their existing path:
+    # PendingSessionMessage cannot represent those payloads. A canvas click can: its attribution holds the event.
     routed = (
         receipt is not None
         and bool(instruction)
@@ -385,15 +313,14 @@ async def wake_session(
         and not extra_parts
         and _queueable(extra_payload)
     )
-    # A wake that reopens an ENDED session starts its next invocation with this message, whatever an earlier invocation left queued (the turn
-    # boundary after it realizes that): an ended session is always woken (route_steer).
+    # A wake that reopens an ENDED session starts its next invocation with this message, whatever an earlier invocation
+    # left queued (the turn boundary after it realizes that): an ended session is always woken (route_steer).
     reopened = False
     async with session_lifecycle_lock().acquire(session_id):
-        # ``armed`` is the row as this wake's own conditional write left it once the wake holds the turn as ``arming`` (its reopen, or its
-        # arm); its ``armed_at`` fences the promotion and the give-back. ``settled`` says what became of that turn: ``promoted`` to
-        # claimable, given to a ``pause`` or a Cancel that won, or ``taken`` by another writer. A wake that holds the turn and leaves by any
-        # other way (an early return, an exception, a cancellation) settles it in the ``finally`` below: no path leaves the row arming
-        # with nothing to run, or a written message unclaimed (audit G7-03, review N1).
+        # ``armed`` is the row as this wake's own conditional write left it while it holds the turn as ``arming``
+        # (``armed_at`` fences the promotion and the give-back); ``settled``: ``promoted``, given to a ``pause`` or
+        # Cancel, or ``taken``. Any other way out (return, exception, cancel) is settled in the ``finally``: no path
+        # leaves the row arming with nothing to run, or a written message unclaimed.
         armed: WorkspaceSession | None = None
         settled: str | None = None
         message_written = False
@@ -407,37 +334,22 @@ async def wake_session(
                         f"{workspace_id!r}"
                     )
                 if queued_message_id is not None and not reopened and not await _still_queued(deps.storage_provider, queued_message_id):
-                    # Another drain (a turn's checkpoint, the queue sweep) delivered this message after it was read: never twice.
+                    # Another drain (a turn's checkpoint, the queue sweep) delivered this message after it was read:
+                    # never twice.
                     if receipt is not None:
                         receipt.outcome = "gone"
                     return row
                 if row.status == SessionStatus.ENDED:
                     if _delivered_canvas_event(extra_payload) is not None:
-                        # A canvas click is not a reopener (design d.8, the lead's ruling 4 on #892 round 2): it is decided here, on the row read
-                        # under the lock, so a Cancel that landed after the delivery read the row, or after the click was queued, still wins.
+                        # A canvas click is not a reopener: it is decided here, on the row read under the lock, so a
+                        # Cancel that landed after the delivery read the row, or after the click was queued, still wins.
                         raise CanvasClickDoesNotReopen(f"Session {session_id!r} has ended; a canvas click does not reopen it")
-                    # An operator's Cancel sticks: a message no person wrote does not undo it. ``_reopen_ended_locked``
-                    # decides it first, here under the lifecycle lock and on the row just read, so a Cancel that landed
-                    # after any earlier look is seen; a person's message (``by_a_person``) still reopens.
-                    #
-                    # Reopen the ended session in place so a NEW message restarts it (reopen slot + invocation divider +
-                    # ENDED->CREATED). We hold the non-reentrant session_lifecycle_lock, and reset_session acquires the
-                    # SAME lock -- calling it here would deadlock -- so we share its lock-free reopen body via
-                    # _reopen_ended_locked. The helper raises ConflictError for non-restartable ended_reasons. After
-                    # this, row is CREATED and the normal wake flow below appends the USER_INPUT (after the divider) and
-                    # runs the turn.
-                    #
-                    # The guard that reports a failed write as "the workspace was removed" wraps only the writes INTO
-                    # the workspace (the slot reopen and the divider), which the helper takes as a factory. It must not
-                    # wrap the helper whole: that also calls the database (the workspace_lost recheck, the workspace
-                    # lookup, the row update), and a refused pool connection is an OSError, so it was reported as the
-                    # removal of a workspace nobody had touched.
-                    #
-                    # The reopen is fenced in the data: it decides with ONE conditional write that also reserves the
-                    # divider's seq and marks the turn ``arming`` (this wake's until it promotes it), so two reopens on
-                    # two processes cannot both land. A row another wake is arming is busy; a ``running`` flag is a turn
-                    # still finishing its terminal block unless no turn holds the session. A refused fence is decided
-                    # again on a fresh read.
+                    # A message no person wrote does not undo an operator's Cancel: ``_reopen_ended_locked`` decides on
+                    # the row just read (lock-free body, as we hold this non-reentrant lock; ConflictError for a
+                    # non-restartable ``ended_reason``). The "workspace was removed" guard wraps only the writes INTO
+                    # the workspace: the helper also calls the database, whose refused pool connection is an OSError.
+                    # The reopen is ONE conditional write that reserves the divider seq and marks the turn ``arming``;
+                    # refused, decided again.
                     await refuse_a_reopen_it_may_not_make(
                         row, workspace_id=workspace_id, session_id=session_id, workspace_registry=deps.workspace_registry,
                         by_a_person=sent_by_a_person,
@@ -488,22 +400,12 @@ async def wake_session(
                             )
 
                 if (row.pause_requested or row.status == SessionStatus.PAUSED) and not human_intent:
-                    # The operator paused this session on purpose; a non-human wake (trigger fire, agent-to-agent steer,
-                    # a queued message replaying) must not be the thing that silently un-pauses it. The pause is on
-                    # purpose whether it landed while a turn ran (pause_requested: the worker honours the flag at the
-                    # next turn boundary and writes PAUSED, the flag still set), or while the session was idle (the
-                    # pause route writes PAUSED straight onto a CREATED or WAITING row and sets no flag), so either one
-                    # holds the session.
-                    #
-                    # Queue the instruction through the SAME pending-message mechanism deliver_steer already uses for a
-                    # busy session (store_pending_steer / realize_next_pending), rather than forcing a resume nobody
-                    # asked for or dropping the message outright. No wake write happens here -- pause_requested, status,
-                    # and turn_status all stay exactly as they were; only last_seq moves, by the seq the
-                    # PAUSE_SUPERSEDED record below reserves and, when the queue is full, by the seq store_pending_steer
-                    # reserves for the record that announces the dropped message.
+                    # A non-human wake must not silently un-pause a session paused on purpose (``pause_requested``, or
+                    # PAUSED with no flag). The message is queued in the pending queue instead: no wake write, only
+                    # ``last_seq`` moves (the PAUSE_SUPERSEDED record, and a full queue's dropped-message record).
                     if queued_message_id is not None:
-                        # The drain realizing a message that is already queued: it stays where it is (its place is its order) and nothing is
-                        # written; it is realized at a turn boundary after the pause is lifted.
+                        # The drain realizing a message that is already queued: it stays where it is (its place is its
+                        # order) and nothing is written; it is realized at a turn boundary after the pause is lifted.
                         if receipt is not None:
                             receipt.outcome = "queued"
                         return row
@@ -519,11 +421,11 @@ async def wake_session(
                             text=instruction,
                             workspace_registry=deps.workspace_registry,
                             event_bus=deps.event_bus,
-                            # The sender and hop count ride the queue (pivot P3): realize_next_pending hands them back to the wake that
-                            # delivers this message, or a reply chain would restart at hop 1 each time a pause held it. So does whether a person
-                            # wrote it (G7 ruling 1): a held trigger message must not reopen a session cancelled before it is realized. And so
-                            # does the canvas click it is (pivot P5; the lead's ruling 8 on #892 round 2), marked read only when it is realized.
-                            # So does the person whose input this is (spec §13 Q1): the realized turn runs as it.
+                            # The sender and hop count ride the queue: realize_next_pending hands them back to the wake
+                            # that delivers this message, or a reply chain would restart at hop 1 each time a pause held
+                            # it. So does whether a person wrote it: a held trigger message must not reopen a session
+                            # cancelled before it is realized. And so does the canvas click it is, marked read only when
+                            # it is realized. So does the person whose input this is: the realized turn runs as it.
                             attribution=_attribution_to_queue(
                                 peer, by_a_person=sent_by_a_person, extra_payload=extra_payload,
                                 may_answer_ask_user=may_answer_ask_user,
@@ -541,18 +443,20 @@ async def wake_session(
                     return row
 
                 if routed and not reopened:
-                    # The routing read of deliver_steer and of the REST steer path happens before this lock, and the lock is this process's alone.
-                    # Decide again on the row just read: a turn that is armed, running or parked, or older messages still waiting in the queue (a
-                    # new message never overtakes one: audit G7-03 (b)), defer this one. The drain realizing the queue head is that head, so it
-                    # does not wait behind itself; nor does a message that just reopened an ended session (see ``reopened``).
+                    # The routing read of deliver_steer and of the REST steer path happens before this lock, and the
+                    # lock is this process's alone. Decide again on the row just read: a turn that is armed, running or
+                    # parked, or older messages still waiting in the queue (a new message never overtakes one), defer
+                    # this one. The drain realizing the queue head is that head, so it does not wait behind itself; nor
+                    # does a message that just reopened an ended session (see ``reopened``).
                     from primer.session.pending_messages import has_queued_messages
                     from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
                     queued = queued_message_id is None and not reopened and await has_queued_messages(deps.storage_provider, session_id)
-                    # The owner's person message to a session parked on ask_user IS the answer (spec 5.6): it resolves the park with the
-                    # person's text instead of queueing behind the question. A peer's message, a trigger's message, an approval park and a
-                    # graph session all keep queueing (the guard below is False for each). When a concurrent answer won the park, the
-                    # guard's resolution returns False and the message falls through to the queue below.
+                    # The owner's person message to a session parked on ask_user IS the answer (spec 5.6): it resolves
+                    # the park with the person's text instead of queueing behind the question. A peer's message, a
+                    # trigger's message, an approval park and a graph session all keep queueing (the guard below is
+                    # False for each). When a concurrent answer won the park, the guard's resolution returns False and
+                    # the message falls through to the queue below.
                     if may_answer_ask_user and _owner_message_answers_ask_user(row, by=by, peer=peer, sent_by_a_person=sent_by_a_person):
                         if await _answer_pending_ask_user(
                             deps, row=row, sessions=sessions, instruction=instruction, by=by,
@@ -570,11 +474,11 @@ async def wake_session(
                 if not instruction:
                     decided = row
                     break
-                # ONE conditional write decides the turn and reserves the USER_INPUT's seq (audit G7-03 (a) and (c)). It is fenced on the row just
-                # read (its last_seq, status and pause flag) and, for a routed wake, on the turn being idle and the session not parked; it flips the
-                # turn claimable in the same statement. Of two wakes of one idle session, in any two processes, exactly one write lands: the other
-                # is refused, reads the row again above, finds the turn armed and defers its message. A refusal from any other change (a record
-                # that took the next seq, a Cancel, a pause) is decided again the same way. Nothing has been written when it is refused.
+                # ONE conditional write decides the turn and reserves the USER_INPUT's seq, fenced on the row just read
+                # (``last_seq``, status, pause flag; a routed wake also idle and unparked), and makes it claimable. Of
+                # two wakes, in any two processes, exactly one lands: the other re-reads, finds the turn armed and
+                # defers. Any other refusal (a taken seq, a Cancel, a pause) is decided again. A refused write wrote
+                # nothing.
                 attempt_intent = prepared_intent
                 if (
                     trusted_responder_input is not None
@@ -617,9 +521,10 @@ async def wake_session(
                         armed = taken
                     break
             else:
-                # Every attempt was overtaken by another writer. A plain routed message is queued (the next turn boundary, or the queue sweep,
-                # delivers it: never lost, never a second USER_INPUT); a call carrying tools or parts cannot be queued, so it is refused. A turn
-                # this wake took is given back in the ``finally``.
+                # Every attempt was overtaken by another writer. A plain routed message is queued (the next turn
+                # boundary, or the queue sweep, delivers it: never lost, never a second USER_INPUT); a call carrying
+                # tools or parts cannot be queued, so it is refused. A turn this wake took is given back in the
+                # ``finally``.
                 fresh = await sessions.get(session_id)
                 if fresh is None or fresh.workspace_id != workspace_id:
                     raise NotFoundError(
@@ -636,34 +541,28 @@ async def wake_session(
                     trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                 )
 
-            # 1. Append the user message to the on-disk slot FIFO (the queue) and persist a USER_INPUT record to
-            #    messages.jsonl so the sent message shows in the session transcript. The slot FIFO is the worker's
-            #    queue; messages.jsonl is the display log: separate surfaces, so the USER_INPUT record is written even
-            #    when the slot is absent. Exactly one record per supplied instruction, so a steer/invoke never
-            #    double-records. It is written AT the seq the conditional write above reserved (never seeded from a row
-            #    read earlier).
+            # 1. Append the message to the on-disk slot FIFO (the worker's queue) and a USER_INPUT record to
+            #    messages.jsonl (the display log, written even when the slot is absent): exactly one per instruction, so
+            #    a steer/invoke never double-records, AT the seq the conditional write above reserved (never one from an
+            #    earlier read).
             user_input_seq: int | None = None
             if instruction:
                 ws = await deps.workspace_registry.get_workspace(workspace_id)
-                # The canvas changes the agent has not read ride this instruction as one more text part (pivot P5, plan Decision 9), and the
-                # record keeps what they were (without what the user entered). The pause hold above writes no instruction, so a held message
-                # gets its digest when it is realized.
+                # The canvas changes the agent has not read ride this instruction as one more text part, and the record
+                # keeps what they were (without what the user entered). The pause hold above writes no instruction, so a
+                # held message gets its digest when it is realized.
                 digest = await _canvas_digest(deps, session_id, extra_payload)
                 if digest is not None:
                     extra_parts = [*(extra_parts or []), TextPart(text=digest.text)]
                     extra_payload = {**(extra_payload or {}), CANVAS_DIGEST_PAYLOAD_KEY: digest.payload}
-                # get_workspace() itself is already defended against a concurrently-destroyed workspace. But once a live
-                # `ws` handle is in hand, a workspace DELETE racing this same wake_session can still tear down the
-                # on-disk root out from under the writes below (WorkspaceRegistry.destroy: pop-from-cache -> aclose ->
-                # rmtree, not serialised against a caller already holding `ws`). That is not a real internal error, so
-                # _workspace_write maps it to the same NotFoundError this function already raises for "workspace not
-                # found" rather than letting it surface as an unhandled 500: a filesystem OSError always, and any other
-                # failure when the registry says the workspace is gone or going.
+                # A workspace DELETE racing this wake can still remove the on-disk root under the writes below, so
+                # ``_workspace_write`` maps that to NotFoundError rather than an unhandled 500.
                 async with _workspace_write(
                     deps, workspace_id=workspace_id, what=f"writing session {session_id!r}'s instruction",
                 ):
-                    # A row made without its slot (the main operator session of an install that predates its allocation at creation) gets it
-                    # HERE, before the instruction: the turn's history is read from the slot, and an instruction appended to nothing never reaches it.
+                    # A row made without its slot (the main operator session of an install that predates its allocation
+                    # at creation) gets it HERE, before the instruction: the turn's history is read from the slot, and
+                    # an instruction appended to nothing never reaches it.
                     from primer.workspace.session_factory import ensure_session_slot
 
                     slot = await ensure_session_slot(ws, row, deps.storage_provider)
@@ -701,9 +600,10 @@ async def wake_session(
                 external_tools=external_tools, armed=armed, by=by, user_input_record=user_input_record,
             )
             if landed is None:
-                # A Cancel or a pause landed on the row after the decision (on any process): it wins, the session is not woken (a turn this
-                # wake took is given back in the ``finally``). A message already written stays in the log, answered when the session is
-                # resumed or reopened. Or another writer took the turn: its turn reads the message.
+                # A Cancel or a pause landed on the row after the decision (on any process): it wins, the session is not
+                # woken (a turn this wake took is given back in the ``finally``). A message already written stays in the
+                # log, answered when the session is resumed or reopened. Or another writer took the turn: its turn reads
+                # the message.
                 return await sessions.get(session_id) or row
             row = landed
             if queued_message_id is not None:
@@ -713,8 +613,10 @@ async def wake_session(
                 # close) permits deletion.
                 await _take_off_the_queue(deps.storage_provider, queued_message_id)
 
-            # 3. Pulse the scheduler + claim engine so a worker runs the turn. The row is claimable from here on, so the claim is armed
-            #    whatever the scheduler's hint does (a row left claimable with no lease is re-armed by the session-messaging sweep).
+            # 3. Pulse the scheduler + claim engine so a worker runs the turn. The row is claimable from here on, so the
+            #    claim is armed
+            # whatever the scheduler's hint does (a row left claimable with no lease is re-armed by the
+            # session-messaging sweep).
             try:
                 await deps.scheduler.enqueue(session_id)
             finally:
@@ -757,8 +659,9 @@ async def wake_session(
         return row
 
 
-#: How many times a wake decides again after its conditional write was refused (another writer moved the row since its read). A refusal is a
-#: real change each time (a turn armed, a record's seq taken, a Cancel, a pause), so a handful is plenty; the routed message is queued after that.
+#: How many times a wake decides again after its conditional write was refused (another writer moved the row since its
+#: read). A refusal is a real change each time (a turn armed, a record's seq taken, a Cancel, a pause), so a handful is
+#: plenty; the routed message is queued after that.
 _ARM_ATTEMPTS = 5
 
 
@@ -770,16 +673,10 @@ async def _arm_or_reserve(
     owned: bool = False,
     prepared_intent: PreparedResponderIntent | None = None,
 ) -> WorkspaceSession | None:
-    """Reserve seq ``row.last_seq + 1`` for the wake's USER_INPUT and, with ``arm``, take the turn, in ONE guarded
-    ``patch_if``.
-
-    Fenced on the row as read: its ``last_seq`` (the reservation), ``status`` and ``pause_requested``. With ``arm`` the
-    write also takes the turn: fenced on no park and on ``turn_status`` idle, it sets ``arming`` and stamps ``armed_at``
-    (with ``owned`` this wake's own reopen already holds the turn: fenced on ``arming`` and that reopen's ``armed_at``,
-    which it keeps). ``arming`` is a state every other wake treats as busy and that nothing claims or re-arms, until
-    :func:`_write_the_wake` promotes it to ``claimable`` once the message is written. Returns the row as written, or
-    ``None`` when the fence was refused (the row changed: nothing was written). A row that is gone raises
-    ``NotFoundError``.
+    """Reserve seq ``row.last_seq + 1`` for the USER_INPUT and, with ``arm``, take the turn, in ONE ``patch_if`` fenced
+    on ``last_seq``, ``status`` and ``pause_requested``. Arming also needs no park and an ``idle`` turn (``owned``: this
+    wake's reopen, fenced on its ``armed_at``) and sets ``arming``, which every wake treats as busy and nothing claims
+    until :func:`_write_the_wake` promotes it. None when refused; a gone row raises NotFoundError.
     """
     if prepared_intent is not None:
         if not arm:
@@ -819,7 +716,9 @@ async def _arm_or_reserve(
 
 
 def _held_by(armed: WorkspaceSession) -> dict[str, list[Any]]:
-    """The fence of a write only the wake that armed the turn may make: the turn is still ``arming`` under that wake's own ``armed_at``."""
+    """The fence of a write only the wake that armed the turn may make: the turn is still ``arming`` under that wake's
+    own ``armed_at``.
+    """
     return {"turn_status": ["arming"], "armed_at": [raw_generation(armed, "armed_at")]}
 
 
@@ -833,19 +732,10 @@ async def _settle_the_arm(
     message_written: bool,
     user_input_record: SessionMessageRecord | None = None,
 ) -> None:
-    """Settle a turn this wake took and did not promote: every exit after the arm comes here, the early returns
-    included.
-
-    * A pause or a Cancel won (``to_a_pause``): the turn goes back to ``idle``. A RUNNING row that a pause flag landed
-      on goes ``PAUSED`` with it, as the worker does at a turn boundary.
-    * The message is written and the wake did not get to promote it (its closing write failed, it was cancelled): the
-      turn is promoted bare (``claimable``, and the claim armed), so the message is not left in the log of a session
-      nothing will run; if that fails too the turn stays ``arming`` and the session-messaging sweep promotes it once it
-      is stale.
-    * Otherwise (no message was written): the turn goes back to ``idle``.
-
-    Each write is fenced on the turn still being this wake's (:func:`_held_by`). Best effort and logged: the failure
-    being reported, if any, is the caller's.
+    """Settle a turn this wake took and did not promote; every exit after the arm comes here. A pause or Cancel that won
+    puts it back to ``idle`` (a RUNNING row with a pause flag goes PAUSED). A written message is promoted bare, so it is
+    not left in a session nothing will run (else the sweeper promotes a stale ``arming``); with no message the turn goes
+    ``idle``. Every write is fenced on the turn still being this wake's.
     """
     try:
         intent = armed.pending_responder_intent
@@ -950,7 +840,8 @@ async def _take_off_the_queue(storage_provider: Any, pending_id: str) -> None:
 
 
 async def _still_queued(storage_provider: Any, pending_id: str) -> bool:
-    """Whether the queued message ``pending_id`` is still in the queue (no other drain delivered it since it was read)."""
+    """Whether the queued message ``pending_id`` is still in the queue (no other drain delivered it since it was read).
+    """
     from primer.model.workspace_session import PendingSessionMessage
 
     return await storage_provider.get_storage(PendingSessionMessage).get(pending_id) is not None
@@ -959,9 +850,9 @@ async def _still_queued(storage_provider: Any, pending_id: str) -> bool:
 def _pending_question(row: WorkspaceSession) -> tuple[str, dict[str, Any]] | None:
     """``(event_key, resume_metadata)`` of the question a message answers, or ``None``.
 
-    A single park's ``ask_user`` (an approval park never matches: its event key does not start with ``ask_user:``, so the message waits for
-    the decision), or, on a round of jobs, its ONLY open request when that is a question: with several, a message would answer whichever
-    one came first.
+    A single park's ``ask_user`` (an approval park never matches: its event key does not start with ``ask_user:``, so
+    the message waits for the decision), or, on a round of jobs, its ONLY open request when that is a question: with
+    several, a message would answer whichever one came first.
     """
     from primer.session.pending_gates import undecided_pending_gates
 
@@ -981,9 +872,10 @@ def _owner_message_answers_ask_user(
 ) -> bool:
     """Whether this wake's message is the owner's person answering the ask_user the row is parked on (spec 5.6).
 
-    True only when a question is pending for the message (:func:`_pending_question`), the session is not a graph session (a graph node keeps
-    its park, so a person's message to one still queues - Review Focus 4), the message is a person's (``sent_by_a_person``) and not from
-    another session (``peer`` is None), and it is from the person who owns the conversation (the row's ``initiated_by``).
+    True only when a question is pending for the message (:func:`_pending_question`), the session is not a graph session
+    (a graph node keeps its park, so a person's message to one still queues - Review Focus 4), the message is a person's
+    (``sent_by_a_person``) and not from another session (``peer`` is None), and it is from the person who owns the
+    conversation (the row's ``initiated_by``).
     """
     if not sent_by_a_person or peer is not None:
         return False
@@ -1000,15 +892,9 @@ def _owner_message_answers_ask_user(
 async def _answer_pending_ask_user(
     deps: SessionWakeDeps, *, row: WorkspaceSession, sessions: Any, instruction: str, by: PrincipalRef | None,
 ) -> bool:
-    """Resolve the row's pending ask_user park with the owner's message text, the way ``POST .../ask_user/respond``
-    does: stamp the answer on the park (bypassing the question's ``response_schema`` - a person's free-text reply is not
-    checked against it) and wake the session.
-
-    The resumed ``ask_user`` call yields ``{"answered": False, "person_said": <text>}``
-    (:func:`primer.model.yield_.person_message_answer_result`), so the transcript shows the person's reply the way an
-    ask_user answer is recorded. The message is consumed as the answer: it is not written as a USER_INPUT and not
-    queued. Returns True when this wake took the park (False when a concurrent answer won it, so the caller queues the
-    message instead).
+    """Resolve the pending ask_user park with the owner's message, as ``.../ask_user/respond`` does but without
+    ``response_schema``: not written as a USER_INPUT and not queued; the call yields ``{"answered": False,
+    "person_said": <text>}``. False when a concurrent answer won the park (the caller queues the message).
     """
     from primer.events.wake import emit_session_wake
     from primer.model.yield_ import ASK_USER_PERSON_SAID_KEY, gate_id_of, with_wake_gate
@@ -1056,9 +942,11 @@ async def _defer_routed(
     trusted_responder_input: TrustedResponderInput | None = None,
     may_answer_ask_user: bool = True,
 ) -> WorkspaceSession:
-    """The routed message waits: the turn is open, or older messages are queued. ``skip`` drops it; a message the drain is realizing stays where
-    it is in the queue; any other is stored at the back of the queue, carrying its sender (``queued_attribution``), the canvas click it is
-    (pivot P5), and the channel steer refusal it is (``may_answer_ask_user``), so the drain that later wakes it keeps that refusal too."""
+    """The routed message waits: the turn is open, or older messages are queued. ``skip`` drops it; a message the drain
+    is realizing stays where it is in the queue; any other is stored at the back of the queue, carrying its sender
+    (``queued_attribution``), the canvas click it is , and the channel steer refusal it is (``may_answer_ask_user``), so
+    the drain that later wakes it keeps that refusal too.
+    """
     if queued_message_id is not None:
         receipt.outcome = "queued"
         return row
@@ -1096,22 +984,13 @@ async def _write_the_wake(
     by: PrincipalRef | None = None,
     user_input_record: SessionMessageRecord | None = None,
 ) -> tuple[WorkspaceSession | None, str | None]:
-    """The fields a wake owns, in ONE ``patch_if``: never a whole-row write of a copy read earlier, which put back
-    whatever another process committed since (a Cancel's flag, a release's park, a reservation's ``last_seq``).
+    """The wake's fields in ONE ``patch_if``, never a whole-row write of an earlier read. Fenced on the status it
+    decided from; ``armed`` also on the turn still being this wake's, which it promotes to ``claimable``;
+    ``human_intent`` False also on ``pause_requested`` false.
 
-    ``row`` is the row as the wake's conditional write left it (or as read, for a wake without an instruction);
-    ``decided`` is the row the decision was made on, before the arm. The write is fenced on the status the wake decided
-    from; ``armed`` also fences it on the turn still being that wake's (``arming`` under its ``armed_at``), which it
-    promotes to ``claimable``: a routed wake never writes claimable over a turn another writer took. A wake no person
-    stands behind (``human_intent`` False) is also fenced on ``pause_requested`` being false, so a pause requested on
-    another process since is never cleared by it.
-
-    Returns ``(row as written, "promoted")``; or ``(None, why)`` when the session is not woken: ``"paused"`` (a Cancel
-    ended it or a pause landed: they win, and the caller gives the turn back), ``"taken"`` (another writer took the
-    turn: its turn reads the message), ``"gone"`` (the row was deleted), ``None`` (the row kept changing). A turn the
-    session-messaging sweep judged dead and gave back while the message was being written is taken again and promoted:
-    the message is in the log and must be run. Any other change is written over again from a fresh read, a bounded
-    number of times.
+    Returns ``(row, "promoted")``, or ``(None, why)``: ``"paused"``, ``"taken"``, ``"gone"``, or None (the row kept
+    changing; retries are bounded). A turn the sweeper judged dead while the message was written is taken again: the
+    message is in the log and must run.
     """
     reclaim = False
     for _ in range(_ARM_ATTEMPTS):
@@ -1137,11 +1016,12 @@ async def _write_the_wake(
         if human_intent and instruction and decided.turn_status != "running" and not round_of_jobs:
             fields["interrupt_requested"] = False
         if instruction:
-            # The hop count of the message that starts this turn: a peer's, else 0. A person, a trigger and a channel start a fresh chain, so
-            # the count never carries from one chain into the next. It rides this write, which is the one that arms the turn.
+            # The hop count of the message that starts this turn: a peer's, else 0. A person, a trigger and a channel
+            # start a fresh chain, so the count never carries from one chain into the next. It rides this write, which
+            # is the one that arms the turn.
             fields["peer_hops"] = peer.hops if peer is not None else 0
-        # The person whose input started this turn (spec §13 Q1): the write that arms the turn names it, and the turn runs as it. A wake
-        # with no person (a park, yield or approval resume) leaves the person the row already ran with in place.
+        # The person whose input started this turn: the write that arms the turn names it, and the turn runs as it. A
+        # wake with no person (a park, yield or approval resume) leaves the person the row already ran with in place.
         if by is not None:
             fields["turn_person"] = by
         # Name the session from its opening instruction, once. The session list needs a readable title; a later rename
@@ -1158,10 +1038,11 @@ async def _write_the_wake(
             if row.started_at is None:
                 fields["started_at"] = now
         if row.last_turn_error is not None:
-            # A row that carries a failure (C-024) is RUNNING with no lease row in the instant before the claim below is armed (a rested session this
-            # wake moves to RUNNING), or already is (a failure exit that stamped and never finished), and its old start would make it what the
-            # stuck-session sweeper reaps (turn 0, no lease, past the grace). The sweeper may be on another pod, so the fence is in the data:
-            # restart the clock its age check reads and its write is fenced on, WHATEVER the status was.
+            # A row that carries a failure is RUNNING with no lease row in the instant before the claim below is armed
+            # (a rested session this wake moves to RUNNING), or already is (a failure exit that stamped and never
+            # finished), and its old start would make it what the stuck-session sweeper reaps (turn 0, no lease, past
+            # the grace). The sweeper may be on another pod, so the fence is in the data: restart the clock its age
+            # check reads and its write is fenced on, WHATEVER the status was.
             fields["started_at"] = now
         where: dict[str, list[Any]] = {"status": [raw_generation(row, "status")]}
         if armed is not None:
@@ -1198,14 +1079,9 @@ async def _write_the_wake(
                 return fresh, "promoted"
             if fresh.pending_responder_intent != intent:
                 return None, "taken"
-            # A direct wake can take the idle row immediately before the
-            # preceding turn's release commits its turn_no bump. That release
-            # owns no arm/intent field, but the bump invalidates the responder
-            # occurrence fence above. Retry from the fresh generation only
-            # when this is exactly that one release mutation: every other
-            # lifecycle, binding, log, park, or request fence must still match
-            # the row this wake armed. Treating every refusal as "taken" left
-            # the accepted USER_INPUT arming until the stale-arm sweep.
+            # A direct wake can take the idle row just before the preceding turn's release commits its ``turn_no`` bump,
+            # which invalidates the responder fence above. Retry only when that is the one change (every other fence
+            # must still match), or the accepted USER_INPUT stays ``arming`` until the sweep.
             armed_fences = ReservationFences.from_session(armed)
             fresh_fences = ReservationFences.from_session(fresh)
             release_advanced = (
@@ -1233,8 +1109,8 @@ async def _write_the_wake(
                     "wake_session: the turn of session %s was given back while its message was being written; it is taken again", row.id,
                 )
             elif not ours:
-                # Another writer took the turn from this wake (another wake armed it after the sweep gave it back): never written over.
-                # The message is in the log; that writer's turn reads it.
+                # Another writer took the turn from this wake (another wake armed it after the sweep gave it back):
+                # never written over. The message is in the log; that writer's turn reads it.
                 logger.warning(
                     "wake_session: the turn of session %s was taken from the wake that armed it (it reads %s); the wake does not write over it",
                     row.id, fresh.turn_status,
@@ -1255,13 +1131,9 @@ async def _record_pause_superseded(
     action: str,
     pending_id: str | None,
 ) -> None:
-    """Append a PAUSE_SUPERSEDED record so a touched pause is never silent.
-
-    Best-effort: a missing workspace / write failure is logged and swallowed -- an operator losing the ANNOUNCEMENT of a
-    pause change must not also cost them the wake or the queued message it's reporting on.
-
-    The record's seq is RESERVED on the row (``reserve_next_seq``) before it is written, and ``row.last_seq`` is brought
-    up to it, so the next writer on the row does not repeat it.
+    """Append a PAUSE_SUPERSEDED record, so a touched pause is never silent. Best effort: losing the announcement must
+    not cost the wake or the queued message. Its seq is reserved on the row first, so the next writer does not repeat
+    it.
     """
     if deps.workspace_registry is None:
         return
