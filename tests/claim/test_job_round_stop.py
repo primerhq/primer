@@ -72,6 +72,18 @@ async def test_a_pause_keeps_the_turn_number_of_a_round(parked: _Round) -> None:
     assert (await parked.row()).turn_no == 0
 
 
+@pytest.mark.parametrize("paused", [False, True], ids=["released", "paused"])
+async def test_the_release_that_takes_a_rounds_park_takes_its_phase(parked: _Round, paused: bool) -> None:  # noqa: F811
+    await _set(parked, agent_phase="executing")  # written by a job after the Stop cleared it
+
+    await SessionClaimAdapter(session_storage=parked.sessions).on_release(
+        None, parked.session_id, outcome=ReleaseOutcome(success=True, drop_lease=True, preserve_park=paused),
+    )
+
+    row = await parked.row()
+    assert (row.parked_state is None, row.agent_phase) == ((False, "executing") if paused else (True, None))
+
+
 @pytest.mark.parametrize("status", [SessionStatus.RUNNING, SessionStatus.PAUSED], ids=["running", "paused"])
 async def test_a_stop_of_a_round_is_recorded_and_wakes_it(parked: _Round, status: SessionStatus) -> None:  # noqa: F811
     await _set(parked, status=status)
@@ -111,21 +123,32 @@ async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round) -> N
 
 
 @pytest.mark.parametrize(
-    ("fields", "state"),
-    [({"interrupt_requested": True}, ToolCallTaskState.QUEUED), ({"pause_requested": True}, ToolCallTaskState.DONE)],
-    ids=["a stop, jobs still open", "a pause, jobs done"],
+    ("fields", "state", "expected"),
+    [
+        ({"interrupt_requested": True}, ToolCallTaskState.QUEUED, "advanced"),
+        ({"pause_requested": True}, ToolCallTaskState.DONE, "advanced"),
+        # The Stop came while a worker held the claim, and that worker paused the session and dropped the lease.
+        (
+            {"interrupt_requested": True, "status": SessionStatus.PAUSED, "parked_status": "resumable",
+             "resumable_at": NOW},
+            ToolCallTaskState.QUEUED,
+            "lease_rearmed",
+        ),
+    ],
+    ids=["a stop, jobs still open", "a pause, jobs done", "a stop of a paused round left without a claim"],
 )
 async def test_the_repair_wakes_a_stopped_round_and_one_whose_pause_is_pending(
-    parked: _Round, fields: dict, state: ToolCallTaskState,  # noqa: F811
+    parked: _Round, fields: dict, state: ToolCallTaskState, expected: str,  # noqa: F811
 ) -> None:
     for number in (0, 1):
         await parked.jobs.create(parked.task(number, state=state))
     await _set(parked, parked_tool_batches=True, **fields)
+    engine = _Leases()
 
     detail = await verify_and_mark_batch_resumable(
         session_id=parked.session_id, session_storage=parked.sessions, task_storage=parked.jobs,
-        engine=_Engine(), source="periodic",
+        engine=engine, source="periodic",
     )
 
-    assert detail == "advanced"
+    assert (detail, engine.woken) == (expected, [(ClaimKind.SESSION, parked.session_id)])
     assert (await parked.row()).parked_status == "resumable"

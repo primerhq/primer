@@ -2246,7 +2246,7 @@ async def land_stopped_round(deps: "SessionDispatchDeps", session: "WorkspaceSes
             )
             await _clear_interrupt_requested(session_storage, session_id)
             await _advance_drain_cursor(session_storage, session_id)
-            await _clear_turn_running(session_storage, session_id)
+            await _clear_turn_running(session_storage, session_id, round_stopped=True)
             await _mark_turn_completed(session_storage, session_id, session.turn_no, deps)
     if cancelled:  # a Cancel wins over the Stop
         return await _end_cancelled_at_claim(deps, session_storage, session_id)
@@ -3611,7 +3611,7 @@ async def pause_session_for_refused_workspace(
     return ReleaseOutcome(success=False, drop_lease=True, entity_noop=True)
 
 
-async def _clear_turn_running(session_storage, session_id: str) -> None:
+async def _clear_turn_running(session_storage, session_id: str, *, round_stopped: bool = False) -> None:
     """Best-effort reset of ``turn_status``/``turn_started_at`` (and the
     finer-grained ``agent_phase``/``agent_phase_turn_no``/
     ``agent_phase_stamped_at``) to idle.
@@ -3649,22 +3649,17 @@ async def _clear_turn_running(session_storage, session_id: str) -> None:
     leaves the workspace reachable is not covered by any reconciler today
     and would need a dedicated lease-staleness sweep to catch.
     """
+    # agent_phase is a sub-state of turn_status: the same write and guard clear it, so it never survives the turn.
+    phase = {"agent_phase": None, "agent_phase_turn_no": None, "agent_phase_stamped_at": None}
     try:
         await session_storage.patch_if(
             session_id,
-            {
-                "turn_status": "idle",
-                "turn_started_at": None,
-                # agent_phase is scoped to "while a turn is genuinely running"
-                # (its own docstring) - clear it in the same write, same guard,
-                # so it can never survive past the turn_status it's a
-                # finer-grained sub-state of.
-                "agent_phase": None,
-                "agent_phase_turn_no": None,
-                "agent_phase_stamped_at": None,
-            },
+            {"turn_status": "idle", "turn_started_at": None, **phase},
             where={"turn_status": ["running"]},
         )
+        if round_stopped:
+            # A round's jobs write a phase on an idle row (task_gates), and after its Stop none runs. A Pause keeps it.
+            await session_storage.patch_if(session_id, phase, where={"turn_status": ["idle", "claimable"]})
     except NotFoundError:
         return
 
@@ -4176,18 +4171,11 @@ async def _cancel_watcher(
 async def _watch_bus_for_cancel(
     event_bus: EventBus, session_id: str, cancel_event: asyncio.Event,
 ) -> None:
+    sub = None
     try:
         # Only this session's cancel key, and only the newest of it: a stop request is never lost behind a backlog and the watcher reads nothing else.
         sub = event_bus.subscribe(key=f"session:{session_id}:cancel", coalesce=True)
         await sub.ready()
-    except Exception as exc:  # noqa: BLE001 - the row poll is the fallback
-        logger.warning(
-            "session %s: cannot subscribe to the bus for Stop/Cancel (%s); "
-            "relying on the session row poll", session_id, exc,
-        )
-        await asyncio.Event().wait()      # stay quiet so the poll keeps the watch alive
-        return
-    try:
         async for event in sub:
             if event.event_key == f"session:{session_id}:cancel":
                 cancel_event.set()
@@ -4199,9 +4187,10 @@ async def _watch_bus_for_cancel(
             "session %s: the bus subscription for Stop/Cancel failed (%s); "
             "relying on the session row poll", session_id, exc,
         )
-        await asyncio.Event().wait()
+        await asyncio.Event().wait()      # stay quiet so the poll keeps the watch alive
     finally:
-        await sub.aclose()
+        if sub is not None:
+            await sub.aclose()
 
 
 async def _poll_row_for_interrupt(

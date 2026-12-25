@@ -112,17 +112,20 @@ async def _verify_and_mark_batch_resumable(
         and signal is not None
         and session.parked_tool_batches is None
     )
+    stopped_round = session.interrupt_requested and is_tool_wait_park(session.parked_state)
     if (
         (session.parked_tool_batches is not True and not marker_is_legacy_hook)
         or session.parked_status not in {"parked", "resumable"}
-        or session.status in {SessionStatus.ENDED, SessionStatus.PAUSED}
+        or session.status == SessionStatus.ENDED
+        # A Stop of a round is carried out under a Pause too (the session then rests paused).
+        or (session.status == SessionStatus.PAUSED and not stopped_round)
         or session.cancel_requested
         or session.parked_at is None
     ):
         return _finish(source, "lifecycle")
 
     # A pause does not block the wake: the claim finds the pause, keeps the park and pauses, and the resume goes on from it.
-    if session.interrupt_requested and is_tool_wait_park(session.parked_state):
+    if stopped_round:
         # A Stop ends the round whatever its jobs are doing, so no job has to end for it to be woken.
         return _finish(source, await _wake_for_a_stop(session, session_storage, engine, source=source, now=now))
 

@@ -483,16 +483,20 @@ describe("syncSessionRow", () => {
     expect(handle.store.getState().agentPhase).toBeNull();
   });
 
-  it("an ended row is idle whatever phase it was left with", () => {
-    const { wid, sid } = freshIds();
-    const handle = getSessionStore(wid, sid);
-    syncSessionRow(handle, {
-      status: "ended",
-      turn_status: "idle",
-      agent_phase: "executing",
-    });
-    expect(handle.store.getState().agentPhase).toBeNull();
-  });
+  // A paused session keeps the phase on the row, for the resume.
+  it.each(["ended", "paused"])(
+    "a %s row is idle whatever phase it was left with",
+    (status) => {
+      const { wid, sid } = freshIds();
+      const handle = getSessionStore(wid, sid);
+      syncSessionRow(handle, {
+        status,
+        turn_status: "idle",
+        agent_phase: "executing",
+      });
+      expect(handle.store.getState().agentPhase).toBeNull();
+    },
+  );
 
   it("an unknown agent_phase is ignored and the previous phase kept", () => {
     const { wid, sid } = freshIds();

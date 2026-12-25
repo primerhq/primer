@@ -9,12 +9,15 @@ import asyncio
 import logging
 from datetime import timedelta
 
+import pytest
+
 from primer.bus.in_memory import InMemoryEventBus
 from primer.int.claim import ClaimKind
 from primer.model.chat import ToolResultPart
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import WorkspaceSession
 from primer.model.yield_ import Yielded
+from primer.session.dispatch import _watch_bus_for_cancel
 from primer.session.end_jobs import end_open_jobs
 from primer.session.task_gates import job_gate_blob
 from primer.session.yields import leaf_key_for
@@ -148,6 +151,37 @@ async def test_no_call_is_started_after_a_stop_of_the_session():
     assert not manager.started.is_set()
     assert (row.state, row.claim_token) == (ToolCallTaskState.QUEUED, None)
     assert _KEY in engine._leases, "the resume of the round ends the job; until then it only waits"  # noqa: SLF001
+
+
+class _Unready:
+    """A bus whose one subscription never gets ready: ``ready`` raises, or never answers."""
+
+    def __init__(self, *, fails: bool) -> None:
+        self.fails = fails
+        self.closed = False
+
+    def subscribe(self, **_kwargs):
+        return self
+
+    async def ready(self) -> None:
+        if self.fails:
+            raise RuntimeError("the bus is gone")
+        await asyncio.Event().wait()
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize("fails", [True, False], ids=["ready fails", "cancelled while it waits"])
+async def test_the_cancel_watch_closes_a_subscription_that_never_got_ready(fails):
+    bus = _Unready(fails=fails)
+    watcher = asyncio.create_task(_watch_bus_for_cancel(bus, SESSION_ID, asyncio.Event()))
+    await asyncio.sleep(0)  # as far as ready()
+
+    watcher.cancel()
+    await asyncio.gather(watcher, return_exceptions=True)
+
+    assert bus.closed
 
 
 def _approval_gate() -> dict:

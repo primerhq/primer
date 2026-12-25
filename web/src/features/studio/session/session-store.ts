@@ -961,8 +961,11 @@ export function syncSessionRow(
   const sessionStatus = row.status ?? null;
   const turnNo = typeof row.turn_no === "number" ? row.turn_no : state.turnNo;
   // A session waiting on tool calls that run as jobs holds no turn: its
-  // "executing" phase is still live.
-  const jobsRunning = turnStatus === "idle" && row.agent_phase === "executing";
+  // "executing" phase is still live, unless the session is paused.
+  const jobsRunning =
+    sessionStatus !== "paused" &&
+    turnStatus === "idle" &&
+    row.agent_phase === "executing";
   const activeFromRow =
     sessionStatus !== "ended" &&
     (turnStatus === "running" ||
