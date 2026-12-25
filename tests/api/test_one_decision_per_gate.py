@@ -192,7 +192,7 @@ async def _park_graph(sp: SqliteStorageProvider, sid: str) -> tuple[_Tool, Graph
     stash_graph_scoped_ids(checkpoint, state)
     yld = ei.value
     yld.graph_checkpoint = checkpoint
-    park = _repark_graph_yield_outcome(SimpleNamespace(turn_no=1), yld).park
+    park = _repark_graph_yield_outcome(SimpleNamespace(id=sid, turn_no=1), yld).park
     assert park.parked_event_keys, "a graph park waits on its key set (a multi-event park)"
     await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
         id=sid, workspace_id=WID, binding=GraphSessionBinding(graph_id="g-park"), status=SessionStatus.RUNNING, created_at=datetime.now(UTC),

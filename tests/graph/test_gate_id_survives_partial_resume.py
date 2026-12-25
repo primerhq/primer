@@ -63,7 +63,7 @@ async def test_a_sibling_gate_keeps_its_gate_id_while_the_park_is_restamped(monk
 
     assert _gate_ids(second.value.graph_checkpoint) == {"tc-b": GATE_B}          # B's card is still the current one
 
-    session = SimpleNamespace(turn_no=1)
+    session = SimpleNamespace(id="gs-1", turn_no=1)
     before = repark_graph_outcome(None, session, first.value).park
     after = repark_graph_outcome(None, session, second.value).park
     assert after.parked_at != before.parked_at                                   # why parked_at cannot be the token
