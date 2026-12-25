@@ -1,19 +1,11 @@
 """Yielding-tool protocol primitives.
 
-A *yielding tool* suspends the calling agent's turn until an external event fires. The agent's worker writes the
-in-progress turn state to the sessions table, releases its lease, and goes back to claiming other sessions. When the
-event fires, any worker resumes the turn -- the tool's :meth:`resume` hook receives the event payload, returns a tool
-result, and the LLM call continues.
+A *yielding tool* suspends the calling agent's turn until an external event fires: the worker stores the turn's state,
+releases its lease and claims other sessions; when the event fires, any worker resumes the turn through the tool's
+:meth:`resume` hook.
 
-This module ships the primitives: :class:`Yielded` (the sentinel a yielding tool returns instead of a normal
-:class:`primer.model.chat.ToolCallResult`), :class:`YieldTimeout` and :class:`YieldCancelled` (synthetic payloads passed
-to a tool's :meth:`resume` hook when the park's deadline elapses or an operator cancels the *yield*),
-:class:`ToolContext` (injected per-call context), and :class:`YieldToWorker` (internal control-flow exception the tool
-engine raises when it sees a :class:`Yielded` return, bubbling up through the LLM loop to the worker's park path).
-
-The dataclasses use ``frozen=True`` so they're hashable and safe to serialise/deserialise across the park boundary
-without copy surprises. JSONB-friendly: every field is either a primitive, ``datetime``, or a nested dict of primitives.
-(``ToolContext.inform`` is the lone exception -- a transient runtime sink that is never persisted or checkpointed.)
+The dataclasses are frozen and hold only primitives, ``datetime`` and nested dicts of them, so they survive the park as
+JSONB. ``ToolContext.inform`` is the exception: a runtime sink that is never persisted.
 """
 
 from __future__ import annotations
@@ -181,49 +173,32 @@ def person_message_answer_result(text: "Any") -> "dict[str, Any]":
 
 @dataclass(frozen=True)
 class Yielded:
-    """The sentinel a yielding tool returns instead of a normal result.
-
-    Returning a ``Yielded`` from a tool handler tells the tool engine
-    to park the calling session and release the worker's lease until
-    the event identified by ``event_key`` fires (or ``timeout``
-    elapses, whichever comes first).
+    """The sentinel a yielding tool returns instead of a normal result: the session is parked and the worker's lease
+    released until the event ``event_key`` names fires or ``timeout`` elapses.
 
     Attributes
     ----------
     tool_name
-        Name of the tool that returned this ``Yielded``. Stamped by
-        the tool engine into the parked-state blob so the resume
-        path can look up the tool's ``resume`` hook directly from
-        the blob, without rehydrating the LLM message history first.
-        Tools typically don't set this themselves — the engine fills
-        it from the tool's registered name at park time.
+        Stamped by the tool engine at park time (a tool does not set it), so the resume path finds the tool's ``resume``
+        hook from the parked blob alone.
     event_key
         Routing key for the event bus. Conventional prefixes:
 
-        * ``timer:{session_id}:{tool_call_id}``: wakes from the timer scheduler (:func:`timer_event_key`; a park written before the key carried the
-          session sits on ``timer:{tool_call_id}``).
-        * ``ask_user:{session_id}:{tool_call_id}`` — wakes from
-          the ``POST /v1/sessions/{id}/ask_user/respond`` endpoint.
-          Inside a graph node it is ``ask_user:{session_id}:{node}:{tool_call_id}``
-          (the fan-out instance id, as the approval key's), because two
-          siblings can share a raw ``tool_call_id``.
-        * ``watch:{session_id}:{tool_call_id}`` — wakes from the
-          local filesystem watcher.
-        * ``canvaswait:{session_id}:{tool_call_id}``: wakes when a
-          ``canvas.event`` the wait asked for is delivered by the event
-          dispatcher (``canvas_wait``; inside a graph node it is
-          ``canvaswait:{session_id}:{node}:{tool_call_id}``).
-        * ``mcp_task:{server_id}:{task_id}`` — wakes when the MCP
-          server signals task completion.
+        * ``timer:{session_id}:{tool_call_id}``: the timer scheduler (:func:`timer_event_key`; an older park sits on
+          ``timer:{tool_call_id}``).
+        * ``ask_user:{session_id}:{tool_call_id}``: ``POST /v1/sessions/{id}/ask_user/respond``.
+        * ``watch:{session_id}:{tool_call_id}``: the local filesystem watcher.
+        * ``canvaswait:{session_id}:{tool_call_id}``: the event dispatcher delivers a ``canvas.event`` the wait asked
+          for.
+        * ``mcp_task:{server_id}:{task_id}``: the MCP server signals task completion.
+
+        Inside a graph node the ``ask_user`` and ``canvaswait`` keys carry ``{node}`` (the fan-out instance id) before
+        the
+        call id, because two siblings can share a raw ``tool_call_id``.
     timeout
-        Seconds to wait before auto-resuming with a
-        :class:`YieldTimeout` payload. ``None`` means use the
-        global yield-timeout cap (default 60 minutes, configurable).
+        Seconds until the turn resumes with a :class:`YieldTimeout` payload. ``None`` is the global yield-timeout cap.
     resume_metadata
-        Opaque blob the tool's :meth:`resume` hook receives back
-        when the event fires. Use it to carry the original
-        arguments through so :meth:`resume` can synthesise the right
-        tool result. Must be JSON-serialisable.
+        Opaque JSON-serialisable blob handed back to :meth:`resume`, usually the original arguments.
     """
 
     tool_name: str
@@ -326,62 +301,49 @@ class YieldCancelled:
 
 @dataclass(frozen=True)
 class ToolContext:
-    """Per-call context the tool engine injects into yielding tools.
-
-    Tools that yield need their own ``tool_call_id`` (to form unique event keys), their session id (to scope event
-    keys), and on resume the ``parked_at`` timestamp (to compute elapsed time). Tools that don't yield never receive
-    this -- the engine inspects each handler's signature and only injects when the parameter is declared.
+    """Per-call context the tool engine injects into a handler that declares the parameter.
 
     Attributes
     ----------
     tool_call_id
-        Unique id for this specific tool invocation, allocated by the LLM adapter. Stable across park and resume.
+        Id of this tool invocation, from the LLM adapter. Stable across park and resume.
     session_id
         Owning session's id. ``None`` for chat-only invocations, which carry ``chat_id`` instead.
     workspace_id
         Workspace id when the session is workspace-bound; ``None`` for chat-only invocations.
     parked_at
-        Set on resume to the timestamp the park was originally written; ``None`` on the initial call. Tools use this to
-        compute how long they were parked for.
+        On resume, when the park was written; ``None`` on the initial call.
     chat_id
         Owning chat's id for chat-only invocations; ``None`` for session-bound invocations.
     inform
-        Optional async sink for one-way inform delivery. Takes the message and returns the number of destinations
-        reached. ``None`` when no channel/chat delivery is wired for this turn.
+        Optional async sink for one-way inform delivery: takes the message, returns the number of destinations reached.
     graph_services
-        Per-session GraphInvocationServices bundle for invoke_graph; ``None`` outside a workspace-session tool dispatch.
-        Typed ``Any`` to avoid a layering import cycle (primer.graph depends on this module, not vice versa).
+        GraphInvocationServices for invoke_graph; ``None`` outside a workspace-session dispatch. Typed ``Any`` to avoid
+        an
+        import cycle.
     initiated_by
-        Persisted attribution of the enclosing run, so a tool that CREATES a session (``create_workspace_session``) can
-        stamp the child's ``initiated_by``. Set by :class:`ToolExecutionManager` from the enclosing workspace session's
-        own ``initiated_by``; ``None`` outside a workspace-session tool dispatch, in which case the MCP session-create
-        handler falls back to the system principal rather than fabricating a ``user`` attribution.
+        Whom the enclosing run acts for, so a tool that CREATES a session can stamp the child's ``initiated_by``.
+        ``None``
+        outside a workspace-session dispatch; the MCP session-create handler then uses the system principal and never
+        makes
+        up a ``user``.
     turn_no
-        The enclosing session turn's own turn number. Set by :class:`ToolExecutionManager` from the value its own caller
-        threaded in at construction time. Unlike ``initiated_by`` this is NOT re-derived per nested call:
-        ``system__invoke_agent`` reads it straight off this context and passes it verbatim into the subagent's own
-        ``run_agent_turn`` call rather than minting a fresh one -- a nested subagent call belongs to the OUTER turn, so
-        scoping it under a different turn_no would orphan its tool-call scoped ids from the record they need to pair
-        against. ``None`` outside a dispatch that resolved one (e.g. chat-only invocations, or before the caller opted
-        into tool_calls_as_claims).
+        The OUTER turn's number, passed verbatim into a subagent's own ``run_agent_turn``: a nested call belongs to the
+        outer turn, and another number would orphan its scoped ids from the records they pair with.
     principal
-        The principal STRING the outer dispatch received (``ToolExecutionManager.execute(call, principal=...)``), the
-        end-user identity a provider may key caller-aware policy on (an MCP toolset's OAuth token follows
-        ``initiated_by`` instead). Set by :meth:`ToolExecutionManager.context_for`; worker turns pass ``None``. A tool
-        that runs another tool for this run (``system__call_tool``, through
-        :func:`primer.agent.inner_dispatch.dispatch_inner_tool`) hands THIS value to the inner provider, never one a
-        model chose.
+        The principal STRING the outer dispatch received, for a provider with a caller-aware policy; worker turns pass
+        ``None``. A tool that runs another tool (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`) hands THIS
+        value
+        on, never one a model chose.
     agent_id
-        The id of the agent the enclosing workspace session runs (the bound session's ``agent_id``), set by
-        :meth:`ToolExecutionManager.context_for`; ``None`` outside a workspace session, as the direct approval gate has
-        it. A tool that gates another tool for this run (``system__call_tool``) hands it to the gate's
-        :class:`~primer.agent.approval.ApprovalContext`, so a Rego or LLM-judge policy that reads ``input.agent_id``
-        decides the call through the door as it decides the direct one.
+        The agent the enclosing workspace session runs; ``None`` outside one. A tool that gates another tool hands it to
+        the
+        gate's :class:`~primer.agent.approval.ApprovalContext`, so a policy that reads ``input.agent_id`` decides the
+        call
+        as it decides the direct one.
     actor
-        The innermost entity acting in the run (the session's agent, a graph agent node's agent, a sub-agent, a ToolCall
-        node's graph or a child graph), set by :meth:`ToolExecutionManager.context_for`. With ``initiated_by`` it is the
-        run's composite identity (:func:`primer.access.person.identity_doc`), which a door that gates another tool hands
-        to the approval input. It never adds access.
+        The innermost entity acting in the run (an agent, a sub-agent, a graph). With ``initiated_by`` it is the run's
+        composite identity (:func:`primer.access.person.identity_doc`) in the approval input. It never adds access.
     """
 
     tool_call_id: str
@@ -463,19 +425,12 @@ def timer_event_key(ctx: "ToolContext", node_id: str | None = None) -> str:
 class YieldToWorker(Exception):
     """Raised by the tool engine when it sees a :class:`Yielded`.
 
-    Bubbles up through the LLM call loop and the executor's ``invoke()`` to the worker's ``_run_one_turn``. The worker
-    catches this, parks the session in storage, and releases its lease. The exception is NOT user-facing -- agents never
-    observe it; their tool call simply returns whatever :meth:`resume` produces when the event eventually fires.
+    Bubbles up through the LLM loop and the executor's ``invoke()`` to the worker, which parks the session and releases
+    its lease. Agents never observe it: their call returns what :meth:`resume` produces.
 
-    Carries the :class:`Yielded` sentinel plus enough context for the worker to construct the parked-state blob.
-
-    ``llm_messages`` holds the in-progress turn's assistant + tool-result messages -- populated by the executor's
-    ``invoke`` just before re-raising, so the worker's park hook can persist them into :class:`ParkedState`.
-    Load-bearing for the resume path: the assistant message that emitted the tool_use is not yet ``_persist_turn``'d
-    when the yield fires. Without this field the resume path would have no preceding tool_use to pair the synthesised
-    tool_result against, and the LLM history would be malformed.
-
-    Tools that raise YieldToWorker themselves do NOT need to populate this -- the executor stamps it on the way out.
+    ``llm_messages`` holds the turn's assistant and tool-result messages so far. The executor's ``invoke`` stamps it on
+    the way out; the assistant message that emitted the tool_use is not persisted yet, and without it the resume path
+    would have nothing to pair the tool_result with.
     """
 
     def __init__(
@@ -503,13 +458,11 @@ class YieldToWorker(Exception):
         # (run_subagent / resume_subagent) prepends its own AgentFrame onto
         # this list; a session that yields directly leaves it empty.
         self.frames: list = []
-        # Where in the OUTERMOST in-process tool batch the yield happened, what had already finished there and which
-        # calls come after it. Stamped by ``primer.agent.loop._dispatch_tool_calls`` as the exception leaves it (the
-        # outermost loop stamps last, so a nested yield carries the outer batch's position, not the subagent's). A Stop
-        # that ends the park answers the round from them; a park keeps ``completed_results`` (the answers of the calls
-        # before the one that asked to wait) and ``remaining_calls`` (the calls after it, not run) so its resume can
-        # answer every call of the round (``primer.agent.parked_round``). ``tool_call_id`` cannot serve: for a nested
-        # yield it is the INNER call's raw provider id, which restarts every stream and can equal an earlier outer id.
+        # The yield's place in the OUTERMOST in-process batch: ``completed_results`` are the answers before it and
+        # ``remaining_calls`` the calls after it, not run, so a resume or a Stop can answer every call of the round
+        # (``primer.agent.parked_round``). Stamped by ``primer.agent.loop._dispatch_tool_calls`` as the exception leaves
+        # it; the outermost loop stamps last. ``tool_call_id`` cannot serve: for a nested yield it is the INNER call's
+        # raw provider id, which can equal an earlier outer id.
         self.batch_index: int | None = None
         self.completed_results: list | None = None
         self.remaining_calls: list | None = None
@@ -521,52 +474,22 @@ class YieldToWorker(Exception):
 
 
 class ToolWaitPark(Exception):
-    """Raised by the claim-based tool-dispatch seam when a batch of tool calls became independently-claimable
-    ``ToolCallTask`` rows instead of executing sequentially in-process.
+    """Raised when a batch of tool calls became independently claimable ``ToolCallTask`` rows instead of running
+    in-process.
 
-    Deliberately NOT a :class:`YieldToWorker` subclass and NOT built on :class:`Yielded`: a subclass would silently
-    degrade at any EXISTING generic ``except YieldToWorker`` catch site (there are several, at multiple nesting layers
-    -- plain session dispatch, graph node dispatch, nested subagent invocation) -- each would write classic single-call
-    park state with a bogus ``tool_call_id`` for what is actually a batch park across N tasks. A genuinely separate
-    exception type means an UNWIRED catch site does not catch this at all: it propagates as an unhandled exception and
-    fails loudly, rather than parking the turn wrong. Every layer that should understand a tool_wait park must gain its
-    own explicit ``except ToolWaitPark`` arm -- same loud-over-silent principle as the aggregated-profile
-    ``provider_id=None`` ruling.
+    Deliberately NOT a :class:`YieldToWorker` subclass: a generic ``except YieldToWorker`` would write single-call park
+    state for a batch. A catch site without its own ``except ToolWaitPark`` arm fails loudly instead of parking wrong.
 
-    ``event_key`` is a synthetic, non-pub/sub identifier: nothing ever publishes to it or subscribes on it; the actual
-    wake trigger is the LAST outstanding task's ``on_release`` re-arming the session's claim lease directly, not an
-    event-bus fire. It exists purely for parity with the session's own ``parked_event_key`` column and for
-    observability/debugging.
+    ``event_key`` exists for parity with ``parked_event_key`` and for debugging. Nothing publishes to it, its tail has
+    no single id form, and nothing may key on it; ``tool_wait_event_key`` is the functional key.
 
-    Its tail is the batch's first outstanding id in whatever form the producer holds it, so it has no single id form.
-    The agent loop (``_dispatch_as_claims``) and a graph's live-turn park hold scoped ids, and the live turn is the only
-    place it is recorded (the turn log, the ``session.parked`` event and the YIELDED record). A graph RE-park
-    (``_build_pending_tool_wait_park`` after ``restore_state``) can start from a carried-over checkpoint entry, which
-    holds the session-qualified id (a bare one for a park written before S1b), or, when the cycle resolved every
-    carried-over entry (``resume_from_checkpoint`` drops those) and a node dispatched a new batch, from a fresh scoped
-    id. Neither producer has the session id ``external_call_id`` needs to normalise it, and nothing reads a re-park's
-    value: ``_repark_graph_tool_wait_outcome`` falls back to it only when the checkpoint has no ``pending_tool_waits``,
-    which a graph-raised park always has. Never key anything on it; ``tool_wait_event_key`` is the functional key.
+    ``llm_messages`` / ``frames`` are :class:`YieldToWorker`'s own fields, for the same reason.
 
-    ``llm_messages`` / ``frames`` mirror :class:`YieldToWorker`'s own fields exactly, for the same reason: the
-    in-progress turn's assistant message (carrying the tool_use parts the outstanding tasks correspond to) is not yet
-    ``_persist_turn``'d when this fires, and the resume path needs it to reconstruct ``[assistant_tool_use,
-    tool_result...]`` history correctly. Callers that raise this directly may leave ``llm_messages`` unset; the executor
-    stamps it on the way out, same as ``YieldToWorker``.
+    ``notifying_results``: ``(scoped_call_id, ToolResultPart)`` for each notifying call answered inline in the same
+    batch. The handler creates a terminal row for each, so the resume coordinator reads one source: the batch's rows.
 
-    ``notifying_results``: a notifying call in the SAME batch as a claimable one is answered inline as always (it never
-    becomes a ``ToolCallTask``, it has nothing to park ON), but its result still needs a durable home the resume
-    coordinator can find. Rather than a second, session-log-spelunking assembly path alongside the ``ToolCallTask``
-    rows, the ``except ToolWaitPark`` handler creates a terminal (``state=DONE``, ``result_state`` pre-populated) row
-    for each notifying result too -- so "read every sibling ``ToolCallTask`` row for ``(session_id, turn_no)``" stays
-    the SINGLE reassembly truth, notifying and claimable alike, rather than a split-brain between two sources. Each
-    entry is ``(scoped_call_id, ToolResultPart)``: the scoped id (the row's own ``id`` is its session-qualified form,
-    like every other ``ToolCallTask`` in the batch).
-
-    ``call_ids``: ``{scoped_call_id: provider_raw_id}`` for every call in the batch, claimable and notifying alike. The
-    scoped ids above are unique within ONE session only and are what the transcript records and external surfaces carry;
-    the row id the seam creates from each is session-qualified. The raw provider id is the only one on the LLM wire, so
-    it rides to the row's ``call_id`` and every result is handed back to the model under it.
+    ``call_ids``: ``{scoped_call_id: provider_raw_id}`` for every call. The raw provider id is the only one on the LLM
+    wire, so every result is handed back to the model under it.
     """
 
     def __init__(

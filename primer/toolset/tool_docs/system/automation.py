@@ -1,17 +1,7 @@
-"""Docs for the ``system`` toolset, automation area: channel CRUD and the
-channel-binding and reply-binding tools.
+"""Docs for the ``system`` toolset, automation area: channel CRUD and the channel-binding and reply-binding tools.
 
-The six CRUD tools per entity (channels, channel_providers) are built by the
-shared factory in ``primer/toolset/_system_crud.py``: channels are owned
-(caller becomes the sole owner on create; reads are confined to the
-caller's visibility) and channel_providers are admin-managed and private on
-create (shared by use grants through ``set_entity_access``). The six
-binding tools are the curated handlers in ``primer/toolset/system.py``:
-the reply bindings write the Workspace row, and the channel bindings
-delegate to the same ``primer.trigger.service`` mutation path the REST
-router uses. The returned shapes and error types are what the handlers
-really answer; the handlers' ``trigger_not_found`` and
-``subscription_not_found`` codes read as not-found.
+The CRUD tools come from ``primer/toolset/_system_crud.py``, the binding tools from ``primer/toolset/system.py``. The
+handlers' ``trigger_not_found`` and ``subscription_not_found`` codes read as not-found.
 """
 
 from __future__ import annotations

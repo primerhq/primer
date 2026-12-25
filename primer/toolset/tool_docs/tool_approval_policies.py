@@ -1,16 +1,5 @@
-"""The docs for the ``tool_approval_policies`` toolset: the REST-backed
-tools over the approval policy rows, the pending gate of a session, the
-resolved decision records and the policy cache (batch 7).
-
-Every doc is written from the routes in
-``primer/api/routers/tool_approval.py`` and the generated CRUD find: the
-returns are the routes' JSON response bodies, and the errors are the problem
-types the route can answer (403 forbidden, 404 not-found, 409 conflict, 422
-validation-error, 500 storage-error). Policy CRUD is admin-only (configuring
-the gates is system policy); deciding a pending gate is ordinary operator
-work: the decider must hold full on the workspace the session lives in, and
-a stranger's session reads exactly like an unknown one. Example args
-validate against the live args_schema at catalogue build.
+"""The docs for the ``tool_approval_policies`` toolset, written from ``primer/api/routers/tool_approval.py``: the policy
+rows, a session's pending gate, the resolved decision records and the policy cache.
 """
 
 from __future__ import annotations

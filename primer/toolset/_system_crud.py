@@ -244,28 +244,22 @@ def _crud_tools_for(
 
     ``readable=False`` leaves out get and find (a secret's are the REST route tools, which serve the masked row).
 
-    ``owned`` enforces the row's ``access`` the way the REST ``owned=True`` router does: the caller is the run's
-    ``initiated_by``; a list or find is confined to the caller's visibility predicate (an admin is unconfined); get
-    needs ``read`` and answers a row the caller may not read exactly like a missing id; create stamps the caller as sole
-    owner and ignores any ``access`` in the body; update needs ``full`` and keeps the stored access; delete needs
-    ``owner``.
+    ``owned`` enforces the row's ``access`` as the REST ``owned=True`` router does, for the run's ``initiated_by``: list
+    and find are confined to what the caller may see (an admin is unconfined); get needs ``read`` and answers an
+    unreadable row exactly like a missing id; create stamps the caller as sole owner and ignores any ``access`` in the
+    body; update needs ``full`` and keeps the stored access; delete needs ``owner``.
 
-    ``guards`` declares what the entity's REST router guards; ``None`` is no guards. ``pre_create`` / ``pre_update`` are
-    the entity's REST pre-write validators: they run after the guards, before the write. A refusal
-    (:class:`EntityCheckError`) is answered as a typed error and nothing is stored; ``None`` runs none.
+    ``guards`` are the entity's REST guards. ``pre_create`` / ``pre_update`` are its REST pre-write validators: they run
+    after the guards, and a refusal (:class:`EntityCheckError`) is a typed error with nothing stored.
 
-    With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost hint after cancellation.
+    With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost one.
 
-    ``admin_when(entity, existing)`` marks the writes that only an admin CALLER may make although the tool's static
-    ``required_role`` is lower (``existing`` is ``None`` on a create): it answers the reason, which becomes the
-    ``type=forbidden`` message, or ``None`` when any caller may. The handler checks the run's identity itself, because
-    the tool manager's floor compares only the static role.
+    ``admin_when(entity, existing)`` answers why only an admin CALLER may make this write (``existing`` is ``None`` on a
+    create), or ``None``. The handler checks the run's identity itself, because the tool manager compares only the
+    static role.
 
     ``row_guard(row, ctx, write)`` / ``list_filter(ctx)`` serve a kind that inherits its access from a parent row (a
-    document from its collection), as the REST router's hooks do.
-
-    Create/update use a self-contained wrapper-model schema so the embedded ``$defs`` resolve at the document root for
-    validation.
+    document from its collection).
     """
     storage = storage_provider.get_storage(model_cls)
     cls_name = model_cls.__name__
@@ -881,13 +875,10 @@ async def _listed_tool(
 ) -> Tool | ToolCallResult:
     """The descriptor ``provider`` lists for ``tool_name``, or the refusal ``call_tool`` answers instead.
 
-    The listing is made as the run's own principal string (``ctx.principal``, the one the call itself is made with) and kept in ``cache`` for
-    :data:`CALL_TOOL_LISTING_TTL_S`. It is bounded by the clock a turn gives the same listing (``tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S``, read at
-    call time; generous because a stdio MCP server's cold start takes tens of seconds), and the listing's async generator is closed however the
-    iteration ends. A name the toolset does not list is ``not-found``, naming the toolset's first tool ids; a toolset that needs a sign-in is
-    ``sign-in-required`` (as ``list_toolset_tools`` answers it); one that fails to list (with a primer error or a bare exception, as
-    ``list_toolset_entries`` reads them) or does not answer in time is ``provider-error``. :class:`AuthRequiredError` propagates: its consent URL is
-    for the person, as for ``describe_tool``.
+    The listing is made as the run's own principal string, kept in ``cache`` for :data:`CALL_TOOL_LISTING_TTL_S`, and
+    bounded by ``tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S`` (a stdio MCP server's cold start takes tens of seconds). An
+    unlisted name is ``not-found``, a missing sign-in ``sign-in-required``, and a listing that fails or is late
+    ``provider-error``. :class:`AuthRequiredError` propagates: its consent URL is for the person.
     """
     principal = ctx.principal if ctx is not None else None
     key = (toolset_id, principal)
@@ -1034,24 +1025,11 @@ def _call_tool_tool(
         if refusal is not None:
             return refusal
 
-        # Approval gate - enforced BEFORE dispatch so a gated tool invoked
-        # through this meta-dispatch path cannot bypass the operator's
-        # ToolApprovalPolicy. Mirrors the agent-loop dispatch gate
-        # (primer.agent.tool_manager): resolve the policy for the INNER
-        # (toolset_id, tool_name), evaluate it, and on a "required" verdict
-        # park for approval by yielding ``_approval`` exactly as the agent
-        # loop does. The resume path re-dispatches the inner tool via its
-        # owning toolset provider (see resume_call_tool_dispatch) on
-        # approve, or returns an error on reject/timeout/cancel.
-        #
-        # ``ctx`` is None only when there is no session/chat to park onto
-        # (e.g. an out-of-loop dispatch, or the MCP endpoint). Without a park
-        # surface we cannot safely run a gated tool, so fail closed with an
-        # error rather than bypass the gate. The gate is EVALUATED first, as
-        # the MCP endpoint's own gate does (no agent, no session): a
-        # conditional policy that lets this call through (the shipped Rego
-        # gate on create_toolset passes an http or sse body) must not refuse
-        # it here while the direct door runs it.
+        # Approval gate, BEFORE the dispatch, so a gated tool called through this door cannot bypass its
+        # ToolApprovalPolicy. As in primer.agent.tool_manager: resolve the policy for the INNER tool and, when approval
+        # is required, park on ``_approval``; the resume path re-dispatches the inner tool (resume_call_tool_dispatch).
+        # With ``ctx`` None (the MCP endpoint) there is nothing to park, so a gated call is refused, but the gate is
+        # EVALUATED first: a conditional policy that lets this call through must not refuse it here.
         if approval_resolver is not None and ctx is None:
             policy = await approval_resolver.find(
                 toolset_id=toolset_id, tool_name=tool_name,

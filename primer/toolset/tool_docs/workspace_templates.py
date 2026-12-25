@@ -1,15 +1,6 @@
-"""The docs for the ``workspace_templates`` toolset: the generated REST tools over the
-workspace template rows (batch 1).
-
-Every doc is written from the router factory in ``primer/api/routers/_crud.py`` (find),
-the access sub-resource in ``primer/api/routers/access.py`` plus ``primer/access/service.py``
-(get_access and put_access), the template pre-hooks in ``primer/api/routers/workspaces.py``
-and the exception handlers in ``primer/api/errors.py`` (403 forbidden, 404 not-found, 409
-conflict, 422 validation-error, 500 storage-error). The router is user-tier and owned: the
-rows carry their sharing, list and find are scoped to the caller's readable set, a
-readable set of none answers an empty page, and the update/delete verbs the batch does not
-document are curated (the ``workspaces__*`` template tools). Example args validate against
-the live args_schema at catalogue build.
+"""The docs for the ``workspace_templates`` toolset, written from ``primer/api/routers/_crud.py`` (find) and
+``primer/api/routers/access.py`` (get_access and put_access). The other template tools are in the ``workspaces``
+toolset.
 """
 
 from __future__ import annotations

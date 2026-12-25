@@ -1,19 +1,8 @@
-"""The docs for the ``mcp_endpoint`` toolset: the three MCP meta tools
-(batch 7) - list_tools, find_tools and call_tool - the only door an MCP
-client has into the rest of the platform.
+"""The docs for the ``mcp_endpoint`` toolset: the three MCP meta tools, the only door an MCP client has into the
+platform.
 
-Every doc is written from the handlers in ``primer/mcp/meta_tools.py`` and
-the dispatch in ``primer/mcp/server.py``: the returns are the meta envelope
-the handlers answer (an ``{ok, ...}`` payload on success, ``{ok: false,
-error: {code, message}}`` on a refusal), and the errors are the in-band
-codes the handlers stamp (tool_unavailable, access_denied,
-invalid_arguments, tool_failed) plus the fixed input-validation refusal an
-argument that fails the meta schema earns before dispatch. A cursor is
-bound to the filters (or query) that minted it: a malformed one, or one
-from another request, is refused as invalid_cursor rather than mis-paged.
-The catalogue is the caller's authorized view: tools the caller may not
-discover are simply absent. Example args validate against the meta tools'
-fixed schemas at build.
+Written from the handlers in ``primer/mcp/meta_tools.py`` and the dispatch in ``primer/mcp/server.py``. The errors are
+the in-band codes of the ``{ok: false, error: {code, message}}`` envelope.
 """
 
 from __future__ import annotations

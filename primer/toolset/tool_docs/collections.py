@@ -1,17 +1,7 @@
-"""The docs for the ``collections`` toolset: the curated document-tree tools (batch 6).
+"""The docs for the ``collections`` toolset, written from the handlers in ``primer/toolset/collections.py``.
 
-All eight tools are written from the handlers in ``primer/toolset/collections.py``:
-the returns and the error types are what the handlers really answer
-(``not-found``, ``conflict``, ``validation-error`` and ``forbidden`` from
-``collection_for`` and the tree service). The handlers' remaining faults
-surface as the toolset's own ``tool-error`` answer (``collections_list``
-answers them as plain untyped error text, its handler having no typed
-mapping at all); both are outside the doc glossary, so each doc lists
-only the typed errors above. ``collections_list`` has no typed errors at
-all; its single line names its untyped internal faults with the closest
-glossary type and says so. Every tool acts with the caller's collection
-access: reads need read, writes need full, and a collection the caller
-cannot read answers exactly like a missing one.
+Each doc lists the typed errors only. A handler's other faults surface as the toolset's ``tool-error`` answer, and
+``collections_list`` has no typed errors at all: its line names the closest glossary type and says so.
 """
 
 from __future__ import annotations

@@ -103,17 +103,14 @@ def _egress_refusal(exc: BaseException, _seen: set[int] | None = None) -> Egress
 class McpToolsetProvider(ToolsetProvider):
     """MCP-protocol tool source.
 
-    Stdio servers run as a per-dispatch subprocess: the subprocess and MCP session are started at the beginning of a
-    dispatch and torn down when that dispatch finishes -- even on error. They are NOT kept alive for the provider's
-    lifetime. This avoids stranding a live subprocess on one worker that cannot serve a call landing on another worker,
-    at the cost of re-running the init handshake per dispatch (within one dispatch the session is reused). HTTP servers
-    open a short-lived ``streamable_http`` session per call.
+    A stdio server is a subprocess started and torn down per dispatch, never kept for the provider's lifetime: a live
+    one would be stranded on a worker that the next call may not land on. HTTP servers get a short-lived session per
+    call.
 
-    For an HTTP toolset with an OAuth block, the OAuth service supplies the bearer token of the person the dispatch acts
-    for (:func:`primer.access.person.person_for_tool`), or the shared token of a client-credentials toolset. The
-    provider is cached per toolset and shared by every caller, so the person is read per dispatch, never stored. A
-    rejected token is refreshed once by the transport auth flow; a sign-in failure is surfaced after the SDK transport
-    closes so its internal task group cannot swallow the error.
+    For an HTTP toolset with an OAuth block, the OAuth service supplies the token of the person the dispatch acts for,
+    or the shared one of a client-credentials toolset. The provider is shared by every caller, so the person is read per
+    dispatch, never stored. A rejected token is refreshed once; a sign-in failure is raised after the SDK transport
+    closes, so that its task group cannot swallow it.
     """
 
     # Listing means a round trip to another process or host that can be down, can need a sign-in, or can accept the
@@ -558,19 +555,13 @@ class McpToolsetProvider(ToolsetProvider):
                 token = await self._oauth.access_token(target)
                 auth = McpBearerAuth(self._oauth, target, token)
 
-            # Structured, lexically-nested `async with` -- NOT AsyncExitStack. The HTTP/SSE transport client runs an
-            # anyio task group whose cancel scope must be entered AND exited in the same task. AsyncExitStack defers its
-            # __aexit__ callbacks, so on any failure the task group got torn down in a different task -> "Attempted to
-            # exit cancel scope in a different task than it was entered in". That RuntimeError escaped the caller's
-            # error handling as a generic 500 and took the whole /v1/tools catalogue down with it. Lexical nesting keeps
-            # enter+exit in one task; the try/except maps connection/handshake failures onto the documented
-            # ProviderError/NetworkError envelope.
+            # Nested ``async with``, NOT AsyncExitStack: the transport client's cancel scope must be entered AND exited
+            # in the same task, and a stack's deferred exits ran in another one on failure, past the caller's error
+            # handling.
             #
-            # The two wire protocols no longer share one call shape (mcp>=2.0): legacy HTTP+SSE's sse_client still takes
-            # headers= directly, but streamable_http_client DROPPED its own headers= param in favour of an injected
-            # httpx.AsyncClient (http_client=). create_mcp_http_client is the SDK's own private factory for that client;
-            # importing it directly is the only way to keep the "recommended MCP timeouts" default while also injecting
-            # our headers.
+            # With mcp>=2.0 ``sse_client`` takes ``headers=`` and ``streamable_http_client`` takes an httpx.AsyncClient
+            # instead. create_mcp_http_client is the SDK's private factory for it, imported to keep the SDK's own
+            # timeouts with our headers.
             try:
                 if self._config.transport == TransportType.SSE:
                     from mcp.client.sse import sse_client

@@ -1,23 +1,11 @@
-"""Provider-agnostic chat input and streaming-output types.
+"""Provider-agnostic chat input and streaming-output types: what every LLM provider adapter accepts and emits.
 
-These models define the unified interface that every LLM provider adapter in this project must accept (inputs) and emit
-(output stream events). The shapes were derived from comparative SDK research in ``research/provider_interface.md``,
-which also documents the per-provider mapping rules adapters must follow.
+**Universal types** are the primary surface: an adapter MUST map a provider signal onto one whenever a clean mapping
+exists. **Extended types** carry the rest (raw reasoning trace, server-side tools, citations, logprobs) behind one
+wrapper per direction, :class:`ExtendedPart` for inputs and :class:`ExtendedEvent` for outputs.
 
-The interface is layered:
-
-* **Universal types** are the primary surface. Adapters MUST map provider-specific signals onto these whenever a
-  reasonable mapping exists.
-* **Extended types** carry provider-specific information that has no clean universal equivalent (raw reasoning trace,
-  server-side tool lifecycles, citations, logprobs, safety ratings, audio/video input). They are reached through a
-  single wrapper at each level -- :class:`ExtendedPart` for inputs and :class:`ExtendedEvent` for outputs -- both
-  exposing the underlying payload via an ``extended`` property.
-
-Two top-level discriminated unions are exported: :data:`Part` (one element of a :class:`Message` ``parts`` list) and
-:data:`StreamEvent` (one event yielded by a provider's ``stream()`` generator).
-
-Adapters MUST prefer the universal type whenever a clean mapping exists; use the extended wrapper only when no
-reasonable subset equivalent captures the signal without information loss.
+The two top-level unions are :data:`Part` (one element of a :class:`Message`) and :data:`StreamEvent` (one event of a
+provider's ``stream()``).
 """
 
 from __future__ import annotations
@@ -1171,18 +1159,10 @@ class Error(BaseModel):
 class TurnStreamFailure(Exception):
     """Raised when an LLM stream ends without producing a usable turn.
 
-    Carries the terminal :class:`Error` plus whatever the turn had already produced before the failing call, so callers
-    can salvage partial output and construct an accurate ``ended_detail`` (e.g. the error's own ``code``) instead of a
-    generic "failed" string.
-
-    Covers two shapes, distinguished by whether ``partial_messages`` is empty: a stream that produced no convertible
-    content at all, and one that produced some assistant text before the terminal error (which would otherwise
-    round-trip as a plausible-looking, silently truncated answer). ``partial_messages`` is for in-memory callers only --
-    durable stream records already preserve this content independently, so this is not a second copy of the record
-    trail.
-
-    Retry semantics are deliberately out of scope: this does not carry the prompt or enough state to retry the failing
-    call -- a future retry design gets to decide what state it needs; this exception isn't pre-loaded to guess at it.
+    Carries the terminal :class:`Error` and what the turn had already produced, so a caller can salvage partial output
+    and name the error's own ``code``. ``partial_messages`` is empty when nothing convertible arrived; otherwise it
+    holds the text streamed before the error, which must not be read as a finished answer. It is for in-memory callers
+    only: the stream records keep the content durably.
     """
 
     def __init__(
@@ -1217,29 +1197,20 @@ class TurnStreamFailure(Exception):
 class TurnStreamOverflow(TurnStreamFailure):
     """A :class:`TurnStreamFailure` whose terminal ``Error`` was a context overflow the loop did NOT yield.
 
-    Ollama and Gemini open the request lazily, so a prompt that does not fit arrives as a fatal
-    ``Error`` event on the first iteration of the stream instead of a raised exception. Yielded, that
-    event is streamed to subscribers and recorded as the turn's ERROR, a terminal record: a turn that
-    then recovers (a forced compaction and a replay) would end with a second terminal record after it.
-    A caller that can recover opts in (``run_agent_turn(intercept_context_overflow=True)``) and gets
-    this exception INSTEAD, with the ``Error`` held back; the caller turns it into the same recovery
-    a raised :class:`~primer.model.except_.BadRequestError` gets. Only an error-only stream is
-    intercepted: when content was streamed before the error it is already out, and the turn fails as
-    a plain :class:`TurnStreamFailure` with its ERROR record.
+    Ollama and Gemini report a prompt that does not fit as a fatal ``Error`` event. Yielded, it would be recorded as the
+    turn's terminal record, and a turn that then recovers would end with a second one. A caller that can recover opts in
+    (``run_agent_turn(intercept_context_overflow=True)``) and gets this exception instead. Only an error-only stream is
+    intercepted: once content was streamed the turn fails as a plain :class:`TurnStreamFailure`.
     """
 
 
 class ToolTurnCapReached(Exception):
     """An agent turn that stopped at ``Agent.max_tool_turns`` and so did not finish.
 
-    ``run_agent_turn`` answers every call of the round that trips the cap with an error result and then returns
-    normally, reporting the trip through ``capped_out``. A caller that hands back a RESULT (a graph agent node, a
-    subagent) must not read that return as a finished answer: without this exception the last round's text went to
-    its caller as a success. It is raised AFTER the turn is over and its messages are persisted, so the history
-    stays valid (every call answered). ``partial_text`` is the last assistant text the turn produced, if any.
-
-    ``ended_detail_code`` is the structured code a graph node's failure carries (``tool_turn_cap``);
-    :meth:`result_body` is the one body every delivery site sends an AGENT that called a subagent.
+    ``run_agent_turn`` returns normally at the cap and reports it through ``capped_out``. A caller that hands back a
+    RESULT (a graph agent node, a subagent) must not read that as a finished answer, so it raises this, AFTER the turn's
+    messages are persisted. ``partial_text`` is the last assistant text, if any. ``ended_detail_code`` is the code a
+    graph node's failure carries; :meth:`result_body` is the one body an AGENT that called a subagent is sent.
     """
 
     def __init__(
@@ -1968,34 +1939,13 @@ can ignore the entire branch with one pattern-match arm.
 
 
 def output_to_message(events: Iterable[StreamEvent]) -> Message:
-    """Build an assistant :class:`Message` from a stream of output events.
+    """Build the assistant :class:`Message` a stream of output events amounts to, for the next turn's input history.
 
-    The default converter for round-tripping the model's output back into the next turn's input history. Lets the caller
-    take a stream of :data:`StreamEvent`s, append the resulting :class:`Message` to the chat history, append a separate
-    ``tool``-role message carrying the :class:`ToolResultPart`s, and re-invoke the LLM with the updated history --
-    uniform across every provider adapter.
+    Text deltas are joined by ``index`` and tool calls are keyed by ``id``, in first-appearance order. A tool call
+    without a :class:`ToolCallEnd` (a cut stream, a pool that failed over mid-call) is dropped: its arguments never
+    arrived, so it must never be run. Lifecycle, usage, reasoning, media and extended events are not carried over.
 
-    Processed events:
-
-    * :class:`TextDelta` -- accumulated by ``index`` (multiple deltas with the same index concatenate into one
-      :class:`TextPart`).
-    * :class:`ToolCallStart` -- opens a new :class:`ToolCallPart` keyed by ``id``.
-    * :class:`ToolCallEnd` -- supplies the parsed ``arguments`` dict for the matching :class:`ToolCallPart`. A call with
-      no end (the stream was cut, or an aggregated pool failed over mid-call) is dropped: its arguments never arrived,
-      so it must never be run.
-    * :class:`ToolCallDelta` -- ignored. The End event already carries the fully-parsed arguments dict.
-
-    Ignored events (not round-tripped by default): Lifecycle (:class:`StreamStart`, :class:`Done`, :class:`Error`),
-    Telemetry (:class:`Usage`), :class:`ReasoningDelta` (preserving reasoning across turns is provider-specific; the
-    default converter drops it; a reasoning-aware adapter can post-process the events before conversion),
-    :class:`MediaDelta` (produced media is not typically round-tripped on the input side), :class:`ExtendedEvent`
-    (provider-specific extras have no universal input mapping).
-
-    Parts in the returned :class:`Message` appear in **first-appearance order** -- text and tool-call blocks are
-    interleaved according to when each new ``index`` (for text) or ``id`` (for tool call) first appeared in the stream.
-
-    Raises :class:`ValueError` if the event stream contains no convertible events (no :class:`TextDelta` and no finished
-    tool call). Callers should handle empty or error-only streams before invoking this converter.
+    Raises :class:`ValueError` when the stream has no text and no finished tool call; handle an error-only stream first.
     """
     text_buffers: dict[int, list[str]] = {}
     tool_call_names: dict[str, str] = {}

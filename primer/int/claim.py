@@ -69,12 +69,11 @@ class ReleaseOutcome:
     # pause-while-parked path: the operator paused a resumable session, so the lease drops but the park is retained for
     # a later /resume to replay. Mutually exclusive with ``park`` (which re-parks instead).
     preserve_park: bool = False
-    # When True, the ENGINE gives the lease back (drop it with ``drop_lease``, or requeue it) and does NOT call the
-    # kind's ``adapter.on_release`` at all: the entity row is not read or written. For a lease that never reached its
-    # handler. Any ``on_release`` is wrong there: the session adapter's non-park branch would clear a resumable
-    # session's park and bump ``turn_no`` for a turn that never ran. Lease-neutral on a requeue: ``attempt_count`` and
-    # ``last_error`` are left as they were, and so is ``next_attempt_at`` unless ``requeue_after`` is given. Cannot be
-    # combined with ``park`` or ``preserve_park``.
+    # When True, the ENGINE gives the lease back (dropped with ``drop_lease``, or requeued) and does NOT call
+    # ``adapter.on_release``: the entity row is untouched. For a lease that never reached its handler; the session
+    # adapter would clear a resumable session's park and bump ``turn_no`` for a turn that never ran. A requeue leaves
+    # ``attempt_count``, ``last_error`` and (without ``requeue_after``) ``next_attempt_at`` as they were. Not combinable
+    # with ``park`` or ``preserve_park``.
     entity_noop: bool = False
     # Fields the adapter writes onto the entity in the SAME fenced release transaction, as one field-scoped
     # ``Storage.patch_if``. Which keys an adapter accepts is its own contract; ``ToolCallClaimAdapter`` validates them
@@ -102,21 +101,16 @@ class ReleaseOutcome:
 
 @dataclass(frozen=True)
 class PostReleaseWake:
-    """Optional signal ``ClaimAdapter.on_release`` returns to ask the ENGINE to wake something else AFTER this release's
-    own transaction commits. The engine owns transaction boundaries, adapters don't: an adapter calling worker-layer
-    code directly would run that write on a SEPARATE connection that could commit BEFORE the release's own transaction
-    does, so a worker claiming the newly-resumable session could observe THIS release's own entity-state write in a
-    stale, pre-commit state. Returning this signal defers the wake until the engine's transaction has fully committed
-    (see ``ClaimEngine.bind_post_release_hook``).
+    """What ``ClaimAdapter.on_release`` returns to have the ENGINE wake something AFTER the release's transaction
+    commits (see ``ClaimEngine.bind_post_release_hook``). An adapter that woke it itself would write on another
+    connection, and a worker could claim the session before this release's own write is visible.
 
-    ``required_terminal_task_ids`` is the optional post-commit readiness fence used by tool-call batches. The adapter
-    cannot safely decide that it released the last sibling inside its READ COMMITTED transaction: two final siblings can
-    each still see the other's uncommitted row. It returns the batch ids with every terminal release, and the hook
-    re-reads them after commit before waking the session. An empty tuple keeps the unconditional-wake contract.
+    ``required_terminal_task_ids`` is the readiness check of a tool-call batch: two final siblings can each still see
+    the other's uncommitted row, so the hook re-reads the ids after the commit and wakes only when all are terminal.
+    Empty wakes unconditionally.
 
-    Accepted crash window: if the process dies AFTER the release's transaction commits but BEFORE the hook runs, the
-    task goes terminal but the session is never woken: the boot and leader-periodic reconciliation
-    (``primer.claim.tool_wait_reconcile``) re-arms any tool_wait park whose batch is already terminal.
+    If the process dies between the commit and the hook, ``primer.claim.tool_wait_reconcile`` (at boot and periodically)
+    re-arms the parked session.
     """
 
     session_id: str

@@ -1,15 +1,5 @@
-"""The docs for the ``workspace_providers`` toolset: the generated REST tools over the
-workspace backend rows (batch 1).
-
-Every doc is written from the router factory in ``primer/api/routers/_crud.py`` (find and
-update) and the access sub-resource in ``primer/api/routers/access.py`` plus
-``primer/access/service.py`` (get_access and put_access), over the provider pre-hooks in
-``primer/api/routers/workspaces.py`` and the exception handlers in ``primer/api/errors.py``
-(400 bad-request, 403 forbidden, 404 not-found, 409 conflict, 422 validation-error, 500
-storage-error). The find and update routes are admin-only (the provider row carries its
-connection); the access sub-resource is on the user tier, and its service lets only
-admins change the use grants. Example args validate against the live args_schema at
-catalogue build.
+"""The docs for the ``workspace_providers`` toolset, written from ``primer/api/routers/_crud.py`` (find and update) and
+``primer/api/routers/access.py`` (get_access and put_access), with the hooks in ``primer/api/routers/workspaces.py``.
 """
 
 from __future__ import annotations

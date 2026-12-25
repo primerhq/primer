@@ -1,13 +1,8 @@
-"""ToolCallTask -- scheduling state for one independently-claimable tool call.
+"""ToolCallTask: scheduling state for one independently claimable tool call.
 
-Every tool call in a batch becomes its own claimable unit instead of executing sequentially in-process, so parallel
-batches parallelize by worker availability and a single gated call no longer blocks its siblings.
-
-This row is SCHEDULING STATE ONLY (resolved: ref, not inline). The durable ``TOOL_CALL``/``TOOL_RESULT`` records in
-messages.jsonl remain the transcript truth; this row never carries the tool's own execution arguments or results inline,
-only enough to answer "is this done, and what's its own lifecycle state" for the claim engine's eligibility filter and
-the session's last-task-releases-re-arms-the-turn bookkeeping. ``gate`` (below) is a narrow, approved exception:
-the parked blob of a job that waits, not the row's general payload.
+Every call of a batch is its own claimable unit, so a batch runs in parallel and a gated call does not block its
+siblings. The row holds scheduling state only: the ``TOOL_CALL`` / ``TOOL_RESULT`` records in messages.jsonl are the
+transcript, and the arguments are never copied here. ``gate`` is the one exception: the parked blob of a job that waits.
 """
 
 from __future__ import annotations
@@ -27,14 +22,10 @@ from primer.model.principal import PrincipalRef
 def tool_call_task_id(session_id: str, scoped_call_id: str) -> str:
     """The row id of a task: ``<session_id>/<scoped_call_id>``.
 
-    The scoped call id (``<node|x>:tool:<turn_no>:<seq>``, see ``primer.tap.delta.scoped_tool_call_id``) is unique
-    within ONE session only: every agent session's first call of turn 0 is ``x:tool:0:1``. A task row id is a
-    GLOBAL primary key and a lease key, so it is qualified with the session. The qualified form is INTERNAL (row
-    id, lease ``entity_id``, park blobs, so ``parked_state`` as session reads serve it holds it); the transcript's
-    TOOL_CALL/TOOL_RESULT records and every API field, UI view, MCP tool and channel payload a client acts on keep
-    the scoped id (:func:`external_call_id` strips the qualification). Idempotent: an id that already carries
-    this session's qualification is returned unchanged, so a seam that sees both fresh and carried-over entries
-    can qualify them all.
+    A scoped call id (``primer.tap.delta.scoped_tool_call_id``) is unique within ONE session only, and a row id is a
+    global primary key and lease key. The qualified form is INTERNAL (row id, lease ``entity_id``, park blobs);
+    transcript records and every API field, view, tool and payload keep the scoped id (:func:`external_call_id`).
+    Idempotent: an id that already carries this session's qualification is returned unchanged.
     """
     prefix = f"{session_id}/"
     return scoped_call_id if scoped_call_id.startswith(prefix) else f"{prefix}{scoped_call_id}"
@@ -75,15 +66,13 @@ _SEQ = re.compile(r"[1-9][0-9]*")
 def parse_scoped_task_id(task_id: str, session_id: str) -> ScopedId:
     """Parse a task id (session-qualified or bare scoped) into its parts. The ONE parser of the scoped-id shape.
 
-    The ``<session_id>/`` qualification is stripped by :func:`external_call_id` (the one place it is stripped). The rest
-    is split from the RIGHT (``rsplit(":", 3)``), because graph node ids are free-form and may contain ``:`` or ``.``:
-    the node keeps everything left of ``:tool:``. The turn segment is ``<turn_no>`` or ``<turn_no>.<epoch>`` (the epoch
-    form is ACCEPTED so a future writer's ids keep working, nothing writes it today) and the seq is 1-based, both
-    canonical ASCII integers; anything ``int()`` would also accept (a sign, whitespace, ``_``, a leading zero, a
-    non-ASCII digit) is malformed. An empty node is malformed too.
+    Split from the RIGHT, because graph node ids are free-form and may contain ``:`` or ``.``. The turn segment is
+    ``<turn_no>`` or ``<turn_no>.<epoch>`` (accepted, not written today); the seq is 1-based. Both are canonical ASCII
+    integers: what only ``int()`` would accept (a sign, whitespace, ``_``, a leading zero) is malformed, as is an empty
+    node. ``session_id`` is required: without it a qualified id would yield the node ``<session_id>/<node>`` and no
+    error.
 
-    ``session_id`` is required: parsed without it, a qualified id would yield the node ``<session_id>/<node>`` and no
-    error. Raises :class:`MalformedScopedIdError` naming the id.
+    Raises :class:`MalformedScopedIdError` naming the id.
     """
     scoped = external_call_id(task_id, session_id)
     parts = scoped.rsplit(":", 3)
@@ -136,17 +125,10 @@ class ToolCallTask(Identifiable):
     tool_name: str = Field(..., min_length=1)
     state: ToolCallTaskState = ToolCallTaskState.QUEUED
 
-    # The durable TOOL_CALL record's own seq (primer.model.workspace_session.SessionMessageRecord.seq) -- a POINTER, not
-    # a copy, so the ref-only framing stays intact. REQUIRED (not optional): this is the field that ENCODES the ordering
-    # invariant the whole design depends on. You cannot know a record's seq until AFTER WorkspaceMessageWriter.append
-    # durably writes it -- so a ToolCallTask can only ever be CONSTRUCTED with a real record_seq once its TOOL_CALL
-    # record already exists in messages.jsonl. That ordering (record written, THEN task becomes claimable) is exactly
-    # what a claim-based worker needs to be true: it must never be able to claim a task whose TOOL_CALL record isn't
-    # durable yet. The lookup helper that reads a task's arguments back
-    # (primer.claim.tool_call_lookup.read_tool_call_record, called by the claim executor on every claim) seeks directly
-    # to this seq and verifies the record's own id == this row's scoped_call_id, failing loudly on any mismatch rather
-    # than falling back to a scan -- a mismatch means this invariant broke somewhere upstream, which is a bug worth
-    # surfacing, not papering over.
+    # The durable TOOL_CALL record's own seq: a pointer, not a copy. REQUIRED, because it encodes the ordering rule: the
+    # record is written first, and only then can the task exist and be claimed. ``read_tool_call_record``
+    # (primer.claim.tool_call_lookup) seeks to this seq, checks the record's id against this row's scoped_call_id, and
+    # fails loudly on a mismatch instead of scanning for it.
     record_seq: int = Field(..., ge=1)
 
     # The provider's own id for this call, the only id on the LLM wire: the assistant message in the parked history
@@ -155,13 +137,10 @@ class ToolCallTask(Identifiable):
     # readers treat as "use the scoped id" (the previous behaviour).
     call_id: str | None = None
 
-    # Every id (claimable + notifying) created from the SAME ToolWaitPark batch as this row, THIS row's own id included.
-    # The SAME list on every row in a batch - not a "first" / "last" pick, so this stays consistent with the
-    # no-primary-projection discipline pending_gates.py established. ToolCallClaimAdapter's terminal branch puts this
-    # list on a PostReleaseWake candidate. After the release commits, ClaimEngineFactory's hook re-reads every id and
-    # wakes the session only when every row is DONE or FAILED. This is the genuinely new information each row needs
-    # (which OTHER ids share its batch), unlike a wake KEY, which is a pure function of the row's own id (see
-    # primer.session.yields.tool_wait_event_key) and is deliberately NOT stored here for exactly that reason.
+    # Every id (claimable and notifying) created from the same ToolWaitPark batch, this row's own included; the same
+    # list on every row. ToolCallClaimAdapter's terminal branch puts it on a PostReleaseWake; after the release commits,
+    # ClaimEngineFactory's hook re-reads every id and wakes the session only when all are DONE or FAILED. The wake key
+    # is not stored: it is a pure function of the row's id (primer.session.yields.tool_wait_event_key).
     batch_task_ids: list[str] = Field(default_factory=list)
 
     # Set while the job waits (state == GATED) and kept until it answers: the
@@ -174,38 +153,22 @@ class ToolCallTask(Identifiable):
     # key of a later gate differs because it holds the claim that opened it.
     wakes: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
-    # Set only on a terminal (state in {DONE, FAILED}) release when the
-    # underlying tool call itself failed - independent of whether the ROW's
-    # own scheduling lifecycle completed successfully (it always does,
-    # once terminal; "failed" describes the tool call, not the task
-    # bookkeeping). The durable TOOL_RESULT record is the actual error
-    # detail; this is a cheap, queryable summary. It is also what the model is shown for a FAILED task that has no
-    # result (a poisoned task, or a handler's invalid release, which names the keys it got wrong).
+    # Set only on a terminal release when the tool call itself failed ("failed" is about the call, not the task). The
+    # durable TOOL_RESULT record holds the detail; this is a queryable summary. It is also what the model is shown for a
+    # FAILED task that has no result (a poisoned task, or a handler's invalid release, which names the keys it got
+    # wrong).
     last_error: str | None = None
 
-    # The tool-execution result (primer.model.chat.ToolResultPart's own
-    # shape: output/error/metadata), NOT itself a durable TOOL_RESULT
-    # record. The claim worker writes the TOOL_RESULT of a call it made
-    # to the log when the call ends (seqs taken one at a time from the
-    # session row). The resume coordinator
-    # (primer.worker.tool_wait_resume_coordinator) reads this field to
-    # assemble the continuation message and writes the record of a call
-    # that has none. Nothing clears it after that read; only
-    # ToolCallClaimAdapter.on_release's retry branch resets it to None. The
-    # production writers are the park handlers, for notifying calls (born
-    # DONE with the result already set), and the claim executor
-    # (primer.worker.engine_handlers), which writes it for a claimable call
-    # on a terminal release (the real result on success, the synthesized
-    # error part at the retry cap).
+    # The tool's result in ToolResultPart's shape, NOT a durable TOOL_RESULT record. The claim worker logs the record of
+    # a call it made; primer.worker.tool_wait_resume_coordinator reads this field for the continuation message and logs
+    # the record of a call that has none. Written by the park handlers (notifying calls, born DONE) and by the claim
+    # executor on a terminal release. Nothing clears it after that read; only ToolCallClaimAdapter.on_release's retry
+    # branch resets it.
     result_state: dict[str, Any] | None = None
 
-    # Unclean executions so far. BUILT (the claim executor, primer.worker.engine_handlers;
-    # the adapter carries it through ``ReleaseOutcome.entity_update`` on a failed release):
-    # a claim that finds the row RUNNING (the previous holder died mid-run) and an explicit
-    # failed release count; a clean GATED release, a gate resume and a drain requeue do not.
-    # The executor's retry cap reads the LEASE's own failure counter (``Lease.attempt_count``,
-    # ``WorkerConfig.max_attempts``) at claim time; this field is the row's own count, written
-    # as a read-then-write from a FENCED read (``patch_if`` with the old value in ``where``), so a
+    # Unclean executions so far: a claim that finds the row RUNNING (the previous holder died) and an explicit failed
+    # release count; a clean GATED release, a gate resume and a drain requeue do not. The retry cap reads the LEASE's
+    # own counter (``Lease.attempt_count``) instead. Written with ``patch_if`` and the old value in ``where``, so a
     # concurrent increment rejects the write instead of being lost.
     attempts: int = Field(0, ge=0)
 

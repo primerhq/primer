@@ -1,18 +1,8 @@
-"""The docs for the ``workspaces`` toolset: the tools that manage workspace backends, recipes,
-workspaces, sessions and files (batch 1).
+"""The docs for the ``workspaces`` toolset, written from the handlers in ``primer/toolset/workspaces.py`` and the
+peer-message refusals of ``primer/session/peer_messages.py``.
 
-Every doc is written from the handlers in ``primer/toolset/workspaces.py``: the
-returns are what the handler returns, and the errors are the ``type`` stamps the
-handler answers (the shared CRUD handlers stamp not-found, conflict, forbidden and
-storage-error; the access guard answers not-found for a workspace the caller's person
-holds no level on and forbidden below the level a tool needs; the session tools stamp
-the peer-message refusals of ``primer/session/peer_messages.py``). The three tools the
-provider-notes pin tests pin against the 2000-char guard cap (``create_workspace``,
-``create_workspace_template``, ``update_workspace_template``) pin the per-provider
-notes (which field a provider reads, who may set it, the caps) from the constants
-the server enforces, so their texts f-string those constants, and the guard gives
-them the 3000-char cap of the style guide's cap rule. Example args validate
-against the live args_schema at catalogue build.
+The create and template docs build their per-provider notes from the constants the server enforces, so a limit that
+moves moves the text with it.
 """
 
 from __future__ import annotations

@@ -1,19 +1,7 @@
-"""The docs for the ``system`` toolset's knowledge area (batch 6).
+"""The docs for the ``system`` toolset's knowledge area: collection and document rows, the document content tools and
+the two git collection tools.
 
-Twenty tools: the collection and document rows of the generic CRUD
-factory (``primer/toolset/_system_crud.py``'s ``_crud_tools_for``, wired
-with the collection access rules of
-``primer/toolset/_collection_access.py``) and the curated document tools
-(the content doors: ``list_documents``, ``put_document``,
-``move_document``, and the write, search and refresh tools). Each doc is
-written from the handler: the returns and the error types are what the
-handler really answers. A collection the caller holds no level on
-answers exactly like a missing one (``not-found``); a level below the
-one the call needs answers ``forbidden``; a write on a system-owned
-collection is refused whoever asks. ``get_document_content`` (the line-window content door) is documented by
-batch 1. The two git collection tools (``sync_collection`` and ``push_collection``, built by
-``_collection_extras``) follow: ``bad-request`` for a missing or invalid git source, ``conflict``
-for the per-collection sync lock and a non-fast-forward push.
+Written from ``primer/toolset/_system_crud.py`` with the access rules of ``primer/toolset/_collection_access.py``.
 """
 
 from __future__ import annotations

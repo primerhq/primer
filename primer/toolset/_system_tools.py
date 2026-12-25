@@ -30,14 +30,8 @@ from primer.toolset._system_common import _err_from_validation
 
 
 # ===========================================================================
-# ask_user - yielding tool. Lives in the ``system`` toolset so it is
-# available everywhere. It parks the session until a human answers.
-#
-# Pauses the agent's turn until a human operator types a response via
-# the API surface (GET .../ask_user/pending + POST .../ask_user/respond).
-# The optional ``timeout_seconds`` falls back to the global yield cap
-# when omitted. The optional ``response_schema`` is surfaced to the
-# UI and validated server-side at POST time.
+# ask_user: a yielding tool that parks the session until a human answers through the API. ``timeout_seconds`` falls back
+# to the global yield cap; ``response_schema`` is shown in the UI and validated by the server when the answer is posted.
 # ===========================================================================
 
 
@@ -199,26 +193,13 @@ def ask_user_resume(
     event_payload: Any,
     ctx: "ResumeContext",
 ) -> ToolCallResult:
-    """Resume hook for ask_user - translate payload into tool result.
+    """Resume hook for ask_user: translate the payload into the tool result.
 
-    Four branches:
-
-    * real response (``{"response": <any>}`` from the POST endpoint) →
-      ``{"response": <any>}``
-    * a person's message that answered the question,
-      ``{"person_said": <text>}`` from the steer's park resolution) →
-      ``{"answered": false, "person_said": <text>}`` - outside the question's
-      ``response_schema``
-    * :class:`YieldTimeout` from the sweeper → ``{"timed_out": true,
-      "elapsed_seconds": ...}``
-    * :class:`YieldCancelled` from the cancel-yielded-tool API →
-      ``{"cancelled": true, "cancel_reason": ..., "elapsed_seconds": ...}``
-
-    ``yield_metadata`` carries ``parked_at_iso`` (worker-injected) so
-    we can compute elapsed even if the event payload didn't include
-    it (defensive - both timeout and cancel synthesise elapsed
-    upstream via :func:`classify_resume_payload`, but the dataclass
-    instance is the source of truth).
+    * ``{"response": <any>}`` from the POST endpoint is returned as it is.
+    * ``{"person_said": <text>}``, a person's message that answered the question, gives ``{"answered": false,
+      "person_said": <text>}``, outside the question's ``response_schema``.
+    * :class:`YieldTimeout` gives ``{"timed_out": true, "elapsed_seconds": ...}``.
+    * :class:`YieldCancelled` gives ``{"cancelled": true, "cancel_reason": ..., "elapsed_seconds": ...}``.
     """
     from primer.model.yield_ import (  # avoid cycle
         ASK_USER_PERSON_SAID_KEY,
