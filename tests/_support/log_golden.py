@@ -7,7 +7,7 @@ then records, normalised (timestamps and ids are the only bytes that differ betw
 * the bytes of ``messages.jsonl`` (and a digest of them),
 * the shape of the ``.state/`` git history: how many commits, and each one's subject and the files it touched,
 * the history a reader reconstructs (marker folded), as role/part fingerprints,
-* ``_max_event_log_seq`` of the file,
+* the highest event-log ``seq`` of the file,
 * what ``take_pending_messages`` returns.
 
 ``tests/session/test_message_log_golden.py`` compares a fresh run with ``tests/session/fixtures/message_log_golden/<scenario>.json``; that file was captured from
@@ -26,7 +26,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from primer.agent.workspace_executor import _max_event_log_seq
 from primer.model.chat import Message, TextPart, ToolCallPart, ToolResultPart
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord, SessionStatus, _UserInputWaiting
 from primer.session.persistence import WorkspaceMessageWriter
@@ -34,6 +33,22 @@ from tests._support.off_golden import (
     segment_paths,
     Events, FnLLM, ScriptedLLM, assistant_message, make_executor, normalise, open_session, text_events, user_message,
 )
+
+
+def _max_event_log_seq(text: str) -> int:
+    """The highest ``seq`` among event-log records in ``text``, else 0 (only SessionMessageRecord lines carry a ``seq``)."""
+    max_seq = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and "kind" in obj and isinstance(obj.get("seq"), int) and obj["seq"] > max_seq:
+            max_seq = obj["seq"]
+    return max_seq
 
 
 def tool_turn(i: int) -> list[Message]:

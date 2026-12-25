@@ -874,37 +874,7 @@ provider_registry: Any | None = None,
             return None
         return state
 
-    async def write_graph_binding(self) -> None:
-        """Snapshot the graph definition under ``<state_root>/graph.json``.
-
-        Committed in the same way as state writes so the graph
-        topology that drove an execution is recoverable from history.
-        """
-        rel = self._state_rel("graph.json")
-        body = self._graph.model_dump_json(indent=2)
-        await self._state_repo.commit_arbitrary(
-            summary=(
-                f"graph {self._graph_session_id}: bind graph {self._graph.id!r}"
-            ),
-            files={rel: body},
-            trailers={
-                _TRAILER_GRAPH: self._graph_session_id,
-                _TRAILER_OP: "bind",
-            },
-        )
-
     # ---- Internals -------------------------------------------------------
-
-    def _messages_path(self, node_id: str) -> Path | None:
-        """Return the host-FS path for a node's messages.jsonl, or None.
-
-        Returns ``None`` for sandbox (container/k8s) backends where state
-        lives inside the container, not on the host filesystem.
-        """
-        root = self.state_root
-        if root is None:
-            return None
-        return root / "nodes" / node_id / "messages.jsonl"
 
     def _state_rel(self, filename: str) -> str:
         """Return a state-repo-relative path for ``filename`` under the graph dir.

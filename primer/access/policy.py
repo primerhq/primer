@@ -138,13 +138,6 @@ async def readable_parent_filter(parents: "Storage[Any]", model: type, person: P
     return Predicate(left=FieldRef(name=field), op=Op.IN, right=right)
 
 
-def may_use_tool(person: Person, access: Access, tool_name: str) -> bool:
-    """A level on the row gives every tool; otherwise a full user may use exactly the tools the row marks public."""
-    if level_of(person, access) is not None:
-        return True
-    return person.is_full_user and tool_name in access.public_tools
-
-
 def catalogue_predicate(person: Person) -> Predicate | None:
     """Rows the person can see plus rows with public tools (``None`` for admins). The caller shows only the public tools
     of a row it holds no level on.

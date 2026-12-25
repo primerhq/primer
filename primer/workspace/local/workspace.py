@@ -107,8 +107,6 @@ class LocalWorkspace(Workspace):
         # One advisory write-lock table per workspace, shared with the tools built in ``materialise``, so an API write
         # or move and a tool write or exec in the same folder serialize.
         self._locks = locks if locks is not None else WorkspaceLockTable()
-        # hold_flock is not wired into the local write path (cross-process residual: docs/dev/subsystems/workspaces.md
-        # §11).
 
     @classmethod
     async def materialise(

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from primer.authz import RunRefused, WorkspaceAccessRevoked
 from primer.model.principal import ActorRef, PrincipalRef
 from primer.model.tool_call_task import parse_scoped_task_id
-from primer.model.workspace_session import GraphSessionBinding, WorkspaceSession, SessionStatus
+from primer.model.workspace_session import GraphSessionBinding, WorkspaceSession
 from primer.worker.pool import _toolset_ids_from_scoped
 
 
@@ -751,22 +751,3 @@ async def resolve_llm_and_model(
     # module's contract is that builders route via the pool so a test
     # monkeypatching pool._resolve_llm still steers resolution.
     return await pool._resolve_llm(agent, override_profile_id)
-
-
-def infer_post_turn_status(
-    pool: "WorkerPool", executor, session: WorkspaceSession,
-) -> SessionStatus:
-    """Map the executor's last ``Done.stop_reason`` to a SessionStatus.
-
-    The executor itself sets WAITING for explicit waits (user-input prompt, tool approval) inside ``invoke``; this only
-    covers an exit without a wait.
-    """
-    last_reason = getattr(executor, "last_done_reason", None)
-    # Graph dispatch sets a sentinel - the graph executor runs the
-    # whole graph in one invoke() call, so there's no follow-up
-    # turn for the worker to schedule.
-    if last_reason in ("graph_ended", "graph_failed"):
-        return SessionStatus.ENDED
-    if last_reason in ("max_tokens", "error", "content_filter"):
-        return SessionStatus.WAITING
-    return SessionStatus.RUNNING

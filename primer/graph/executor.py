@@ -24,7 +24,6 @@ from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph.base import DEFAULT_MAX_PARALLEL_NODES, _BaseGraphExecutor
 from primer.graph.router import RouterRegistry
 from primer.model.chat import Message, ToolResultPart
-from primer.model.except_ import NotFoundError
 from primer.model.graph import (
     Graph,
     GraphNodeMessage,
@@ -39,7 +38,6 @@ from primer.model.storage import (
     FieldRef,
     Op,
     OrderBy,
-    PageRequest,
     Predicate,
     Value,
 )
@@ -157,63 +155,6 @@ class GraphExecutor(_BaseGraphExecutor):
             last_activity_at=now,
         )
         return await thread_storage.create(thread)
-
-    @staticmethod
-    async def delete_thread(
-        graph_thread_id: str,
-        *,
-        thread_storage: "Storage[GraphThread]",
-        message_storage: "Storage[GraphNodeMessage]",
-    ) -> None:
-        """Delete a graph thread + every per-node message under it.
-
-        Idempotent at the thread level -- :class:`NotFoundError`
-        from a missing row is swallowed.
-        """
-        cursor: str | None = None
-        while True:
-            page = await message_storage.find(
-                Predicate(
-                    left=FieldRef(name="graph_thread_id"),
-                    op=Op.EQ,
-                    right=Value(value=graph_thread_id),
-                ),
-                CursorPage(cursor=cursor, length=200),
-                order_by=[OrderBy(field="sequence", direction="asc")],
-            )
-            for row in page.items:
-                try:
-                    await message_storage.delete(row.id)
-                except NotFoundError:
-                    pass
-            cursor = getattr(page, "next_cursor", None)
-            if not cursor:
-                break
-        try:
-            await thread_storage.delete(graph_thread_id)
-        except NotFoundError:
-            pass
-
-    @staticmethod
-    async def list_threads(
-        *,
-        thread_storage: "Storage[GraphThread]",
-        page: PageRequest,
-        graph_id: str | None = None,
-    ):
-        """Page through graph threads, optionally filtered by ``graph_id``."""
-        order_by = [OrderBy(field="last_activity_at", direction="desc")]
-        if graph_id is None:
-            return await thread_storage.list(page, order_by=order_by)
-        return await thread_storage.find(
-            Predicate(
-                left=FieldRef(name="graph_id"),
-                op=Op.EQ,
-                right=Value(value=graph_id),
-            ),
-            page,
-            order_by=order_by,
-        )
 
     # ---- Subclass hooks --------------------------------------------------
 

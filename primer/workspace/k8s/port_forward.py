@@ -290,11 +290,6 @@ class PortForward:
         self._drainers = []
         self._reaper = None
 
-    async def _kill(self, proc: asyncio.subprocess.Process) -> None:
-        """Kill the process in its own group, stop its drainers and ALWAYS await it, so no orphan holds a port."""
-        await _kill_and_wait(proc)
-        await self._stop_drainers()
-
     async def aclose(self) -> None:
         """End the process and wait, without queueing behind an in-flight ``url()``: kill BEFORE taking the lock."""
         proc = self._proc

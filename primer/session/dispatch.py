@@ -2078,11 +2078,8 @@ def _interrupt_post_status() -> tuple[SessionStatus, str | None]:
 
 
 # Mapping from Done.stop_reason -> (new_status, ended_reason).
-# Mirrors primer/worker/pool.py::_infer_post_turn_status, but here we
-# prefer a terminal ENDED transition for clean stops so a one-shot
-# session (the common UI flow) actually ends instead of looping on
-# the same input forever. tool_use still leaves status RUNNING — the
-# worker will pick up the next turn that the executor itself queues.
+# A clean stop ends the session, so a one-shot session (the common UI flow) does not loop on the same input for ever;
+# tool_use leaves it RUNNING, and the worker picks up the next turn that the executor itself queues.
 _STOP_REASON_TO_STATUS: dict[str, tuple[SessionStatus, str | None]] = {
     "stop": (SessionStatus.ENDED, "completed"),
     "end_turn": (SessionStatus.ENDED, "completed"),

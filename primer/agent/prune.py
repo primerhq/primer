@@ -74,19 +74,6 @@ class PruneSet:
             truncated={**self.truncated, **other.truncated},
         )
 
-    def to_payload(self) -> dict:
-        """JSON-able form (for a record payload)."""
-        return {"omitted": sorted(self.omitted), "truncated": dict(sorted(self.truncated.items()))}
-
-    @classmethod
-    def from_payload(cls, payload: Mapping | None) -> "PruneSet":
-        if not payload:
-            return cls()
-        return cls(
-            omitted=frozenset(payload.get("omitted") or ()),
-            truncated={str(k): int(v) for k, v in (payload.get("truncated") or {}).items()},
-        )
-
 
 @dataclass(frozen=True)
 class PruneOutcome:

@@ -1,21 +1,11 @@
 """The advisory write-lock table of the LOCAL backend, a deliberate copy of runtime/primer_runtime/locks.py (the runtime
-imports no primer code) plus a cross-process flock helper.
+imports no primer code).
 """
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from pathlib import Path
-
-log = logging.getLogger(__name__)
-
-try:
-    import fcntl  # POSIX only
-except ImportError:  # pragma: no cover - Windows dev
-    fcntl = None
 
 
 class WorkspaceLockTable:
@@ -90,53 +80,5 @@ class WorkspaceLockTable:
             for lock in path_locks:
                 await stack.enter_async_context(lock)
             yield
-
-    @asynccontextmanager
-    async def hold_flock(self, lock_dir: Path, key: str) -> AsyncIterator[None]:
-        """Cross-process exclusive flock on a file under ``lock_dir``, taken in one thread so nothing blocks the loop.
-
-        If the lock file cannot be made, warn and carry on (in-process lock only): never fail a write.
-        """
-        fd = None
-        try:
-            digest = hashlib.sha1(key.encode()).hexdigest()
-            lock_path = lock_dir / f"{digest}.lock"
-            fd = await asyncio.to_thread(_open_and_lock, lock_path)
-        except OSError as exc:
-            log.warning("flock unavailable (%s); using in-process lock only", exc)
-            yield
-            return
-        try:
-            yield
-        finally:
-            if fd is not None:
-                await asyncio.to_thread(_unlock_and_close, fd)
-
-
-def _open_and_lock(lock_path: Path) -> int:
-    import os
-    # mkdir runs here (not on the caller's loop) so every blocking syscall in
-    # hold_flock happens inside the one to_thread hop its docstring promises.
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        if fcntl is not None:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-    except BaseException:
-        # flock can fail (EINTR, ENOLCK, ...) after the fd is open; close it
-        # so we do not leak a descriptor on the way out.
-        os.close(fd)
-        raise
-    return fd
-
-
-def _unlock_and_close(fd: int) -> None:
-    import os
-    try:
-        if fcntl is not None:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-    finally:
-        os.close(fd)
-
 
 __all__ = ["WorkspaceLockTable"]

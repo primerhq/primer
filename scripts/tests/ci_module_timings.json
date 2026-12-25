@@ -2490,7 +2490,6 @@
     "tests/workspace/test_commit_text_survives_the_parsers.py": {"seconds": 2.8, "tests": 94},
     "tests/workspace/test_compaction_flag_ownership.py": {"seconds": 0.06, "tests": 12},
     "tests/workspace/test_compaction_marker_kept_tail.py": {"seconds": 0.057, "tests": 12},
-    "tests/workspace/test_config_compat.py": {"seconds": 0.017, "tests": 2},
     "tests/workspace/test_confine.py": {"seconds": 0.175, "tests": 21},
     "tests/workspace/test_confined_spawns.py": {"seconds": 0.318, "tests": 13},
     "tests/workspace/test_container_reachability.py": {"seconds": 0.05, "tests": 4},

@@ -50,9 +50,6 @@ from primer.model.storage import OffsetPage
 logger = logging.getLogger(__name__)
 
 WIKI_TITLE = "Platform wiki"
-# ``LIVE_ROOT``/``LIVE_SUMMARY`` come from the build so the map the live
-# part writes and the table of contents that links to it cannot drift.
-ROOT_INDEX_SLUG = "index"
 # Outer attempts of the claim loop: a higher version that loses the race to
 # a peer keeps going while the decision still says write, so it lands
 # without a reboot.

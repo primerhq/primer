@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
 from primer.model.agent import Agent, AgentModel
-from primer.model.chat import Done, ExtendedEvent, TextDelta, TextPart, _GraphNodeEvent
+from primer.model.chat import Done, ExtendedEvent, TextDelta, _GraphNodeEvent
 from primer.model.graph import (
     BranchCondition,
     Graph,
@@ -27,7 +25,6 @@ from primer.model.graph import (
     _StaticEdge,
 )
 from primer.model.workspace_session import SessionStatus
-from primer.model.storage import CursorPage, OffsetPage
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.resolved_models import resolved_model as _model
 from tests.conftest import _InMemoryStorage
@@ -445,100 +442,3 @@ class TestFailures:
         loaded = await ts.get(thread.id)
         assert loaded is not None
         assert loaded.ended_reason == "failed"
-
-
-# ===========================================================================
-# Thread management
-# ===========================================================================
-
-
-class TestThreadManagement:
-    @pytest.mark.asyncio
-    async def test_open_and_delete_thread(self) -> None:
-        graph = Graph(
-            id="g-trivial",
-            description="trivial",
-            nodes=[
-                _BeginNode(id="begin"),
-                _AgentNodeRef(id="A", agent_id="x"),
-                _EndNode(id="exit"),
-            ],
-            edges=[
-                _StaticEdge(from_node="begin", to_node="A"),
-                _StaticEdge(from_node="A", to_node="exit"),
-            ],
-        )
-        ts: _InMemoryStorage[GraphThread] = _InMemoryStorage(GraphThread)
-        ms: _InMemoryStorage[GraphNodeMessage] = _InMemoryStorage(GraphNodeMessage)
-        thread = await GraphExecutor.open_thread(
-            graph=graph,
-            thread_storage=ts,
-            title="t",  # type: ignore[arg-type]
-        )
-        await ms.create(
-            GraphNodeMessage(
-                id="gnm-1",
-                graph_thread_id=thread.id,
-                node_id="A",
-                role="user",
-                parts=[TextPart(text="hi")],
-                created_at=datetime.now(timezone.utc),
-                iteration=0,
-                sequence=0,
-            )
-        )
-        await GraphExecutor.delete_thread(
-            thread.id,
-            thread_storage=ts,  # type: ignore[arg-type]
-            message_storage=ms,  # type: ignore[arg-type]
-        )
-        assert await ts.get(thread.id) is None
-        assert await ms.get("gnm-1") is None
-
-    @pytest.mark.asyncio
-    async def test_list_threads_filter_by_graph_id(self) -> None:
-        ts: _InMemoryStorage[GraphThread] = _InMemoryStorage(GraphThread)
-        graph_a = Graph(
-            id="g-a",
-            description="x",
-            nodes=[
-                _BeginNode(id="begin"),
-                _AgentNodeRef(id="A", agent_id="x"),
-                _EndNode(id="exit"),
-            ],
-            edges=[
-                _StaticEdge(from_node="begin", to_node="A"),
-                _StaticEdge(from_node="A", to_node="exit"),
-            ],
-        )
-        graph_b = Graph(
-            id="g-b",
-            description="y",
-            nodes=[
-                _BeginNode(id="begin"),
-                _AgentNodeRef(id="A", agent_id="x"),
-                _EndNode(id="exit"),
-            ],
-            edges=[
-                _StaticEdge(from_node="begin", to_node="A"),
-                _StaticEdge(from_node="A", to_node="exit"),
-            ],
-        )
-        await GraphExecutor.open_thread(
-            graph=graph_a,
-            thread_storage=ts,  # type: ignore[arg-type]
-        )
-        await GraphExecutor.open_thread(
-            graph=graph_a,
-            thread_storage=ts,  # type: ignore[arg-type]
-        )
-        await GraphExecutor.open_thread(
-            graph=graph_b,
-            thread_storage=ts,  # type: ignore[arg-type]
-        )
-        page = await GraphExecutor.list_threads(
-            thread_storage=ts,  # type: ignore[arg-type]
-            page=OffsetPage(length=10),
-            graph_id="g-a",
-        )
-        assert page.length == 2  # type: ignore[union-attr]

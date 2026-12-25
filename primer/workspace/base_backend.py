@@ -9,7 +9,6 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
-from primer.common.shielded import PENDING as _PENDING_CLEANUPS
 from primer.common.shielded import run_in_background as _run_in_background
 from primer.int.workspace import Workspace, WorkspaceBackend
 from primer.workspace.files import (
@@ -166,9 +165,6 @@ _CLOSE_WAIT_S = 3.0
 
 #: The same for the rollback of an unfinished ``create`` (several API calls, so longer, but still bounded).
 _ROLLBACK_WAIT_S = 10.0
-
-# Closes and rollbacks in flight, held so one that outlives its caller is not collected (``primer.common.shielded``).
-_PENDING_CLOSES = _PENDING_CLEANUPS
 
 
 async def close_shielded(closable: object, *, what: str) -> None:

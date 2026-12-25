@@ -106,22 +106,8 @@ def get_semantic_search_storage(
     return storage_provider.get_storage(SemanticSearchProvider)
 
 
-def get_artifact_storage_registry(request: Request):
-    """Return the per-process ArtifactStorageRegistry stored on app.state."""
-    reg = getattr(request.app.state, "artifact_storage_registry", None)
-    if reg is None:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "type": "/errors/subsystem-inactive",
-                "message": "The artifact storage registry is not configured on this server.",
-            },
-        )
-    return reg
-
-
 def get_optional_artifact_storage_registry(request: Request):
-    """Like :func:`get_artifact_storage_registry` but ``None`` instead of 503, for routes that need artifacts only
+    """The per-process ArtifactStorageRegistry stored on app.state, or ``None`` for routes that need artifacts only
     sometimes.
     """
     return getattr(request.app.state, "artifact_storage_registry", None)
