@@ -1,37 +1,7 @@
-"""E2E: offline channel event -> action mapping (Part B dispatch).
+"""A channel event goes through the router to the action its rule names, or resumes the gate its thread waits on.
 
-These tests drive a synthetic, normalized
-:class:`~primer.model.channel_event.ChannelEvent` straight through the
-rule-match path of :class:`~primer.channel.event_dispatch.ChannelEventRouter`
-and assert that the seeded ``Subscription`` action ran. They are
-provider-agnostic: the event is constructed already-normalized (exactly
-the shape Part A's normalizers emit), so no provider gateway or live
-socket is involved. Like the sibling in-process journeys
-(``test_channel_event_action_inprocess_journey``) the whole thing runs on
-a real :class:`SqliteStorageProvider` with the real
-:func:`primer.trigger.dispatch.fire_trigger` and the real action
-dispatchers - no spies, no HTTP, no LLM, no Postgres.
-
-Two action surfaces are covered:
-
-  1. thread-mapped session - a ``command.invoked`` event whose
-     ``command_name == "deploy"`` matches the binding ``Subscription``'s
-     :class:`EventMatcher` fires the channel trigger; the created
-     :class:`WorkspaceSession` is mapped to the source thread and its
-     reply binding anchors there. A non-matching event
-     (``command_name="status"``) creates NO session.
-
-  2. ``agent_fresh_session`` - a matching ``command.invoked`` event
-     creates a :class:`WorkspaceSession` attributed to the subscription,
-     and the session's resolved reply binding equals the subscription's
-     ``reply_target`` channel.
-
-The two e2e modules in this iteration deliberately drive the router in
-process rather than over HTTP: there is no REST endpoint that injects a
-synthetic inbound ``ChannelEvent`` (inbound arrives from a provider
-gateway), so the router is the highest-fidelity offline entry point that
-still exercises matcher -> dispatch -> action for real. The e2e conftest's
-``PRIMER_RUN_E2E`` gate still collect-ignores the module by default.
+The events are built already normalized and go straight into ``ChannelEventRouter.route_event`` (there is no endpoint
+that injects one). Storage is a real SQLite file, and ``fire_trigger`` and the action dispatchers run for real.
 """
 
 from __future__ import annotations
@@ -90,8 +60,7 @@ from tests._support.fake_workspaces import NoopWorkspace as _NoopWorkspace
 # ---------------------------------------------------------------------------
 # Doubles: a recording bus + a no-op claim engine / scheduler / registry.
 # The action dispatchers run for real; only the out-of-process side-effects
-# (claim pulse, worker enqueue, workspace slot) are stubbed, exactly as the
-# in-process journey relies on.
+# (claim pulse, worker enqueue, workspace slot) are stubbed.
 # ---------------------------------------------------------------------------
 
 
@@ -110,9 +79,9 @@ class _NoopWorkspaceRegistry:
         return None
 
     async def get_workspace(self, workspace_id: str) -> _NoopWorkspace:
-        # The session factory (post-2271fa0d) allocates the on-disk session
-        # slot via get_workspace(...).start_session(...). Hand back a stub so
-        # the agent-fresh dispatcher completes and the session row is created.
+        # The session factory allocates the on-disk session slot via
+        # get_workspace(...).start_session(...). Hand back a stub so the
+        # agent-fresh dispatcher completes and the session row is created.
         return _NoopWorkspace()
 
 
@@ -158,6 +127,20 @@ async def _seed_channel(p) -> Channel:
     )
     await p.get_storage(Channel).create(ch)
     return ch
+
+
+async def _seed_workspace(p, ws_id: str, *, reply_channel_id: str | None = None) -> Workspace:
+    ws = Workspace(
+        id=ws_id,
+        template_id="t-e2a",
+        provider_id="p-e2a",
+        created_at=datetime.now(timezone.utc),
+        runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959/", token=SecretStr("t")),
+        reply_binding=WorkspaceChannelLink(channel_id=reply_channel_id) if reply_channel_id else None,
+        access=OWNED,
+    )
+    await p.get_storage(Workspace).create(ws)
+    return ws
 
 
 def _build_router(p, store, *, bus) -> ChannelEventRouter:
@@ -216,19 +199,7 @@ async def test_command_event_starts_a_mapped_session(tmp_path: Path, async_close
     ch = await _seed_channel(p)
     store = CorrelationStore(p)
 
-    ws = Workspace(
-        id="ws-e2a-map",
-        description="thread-mapped workspace",
-        template_id="t-e2a",
-        provider_id="p-e2a",
-        created_at=datetime.now(timezone.utc),
-        runtime_meta=WorkspaceRuntimeMeta(
-            url="ws://127.0.0.1:5959/", token=SecretStr("t"),
-        ),
-        reply_binding=WorkspaceChannelLink(channel_id=ch.id),
-        access=OWNED,
-    )
-    await p.get_storage(Workspace).create(ws)
+    ws = await _seed_workspace(p, "ws-e2a-map", reply_channel_id=ch.id)
 
     await p.get_storage(Trigger).create(Trigger(
         id="trg-e2a", slug="evt-mapped-session", name="mapped-session rule",
@@ -319,19 +290,7 @@ async def test_command_event_starts_session_with_reply_binding(
     # The workspace carries a standing reply binding to the source channel;
     # the subscription's reply_target names the same channel. The created
     # session's resolved reply binding must agree with that target.
-    ws = Workspace(
-        id="ws-e2a",
-        description="event-to-action workspace",
-        template_id="t-e2a",
-        provider_id="p-e2a",
-        created_at=datetime.now(timezone.utc),
-        runtime_meta=WorkspaceRuntimeMeta(
-            url="ws://127.0.0.1:5959/", token=SecretStr("t"),
-        ),
-        reply_binding=WorkspaceChannelLink(channel_id=ch.id),
-        access=OWNED,
-    )
-    await p.get_storage(Workspace).create(ws)
+    ws = await _seed_workspace(p, "ws-e2a", reply_channel_id=ch.id)
 
     await p.get_storage(Trigger).create(Trigger(
         id="trg-e2a-sess", slug="evt-fresh-session", name="fresh-session rule",
@@ -382,3 +341,70 @@ async def test_command_event_starts_session_with_reply_binding(
         f"reply_target channel; got {binding.channel_id!r} vs "
         f"{sub.reply_target.channel_id!r}"
     )
+
+
+# ===========================================================================
+# (3) a reply in a thread that waits on a question -> the gate, not the rules
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_a_reply_in_a_waiting_thread_resumes_the_gate_and_fires_no_rule(
+    tmp_path: Path, async_closers,
+) -> None:
+    """A rule that just started a session does not fire again for a reply that a session correlation claims."""
+    p = await _provider(tmp_path, async_closers)
+    await _seed_owner(p)
+    agent = await _seed_agent(p)
+    ch = await _seed_channel(p)
+    ws = await _seed_workspace(p, "ws-e2a-gate")
+    store = CorrelationStore(p)
+    await p.get_storage(Trigger).create(Trigger(
+        id="trg-e2a-gate", slug="evt-gate", name="rule with a waiting thread",
+        config=ChannelTriggerConfig(provider_id="cp-e2a", channel_id=ch.id),
+        owner=OWNER, access=OWNED,
+        created_at=datetime.now(timezone.utc)))
+    await p.get_storage(Subscription).create(Subscription(
+        id="sub-e2a-gate", trigger_id="trg-e2a-gate",
+        config=AgentFreshSubConfig(workspace_id=ws.id, agent_id=agent.id),
+        event_matcher=EventMatcher(event_type=NormalizedEventType.COMMAND_INVOKED, command_name="run"),
+        parallelism="queue",
+        enabled=True,
+        owner=OWNER,
+        created_at=datetime.now(timezone.utc)))
+
+    bus = _RecordingBus()
+    router = _build_router(p, store, bus=bus)
+    fired = (
+        Q(WorkspaceSession).where_op("metadata.subscription_id", Op.EQ, "sub-e2a-gate").build()
+    )
+    sessions = p.get_storage(WorkspaceSession)
+
+    await router.route_event(
+        event=_command_event(
+            channel_id=ch.id, command_name="run", text="run a check",
+            thread_anchor=None, surface="channel", event_id="ev-cmd",
+        ),
+        channel=ch,
+    )
+    assert len((await sessions.find(fired, OffsetPage(offset=0, length=50))).items) == 1
+    assert bus.published == []
+
+    await store.upsert_session(
+        channel_id=ch.id, anchor="thr-gate", workspace_id=ws.id, session_id="sess-gate", tool_call_id="tc-gate")
+    await router.route_event(
+        event=ChannelEvent(
+            provider=ChannelProviderType.TELEGRAM, provider_id="cp-e2a", event_id="ev-msg",
+            type=NormalizedEventType.MESSAGE_POSTED, occurred_at=datetime.now(timezone.utc),
+            room_external_id="555", channel_id=ch.id, surface="thread", thread_anchor="thr-gate",
+            sender=EventSender(external_id="u-1", display_name="Cara"), text="go ahead",
+        ),
+        channel=ch,
+    )
+
+    # The durable wake's events hint and the reply key, nothing else.
+    assert ("ask_user:sess-gate:tc-gate", {"response": "go ahead"}) in bus.published
+    hints = [entry for entry in bus.published if entry[0] == "events_appended"]
+    assert len(hints) == 1 and isinstance(hints[0][1].get("max_id"), int), bus.published
+    assert len(bus.published) == 2, bus.published
+    assert len((await sessions.find(fired, OffsetPage(offset=0, length=50))).items) == 1
