@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from primer.common.process_group import NEW_SESSION, kill_process_group
+from primer.llm.agent_runtime.process import parse_version
 
 #: The minimum claude CLI version the provider runs. The stream-json contract
 #: the adapter relies on is pinned to it; older CLIs get a clean 400 instead
@@ -24,8 +24,6 @@ MINIMUM_VERSION = (2, 1, 322)
 
 #: The model aliases the CLI accepts in place of a pinned model name.
 CLAUDE_CODE_ALIASES = ("sonnet", "opus", "haiku")
-
-_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 
 #: Each CLI call is bounded; a hung CLI is group-killed and reported as missing.
 _CALL_TIMEOUT_S = 10.0
@@ -43,12 +41,6 @@ class RuntimeStatus:
     version: str | None
     logged_in: bool
     meets_minimum: bool
-
-
-def _parse_version(text: str) -> str | None:
-    """The first ``X.Y.Z`` of the ``--version`` line, or None."""
-    m = _VERSION_RE.search(text)
-    return m.group(0) if m else None
 
 
 def _parse_logged_in(text: str) -> bool:
@@ -102,7 +94,7 @@ async def runtime_status(binary_path: str, *, env: Mapping[str, str]) -> Runtime
     logged in."""
     host = socket.gethostname()
     version_text = await _run(binary_path, "--version", env=env)
-    version = _parse_version(version_text) if version_text is not None else None
+    version = parse_version(version_text) if version_text is not None else None
     installed = version is not None
     logged_in = False
     if installed:
