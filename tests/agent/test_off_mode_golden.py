@@ -1,48 +1,7 @@
 """Today's compaction behaviour, pinned byte for byte, for the prompt-budget work's ``off`` mode.
 
-``off`` means "today minus the standalone live-defect fixes", so the fixture moves with each such fix.
-History of the fixture (``captured_from`` is the ``primer/`` tree hash it was captured against):
-
-1. captured from the code at ``e22fd42b``;
-2. re-captured by the commit that made tier 2 keep its tail and the turn's own input (task 01a1089e): that
-   fix changes what a tier-2 turn's marker records and what the next turn is handed, and the scenario's
-   turn 2 needed answered history to compact (see ``off_golden.py``). Only turns 2 to 4 (the turns with a
-   tier-2 marker) and what they feed changed; turns 1, 5 and 6 and calls 0, 5, 8 and 9 are byte-identical;
-3. re-captured, under the guard below, when every turn got its own session (turns 3 and 4 no longer inherit
-   turn 2's marker and tail);
-4. re-captured for R2 (task 01a10914): the fixed overhead counts, so the markers' figures and the boundary
-   turns' padding moved (turns 2 to 6; every prompt of turns 2 to 4 is byte-identical);
-5. re-captured when turn 3 was seeded with a prior marker and its kept tail, which gives back the chained
-   compaction the per-turn sessions had dropped (only turn 3 moved: it now writes two markers);
-6. re-captured, under the guard below, for pivot P3 slice C (T7, T8): the workspaces toolset catalog names
-   ``list_my_sessions`` and ``message_session`` and the session prompt block carries the peer-messaging
-   paragraph, so every turn's system prompt grew (+292 chars, +72 fixed-overhead tokens) and the markers'
-   figures moved with it (turns 1 to 6; the scenario itself is untouched).
-7. re-captured for PR #859 (audit G6-C, the bounded user regexes): the workspace grep tool's description states the bounded-regex
-   rules (+26 chars), so every call's tool dump moved, the fixed overhead grew by 6 tokens (the markers' figures moved with it) and the
-   boundary turns' padding shrank by 24 chars; turn 1 and call 0 moved only by that tool dump, so their digests below moved too.
-   The fixture's ``recaptures`` list says which turns moved and why.
-8. re-captured for AG-M6 (task 44): the steers the pre-turn compaction window deferred are now in that turn's own prompt, so
-   turn 4's answer call carries the two steers after the compacted history (its persisted ``messages.jsonl`` is unchanged).
-9. re-captured for the tier-1 recency window and the re-fetch placeholder (compaction review, 2026-12-01): the eight newest tool outputs are
-   never elided by the tier-1 prune, so the scenario's turns that seed fewer than eight tool results no longer prune: turn 1 (four
-   oversized results, all in the window) is summarised instead of pruned (its summariser call becomes the first LLM call), turn 2's
-   tier-2 input keeps the raw results, and the at-the-trigger boundary turn summarises and writes a marker instead of pruning in
-   memory (turns 1, 2 and 6; the one-token-under boundary turn and the overflow/steer turns are byte-identical). The placeholder an
-   elided output is replaced with now says to re-invoke the tool.
-10. re-captured for the tool-surface ranged/pattern reads (review fix round 1): the workspace read tool's description states the
-   pattern argument (tools[5] in the tool dump grew 1011 to 1351 chars), so the seven calls that carry the workspace toolset dump
-   moved, the fixed overhead grew by 85 tokens (the markers' figures moved with it), one kept tail shrank by 340 chars (four chars
-   per token) and the persisted marker lines followed (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
-   summariser call), so its digest below did not move; turn 1's moved with its calls.
-11. re-captured for the files-and-workspaces registry docs (description batch 1): the workspaces toolset's 36 tools (including
-   the three creation tools' pinned provider notes) plus the workspace, workspaces_api, workspace_providers, workspace_templates,
-   workspace_access, workspace_events, client and system-knowledge toolsets now carry their registry docs, so every turn's tool
-   dumps grew and the markers' figures moved with it (turns 1 to 6; the scenario is untouched). Call 0 has no tool dump (the
-   summariser call), so its digest below did not move; turn 1's moved with its calls.
-12. re-captured for the description batch 1 pin re-pin (the fix commit): the list_my_sessions and exec registry docs changed
-   (the list example pair and the exec write-locking wording), so the two tools' dump entries and the markers' figures moved
-   with it (turns 1 to 6; call 0 has no tool dump and did not move; the scenario is untouched).
+``off`` means "today minus the standalone live-defect fixes", so the fixture moves with each such fix, and with every
+change of a prompt or a tool text. Its ``recaptures`` list says which turns moved each time, and why.
 
 ``tests/_support/off_golden.py`` runs one scripted session through every path the budget work
 touches (tier 1 pruning, tier 2 summarising, the overflow replay, steers deferred during a
@@ -77,26 +36,7 @@ from tests._support.off_golden import (
 
 FIXTURE = Path(__file__).parent / "fixtures" / "off_mode_golden.json"
 
-# Moved once, with the segmented session log: the workspace system prompt fragment gained a sentence about the log's continuation files
-# (messages.0001.jsonl ...), so the system message of every call is 210 characters longer (1539 -> 1749); the capture's reason is on the fixture's `recaptures`.
-# Moved with the tier-1 recency window: turn 1 is now tier 2 after the window (its four newest results are kept whole), so the unit
-# is the summarised turn and the first call is its summariser call; see the fixture's recaptures.
-# Moved with the files-and-workspaces registry docs (description batch 1): the workspaces toolset dump now carries the full
-# registry descriptions, so turn 1's unit moved with its calls (call 0 did not; see the fixture's recaptures).
-# Moved with the description batch 1 pin re-pin (fix commit): the list_my_sessions and exec registry docs changed, so turn 1's
-# unit moved with its calls (call 0 did not; see the fixture's recaptures).
-# Moved with compaction controls task 4: the marker's payload gained kept_tail_anchors, so the persisted
-# marker line of turn 1 moved (call 0 did not; its prompt is byte-identical; see the fixture's recaptures).
-# Moved with the summary-leak fix: the summariser's request changed shape at its one construction site
-# (the system message carries the instruction's wording plus the runtime's boundary, and the trailing
-# user message is the runtime's marked request), and call 0 is turn 1's summariser call, so both moved
-# (see the fixture's recaptures).
-# Moved with the summary-leak scrub: the runtime's boundary gained a subject ("it must never be
-# quoted"), the summary calls' system message in turns 1, 2, 3, 4 and 6 moved with it, and call 0
-# is turn 1's summariser call, so both moved (see the fixture's recaptures).
-# Moved with the shared todo list sentence in the session prompt (239 characters longer): turn 1's unit moved with its calls
-# (call 0 did not, the summariser call does not carry that prompt; see the fixture's recaptures).
-TURN_1_SHA256 = "23691a81f8672453f39be11d45ec3d5a9d759bebb86f16c7a90e220aa66a5e10"
+TURN_1_SHA256 = "4fc84056c69acc95ea67a0a3daad79a79b1d3238fdd5201aaad706e88f7ddde9"
 CALL_0_SHA256 = "7fd7b8fea6718e37295d572d4751d6bb75f0d653cae1ef4966d538d80f454792"
 
 

@@ -116,8 +116,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -177,38 +177,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -417,8 +417,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -488,38 +488,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -535,8 +535,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -736,38 +736,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -916,8 +916,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -1027,38 +1027,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -1167,8 +1167,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -1248,38 +1248,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -1295,8 +1295,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -1375,8 +1375,8 @@
      "parts": [
       [
        "text",
-       41576,
-       "362e30a0bf5fb08d"
+       42268,
+       "8b0c3ac60e5080a7"
       ]
      ],
      "role": "user"
@@ -1396,38 +1396,38 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   },
@@ -1526,8 +1526,8 @@
      "parts": [
       [
        "text",
-       1992,
-       "1396bd984f4ede71"
+       2602,
+       "27efeb4e166c0213"
       ]
      ],
      "role": "system"
@@ -1566,8 +1566,8 @@
      "parts": [
       [
        "text",
-       41580,
-       "a28c0e5b911fb746"
+       42272,
+       "ed4f07a063370135"
       ]
      ],
      "role": "user"
@@ -1587,44 +1587,44 @@
    "tools": [
     [
      "workspace__edit",
-     1763,
-     "b4747ceab18b5000"
+     1520,
+     "c084630d22453455"
     ],
     [
      "workspace__exec",
-     3484,
-     "c7b6acaffe516edf"
+     3260,
+     "20f4b8d50eb701e7"
     ],
     [
      "workspace__glob",
-     1672,
-     "bf31fc5d76ff357c"
+     1551,
+     "d8654c78cd257716"
     ],
     [
      "workspace__grep",
-     2600,
-     "55d91342f75f88e0"
+     2374,
+     "8a812708e7656ca1"
     ],
     [
      "workspace__ls",
-     1579,
-     "1996ffe17df56968"
+     1452,
+     "26bff9d04b14f03b"
     ],
     [
      "workspace__read",
-     1981,
-     "0a2903a2117919f0"
+     1704,
+     "859bbb681d333a8f"
     ],
     [
      "workspace__write",
-     1811,
-     "c29e78c33c6c4f05"
+     1656,
+     "142e16c321258a91"
     ]
    ]
   }
  ],
- "captured_from": "a354095a64a93bf115b4076c0ebdfb7bba0832fa",
- "captured_from_subject": "feat(session): tell agents about the workspace's shared todo list",
+ "captured_from": "78143d0afe567690a5df9b5e336014523167f0b7",
+ "captured_from_subject": "refactor: no tool carries a text nobody reads",
  "recaptures": [
   {
    "changed_turns": [
@@ -1799,6 +1799,19 @@
    "previous_captured_from": "201efc6eda0f795730afc81366f950d812a63bc1",
    "previous_fixture_sha256": "871ef89bd46ad838fc1b9cfe21d95ae7c1458afd26a7ace2285fac6240d3648e",
    "reason": "the workspace session prompt tells the agent about the workspace's shared todo list (todos.md), so the system message of every call that carries it is 239 characters longer and the markers' figures and kept tails moved with it; the scenario is untouched"
+  },
+  {
+   "changed_turns": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "previous_captured_from": "a354095a64a93bf115b4076c0ebdfb7bba0832fa",
+   "previous_fixture_sha256": "5ee210ba0aa33d96924c6ece8f2e83efa2730ed23c7b7e653a2e8fbd08353f36",
+   "reason": "the tool texts name only the errors that say more than the general ones, and the session prompt explains the general errors once: every call's system message and tool dump moved, and the markers' figures with them; the scenario is untouched"
   }
  ],
  "turns": [
@@ -1870,7 +1883,7 @@
       "len": 90718,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "31388b186f3985dc"
+      "sha": "a0afcade8022b3c8"
      },
      {
       "len": 65,
@@ -1882,7 +1895,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 123,
@@ -1915,13 +1928,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "a207d3cd49d5e920",
-      "tokens_after": 27067,
-      "tokens_before": 94839,
+      "tokens_after": 26894,
+      "tokens_before": 94666,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "d387388ac853b9dd505a8f3f5b0c376dfbe40bb2ff29b99b8f53c4ed0b6d7f1d"
+    "sha256": "d41c6e405395a461afc33f2d303f2643547e480b43aafaf102b788f92027f5f3"
    },
    "llm_calls": 2,
    "turn": "1-recent-window-summary"
@@ -2054,7 +2067,7 @@
       "len": 120687,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "27251f1bd39c7b0e"
+      "sha": "25f17c0e2258bae8"
      },
      {
       "len": 65,
@@ -2066,7 +2079,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 76,
@@ -2106,13 +2119,13 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "b6ebe312fb275ed4",
-      "tokens_after": 34502,
-      "tokens_before": 214941,
+      "tokens_after": 34329,
+      "tokens_before": 214768,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "d472dff6307dd861bed3f721f74e76e15d60e6fa72405b585a0349c0fbdb312d"
+    "sha256": "c1b1f859bff85bf2b66676dee0290b7e0641eea513ca5300320b6c24839e20d0"
    },
    "llm_calls": 2,
    "turn": "2-tier2-summary"
@@ -2131,7 +2144,7 @@
       "len": 584,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "0ec10368cea69401"
+      "sha": "49b1c214673a11b8"
      },
      {
       "len": 2068,
@@ -2227,7 +2240,7 @@
       "len": 6993,
       "record": "compaction_marker",
       "seq": 2,
-      "sha": "fd6e3b62252ec3d6"
+      "sha": "086f31b79eb29d7e"
      },
      {
       "len": 65,
@@ -2239,7 +2252,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 80,
@@ -2268,7 +2281,7 @@
      },
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 76,
@@ -2336,13 +2349,13 @@
       "seq": 2,
       "summary_len": 51,
       "summary_sha": "8c49090b2ac9e12d",
-      "tokens_after": 6057,
-      "tokens_before": 8183,
+      "tokens_after": 5884,
+      "tokens_before": 8010,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "bd474a080a596d4e26b344c0ca83732b891eb12934ecf735cb66242d6f9b514b"
+    "sha256": "58478893d4b4445c1c1d8346d469f261613d893aada208d750c5b3250a5e84a7"
    },
    "llm_calls": 3,
    "turn": "3-overflow-replay"
@@ -2409,7 +2422,7 @@
       "len": 120617,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "8801b530d3d38564"
+      "sha": "b8a25c0615d31f6e"
      },
      {
       "len": 76,
@@ -2433,7 +2446,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 76,
@@ -2466,20 +2479,20 @@
       "seq": 1,
       "summary_len": 51,
       "summary_sha": "eac741dd554ebe61",
-      "tokens_after": 34491,
-      "tokens_before": 124523,
+      "tokens_after": 34318,
+      "tokens_before": 124350,
       "trigger_tokens": 82627,
       "unreducible": null
      }
     ],
-    "sha256": "48f554c84dfa537f69f9b3510a3b5faf581ee96d8a407e4c88855f14992aec69"
+    "sha256": "38255263ab2abc3dae942329c05966903f7ad3f917827df85b06d95225be8d3c"
    },
    "llm_calls": 2,
    "turn": "4-deferred-steers"
   },
   {
    "file": {
-    "bytes": 312418,
+    "bytes": 313110,
     "lines": [
      {
       "len": 56,
@@ -2524,10 +2537,10 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41599,
+      "len": 42291,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "9773a1fa8e5abd45"
+      "sha": "6a95e038bd0b7c1e"
      },
      {
       "len": 67,
@@ -2537,7 +2550,7 @@
      }
     ],
     "markers": [],
-    "sha256": "e8495c19536de3e44a2c5ae7e2dfa92a81579919b076be942edd15f0a717bb27"
+    "sha256": "4e544913002cc4b39a6d28604e9ebe8720b2dfdf6cba23a5bab465d8253498b7"
    },
    "llm_calls": 1,
    "target_estimate": 82626,
@@ -2545,7 +2558,7 @@
   },
   {
    "file": {
-    "bytes": 444687,
+    "bytes": 446071,
     "lines": [
      {
       "len": 56,
@@ -2590,16 +2603,16 @@
       "sha": "5ebd4ca098b68297"
      },
      {
-      "len": 41603,
+      "len": 42295,
       "message": "user",
       "preview": "pppppppppppppppppppppppppppppppppppppppp",
-      "sha": "90574723b2a1d4ef"
+      "sha": "c5bb4eff3bb9ec72"
      },
      {
-      "len": 132264,
+      "len": 132956,
       "record": "compaction_marker",
       "seq": 1,
-      "sha": "e19896e0a32f044e"
+      "sha": "98eac4de487eba56"
      },
      {
       "len": 67,
@@ -2611,7 +2624,7 @@
     "markers": [
      {
       "created_at": "<ts>",
-      "fixed_overhead_tokens": 4433,
+      "fixed_overhead_tokens": 4260,
       "kept_tail": [
        {
         "len": 123,
@@ -2626,10 +2639,10 @@
         "sha": "1d59aabbfa3407b5"
        },
        {
-        "len": 41609,
+        "len": 42301,
         "message": "user",
         "preview": "pppppppppppppppppppppppppppppppppppppppp",
-        "sha": "61dbc804f96ea9c2"
+        "sha": "2132657f9bb3cbe4"
        }
       ],
       "kept_tail_anchors": [
@@ -2650,7 +2663,7 @@
       "unreducible": null
      }
     ],
-    "sha256": "4cdc76d271056d0b8aca5457cc4758ec85f4cea9961c34a2d258cd3f3e341690"
+    "sha256": "78d5e2b32ab5bf25f9bf8061287fdbde8d6cf7d266c1203af46d3a1c4b16645e"
    },
    "llm_calls": 2,
    "target_estimate": 82627,
