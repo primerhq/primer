@@ -8,13 +8,17 @@ still removed: a leftover holds no session and serves nothing). ``ToolApprovalRe
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from primer.model.except_ import NotFoundError
 from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
+from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
+from primer.session.end_jobs import end_jobs_of_ended_session
+from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +78,28 @@ async def delete_session_rows(
             await waits.delete(wait.id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: waits cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
+    # The session's tool-call jobs: end the open ones first, so a worker running one stops, then drop the rows.
+    await end_jobs_of_ended_session(storage_provider, session_id)
+    try:
+        await _delete_job_rows(storage_provider, session_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete_session: tool-call job cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     try:
         await storage_provider.get_storage(WorkspaceSession).delete(session_id)
     except NotFoundError:
         pass            # already gone: a retried or racing delete is done
+
+
+async def _delete_job_rows(storage_provider: Any, session_id: str) -> None:
+    jobs = storage_provider.get_storage(ToolCallTask)
+    query = Q(ToolCallTask).where("session_id", session_id).build()
+    while True:
+        page = await jobs.find(query, OffsetPage(offset=0, length=_PAGE, want_total=False))
+        for job in page.items:
+            with suppress(NotFoundError):
+                await jobs.delete(job.id)
+        if len(page.items) < _PAGE:
+            return
 
 
 async def _resolve_external_calls(storage_provider: Any, session_id: str, reason: str) -> None:
