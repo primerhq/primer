@@ -1,30 +1,18 @@
 """Process-local fan-out of session ticks to per-workspace subscribers.
 
-Spec: ``docs/superpowers/specs/2026-06-30-workspace-tap-design.md`` §2.5.
+:class:`WorkspaceTapRouter` consumes ``session:{sid}:tick`` events from the broadcast event bus and fans them out to
+subscribers keyed by *workspace*: resolving each session's ``workspace_id`` through a cached ``sid -> wid`` lookup
+against the session store. It owns the sole ``session:*:tick`` bus subscription; the durable per-session log is the
+source of truth, so a tick is only a "there is new data up to seq N" pointer.
 
-:class:`WorkspaceTapRouter` consumes ``session:{sid}:tick`` events from
-the broadcast event bus and fans them out to subscribers keyed by
-*workspace* — resolving each session's ``workspace_id`` through a
-cached ``sid -> wid`` lookup against the session store. It owns the
-sole ``session:*:tick`` bus subscription now (the per-session WS
-fan-out was retired); the durable per-session log is the source of
-truth, so a tick is only a "there is new data up to seq N" pointer.
+Lifecycle (mirrors the app lifespan): constructed with the bus + the ``Storage[WorkspaceSession]`` handle, stashed on
+``app.state``; :meth:`start` spawns the consume task, :meth:`aclose` cancels it; SSE handlers call
+:meth:`subscribe(workspace_id)` and ``aclose()`` it on disconnect.
 
-Lifecycle (mirrors the app lifespan):
-* Constructed in the app lifespan with the bus + the
-  ``Storage[WorkspaceSession]`` handle; stashed on
-  ``app.state.workspace_tap_router``.
-* :meth:`start` spawns the consume task; :meth:`aclose` cancels it.
-* SSE tap handlers call :meth:`subscribe(workspace_id)` to get an
-  ``AsyncIterator[WorkspaceTick]`` and ``aclose()`` it on disconnect.
-
-Overflow policy: each subscriber gets a *bounded* queue. On overflow we
-**drop the oldest** queued tick (advance past it, enqueue the new one)
-rather than blocking the consume loop or dropping the newest. A dropped
-tick is safe: it is only a "there is new data up to seq N" pointer, and
-the SSE reader catches up from the durable per-session log via its
-cursor regardless of which tick woke it. Dropping oldest also means the
-most recent (highest) seq is always retained.
+Overflow policy: each subscriber gets a *bounded* queue. On overflow we **drop the oldest** queued tick rather than
+blocking the consume loop or dropping the newest. A dropped tick is safe: it is only a "new data up to seq N" pointer,
+and the SSE reader catches up from the durable log via its cursor. Dropping oldest also means the most recent (highest)
+seq is always retained.
 """
 
 from __future__ import annotations
@@ -45,10 +33,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Per-subscriber queue bound. Generous enough that a momentarily-slow
-# SSE consumer does not lose ticks under normal load, small enough to
-# bound memory per connection. On overflow the oldest tick is dropped
-# (see module docstring).
+# Per-subscriber queue bound. Generous enough that a momentarily-slow SSE consumer does not lose ticks under normal
+# load, small enough to bound memory per connection. On overflow the oldest tick is dropped.
 _QUEUE_MAXSIZE = 1024
 
 _TICK_PREFIX = "session:"
@@ -61,10 +47,10 @@ _UNKNOWN_SESSION_MEMORY_S = 2.0
 
 @dataclass(frozen=True)
 class WorkspaceTick:
-    """One workspace-scoped tick — new rows exist for ``session_id`` up to ``seq``.
+    """One workspace-scoped tick: new rows exist for ``session_id`` up to ``seq``.
 
-    Carries the originating ``session_id`` so a workspace subscriber can
-    tell which session advanced (and read the right per-session log).
+    Carries the originating ``session_id`` so a workspace subscriber can tell which session advanced (and read the right
+    per-session log).
     """
 
     session_id: str
@@ -97,9 +83,8 @@ class _Subscription:
 class WorkspaceTapRouter:
     """In-process fan-out of session ticks to per-workspace subscribers.
 
-    Owns a single :class:`EventBus` subscription consumed by an internal
-    task. Each ``session:{sid}:tick`` is resolved to a ``workspace_id``
-    (cached) and fanned to every subscriber for that workspace.
+    Owns one :class:`EventBus` subscription consumed by an internal task. Each ``session:{sid}:tick`` is resolved to a
+    ``workspace_id`` (cached) and fanned to every subscriber for that workspace.
     """
 
     #: Max entries in the sid->wid LRU cache before least-recently-used
@@ -121,9 +106,8 @@ class WorkspaceTapRouter:
         # workspace_id -> set of subscriber queues
         self._subs: dict[str, set[asyncio.Queue[WorkspaceTick]]] = {}
         self._delta_subs: dict[str, set[asyncio.Queue]] = {}
-        # sid -> wid resolution cache (refresh-on-miss from storage). Bounded
-        # LRU: one entry per session id ever ticked would otherwise leak in a
-        # long-lived process. sid/wid are tiny strings, so the cap is generous.
+        # sid -> wid resolution cache (refresh-on-miss from storage). Bounded LRU: one entry per session id ever ticked
+        # would leak in a long-lived process. sid/wid are tiny strings, so the cap is generous.
         self._wid_by_sid: OrderedDict[str, str] = OrderedDict()
         self._sub = None
         self._task: asyncio.Task[None] | None = None
@@ -179,10 +163,9 @@ class WorkspaceTapRouter:
     def subscribe_delta(self, workspace_id: str) -> AsyncIterator:
         """Async iterator of ephemeral delta frames for ``workspace_id``.
 
-        Mirrors :meth:`subscribe` but on the ``_delta_subs`` queue (the live
-        content path), so a tap route can receive deltas independently of the
-        durable tick pointer. Caller must ``aclose()`` the returned
-        subscription (e.g. on SSE disconnect) so its queue is deregistered.
+        Mirrors :meth:`subscribe` but on the ``_delta_subs`` queue (the live content path), so a tap route can receive
+        deltas independently of the durable tick pointer. Caller must ``aclose()`` the returned subscription so its
+        queue is deregistered.
         """
         queue: asyncio.Queue = asyncio.Queue(maxsize=_QUEUE_MAXSIZE)
         self._delta_subs.setdefault(workspace_id, set()).add(queue)
@@ -248,10 +231,9 @@ class WorkspaceTapRouter:
     async def _resolve_wid(self, sid: str) -> str | None:
         """Resolve ``sid -> workspace_id``, caching the result.
 
-        Cache miss → look the session up in storage; a brand-new session
-        resolves on its first tick. A missing row or a storage error
-        returns ``None`` (the caller skips it) without poisoning the
-        cache, so a later successful lookup can still populate it.
+        Cache miss: look the session up in storage; a brand-new session resolves on its first tick. A missing row or a
+        storage error returns ``None`` (the caller skips it) without poisoning the cache, so a later successful lookup
+        can still populate it.
         """
         cached = self._wid_by_sid.get(sid)
         if cached is not None:
@@ -277,11 +259,8 @@ class WorkspaceTapRouter:
         return wid
 
     def _publish(self, workspace_id: str, tick: WorkspaceTick) -> None:
-        """Fan ``tick`` out to every subscriber for ``workspace_id``.
-
-        Non-blocking. On a full subscriber queue we drop the oldest
-        queued tick to make room (see module docstring): ticks are
-        advisory pointers, the durable log is the source of truth, and a
+        """Fan ``tick`` out to every subscriber for ``workspace_id``. Non-blocking. On a full subscriber queue we drop
+        the oldest queued tick to make room: ticks are advisory pointers, the durable log is the source of truth, and a
         slow consumer catches up via its cursor.
         """
         subs = self._subs.get(workspace_id)

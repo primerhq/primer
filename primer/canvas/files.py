@@ -1,20 +1,19 @@
-"""Capability URLs for the workspace files a canvas shows (pivot P5, Task 14; plan Decision 12, design 8.6).
+"""Capability URLs for the workspace files a canvas shows.
 
-An Image or Audio element may show a workspace file (``file:<path>``). The frame is sandboxed into an opaque origin, so the requests it
-makes carry no cookie and cannot use the authenticated file routes: ``GET .../canvas`` mints one URL per referenced file instead,
-``/canvas/sessions/<session id>/files/<token>``, and the URL is the credential (the lead's ruling 6 on S6):
+An Image or Audio element may show a workspace file (``file:<path>``). The frame is sandboxed into an opaque origin, so
+its requests carry no cookie and cannot use the authenticated file routes: ``GET .../canvas`` mints one URL per
+referenced file, of the form ``/canvas/sessions/<id>/files/<token>``, and the URL is the credential:
 
-* **unguessable**: the token is ``itsdangerous.URLSafeTimedSerializer`` over ``{"s": session id, "p": path}``, signed with the
-  install's session secret under its own salt (:data:`FILE_TOKEN_SALT`), so a token of another purpose never verifies here;
-* **scoped to one session's workspace file**: the route serves it only under the session the token names, only while an Image or
-  Audio element of that session's canvas references the path (:func:`referenced_files`), and only from that session's workspace;
-* **expiring**: a token is stamped with the start of its :data:`FILE_URL_WINDOW_S` (5-minute) window, not the second it was minted, so
-  every URL of one file minted in one window is the same URL and the browser's cache hits across the console's reads (review of #908,
-  round 2); it is refused :data:`FILE_URL_TTL_S` (900 s) after its window began, so a URL lives 600 to 900 s after it is minted, and
-  the console refetches the canvas for fresh ones. A served file is cached no longer than its URL has left;
-* **never outside the workspace**: a path with an absolute, empty, ``.`` or ``..`` segment is refused before the workspace is asked
-  (:func:`safe_relative_path`), the workspace's own resolver refuses an escape (a symlink included), and a path in its reserved trees
-  (``.state``, ``.tmp``, the way the backend resolves it) is refused.
+* **unguessable**: the token is ``itsdangerous.URLSafeTimedSerializer`` over the session id and the path, signed with
+  the install's session secret under its own salt (:data:`FILE_TOKEN_SALT`);
+* **scoped**: the route serves it only under the session the token names, only while an Image or Audio element
+  references the path (:func:`referenced_files`), and only from that session's workspace;
+* **expiring**: a token is stamped with the start of its :data:`FILE_URL_WINDOW_S` (5-minute) window, so every URL of
+  one file minted in one window is the same URL (the browser's cache hits); it is refused 900 seconds after that window
+  began, so a URL lives 600 to 900 seconds;
+* **never outside the workspace**: a path with an absolute, empty, ``.`` or ``..`` segment is refused before the
+  workspace is asked (:func:`safe_relative_path`), the resolver refuses an escape, and reserved trees (``.state``,
+  ``.tmp``) are refused.
 
 Only the media types of :data:`MEDIA_TYPES` are served, at most :data:`MAX_FILE_BYTES`, with no Range support (v1).
 """
@@ -96,8 +95,7 @@ def mint_file_url(secret: str, session_id: str, path: str) -> str:
 
 
 def verify_file_token(secret: str, token: str, *, max_age: int = FILE_URL_TTL_S) -> tuple[str, str] | None:
-    """``(session id, path)`` of a token this install signed less than ``max_age`` seconds ago, else ``None`` (tampered, made up,
-    expired, signed for another purpose, or not of the minted shape)."""
+    """``(session id, path)`` of a token this install signed less than ``max_age`` seconds ago, else ``None``."""
     verified = verify_file_token_until(secret, token, max_age=max_age)
     return verified[:2] if verified is not None else None
 
@@ -132,8 +130,9 @@ def referenced_files(elements: Mapping[str, Any]) -> set[str]:
 
 
 def safe_relative_path(path: str) -> bool:
-    """Whether ``path`` is a plain workspace-relative path: no leading ``/``, no backslash, no control character, and no empty, ``.``
-    or ``..`` segment. Asked before the workspace is (its resolver refuses an escape too)."""
+    """Whether ``path`` is a plain workspace-relative path: no leading ``/``, no backslash, no control character, and no
+    empty, ``.`` or ``..`` segment.
+    """
     if not path or "\\" in path or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
         return False
     return all(segment not in ("", ".", "..") for segment in path.split("/"))

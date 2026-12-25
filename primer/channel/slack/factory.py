@@ -256,8 +256,9 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                             # The reply was not an answer (a choices question): the question is still
                             # open, so its gate stays and the next reply reaches it.
                             return
-                    # One reply answers one question (or finds it replaced): only the gate is cleared, so the thread stays mapped to its
-                    # session and the next reply steers it. Only THAT gate: a newer question asked since is left open (W56h).
+                    # One reply answers one question (or finds it replaced): only the gate is cleared, so the thread
+                    # stays mapped to its session and the next reply steers it. Only THAT gate: a newer question asked
+                    # since is left open.
                     try:
                         await CorrelationStore(sp).clear_gate(
                             adapter._channel.id, thread_ts, rec.tool_call_id,

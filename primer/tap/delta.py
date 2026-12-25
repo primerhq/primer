@@ -1,41 +1,24 @@
 """Ephemeral delta frames + per-part_id micro-batching for the tap.
 
-Non-durable layer (Phase 1, spec
-``docs/superpowers/plans/2026-08-28-p1-delta-stream-spec.md`` section 1-3, 9).
+Deltas are the live content path the durable log deliberately omits: ``translate_stream_event`` coalesces ``TextDelta``
+/ ``ReasoningDelta`` / ``ToolCallDelta`` into ONE record per call, so ``messages.jsonl`` has no tokens until the buffer
+flushes. This module emits small, id-keyed ``part_start`` / ``*_delta`` / ``part_end`` frames over the event bus so a
+client can render a part as it forms, then reconciles the accumulated live part to the durable record (same ``part_id``)
+when it arrives.
 
-Deltas are the *live* content path that the durable log deliberately omits:
-``translate_stream_event`` coalesces ``TextDelta`` / ``ReasoningDelta`` /
-``ToolCallDelta`` into ONE record per call (they return ``None``), so the
-``messages.jsonl`` log has no tokens until the buffer flushes. This module
-emits small, id-keyed ``part_start`` / ``*_delta`` / ``part_end`` frames over
-the event bus so a client can render a part as it forms, then reconcile the
-accumulated live part to the durable record (which carries the same
-``part_id``) when it arrives.
+* **Ephemeral**: never written to ``messages.jsonl``, never read by ``read_session_since``, never advanced by the tap
+  cursor. A reconnect re-derives from the durable log, not from deltas.
+* **Best-effort**: a bus publish failure is swallowed; the UI falls back to final-record behaviour. The durable record
+  always completes the part.
+* **Id-keyed**: every frame carries ``part_id``; the client accumulates deltas per part and replaces the part when the
+  durable record arrives.
 
-Design properties (spec section 3.3, 4.4, 9.2):
-* **Ephemeral** - never written to ``messages.jsonl``, never read by
-  ``read_session_since`` (the tap re-reads the log only on a durable tick),
-  and never advanced by the tap cursor. A reconnect re-derives from the
-  durable log, not from deltas.
-* **Best-effort** - a bus publish failure is swallowed (debug log); the UI
-  silently falls back to final-record behaviour (today's UX). The durable
-  record always completes the part, so a lost or late delta is harmless.
-* **Id-keyed** - every frame carries ``part_id``; the client accumulates
-  deltas per ``part_id`` and replaces the accumulated part when the durable
-  record with the same ``part_id`` arrives.
+Sync/async split (load-bearing): ``translate_stream_event`` is synchronous, so the buffer splits into a sync half
+(``on_delta`` / ``close``: mutate per-part state) and an async half (``flush`` / ``aclose``: publish). The worker starts
+a periodic flush timer and calls :meth:`aclose` at turn end.
 
-Sync/async split (the load-bearing contract):
-``translate_stream_event`` is a *synchronous* function (it is called from the
-worker with no ``await``), so it cannot drive an async publish. The buffer
-therefore splits into a sync half (``on_delta`` / ``close`` - just mutate
-per-part state) and an async half (``flush`` / ``aclose`` - do the actual
-publish). The worker starts a periodic flush timer (:meth:`start`) and calls
-:meth:`aclose` at turn end; the translator calls the sync half on each event.
-
-The bus channel is ``session:{sid}:delta`` (content-bearing, distinct from the
-``session:{sid}:tick`` pointer). A ``PostgresEventBus`` carries it across
-pods; an ``InMemoryEventBus`` carries it within a process - the same code
-either way (one path, no special-casing).
+The bus channel is ``session:{sid}:delta``, distinct from the ``session:{sid}:tick`` pointer. PostgresEventBus carries
+it across pods, InMemoryEventBus within a process, one path either way.
 """
 
 from __future__ import annotations
@@ -58,12 +41,10 @@ logger = logging.getLogger(__name__)
 DELTA_EVENT_PREFIX = "session:"
 DELTA_EVENT_SUFFIX = ":delta"
 
-# Postgres caps NOTIFY payloads at 8000 bytes (primer/bus/postgres.py raises
-# above MAX_NOTIFY_PAYLOAD_BYTES = 7900). A delta NOTIFY body is
-# ``{"event_key": "session:{sid}:delta", "payload": {frame JSON}}``; the
-# event_key + JSON wrapper + the frame's fixed fields (class/session_id/
-# part_id/kind/ts) cost ~230 bytes, so a safe *delta-string* cap that keeps
-# the whole body under 7900 is ~7600 bytes (spec section 9.2-A3).
+# Postgres caps NOTIFY payloads at 8000 bytes (primer/bus/postgres.py raises above MAX_NOTIFY_PAYLOAD_BYTES = 7900). A
+# delta NOTIFY body is ``{"event_key": "session:{sid}:delta", "payload": {frame JSON}}``; the event_key, JSON wrapper
+# and the frame's fixed fields cost ~230 bytes, so a safe delta-string cap keeping the whole body under 7900 is ~7600
+# bytes.
 _MAX_DELTA_BYTES = 7600
 
 # Flush cadence for the periodic batch (spec section 9.2-A2). Aligns with the
@@ -96,13 +77,11 @@ class DeltaClass(StrEnum):
     REASONING_DELTA = "reasoning_delta"
     TOOL_INPUT_DELTA = "tool_input_delta"
     PART_END = "part_end"
-    # agent_phase transition (01a04d91-a7a0). Not id-keyed like the four
-    # above - a phase belongs to the turn, not a part - so it rides its
-    # own PhaseFrame rather than DeltaFrame (part_id has no meaning here).
+    # agent_phase transition. Not id-keyed like the four above: a phase belongs to the turn, not a part, so it rides its
+    # own PhaseFrame rather than DeltaFrame.
     PHASE = "phase"
-    # The canvas of the session changed (pivot P5). Like a phase it belongs to the
-    # session, not to a part, so it rides its own CanvasFrame: a console that sees
-    # it refetches the canvas snapshot from REST; the frame carries no content.
+    # The canvas of the session changed. Like a phase it belongs to the session, not a part, so it rides its own
+    # CanvasFrame: a console that sees it refetches the canvas snapshot from REST; the frame carries no content.
     CANVAS = "canvas"
 
 
@@ -212,19 +191,13 @@ async def publish_canvas_frame(
 def part_id(node_id: str | None, kind: str, turn_no: int) -> str:
     """Stable part_id shared by the delta frames and the durable record.
 
-    Node-scoped so parallel fan-out nodes never collide (the coalesce state
-    already keys text/reasoning by node_id, primer/session/persistence.py).
-    ``None`` -> ``"x"`` so an agent-only part still has a stable id.
+    Node-scoped so parallel fan-out nodes never collide; ``None`` -> ``"x"`` so an agent-only part still has a stable
+    id.
 
-    Turn-scoped (01a04e02) because the frontend's session-store.js keeps
-    ``store.parts`` alive for the WHOLE SESSION, not per turn (scrollback
-    needs a finished turn's parts to still render) - node_id+kind alone
-    repeats across turns on the same node, so turn 2's part landed on
-    turn 1's already-finalized entry and every one of its deltas was
-    silently dropped (SS_apply's ``part && !part.final`` guard). The
-    backend's own DeltaBuffer is already per-turn (a fresh instance per
-    call to primer.session.dispatch.run_one_session_turn) so it never hit
-    this - the collision was purely a frontend, cross-turn key reuse.
+    Turn-scoped because the frontend keeps ``store.parts`` alive for the WHOLE SESSION (scrollback needs a finished
+    turn's parts to still render): node_id + kind alone repeats across turns on the same node, so turn 2's part landed
+    on turn 1's finalized entry and its deltas were silently dropped. The backend's DeltaBuffer is already per-turn, so
+    it never hit this: the collision was frontend cross-turn key reuse.
     """
     return f"{node_id or 'x'}:{kind}:{turn_no}"
 
@@ -232,25 +205,15 @@ def part_id(node_id: str | None, kind: str, turn_no: int) -> str:
 def scoped_tool_call_id(node_id: str | None, turn_no: int, seq: int) -> str:
     """Stable, collision-proof id for one tool call within a turn.
 
-    Same node/kind/turn-scoping as :func:`part_id`, plus a per-node
-    per-turn ``seq`` (1-based, caller-maintained) since a single node can
-    make several tool calls in one turn - ``part_id`` alone would collide
-    all of them onto one part.
+    Same node/kind/turn-scoping as :func:`part_id`, plus a per-node per-turn ``seq`` (1-based, caller-maintained) since
+    a single node can make several tool calls in one turn; ``part_id`` alone would collide them onto one part.
 
-    Originally minted only by the log/tap coalescing layer
-    (primer/session/persistence.py, for the durable ``TOOL_CALL`` record's
-    ``id`` and its live delta frames). Phase 3 stage 7a
-    (docs/superpowers/2026-08-29-phase3-execution-topology-design.md,
-    01a0518b) needs the SAME id at the dispatch seam too (the scoped part of
-    ``ToolCallTask.id``, which the seam qualifies with the session, the
-    approval-gate ``event_key``, resume matching) - raw provider call
-    ids collide across fan-out siblings and multi-round turns (the
-    94fc2460 bug), which is exactly the failure this id was designed to
-    avoid. Extracted here as the single source of truth so both layers
-    mint byte-identical ids for the same logical call: they consume the
-    same ordered stream of ``ToolCallStart`` events per node per turn, so
-    an independently-maintained ``seq`` counter incremented in that same
-    order is guaranteed to line up between the two callers.
+    Originally minted only by the log/tap coalescing layer (primer/session/persistence.py, for the durable ``TOOL_CALL``
+    record's ``id`` and its live delta frames). The dispatch seam needs the SAME id at the ``ToolCallTask.id`` scope
+    (the seam qualifies it with the session, the approval-gate ``event_key``, resume matching): raw provider call ids
+    collide across fan-out siblings and multi-round turns. Extracted here as the single source of truth so both layers
+    mint byte-identical ids: they consume the same ordered stream of ``ToolCallStart`` events per node per turn, so an
+    independently-maintained ``seq`` counter incremented in that order lines up between the two callers.
     """
     return f"{node_id or 'x'}:{KIND_TOOL}:{turn_no}:{seq}"
 
@@ -294,17 +257,13 @@ class _Part:
 class DeltaBuffer:
     """Accumulates delta text per part_id, batches it, publishes to the bus.
 
-    One buffer per turn (created by the worker, see
-    :mod:`primer.session.dispatch`). The translator
-    (:func:`primer.session.persistence.translate_stream_event`) calls the
-    *synchronous* :meth:`on_delta` per stream delta and the *synchronous*
-    :meth:`close` when the durable record for a part is produced. The actual
-    bus publish happens on the async :meth:`flush` (the periodic timer) and
-    :meth:`aclose`, so the translator never blocks on I/O.
+    One buffer per turn. The translator calls the *synchronous* :meth:`on_delta` per stream delta and the *synchronous*
+    :meth:`close` when the durable record for a part is produced. The bus publish happens on the async :meth:`flush`
+    (periodic timer) and :meth:`aclose`, so the translator never blocks on I/O.
 
     :param session_id: the session the frames belong to.
-    :param publish: the EventBus publish (``event_key, payload``); failures
-        are swallowed (a degraded bus must not error the turn).
+    :param publish: the EventBus publish (``event_key, payload``); failures are swallowed (a degraded bus must not error
+    the turn).
     :param now: clock, injectable for tests.
     """
 
@@ -348,10 +307,8 @@ class DeltaBuffer:
     async def aclose(self) -> None:
         """Final flush + close every part; cancel the timer. Idempotent.
 
-        Flushes any remaining pending deltas (part_start + the deltas) and
-        emits ``part_end`` for parts the translator closed, so a part that
-        never saw a periodic flush still finishes. A part left open (no
-        close called) gets its deltas but no part_end - harmless, the durable
+        Flushes remaining pending deltas and emits ``part_end`` for parts the translator closed, so a part that never
+        saw a periodic flush still finishes. A part left open gets its deltas but no part_end: harmless, the durable
         record already completed it.
         """
         if self._closed:

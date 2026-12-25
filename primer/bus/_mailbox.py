@@ -1,8 +1,8 @@
-"""The bounded queue behind a bus subscription (perf plan Task 6, finding H3).
+"""The bounded queue behind a bus subscription.
 
-A subscriber that stops reading must not make the bus grow without limit: the queue holds at most ``maxsize`` events and drops the OLDEST when
-a newer one arrives, counting what it dropped. A ``coalesce`` mailbox holds one event, the newest: a stop request (cancel, terminal) is never lost
-to a backlog of older traffic, because the newest always replaces the one before it. The close sentinel is never dropped or counted.
+A slow subscriber must not grow the bus without limit: the queue holds at most ``maxsize`` events and drops the OLDEST
+for a newer one, counting each drop. A ``coalesce`` mailbox keeps only the newest event, so a stop request (cancel,
+terminal) survives any backlog. The close sentinel is never dropped or counted.
 """
 
 from __future__ import annotations
@@ -23,9 +23,10 @@ DEFAULT_QUEUE_MAXSIZE = 1000
 
 
 class Mailbox:
-    """``on_loss`` is called (once per burst, at most every ``min_signal_interval`` seconds) from the consumer's own ``next()`` after events were dropped:
-    a dropped event is a loss exactly like a reconnect, and a consumer that caches state from events (cache invalidation) must treat that state as
-    stale. A ``coalesce`` mailbox drops by design (the newest replaces the one before) and never signals."""
+    """``on_loss`` fires from the consumer's own ``next()`` (once per burst, at most every ``min_signal_interval``
+    seconds) after events were dropped: a drop is a loss like a reconnect, so cached state must be treated as stale. A
+    ``coalesce`` mailbox drops by design and never signals.
+    """
 
     def __init__(
         self,
@@ -48,8 +49,9 @@ class Mailbox:
         self.closed = False
 
     def offer(self, item: Any) -> None:
-        """Queue ``item``; when the mailbox is full the oldest queued event makes room for it. A closed mailbox takes nothing (the close sentinel
-        is the last thing in it and is never evicted)."""
+        """Queue ``item``; when full the oldest queued event makes room for it. A closed mailbox takes nothing (the
+        sentinel is last and never evicted).
+        """
         if self.closed:
             return
         while self._queue.qsize() >= self._limit:

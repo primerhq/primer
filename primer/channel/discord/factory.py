@@ -300,8 +300,9 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
                             # The reply was not an answer (a choices question): the question is still
                             # open, so its gate stays and the next reply reaches it.
                             return
-                    # One reply answers one question (or finds it replaced): only the gate is cleared, so the thread stays mapped to its
-                    # session and the next reply steers it. Only THAT gate: a newer question asked since is left open (W56h).
+                    # One reply answers one question (or finds it replaced): only the gate is cleared, so the thread
+                    # stays mapped to its session and the next reply steers it. Only THAT gate: a newer question asked
+                    # since is left open.
                     try:
                         await CorrelationStore(sp).clear_gate(
                             adapter._channel.id, str(thread_id), rec.tool_call_id,
@@ -311,8 +312,8 @@ def _install_handlers(provider_id: str, client: Any, channel: Channel) -> None:
                     return
             if getattr(adapter, "_sp", None) is None:
                 return
-            # Every inbound message is a routed event (S6 section 5): the router steers the session the thread is mapped to, or fires the
-            # channel triggers that create one.
+            # Every inbound message is a routed event: the router steers the session the thread is mapped to, or fires
+            # the channel triggers that create one.
             await _route_channel_event(adapter, provider_id, message)
             return
         # Top-level message in the channel: routed as an event, which fires

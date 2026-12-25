@@ -225,9 +225,9 @@ def _like_to_regex(pattern: str, *, flags: int = 0) -> regex.Pattern:
             parts.append(regex.escape(ch))
         i += 1
     try:
-        # The translation, not the user's text, is compiled: escaping can
-        # double its length, so the cap above is the one that applies.
-        # DOTALL: % and _ cross newlines, as in SQL. \Z, not $: the pattern must match the WHOLE value (``$`` also matches before a trailing newline).
+        # The translation, not the user's text, is compiled: escaping can double its length, so the cap above applies.
+        # DOTALL: % and _ cross newlines, as in SQL. \Z, not $: the pattern must match the WHOLE value (``$`` also
+        # matches before a trailing newline).
         return compile_user_regex("".join(["^"] + parts + [r"\Z"]), flags | regex.DOTALL, max_length=None)
     except UserRegexError as exc:
         raise TapSelectorError(f"a LIKE pattern in the selector cannot be used: {exc}") from None
@@ -415,11 +415,9 @@ async def match_events(
 ) -> list[bool]:
     """``event_matches`` for each of ``events``, in order.
 
-    A predicate with a LIKE / ILIKE runs on the interactive user-regex executor (the
-    engine releases the GIL) under ONE :data:`TAP_MATCH_SECONDS` budget for
-    the read (``budget``, shared by the read's batches; a fresh one when not
-    given), so a hostile pattern neither stalls the event loop nor runs past
-    the bound; any other predicate is evaluated inline.
+    A predicate with a LIKE / ILIKE runs on the interactive user-regex executor (the engine releases the GIL) under ONE
+    :data:`TAP_MATCH_SECONDS` budget for the read (``budget``, shared by the read's batches; fresh when not given), so a
+    hostile pattern neither stalls the event loop nor runs past the bound; any other predicate is evaluated inline.
     """
     if selector.events is None:
         return [True] * len(events)

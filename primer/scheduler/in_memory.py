@@ -1,12 +1,10 @@
 """In-memory :class:`Scheduler` for tests + single-process dev.
 
-Not safe for multi-process deployment — there is no cross-process
-synchronisation. Tests parametrise across this and the Postgres impl
-to keep behaviour aligned.
+Not safe for multi-process deployment: there is no cross-process synchronisation. Tests parametrise across this and the
+Postgres impl to keep behaviour aligned.
 
-Maintains a parallel ``_sessions`` dict so tests can seed sessions
-without touching ``Storage[Session]`` (production reads from there;
-this single-process impl is self-contained).
+Maintains a parallel ``_sessions`` dict so tests can seed sessions without touching ``Storage[Session]`` (production
+reads from there).
 """
 
 from __future__ import annotations
@@ -196,11 +194,9 @@ class InMemoryScheduler(Scheduler):
     async def enqueue(
         self, session_id: str, *, ready_at: datetime | None = None,
     ) -> None:
-        # The claim engine owns runnable state (its leases carry next_attempt_at),
-        # and nothing reads the ready queue (no consumer drives watch_ready). A
-        # wake used to put the session id onto every worker's ready queue, which
-        # grew unboundedly. It now only records the notify for the metric.
-        # (Review 2026-11-23 finding 1.10.)
+        # The claim engine owns runnable state (its leases carry next_attempt_at), and nothing reads the ready queue (no
+        # consumer drives watch_ready). A wake used to put the session id onto every worker's ready queue, which grew
+        # unboundedly. It now only records the notify for the metric.
         async with self._lock:
             self._notify_received_total += len(self._workers)
 
@@ -222,19 +218,17 @@ class InMemoryScheduler(Scheduler):
     # ---- Metrics --------------------------------------------------------
 
     def metrics_snapshot(self) -> dict[str, Any]:
-        """Snapshot of in-process scheduler metrics. See spec §14.
+        """Snapshot of in-process scheduler metrics.
 
-        Weak consistency: this is a passive read (no lock held), so a
-        concurrent ``enqueue`` may add or remove a
-        session between the two iterations. Acceptable per spec §3
-        ("everything else tolerates weak consistency")."""
+        Weak consistency: this is a passive read (no lock held), so a concurrent ``enqueue`` may add or remove a session
+        between the two iterations.
+        """
         sessions_by_status: dict[str, int] = {}
         for s in self._sessions.values():
             key = s.status.value
             sessions_by_status[key] = sessions_by_status.get(key, 0) + 1
-        # The claim engine owns the runnable state (its leases), so the
-        # scheduler's runnable depth is always 0: a wake no longer enqueues
-        # onto the unread ready queue. (Review 2026-11-23 finding 1.10.)
+        # The claim engine owns the runnable state (its leases), so the scheduler's runnable depth is always 0: a wake
+        # no longer enqueues onto the unread ready queue.
         runnable = 0
         return {
             "primer_sessions_active": sessions_by_status,

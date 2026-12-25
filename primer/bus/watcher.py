@@ -1,24 +1,12 @@
 """File-watcher backend for the ``watch_files`` yielding tool.
 
-Spec: ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md`` §8.3.
+``EventDrivenWatcher`` consumes push events from a :class:`~primer.bus.ws_watch_probe.WatchProbe` and fires
+``on_change`` with a coalesced batch of changes. ``WatcherManager`` scans the scheduler for ``watch:*`` parks, starts
+one watcher per park and publishes each burst on the event bus under the park's key.
 
-Two public classes + one type alias:
-
-* :class:`EventDrivenWatcher` — the unit.  Consumes push events from a
-  :class:`~primer.bus.ws_watch_probe.WatchProbe` and fires an async
-  ``on_change`` callback with a coalesced batch of change events whenever
-  something arrives.  No bus, no scheduler — pure observation.
-* :class:`WatcherManager` — the lifecycle owner.  Periodically scans the
-  scheduler for sessions parked on ``watch:*`` keys, starts a watcher per
-  park, and stops watchers when the park flips to ``resumable`` or the
-  deadline passes.  Publishes change bursts on the event bus on behalf of
-  each watcher.
-
-Watch probes are resolved via a :data:`WorkspaceProbeResolver` callable that
-maps ``workspace_id → WatchProbe | None``.  For local workspaces this
-returns a :class:`~primer.bus.host_inotify_probe.HostInotifyProbe`; for
-container / k8s workspaces it returns a
-:class:`~primer.bus.ws_watch_probe.WSWatchProbe`.
+Probes come from a ``workspace_id -> WatchProbe | None`` resolver: a
+:class:`~primer.bus.host_inotify_probe.HostInotifyProbe` for local workspaces, a
+:class:`~primer.bus.ws_watch_probe.WSWatchProbe` for container or k8s ones.
 """
 
 from __future__ import annotations
@@ -77,29 +65,14 @@ def _change_to_dict(change: Change) -> dict:
     }
 
 
-# ===========================================================================
-# EventDrivenWatcher
-# ===========================================================================
 
 
 class EventDrivenWatcher:
-    """Event-driven watcher for a fixed list of workspace-relative paths.
+    """Event-driven watcher for a fixed list of workspace-relative paths, backend-agnostic over any :class:`WatchProbe`.
 
-    Backend-agnostic: works against any object that implements the
-    :class:`~primer.bus.ws_watch_probe.WatchProbe` interface.
-
-    The watcher opens a ``probe.watch(paths)`` async iterator and forwards
-    arriving :class:`~primer.bus.ws_watch_probe.Change` events to the
-    ``on_change`` callback after an optional coalescing window.
-
-    Coalescing: when the first change arrives, the watcher waits
-    ``batch_window_ms`` milliseconds, collects any additional changes that
-    land in the interim, then fires ``on_change`` once with the full batch.
-    Later changes on the same path within the window overwrite earlier ones
-    (last-writer wins).
-
-    Lifecycle: ``start()`` schedules the asyncio task; ``stop()`` cancels it
-    and awaits exit.  ``start`` is idempotent; ``stop`` is idempotent.
+    On the first change it waits ``batch_window_ms`` milliseconds, collects the interim changes, then fires
+    ``on_change`` once with the batch; later changes to the same path within the window overwrite earlier ones
+    (last-writer wins). ``start()`` and ``stop()`` are idempotent.
     """
 
     def __init__(
@@ -127,9 +100,8 @@ class EventDrivenWatcher:
     def is_alive(self) -> bool:
         """True while the run task exists and has not ended.
 
-        A probe stream that dies (a runtime websocket drop) ends the
-        task quietly; the manager must not let that stale task keep
-        blocking a restart for the key (CORE-6).
+        A probe stream that dies (a runtime websocket drop) ends the task quietly; the manager must not let that stale
+        task block a restart.
         """
         return self._task is not None and not self._task.done()
 
@@ -186,9 +158,6 @@ class EventDrivenWatcher:
                     pass
 
 
-# ===========================================================================
-# WatcherManager
-# ===========================================================================
 
 
 WorkspaceProbeResolver = Callable[[str], Awaitable["WatchProbe | None"]]
@@ -200,17 +169,9 @@ WorkspaceRootResolver = WorkspaceProbeResolver
 class WatcherManager(_BackgroundTask):
     """Lifecycle owner for :class:`EventDrivenWatcher` instances.
 
-    On each scan:
-
-    1. Ask the scheduler for ``watch:*`` parked sessions.
-    2. Start watchers for any park we don't already have one for.
-    3. Stop watchers for parks that have gone away (resumed,
-       cancelled, expired).
-
-    When a watcher fires, its callback publishes the change batch on
-    the event bus under the park's ``parked_event_key``. The bus
-    listener flips the parked row to resumable; the worker pool
-    claims and resumes the turn.
+    Each scan: ask the scheduler for ``watch:*`` parks, start watchers for new ones, stop the rest. A watcher that fires
+    publishes the change batch on the event bus under the park's key; the bus listener flips the row to resumable and
+    the worker resumes the turn.
     """
 
     role = ROLE_WATCHER_MANAGER
@@ -264,9 +225,8 @@ class WatcherManager(_BackgroundTask):
                 except asyncio.CancelledError:
                     break
         finally:
-            # The supervisor cancels _run when the lease is lost (and
-            # stop() takes the same path on shutdown): the live watchers
-            # must not keep running on the old leader (CORE-6).
+            # The supervisor cancels _run when the lease is lost (and stop() on shutdown): watchers must not run on the
+            # old leader.
             for w in list(self._watchers.values()):
                 try:
                     await w.stop()
@@ -276,9 +236,7 @@ class WatcherManager(_BackgroundTask):
 
     async def _scan_once(self) -> None:
         active_parks = await _find_active_watch_parks(self._scheduler)
-        # A detached watch_files call stores a WAIT, not a park: the manager
-        # watches its paths too (the fire itself is the listener's key hook
-        # on the publish; non-blocking waits, Task 3).
+        # A detached watch_files call stores a WAIT, not a park: the manager watches its paths too.
         descriptors = [*active_parks, *await _find_active_watch_waits(self._sp)]
         # Start watchers for new parks
         seen_keys: set[str] = set()
@@ -288,9 +246,8 @@ class WatcherManager(_BackgroundTask):
             if watcher is not None:
                 if watcher.is_alive():
                     continue
-                # The task ended on its own (probe error or stream end):
-                # a plain membership check would keep skipping the key
-                # forever, so drop it and start a fresh watcher.
+                # The task ended on its own (probe error or stream end): a plain membership check would skip the key
+                # forever, so restart it.
                 await self._stop_watcher(park["event_key"])
             await self._start_watcher(park)
         # Stop watchers for parks that have disappeared / flipped.
@@ -362,19 +319,14 @@ class WatcherManager(_BackgroundTask):
         logger.info("watcher-manager: stopped watcher for %s", event_key)
 
 
-# ===========================================================================
-# Scheduler-flavour park lookup
-# ===========================================================================
 
 
 async def _find_active_watch_parks(scheduler) -> list[dict]:
-    """Return descriptors for sessions parked on ``watch:*`` keys.
+    """Return descriptors (``event_key``, ``workspace_id``, ``paths``, ``batch_window_ms``) for sessions parked on
+    ``watch:*`` keys.
 
-    Each descriptor carries the fields the watcher needs:
-    ``event_key``, ``workspace_id``, ``paths``, ``batch_window_ms``.
-    Returns parks in ``parked`` state only — once a row flips to
-    ``resumable``, the manager drops the watcher (the resume will
-    rebuild it if the new worker re-parks).
+    Parks in ``parked`` state only: once a row flips to ``resumable`` the manager drops the watcher (the resume rebuilds
+    it if the worker re-parks).
     """
     # Parks live in session storage on every backend (the in-memory scheduler keeps none of its own), so one paged read serves both.
     return [_extract_park_dict(sess) async for sess in _iter_parks(scheduler, "watch:")]
@@ -396,10 +348,11 @@ def _extract_park_dict(sess) -> dict:
 
 
 async def _find_active_watch_waits(storage_provider) -> list[dict]:
-    """Return descriptors for the WAITING waits on ``watch:`` keys, in the
-    shape :func:`_extract_park_dict` returns for parks (``event_key``,
-    ``workspace_id``, ``paths``, ``batch_window_ms``). A provider without
-    storage has no waits to find."""
+    """Return descriptors for the WAITING waits on ``watch:`` keys, in the shape :func:`_extract_park_dict` returns for
+    parks.
+
+    A provider without storage has no waits to find.
+    """
     if storage_provider is None:
         return []
     from primer.session.waits import find_waits

@@ -1,15 +1,11 @@
-"""Decompile a canvas into the Canvas Lang program ``canvas_get`` returns (Pivot P5, Task 3).
+"""Decompile a canvas into the Canvas Lang program ``canvas_get`` returns.
 
-The program recreates the canvas: elements in pre-order from the root, the
-user's choices as ordinary ``id.value = ...`` lines marked ``# user``, long Html
-bodies elided unless asked for, and the events since the agent's last read as
-comments. The agent can copy a line, edit it and send it back (research report
-d.5). Pure: the clock is a parameter.
+The program recreates the canvas: elements in pre-order from the root, the user's choices as ordinary ``id.value = ...``
+lines marked ``# user``, long Html bodies elided unless asked for, and the events since the agent's last read as
+comments. The agent can copy a line, edit it and send it back. Pure: the clock is a parameter.
 
-How an element is written (Decision 5): required and non-boolean optional
-arguments are positional until the first one that is left out; booleans, and
-everything after a gap, are ``name=value``; defaults are left out (the stored
-form never holds them).
+An element is written with required and non-boolean optional arguments positional until the first one left out;
+booleans, and everything after a gap, are ``name=value``; defaults are left out (the stored form never holds them).
 """
 
 from __future__ import annotations
@@ -31,10 +27,8 @@ _VALUE_ELEMENTS = ("Select", "Html")
 
 
 def _readable(value: Any) -> bool:
-    """Whether ``value`` is a number a playback position can be: not a boolean, NaN or infinite.
-
-    math.isfinite() raises OverflowError for an int too big for a float, and no position is that long, so
-    such an int is as unreadable as NaN.
+    """Whether ``value`` is a number a playback position can be: not a boolean, NaN or infinite. math.isfinite() raises
+    OverflowError for an int too big for a float, and no position is that long, so such an int is as unreadable as NaN.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -187,10 +181,8 @@ def decompile(
     events: Sequence[Mapping[str, Any]] = (),
     now: datetime | None = None,
 ) -> str:
-    """The program for ``state``; ``ids`` limits it to those elements and their subtrees.
-
-    ``full`` writes Html bodies out; without it they are ``...``, which a later
-    batch reads as "keep what is there". ``events`` are listed under the program
+    """The program for ``state``; ``ids`` limits it to those elements and their subtrees. ``full`` writes Html bodies
+    out, else they are ``...`` (a later batch reads as "keep what is there"). ``events`` are listed under the program
     (at most 20, then counted), with their age when ``now`` is given.
     """
     if state.element_count() == 0:

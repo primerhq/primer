@@ -1,17 +1,6 @@
 """Push-based file-watch probe backed by the workspace runtime WebSocket.
 
-Replaces ``SandboxStatProbe`` (polling via ``docker exec``) with a
-subscription-based probe that forwards inotify events pushed by the
-in-container runtime server.
-
-Usage::
-
-    probe = WSWatchProbe(
-        runtime_client=client,
-        workspace_root="/workspace",
-    )
-    async for change in probe.watch(["src/main.py", "data/"]):
-        print(change.path, change.event_type)
+Forwards the inotify events the in-container runtime server pushes, instead of polling it.
 """
 
 from __future__ import annotations
@@ -26,18 +15,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Shared Change dataclass
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Change:
     """A single filesystem change event yielded by a push-based watch probe.
 
-    ``path`` is *workspace-relative* (i.e. without the workspace root prefix).
-    ``event_type`` is one of ``"modify"``, ``"create"``, ``"delete"``.
-    ``mtime`` and ``size`` are optional runtime-provided metadata.
+    ``path`` is workspace-relative; ``event_type`` is ``"modify"``, ``"create"`` or ``"delete"``; ``mtime`` and ``size``
+    are optional metadata.
     """
 
     path: str
@@ -46,51 +31,31 @@ class Change:
     size: int | None = None
 
 
-# ---------------------------------------------------------------------------
-# WatchProbe protocol
-# ---------------------------------------------------------------------------
 
 
 class WatchProbe:
     """Protocol / base class for push-based watch probes.
 
-    Concrete implementations override :meth:`watch` to yield
-    :class:`Change` events as they arrive from the underlying backend
-    (inotify, WebSocket runtime events, …).
+    Concrete implementations override :meth:`watch` to yield :class:`Change` events as they arrive from the backend.
     """
 
     async def watch(self, paths: list[str]) -> AsyncIterator[Change]:  # pragma: no cover
         """Yield :class:`Change` events for the given workspace-relative paths.
 
-        The iterator runs indefinitely until the caller closes it (e.g. via
-        ``break`` or ``aclose()``) or an unrecoverable backend error occurs.
+        The iterator runs until the caller closes it or an unrecoverable backend error occurs.
         """
         raise NotImplementedError
         # satisfy type-checker — unreachable
         yield Change(path="", event_type="modify")  # type: ignore[misc]
 
 
-# ---------------------------------------------------------------------------
-# WSWatchProbe
-# ---------------------------------------------------------------------------
 
 
 class WSWatchProbe(WatchProbe):
     """Watch-probe that subscribes to the in-container runtime via WebSocket.
 
-    Translates :class:`~primer.workspace.runtime.runtime_client.ChangeEvent`
-    objects (which carry absolute paths) into workspace-relative
-    :class:`Change` objects by stripping the ``workspace_root`` prefix.
-
-    Parameters
-    ----------
-    runtime_client:
-        A connected :class:`~primer.workspace.runtime.runtime_client.RuntimeClient`.
-    workspace_root:
-        Absolute path of the workspace inside the container
-        (e.g. ``"/workspace"``).  Used to build absolute paths for the
-        ``watch_start`` subscription and to strip the prefix from incoming
-        events.
+    Translates :class:`~primer.workspace.runtime.runtime_client.ChangeEvent` objects (absolute paths) into
+    workspace-relative :class:`Change` objects by stripping the ``workspace_root`` prefix.
     """
 
     def __init__(
@@ -119,10 +84,7 @@ class WSWatchProbe(WatchProbe):
     async def watch(self, paths: list[str]) -> AsyncIterator[Change]:  # type: ignore[override]
         """Yield :class:`Change` events for the given workspace-relative paths.
 
-        Internally calls ``runtime_client.watch(abs_paths, events)`` and
-        translates each incoming :class:`ChangeEvent` into a :class:`Change`.
-        The iterator terminates when the underlying stream closes (e.g. on
-        WS disconnect).
+        The iterator ends when the underlying stream closes (e.g. on WS disconnect).
         """
         abs_paths = [self._abs(p) for p in paths]
         async for ce in self._runtime_client.watch(abs_paths, ["modify", "create", "delete"]):

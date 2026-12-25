@@ -1,52 +1,36 @@
-"""Syntax-check the scripts inside an Html element's body (Pivot P5, Task 4; design 8.6).
+"""Syntax-check the scripts inside an Html element's body.
 
-An agent's Html body may carry scripts. At ``canvas_apply`` time they are checked
-so a typo comes back as a precise error instead of a blank frame:
+An agent's Html body may carry scripts. At ``canvas_apply`` time they are checked so a typo comes back as a precise
+error instead of a blank frame:
 
-* a classic inline script is compiled by V8 and never run: the source reaches the
-  engine as a string argument to ``new Function(s)``, which parses the body and
-  does not call it, and V8 itself refuses a body that tries to close the function
-  early. The source is never concatenated into code, so it cannot escape the
-  probe. V8 reports no position inside the script, so a problem names the script
-  by its number in the document.
-* an external script must be https and come from one of four CDNs. An HTML script
-  names its URL in ``src`` and an SVG one in ``href`` or ``xlink:href``; the check
-  does not know which kind a script is, so it judges each of the three that is
-  present. The frame's CSP is what enforces that in the browser; this gives the
-  agent the error early.
+* a classic inline script is compiled by V8 and never run: the source reaches the engine as a string argument to ``new
+  Function(s)``, which parses the body and does not call it, and V8 refuses a body that tries to close the function
+  early. V8 reports no position inside the script, so a problem names the script by its number in the document.
+* an external script must be https and come from one of four CDNs. The check does not know which kind a script is, so it
+  judges each of ``src``, ``href`` and ``xlink:href`` that is present. The frame's CSP is what enforces that in the
+  browser; this gives the agent the error early.
 
-Call it off the event loop (``await asyncio.to_thread(check_html_scripts, html)``): it
-blocks until V8 has answered, milliseconds as a rule and a second at the very most for
-each script. It is safe wherever it is called all the same. mini-racer adopts the running
-loop of the thread that makes an engine and then refuses a timeout, so on a thread that
-has a running loop the engine is made and used on a worker thread instead. Whatever goes
-wrong with the engine, that or anything else, is a problem in the result ("could not be
-checked"), never an exception: the check fails closed.
+Call it off the event loop (``await asyncio.to_thread(check_html_scripts, html)``): it blocks until V8 has answered. On
+a thread with a running loop the engine is made on a worker thread, because mini-racer would refuse a timeout there.
+Whatever goes wrong with the engine is a problem in the result ("could not be checked"), never an exception: the check
+fails closed.
 
-This is an EARLY WARNING for the agent, not a gate (lead ruling on audit G8-06). The frame's CSP (Task 13), inherited
-by every Html ``srcdoc`` frame, is the only control in the browser. That CSP allows ``'unsafe-inline'``, so anything
-this check does not see and that is inline (an event handler, a ``javascript:`` URL, a script a browser parses where
-this check sees none) RUNS; only external loads are held to the CSP's hosts.
+This is an EARLY WARNING for the agent, not a gate. The frame's CSP, inherited by every Html ``srcdoc`` frame, is the
+only control in the browser. That CSP allows ``'unsafe-inline'``, so anything this check does not see and that is inline
+RUNS; only external loads are held to the CSP's hosts.
 
-How the scripts are found. ``html.parser`` reads the body with scripting ON, as the frame does (a ``<noscript>`` is
-raw text, so what follows its end tag is markup). It still has no foreign-content rules (inside ``<svg>``, a
-``<style>``, ``<iframe>``, ``<xmp>``, ``<textarea>`` or ``<title>`` holds markup in a browser and text here), and it
-ends a script at its first ``</script>`` where a browser in the double-escaped state does not, and it reads
-``<script/>`` as an empty script where a browser ignores the slash and runs what follows. So such a tag is not
-counted as a script it read, and the check fails closed: when the body holds more ``<script`` (in any case) than the scripts the parser found, it is refused, because
-a browser may run what the check cannot see. That also refuses the word in text, a comment, an attribute or a JS
-string; the agent splits it (``'<scr' + 'ipt'``).
+How the scripts are found. ``html.parser`` reads the body with scripting ON, as the frame does. It has no
+foreign-content rules (inside ``<svg>``, what a ``<style>``, ``<iframe>``, ``<xmp>``, ``<textarea>`` or ``<title>``
+holds is markup to a browser and text here), it ends a script at its first ``</script>`` where a browser in the
+double-escaped state does not, and it reads ``<script/>`` as empty where a browser runs what follows. So such a tag is
+not counted as a script it read, and the check fails closed: when the body holds more ``<script`` (in any case) than the
+scripts the parser found, it is refused, because a browser may run what the check cannot see. That also refuses the word
+in text, a comment, an attribute or a JS string; the agent splits it (``'<scr' + 'ipt'``).
 
 Known limits. ``new Function`` accepts a top-level ``return`` that a classic script rejects. Module scripts and data
-blocks (``type=module``, ``application/json``, ``importmap`` ...) are not compiled. The check looks at nothing that is
-not a ``<script>``, so it cannot see:
-
-* event-handler attributes (``onerror="..."``);
-* ``javascript:`` URLs;
-* ``import`` and ``import()`` in an inline module (or, for ``import()``, a classic script);
-* a script inside a nested ``<iframe srcdoc>`` whose markup is written with character references (``&lt;script``);
-* a whole document encoded in a URL: an ``<iframe>``, ``<object>`` or ``<embed>`` whose ``src`` or ``data`` is a
-  ``data:`` URL, or ``<meta http-equiv="refresh">`` to a ``data:`` URL.
+blocks (``type=module``, ``application/json``, ``importmap`` ...) are not compiled. The check cannot see event-handler
+attributes, ``javascript:`` URLs, ``import`` in an inline module, a script inside a nested ``<iframe srcdoc>`` written
+with character references, or a whole document encoded in a ``data:`` URL.
 
 Pure: no I/O besides the throwaway engine.
 """
@@ -94,8 +78,9 @@ _URL_ATTRIBUTES = ("src", "href", "xlink:href")
 
 
 class _Scripts(HTMLParser):
-    """Collects every ``<script>``: its attributes (the first of a repeated one wins), its text, and whether it counts as a script
-    the check could read (a self-closed ``<script/>`` does not; see :meth:`handle_startendtag`)."""
+    """Collects every ``<script>``: its attributes (the first of a repeated one wins), its text, and whether it counts
+    as a script the check read (a self-closed ``<script/>`` does not).
+    """
 
     def __init__(self) -> None:
         try:
@@ -118,10 +103,10 @@ class _Scripts(HTMLParser):
             self._text.append(data)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        # ``<script/>`` is NOT an empty script to a browser: in HTML the slash is ignored and what follows is the script's text,
-        # which html.parser reads as markup. Its URLs are still judged, but it is not counted as a script the check read, so the
-        # '<script' count is one higher than the scripts found and the body fails closed (review N1 on #856). Any other
-        # self-closed tag is no script.
+        # ``<script/>`` is NOT an empty script to a browser: in HTML the slash is ignored and what follows is the
+        # script's text, which html.parser reads as markup. Its URLs are still judged, but it is not counted as a script
+        # the check read, so the '<script' count is one higher than the scripts found and the body fails closed. Any
+        # other self-closed tag is no script.
         if tag != "script":
             return
         self._finish()
@@ -162,8 +147,8 @@ def _check_url(number: int, attribute: str, value: str | None) -> list[str]:
         return [f"script {number} {attribute} must be https"]
     if parts.scheme.lower() != "https" or not parts.netloc:
         return [f"script {number} {attribute} must be https"]
-    # Judge the authority as written: a backslash or userinfo that one parser reads
-    # as a path or a login is a different host to another, so only a plain host passes.
+    # Judge the authority as written: a backslash or userinfo that one parser reads as a path or a login is a different
+    # host to another, so only a plain host passes.
     netloc = parts.netloc.lower()
     host = netloc[:-4] if netloc.endswith(":443") else netloc
     if host not in SCRIPT_HOSTS:
@@ -195,8 +180,9 @@ class _Compiler:
         self._ctx.close()
 
 
-# One V8 call per inline script held a worker thread for seconds on a body of thousands of tiny scripts (GU-23): a batch compiles its first this many, and says how
-# many it left out. The check is an early warning, never a gate, so leaving the rest unchecked is safe.
+# One V8 call per inline script held a worker thread for seconds on a body of thousands of tiny scripts: a batch
+# compiles its first this many, and says how many it left out. The check is an early warning, never a gate, so leaving
+# the rest unchecked is safe.
 MAX_SCRIPTS_CHECKED = 200
 
 
@@ -221,11 +207,11 @@ def _hidden(raw: int, found: int) -> str | None:
 
 
 def _compile_scripts(scripts: list[tuple[int, int, str]]) -> dict[int, str]:
-    """The problem with each inline script that has one, by task index (with ``number`` as its script number in its document).
+    """The problem with each inline script that has one, by task index (with ``number`` as its script number in its
+    document).
 
-    One engine serves every script. Whatever goes wrong with it (it cannot start, it times
-    out, it runs out of memory, it raises something nobody expected) is "could not be
-    checked" for the scripts it did not answer for: the check fails closed. Never raises.
+    One engine serves every script. Whatever goes wrong with it (it cannot start, it times out, it runs out of memory,
+    it raises) is "could not be checked" for the scripts it did not answer for: the check fails closed. Never raises.
     """
     try:
         compiler = _Compiler()
@@ -300,10 +286,8 @@ def check_html_scripts_many(bodies: Sequence[str]) -> dict[str, list[str]]:
 
 
 def check_html_scripts(html: str) -> list[str]:
-    """Problems with the scripts in ``html``, numbered from 1 in document order.
-
-    An empty list means every external script is allowed and every classic inline
-    script parses.
+    """Problems with the scripts in ``html``, numbered from 1 in document order. An empty list means every external
+    script is allowed and every classic inline script parses.
     """
     return check_html_scripts_many([html])[html]
 

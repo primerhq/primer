@@ -1,27 +1,8 @@
 """Yielding-tools event bus implementations.
 
-Exports:
-
-* :class:`InMemoryEventBus` — single-process asyncio queue. Tests
-  and dev mode use this; the production app picks
-  :class:`PostgresEventBus` instead.
-* :class:`PostgresEventBus` — backed by postgres ``LISTEN/NOTIFY``
-  on the ``primer_yield_events`` channel. Production default.
-* :class:`YieldEventListener` — background task wired up at app
-  startup. Subscribes to the bus and routes each event to the
-  scheduler's :meth:`mark_resumable` for any parked session keyed
-  on it.
-* :class:`TimerScheduler` — background task that polls the
-  ``sessions`` table for ``timer:*`` parks whose ``parked_until``
-  is due and publishes empty events to wake them.
-* :class:`TimeoutSweeper` — background task that catches non-timer
-  parks (ask_user, watch_files, MCP tasks) whose ``parked_until``
-  elapsed without a real event firing; publishes the
-  ``__yield_timeout__`` marker payload.
-
-See :mod:`primer.int.event_bus` for the abstract interface and the
-spec at ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md``
-§6 for the design.
+InMemoryEventBus is the single-process queue tests and dev mode use; production uses PostgresEventBus (LISTEN/NOTIFY on
+the primer_yield_events channel). YieldEventListener flips parked sessions to resumable, TimerScheduler wakes due timer
+parks, and TimeoutSweeper wakes non-timer parks whose parked_until elapsed without a real event.
 """
 
 from primer.bus.in_memory import InMemoryEventBus

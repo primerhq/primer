@@ -1,36 +1,37 @@
-"""The canvas service: apply a batch, record a user's interaction, keep the row fenced (pivot P5, Tasks 6 and 7; design 8.5).
+"""The canvas service: apply a batch, record a user's interaction, keep the row fenced.
 
-Every write to a ``SessionCanvas`` goes through this class and is ONE field-scoped ``patch_if`` fenced on the counters that were read
-(the first write of a session is a ``create``): an event on ``rev`` and ``event_seq``, a batch on ``rev`` and ``value_seq``. A writer
-that lost the race reads the fresh row and decides again, up to five times, then raises ``ConflictError``. So an API pod recording a
-click and a worker applying an agent's batch both land, ``rev`` and ``event_seq`` only ever increase, and no value is lost; nothing
-here ever writes the whole row.
+Every write to a ``SessionCanvas`` goes through this class and is ONE field-scoped ``patch_if`` fenced on the counters
+that were read (the first write of a session is a ``create``): an event on ``rev`` and ``event_seq``, a batch on ``rev``
+and ``value_seq``. A writer that lost the race reads the fresh row and decides again, up to five times, then raises
+``ConflictError``. So an API pod recording a click and a worker applying an agent's batch both land, ``rev`` and
+``event_seq`` only ever increase, and no value is lost; nothing here ever writes the whole row.
 
-**A batch is fenced on ``rev`` and ``value_seq``, not on ``event_seq`` (the S6 decision on audit G8-04).** A batch writes ``rev``,
-``elements``, ``values``, ``value_set_by`` and ``updated_at``; an event writes the ring and its counters, and ``values`` only when it
-sets a value, which moves ``value_seq`` (and ``rev`` too, unless it is an audio event's play state). So an event that sets no value (a
-click, an emit, a link open, a value set to what it already is) can land between a batch's read and its write without failing it:
-a user, or an Html element calling ``setValue(1)`` in a loop, can no longer starve an agent's batch through its five attempts. An
-event that did set a value moved ``rev`` or ``value_seq``, so the batch reads again and keeps it. Events between themselves stay
-fenced on ``event_seq``, which numbers them.
+**A batch is fenced on ``rev`` and ``value_seq``, not on ``event_seq``.** A batch writes ``rev``, ``elements``,
+``values``, ``value_set_by`` and ``updated_at``; an event writes the ring and its counters, and ``values`` only when it
+sets a value, which moves ``value_seq`` (and ``rev`` too, unless it is an audio event's play state). So an event that
+sets no value can land between a batch's read and its write without failing it: a user, or an Html element calling
+``setValue(1)`` in a loop, can no longer starve an agent's batch through its five attempts. An event that did set a
+value moved ``rev`` or ``value_seq``, so the batch reads again and keeps it. Events between themselves stay fenced on
+``event_seq``, which numbers them.
 
-**Events that do not wake the agent are capped** at :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE` a session (the lead's
-ruling 3 on S6), as waking ones are at ``CanvasSettings.max_waking_events_per_minute``; past either the event is refused and nothing
-is written.
+**Events that do not wake the agent are capped** at :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE` a session,
+as waking ones are at ``CanvasSettings.max_waking_events_per_minute``; past either the event is refused and nothing is
+written.
 
-After the write, and best effort (a canvas that has been written never fails because its announcement could not be made):
+After the write, and best effort (a canvas that has been written never fails because its announcement could not be
+made):
 
-* the transcript record (``primer.canvas.records``), under the record rule of plan Decision 2;
+* the transcript record (``primer.canvas.records``);
 * the platform event (``canvas.updated`` for a batch, ``canvas.event`` for an interaction);
 * the ``canvas`` frame on the session's delta channel, so a console refetches the snapshot;
-* the unanswerable wake of the session's parked ``canvas_wait``, when the write has left it with nothing able to end it (stop-waiting, Task 1).
+* the unanswerable wake of the session's parked ``canvas_wait``, when the write has left it with nothing able to end it.
 
 A refused batch or a refused event writes nothing and announces nothing.
 
-The workspace an announcement is made in is the one the canvas row names (``SessionCanvas.workspace_id``), never the caller's: the
-non-admin event feed is read per workspace, and the record is appended through the workspace's own log, so a caller's idea of the
-workspace (a route's path segment, a stale context) must not move where a session's canvas speaks. The caller's ``workspace_id`` only
-names the workspace of a canvas that does not exist yet, and is the row's from then on.
+The workspace an announcement is made in is the one the canvas row names (``SessionCanvas.workspace_id``), never the
+caller's: the non-admin event feed is read per workspace, and the record is appended through the workspace's own log, so
+a caller's idea of the workspace must not move where a session's canvas speaks. The caller's ``workspace_id`` only names
+the workspace of a canvas that does not exist yet, and is the row's from then on.
 """
 
 from __future__ import annotations
@@ -108,8 +109,9 @@ _LABEL_PROP = {"Button": "label", "Select": "label", "Link": "label", "Audio": "
 
 @dataclass(frozen=True)
 class RecordedEvent:
-    """What :meth:`CanvasService.record_event_or_repeat` did: the event (``None`` for a repeat whose event the ring no longer holds), its
-    seq, and whether THIS call recorded it (``False``: a retried POST, recognised by its client retry key)."""
+    """What :meth:`CanvasService.record_event_or_repeat` did: the event (``None`` for a repeat the ring no longer
+    holds), its seq, and whether THIS call recorded it (``False``: a retried POST, recognised by its retry key).
+    """
 
     event: CanvasEvent | None
     seq: int
@@ -141,8 +143,8 @@ class CanvasApplyRefused(Exception):
 class CanvasRevConflict(Exception):
     """The caller's ``base_rev`` is not the canvas's rev, so nothing was applied.
 
-    ``changes`` lists what happened since ``base_rev``: the value changes the users made that the ring still holds (as event
-    lines) and, last, a count of the updates it cannot name.
+    ``changes`` lists what happened since ``base_rev``: the value changes the users made that the ring still holds (as
+    event lines), and last a count of the updates it cannot name.
     """
 
     def __init__(self, rev: int, base_rev: int, changes: list[str]) -> None:
@@ -242,8 +244,8 @@ def _check_event(
     kept_position: float | None = None
     if kind == "change":
         if props.get("multiple") and isinstance(value, (list, tuple)) and len(value) > len(props["options"]):
-            # check_select_value walks the list once per option, so a request body full of choices would hold the loop; a list longer
-            # than the options can only repeat one or invent one, and is refused without being read.
+            # check_select_value walks the list once per option, so a body full of choices would hold the loop; a list
+            # longer than the options can only repeat or invent one, and is refused unread.
             raise CanvasEventRefused(
                 "invalid_value", f"'{element}' has {len(props['options'])} options; the value lists {len(value)}",
             )
@@ -319,8 +321,8 @@ def _in_the_last_minute(times: Sequence[datetime], now: datetime) -> int:
 def _settle(row: SessionCanvas, pointer: int, read: set[int]) -> tuple[int, list[int]]:
     """Where the read marks of ``row`` stand when every event up to ``pointer`` and the events ``read`` have been read.
 
-    The pointer moves over each event of the ring that is read, in order, and stops at the first that is not; the read events past it
-    are returned sorted, as ``seen_ahead``. A seq that is no event of the ring (it left the ring, or never was) is not kept.
+    The pointer moves over each event of the ring that is read, in order, and stops at the first that is not; the read
+    events past it are returned sorted, as ``seen_ahead``. A seq that is no event of the ring is not kept.
     """
     ring = [event.seq for event in row.events]
     for seq in ring:
@@ -346,9 +348,9 @@ class _Judged:
 class CanvasService:
     """The one door to the session canvas (see the module docstring).
 
-    ``event_bus`` publishes the delta frame and the record ticks; ``workspace_registry`` reaches the session log for the records an
-    operator's batch needs (without it only a turn's own batches are recorded). ``script_check`` judges the scripts of an Html
-    element; it is called OFF the event loop (a worker thread), because V8 blocks until it answers. ``clock`` is for tests.
+    ``event_bus`` publishes the delta frame and the record ticks; ``workspace_registry`` reaches the session log for the
+    records an operator's batch needs. ``script_check`` judges the scripts of an Html element; it is called OFF the
+    event loop (a worker thread), because V8 blocks until it answers. ``clock`` is for tests.
     """
 
     def __init__(
@@ -395,8 +397,9 @@ class CanvasService:
         return row.unseen_events() if row is not None else []
 
     async def mark_seen(self, session_id: str, through_seq: int) -> None:
-        """Raise ``seen_event_seq`` to ``through_seq`` (never lower it, never past the last event), and on over the events after it
-        that were already read ahead: what ``canvas_get`` marks, the events it listed."""
+        """Raise ``seen_event_seq`` to ``through_seq`` (never lower it, never past the last event), and on over the
+        events after it that were read ahead: what ``canvas_get`` marks, the events it listed.
+        """
         await self._mark(
             session_id,
             lambda row: _settle(row, max(row.seen_event_seq, min(through_seq, row.event_seq)), set(row.seen_ahead)),
@@ -404,10 +407,10 @@ class CanvasService:
         )
 
     async def mark_events_seen(self, session_id: str, seqs: Sequence[int]) -> None:
-        """Mark the events ``seqs`` read, and no other (audit G8-07): what a ``canvas_wait`` hands the agent.
+        """Mark the events ``seqs`` read, and no other: what a ``canvas_wait`` hands the agent.
 
-        An event before them that the agent has not read stays unread, so ``canvas_get`` and the next wait still show it; the ones read
-        past it wait in ``seen_ahead`` until the gap is read and the pointer moves over them.
+        An event before them that the agent has not read stays unread, so ``canvas_get`` and the next wait still show
+        it; the ones read past it wait in ``seen_ahead`` until the gap is read and the pointer moves over them.
         """
         wanted = {seq for seq in seqs if isinstance(seq, int) and not isinstance(seq, bool)}
         if wanted:
@@ -418,9 +421,11 @@ class CanvasService:
     async def _mark(
         self, session_id: str, settle: Callable[[SessionCanvas], tuple[int, list[int]]], what: str,
     ) -> None:
-        """One fenced patch of the read marks (``seen_event_seq``, ``seen_ahead``) to where ``settle`` puts them, and no other field, so
-        a click that lands meanwhile is never written over. Every such write moves ``seen_version`` and is fenced on it, so two readers
-        that mark from the same read never lose each other's marks: the one the fence rejects reads again."""
+        """One fenced patch of the read marks (``seen_event_seq``, ``seen_ahead``) to where ``settle`` puts them, and no
+        other field, so a click that lands meanwhile is never written over. Every write moves ``seen_version`` and is
+        fenced on it, so two readers that mark from the same read never lose each other's marks: the one the fence
+        rejects reads again.
+        """
         store = self._store()
         for _ in range(_ATTEMPTS):
             row = await store.get(session_id)
@@ -457,17 +462,18 @@ class CanvasService:
     ) -> ApplyOutcome:
         """Apply ``statements`` as one atomic batch and write the result.
 
-        Raises ``CanvasRevConflict`` when ``base_rev`` is given and is not the canvas's rev, ``CanvasApplyRefused`` when the batch
-        has errors (nothing is written, recorded or announced), and ``ConflictError`` when other writers kept getting in first.
-        Every accepted batch moves ``rev`` by one, whether or not it changed anything (the outcome's ``changed`` says).
+        Raises ``CanvasRevConflict`` when ``base_rev`` is given and is not the canvas's rev, ``CanvasApplyRefused`` when
+        the batch has errors (nothing is written, recorded or announced), and ``ConflictError`` when other writers kept
+        getting in first. Every accepted batch moves ``rev`` by one, whether or not it changed anything.
         """
         statements = list(statements)
         store = self._store()
         script_check = self._batch_script_check()
-        # The V8 work of the batch runs HERE, before the fenced attempts (audit G8-01, and the lead's ruling on G8-04): a first pass
-        # against the canvas as it is now checks every distinct Html body that survives the batch, on one engine, into the batch's
-        # memo. Each attempt then reads the row again, so no attempt holds V8 work between its read and its fenced write, and an event
-        # that lands meanwhile costs a retry only the pure-Python apply. The pass's verdict is reused while the row has not moved.
+        # The V8 work of the batch runs HERE, before the fenced attempts: a first pass against the canvas as it is now
+        # checks every distinct Html body that survives the batch, on one engine, into the batch's memo. Each attempt
+        # then reads the row again, so no attempt holds V8 work between its read and its fenced write, and an event that
+        # lands meanwhile costs a retry only the pure-Python apply. The pass's verdict is reused while the row has not
+        # moved.
         prepared = await self._judge(store, session_id, statements, unit=unit, base_rev=base_rev, script_check=script_check)
         for _ in range(_ATTEMPTS):
             judged = await self._judge(
@@ -501,8 +507,8 @@ class CanvasService:
     ) -> "_Judged":
         """Read the row and judge the batch against it. Raises ``CanvasRevConflict`` for a stale ``base_rev``.
 
-        ``reuse`` is an earlier verdict: it is returned with the fresh row when that row is the one it judged (every write moves
-        ``rev`` or ``event_seq`` and stamps ``updated_at``) under the same limits, so the batch is not applied twice for nothing.
+        ``reuse`` is an earlier verdict: it is returned with the fresh row when that row is the one it judged (every
+        write moves ``rev`` or ``event_seq``) under the same limits, so the batch is not applied twice for nothing.
         """
         row = await store.get(session_id)
         rev = row.rev if row is not None else 0
@@ -520,8 +526,8 @@ class CanvasService:
     def _batch_script_check(self) -> Callable[[str], list[str]] | None:
         """The service's script check, memoized for ONE batch: a body is checked once however often the batch is judged.
 
-        A check that has a ``many`` (``check_html_scripts`` does) gets the batch's unchecked bodies in one call, so they share one V8
-        engine; the memo keeps that ``many`` for ``apply_batch`` to find.
+        A check with a ``many`` (``check_html_scripts`` does) gets the batch's unchecked bodies in one call, so they
+        share one V8 engine; the memo keeps that ``many`` for ``apply_batch`` to find.
         """
         base = self._script_check
         if base is None:
@@ -572,9 +578,9 @@ class CanvasService:
     ) -> SessionCanvas | None:
         """The one write of a batch: ``create`` for a session's first, else a patch fenced on ``rev`` and ``value_seq``.
 
-        Not on ``event_seq``: an event that wrote no value since the read touched nothing this patch writes, so it does not fail the
-        batch (the module docstring). ``None`` means the fence rejected it (or another writer created the row first, or the row was
-        deleted): read again.
+        Not on ``event_seq``: an event that wrote no value since the read touched nothing this patch writes, so it does
+        not fail the batch. ``None`` means the fence rejected it (or another writer created the row first, or the row
+        was deleted): read again.
         """
         now = self._now()
         if row is None:
@@ -650,14 +656,14 @@ class CanvasService:
         await publish_canvas_frame(self._bus.publish, session_id=session_id, rev=written.rev, event_seq=written.event_seq)
 
     async def _end_parked_wait_that_can_no_longer_end(self, session_id: str, written: SessionCanvas) -> None:
-        """A parked ``canvas_wait`` that this write has made unanswerable (stop-waiting, Task 1): wake it at once.
+        """A parked ``canvas_wait`` that this write has made unanswerable: wake it at once.
 
-        The session's parked entries are judged against the state the write left (``canvas_wait_blocker``; a batch that disables and
-        re-enables in one leaves nothing to wake). On a blocker the row is flipped to resumable holding the unanswerable payload, and
-        the payload is published on the wait's event key through the same wake the cancel route makes: the durable flip first, so the
-        wake is not lost when the bus listener is down (the flip is guarded on the park it read, so a wait that has already ended keeps
-        its own decision), then the session.wake event and the bus publish. Best effort and alone, like the announcements: a wake that
-        could not be made is logged, and the wait keeps its timeout.
+        The session's parked entries are judged against the state the write left (``canvas_wait_blocker``; a batch that
+        disables and re-enables in one leaves nothing to wake). On a blocker the row is flipped to resumable holding the
+        unanswerable payload, and the payload is published on the wait's event key through the same wake the cancel
+        route makes: the durable flip first, so the wake is not lost when the bus listener is down (the flip is guarded
+        on the park it read, so a wait that has already ended keeps its own decision), then the session.wake event and
+        the bus publish. Best effort and alone: a wake that could not be made is logged, and the wait keeps its timeout.
         """
         sessions = self._sp.get_storage(WorkspaceSession)
         sess = await sessions.get(session_id)
@@ -672,8 +678,8 @@ class CanvasService:
             if blocker is None:
                 continue
             code, ids = blocker
-            # The wake names the park and the entry it read (as a cancel of a non-gate yield does): a redelivery after the session
-            # re-parked under the same key names an earlier park and a gone subscription, and is refused.
+            # The wake names the park and entry it read (as a cancel of a non-gate yield does): a redelivery after
+            # re-park under the same key names an earlier park and a gone subscription, and is refused.
             payload = with_wake_entry(
                 with_wake_park({"unanswerable": {"reason": code, "ids": ids}}, sess.parked_at), entry_id_of(meta),
             )
@@ -703,15 +709,15 @@ class CanvasService:
     ) -> CanvasEvent | None:
         """Validate a user's interaction, write it to the canvas and announce it.
 
-        The server decides everything that matters: the element must exist and be available, the kind must be one it sends, the
-        value must fit, a waking event must be within the per-minute limit and any other event within
-        :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE`, and the label comes from the element, never from the caller.
-        Raises ``CanvasEventRefused`` (nothing is written) or ``ConflictError`` (other writers kept getting in first). A
-        ``client_event_id`` among the canvas's last :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS` returns that event unchanged (or
-        ``None`` when the ring no longer holds it): a retried POST records once.
+        The server decides everything that matters: the element must exist and be available, the kind must be one it
+        sends, the value must fit, a waking event must be within the per-minute limit and any other event within
+        :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE`, and the label comes from the element, never from the
+        caller. Raises ``CanvasEventRefused`` (nothing is written) or ``ConflictError`` (other writers kept getting in
+        first). A ``client_event_id`` among the canvas's last :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS` returns
+        that event unchanged (or ``None`` when the ring no longer holds it): a retried POST records once.
 
-        A ``change`` or ``set_value`` that sets a different value moves ``rev``; a click, an emit, an audio event or a link open
-        moves only ``event_seq``. The fields a kind does not use (a ``value`` sent with a click) are dropped, not stored.
+        A ``change`` or ``set_value`` that sets a different value moves ``rev``; a click, an emit, an audio event or a
+        link open moves only ``event_seq``. The fields a kind does not use are dropped, not stored.
         """
         recorded = await self.record_event_or_repeat(
             session_id=session_id, workspace_id=workspace_id, element=element, kind=kind, by=by, value=value, name=name, data=data,
@@ -736,9 +742,10 @@ class CanvasService:
         """:meth:`record_event`, and whether THIS call recorded the event (:class:`RecordedEvent`).
 
         A retried POST is recognised by its ``client_event_id`` among the canvas's last
-        :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS`, kept apart from the event ring, so a short ring (``max_events``) that has
-        dropped the event does not turn the retry into a second event; a row written before the keys were kept is still answered from the
-        ring. Nothing is written for a repeat."""
+        :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS`, kept apart from the event ring, so a short ring
+        (``max_events``) that has dropped the event does not turn the retry into a second event. Nothing is written for
+        a repeat.
+        """
         store = self._store()
         for _ in range(_ATTEMPTS):
             row = await store.get(session_id)
@@ -796,9 +803,8 @@ class CanvasService:
     def _values_after(
         row: SessionCanvas, element: str, kind: str, accepted: _Accepted,
     ) -> tuple[dict[str, Any], dict[str, str], bool]:
-        """The ``values`` and ``value_set_by`` the event leaves, and whether they changed what the canvas shows (a rev bump).
-
-        Returns ``row.values`` itself (the same object) when the event sets nothing.
+        """The ``values`` and ``value_set_by`` the event leaves, and whether they changed what the canvas shows (a rev
+        bump). Returns ``row.values`` itself when the event sets nothing.
         """
         values, set_by = row.values, row.value_set_by
         if kind in _VALUE_CHANGING:

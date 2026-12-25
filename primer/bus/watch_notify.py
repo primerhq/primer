@@ -1,25 +1,13 @@
 """Deterministic wake-on-write for ``watch_files`` parks.
 
-When a workspace file is mutated through the REST API (rather than by an
-agent process inside the workspace), there is no guarantee an inotify
-side-effect will fire promptly — the API may be writing to a backend whose
-filesystem events the host watcher cannot observe, or the write may race
-the watcher's scan window. This module closes that gap: it lets the write
-endpoint *explicitly* wake any ``watch_files``-parked session in the same
+A REST write (not an agent inside the workspace) may not fire an inotify side-effect the host watcher observes, or may
+race its scan window. This module lets the write endpoint explicitly wake any ``watch_files``-parked session in the
 workspace whose watched paths match the written path.
 
-It reuses the existing resume path end-to-end:
-
-* the same parked-session query the :class:`~primer.bus.watcher.WatcherManager`
-  uses (:func:`~primer.bus.watcher._find_active_watch_parks`), and
-* the same change-payload shape the inotify watcher publishes
-  (``{"changes": [{"path", "event_type", "mtime_after"}]}``) to the park's
-  ``parked_event_key``,
-
-so the published event flows through the unchanged
-:class:`~primer.bus.listener.YieldEventListener`, flipping the park
-``parked -> resumable`` exactly as an inotify-driven change would. inotify
-stays as the backstop; this just makes a Studio edit deterministic.
+It reuses the resume path end-to-end: the same parked-session query the :class:`~primer.bus.watcher.WatcherManager`
+uses, and the same change-payload shape the inotify watcher publishes, to the park's ``parked_event_key``. The unchanged
+:class:`~primer.bus.listener.YieldEventListener` flips the park to resumable; inotify stays the backstop and this makes
+a Studio edit deterministic.
 """
 
 from __future__ import annotations
@@ -48,14 +36,8 @@ def _normalise(path: str) -> str:
 def path_matches_watch(path: str, watched: str) -> bool:
     """Does ``path`` (workspace-relative) fall under the watched spec?
 
-    ``watched`` may be:
-
-    * an exact file (``src/app.py``),
-    * a glob (``src/*.py``, ``**/*.ts``), or
-    * a directory (``src``) — which matches anything beneath it, mirroring
-      how the inotify probe watches a directory recursively.
-
-    Matching is workspace-relative and POSIX-flavoured.
+    ``watched`` is an exact file, a glob (``src/*.py``, ``**/*.ts``) or a directory (``src``), which matches anything
+    beneath it. Matching is workspace-relative and POSIX-flavoured.
     """
     p = _normalise(path)
     w = _normalise(watched)
@@ -70,18 +52,15 @@ def path_matches_watch(path: str, watched: str) -> bool:
         if fnmatch(p, w):
             return True
     else:
-        # Segment-aware glob: ``src/*.py`` matches ``src/app.py`` but NOT
-        # ``src/sub/app.py``. PurePosixPath.match keeps ``*`` inside a
-        # single path segment (unlike fnmatch).
+        # Segment-aware glob: ``src/*.py`` matches ``src/app.py`` but not ``src/sub/app.py``; PurePosixPath.match keeps
+        # ``*`` in one segment.
         try:
             if PurePosixPath(p).match(w):
                 return True
         except ValueError:
             pass
-    # Directory watch: ``src`` matches ``src/anything`` (any depth). Only
-    # applies when the watched spec carries no glob metacharacters — a
-    # glob like ``src/*`` is handled above and must NOT also match nested
-    # files it doesn't literally cover.
+    # Directory watch (no glob metacharacters): ``src`` matches ``src/anything`` at any depth. A glob like ``src/*`` is
+    # handled above.
     if not any(ch in w for ch in "*?["):
         if p.startswith(w + "/"):
             return True
@@ -110,26 +89,17 @@ async def wake_watch_files_on_write(
     event_bus: EventBus,
     event_type: str = "modified",
 ) -> int:
-    """Wake every ``watch_files``-parked session in ``workspace_id`` whose
-    watched paths match the just-changed ``path`` (``event_type``: what happened to it).
+    """Wake every ``watch_files``-parked session in ``workspace_id`` whose watched paths match the just-changed
+    ``path``.
 
-    Queries the scheduler for active ``watch:*`` parks (the same query the
-    :class:`~primer.bus.watcher.WatcherManager` uses), filters to this
-    workspace, glob-matches ``path`` against each park's watched ``paths``,
-    and on a match publishes the inotify-shaped change payload to the
-    park's ``parked_event_key``. The unchanged
-    :class:`~primer.bus.listener.YieldEventListener` does the
-    ``parked -> resumable`` flip.
-
-    Returns the number of parks woken (for tests / logging). Never raises
-    on a per-park publish failure beyond what the bus itself surfaces; the
-    caller is expected to treat the whole call as best-effort.
+    Queries the scheduler for active ``watch:*`` parks, filters to this workspace, glob-matches ``path`` against each
+    park's watched ``paths``, and on a match publishes the inotify-shaped change payload to the park's key; the
+    :class:`~primer.bus.listener.YieldEventListener` flips the row. Returns the number of parks woken. Best-effort: a
+    per-park failure only surfaces as the bus itself reports.
     """
     parks = await _find_active_watch_parks(scheduler)
-    # A detached watch_files call stores a WAIT, not a park: the write
-    # wakes its paths too, on the same publish path (non-blocking waits,
-    # Task 3; the listener's key hook fires the wait). The scheduler only
-    # carries the storage provider, as _iter_parks reads it.
+    # A detached watch_files call stores a WAIT, not a park: the write wakes its paths too, on the same publish path.
+    # The scheduler carries the storage provider, as _iter_parks reads it.
     storage = getattr(scheduler, "_storage", None)
     if storage is not None:
         from primer.session.waits import find_waits
@@ -164,9 +134,10 @@ async def wake_watchers_best_effort(
     event_bus,
     event_type: str = "modified",
 ) -> None:
-    """:func:`wake_watch_files_on_write` for a door that has already changed the file: never raises (a wake failure must not fail the write that
-    happened) and does nothing without a scheduler and a bus (a toolset or app built without them). Every door that changes workspace files
-    calls this: the REST write, delete, move and mkdir routes and the MCP write and delete tools (review of workspaces, W55h)."""
+    """:func:`wake_watch_files_on_write` for a door that has already changed the file: never raises (a wake failure must
+    not fail the write) and does nothing without a scheduler and a bus. Every door that changes workspace files calls
+    this: the REST write, delete, move and mkdir routes and the MCP write and delete tools.
+    """
     if scheduler is None or event_bus is None:
         return
     try:

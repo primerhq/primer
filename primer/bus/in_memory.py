@@ -1,13 +1,7 @@
-"""In-process event bus backed by asyncio queues.
+"""In-process event bus backed by asyncio queues, for tests and single-process dev mode.
 
-Used by unit tests and single-process dev mode. Subscribers each get
-their own queue (broadcast semantics) so multiple consumers can
-observe the same event independently — matches the postgres
-LISTEN/NOTIFY behaviour where every listener on a channel sees every
-NOTIFY.
-
-Not safe across processes. The production app uses
-:class:`primer.bus.postgres.PostgresEventBus`.
+Each subscriber gets its own queue, so every consumer sees every event (broadcast, like postgres LISTEN/NOTIFY). Not
+safe across processes; production uses :class:`primer.bus.postgres.PostgresEventBus`.
 """
 
 from __future__ import annotations
@@ -115,8 +109,8 @@ class InMemoryEventBus(EventBus):
     ) -> _InMemorySubscription:
         if self._closed:
             raise RuntimeError("subscribe on closed InMemoryEventBus")
-        # The in-memory bus has no droppable transport, so it never reconnects. A bounded queue that overflowed IS a loss though: ``on_reconnect``
-        # is called (from the consumer's read) when events were dropped, the same signal a reconnect gives.
+        # No droppable transport, so no real reconnects; but an overflowing queue IS a loss, and ``on_reconnect`` is the
+        # signal for it.
         sub = _InMemorySubscription(
             self, key=key, prefix=prefix, suffix=suffix, coalesce=coalesce, maxsize=self._queue_maxsize, on_loss=on_reconnect,
         )

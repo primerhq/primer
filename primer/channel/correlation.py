@@ -28,8 +28,8 @@ logger = logging.getLogger(__name__)
 _TABLE = "channelcorrelation"
 _UNIQUE_INDEX = "channelcorrelation_channel_anchor_uniq"
 
-#: Storage providers (one database and schema each) whose unique index this process has ensured. Module-level, not
-#: per store: a store is built per event and per post, and every CREATE INDEX IF NOT EXISTS takes a table lock (W40).
+#: Storage providers (one database and schema each) whose unique index this process has ensured. Module-level, not per
+#: store: a store is built per event and per post, and every CREATE INDEX IF NOT EXISTS takes a table lock.
 _INDEX_ENSURED: "weakref.WeakSet[object]" = weakref.WeakSet()
 
 

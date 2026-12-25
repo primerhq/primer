@@ -1,9 +1,7 @@
 """The element catalog: the eleven element types, their signatures and argument rules.
 
-The table is research report d.4 plus the plan's builder bounds (Pivot P5, Task 2).
-This module only describes elements and judges one argument at a time
-(:func:`validate_arg`); building elements from statements and judging a whole
-batch live in ``primer.canvas.state``. Pure: no I/O.
+This module only describes elements and judges one argument at a time (:func:`validate_arg`); building elements from
+statements and judging a whole batch live in ``primer.canvas.state``. Pure: no I/O.
 """
 
 from __future__ import annotations
@@ -44,10 +42,8 @@ _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 class Param:
     """One argument of an element.
 
-    ``kind`` is one of children, string, text, number, bool, enum, options, value,
-    src, href, html. ``lo`` and ``hi`` bound a string's length, a number, or the
-    number of options. ``default`` is what an omitted argument means; the stored
-    form leaves a default out.
+    ``kind`` is one of children, string, text, number, bool, enum, options, value, src, href, html. ``lo`` and ``hi``
+    bound a string's length, a number, or the number of options. ``default`` is what an omitted argument means.
     """
 
     name: str
@@ -178,10 +174,8 @@ def all_params(spec: ElementSpec) -> tuple[Param, ...]:
 
 
 def has_unstorable_char(value: Any, _depth: int = 0) -> bool:
-    """Whether a string inside ``value`` holds a NUL or a lone surrogate.
-
-    Neither can be stored (Postgres JSONB refuses NUL; a lone surrogate cannot be
-    written as UTF-8), so a canvas never accepts them.
+    """Whether a string inside ``value`` holds a NUL or a lone surrogate. Neither can be stored (Postgres JSONB refuses
+    NUL; a lone surrogate is not valid UTF-8), so a canvas never accepts them.
     """
     if isinstance(value, str):
         return _UNSTORABLE.search(value) is not None
@@ -329,8 +323,8 @@ def validate_arg(type_name: str, param: Param, value: Any, *, max_html_bytes: in
             return f"{name} is {len(value)} characters; the limit is {_num(param.hi)}"
         return None
     if kind == "number":
-        # Only a float can be NaN or infinite, and math.isfinite() raises OverflowError for an int too big for a
-        # float. An int goes straight to the bounds, which compare exactly whatever its size.
+        # Only a float can be NaN or infinite, and math.isfinite() raises OverflowError for an int too big for a float.
+        # An int goes straight to the bounds.
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))

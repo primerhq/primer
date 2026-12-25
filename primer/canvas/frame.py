@@ -1,21 +1,21 @@
-"""The canvas frame shell and its headers (pivot P5, Task 13; design 8.6, plan Decisions 10 and 11).
+"""The canvas frame shell and its headers.
 
-The console never puts canvas content into its own DOM: it mounts ``<iframe src="/canvas/frame?v=<version>" sandbox="allow-scripts
-allow-forms">``, a static page served outside ``/v1`` with its own policy. The page is ``ui/canvas/frame.html`` with the frame's CSS and
-the trusted renderer inlined into it, and the Html bootstrap as a JavaScript string (``window.CV_BOOTSTRAP``, Task 17: the renderer
-writes it into each Html element's srcdoc, it never runs in the shell), so the shell loads nothing from anywhere, and its version is the
-first 16 hex characters of the page's sha256: a console that names the current version gets a page cached for a year, any other ``v``
-gets one that is never cached.
+The console never puts canvas content into its own DOM: it mounts ``<iframe src="/canvas/frame?v=<version>"
+sandbox="allow-scripts allow-forms">``, a static page served outside ``/v1`` with its own policy. The page is
+``ui/canvas/frame.html`` with the frame's CSS and the trusted renderer inlined, and the Html bootstrap as a JavaScript
+string (``window.CV_BOOTSTRAP``, which the renderer writes into each Html element's srcdoc, never the shell), so the
+shell loads nothing from anywhere. Its version is the first 16 hex characters of the page's sha256: a console that names
+the current version gets a page cached for a year, any other ``v`` gets one that is never cached.
 
-**The CSP header is the canvas's only script control (audit G8-06; the lead's ruling 5 on S6).** The Html script check
-(``primer.canvas.html_check``) is an early warning for the agent, never a gate. The header sandboxes the frame without its origin
-(``sandbox allow-scripts allow-forms``: an opaque origin, no cookies, no storage of the console's), allows scripts only inline and from
-the four CDNs of :data:`~primer.canvas.html_check.SCRIPT_HOSTS`, and connects nowhere. Every Html element is a ``srcdoc`` frame of this
-page, and an ``about:srcdoc`` document inherits the policy container of the document that made it, so the header binds every Html frame
-too. Each Html frame may only add its own, stricter media policy (Decision 10): the renderer's ``CV.metaCsp`` names only ``img-src``,
-``media-src`` and ``font-src``, each a subset of the header's, and a second policy is enforced alongside the first, never instead of it
-(``tests/ui/test_canvas_static_guards.py`` pins the subset). The shell itself carries no second policy, nonce or hash, and no file of the
-frame makes a frame from a ``data:`` or ``blob:`` URL (``tests/canvas/test_frame.py`` scans every file of :data:`FRAME_ASSETS`).
+**The CSP header is the canvas's only script control.** The Html script check (``primer.canvas.html_check``) is an early
+warning for the agent, never a gate. The header sandboxes the frame without its origin (an opaque origin, no cookies, no
+storage of the console's), allows scripts only inline and from the four CDNs of
+:data:`~primer.canvas.html_check.SCRIPT_HOSTS`, and connects nowhere. Every Html element is a ``srcdoc`` frame of this
+page, and an ``about:srcdoc`` document inherits the policy container of the document that made it, so the header binds
+every Html frame too. Each Html frame may only add its own, stricter media policy: the renderer's ``CV.metaCsp`` names
+only ``img-src``, ``media-src`` and ``font-src``, each a subset of the header's, and a second policy is enforced
+alongside the first, never instead of it. The shell itself carries no second policy, nonce or hash, and no file of the
+frame makes a frame from a ``data:`` or ``blob:`` URL.
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ from pathlib import Path
 
 from primer.canvas.html_check import SCRIPT_HOSTS
 
-#: Every file of the frame, under ``ui/canvas/``: the template and what it inlines. A file added there is added here, so the scan of
-#: ``tests/canvas/test_frame.py`` reads it (``html-bootstrap.js`` is Task 17's).
+#: Every file of the frame, under ``ui/canvas/``: the template and what it inlines. A file added there is added here, so
+#: the scan of ``tests/canvas/test_frame.py`` reads it.
 FRAME_ASSETS: tuple[str, ...] = ("frame.html", "frame.css", "renderer.js", "html-bootstrap.js")
 
 #: ``placeholder in frame.html -> the file inlined there``. A placeholder the template must carry.
@@ -39,8 +39,8 @@ _AS_STRING = (("/*__CANVAS_HTML_BOOTSTRAP__*/", "html-bootstrap.js", "CV_BOOTSTR
 
 _SCRIPT_SOURCES = " ".join(f"https://{host}" for host in SCRIPT_HOSTS)
 
-#: A Host header that names a host: a DNS name or an IPv4 address, or a bracketed IPv6 address, with an optional port. Anything else
-#: (a space, a ``;``) would write into the policy, so it adds no origin.
+#: A Host header that names a host: a DNS name, an IPv4 address, or a bracketed IPv6 address, with an optional port.
+#: Anything else (a space, a ``;``) would write into the policy, so it adds no origin.
 _HOST_RE = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?")
 
 CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
@@ -70,15 +70,17 @@ def _stamp(canvas_dir: Path) -> tuple[tuple[str, int, int], ...]:
 
 
 def js_string(source: str) -> str:
-    """``source`` as a JavaScript string literal that is safe inside a ``<script>`` element: JSON (every character outside ASCII escaped,
-    U+2028 and U+2029 included) with each ``<`` written ``\\u003c``, so the literal can never close its element or open a comment."""
+    """``source`` as a JavaScript string literal safe inside a ``<script>`` element: JSON (every non-ASCII character
+    escaped, U+2028 and U+2029 included) with each ``<`` written ``\\u003c``, so the literal can never close its
+    element.
+    """
     return json.dumps(source, ensure_ascii=True).replace("<", "\\u003c")
 
 
 def build_frame_shell(ui_dir: Path) -> FrameShell:
     """The frame shell of ``ui_dir`` (the console's ``ui/``), built once per set of files and cached per path.
 
-    Raises ``ValueError`` when ``ui/canvas/frame.html`` lacks a placeholder it must carry, and ``OSError`` when a file is missing.
+    Raises ``ValueError`` when ``ui/canvas/frame.html`` lacks a placeholder, and ``OSError`` when a file is missing.
     """
     canvas_dir = Path(ui_dir) / "canvas"
     key = canvas_dir.resolve()
@@ -122,8 +124,9 @@ def frame_csp(*, own_origin: str | None) -> str:
 
 
 def frame_headers(*, version_ok: bool, own_origin: str | None) -> dict[str, str]:
-    """The frame response's headers: its policy, framed only by the console's origin, no referrer, no sniffing, and cached for a year
-    only when the request named the current version."""
+    """The frame response's headers: its policy, framed only by the console's origin, no referrer, no sniffing, cached
+    for a year only when the request named the current version.
+    """
     return {
         "Content-Security-Policy": frame_csp(own_origin=own_origin),
         "X-Frame-Options": "SAMEORIGIN",

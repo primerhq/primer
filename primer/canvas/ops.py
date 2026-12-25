@@ -1,9 +1,8 @@
 """JSON ops: the alternative input to Canvas Lang, and the normalized form records keep.
 
-An agent may send ``ops`` instead of ``source``: a list of the five operations
-below. They become the same statements the parser produces, so the same rules
-judge them (only the error unit changes, to "op N"). ``statements_to_ops`` goes
-the other way and gives the normalized ops a ``canvas_op`` record stores. Pure.
+An agent may send ``ops`` instead of ``source``: a list of the five operations below. They become the same statements
+the parser produces, so the same rules judge them (only the error unit changes). ``statements_to_ops`` goes the other
+way and gives the normalized ops a ``canvas_op`` record stores. Pure.
 """
 
 from __future__ import annotations
@@ -35,8 +34,8 @@ from primer.canvas.state import normalize_assign
 
 #: The most characters of Canvas Lang source one batch may hold.
 MAX_SOURCE_CHARS = 600_000
-#: The most characters of compact JSON the ops of one batch may hold: the same bound as the source, so the two inputs of a batch are
-#: capped alike (a canvas holds at most 512 KiB, and the batch validator judges what is left after this).
+#: The most characters of compact JSON the ops of one batch may hold: the same bound as the source, so the two inputs of
+#: a batch are capped alike (a canvas holds at most 512 KiB).
 MAX_OPS_CHARS = 600_000
 
 
@@ -99,11 +98,11 @@ _MAX_PROBLEMS_PER_OP = 3
 
 
 def ensure_ops_fit(raw: Any) -> Any:
-    """A ``mode="before"`` validator for a field of ops: refuse a list that holds more than ``MAX_BATCH_STATEMENTS`` ops or
-    ``MAX_OPS_CHARS`` characters of compact JSON.
+    """A ``mode="before"`` validator for a field of ops: refuse a list that holds more than ``MAX_BATCH_STATEMENTS`` ops
+    or ``MAX_OPS_CHARS`` characters of compact JSON.
 
-    It runs on the raw value, before pydantic builds a model for each op, so an oversized batch costs one serialisation and nothing more.
-    ``source`` is capped the same way (``MAX_BATCH_STATEMENTS`` and ``MAX_SOURCE_CHARS``). ``None`` passes: the field is optional.
+    It runs on the raw value, before pydantic builds a model for each op, so an oversized batch costs one serialisation
+    and nothing more. ``source`` is capped the same way. ``None`` passes: the field is optional.
     """
     if raw is None:
         return raw
@@ -134,11 +133,12 @@ def _op_problem(error: Any) -> str:
 
 
 def ops_errors(exc: ValidationError) -> list[LangError] | None:
-    """The malformed ops behind ``exc`` as one error each (``unit="op"``, op numbers from 1), or ``None`` when some error is not about one op.
+    """The malformed ops behind ``exc`` as one error each (``unit="op"``, op numbers from 1), or ``None`` when some
+    error is not about one op.
 
-    ``exc`` comes from validating a model with ``ops: list[CanvasOp]``. Each error names its op, says what is wrong with it (the first
-    three problems) and carries ``OP_SHAPES`` as the expected form, like a Canvas Lang line that names its signature. At most
-    ``MAX_ERRORS`` ops are listed, then the rest are counted. The messages echo no input: pydantic's own text is replaced where it would.
+    ``exc`` comes from validating a model with ``ops: list[CanvasOp]``. Each error names its op, says what is wrong with
+    it (the first three problems) and carries ``OP_SHAPES`` as the expected form. At most ``MAX_ERRORS`` ops are listed,
+    then the rest are counted. The messages echo no input: pydantic's own text is replaced where it would.
     """
     problems: dict[int, list[str]] = {}
     for error in exc.errors():
@@ -172,10 +172,8 @@ def _refs_if_ids(value: Any) -> Any:
 
 
 def ops_to_statements(ops: Sequence[CanvasOp]) -> list[Statement]:
-    """Op ``n`` (counting from 1) becomes a statement on line ``n``.
-
-    A ``set`` becomes an ``Assign`` whose children list is the first argument of a
-    container and whose props are named arguments.
+    """Op ``n`` becomes a statement on line ``n``. A ``set`` becomes an ``Assign`` whose children list is the first
+    argument of a container and whose props are named arguments.
     """
     statements: list[Statement] = []
     for n, op in enumerate(ops, start=1):
@@ -217,12 +215,10 @@ def _plain(value: Any) -> Any:
 def statements_to_ops(statements: Sequence[Statement]) -> list[dict[str, Any]]:
     """The normalized ops for statements that were applied (what a ``canvas_op`` record stores).
 
-    A ``set`` carries the element as the canvas keeps it: its props with the
-    defaults left out and, for a container, its children. An argument given as
-    ``...`` is left out (it changed nothing), and so is a ``prop`` op whose value
-    is ``...``: a recorded ``set`` for ``Html(..., 80)`` carries no html and cannot be
-    replayed, and replaying history is out of scope (design 8.7). Raises ValueError for
-    a statement that cannot be named (an unknown type, property or too many
+    A ``set`` carries the element as the canvas keeps it: its props with the defaults left out and, for a container, its
+    children. An argument given as ``...`` is left out (it changed nothing), and so is a ``prop`` op whose value is
+    ``...``: a recorded ``set`` for ``Html(..., 80)`` carries no html and cannot be replayed, and replaying history is
+    out of scope. Raises ValueError for a statement that cannot be named (an unknown type, property or too many
     arguments); such a batch would not have applied.
     """
     ops: list[dict[str, Any]] = []
