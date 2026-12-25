@@ -269,7 +269,7 @@ class SessionClaimAdapter(ClaimAdapter):
         # turn.
         # A round's jobs write a phase on an idle row, also between a Stop's clear and this release. The
         # transaction that takes the park takes the phase, so no job can write it again.
-        phase = ("agent_phase", "agent_phase_turn_no", "agent_phase_stamped_at") if is_tool_wait_park(sess.parked_state) else ()
+        phase = ("agent_phase", "agent_phase_turn_no", "agent_phase_stamped_at") if park_has_jobs(sess.parked_state) else ()
         written = await self._patch_owned(entity_id, sess, conn, {
             **dict.fromkeys(phase),
             "parked_status": None,
