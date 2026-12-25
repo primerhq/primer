@@ -1,6 +1,6 @@
-"""Abandoning a session's open gate (S1 P3 Task 21, amendment M15).
+"""Abandoning a session's open gate.
 
-Ported from chat's abandon chokepoint. Abandoning is one helper rather
+Abandoning is one helper rather
 than three call sites because the ordering is an invariant: the log
 must never carry an unpaired tool_use, so the synthetic rejected
 tool_result is written before the terminal that closes the turn.
@@ -107,7 +107,7 @@ class TestAbandonGate:
         assert result["payload"]["error"] is True
         # call_id/output, NOT id/result - primer/session/timeline.py's
         # TOOL_CALL pairing looks up payload["call_id"] specifically
-        # (01a05350; matches the live-turn write shape in
+        # (matches the live-turn write shape in
         # primer/session/persistence.py's _ExecutorToolResult handler).
         assert result["payload"]["call_id"] == "tc-9"
         assert "binding switched" in result["payload"]["output"]

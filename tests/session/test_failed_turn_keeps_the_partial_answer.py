@@ -1,17 +1,15 @@
-"""A model that dies mid-answer keeps the half answer the user watched stream in (found 2026-10-08 while verifying PR 480).
+"""A model that dies mid-answer keeps the half answer the user watched stream in.
 
-Text and reasoning coalesce in ``_CoalesceState`` and only become records at a tool call or at Done. A user Cancel or Stop flushed them
-(``flush_partial_output``, in ``run_one_session_turn``'s finally), but a FAILED turn never did: after a refresh the transcript showed the
-user's message and the error, and the answer that had been streaming was gone. The durable log of a scripted run was
-``user_input, llm_call, error, error, error`` with no ``assistant_token``.
+Text and reasoning coalesce in ``_CoalesceState`` and only become records at a tool call or at Done; a FAILED turn must
+flush them too, or after a refresh the transcript shows the user's message and the error with the streaming answer gone.
 
 Two failure shapes reach the log, and both are pinned:
 
-* the stream's own fatal ``Error`` event (``translate_stream_event``), which the agent loop then raises as ``TurnStreamFailure``: the
-  partial text must land BEFORE that Error record, as it does before a ``cancelled`` one;
-* an exception raised out of the stream (a timeout, a bug): ``_end_turn_failed`` flushes before it writes its own ERROR record.
+* the stream's own fatal ``Error`` event: the partial text must land BEFORE that Error record;
+* an exception raised out of the stream (a timeout, a bug): ``_end_turn_failed`` flushes before it writes its own
+  ERROR record.
 
-A lost lease is deliberately not one of them: the session may belong to another worker now, and this execution writes nothing on its way out.
+A lost lease is deliberately not one of them: the session may belong to another worker now.
 """
 
 from __future__ import annotations
@@ -52,7 +50,7 @@ def _failure() -> TurnStreamFailure:
 async def test_a_stream_error_keeps_the_text_that_streamed_before_it(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
 ) -> None:
-    """The model dies mid-answer: the stream's fatal Error event, then the loop's TurnStreamFailure (as in the agent loop)."""
+    """The model dies mid-answer: the stream's fatal Error event, then the loop's TurnStreamFailure."""
     events = [
         TextDelta(text="par", index=0), TextDelta(text="tial", index=0),
         Error(code="server_error", message="boom", fatal=True),
@@ -68,7 +66,7 @@ async def test_a_stream_error_keeps_the_text_that_streamed_before_it(
     token = next(r for r in records if r["kind"] == SessionMessageKind.ASSISTANT_TOKEN)
     assert token["payload"]["text"] == "partial"
     row = await fake_storage_provider.get_storage(WorkspaceSession).get(seeded_session.id)
-    # a transport failure of an interactive session rests it; the row still says the turn failed
+    # a transport failure of an interactive session rests it
     assert row.status == SessionStatus.WAITING and row.ended_reason is None
     assert row.last_turn_error is not None and row.last_turn_error.code == "server_error"
 
@@ -128,7 +126,7 @@ async def test_text_already_flushed_at_a_tool_call_is_not_written_twice(
 async def test_a_flush_that_fails_never_stops_the_failure_from_landing(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
 ) -> None:
-    """The partial answer is best effort: whatever happens to it, the turn still ends failed with its ERROR record."""
+    """The partial answer is best effort: whatever happens to it, the turn still ends failed."""
     def explode(*_args, **_kwargs):
         raise OSError("workspace gone")
 
@@ -146,7 +144,7 @@ async def test_a_flush_that_fails_never_stops_the_failure_from_landing(
     assert "output streamed before the failure" in " | ".join(r.getMessage() for r in caplog.records)
 
 
-# --- the translation of the stream's own Error event ---------------------------------------------------------------------------
+# --- the translation of the stream's own Error event ------------------------------------------------------------------
 
 
 def _buffered(text: str = "partial") -> _CoalesceState:
@@ -189,7 +187,7 @@ def test_a_graph_runtime_error_flushes_every_node_ahead_of_its_own_record() -> N
     assert sorted(r.payload["text"] for r in out[:2]) == ["from a", "from b"]
 
 
-# --- a node-scoped failure belongs to that node alone ----------------------------------------------------------------------------
+# --- a node-scoped failure belongs to that node alone -----------------------------------------------------------------
 
 
 class _Sink:
@@ -214,8 +212,7 @@ def _two_nodes_streaming(sink: _Sink) -> _CoalesceState:
 
 
 def test_a_node_scoped_fatal_error_flushes_only_the_failing_nodes_buffers() -> None:
-    """Review of PR 511: the first version flushed and closed EVERY node's buffers, so a healthy parallel sibling (or a fan-out branch
-    under collect or drain_then_fail) had its answer split into two records and its live view frozen by a failure that was not its own."""
+    """A flush that closes EVERY node's buffers splits a healthy parallel sibling's answer into two records."""
     sink = _Sink()
     state = _two_nodes_streaming(sink)
 
@@ -245,8 +242,8 @@ def test_the_healthy_sibling_keeps_its_answer_in_one_record_after_the_other_node
 
 
 def test_a_node_scoped_fatal_error_flushes_a_nodes_reasoning_alone_and_leaves_the_siblings_reasoning() -> None:
-    """A node that was only thinking when it failed (no answer text yet): its REASONING record lands ahead of its ERROR; a sibling's
-    reasoning and live part are left alone."""
+    """A node that was only thinking when it failed (no answer text yet): its REASONING record lands ahead of its
+    ERROR."""
     sink = _Sink()
     state = _CoalesceState()
     assert translate_stream_event(ReasoningDelta(text="a thinks", index=0), state, node_id="node-a", delta_sink=sink, turn_no=1) is None
@@ -269,7 +266,7 @@ def test_a_node_scoped_fatal_error_for_a_node_with_nothing_buffered_is_a_single_
 
 
 def test_an_unscoped_fatal_error_still_flushes_every_buffer() -> None:
-    """No node named: the agent-only path (one bucket) or a failure of the run itself, which ends every node's stream."""
+    """No node named: the agent-only path (one bucket) or a failure of the run itself."""
     sink = _Sink()
     state = _two_nodes_streaming(sink)
     out = translate_stream_event(Error(code="server_error", message="boom", fatal=True), state, delta_sink=sink, turn_no=1)
@@ -289,18 +286,18 @@ def test_the_terminal_graph_error_still_flushes_every_node_and_closes_every_live
     assert {part_id("node-a", KIND_TEXT, 1), part_id("node-b", KIND_TEXT, 1)} <= set(sink.closed)
 
 
-# --- the other exits and the nits of the same review -----------------------------------------------------------------------------
+# --- the other exits and the nits of the same review ------------------------------------------------------------------
 
 
 class _StreamsThenDies:
-    """Streams a partial answer, lets ``before_dying`` run (the test breaks the workspace there), then raises."""
+    """Streams a partial answer, lets ``before_dying`` run, then raises."""
 
     def __init__(self, before_dying) -> None:
         self._before_dying = before_dying
 
     async def invoke(self, messages, **kwargs):
-        # A tool call leaves records in the writer's buffer; by the time the model dies they are older than the writer's age flush
-        # (100 ms), so the partial answer's own append is the one that flushes, and that flush is the write that can hang.
+        # A tool call leaves records in the writer's buffer; by the time the model dies they are older than the age
+        # flush (100 ms), so the partial answer's own append is the one that flushes.
         yield TextDelta(text="first round", index=0)
         yield ToolCallStart(id="t1", name="x", index=0)
         yield ToolCallEnd(id="t1", arguments={}, index=0)
@@ -314,10 +311,8 @@ class _StreamsThenDies:
 async def test_a_workspace_that_hangs_on_the_partial_answer_is_given_up_on_within_the_bound_and_logged(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
 ) -> None:
-    """The failure path's flush is bounded like the cancel path's. While the workspace's write hangs, the partial-output step gives up
-    after ``_BEST_EFFORT_IO_TIMEOUT_S`` and says so, instead of holding the exit open behind it; once the workspace answers, the
-    failure lands (the writer finishes the batch that was in flight, so the half answer may well land too: this pins the bound and the
-    line, not the loss)."""
+    """The failure path's flush is bounded like the cancel path's: while the workspace's write hangs, the partial-output
+    step gives up after ``_BEST_EFFORT_IO_TIMEOUT_S`` instead of holding the exit open behind it."""
     monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 0.2)
     state = {"armed": False, "hung": False}
     release = asyncio.Event()
@@ -370,8 +365,8 @@ class _StreamsThenBlocks:
 async def test_a_lost_lease_writes_none_of_the_streamed_text(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
 ) -> None:
-    """The heartbeat cancels with ``preempted`` when this worker lost its lease: the session may belong to another worker now, so this
-    execution must not append the half answer on its way out (the failure and Stop exits do)."""
+    """The heartbeat cancels with ``preempted`` when this worker lost its lease: this execution must not append the
+    half answer on its way out."""
     from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
     executor = _StreamsThenBlocks()
@@ -392,8 +387,8 @@ async def test_a_lost_lease_writes_none_of_the_streamed_text(
 
 @pytest.mark.asyncio
 async def test_a_delegated_runs_fatal_error_flushes_the_runs_own_text_and_stamps_both_records_delegated() -> None:
-    """A subagent's events go through ``DelegationRecorder`` with a coalesce state of its own: its fatal Error drains THAT state ahead of
-    the Error record (both stamped ``delegated``) and cannot touch the parent turn's buffers."""
+    """A subagent's events go through ``DelegationRecorder`` with a coalesce state of its own: its fatal Error drains
+    THAT state ahead of the Error record and cannot touch the parent turn's buffers."""
     from primer.session.delegation import DelegationRecorder
 
     class _Writer:
@@ -411,13 +406,13 @@ async def test_a_delegated_runs_fatal_error_flushes_the_runs_own_text_and_stamps
     writer = _Writer()
     recorder = DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="s1", turn_no=1)
     another_run = DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="s1", turn_no=1)
-    # What a parent turn holds: a coalesce state that no recorder is handed, so no delegated Error can reach it.
+    # What a parent turn holds: a coalesce state that no recorder is handed.
     parent = _CoalesceState()
     parent.text_buffers[None] = "the parent's own words"
 
     await recorder.on_event(TextDelta(text="sub says", index=0), delegate_tool_call_id="c1")
     await another_run.on_event(TextDelta(text="a sibling run says", index=0), delegate_tool_call_id="c2")
-    # A recorder keeps a coalesce state PER RUN (keyed by the run id, else the delegating call's id: "call:<id>").
+    # A recorder keeps a coalesce state PER RUN (keyed by the run id).
     run_state = recorder._states["call:c1"]
     sibling_state = another_run._states["call:c2"]
     assert run_state is not parent and run_state is not sibling_state, "a delegated run must keep a coalesce state of its own"

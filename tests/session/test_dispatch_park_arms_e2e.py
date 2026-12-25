@@ -1,20 +1,12 @@
 """``run_one_session_turn``-level tests for dispatch.py's two
-graph-checkpoint-bearing park arms (Phase 3 stage 7a, 01a0518b, 7a gate
-verdict item 7).
+graph-checkpoint-bearing park arms.
 
-Both arms had ONLY unit-level coverage of their own helper
-(``_materialize_pending_tool_wait_rows``) or synthetic direct-exception
-tests - nothing drove them through the REAL ``run_one_session_turn``
-turn loop, so a regression in the arm's OWN wiring (e.g. deleting the
-mixed arm's ``_materialize_pending_tool_wait_rows`` call, or the
-``combined_event_keys`` fold) would leave the suite green while every
-mixed park silently stopped registering its co-pending tool_wait
-batch's claim.
+A regression in an arm's OWN wiring would leave the suite green while every mixed park silently stopped
+registering its co-pending tool_wait batch's claim.
 
-* the MIXED arm (``except YieldToWorker`` - a human gate co-pending with
-  a tool_wait batch in the SAME graph_checkpoint);
-* the PURE-GRAPH arm (``except ToolWaitPark`` with a non-None
-  ``graph_checkpoint`` - no human gate at all).
+* the MIXED arm (``except YieldToWorker`` - a human gate co-pending with a tool_wait batch in the SAME
+  graph_checkpoint);
+* the PURE-GRAPH arm (``except ToolWaitPark`` with a non-None ``graph_checkpoint``).
 """
 
 from __future__ import annotations
@@ -60,9 +52,8 @@ def _session(session_id: str) -> WorkspaceSession:
 
 @pytest.mark.asyncio
 async def test_pure_graph_arm_materializes_per_node_rows_through_real_turn_loop() -> None:
-    """except ToolWaitPark with graph_checkpoint set - the PURE-graph
-    arm. Drives _materialize_pending_tool_wait_rows via the REAL turn
-    loop rather than a direct unit call."""
+    """except ToolWaitPark with graph_checkpoint set - the PURE-graph arm. Drives
+    _materialize_pending_tool_wait_rows via the REAL turn loop."""
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -72,9 +63,8 @@ async def test_pure_graph_arm_materializes_per_node_rows_through_real_turn_loop(
 
     class _PureGraphExecutor:
         # ToolWaitPark can only ever be raised with the flag on
-        # (run_agent_turn's own routing gate) - dispatch.py's TOOL_CALL
-        # record-stash/eager-flush is gated on it (7a gate review item
-        # A), so a fake standing in for this exact scenario must say so.
+        # (run_agent_turn's own routing gate); dispatch.py's TOOL_CALL
+        # record-stash/eager-flush is gated on it.
         _tool_calls_as_claims_enabled = True
 
         async def invoke(self, messages, **kwargs):
@@ -117,26 +107,15 @@ async def test_pure_graph_arm_materializes_per_node_rows_through_real_turn_loop(
 
     assert outcome.success is True
     assert outcome.park is not None
-    # Row created via the graph_checkpoint branch (per-node breakdown),
-    # NOT the flat-field loop - if the flat loop ran instead it would
-    # use the SAME scoped id here too, so this alone doesn't
-    # discriminate.
-    # (S1b: the row id is the session-qualified form of the scoped id.)
+    # Row created via the graph_checkpoint branch (per-node breakdown), NOT the flat-field loop: if the
+    # flat loop ran instead it would use the SAME scoped id here too.
     row = await task_storage.get("s-pure-graph/x:tool:0:1")
     assert row is not None
     assert row.state == ToolCallTaskState.QUEUED
     assert row.batch_task_ids == ["s-pure-graph/x:tool:0:1"]
     assert row.scoped_call_id == "x:tool:0:1"
-    # 7a gate review (verdict R2-6): the SINGLE parked_event_key below is
-    # computed identically regardless of which branch ran (a pure
-    # function of session_id/turn_no/scoped-id, evaluated BEFORE the
-    # graph_checkpoint/flat-field branch split) - it does NOT
-    # discriminate between them, despite what this comment used to
-    # claim. The MULTI-event parked_event_keys list DOES: only the
-    # graph_checkpoint branch computes per-node wake keys via
-    # materialize_pending_tool_wait_rows (the flat-field loop leaves
-    # per_node_wake_keys empty, folding parked_event_keys to None) -
-    # assert its actual per-node content.
+    # The SINGLE parked_event_key below does NOT discriminate between the branches. The MULTI-event
+    # parked_event_keys list DOES: only the graph_checkpoint branch computes per-node wake keys.
     assert outcome.park.parked_event_key == "tool_wait:s-pure-graph:0:x"
     assert outcome.park.parked_event_keys == ["tool_wait:s-pure-graph:0:x"]
     assert deps.claim_engine.upserted == [(ClaimKind.TOOL_CALL, "s-pure-graph/x:tool:0:1")]
@@ -150,12 +129,10 @@ async def test_pure_graph_arm_materializes_per_node_rows_through_real_turn_loop(
 
 @pytest.mark.asyncio
 async def test_mixed_arm_materializes_co_pending_tool_wait_through_real_turn_loop() -> None:
-    """except YieldToWorker (a human ask_user gate) with a CO-PENDING
-    tool_wait batch riding in the SAME graph_checkpoint - the MIXED arm.
-    Deleting _materialize_pending_tool_wait_rows' call from this branch
-    would strand every mixed park's tool_wait batch with the suite
-    green (nothing else in this arm's OWN code path exercises it) -
-    this test drives that exact call through run_one_session_turn."""
+    """except YieldToWorker (a human ask_user gate) with a CO-PENDING tool_wait batch in the SAME
+    graph_checkpoint - the MIXED arm. Deleting _materialize_pending_tool_wait_rows' call from this branch
+    would strand every mixed park's tool_wait batch.
+    """
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -164,9 +141,7 @@ async def test_mixed_arm_materializes_co_pending_tool_wait_through_real_turn_loo
     await session_storage.create(session)
 
     class _MixedParkExecutor:
-        # A co-pending tool_wait batch in graph_checkpoint can only ever
-        # exist with the flag on (same reasoning as _PureGraphExecutor's
-        # own comment above).
+        # A co-pending tool_wait batch in graph_checkpoint can only exist with the flag on.
         _tool_calls_as_claims_enabled = True
 
         async def invoke(self, messages, **kwargs):
@@ -177,13 +152,8 @@ async def test_mixed_arm_materializes_co_pending_tool_wait_through_real_turn_loo
             yld = YieldToWorker(
                 Yielded(
                     tool_name="ask_user", event_key="ask_user:s-mixed:call_gate",
-                    # 7a gate review (verdict R2-7): a gate with its OWN
-                    # multi-event keys (not just the single primary one),
-                    # so combined_event_keys' union with the tool_wait
-                    # batch's wake key below is exercised for real -
-                    # membership alone ("the tool_wait key is IN the
-                    # list somewhere") doesn't prove the gate's own keys
-                    # survived the fold too.
+                    # A gate with its OWN multi-event keys (not just the single primary one), so
+                    # combined_event_keys' union with the tool_wait batch's wake key is exercised.
                     event_keys=[
                         "ask_user:s-mixed:call_gate",
                         "ask_user:s-mixed:call_gate:alt",
@@ -228,25 +198,19 @@ async def test_mixed_arm_materializes_co_pending_tool_wait_through_real_turn_loo
 
     assert outcome.success is True
     assert outcome.park is not None
-    # The co-pending tool_wait batch's row exists - proof
-    # _materialize_pending_tool_wait_rows actually ran in THIS arm, not
-    # just the pure one.
+    # The co-pending tool_wait batch's row exists: proof
+    # _materialize_pending_tool_wait_rows actually ran in THIS arm.
     row = await task_storage.get("s-mixed/x:tool:0:1")
     assert row is not None
     assert row.state == ToolCallTaskState.QUEUED
     assert deps.claim_engine.upserted == [(ClaimKind.TOOL_CALL, "s-mixed/x:tool:0:1")]
     assert deps.claim_engine.priorities[(ClaimKind.TOOL_CALL, "s-mixed/x:tool:0:1")] == 50  # CLAIM_PRIORITY_RESUME
 
-    # The gate's OWN key is still the primary parked_event_key (a human
-    # gate always addresses the park); the tool_wait batch's wake key is
-    # folded into the combined multi-event list alongside it.
+    # The gate's OWN key is still the primary parked_event_key; the tool_wait batch's wake key is folded
+    # into the combined multi-event list.
     assert outcome.park.parked_event_key == "ask_user:s-mixed:call_gate"
-    # 7a gate review (verdict R2-7): exact UNION content, not membership
-    # - proves the gate's OWN multi-event keys survive the fold intact
-    # (in their original order) alongside the tool_wait batch's wake
-    # key, matching dispatch.py's actual construction
-    # (``combined_event_keys = list(yielded.event_keys or []);
-    # combined_event_keys.extend(extra_wake_keys)``).
+    # Exact UNION content: the gate's OWN multi-event keys survive the fold intact (in their original
+    # order) alongside the tool_wait batch's wake key.
     assert outcome.park.parked_event_keys == [
         "ask_user:s-mixed:call_gate",
         "ask_user:s-mixed:call_gate:alt",
@@ -261,9 +225,8 @@ async def test_mixed_arm_materializes_co_pending_tool_wait_through_real_turn_loo
 
 @pytest.mark.asyncio
 async def test_two_graph_sessions_parking_the_same_scoped_batch_keep_separate_rows_blobs_and_leases() -> None:
-    """S1b, the GRAPH surface: every graph session mints `<node>:tool:0:1` for its first call, so two sessions parked
-    on the same storage and claim engine used to share one row and one lease (red on main: the second park adopts the
-    first's row). Each must own its row, its lease and a parked blob that names exactly its own."""
+    """The GRAPH surface: every graph session mints `<node>:tool:0:1` for its first call, so two sessions parked on
+    the same storage and claim engine must not share one row and one lease."""
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -323,11 +286,8 @@ async def test_two_graph_sessions_parking_the_same_scoped_batch_keep_separate_ro
         assert outcome.park.parked_event_key == f"tool_wait:{session_id}:0:x"
 
 
-# ---------------------------------------------------------------------------
-# A malformed scoped id at the park arms: the batch's key is dropped (ERROR plus a counter), and a park is never
-# written with no wake key at all (it would have no timeout backstop either). The one mint site never produces a
-# malformed id, so a hand-made one is given a TOOL_CALL record here to stand in for that bug.
-# ---------------------------------------------------------------------------
+# A malformed scoped id at the park arms: the batch's key is dropped (ERROR plus a counter); a park is never written
+# with no wake key at all (it would have no timeout backstop either).
 
 
 def _seed_tool_call_records(monkeypatch, *scoped_ids: str) -> None:
@@ -427,8 +387,8 @@ async def test_pure_graph_arm_with_no_parseable_batch_ends_the_turn_failed_inste
 
 @pytest.mark.asyncio
 async def test_agent_tool_wait_arm_with_a_malformed_id_ends_the_turn_failed_instead_of_parking(monkeypatch) -> None:
-    """The key is computed after the rows (row creation is unchanged, as in the graph arm), so a record missing for
-    an id still fails the turn with THAT reason first (test_tool_wait_seam_e2e pins it)."""
+    """The key is computed after the rows (row creation is unchanged), so a record missing for an id still fails the
+    turn with THAT reason first."""
     import primer.observability.metrics as metrics
 
     metrics.reset_for_test()
@@ -442,8 +402,7 @@ async def test_agent_tool_wait_arm_with_a_malformed_id_ends_the_turn_failed_inst
     row = await storage_provider.get_storage(WorkspaceSession).get("s-agent-bad")
     assert (row.status, row.ended_reason) == (SessionStatus.ENDED, "failed")
     # PINS A DECLARED RESIDUAL, not a wanted outcome: a malformed pure batch leaves its QUEUED rows and TOOL_CALL
-    # upserts behind before the turn ends failed (the key is computed after the rows). The abandon work of plan
-    # section 3.8 flips this; this assertion is expected to change then.
+    # upserts behind before the turn ends failed (the key is computed after the rows).
     assert await storage_provider.get_storage(ToolCallTask).get("s-agent-bad/x:tool:03:1") is not None
     assert metrics.tool_wait_malformed_scoped_id_total.labels("dispatch")._value.get() == 1.0
     errors = [m for m in _messages(io, "s-agent-bad") if m["kind"] == "error"]
@@ -452,7 +411,8 @@ async def test_agent_tool_wait_arm_with_a_malformed_id_ends_the_turn_failed_inst
 
 @pytest.mark.asyncio
 async def test_mixed_arm_drops_a_malformed_batchs_key_and_parks_on_the_gate(monkeypatch) -> None:
-    """The mixed park always has its human gate's key, so a malformed co-pending batch only loses its own."""
+    """The mixed park always has its human gate's key, so a malformed co-pending batch only loses its
+    own."""
     import primer.observability.metrics as metrics
 
     metrics.reset_for_test()

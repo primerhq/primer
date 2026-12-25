@@ -1,8 +1,7 @@
-"""AG-L1: a Cancel already on the row when the turn is claimed takes the normal cancelled exit.
+"""A Cancel already on the row when the turn is claimed takes the normal cancelled exit.
 
-The turn still never runs, but the exit used to write the whole row read before it (no lock, no fence) and announce
-nothing: no CANCELLED record, no ``:terminal`` key (a webhook hold waited out its cap), no ``session.ended`` and no drain,
-so a follow-up queued behind the armed turn was stranded.
+The turn still never runs, but the exit must write the row with the lifecycle lock and announce the outcome: no
+CANCELLED record and no ``session.ended`` strand a follow-up queued behind the armed turn.
 """
 
 from __future__ import annotations

@@ -1,11 +1,7 @@
 """Multi-round part_ids: every text/reasoning round of a turn streams under its own part id.
 
-A turn makes one stream round per tool round, and the coalesce buffers flush into a durable
-record at every round's end (``ToolCallEnd``) and at ``Done``. The frontend keeps live parts
-alive for the whole session, and a durable record finalizes its part (ui/foundation/
-session-store.js): round 2's deltas and record landing on round 1's already-final part id
-would be dropped by the client, and the round-2 answer would vanish from the transcript
-(production finding: "dropped Round 2+ deltas" + the part id reused across rounds).
+A durable record finalizes its part; round 2's deltas landing on round 1's already-final part
+id would be dropped by the client, and the round-2 answer would vanish from the transcript.
 
 The first round keeps the legacy, round-less part_id (``part_id(node_id, kind, turn_no)``),
 so single-round turns are byte-identical to before; every later round appends the node's

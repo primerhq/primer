@@ -1,19 +1,8 @@
 """Mid-turn steering: the source, its wiring and its guarantees.
 
-Spec docs/superpowers/specs/2026-12-09-mid-turn-steering-design.md sections
-5.2 and 5.3. ``MidTurnSteers`` reads this session's qualifying
-``PendingSessionMessage`` rows at the round boundaries of a running turn
-(the seam ``run_agent_turn`` calls, plan Task 2), writes one
-``SessionMessageKind.STEER`` record per delivery through the turn's own
-event log, raises the session row's ``peer_hops`` to a peer row's hop
-count, and deletes the delivered rows only once the turn's messages are
-durable (``_persist_turn`` committed, or the park state committed):
-at-least-once, never lost. A turn that ends without persisting leaves
-them queued, and a later turn delivers them again.
-
-asyncio_mode=auto, so async tests need no marker. The tests that drive a
-real ``WorkspaceAgentExecutor`` against a real workspace are gated on git
-(the StateRepo needs it), like tests/agent/test_workspace_executor.py.
+``MidTurnSteers`` reads this session's qualifying ``PendingSessionMessage`` rows at the round boundaries of a running
+turn, writes one ``SessionMessageKind.STEER`` record per delivery through the turn's own event log, and deletes the
+delivered rows only once the turn's messages are durable: at-least-once, never lost.
 """
 
 from __future__ import annotations
@@ -83,9 +72,7 @@ _NEEDS_GIT = pytest.mark.skipif(
 )
 
 
-# ---------------------------------------------------------------------------
 # Fakes shared by the tests
-# ---------------------------------------------------------------------------
 
 
 def _now() -> datetime:
@@ -106,7 +93,8 @@ def _pending(row_id: str = "p1", *, text: str = "hello", attribution: dict | Non
 
 
 class _Log:
-    """A recording stand-in for the turn's event-log writer: keeps every record appended."""
+    """A recording stand-in for the turn's event-log writer: keeps every record
+    appended."""
 
     def __init__(self) -> None:
         self.records: list[SessionMessageRecord] = []
@@ -122,7 +110,8 @@ def _steer_records(log: Any) -> list[SessionMessageRecord]:
 
 
 def _io_records(io: _FakeWorkspaceIO, session_id: str = "s1") -> list[dict[str, Any]]:
-    """The decoded log lines a real ``WorkspaceMessageWriter`` wrote to ``io``."""
+    """The decoded log lines a real ``WorkspaceMessageWriter`` wrote to
+    ``io``."""
     return [json.loads(ln) for ln in io.read_lines(session_id)]
 
 
@@ -130,16 +119,13 @@ def _io_steer_records(io: _FakeWorkspaceIO, session_id: str = "s1") -> list[dict
     return [r for r in _io_records(io, session_id) if r.get("kind") == SessionMessageKind.STEER.value]
 
 
-# ---------------------------------------------------------------------------
 # 1. The qualification rules
-# ---------------------------------------------------------------------------
 
 
 async def test_row_qualifies_rules() -> None:
-    # A legacy row with no attribution at all qualifies. The realized turn
-    # would run as the session's turn_person, which is the running turn's.
+    # A legacy row with no attribution at all qualifies: the realized turn runs as the session's turn_person.
     assert row_qualifies(_pending(), turn_person=ALICE, paused=False) is True
-    # The row's identity is its attribution's `by` when well formed ...
+    # The row's identity is its attribution's `by` when well formed.
     assert row_qualifies(_pending(attribution={BY_ATTRIBUTION_KEY: ALICE.model_dump(mode="json")}),
                          turn_person=ALICE, paused=False) is True
     # ... and a row from another person stays queued.
@@ -153,14 +139,12 @@ async def test_row_qualifies_rules() -> None:
                          turn_person=ALICE, paused=False) is True
     # A pause holds delivery, as it holds a wake.
     assert row_qualifies(_pending(), turn_person=ALICE, paused=True) is False
-    # A responder answer keeps its own path: a proof outside the steer domains.
+    # A responder answer keeps its own path.
     answer_proof = PendingResponderProof(starter=ALICE, domain="ask_user", accepted_at=_now(),
                                          payload_sha256="a" * 64)
     assert row_qualifies(_pending(proof=answer_proof), turn_person=ALICE, paused=False) is False
-    # A plain REST steer or an MCP steer IS what the boundary delivers: the
-    # routes stamp every plain instruction with a proof for the turn its
-    # realization would run, and the identity rule is what keeps another
-    # person's row out.
+    # A plain REST steer or an MCP steer IS what the boundary delivers: the routes stamp every plain instruction with
+    # a proof for the turn its realization would run.
     steer_proof = PendingResponderProof(starter=ALICE, domain="user_input", accepted_at=_now(),
                                         payload_sha256="a" * 64)
     assert row_qualifies(_pending(proof=steer_proof), turn_person=ALICE, paused=False) is True
@@ -177,9 +161,7 @@ async def test_row_qualifies_rules() -> None:
                          turn_person=ALICE, paused=False) is False
 
 
-# ---------------------------------------------------------------------------
-# 2. Delivery order and the foreign row (Review Focus 4)
-# ---------------------------------------------------------------------------
+# 2. Delivery order and the foreign row
 
 
 async def test_take_delivers_in_order_and_skips_foreign() -> None:
@@ -202,13 +184,11 @@ async def test_take_delivers_in_order_and_skips_foreign() -> None:
     # The foreign row keeps its place ...
     pending = world.sp.get_storage(PendingSessionMessage)
     assert (await pending.get(b.id)) is not None
-    # ... and the delivered ones are not handed out twice within the turn.
+    # ... and the delivered ones are not handed out twice.
     assert await source.take() == []
 
 
-# ---------------------------------------------------------------------------
 # 3. One STEER record per delivered row, through the turn's writer
-# ---------------------------------------------------------------------------
 
 
 async def test_take_writes_a_steer_record() -> None:
@@ -235,9 +215,7 @@ async def test_take_writes_a_steer_record() -> None:
     }
 
 
-# ---------------------------------------------------------------------------
-# 4. The peer hop count rides the delivery (spec 5.3 step 3)
-# ---------------------------------------------------------------------------
+# 4. The peer hop count rides the delivery
 
 
 async def test_peer_hops_raised() -> None:
@@ -257,13 +235,11 @@ async def test_peer_hops_raised() -> None:
     )
     delivered = await source.take()
     assert len(delivered) == 1
-    # The session row carries the row's hop count, so a reply sent later in
-    # this turn continues the chain instead of restarting it.
+    # The session row carries the row's hop count, so a reply sent later in this turn continues the chain.
     updated = await world.sessions.get("s1")
     assert updated is not None
     assert updated.peer_hops == 3
-    # A reply chain still stops at MAX_PEER_HOPS: a session at the limit is
-    # refused its next send.
+    # A reply chain still stops at MAX_PEER_HOPS: a session at the limit is refused its next send.
     await world.sessions.patch_if("s1", {"peer_hops": MAX_PEER_HOPS}, where={"peer_hops": [3]})
     at_limit = await world.sessions.get("s1")
     assert at_limit is not None
@@ -272,9 +248,7 @@ async def test_peer_hops_raised() -> None:
     assert refused.value.error_type == "hop-limit"
 
 
-# ---------------------------------------------------------------------------
 # The real-executor harness (git-gated tests below)
-# ---------------------------------------------------------------------------
 
 
 def _agent() -> Agent:
@@ -289,10 +263,8 @@ def _model() -> ResolvedModel:
 
 
 class _RoundsLLM:
-    """``tool_rounds`` rounds that call ``tool_name``, then one that answers.
-
-    ``fail_on`` makes that round's stream raise instead (a transport
-    failure with no assistant message). Records every prompt it was sent.
+    """``tool_rounds`` rounds that call ``tool_name``, then one that answers. ``fail_on`` makes that round's stream
+    raise instead. Records every prompt it was sent.
     """
 
     def __init__(self, *, tool_rounds: int = 1, tool_name: str = "loop_tool",
@@ -323,8 +295,8 @@ class _RoundsLLM:
 
 
 class _Manager:
-    """A scripted tool manager. Every call succeeds, runs ``on_call`` first,
-    or parks on the ``park_on_call``-th call with a ``YieldToWorker``."""
+    """A scripted tool manager. Every call succeeds, runs ``on_call`` first, or parks on the ``park_on_call``-th call
+    with a ``YieldToWorker``."""
 
     def __init__(self, *, on_call=None, park_on_call: int | None = None) -> None:
         self.on_call = on_call
@@ -350,8 +322,7 @@ class _Manager:
 
 
 async def _build_workspace(tmp_path: Path) -> tuple[Any, Any]:
-    """A real workspace and its session. One session is the slot every turn
-    of a test shares, as the on-disk slot does across a park and a resume."""
+    """A real workspace and its session. One session is the slot every turn of a test shares."""
     from primer.model.workspace import (
         FileMount,
         LocalWorkspaceConfig,
@@ -402,9 +373,7 @@ def _user_texts(messages: list[Message]) -> list[str]:
     return [_text(m) for m in messages if m.role == "user"]
 
 
-# ---------------------------------------------------------------------------
-# 5. Settle only after the turn persists (spec 5.3 step 4)
-# ---------------------------------------------------------------------------
+# 5. Settle only after the turn persists
 
 
 @_NEEDS_GIT
@@ -418,8 +387,8 @@ async def test_settle_after_persist_only(tmp_path: Path) -> None:
     pending = world.sp.get_storage(PendingSessionMessage)
     backend, session = await _build_workspace(tmp_path)
 
-    # Turn 1 delivers the row, then fails before it persists anything. The
-    # STEER record stays in the log as history, the row stays queued.
+    # Turn 1 delivers the row, then fails before it persists anything: the STEER record stays in the log, the row
+    # stays queued.
     io1 = _FakeWorkspaceIO()
     writer1 = WorkspaceMessageWriter(workspace_io=io1, session_id="s1")
     llm1 = _RoundsLLM(fail_on=1)
@@ -433,8 +402,7 @@ async def test_settle_after_persist_only(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         await _drain(executor1.invoke([Message(role="user", parts=[TextPart(text="start")])]))
     assert (await pending.get(queued.id)) is not None, "a failed turn leaves the row queued"
-    # The failed turn ended the on-disk slot (as invoke does on every failure);
-    # reopen it, the way the resting path does, so the next turn can run.
+    # The failed turn ended the on-disk slot; reopen it, the way the resting path does, so the next turn can run.
     await session.reopen()
 
     # Turn 2 delivers it again and persists. The history holds it once.
@@ -454,8 +422,7 @@ async def test_settle_after_persist_only(tmp_path: Path) -> None:
     assert (await pending.get(queued.id)) is None, "the persisted turn settles the row"
     assert _user_texts(await executor2._read_messages_jsonl()).count("change course") == 1, \
         "the persisted history holds each delivered row once"
-    # The failed attempt's STEER record stays in the log as history; the
-    # payload's pending_id tells the two deliveries apart.
+    # The failed attempt's STEER record stays in the log; the payload's pending_id tells the two deliveries apart.
     await writer1.flush()
     ids = [r["payload"]["pending_id"] for r in _io_steer_records(io1) + _io_steer_records(io2)]
     assert ids == [queued.id, queued.id]
@@ -463,9 +430,7 @@ async def test_settle_after_persist_only(tmp_path: Path) -> None:
     await backend.aclose()
 
 
-# ---------------------------------------------------------------------------
-# 6. Park then resume delivers once (Review Focus 1)
-# ---------------------------------------------------------------------------
+# 6. Park then resume delivers once
 
 
 @_NEEDS_GIT
@@ -479,10 +444,8 @@ async def test_park_then_resume_delivers_once(tmp_path: Path) -> None:
     pending = world.sp.get_storage(PendingSessionMessage)
     backend, session = await _build_workspace(tmp_path)
 
-    # Turn 1: round 1 delivers the row, round 2 parks on a tool wait. The
-    # park stamps the in-progress messages (the delivered row among them)
-    # onto the exception; the park boundary settles the source once the
-    # parked state carries them (what dispatch does after the park commits).
+    # Turn 1: round 1 delivers the row, round 2 parks on a tool wait. The park stamps the in-progress messages onto
+    # the exception; the park boundary settles the source once the parked state carries them.
     llm1 = _RoundsLLM(tool_rounds=2)
     executor1 = _make_executor(session, llm1, _Manager(park_on_call=2))
     source1 = MidTurnSteers(
@@ -502,9 +465,8 @@ async def test_park_then_resume_delivers_once(tmp_path: Path) -> None:
     assert (await pending.get(queued.id)) is None, \
         "the park boundary settles once the messages are durable"
 
-    # The resume step. A fresh executor (no source, like the resume
-    # coordinator's) persists the stamped messages with the parked call's
-    # result.
+    # The resume step: a fresh executor (no source, like the resume coordinator's) persists the stamped messages with
+    # the parked call's result.
     executor2 = _make_executor(session, _RoundsLLM(), _Manager())
     resume_msgs = [Message.model_validate(m) for m in stamped]
     resume_msgs.append(Message(role="tool", parts=[ToolResultPart(id="tc2", output="done later")]))
@@ -524,8 +486,8 @@ async def test_park_then_resume_delivers_once(tmp_path: Path) -> None:
     await _drain(executor3.invoke([]))
     await writer3.flush()
 
-    # The message is in the history once, the resumed turn saw it once, and
-    # its take wrote no STEER record of its own.
+    # The message is in the history once, the resumed turn saw it once, and its take wrote no STEER record of its
+    # own.
     history = await executor3._read_messages_jsonl()
     assert _user_texts(history).count("change course") == 1
     assert _user_texts(llm3.calls[0]).count("change course") == 1
@@ -535,14 +497,12 @@ async def test_park_then_resume_delivers_once(tmp_path: Path) -> None:
     await backend.aclose()
 
 
-# ---------------------------------------------------------------------------
-# 7. A graph binding gets no source (Review Focus 5)
-# ---------------------------------------------------------------------------
+# 7. A graph binding gets no source
 
 
 class _RecordingExecutor:
-    """A dispatch-level fake that records the steer source bound to it, and
-    every settle; yields a scripted turn, or parks."""
+    """A dispatch-level fake that records the steer source bound to it and every settle; yields a scripted turn, or
+    parks."""
 
     def __init__(self, *, park: Exception | None = None) -> None:
         self.bound: list[Any] = []
@@ -610,8 +570,7 @@ async def test_graph_binding_gets_no_source() -> None:
 
 
 class _TakingExecutor(_RecordingExecutor):
-    """A dispatch fake that takes what its bound steer source delivers during
-    the turn, and settles it the way the real executor does after persist."""
+    """A dispatch fake that takes what its bound steer source delivers during the turn, and settles it."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -630,11 +589,8 @@ class _TakingExecutor(_RecordingExecutor):
 
 
 async def test_dispatch_names_the_effective_turn_identity() -> None:
-    """A session created with its opening instruction (auto_start) carries no
-    ``turn_person`` yet; its first turn runs as the creator, the run
-    principal's own rule (``session_run_principal``). A queued row from that
-    person reaches the running turn and settles with it; another person's row
-    keeps its place (spec 5.2's identity rule, the journey's own case)."""
+    """A session created with its opening instruction (auto_start) carries no ``turn_person`` yet: its first turn runs
+    as the creator. A queued row from that person reaches the running turn and settles with it."""
     world = make_world()
     sp = world.sp
     io = _FakeWorkspaceIO()
@@ -659,9 +615,7 @@ async def test_dispatch_names_the_effective_turn_identity() -> None:
         "the delivered row settled; the other person's keeps its place"
 
 
-# ---------------------------------------------------------------------------
 # 8. End to end: a message queued mid-turn through the real steer route
-# ---------------------------------------------------------------------------
 
 
 @_NEEDS_GIT
@@ -672,10 +626,8 @@ async def test_end_to_end_turn_in_process(tmp_path: Path) -> None:
     row = await seed_session(world, sid="s1", turn_status="running")
     pending = world.sp.get_storage(PendingSessionMessage)
 
-    # Round 1's tool sends a message to this session through the real steer
-    # route: the delivery finds the turn open and queues the row, as every
-    # busy-session steer does. The queued row is read back while the turn
-    # still runs, before the turn settles it.
+    # Round 1's tool sends a message to this session through the real steer route: the delivery finds the turn open
+    # and queues the row.
     outcomes: list[str] = []
     captured: list[PendingSessionMessage] = []
 
@@ -723,8 +675,7 @@ async def test_end_to_end_turn_in_process(tmp_path: Path) -> None:
     roles = [m.role for m in round2]
     assert roles[-3:] == ["assistant", "tool", "user"], "the prompt ends tool round, then the steer"
 
-    # Replaying the log yields the prompt the model saw: the persisted
-    # history holds the message between the round it followed and the next.
+    # Replaying the log yields the prompt the model saw: the persisted history holds the message.
     history = await executor._read_messages_jsonl()
     assert _user_texts(history).count("change course now") == 1
     idx = next(i for i, m in enumerate(history) if m.role == "user" and _text(m) == "change course now")
@@ -740,15 +691,11 @@ async def test_end_to_end_turn_in_process(tmp_path: Path) -> None:
     await backend.aclose()
 
 
-# ---------------------------------------------------------------------------
 # 9. The dispatch wiring: the park exit settles the source
-# ---------------------------------------------------------------------------
 
 
 async def test_park_exit_settles_the_source() -> None:
-    """The park boundary is a persistence of the turn's messages (the parked
-    state carries them), so the delivered rows leave the queue there, after
-    the park commits, exactly as they do after a ``_persist_turn`` commit."""
+    """The park boundary is a persistence of the turn's messages, so the delivered rows leave the queue there."""
     world = make_world()
     sp = world.sp
     io = _FakeWorkspaceIO()
@@ -762,15 +709,12 @@ async def test_park_exit_settles_the_source() -> None:
     assert executor.settles == 1
 
 
-# ---------------------------------------------------------------------------
-# 10. A message after the turn's last round waits for the next turn (T3 review pin)
-# ---------------------------------------------------------------------------
+# 10. A message after the turn's last round waits for the next turn
 
 
 class _LateArrivalLLM:
-    """One answering round whose stream runs ``enqueue`` while it is in
-    flight: after the loop already took this round's boundary, so the row
-    lands past the turn's last delivery point."""
+    """One answering round whose stream runs ``enqueue`` while it is in flight: after the loop already took this
+    round's boundary."""
 
     def __init__(self, enqueue) -> None:
         self._enqueue = enqueue
@@ -790,10 +734,8 @@ class _LateArrivalLLM:
 
 @_NEEDS_GIT
 async def test_a_message_after_the_last_round_waits_for_the_next_turn(tmp_path: Path) -> None:
-    """The loop takes the queue at the top of every round, so a row that
-    arrives after the last round's boundary is NOT delivered in that turn.
-    It waits in the queue and the next turn delivers it (the drain wakes the
-    session with the row, whose boundary then takes it)."""
+    """The loop takes the queue at the top of every round, so a row that arrives after the last round's boundary is
+    NOT delivered in that turn."""
     world = make_world()
     row = await seed_session(world, sid="s1", turn_status="running")
     pending = world.sp.get_storage(PendingSessionMessage)
@@ -806,8 +748,8 @@ async def test_a_message_after_the_last_round_waits_for_the_next_turn(tmp_path: 
 
     backend, session = await _build_workspace(tmp_path)
 
-    # Turn 1: one answering round. The message lands while that round
-    # streams, past the boundary the loop took for it.
+    # Turn 1: one answering round. The message lands while that round streams, past the boundary the loop took for
+    # it.
     io1 = _FakeWorkspaceIO()
     writer1 = WorkspaceMessageWriter(workspace_io=io1, session_id="s1")
     executor1 = _make_executor(session, _LateArrivalLLM(_enqueue), _Manager())
@@ -820,16 +762,15 @@ async def test_a_message_after_the_last_round_waits_for_the_next_turn(tmp_path: 
     await _drain(executor1.invoke([Message(role="user", parts=[TextPart(text="start")])]))
     await writer1.flush()
 
-    # Not delivered in that turn: no STEER record, no user message in the
-    # persisted history, and the row still queued.
+    # Not delivered in that turn: no STEER record, no user message in the persisted history, and the row still
+    # queued.
     assert _io_steer_records(io1) == []
     history = await executor1._read_messages_jsonl()
     assert _user_texts(history).count("wait for me") == 0
     queued = await pending.find(None, OffsetPage(offset=0, length=10))
     assert [text_of_pending(r) for r in queued.items] == ["wait for me"]
 
-    # The next turn delivers it: its first boundary takes the row, the turn
-    # persists it and the row settles.
+    # The next turn delivers it: its first boundary takes the row, the turn persists it and the row settles.
     io2 = _FakeWorkspaceIO()
     writer2 = WorkspaceMessageWriter(workspace_io=io2, session_id="s1")
     llm2 = _RoundsLLM(tool_rounds=0)

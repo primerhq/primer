@@ -1,18 +1,11 @@
 """A failed turn's timeline names the failure.
 
-A turn that fails before writing any llm_call/tool_call record (an early
-dispatch/LLM-level failure) terminates on an ``error`` record, and the
-trace split is exactly where an operator goes to diagnose it. The node
-builder (primer/session/timeline.py's ``_tree``) used to drop every kind
-except graph_transition/llm_call/tool_call/tool_result/client_action
-(``else: continue``), so the failed turn's trace was ``children: []``.
-
-The contract pinned here: the error record writes a terminal node of
-kind ``error`` carrying the record's ``code``/``message``, placed by the
-house rules (delegated -> under the delegating call, node-attributed ->
-under its node, otherwise a root child where it lands last: it IS the
-turn's end). The fixture is the auditor's failed call-free turn
-(/var/tmp/revamp/audit/G12/probe_g12_01_failed_turn_trace.py).
+A turn that fails before writing any llm_call/tool_call record terminates on
+an ``error`` record. The contract pinned here: the error record writes a
+terminal node of kind ``error`` carrying the record's ``code``/``message``,
+placed by the house rules (delegated -> under the delegating call,
+node-attributed -> under its node, otherwise a root child where it lands
+last: it IS the turn's end).
 """
 
 from __future__ import annotations

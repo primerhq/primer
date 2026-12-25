@@ -1,8 +1,7 @@
-"""The worlds the one-turn-per-wake tests run in: the suite's in-memory storage AND a real SQLite storage (review N13 of the G7-03 fix).
+"""The worlds the one-turn-per-wake tests run in: the suite's in-memory storage AND a real SQLite storage.
 
-The in-memory storage hands back the stored object itself, so a stale snapshot cannot exist there; SQLite reads a copy every time, as Postgres
-does, so an interleaving that depends on a row read before another process wrote it is real there. Every cross-process test of
-``test_one_turn_per_wake*.py`` and ``test_whole_row_writers_are_fenced.py`` takes ``new_world`` and runs once on each.
+SQLite reads a copy every time, as Postgres does, so an interleaving that depends on a row read before another
+process wrote it is real there. Every cross-process test takes ``new_world`` and runs once on each.
 
     async def test_x(new_world):
         world = await new_world(with_bus=True)

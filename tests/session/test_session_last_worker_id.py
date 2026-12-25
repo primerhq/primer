@@ -1,18 +1,13 @@
 """``last_worker_id`` is stamped at claim time and survives the release.
 
-The claim engine hands the lease to the claiming worker (``lease.claimed_by``);
-the session adapter stamps that id onto the row when the claim is taken
-(``ClaimAdapter.on_claim``), so an in-flight turn is visible: a first turn in
-flight already shows its worker in the session list's worker column and in
-``GET /v1/sessions?worker_id=``, not an empty cell. A re-claim by another
-worker overwrites the stamp (last toucher wins), and the release stops
-clearing it: the three ``on_release`` branches no longer write
-``last_worker_id: None``, so the stamp persists across the lease drop.
+The session adapter stamps the claiming worker's id onto the row when the
+claim is taken (``ClaimAdapter.on_claim``), so an in-flight turn is visible;
+a re-claim by another worker overwrites the stamp, and the release stops
+clearing it.
 
 Each test drives the real claim path end to end: ``engine.upsert`` ->
-``engine.claim_due`` (the claim, and the stamp) -> ``run_one_session_turn``
-(the completed turn) -> ``engine.release`` (the lease drop), then reads the
-row back.
+``engine.claim_due`` -> ``run_one_session_turn`` -> ``engine.release``, then
+reads the row back.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """The replay fence: attach mark sits strictly below every fresh record.
 
-S3 spec section 4 (crosscheck M3): the browser executes only records with
-seq ABOVE the current attachment's attach-time high-water mark. That rule
-is only safe if the writer that appends a delivery record always assigns a
-seq above the session's last_seq at attach time. This pins that.
+The browser executes only records with seq ABOVE the current attachment's
+attach-time high-water mark. That rule is only safe if the writer that
+appends a delivery record always assigns a seq above the session's
+last_seq at attach time.
 """
 
 from __future__ import annotations

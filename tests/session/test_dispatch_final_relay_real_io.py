@@ -1,11 +1,8 @@
 """The final-result relay through the PRODUCTION read path: the pool's ``_WorkspaceIOShim`` over a real workspace.
 
 ``read_session_final_text`` reads ``messages.jsonl`` through whatever the dispatch hands it. The pool's only
-``SessionDispatchDeps`` passes ``workspace_io=_WorkspaceIOShim``, which has a write side (``append_message_line``) and
-no read surface the relay can use (no ``read_lines``, no ``read_file``), so the reader returned ``None`` and the relay
-skipped the post without a word: every reply-bound session (Discord/Slack-triggered, thread-mapped, workspace
-reply binding) never got its answer. Every relay test used a fake IO that HAS ``read_lines``, which no production
-object has, so none of them could see it. These run the real shim over a real ``LocalWorkspace``.
+``SessionDispatchDeps`` passes ``workspace_io=_WorkspaceIOShim``, which has a write side and no read surface the relay
+can use. These run the real shim over a real ``LocalWorkspace``.
 """
 
 from __future__ import annotations
@@ -33,7 +30,8 @@ WORKSPACE_ID = "w1"
 
 
 class _SpyWorkspace:
-    """The real workspace, with every read of the history (``read_file``, or the ranged ``read_file_tail`` the relay reads the end with) recorded (and, when asked, never answered)."""
+    """The real workspace, with every read of the history recorded (and, when asked, never
+    answered)."""
 
     def __init__(self, workspace, reads: list[str], *, hang: bool = False) -> None:
         self._workspace, self._reads, self._hang = workspace, reads, hang
@@ -55,7 +53,8 @@ class _SpyWorkspace:
 
 
 class _Registry:
-    """The workspace registry the pool holds: ``get_workspace`` resolves the real workspace by id."""
+    """The workspace registry the pool holds: ``get_workspace`` resolves the real workspace by
+    id."""
 
     def __init__(self, workspace) -> None:
         self._workspace = workspace
@@ -93,8 +92,7 @@ class _RecordingDispatcher:
 
 
 class _HangingDispatcher:
-    """``dispatch_prompt`` never returns (a Discord or Slack request that is never answered); remembers it was started
-    and whether it was cancelled out from under the wait."""
+    """``dispatch_prompt`` never returns (a Discord or Slack request that is never answered)."""
 
     def __init__(self) -> None:
         self.texts: list[str] = []
@@ -119,7 +117,7 @@ class _RaisingRegistry:
 async def _run_with_the_pools_io(tmp_path, *, metadata: dict, text: str = "here is the answer", stop_reason: str = "stop",
                                  registry_in_deps: bool = True, deps_registry=None, hang_reads: bool = False,
                                  dispatcher=None):
-    """One turn through ``run_one_session_turn`` with the REAL shim over a REAL workspace, as ``WorkerPool`` builds it."""
+    """One turn through ``run_one_session_turn`` with the REAL shim over a REAL workspace."""
     backend, workspace, session = await open_session(tmp_path)
     try:
         reads: list[str] = []
@@ -157,7 +155,7 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert len(run.reads) == 1 and run.reads[0].endswith("/messages.jsonl"), "the history is read once (its end, through read_file_tail)"
 
     async def test_a_thread_mapped_session_relays_every_turn_through_the_same_path(self, tmp_path) -> None:
-        """``relay_every_turn``: a turn that leaves the session WAITING still posts its answer (max_tokens here)."""
+        """``relay_every_turn``: a turn that leaves the session WAITING still posts its answer."""
         run = await _run_with_the_pools_io(
             tmp_path, metadata={SESSION_REPLY_BINDING_KEY: BINDING, RELAY_EVERY_TURN_KEY: True}, stop_reason="max_tokens",
         )
@@ -173,8 +171,7 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
     async def test_when_the_final_text_cannot_be_read_a_reply_bound_session_says_so_in_the_log(
         self, tmp_path, caplog,
     ) -> None:
-        """Without a registry the dispatch has only the shim to read through: it cannot, and a reply-bound session
-        that silently posts nothing is what hid this for months."""
+        """Without a registry the dispatch has only the shim to read through: it cannot read."""
         with caplog.at_level(logging.WARNING):
             run = await _run_with_the_pools_io(
                 tmp_path, metadata={SESSION_REPLY_BINDING_KEY: BINDING}, registry_in_deps=False,
@@ -191,7 +188,7 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert not any("no final text" in r.getMessage() for r in caplog.records)
 
     async def test_a_registry_that_raises_does_not_block_the_release(self, tmp_path, caplog) -> None:
-        """The relay degrades (it falls back to the shim, which cannot read) and says so; the turn still releases."""
+        """The relay degrades (it falls back to the shim, which cannot read) and says so."""
         with caplog.at_level(logging.WARNING):
             run = await _run_with_the_pools_io(
                 tmp_path, metadata={SESSION_REPLY_BINDING_KEY: BINDING}, deps_registry=_RaisingRegistry(),
@@ -203,8 +200,8 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert any("no final text" in m for m in messages)
 
     async def test_a_read_that_never_returns_cannot_hold_the_lease(self, tmp_path, monkeypatch, caplog) -> None:
-        """The read runs before the lease is released, over the workspace's runtime connection, whose client waits for a
-        dropped connection forever. It is bounded: the turn releases, and the skipped post is said in the log."""
+        """The read runs before the lease is released, over the workspace's runtime connection. It is bounded: the turn
+        releases, and the skipped post is said in the log."""
         import primer.session.dispatch as dispatch
 
         monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 0.3)
@@ -217,7 +214,8 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert not any("no final text" in r.getMessage() for r in caplog.records), "one warning, not two"
 
     async def test_the_binding_is_resolved_once_and_handed_to_the_post(self, tmp_path, monkeypatch) -> None:
-        """The dispatch resolves it to decide whether to read at all; the post must not do that database read again."""
+        """The dispatch resolves it to decide whether to read at all; the post must not do that database read
+        again."""
         import primer.channel.reply_binding as reply_binding
         import primer.channel.session_relay as session_relay
 
@@ -235,13 +233,12 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert len(calls) == 1
 
     async def test_a_channel_post_that_never_returns_cannot_hold_the_lease(self, tmp_path, monkeypatch, caplog) -> None:
-        """The post runs before the lease is released too, and ``dispatch_prompt`` fans out to platform APIs (Discord,
-        Slack) whose request can hang. It is bounded like the read: the post is cancelled, the turn releases, and the
-        log says the message may or may not have reached the channel."""
+        """The post runs before the lease is released too, and ``dispatch_prompt`` fans out to platform APIs whose
+        request can hang. It is bounded like the read: the post is cancelled, the turn releases."""
         import primer.session.dispatch as dispatch
 
         monkeypatch.setattr(dispatch, "_CHANNEL_POST_TIMEOUT_S", 0.3)
-        monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 60.0)   # the OTHER bound: pins which one the post uses
+        monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 60.0)   # pins which bound the post uses
         hanging = _HangingDispatcher()
         loop = asyncio.get_running_loop()
         started = loop.time()
@@ -259,10 +256,8 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
     async def test_a_preempt_during_the_channel_post_propagates_and_is_not_taken_for_the_timeout(
         self, tmp_path, caplog,
     ) -> None:
-        """The post sits inside ``asyncio.timeout`` and an ``except Exception``: a hard preempt (the lost-lease verdict, the
-        drain timeout) that lands while it waits is a ``CancelledError``, which the relay must let through, not report as
-        "did not finish within" (the timeout's own expiry) or "relay failed" (the ``except Exception``), and not swallow.
-        The post is cancelled with the turn."""
+        """The post sits inside ``asyncio.timeout`` and an ``except Exception``: a hard preempt that lands while it
+        waits is a ``CancelledError``, which the relay must let through."""
         from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
         hanging = _HangingDispatcher()
@@ -285,13 +280,12 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
         assert not any("final-result relay failed" in m for m in messages), "and not a relay failure"
 
     async def test_one_hung_adapter_cancels_the_real_fan_out_and_the_release_goes_ahead(self, tmp_path, monkeypatch) -> None:
-        """Through the real ``ChannelDispatcher``: ``asyncio.gather`` over the adapters is cancelled with the post, so an
-        adapter that hangs is stopped and not abandoned."""
+        """Through the real ``ChannelDispatcher``: ``asyncio.gather`` over the adapters is cancelled with the post."""
         import primer.session.dispatch as dispatch
         from primer.channel.dispatcher import ChannelDispatcher
 
         monkeypatch.setattr(dispatch, "_CHANNEL_POST_TIMEOUT_S", 0.3)
-        monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 60.0)   # the OTHER bound: pins which one the post uses
+        monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", 60.0)   # pins which bound the post uses
         seen: dict[str, bool] = {"started": False, "cancelled": False}
 
         class _HungAdapter:

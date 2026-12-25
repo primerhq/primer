@@ -1,16 +1,7 @@
-"""``materialize_pending_tool_wait_rows`` (Phase 3 stage 7a, 01a0518b
-boundary d) - direct unit tests for the graph third-list's shared
-row-creation helper. Exercised end-to-end by the graph order tests, but
-its own per-node scoping contract (batch_task_ids scoped to THAT node
-only, wake keys derived per node, claim registration for
-outstanding-only ids) had no direct test of its own.
+"""``materialize_pending_tool_wait_rows`` - direct unit tests for the graph third-list's shared row-creation helper.
 
-7a gate review (verdict R2-1): relocated from ``primer.session.dispatch``
-(a private helper there) to ``primer.session.persistence`` (a shared
-helper both dispatch.py's park catches and the graph-resume repark path
-call) - these tests now call it directly, without the ``deps``/
-``SessionDispatchDeps`` bundle the dispatch-local version needed.
-"""
+Its per-node scoping contract (batch_task_ids scoped to THAT node only, wake keys derived per node, claim registration
+for outstanding-only ids) is tested directly here."""
 
 from __future__ import annotations
 
@@ -70,9 +61,7 @@ def _q(scoped_id: str) -> str:
 
 @pytest.mark.asyncio
 async def test_creates_per_node_scoped_batch_task_ids() -> None:
-    """Two co-pending nodes' batches must NOT share batch_task_ids or a
-    wake key - the whole point of the per-node materialization (versus
-    the pure-branch's own flattened fields, which would combine them)."""
+    """Two co-pending nodes' batches must NOT share batch_task_ids or a wake key."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     session = _session()
@@ -103,8 +92,7 @@ async def test_creates_per_node_scoped_batch_task_ids() -> None:
     assert set(claim_engine.upserted) == {
         (ClaimKind.TOOL_CALL, _q("A:tool:0:1")), (ClaimKind.TOOL_CALL, _q("B:tool:0:1")),
     }
-    # Armed at the RESUME priority (50), never the fresh-work default: a tool call continues a turn a
-    # human is waiting on and must not queue behind fresh sessions.
+    # Armed at the RESUME priority (50), never the fresh-work default.
     from primer.int.claim import CLAIM_PRIORITY_RESUME
     assert set(claim_engine.priorities.values()) == {CLAIM_PRIORITY_RESUME}
 
@@ -131,8 +119,7 @@ async def test_notifying_result_creates_terminal_row_no_claim_upsert() -> None:
     assert task.state == ToolCallTaskState.DONE
     assert task.result_state == {"id": "A:tool:0:2", "output": "inline", "error": False}
     assert task.call_id == "raw_A:tool:0:2"
-    # batch_task_ids on the notifying row still carries the FULL node
-    # batch (claimable + notifying), not just itself.
+    # batch_task_ids on the notifying row still carries the FULL node batch.
     assert task.batch_task_ids == [_q("A:tool:0:1"), _q("A:tool:0:2")]
     # Only the claimable id gets a claim-engine lease.
     assert claim_engine.upserted == [(ClaimKind.TOOL_CALL, _q("A:tool:0:1"))]
@@ -151,12 +138,8 @@ async def test_empty_pending_tool_waits_is_a_noop() -> None:
 
 @pytest.mark.asyncio
 async def test_missing_coalesce_record_raises_loudly() -> None:
-    """The durable-append-before-claimable invariant: a scoped id with no
-    matching TOOL_CALL record in this turn's coalesce_state must fail
-    loudly (the default ``strict=True``), never silently mint a
-    placeholder tool_name. Loudly means the exact ``TurnInvariantError``:
-    that, not its ``RuntimeError`` parent, is what the live-turn park arms
-    end the session failed on."""
+    """The durable-append-before-claimable invariant: a scoped id with no matching TOOL_CALL record in this turn's
+    coalesce_state must fail loudly (the default ``strict=True``)."""
     storage_provider = _FakeStorageProvider()
     session = _session()
     with pytest.raises(TurnInvariantError, match="outstanding task 'A:tool:0:1' has no matching TOOL_CALL") as ei:
@@ -187,22 +170,15 @@ async def test_a_notifying_result_with_no_coalesce_record_raises_the_exact_invar
 
 @pytest.mark.asyncio
 async def test_non_strict_mode_skips_unminted_entries_instead_of_raising() -> None:
-    """7a gate review (verdict R2-1): the repark call site passes
-    ``strict=False`` since its ``pending_tool_waits`` can be a MIX of
-    entries carried over untouched from an EARLIER park (this resume's
-    own coalesce_state never observed them) and genuinely NEW entries
-    this resume's own dispatch just produced. An untouched entry must be
-    silently skipped, not treated as an invariant violation - but its
-    wake key is still returned (a pure function of the ids, unaffected
-    by whether the coalesce_state knows about them)."""
+    """The repark call site passes ``strict=False`` since its ``pending_tool_waits`` can be a MIX of entries carried
+    over untouched from an EARLIER park and genuinely NEW entries this resume's own dispatch just produced."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     session = _session()
     cs = _CoalesceState()
     cs.tool_call_record_seq["A:tool:0:1"] = 1
     cs.tool_call_record_name["A:tool:0:1"] = "t"
-    # B's entry is NOT in cs at all - simulates a carried-over batch this
-    # resume's own drain never touched.
+    # B's entry is NOT in cs at all - a carried-over batch this resume's own drain never touched.
 
     wake_keys = await materialize_pending_tool_wait_rows(
         storage_provider, None, session.id, session.turn_no,
@@ -229,10 +205,8 @@ def _task(*, record_seq: int) -> ToolCallTask:
 
 @pytest.mark.asyncio
 async def test_strict_true_raises_on_record_seq_mismatch() -> None:
-    """The doctrine's existing behavior, unchanged: at the live-turn park
-    catches (strict=True, the default), a crash-retry's re-run mints the
-    IDENTICAL record_seq deterministically - a MISMATCH means something
-    else created a conflicting row, and must raise loudly."""
+    """At the live-turn park catches (strict=True), a crash-retry's re-run mints the IDENTICAL record_seq
+    deterministically: a MISMATCH means something else created a conflicting row."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     await task_storage.create(_task(record_seq=1))
@@ -244,7 +218,8 @@ async def test_strict_true_raises_on_record_seq_mismatch() -> None:
 
 
 class _RowGoneOnReadStorage:
-    """Refuses the create as a duplicate, then finds nothing on the read: the row lost a race with a delete."""
+    """Refuses the create as a duplicate, then finds nothing on the read: the row lost a race with a
+    delete."""
 
     async def create(self, entity, **kwargs):
         raise ConflictError(f"id {entity.id!r} already exists")
@@ -256,8 +231,8 @@ class _RowGoneOnReadStorage:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("strict", [True, False])
 async def test_a_row_gone_on_read_raises_the_plain_runtime_error_not_the_invariant_class(strict) -> None:
-    """Not deterministic (a re-run's create can succeed), so not a reason to end the turn: it must stay the plain
-    ``RuntimeError``, which the park arms let propagate instead of ending the session."""
+    """Not deterministic (a re-run's create can succeed), so it stays the plain ``RuntimeError``, which the park arms
+    let propagate."""
     with pytest.raises(RuntimeError, match="record_seq=<gone>") as ei:
         await _create_tool_call_task_idempotent(
             _RowGoneOnReadStorage(), _task(record_seq=1), session_id="s1", strict=strict,
@@ -267,16 +242,8 @@ async def test_a_row_gone_on_read_raises_the_plain_runtime_error_not_the_invaria
 
 @pytest.mark.asyncio
 async def test_strict_false_treats_existing_row_as_replay_without_comparing_record_seq() -> None:
-    """7a gate review (verdict R3-3): at the graph-resume repark call site
-    (strict=False), the crash-retry doctrine's "record_seq must match"
-    precondition is FALSE - persist_resume_tool_result_record_for_graph
-    durably advances last_seq BEFORE the drain runs, so a genuine
-    crash-then-retry computes a DIFFERENT record_seq for the SAME scoped
-    id on retry. Comparing record_seq there would raise on every
-    crash-retry, and the caller maps that into _end_session(failed) - a
-    crash-retry must not kill the session. strict=False treats ANY
-    existing row for this scoped id as a replay, record_seq mismatch or
-    not."""
+    """At the graph-resume repark call site (strict=False), a crash-then-retry computes a DIFFERENT record_seq for
+    the SAME scoped id: strict=False treats ANY existing row for this scoped id as a replay."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     await task_storage.create(_task(record_seq=1))
@@ -294,7 +261,7 @@ async def test_strict_false_treats_existing_row_as_replay_without_comparing_reco
 @pytest.mark.asyncio
 async def test_the_entries_are_stored_back_in_the_qualified_form() -> None:
     """The dict inside the checkpoint is what gets parked: after materialization it names the rows by the id they
-    have, so a resume reading the blob finds them (and a carried-over, already qualified entry passes unchanged)."""
+    have."""
     storage_provider = _FakeStorageProvider()
     session = _session()
     cs = _CoalesceState()
@@ -323,8 +290,8 @@ async def test_the_entries_are_stored_back_in_the_qualified_form() -> None:
 
 @pytest.mark.asyncio
 async def test_two_sessions_materializing_the_same_scoped_batch_get_separate_rows_and_leases() -> None:
-    """The bug S1b closes: every agent session's first call of turn 0 is `x:tool:0:1`, and a row id is a global
-    primary key. Two sessions must not share a row, a batch list or a lease."""
+    """Every agent session's first call of turn 0 is `x:tool:0:1`, and a row id is a global primary key: two sessions
+    must not share a row, a batch list or a lease."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     claim_engine = _RecordingClaimEngine()
@@ -356,7 +323,7 @@ async def test_two_sessions_materializing_the_same_scoped_batch_get_separate_row
 @pytest.mark.asyncio
 async def test_a_row_of_another_session_under_the_same_id_is_never_adopted_as_a_replay() -> None:
     """Ids are session-qualified, so this is unreachable by construction; the guard is for a bug that makes it
-    reachable. Adopting the row (record_seq happening to match) would hand this session that session's result."""
+    reachable."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     other = _task(record_seq=1).model_copy(update={"session_id": "someone-else"})
@@ -371,11 +338,8 @@ async def test_a_row_of_another_session_under_the_same_id_is_never_adopted_as_a_
 
 @pytest.mark.asyncio
 async def test_a_skipped_legacy_bare_entry_keeps_its_stored_ids_so_its_rows_stay_findable() -> None:
-    """A development flag-on park written before ids were qualified has its rows under the BARE id. On a partial-wake
-    re-park (``strict=False``) that carried-over entry is skipped (this resume never minted it), and rewriting it to a
-    qualified id its rows do not have made the next wake find nothing and end the session failed. A skipped bare id
-    keeps the form it was stored in; an entry this call materialized, and a carried-over entry that is already
-    qualified, end up qualified; the wake keys do not depend on the form."""
+    """A park written before ids were qualified has its rows under the BARE id. On a partial-wake re-park
+    (``strict=False``) that carried-over entry is skipped."""
     storage_provider = _FakeStorageProvider()
     task_storage = storage_provider.get_storage(ToolCallTask)
     session = _session()
@@ -383,9 +347,9 @@ async def test_a_skipped_legacy_bare_entry_keeps_its_stored_ids_so_its_rows_stay
     for tid in ("N:tool:0:1", "N:tool:0:2"):
         cs.tool_call_record_seq[tid] = 1
         cs.tool_call_record_name[tid] = "t"
-    legacy = _pending_tool_wait("L", ["L:tool:0:1"], notifying=("L:tool:0:2",))      # bare, never minted by this resume
+    legacy = _pending_tool_wait("L", ["L:tool:0:1"], notifying=("L:tool:0:2",))      # bare
     fresh = _pending_tool_wait("N", ["N:tool:0:1"], notifying=("N:tool:0:2",))       # minted by this resume
-    qualified = _pending_tool_wait("Q", [_q("Q:tool:0:1")])                           # carried over, already qualified
+    qualified = _pending_tool_wait("Q", [_q("Q:tool:0:1")])                           # carried over
 
     wake_keys = await materialize_pending_tool_wait_rows(
         storage_provider, None, session.id, session.turn_no, cs, datetime.now(timezone.utc),
@@ -404,8 +368,7 @@ async def test_a_skipped_legacy_bare_entry_keeps_its_stored_ids_so_its_rows_stay
 
 @pytest.mark.asyncio
 async def test_a_wake_key_takes_the_turn_of_the_id_not_the_turn_argument() -> None:
-    """The ``turn_no`` argument stamps the rows; the wake key comes from the id alone, so a carried-over batch keeps
-    the key it was parked under after the session's turn moved on (mutation N27, call-site leg)."""
+    """The ``turn_no`` argument stamps the rows; the wake key comes from the id alone."""
     storage_provider = _FakeStorageProvider()
     cs = _CoalesceState()
     cs.tool_call_record_seq["a:b:tool:3:1"] = 1
@@ -423,9 +386,8 @@ async def test_a_wake_key_takes_the_turn_of_the_id_not_the_turn_argument() -> No
 
 @pytest.mark.asyncio
 async def test_a_malformed_batch_drops_only_its_own_key_and_its_rows_are_still_created(caplog) -> None:
-    """A batch whose ids do not parse has no wake key. The materializer never guesses one: it logs ERROR, counts it,
-    and returns the other batches' keys; row creation is unchanged. All batches malformed returns no key and does not
-    raise here (the mixed park still has its human gate's key; the pure park arms decide)."""
+    """A batch whose ids do not parse has no wake key: the materializer logs ERROR, counts it, and returns the other
+    batches' keys."""
     import logging
 
     import primer.observability.metrics as metrics

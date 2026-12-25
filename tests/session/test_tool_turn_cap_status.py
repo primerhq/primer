@@ -1,14 +1,11 @@
 """What a ``max_tool_turns`` trip leaves behind at the session level: a RESTING row, never a RUNNING one.
 
-The cap trip's last model event is ``Done(stop_reason="tool_use")``, and ``tool_use`` maps to RUNNING ("the executor will
-queue the next turn itself"). Nothing queues one after a cap trip, so the row came to rest RUNNING with no lease. Boot
-recovery (``recover_sessions``) re-arms EVERY RUNNING row, so on each restart or redeploy the session resumed the model
-with no user input, ran up to ``max_tool_turns - 1`` more rounds (possibly destructive), tripped the cap again and rested
-RUNNING again. The safety cap had become "pause until the next deploy".
+Nothing queues a turn after a cap trip, so the row must not rest RUNNING with no lease: boot
+recovery (``recover_sessions``) re-arms EVERY RUNNING row, so on each restart the session would resume
+with no user input and trip the cap again.
 
-The executor now reports the trip as ``last_done_reason == "tool_turn_cap"``; an interactive session rests WAITING (the
-user can send another message) and an autonomous one ENDS with ``ended_reason="tool_turn_cap"`` (nobody is there to resume
-it). A resting WAITING/idle row is not re-armed at boot.
+The executor reports the trip as ``last_done_reason == "tool_turn_cap"``; an interactive
+session rests WAITING and an autonomous one ENDS with ``ended_reason="tool_turn_cap"``.
 """
 
 from __future__ import annotations

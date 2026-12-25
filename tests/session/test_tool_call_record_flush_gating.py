@@ -1,18 +1,11 @@
 """TOOL_CALL record stash + eager flush is gated on
-``tool_calls_as_claims_enabled`` (Phase 3 stage 7a, 01a0518b, 7a gate
-verdict unverified item A - confirmed real and fixed).
+``tool_calls_as_claims_enabled``.
 
-The stash (``_CoalesceState.tool_call_record_seq``/``tool_call_record_
-name``) exists ONLY so the tool-dispatch seam can look up a scoped
-call's durable record synchronously, and the eager flush (bypassing the
-writer's normal 16KB/100ms buffered policy) exists ONLY because a
-claim-based worker reads ``messages.jsonl`` from a DIFFERENT PROCESS
-once tool_calls_as_claims is armed. Neither ``ToolWaitPark`` nor a mixed
-``graph_checkpoint`` can ever be produced on a flag-off turn
-(``run_agent_turn``'s own routing gate never enters
-``_dispatch_as_claims``), so before this fix BOTH ran unconditionally on
-EVERY tool call of EVERY turn - a per-tool-call forced flush cost paid
-on the default (flag-off) path for zero behavioural benefit.
+The stash exists ONLY so the tool-dispatch seam can look up a scoped
+call's durable record synchronously, and the eager flush exists ONLY
+because a claim-based worker reads ``messages.jsonl`` from a DIFFERENT
+PROCESS once tool_calls_as_claims is armed. Neither runs on a flag-off
+turn, so both are gated on the flag.
 """
 
 from __future__ import annotations

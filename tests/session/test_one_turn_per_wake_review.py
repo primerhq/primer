@@ -1,19 +1,12 @@
-"""One turn per wake, second round (review of the G7-03 fix): the interleavings the first round left open.
+"""One turn per wake: the interleavings the first round left open.
 
-* H1: a wake that decided the turn used to flip it ``claimable`` BEFORE its USER_INPUT was written, so a release that re-armed the claim, boot
-  recovery or a claim armed by ``/resume`` could start a turn with nothing new and then a second one. The wake now takes the turn as ``arming``:
-  busy to every other wake, ignored by the re-arm and by boot recovery, handed back by a claim; it is promoted to ``claimable`` only once the
-  message is written, and never over a turn another writer started.
-* H2: reopening an ENDED session was a whole-row write from the row read before the lock (two reopens on two processes both landed, the second
-  putting ``last_seq`` back), and every terminal block wrote ENDED before the turn's ``last_seq``. The reopen now decides with one fenced write that
-  reserves the divider's seq, and the turn's records are on the row before its status moves.
-* M3: no path leaves a turn armed with nothing to run or no claim: a failed write or closing write gives the turn back, the claim is armed even when
-  the scheduler's pulse fails, and the session-messaging sweep heals a turn left ``claimable`` with no lease or ``arming`` with no wake behind it.
-* M6: a wake no person stands behind never clears a pause requested on another process since its decision.
+* A wake that decided the turn takes it as ``arming``: busy to every other wake, ignored by the re-arm and by boot
+  recovery, handed back by a claim; it is promoted to ``claimable`` only once the message is written.
+* Reopening an ENDED session decides with one fenced write that reserves the divider's seq.
+* No path leaves a turn armed with nothing to run or no claim.
+* A wake no person stands behind never clears a pause requested on another process since its decision.
 
-Every test gives each wake its own lifecycle lock (two processes share none) and runs the real delivery, wake, dispatch, re-arm, boot recovery and
-sweep over the suite's in-memory storage, whose ``patch_if`` honours its predicate. The competing writer runs at the exact instant it names (inside
-the wake's USER_INPUT write, at the turn's status transition). Every body is bounded by ``asyncio.timeout``.
+Every test gives each wake its own lifecycle lock and runs the real paths over the suite's in-memory storage.
 """
 
 from __future__ import annotations
@@ -54,7 +47,8 @@ BOUND_S = 15.0
 
 
 def _while_the_message_is_written(world: World, action: Any, sid: str = "ses-b") -> None:
-    """Run ``action`` once, the moment a wake's USER_INPUT write reaches the workspace: after its decision, before its message lands."""
+    """Run ``action`` once, the moment a wake's USER_INPUT write reaches the workspace: after its decision, before its
+    message lands."""
     ws = world.registry.workspace("ws-1")
     real = ws.append_message_line
     state = {"done": False}
@@ -80,12 +74,12 @@ def _kinds(world: World) -> list[str]:
     return [r["kind"] for r in records(world, "ses-b")]
 
 
-# ---- H1: the arm is a state nothing claims ------------------------------------------------------------------------------------------------
+# ---- H1: the arm is a state nothing claims ---------------------------------------------------------------------------
 
 
 async def test_a_release_that_rearms_while_a_wake_writes_its_message_arms_no_claim(new_world, monkeypatch):
-    """The pool's re-arm after a release (``WorkerPool._maybe_rearm_session``, the real method) reads the row while a wake on another process is
-    writing its message. It used to find ``claimable`` and arm a claim for a turn whose message was not there yet."""
+    """The pool's re-arm after a release (``WorkerPool._maybe_rearm_session``, the real method) reads the row while a
+    wake on another process is writing its message."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -107,9 +101,8 @@ async def test_a_release_that_rearms_while_a_wake_writes_its_message_arms_no_cla
 
 
 async def test_a_claim_that_reaches_a_turn_a_wake_is_arming_is_handed_back_and_the_turn_runs_once_with_the_message(new_world, monkeypatch):
-    """A claim armed by ``/resume`` or boot recovery reaches the session while a wake writes its message: the real turn hands the claim back
-    untouched (no executor built, no model call, nothing written to the row) instead of answering without the message. Once the wake has promoted
-    the turn, the claim comes round again and the ONE turn runs, after the message."""
+    """A claim armed by ``/resume`` or boot recovery reaches the session while a wake writes its message: the real turn
+    hands the claim back untouched."""
     async with asyncio.timeout(BOUND_S):
         world = await _armed_turn_world(new_world)
         try:
@@ -148,7 +141,8 @@ async def test_a_claim_that_reaches_a_turn_a_wake_is_arming_is_handed_back_and_t
 
 
 async def test_boot_recovery_leaves_a_turn_a_wake_is_arming_to_that_wake(new_world):
-    """Boot recovery re-arms every RUNNING row. A row a wake on another process (one that did not restart) is arming is that wake's to arm."""
+    """Boot recovery re-arms every RUNNING row. A row a wake on another process is arming is that wake's to
+    arm."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world()
         await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="arming", turn_no=1, created_at=T0)
@@ -175,13 +169,12 @@ async def test_a_routed_wake_never_writes_claimable_over_a_turn_another_writer_s
         assert world.engine.upserts == []
 
 
-# ---- H2: the reopen is fenced, and the turn's records are on the row before it ends --------------------------------------------------------
+# ---- H2: the reopen is fenced, and the turn's records are on the row before it ends ----------------------------------
 
 
 async def test_two_wakes_in_two_processes_that_both_read_the_session_ended_reopen_it_once(new_world, monkeypatch):
-    """Both read ENDED. One reopens it (one divider at the seq its decision reserved) and starts the turn; the other's decision is refused, it
-    reads the turn armed and queues its message. Before, both wrote a divider at the same seq, and the second's whole-row reopen put ``last_seq``
-    back, so its USER_INPUT repeated the first's seq."""
+    """Both read ENDED. One reopens it (one divider at the seq its decision reserved) and starts the turn; the other's
+    decision is refused."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -200,8 +193,8 @@ async def test_two_wakes_in_two_processes_that_both_read_the_session_ended_reope
 
 
 class _OnEnded:
-    """The real session storage, plus a hook that runs ONCE, inline, the moment a write turns the row ENDED: the instant from which a wake on
-    another process sees it ended. Everything else goes straight through."""
+    """The real session storage, plus a hook that runs ONCE, inline, the moment a write turns the row ENDED: the
+    instant from which a wake on another process sees it ended."""
 
     def __init__(self, inner: Any, session_id: str, action: Any) -> None:
         self._inner = inner
@@ -235,15 +228,13 @@ class _OnEnded:
 
 
 async def test_cancel_then_type_straight_away_reuses_no_seq_and_answers_the_message_after_the_cancel(new_world, monkeypatch):
-    """A person cancels a turn and types at once; the steer lands on another process the moment the row reads ENDED. Before, the cancelled exit
-    wrote ENDED before the turn's ``last_seq``: the reopen read a stale ``last_seq``, so its divider and USER_INPUT repeated seqs the turn had
-    written (the CANCELLED record among them). Now ``last_seq`` is on the row first; the turn still holds its claim at that instant, so the
-    steer is queued and the drain of the cancelled exit reopens the session with it, after the CANCELLED record."""
+    """A person cancels a turn and types at once; the steer lands on another process the moment the row reads ENDED.
+    The turn still holds its claim at that instant, so the steer is queued."""
     async with asyncio.timeout(BOUND_S):
         world = await _armed_turn_world(new_world)
         try:
             _each_wake_in_its_own_process(monkeypatch)
-            world.engine.leased.add("ses-b")              # the turn holds its claim until its release
+            world.engine.leased.add("ses-b")              # the turn holds its claim
             deliveries = []
 
             async def type_straight_away() -> None:
@@ -266,7 +257,7 @@ async def test_cancel_then_type_straight_away_reuses_no_seq_and_answers_the_mess
             await world.bus.aclose()
 
 
-# ---- No turn is left armed with nothing to run, or with no claim ------------------------------------------------------------------------
+# ---- No turn is left armed with nothing to run, or with no claim -----------------------------------------------------
 
 
 async def test_a_scheduler_pulse_that_fails_still_arms_the_claim(new_world, monkeypatch):
@@ -287,9 +278,8 @@ async def test_a_scheduler_pulse_that_fails_still_arms_the_claim(new_world, monk
 
 
 async def test_a_closing_write_that_fails_after_the_message_is_written_still_promotes_and_claims_the_turn(new_world, monkeypatch):
-    """The wake's message is written and its closing write (the promotion to claimable) fails: the turn is not left armed for every later
-    message to queue behind, and the written message is not left unclaimed in the log either (review N1, N3): the settle promotes the turn
-    bare and arms its claim."""
+    """The wake's message is written and its closing write (the promotion to claimable) fails: the settle promotes the
+    turn bare and arms its claim."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -298,7 +288,7 @@ async def test_a_closing_write_that_fails_after_the_message_is_written_still_pro
         real = sessions.patch_if
 
         async def patch_if(id: str, patch: Any = None, **kw: Any) -> Any:  # noqa: A002
-            if "pause_requested" in (patch or {}):          # the closing write, the one that clears the pause flags
+            if "pause_requested" in (patch or {}):          # the closing write
                 raise ConnectionError("the database went away")
             return await real(id, patch, **kw)
 
@@ -313,8 +303,8 @@ async def test_a_closing_write_that_fails_after_the_message_is_written_still_pro
 
 
 async def test_a_sender_stopped_after_its_message_is_written_still_has_the_message_answered(new_world, monkeypatch):
-    """A peer message's sender is stopped (its task cancelled) after the message is written, during the wake's closing write: the turn its wake
-    took is not left arming, and the message is not left unclaimed: the settle promotes the turn bare and arms its claim."""
+    """A peer message's sender is stopped after the message is written, during the wake's closing write: the settle
+    promotes the turn bare and arms its claim."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -350,7 +340,7 @@ def _sweeper(world: World, *, grace: float = 0.0) -> SessionMessagingSweeper:
 
 
 def _log_is_readable(world: World) -> None:
-    """The fake workspace serves the session's message log the way a workspace's ``read_file`` does (the sweep reads it through the IO shim)."""
+    """The fake workspace serves the session's message log the way a workspace's ``read_file`` does."""
     ws = world.registry.workspace("ws-1")
 
     async def read_file(path: str) -> bytes:
@@ -361,7 +351,8 @@ def _log_is_readable(world: World) -> None:
 
 
 async def test_the_sweep_arms_the_claim_of_a_turn_left_claimable_with_none(new_world, monkeypatch):
-    """The wake promoted the turn and its claim upsert failed: nothing ran it, and every later message queued behind it."""
+    """The wake promoted the turn and its claim upsert failed: nothing ran it, and every later message queued
+    behind it."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -387,7 +378,8 @@ async def test_the_sweep_arms_the_claim_of_a_turn_left_claimable_with_none(new_w
 
 
 async def test_the_sweep_does_not_apply_the_message_write_grace_to_a_claimable_turn(new_world):
-    """The message-write grace protects ``arming`` only; a claimable row is already durable and safe to upsert idempotently."""
+    """The message-write grace protects ``arming`` only; a claimable row is already durable and safe to
+    upsert."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world()
         await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="claimable", turn_no=1, created_at=T0)
@@ -399,8 +391,8 @@ async def test_the_sweep_does_not_apply_the_message_write_grace_to_a_claimable_t
 
 @pytest.mark.parametrize("message_written", [True, False], ids=["its message was written", "its message never landed"])
 async def test_the_sweep_heals_a_turn_left_arming_by_a_wake_that_died(new_world, message_written):
-    """The wake's process died between its arm and its promotion. The log decides: a USER_INPUT nobody answered arms the turn and its claim; none
-    gives the turn back."""
+    """The wake's process died between its arm and its promotion. The log decides: a USER_INPUT nobody answered arms
+    the turn and its claim."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world()
         await seed_session(world, sid="ses-b", status=SessionStatus.WAITING, turn_status="arming", turn_no=1, last_seq=5,
@@ -429,13 +421,12 @@ async def test_the_sweep_leaves_a_turn_a_claim_holds(new_world):
         assert world.engine.upserts == []
 
 
-# ---- A pause requested on another process wins over a machine wake ---------------------------------------------------------------------
+# ---- A pause requested on another process wins over a machine wake ---------------------------------------------------
 
 
 async def test_a_pause_requested_on_another_process_while_a_machine_wake_writes_is_not_cleared(new_world, monkeypatch):
-    """A trigger's message (no person behind it) to an idle RUNNING session; a pause is requested on another process while the message is being
-    written. The wake used to clear the flag with its closing write. Now the pause wins: the flag stays, the turn goes back to idle and is not
-    claimed; the message is in the log for the turn that runs after the resume."""
+    """A trigger's message (no person behind it) to an idle RUNNING session; a pause is requested on another process
+    while the message is being written. The pause wins."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)
@@ -454,7 +445,8 @@ async def test_a_pause_requested_on_another_process_while_a_machine_wake_writes_
 
 
 async def test_a_person_s_message_still_resumes_over_a_pause_requested_since(new_world, monkeypatch):
-    """The fence is for a wake no person stands behind: a person typing while paused means resume, as before."""
+    """The fence is for a wake no person stands behind: a person typing while paused means
+    resume."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
         _each_wake_in_its_own_process(monkeypatch)

@@ -1,12 +1,13 @@
-"""The workspace-lost reconcile writes by one field-scoped, fenced ``patch_if`` per session (ticket 01a11d29, found in the #600 review).
+"""The workspace-lost reconcile writes by one field-scoped, fenced ``patch_if`` per session.
 
-It used to end each open session with ``session_storage.update(sess.model_copy(update=...))`` from the snapshot it read at the start. Between that read and the
-write, a turn's final write, a force delete or the pool's preempt convergence could end the session (or a steer could advance ``last_seq``); the whole-document
-write then put ENDED/``workspace_lost`` and every other field of the stale snapshot over it, which breaks "the first terminal reason wins"
-(docs/dev/subsystems/sessions.md) and reverts fields other writers committed.
+Between the reconcile's read and its writes, a turn's final write, a force
+delete or the pool's preempt convergence could end the session (or a steer
+could advance ``last_seq``); a whole-document write then reverts fields other
+writers committed.
 
-Every test here puts the reconcile behind a session storage that REFUSES every whole-document writer (and records the attempt, because the reconcile logs and
-swallows what a write raises), and opens a window between the reconcile's read and its writes in which another path writes the row.
+Every test here puts the reconcile behind a session storage that REFUSES every
+whole-document writer (and records the attempt), and opens a window between
+the reconcile's read and its writes in which another path writes the row.
 """
 
 from __future__ import annotations
@@ -276,7 +277,7 @@ async def test_a_patch_refused_because_another_path_ended_the_row_is_an_info_lin
 
 @pytest.mark.asyncio
 async def test_a_patch_refused_while_the_row_is_still_open_is_a_warning_that_names_the_session_and_is_not_counted(windowed, caplog) -> None:
-    """A fence that refuses a row that is NOT ended (the Postgres re-check misfire of ticket 01a1247f-a1b3 was exactly this) leaves a session open on a dead workspace: that is
+    """A fence that refuses a row that is NOT ended leaves a session open on a dead workspace: that is
     never quiet. The re-read after the refusal is what tells the two apart."""
     provider, sessions, inner = windowed
     await _seed(inner)

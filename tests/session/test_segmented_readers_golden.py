@@ -1,4 +1,5 @@
-"""Seglog Task 1: every reader of the session message log, pinned on the single-file log and compared on segmented ones (see ``tests/_support/segmented_log.py``).
+"""Every reader of the session message log, pinned on the single-file log and compared on segmented ones (see
+``tests/_support/segmented_log.py``).
 
 Regenerate the pins deliberately: ``PRIMER_CAPTURE_SEGMENTED_GOLDEN=1 uv run pytest tests/session/test_segmented_readers_golden.py -k single_file``.
 """

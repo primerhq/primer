@@ -1,19 +1,12 @@
 """The pause and resume TOOLS take the REST routes' path and reach the worker that runs the session.
 
-``workspaces__pause_workspace_session`` and ``workspaces__resume_workspace_session`` used to flip a flag on the in-memory slot handle of the process
-that served the call and write nothing to the session row. The probe (the first test below, red on main at 35407869f) showed both reported effects:
+A pause that flips a flag on the in-memory slot handle of the process that served the call is invisible to the worker
+that runs the session. The REST pause writes ``pause_requested`` on the row, which the worker reads before it builds
+an executor. Both tools go through the REST routes' helpers (``primer.workspace.session_factory.pause_session`` /
+``resume_session``).
 
-* on ONE process the next turn saw the flag, set the slot PAUSED and returned without calling the model, and the dispatch mapped that empty turn
-  to ENDED/completed (``_post_turn_status(None, PAUSED)``): a pause that ENDED the session;
-* from ANOTHER process the worker never saw it: the turn ran, the model was called, and the session came to rest WAITING, not paused.
-
-The REST pause (the control below) was right in both worlds: it writes ``pause_requested`` on the row, which the worker reads before it builds an
-executor. Both tools now go through the REST routes' helpers (``primer.workspace.session_factory.pause_session`` / ``resume_session``), so a tool
-resume also starts a session created with ``auto_start: false``, exactly as ``POST .../resume`` does, and answers in the same words in every state.
-
-Every test runs on real SQLite and, where a turn runs, with the REAL dispatcher (``run_one_session_turn``) and the REAL agent executor over a real
-local workspace. "Another process" is a second SQLite provider on the same file and a second workspace backend on the same root: the worker's
-handles share nothing in memory with the caller's.
+Every test runs on real SQLite and, where a turn runs, with the REAL dispatcher and agent executor over a real local
+workspace. "Another process" is a second SQLite provider on the same file.
 """
 
 from __future__ import annotations
@@ -54,11 +47,11 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the workspa
 
 OK = [TextDelta(text="all good", index=0), Done(stop_reason="stop", raw_reason="stop")]
 NOW = datetime(2026, 10, 24, 9, 0, tzinfo=timezone.utc)
-#: The person the tool's call acts as: the no-ctx call resolves this token, and the pause/resume tools
-#: ask the run's person's full on the workspace, so the world's workspace row names this user as its owner.
+#: The person the tool's call acts as: the no-ctx call resolves this token, and the pause/resume tools ask the
+#: run's person's full on the workspace.
 OWNER_USER = "u-owner"
 OWNER_TOKEN = Principal(type="user", id=OWNER_USER, display=OWNER_USER, role="user", source="local", user_id=OWNER_USER)
-#: The request the REST handlers are called with: the workspace's owner, who holds the full the routes ask on it.
+#: The request the REST handlers are called with: the workspace's owner.
 REQ = SimpleNamespace(state=SimpleNamespace(actor=OWNER_TOKEN))
 
 
@@ -86,7 +79,7 @@ async def _sqlite(path) -> SqliteStorageProvider:
 
 
 class _Process:
-    """One process's view: its own storage provider over the shared SQLite file and its own workspace handle over the shared root."""
+    """One process's view: its own storage provider over the shared SQLite file and its own workspace handle."""
 
     def __init__(self, sp, workspace) -> None:
         self.sp = sp
@@ -119,8 +112,8 @@ class _Process:
 
 
 async def _world(tmp_path, *, two_processes: bool = False, **row_fields: Any):
-    """The caller (API) process and the worker process (the same process twice unless ``two_processes``), the session's row (RUNNING unless
-    ``row_fields`` say otherwise) and the closers."""
+    """The caller (API) process and the worker process (the same process twice unless ``two_processes``), the
+    session's row (RUNNING unless ``row_fields`` say otherwise) and the closers."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     backend, workspace, slot = await _build_session(tmp_path)
     db = tmp_path / "sessions.sqlite"
@@ -141,7 +134,7 @@ async def _world(tmp_path, *, two_processes: bool = False, **row_fields: Any):
         id=slot.session_id, workspace_id=workspace.id, binding=AgentSessionBinding(agent_id="researcher"), created_at=NOW, **fields,
     )
     await api.sessions.create(row)
-    # The workspace row the tool's access guard asks the caller's person's full on: the token the tool calls set owns it.
+    # The workspace row the tool's access guard asks the caller's person's full on.
     await api.sp.get_storage(Workspace).create(Workspace(
         id=workspace.id, name=workspace.id, template_id="tpl", provider_id="local-1", created_at=NOW, phase="running",
         runtime_meta=WorkspaceRuntimeMeta(url=f"ws://{workspace.id}", token="t"),
@@ -157,7 +150,7 @@ async def _close(closers) -> None:
 
 async def _tool(process: _Process, tool: str, row: WorkspaceSession, event_bus=None) -> tuple[str, Any]:
     """The tool's answer as ``("ok", body)`` or ``(type, message)``."""
-    # No calling session (the MCP endpoint): the tool acts as the token's user, the workspace's owner.
+    # No calling session (the MCP endpoint): the tool acts as the token's user.
     token = current_actor.set(OWNER_TOKEN)
     try:
         result = await process.toolset(event_bus).call(tool_name=tool, arguments={"workspace_id": row.workspace_id, "session_id": row.id})
@@ -168,7 +161,7 @@ async def _tool(process: _Process, tool: str, row: WorkspaceSession, event_bus=N
 
 
 async def _rest(process: _Process, verb: str, row: WorkspaceSession) -> tuple[str, Any]:
-    """The REST handler's answer as ``("ok", body)`` (``None`` for the pause's 204) or ``(type, message)``, the type the app maps the error to."""
+    """The REST handler's answer as ``("ok", body)`` (``None`` for the pause's 204) or ``(type, message)``."""
     from primer.api.routers import sessions as routes
 
     try:
@@ -186,15 +179,15 @@ async def _rest(process: _Process, verb: str, row: WorkspaceSession) -> tuple[st
     return "ok", (out.model_dump(mode="json") if out is not None else None)
 
 
-# ---- the probe: a pause through the tool, then the next turn the worker claims ---------------------------------------------------------------
+# ---- the probe: a pause through the tool, then the next turn the worker claims ---------------------------------------
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("two_processes", [False, True], ids=["one process", "another process"])
 async def test_a_tool_pause_of_a_running_session_pauses_it_and_never_ends_it(two_processes, tmp_path, fake_event_bus):
-    """The tool pauses a RUNNING session; the next turn the worker claims honours it: the session is PAUSED, not ENDED/completed, and the model is
-    never called. The worker reads the pause off the row, whichever process served the tool call. On main: (ENDED, completed, 0 model calls) on one
-    process, (WAITING, None, 1 model call) from another."""
+    """The tool pauses a RUNNING session; the next turn the worker claims honours it: the session is PAUSED, the
+    model is
+    never called. The worker reads the pause off the row, whichever process served the tool call."""
     api, worker, row, closers = await _world(tmp_path, two_processes=two_processes)
     try:
         kind, body = await _tool(api, "pause_workspace_session", row, fake_event_bus)
@@ -212,7 +205,7 @@ async def test_a_tool_pause_of_a_running_session_pauses_it_and_never_ends_it(two
 @pytest.mark.asyncio
 @pytest.mark.parametrize("two_processes", [False, True], ids=["one process", "another process"])
 async def test_the_rest_pause_of_a_running_session_pauses_it_and_never_ends_it(two_processes, tmp_path, fake_event_bus):
-    """The probe's control: the REST route's pause, in the same worlds, already behaved (it writes ``pause_requested`` on the row)."""
+    """The probe's control: the REST route's pause, in the same worlds, already behaved."""
     api, worker, row, closers = await _world(tmp_path, two_processes=two_processes)
     try:
         kind, body = await _rest(api, "pause", row)
@@ -230,7 +223,7 @@ async def test_the_rest_pause_of_a_running_session_pauses_it_and_never_ends_it(t
 @pytest.mark.asyncio
 @pytest.mark.parametrize("two_processes", [False, True], ids=["one process", "another process"])
 async def test_a_tool_resume_after_a_tool_pause_runs_the_next_turn(two_processes, tmp_path, fake_event_bus):
-    """The way back: the tool resumes the paused session on the caller's process, which arms the claim, and the worker's next turn runs."""
+    """The way back: the tool resumes the paused session on the caller's process, which arms the claim."""
     api, worker, row, closers = await _world(tmp_path, two_processes=two_processes)
     try:
         assert (await _tool(api, "pause_workspace_session", row, fake_event_bus))[0] == "ok"
@@ -250,7 +243,7 @@ async def test_a_tool_resume_after_a_tool_pause_runs_the_next_turn(two_processes
 
 
 class _PausingLLM(_FakeLLM):
-    """Runs ``action`` inside the model call, while the turn is in flight (the dispatcher holds no lifecycle lock there)."""
+    """Runs ``action`` inside the model call, while the turn is in flight."""
 
     def __init__(self, action, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -271,9 +264,8 @@ class _PausingLLM(_FakeLLM):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("two_processes", [False, True], ids=["one process", "another process"])
 async def test_a_tool_pause_that_lands_mid_turn_lets_the_turn_finish_and_rests_paused_with_the_flag(two_processes, tmp_path, fake_event_bus):
-    """What the descriptor and the docs say: a pause that lands while a turn runs does not cut it short and does not end it; the row then rests
-    PAUSED with ``pause_requested`` still set, and nothing re-arms it (ticket 01a16d9f; before, it rested WAITING with the flag, as the review of
-    #904 found; ``tests/session/test_a_pause_mid_turn_rests_paused.py`` pins the other exits and the readers)."""
+    """A pause that lands while a turn runs does not cut it short and does not end it; the row then rests PAUSED with
+    ``pause_requested`` still set, and nothing re-arms it."""
     api, worker, row, closers = await _world(tmp_path, two_processes=two_processes)
     try:
         answers: list[tuple[str, Any]] = []
@@ -293,9 +285,9 @@ async def test_a_tool_pause_that_lands_mid_turn_lets_the_turn_finish_and_rests_p
         await _close(closers)
 
 
-# ---- the tools answer as the REST routes do, in every state --------------------------------------------------------------------------------
+# ---- the tools answer as the REST routes do, in every state ----------------------------------------------------------
 
-#: state -> the row's fields. "never started" is a session created with ``auto_start: false``: CREATED, no ``started_at``.
+#: state -> the row's fields. "never started" is a session created with ``auto_start: false``.
 STATES: dict[str, dict[str, Any]] = {
     "running": {"status": SessionStatus.RUNNING, "started_at": NOW, "turn_no": 1},
     "paused": {"status": SessionStatus.PAUSED, "started_at": NOW, "turn_no": 1},
@@ -303,8 +295,8 @@ STATES: dict[str, dict[str, Any]] = {
     "never started": {"status": SessionStatus.CREATED, "started_at": None},
     "ended": {"status": SessionStatus.ENDED, "ended_reason": "completed", "ended_at": NOW, "started_at": NOW, "turn_no": 1},
 }
-#: (verb, state) -> (the answer's kind, the row's status after, its pause flag after, whether the session was queued and its claim armed).
-#: Resume STARTS a never-started session (the REST route's rule, which the tool now follows), and a running one is left exactly as it is.
+#: (verb, state) -> (the answer's kind, the row's status after, its pause flag after, whether the session was queued
+#: and its claim armed). Resume STARTS a never-started session (the REST route's rule).
 EXPECTED: dict[tuple[str, str], tuple[str, SessionStatus, bool, bool]] = {
     ("resume", "running"): ("ok", SessionStatus.RUNNING, False, False),
     ("resume", "paused"): ("ok", SessionStatus.RUNNING, False, True),
@@ -338,8 +330,8 @@ def _anonymous(answer: tuple[str, Any], row: WorkspaceSession) -> tuple[str, Any
 @pytest.mark.parametrize("state", list(STATES))
 @pytest.mark.parametrize("verb", ["resume", "pause"])
 async def test_the_tool_answers_and_writes_exactly_as_the_rest_route_in_every_state(verb, state, tmp_path):
-    """The same session, once through the REST handler and once through the tool: the same answer (an ok, or the same error type in the same
-    words), the same row after and the same claim armed (or not). An ok tool answer is the session row as written (the REST resume's body)."""
+    """The same session, once through the REST handler and once through the tool: the same answer, the same row after
+    and the same claim armed."""
     rest, _, rest_row, rest_closers = await _world(tmp_path / "rest", **STATES[state])
     tool, _, tool_row, tool_closers = await _world(tmp_path / "tool", **STATES[state])
     try:

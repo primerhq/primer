@@ -1,16 +1,13 @@
-"""A user Cancel that preempts a turn DURING the stream lands the one cancelled exit (console review 2026-10-08, C-011).
+"""A user Cancel that preempts a turn DURING the stream lands the one cancelled exit.
 
 The Cancel route flags the row and signals the pool, whose ``_cancel_loop`` / row reconciler HARD-cancel the turn task
-(``cancel_once``). A turn blocked in a long model call never reaches the cooperative ``cancel_event`` check (it only looks
-between events), so for a slow turn the hard cancel IS how a Cancel arrives. The ``CancelledError`` used to leave
-``run_one_session_turn`` without entering ``_land_cancelled_turn``: the pool's preempt convergence ended the row behind the
-tap's back, with no CANCELLED record, no tick (so no terminal frame ever reached a client, which then showed "running" for
-good), no terminal event (the interactive webhook hold waits on it), no turn-log entry, no metric, and whatever the dead turn
-had buffered or streamed was lost.
+(``cancel_once``). A turn blocked in a long model call never reaches the cooperative ``cancel_event`` check, so for
+a slow
+turn the hard cancel IS how a Cancel arrives.
 
-The cancel is now told apart on the ROW, as the pool's convergence does: ``cancel_requested`` set and the row not ended is a user
-Cancel and takes the same exit as every other cancelled turn; anything else (a lease stolen or expired, the drain timeout, a
-force-delete that already ended the row) is not this turn's to land and propagates exactly as before.
+The cancel is told apart on the ROW: ``cancel_requested`` set and the row not ended is a user Cancel and takes the same
+exit as every other cancelled turn; anything else (a lease stolen or expired, the drain timeout, a force-delete that
+already ended the row) propagates exactly as before.
 """
 
 from __future__ import annotations
@@ -30,8 +27,8 @@ from tests._support.log_rows import read_records as _records
 
 
 class _BlocksInTheModelCall:
-    """Streams some text, then waits for a model that does not answer. It does not take the Stop event, so only the pool's
-    hard cancel can end the turn (dispatch looks at its own event between stream events only)."""
+    """Streams some text, then waits for a model that does not answer. It does not take the Stop event, so only the
+    pool's hard cancel can end the turn."""
 
     def __init__(self) -> None:
         self.reached = asyncio.Event()
@@ -43,7 +40,8 @@ class _BlocksInTheModelCall:
 
 
 async def _flag_cancel(storage, sid: str, **changes) -> None:
-    """What ``cancel_session`` does to a RUNNING session (the flag and its time), plus any other change a case needs."""
+    """What ``cancel_session`` does to a RUNNING session (the flag and its time), plus any other change a case
+    needs."""
     sessions = storage.get_storage(WorkspaceSession)
     row = await sessions.get(sid)
     row.cancel_requested = True
@@ -76,7 +74,7 @@ class TestAUserCancelThatPreemptsTheStream:
 
         await _flag_cancel(fake_storage_provider, sid)
         task.cancel()                                       # the pool's cancel_once("user_signal")
-        outcome = await asyncio.wait_for(task, 5.0)         # used to raise CancelledError
+        outcome = await asyncio.wait_for(task, 5.0)         # the exit lands
 
         assert outcome.success and outcome.drop_lease, "the exit's own outcome is what the pool releases with"
         assert task.cancelling() == 0, "the absorbed cancellation was left pending on the task"
@@ -98,8 +96,8 @@ class TestAUserCancelThatPreemptsTheStream:
     async def test_a_cancel_that_is_not_flagged_on_the_row_is_not_this_turns_to_land(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A lease stolen or expired and the drain timeout cancel the task too. Another worker owns a stolen session, so this
-        one must leave the row and the log alone and let the cancellation through to the pool."""
+        """A lease stolen or expired and the drain timeout cancel the task too: this execution must leave the row and
+        the log alone and let the cancellation through."""
         sid = seeded_session.id
         executor = _BlocksInTheModelCall()
         task = await _start(sid, fake_storage_provider, fake_workspace_io, fake_event_bus, executor)
@@ -115,9 +113,8 @@ class TestAUserCancelThatPreemptsTheStream:
     async def test_a_lost_lease_cancel_is_not_landed_even_when_the_row_is_flagged(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """The heartbeat cancels with the reason ``preempted`` when this worker lost its lease: the session may belong to another
-        worker now, so this execution must not write a CANCELLED record, a terminal event or a status on its way out (the rule
-        ``agent/base.py`` applies to its own cleanup). It propagates, flag or no flag, and the pool's convergence is what it was."""
+        """The heartbeat cancels with the reason ``preempted`` when this worker lost its lease: this execution must not
+        write a CANCELLED record, a terminal event or a status on its way out."""
         from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
         sid = seeded_session.id
@@ -136,8 +133,8 @@ class TestAUserCancelThatPreemptsTheStream:
     async def test_a_drain_timeout_cancel_on_a_flagged_row_is_landed(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A drain timeout (``worker_drain_timeout``) cancels every in-flight turn of a worker that still holds its leases: on a
-        row that carries a Cancel the user asked for, landing it is right, and the exit's grace bounds what it costs the drain."""
+        """A drain timeout (``worker_drain_timeout``) cancels every in-flight turn of a worker that still holds its
+        leases: on a row that carries a Cancel the user asked for, landing it is right."""
         sid = seeded_session.id
         executor = _BlocksInTheModelCall()
         task = await _start(sid, fake_storage_provider, fake_workspace_io, fake_event_bus, executor)
@@ -153,8 +150,8 @@ class TestAUserCancelThatPreemptsTheStream:
     async def test_a_force_deleted_row_is_left_to_the_delete(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A force-delete flags the row and ends it ENDED/force_deleted, then removes it and its slot: writing a CANCELLED
-        record would recreate a transcript in a deleted session's workspace, and the reason must stay."""
+        """A force-delete flags the row and ends it ENDED/force_deleted, then removes it and its slot: writing a
+        CANCELLED record would recreate a transcript in a deleted session's workspace."""
         sid = seeded_session.id
         executor = _BlocksInTheModelCall()
         task = await _start(sid, fake_storage_provider, fake_workspace_io, fake_event_bus, executor)
@@ -171,8 +168,8 @@ class TestAUserCancelThatPreemptsTheStream:
     async def test_a_row_that_cannot_be_read_does_not_replace_the_cancellation_with_its_error(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """The pool's preempt convergence runs only on a ``CancelledError``: a storage error raised in its place would skip it
-        and leave the session RUNNING with no lease."""
+        """The pool's preempt convergence runs only on a ``CancelledError``: a storage error raised in its place would
+        skip it and leave the session RUNNING."""
         sid = seeded_session.id
         sessions = fake_storage_provider.get_storage(WorkspaceSession)
         real_get = sessions.get
@@ -180,8 +177,8 @@ class TestAUserCancelThatPreemptsTheStream:
         spent = {"failed": False}
 
         async def get_that_fails_once_in_the_cancelled_task(session_id: str):
-            # Only the read made by the turn task itself while it is being cancelled (the decision), and only once: the cancel
-            # watcher's own poll and the cleanup's reads must not use the failure up.
+            # Only the read made by the turn task itself while it is being cancelled (the decision), and only
+            # once.
             me = asyncio.current_task()
             if me is turn.get("task") and me.cancelling() and not spent["failed"]:
                 spent["failed"] = True

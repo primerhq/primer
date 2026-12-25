@@ -1,11 +1,10 @@
-"""Drain checkpoint cursor advancement (S1 P1, plan Task 6 part 1).
+"""Drain checkpoint cursor advancement.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4. The cursor
-advances ONLY at a fully drained checkpoint, to max-seen-seq + 1, never
-to a re-read last_seq mid-turn: on the chat surface that let a crash
-replay records the previous turn had already consumed.
+The cursor advances ONLY at a fully drained checkpoint, to max-seen-seq
++ 1, never to a re-read last_seq mid-turn: that let a crash replay
+records the previous turn had already consumed.
 
-Plan errata E5: the checkpoint deliberately reads no log. It fires
+The checkpoint deliberately reads no log. It fires
 where the loop already knows the turn terminated, and row.last_seq is
 by definition the max seq assigned to this session.
 """

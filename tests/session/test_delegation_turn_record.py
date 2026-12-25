@@ -72,7 +72,7 @@ async def test_the_node_of_a_graph_turn_rides_the_record():
 
 
 async def test_an_abandoned_call_writes_nothing():
-    """Stop slice B1: what a call the Stop gave up on still emits must not land after the call's "interrupted" answer."""
+    """What a call the Stop gave up on still emits must not land after the call's "interrupted" answer."""
     w, b = _Writer(), _Bus()
     rec = DelegationRecorder(writer=w, event_bus=b, session_id="s")
     scope = CallScope()

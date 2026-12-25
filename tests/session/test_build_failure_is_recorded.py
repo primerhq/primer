@@ -1,8 +1,8 @@
 """A turn whose executor cannot be built says why on the row and in the transcript, instead of ending with a bare "The turn failed."
 
-The first message of a main operator session on a sandbox workspace died with ``NotFoundError: On-disk session slot ... missing``: the worker logged it, the session ended
-``failed``, and the console had nothing to show (``last_turn_error`` was null). A build failure is recorded like a refused run: ``last_turn_error`` (code
-``executor_build_failed``) and an ERROR record whose message is the exception's own words (``to_problem_details``: credentials redacted, no traceback).
+A build failure is recorded like a refused run: ``last_turn_error`` (code
+``executor_build_failed``) and an ERROR record whose message is the exception's own words
+(``to_problem_details``: credentials redacted, no traceback).
 """
 
 from __future__ import annotations

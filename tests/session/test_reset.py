@@ -433,7 +433,7 @@ async def test_reset_rejects_workspace_lost_while_workspace_still_failed():
 
 @pytest.mark.asyncio
 async def test_reset_reopens_workspace_lost_once_workspace_healed():
-    """01a0533c (live SEV): a probe-blip workspace_lost is NOT permanent
+    """A probe-blip workspace_lost is NOT permanent
     once the workspace is running again - the reopen must succeed exactly
     like a normal completed/failed/cancelled restart."""
     row = _ended_row(reason="workspace_lost")

@@ -2,19 +2,13 @@
 
 One session-level test pins that an autonomous turn with
 ``turn_continuation_steps`` set ends only after the budget, with the
-``continuations`` count in the turn record. The unit tests stop at the
-``run_agent_turn`` level (events, prompts, ``continuations_out``); what this
-file adds is the seam the count crosses after the loop: the executor's
-``last_continuations`` -> the dispatch's terminal record -> the REAL
-``WorkspaceTurnLogWriter``'s JSONL line (``TurnLogCompleted.continuations``).
-That seam is where a gate-off turn could leak a null ``continuations`` key.
+``continuations`` count in the turn record. What this file adds is the seam the
+count crosses after the loop: the executor's ``last_continuations`` -> the
+dispatch's terminal record -> the REAL ``WorkspaceTurnLogWriter``'s JSONL line
+(``TurnLogCompleted.continuations``).
 
-Everything runs with the REAL dispatcher (``run_one_session_turn``), the REAL
-agent executor over a real local workspace (the world of
-``test_pause_and_resume_tools_take_the_rest_path.py``) and the real turn-log
-writer (the ``TurnLogs`` factory of ``graph_turn_paths.py``); the autonomy
-signal is the row's, read the way the production builder reads it
-(``primer/worker/executor_builders.py``: ``session_is_autonomous(row)``).
+Everything runs with the REAL dispatcher, the REAL agent executor over a real
+local workspace and the real turn-log writer.
 """
 
 from __future__ import annotations

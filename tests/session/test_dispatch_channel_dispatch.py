@@ -139,9 +139,7 @@ async def test_no_dispatcher_park_is_still_ok(
     assert outcome.park is not None
 
 
-# ---------------------------------------------------------------------------
 # the fan-out is best-effort: a failure of it never fails or aborts a park that was already decided
-# ---------------------------------------------------------------------------
 
 
 async def _park_with_dispatcher(storage, bus, dispatcher, yielded, *, deps_extra=None):
@@ -157,7 +155,7 @@ async def _park_with_dispatcher(storage, bus, dispatcher, yielded, *, deps_extra
 async def test_a_prompt_envelope_that_cannot_be_built_does_not_fail_the_park(
     fake_storage_provider, fake_event_bus, monkeypatch, caplog,
 ) -> None:
-    """``_build_prompt_envelope`` ran OUTSIDE the dispatcher's ``try``: an error in it (a malformed ``resume_metadata``)
+    """``_build_prompt_envelope`` ran OUTSIDE the dispatcher's ``try``: an error in it
     propagated out of ``run_one_session_turn`` and the turn that had decided to park raised instead, with the park
     never released. It is logged at ERROR with the session id, nothing is sent, and the park lands."""
     import logging
@@ -288,7 +286,7 @@ async def test_a_multi_node_graph_park_with_one_unbuildable_envelope_still_lands
 ) -> None:
     """Through the REAL park arm (``run_one_session_turn``), not a direct call: a graph park with two pending gates where
     ONE gate's prompt envelope cannot be built. The park lands, the other gate is still prompted on the channels, and an
-    ERROR naming the session and the node is logged (the per-node guard of ``_dispatch_to_channels_multi``)."""
+    ERROR naming the session and the node is logged."""
     import logging
 
     import primer.worker.yield_runtime as yield_runtime

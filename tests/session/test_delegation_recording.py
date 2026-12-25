@@ -1,13 +1,9 @@
 """Subagent events append prompt-excluded records to the parent log.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md, amendment C1.
-Plan: S1 P1 Task 7.
-
 run_subagent executes INSIDE the delegating turn and owns no writer, so
 a delegated run was invisible in the transcript. The dispatch publishes
 a recorder through a contextvar and the invoke loop feeds it every
-subagent event, which is what gives S7 its trace coverage and S8 its
-nesting anchor (both keyed on payload["delegate_tool_call_id"]).
+subagent event (both keyed on payload["delegate_tool_call_id"]).
 """
 
 import asyncio
@@ -131,7 +127,7 @@ async def _in_a_call(scope: CallScope, work):
 
 
 async def test_an_abandoned_call_records_nothing_more():
-    """Stop slice B1: when a Stop gives up on a subagent call, its eventual events must not be appended to the parent log
+    """When a Stop gives up on a subagent call, its eventual events must not be appended to the parent log
     AFTER the synthetic result that answered the call (they would read as the subagent continuing past the Stop)."""
     w, b = _Writer(), _Bus()
     rec = DelegationRecorder(writer=w, event_bus=b, session_id="s")

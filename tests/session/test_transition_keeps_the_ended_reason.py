@@ -1,11 +1,9 @@
 """An ENDED row keeps the reason it was ended with: a turn's own terminal write never overwrites it.
 
 ``_transition_session_status`` is how a running turn writes its outcome. A turn can finish at the very moment
-something else ends the session: a force-delete flags the row and writes ENDED/force_deleted, the pool's preempt
-convergence writes ENDED/cancelled, the reconciler writes ENDED/workspace_lost. The first terminal reason wins.
-Before this, the helper skipped only an IDENTICAL write, so a clean completion landing a moment later wrote
-ENDED/completed over ENDED/force_deleted (or even resurrected the row to WAITING), hid why the session ended, and
-mirrored the wrong reason onto the on-disk slot.
+something else ends the session. The first terminal reason wins.
+The helper skipped only an IDENTICAL write, so a clean completion landing a moment later wrote
+ENDED/completed over ENDED/force_deleted (or even resurrected the row to WAITING).
 """
 
 from __future__ import annotations

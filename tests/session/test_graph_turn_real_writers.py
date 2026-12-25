@@ -1,12 +1,12 @@
 """A graph turn is ONE closed window per invocation, with the records the REAL writers produce.
 
-Round 1 of #701 made a record with a ``node_id`` INSIDE its window and left the window to be closed by "the graph's own end", a node-less terminal. Production wrote none, so a graph turn never
-closed (``usage.turns`` 0, a second invocation merged into window 0, ``/turns/1`` a 404): the measurement came from a harness that APPENDED a fabricated ``Done``. Nothing in this module is
-fabricated. It drives the real ``run_one_session_turn`` with a real ``WorkspaceGraphExecutor`` (a two-worker fan-out), the second invocation opened the way ``wake_session``'s reopen opens it, and
-reads what the writers left in ``messages.jsonl`` through the shipped readers: ``turn_windows``, ``session_usage``, ``derive_session_final_text`` and ``build_turn_timeline``. The hand-built corpus
-(``tests/session/graph_turn_shapes.py``, ``tests/ui/test_shell_turns.py``) stays for the scanner's unit cases and says so.
+It drives the real ``run_one_session_turn`` with a real ``WorkspaceGraphExecutor`` (a two-worker fan-out), the second
+invocation opened the way ``wake_session``'s reopen opens it, and reads what the writers left in ``messages.jsonl``
+through the shipped readers: ``turn_windows``, ``session_usage``, ``derive_session_final_text`` and
+``build_turn_timeline``.
 
-The one thing a harness has to supply is what the claim adapter's success release does after a turn (it bumps ``turn_no``); ``_open`` does it for a reopened invocation.
+The one thing a harness has to supply is what the claim adapter's success release does after a turn (it bumps
+``turn_no``); ``_open`` does it for a reopened invocation.
 """
 
 from __future__ import annotations
@@ -51,7 +51,8 @@ def _fanout(on_failure: str = "fail_fast") -> Graph:
 
 
 async def _open(storage, io, *, reopen: bool = False):
-    """Write (a reopen's invocation_divider, then) a user_input, as create_session / wake_session do; return the row."""
+    """Write (a reopen's invocation_divider, then) a user_input, as create_session / wake_session do; return the
+    row."""
     sessions = storage.get_storage(WorkspaceSession)
     row = await sessions.get(SID)
     if row is None:
@@ -64,7 +65,7 @@ async def _open(storage, io, *, reopen: bool = False):
     last = await writer.append(SessionMessageRecord(seq=1, kind=SessionMessageKind.USER_INPUT, payload={"text": "go"}, created_at=datetime.now(timezone.utc)))
     await writer.flush()
     row = await sessions.get(SID)
-    bump = {"turn_no": row.turn_no + 1} if reopen else {}       # the claim adapter's success release bumps turn_no; this harness does not run it
+    bump = {"turn_no": row.turn_no + 1} if reopen else {}       # the claim adapter's success release bumps turn_no
     row = row.model_copy(update={"last_seq": last, "status": SessionStatus.RUNNING, "ended_reason": None, "ended_at": None, "turn_status": "running", **bump})
     await sessions.update(row)
     return row
@@ -93,7 +94,7 @@ def _terminal_of(records: list[dict], seq: int) -> dict:
     return next(r for r in records if r["seq"] == seq)
 
 
-# ---- a graph that succeeds ---------------------------------------------------------------------------------------------------------------------------
+# ---- a graph that succeeds -------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -107,7 +108,7 @@ async def test_a_fanout_that_succeeds_is_one_closed_window_ended_by_the_graphs_o
     assert len(turn_windows(lines)) == 1, "a fan-out of two workers is one window, not one per finished node"
     window = _one_closed_window(lines)
     end = _terminal_of(records, window["terminal_seq"])
-    assert (end["kind"], end.get("node_id")) == ("done", None), end            # the graph's own end: a node-less done, the last record written
+    assert (end["kind"], end.get("node_id")) == ("done", None), end            # the graph's own end: a node-less done
     assert end["seq"] == records[-1]["seq"], "the end is the last record of the turn"
     assert (end["payload"] or {}).get("stop_reason") == "stop"
     assert session_usage(lines).turns == 1
@@ -126,7 +127,8 @@ async def test_the_graphs_end_is_not_a_model_call(tmp_path, fake_workspace_io, f
 
 @pytest.mark.asyncio
 async def test_the_relay_still_posts_the_end_nodes_text(tmp_path, fake_workspace_io, fake_event_bus, fake_storage_provider) -> None:
-    """The End output is written BEFORE the graph's own end: the final-result relay must still find it."""
+    """The End output is written BEFORE the graph's own end: the final-result relay must still find
+    it."""
     await _open(fake_storage_provider, fake_workspace_io)
     await _run(tmp_path, fake_storage_provider, fake_workspace_io, fake_event_bus, OK)
 
@@ -145,7 +147,7 @@ async def test_the_timeline_of_the_turn_is_completed_and_names_the_end(tmp_path,
     assert timeline["status"] != "running", "with no turn log the status is read off the window's last record, which is the graph's end"
 
 
-# ---- a graph that fails ------------------------------------------------------------------------------------------------------------------------------
+# ---- a graph that fails ----------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -169,7 +171,7 @@ async def test_a_fanout_whose_workers_fail_fast_is_one_closed_failed_window(tmp_
 
 @pytest.mark.asyncio
 async def test_a_fanout_that_collects_its_failures_is_one_closed_window_ended_as_the_row_is(tmp_path, fake_workspace_io, fake_event_bus, fake_storage_provider) -> None:
-    """``on_failure="collect"``: one worker fails, the other answers, the graph runs on to its End. The end record says what the row says."""
+    """``on_failure="collect"``: one worker fails, the other answers, the graph runs on to its End."""
     await _open(fake_storage_provider, fake_workspace_io)
 
     outcome, row = await _run(tmp_path, fake_storage_provider, fake_workspace_io, fake_event_bus, [FAIL[0], OK[0]], on_failure="collect")
@@ -186,8 +188,8 @@ async def test_a_fanout_that_collects_its_failures_is_one_closed_window_ended_as
 
 @pytest.mark.asyncio
 async def test_a_graph_that_runs_out_of_iterations_is_one_closed_failed_window(tmp_path, fake_workspace_io, fake_event_bus, fake_storage_provider) -> None:
-    """A graph-LEVEL failure names no node: the executor's ``max_iterations_exceeded`` error is a node-less terminal and closes the window; the graph's own end that dispatch appends after it
-    is a copy of that failure, not a second window."""
+    """A graph-LEVEL failure names no node: the executor's ``max_iterations_exceeded`` error is a node-less terminal
+    and closes the window; the graph's own end that dispatch appends after it is a copy."""
     await _open(fake_storage_provider, fake_workspace_io)
     capped = _one_worker().model_copy(update={"max_iterations": 1})
 
@@ -205,7 +207,7 @@ async def test_a_graph_that_runs_out_of_iterations_is_one_closed_failed_window(t
     assert derive_session_final_text(records) is None
 
 
-# ---- two invocations of one session (the reopen path) --------------------------------------------------------------------------------------------------
+# ---- two invocations of one session (the reopen path) ----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -225,13 +227,13 @@ async def test_two_invocations_are_two_closed_windows_and_the_second_envelope_re
     assert [r["kind"] for r in second["records"]][:2] == ["invocation_divider", "user_input"], "the reopen's records open the second window"
     assert session_usage(lines).turns == 2
     assert not has_open_turn(lines, cursor=records[-1]["seq"] + 1)
-    # The turn log is the one thing here that is not what the writers left: two envelopes, to pair the windows with.
+    # The turn log is the one thing here that is not what the writers left: two envelopes.
     turn_log = [json.dumps({"seq": i + 1, "kind": kind, "turn_no": n, "ts": f"2026-10-09T12:0{n}:0{i}+00:00"}) for i, (kind, n) in enumerate([("started", 0), ("completed", 0), ("started", 1), ("completed", 1)])]
     timeline = build_turn_timeline(message_lines=lines, turn_log_lines=turn_log, turn_no=1)
     assert timeline is not None and timeline["terminal_seq"] == second["terminal_seq"], "/turns/1 is the second invocation"
 
 
-# ---- a graph that parks and is resumed ---------------------------------------------------------------------------------------------------------------
+# ---- a graph that parks and is resumed -------------------------------------------------------------------------------
 
 
 def _one_worker() -> Graph:
@@ -245,7 +247,8 @@ def _one_worker() -> Graph:
 
 @pytest.mark.asyncio
 async def test_a_graph_that_parks_and_is_resumed_is_one_closed_window(tmp_path, monkeypatch, fake_workspace_io, fake_event_bus, fake_storage_provider) -> None:
-    """The park through the real ``run_one_session_turn`` (it writes no terminal: the turn is not over), the resume through the real ``resume_graph_engine``, which ends the graph through the pool."""
+    """The park through the real ``run_one_session_turn`` (it writes no terminal: the turn is not over), the resume
+    through the real ``resume_graph_engine``."""
     from datetime import UTC
 
     from primer.model.yield_ import Yielded, YieldToWorker
@@ -268,7 +271,7 @@ async def test_a_graph_that_parks_and_is_resumed_is_one_closed_window(tmp_path, 
 
     parked_outcome = await run_one_session_turn(_make_lease(SID), _deps(fake_storage_provider, fake_workspace_io, fake_event_bus, await executor()))
     parked_row = await fake_storage_provider.get_storage(WorkspaceSession).get(SID)
-    assert parked_outcome.drop_lease and parked_outcome.park is not None, parked_outcome          # the claim adapter's release writes the WAITING row from this; the harness does not run it
+    assert parked_outcome.drop_lease and parked_outcome.park is not None, parked_outcome          # the claim adapter's release writes the WAITING row
     assert all(r["kind"] not in ("done", "cancelled") or r.get("node_id") for r in _records(fake_workspace_io)), "a parked turn is not over: nothing closes it"
     assert turn_windows(fake_workspace_io.read_lines(SID))[0]["terminal_seq"] is None
 

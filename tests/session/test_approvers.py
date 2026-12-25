@@ -66,12 +66,10 @@ def test_ensure_may_decide_raises_for_a_refused_decider_and_is_silent_for_an_adm
     assert "approver" in str(caught.value)
 
 
-# ---- a call_tool park written before the stamp existed (follow-up of #536) -----------------------------------------------------------
-#
-# Before the stamp, the `call_tool` park wrote no `approvers` KEY at all, and "no key" reads as anyone: a gate parked before the upgrade
-# stays open to every user until it times out. Its metadata is recognisable (`via_call_tool` is written only by that park), so a call_tool
-# park with the key ABSENT is decided by an admin only. Agent-loop parks have written the key since P6, so an absent key there is a
-# park from before routing existed and stays open; an EXPLICIT None is "anyone" for both.
+# ---- a call_tool park written before the stamp existed -----------------------------------------------------------
+# A `call_tool` park with the `approvers` key ABSENT is decided by an admin only. An agent-loop park with the key
+# absent is a park from before
+# routing existed and stays open; an EXPLICIT None is "anyone" for both.
 
 LEGACY_CALL_TOOL_PARK = {"via_call_tool": {"toolset_id": "system", "principal": None}, "original_call": {"id": "tc", "name": "x", "arguments": {}}}
 

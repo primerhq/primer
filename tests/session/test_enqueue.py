@@ -31,8 +31,8 @@ class _FakeStorage:
         return row
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
-        """``Storage.patch_if`` with the reference semantics (the guards, the nested ``set_paths`` leaves, the canonical values): a wake reserves
-        its seq and arms its turn with it, and a reopen writes its fields and the invocation counter leaf with it."""
+        """``Storage.patch_if`` with the reference semantics: a wake reserves its seq and arms its turn with it, and a
+        reopen writes its fields and the invocation counter leaf with it."""
         from tests.storage._patch_reference import patch_model
 
         row = await self.get(id)
@@ -76,8 +76,7 @@ class _FakeSlot:
 class _FakeWorkspace:
     def __init__(self, slot):
         self._slot = slot
-        # Captures messages.jsonl lines the WorkspaceMessageWriter appends
-        # (wake_session persists a USER_INPUT record via workspace_io).
+        # Captures messages.jsonl lines the WorkspaceMessageWriter appends.
         self.message_lines: list[bytes] = []
 
     async def get_session(self, sid):
@@ -97,8 +96,7 @@ class _FakeWorkspaceRow:
 class _FakeRegistry:
     def __init__(self, ws, ws_row=None):
         self._ws = ws
-        # None mimics "workspace row no longer exists" - get_workspace_row
-        # raises NotFoundError, matching the real WorkspaceRegistry.
+        # None mimics "workspace row no longer exists": get_workspace_row raises NotFoundError.
         self._ws_row = ws_row
 
     async def get_workspace(self, wid):
@@ -407,8 +405,7 @@ async def test_extra_payload_merges_into_user_input_record():
 
 @pytest.mark.asyncio
 async def test_no_extra_parts_or_payload_is_unchanged():
-    """Every pre-existing caller (external_tools tests, restart, pending
-    realize) omits both kwargs -- must behave exactly as before."""
+    """Every pre-existing caller omits both kwargs -- must behave exactly as before."""
     row = _row(SessionStatus.CREATED)
     deps, slot, sched, eng = _deps(row)
     ws = deps.workspace_registry._ws
@@ -439,8 +436,7 @@ async def test_paused_session_resumes_and_clears_pause():
     assert out.pause_requested is False
     assert slot.appended == []  # no instruction supplied
     assert sched.enqueued == ["sess-1"]
-    # Clearing a real pause must never be silent, even for the
-    # human-intent case where clearing is the right call.
+    # Clearing a real pause must never be silent.
     records = _decode_records(ws)
     superseded = [r for r in records if r["kind"] == "pause_superseded"]
     assert len(superseded) == 1
@@ -449,11 +445,8 @@ async def test_paused_session_resumes_and_clears_pause():
 
 @pytest.mark.asyncio
 async def test_paused_session_non_human_wake_queues_and_holds_pause():
-    """A non-human wake (trigger fire, agent-to-agent
-    steer, a queued message's own replay) must NOT clear an operator's
-    pause. The instruction is queued as a PendingSessionMessage instead,
-    and the row's request flags and status are left as they were (only last_seq moves,
-    by the PAUSE_SUPERSEDED record's reserved seq)."""
+    """A non-human wake (trigger fire, agent-to-agent steer, a queued message's own replay) must NOT clear an
+    operator's pause: the instruction is queued as a PendingSessionMessage instead."""
     row = _row(SessionStatus.PAUSED)
     row.pause_requested = True
     deps, slot, sched, eng = _deps(row)
@@ -486,8 +479,7 @@ async def test_paused_session_non_human_wake_queues_and_holds_pause():
             deps=deps,
         )
 
-    # The row's request state is untouched: still paused, no claimable flip, no status
-    # advance, no scheduler/claim-engine pulse (only last_seq moves, by the reserved seq).
+    # The row's request state is untouched: still paused, no claimable flip.
     assert out.status == SessionStatus.PAUSED
     assert out.pause_requested is True
     assert out.turn_status != "claimable"
@@ -508,8 +500,7 @@ async def test_paused_session_non_human_wake_queues_and_holds_pause():
 
 
 def _queueing_store(queued: list[dict]):
-    """A stand-in for ``store_pending_steer`` that records the call (the real one needs a pending-row storage the
-    single-row fake provider of this module does not have)."""
+    """A stand-in for ``store_pending_steer`` that records the call."""
 
     async def _fake_store_pending_steer(**kw):
         from primer.model.workspace_session import PendingSessionMessage
@@ -527,8 +518,8 @@ def _queueing_store(queued: list[dict]):
 
 @pytest.mark.asyncio
 async def test_a_session_paused_while_idle_holds_a_non_human_wake():
-    """The pause route moves an idle session straight to PAUSED without pause_requested
-    (primer/api/routers/sessions.py, pause_session). A trigger, an agent or a peer must still not resume it."""
+    """The pause route moves an idle session straight to PAUSED without pause_requested. A trigger, an agent or a
+    peer must still not resume it."""
     row = _row(SessionStatus.PAUSED)  # pause_requested stays False
     assert row.pause_requested is False
     deps, slot, sched, eng = _deps(row)
@@ -572,7 +563,8 @@ async def test_a_human_message_resumes_a_session_paused_while_idle():
 
 @pytest.mark.asyncio
 async def test_a_human_message_resumes_a_session_paused_while_it_ran():
-    """The other kind of pause (pause_requested set, the worker then wrote PAUSED): a person still resumes it."""
+    """The other kind of pause (pause_requested set, the worker then wrote PAUSED): a person still resumes
+    it."""
     row = _row(SessionStatus.PAUSED)
     row.pause_requested = True
     deps, slot, sched, eng = _deps(row)
@@ -589,7 +581,7 @@ async def test_a_human_message_resumes_a_session_paused_while_it_ran():
 
 @pytest.mark.asyncio
 async def test_a_non_human_wake_with_no_message_leaves_a_session_paused_while_idle_paused():
-    """A wake that carries nothing to queue still must not resume the session: it is held, and the hold is announced."""
+    """A wake that carries nothing to queue still must not resume the session: it is held."""
     row = _row(SessionStatus.PAUSED)
     deps, slot, sched, eng = _deps(row)
     ws = deps.workspace_registry._ws
@@ -621,9 +613,7 @@ async def test_a_non_human_wake_of_a_session_that_is_not_paused_is_not_held(stat
 
 @pytest.mark.asyncio
 async def test_non_human_wake_of_an_unpaused_session_is_unaffected():
-    """human_intent=False only changes behaviour when pause_requested is
-    actually set -- an automated wake of an ordinary RUNNING/CREATED
-    session must behave exactly as the human-intent path does."""
+    """human_intent=False only changes behaviour when pause_requested is actually set."""
     row = _row(SessionStatus.CREATED)
     deps, slot, sched, eng = _deps(row)
     out = await wake_session(
@@ -653,9 +643,8 @@ def _decode_records(ws):
 
 @pytest.mark.asyncio
 async def test_ended_restartable_session_reopens_and_runs():
-    """A NEW message to an ENDED (restartable) session reopens it: reopen the
-    slot, write an INVOCATION_DIVIDER (bumped invocation), then the normal
-    wake flow appends the USER_INPUT (after the divider) and runs the turn."""
+    """A NEW message to an ENDED (restartable) session reopens it: reopen the slot, write an
+    INVOCATION_DIVIDER (bumped invocation), then the normal wake flow runs the turn."""
     row = _row(SessionStatus.ENDED)
     row.ended_reason = "completed"
     deps, slot, sched, eng = _deps(row)
@@ -728,9 +717,8 @@ async def test_trusted_ended_input_prepares_after_reopen():
 @pytest.mark.asyncio
 async def test_a_session_ended_at_the_tool_turn_cap_reopens_and_runs_a_fresh_invocation():
     """An autonomous session whose turn the agent's max_tool_turns stopped ENDS with ended_reason
-    "tool_turn_cap". It is restartable: a new human (or trigger) message reopens it and the reopened invocation
-    starts a fresh round count, so it cannot loop on its own. Left out of the restartable set, steer and reset
-    answered 409 and a steer queued during the capped turn was stranded (the drain swallows the ConflictError)."""
+    "tool_turn_cap". It is restartable: a new message reopens it and the reopened invocation starts a fresh round
+    count."""
     row = _row(SessionStatus.ENDED)
     row.ended_reason = "tool_turn_cap"
     deps, slot, sched, eng = _deps(row)
@@ -755,8 +743,8 @@ async def test_a_session_ended_at_the_tool_turn_cap_reopens_and_runs_a_fresh_inv
 
 @pytest.mark.asyncio
 async def test_ended_non_restartable_raises_conflict():
-    """An ENDED session with a non-restartable ended_reason (workspace_lost /
-    force_deleted) still cannot be reopened — wake_session raises."""
+    """An ENDED session with a non-restartable ended_reason (workspace_lost / force_deleted) still cannot be
+    reopened."""
     row = _row(SessionStatus.ENDED)
     row.ended_reason = "workspace_lost"
     deps, slot, *_ = _deps(row)
@@ -773,12 +761,8 @@ async def test_ended_non_restartable_raises_conflict():
 
 @pytest.mark.asyncio
 async def test_ended_workspace_lost_reopens_once_workspace_healed():
-    """01a0533c (live SEV): unlike force_deleted, workspace_lost is a
-    probe-blip artifact, not a deliberate end - a new message reaches a
-    session that was killed by a transient rollout hiccup once the
-    workspace is running again, through wake_session's own public ENDED
-    branch (not just the lower-level _reopen_ended_locked/reset_session
-    covered in tests/session/test_reset.py)."""
+    """Unlike force_deleted, workspace_lost is a probe-blip artifact, not a deliberate end: a new message reaches
+    a session killed by a transient rollout hiccup once the workspace is running again."""
     row = _row(SessionStatus.ENDED)
     row.ended_reason = "workspace_lost"
     deps, slot, *_ = _deps(row, ws_row=_FakeWorkspaceRow(phase="running"))
@@ -808,9 +792,8 @@ async def test_missing_session_raises_not_found():
 
 
 # ---- an earlier Stop does not outlive a later explicit human message ------------------------------
-# A human who sends a message after pressing Stop has re-engaged: that message wins. Left on the row,
-# the flag would stop the very turn their message starts (before its first token).
-
+# A human who sends a message after pressing Stop has re-engaged: that message wins. Left on the row, the
+# flag would stop the very turn their message starts.
 
 async def _wake_with_flag(row, *, human_intent=True, instruction="carry on"):
     row.interrupt_requested = True

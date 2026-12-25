@@ -1,4 +1,5 @@
-"""The tail and window readers over a segmented log (seglog Task 4): the relay's final text and the open-turn check cross segment boundaries, and read only the end."""
+"""The tail and window readers over a segmented log: the relay's final text and the open-turn check cross segment
+boundaries, and read only the end."""
 
 from __future__ import annotations
 

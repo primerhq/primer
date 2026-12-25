@@ -1,23 +1,13 @@
 """Two wakes of one multi-event park keep both leaves on a live Postgres, with a real row lock.
 
-Wake A runs the real flip (``durably_mark_session_resumable``) inside an open transaction, so it holds the row lock; wake B, which read the SAME snapshot,
-runs the real flip on another connection and blocks on that lock; then A commits. Under READ COMMITTED Postgres re-checks B's guard against the version A
-committed (EvalPlanQual) and, when it still holds, evaluates B's SET against that version too. The flip used to SET the whole ``parked_state`` it built from
-its snapshot, so B replaced A's leaf; it now sets only its own leaves (``jsonb_set`` over the row's own ``data``), so both survive.
+Wake A runs the real flip (``durably_mark_session_resumable``) inside an open transaction, so it holds the row lock;
+wake B, which read the SAME snapshot, runs the real flip on another connection and blocks on that lock; then A
+commits. Under READ COMMITTED Postgres re-checks B's guard against the version A committed (EvalPlanQual). The flip
+sets only its own leaves, so both survive.
 
-Two shapes, both from probe C6 (/var/tmp/review707/r3/probe_707_r3_pg_c6.py):
-
-* The park is already ``resumable`` (a reply to a third gate landed before these two): A writes no guarded field to a new value, so B's guard holds on
-  A's version and B is applied after A. Before this change B's write dropped A's leaf; with it, all three leaves stay. PR #723 does not change this case.
-* The park is ``parked``: A moves ``parked_status`` from ``parked`` to ``resumable``, both of which B's guard allows. On main B is REFUSED instead of
-  overwriting: ``compile_postgres`` renders a multi-valued guard as ``IN (SELECT jsonb_array_elements(..))``, whose EvalPlanQual re-check compares A's version
-  with the one list element the first pass matched (``parked``); ``patch_if_checked`` counts that refusal as drift (``storage_cas_drift_total``) and B's
-  reply is lost unless a later delivery of it flips the park again. PR #723 renders the guard as ``= ANY(ARRAY(..))``; with #723 alone B lands and drops A's
-  leaf, so both leaves and no drift need both changes. This case is therefore a strict xfail while the guard still renders the ``IN`` form (#723 not
-  merged); once it does not, the marker no longer applies and the test runs as a plain test.
-
-Gated on the single Postgres test gate (``tests/pg_gate.py``); listed in ``LANE_FILES``, so the CI Postgres lane runs it in its own process. The
-deterministic SQLite twin is ``test_park_flip_writes_leaves.py``.
+When the park is ``parked``, a multi-valued guard renders as ``IN (SELECT jsonb_array_elements(..))``, whose re-check
+compares A's version with the one list element the first pass matched, so B is REFUSED. That case is a strict xfail
+while the guard renders the ``IN`` form. Gated on ``tests/pg_gate.py``.
 """
 
 from __future__ import annotations
@@ -48,12 +38,13 @@ from tests.session.test_machine_wake_fences import _graph_park
 _WHAT = "the live park-flip leaf tests"
 pytestmark = [*postgres_marks(_WHAT), pytest.mark.asyncio]
 
-#: Every wait is bounded: a wake that never unblocks fails the test instead of hanging the lane.
+#: Every wait is bounded: a wake that never unblocks fails the test.
 _BOUND_S = 30.0
 
 
 def _guard_renders_the_in_sub_select() -> bool:
-    """Whether a multi-valued ``where`` still compiles to ``IN (SELECT ...)``, whose EvalPlanQual re-check refuses a row moved to another allowed value."""
+    """Whether a multi-valued ``where`` still compiles to ``IN (SELECT ...)``, whose EvalPlanQual re-check refuses a
+    row moved to another allowed value."""
     _, where_sql, _ = compile_postgres(*validate_patch({"x": 1}, {}, {"status": ["a", "b"]}), first_param=2)
     return "IN (SELECT" in where_sql
 
@@ -130,7 +121,8 @@ class _LeaseEngine:
 
 
 class _OnConnection:
-    """The session storage seen through one connection: the flip's write (and the drift tripwire's re-read) run on ``conn``, inside its open transaction."""
+    """The session storage seen through one connection: the flip's write runs on ``conn``, inside its open
+    transaction."""
 
     def __init__(self, storage: Any, conn: Any) -> None:
         self._storage, self._conn = storage, conn
@@ -143,8 +135,8 @@ class _OnConnection:
 
 
 async def _until_blocked_by(provider: PostgresStorageProvider, blocker: Any, task: asyncio.Task[Any]) -> None:
-    """Return once a backend waits on a lock ``blocker``'s backend holds. Raises RuntimeError (a harness failure, never an expected failure) if ``task``
-    ends first: B then never waited, and the race this file is about never ran. The caller bounds the wait."""
+    """Return once a backend waits on a lock ``blocker``'s backend holds. Raises RuntimeError if ``task`` ends first:
+    B then never waited, and the race this file is about never ran."""
     blocker_pid = blocker.get_server_pid()
     async with provider.pool.acquire() as probe:
         while not task.done():
@@ -157,9 +149,8 @@ async def _until_blocked_by(provider: PostgresStorageProvider, blocker: Any, tas
 async def _race(
     provider: PostgresStorageProvider, a: tuple[WorkspaceSession, str], b: tuple[WorkspaceSession, str], *, payloads: tuple[dict, dict] | None = None,
 ) -> tuple[bool, bool]:
-    """Wake A (``(snapshot, key)``) flips inside an open transaction and holds the row lock; wake B blocks on it; A commits. Returns what each flip
-    returned. Each wake's payload is ``{"response": <its key>}`` unless ``payloads`` gives them. On any failure A is rolled back (which frees B) and B is
-    awaited; every await is bounded."""
+    """Wake A (``(snapshot, key)``) flips inside an open transaction and holds the row lock; wake B blocks on it; A
+    commits. Returns what each flip returned. On any failure A is rolled back (which frees B)."""
     payload_a, payload_b = payloads or ({"response": a[1]}, {"response": b[1]})
     sessions = provider.get_storage(WorkspaceSession)
     async with asyncio.timeout(3 * _BOUND_S), provider.pool.acquire() as c1:
@@ -188,8 +179,8 @@ async def _race(
 
 
 async def test_two_wakes_of_a_resumable_multi_event_park_that_read_one_snapshot_keep_both_leaves(provider) -> None:
-    """The park is already ``resumable``: a reply to n3 landed, then two replies (n1, n2) read the park and race on its row lock. Both land and all
-    three replies stay, with no drift. Before this change B's write replaced the whole ``parked_state`` and dropped A's reply."""
+    """The park is already ``resumable``: two replies read the park and race on its row lock. Both land and all three
+    replies stay, with no drift."""
     sessions = provider.get_storage(WorkspaceSession)
     n1, n2, n3 = _gate("n1", "call_1"), _gate("n2", "call_2"), _gate("n3", "call_3")
     async with asyncio.timeout(_BOUND_S):
@@ -215,8 +206,8 @@ async def test_two_wakes_of_a_resumable_multi_event_park_that_read_one_snapshot_
     reason="#723 not merged: the multi-valued guard's EvalPlanQual re-check refuses wake B once A moved parked_status to resumable (drift 1)",
 )
 async def test_two_wakes_of_a_parked_multi_event_park_that_read_one_snapshot_keep_both_leaves(provider) -> None:
-    """Probe C6 exactly: two replies read a freshly ``parked`` park and race on its row lock. Both must land, both replies must stay, and nothing may
-    count as drift. On main B is refused by the guard's re-check (see the module docstring): ``landed`` is ``(True, False)``, one leaf, drift 1."""
+    """Two replies read a freshly ``parked`` park and race on its row lock. Both must land, both replies must stay,
+    and nothing may count as drift."""
     sessions = provider.get_storage(WorkspaceSession)
     n1, n2 = _gate("n1", "call_1"), _gate("n2", "call_2")
     async with asyncio.timeout(_BOUND_S):
@@ -234,9 +225,8 @@ async def test_two_wakes_of_a_parked_multi_event_park_that_read_one_snapshot_kee
 
 
 async def test_two_decisions_on_one_gate_that_read_one_snapshot_land_once_and_the_first_stands(provider) -> None:
-    """Two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip refuses a wake whose
-    key already holds a leaf, in the statement's own guard, so Postgres re-checks it for B against the version A committed: B is refused, A's decision
-    stands, and nothing counts as drift. Before, B's guard (the park, a status it may advance from) still held and B replaced A's decision."""
+    """Two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip refuses a
+    wake whose key already holds a leaf, in the statement's own guard: B is refused, A's decision stands."""
     sessions = provider.get_storage(WorkspaceSession)
     n1, n2 = _gate("n1", "call_1"), _gate("n2", "call_2")
     async with asyncio.timeout(_BOUND_S):
@@ -253,7 +243,8 @@ async def test_two_decisions_on_one_gate_that_read_one_snapshot_land_once_and_th
 
 
 async def test_legacy_isoformat_parked_until_accepts_the_same_decision_only(provider) -> None:
-    """A legacy ``+00:00`` deadline admits its first decision and exact retry, but not a decision whose deadline occurrence moved."""
+    """A legacy ``+00:00`` deadline admits its first decision and exact retry, but not a decision whose deadline
+    occurrence moved."""
     sessions = provider.get_storage(WorkspaceSession)
     person = PrincipalRef(
         type="user", id="u1", display="one", role="user", source="local", user_id="u1",

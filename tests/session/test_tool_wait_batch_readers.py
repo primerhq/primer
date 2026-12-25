@@ -1,36 +1,12 @@
-"""Only an allowlisted module reads a park blob's tool_wait batch keys itself (plan 3.3, the lead's ruling C6).
+"""Only an allowlisted module reads a park blob's tool_wait batch keys itself.
 
 ``primer.session.tool_wait_batches.batches_referenced_by_park`` is the one membership test over a ``parked_state``
-blob. Seven modules read the batch keys (``pending_tool_waits``, ``outstanding_task_ids``, ``notifying_task_ids``)
-from a blob on main; they are frozen in ``ALLOWLIST`` below, each with the reason it reads them. A module outside the
-list that reads one fails ``test_no_module_outside_the_allowlist_reads_the_batch_keys``; an allowlisted module that
-no longer reads any fails ``test_every_allowlisted_module_still_reads_the_batch_keys``, so the PR that moves a reader
-onto the helper also removes its entry and the list only shrinks.
+blob. The modules that read the batch keys are frozen in ``ALLOWLIST`` below; the tests fail on a module outside the
+list that reads a key and on an allowlisted module that no longer reads any.
 
-What counts as a read (``blob_key_reads``): the key spelled as a string literal in a subscript load
-(``blob["pending_tool_waits"]``), as the first argument of ``.get`` / ``.pop`` / ``.setdefault``, on the left of an
-``in`` / ``not in`` test, or as a ``match`` mapping-pattern key. Attribute access is NOT a read: the same names are
-attributes of typed in-memory objects that never come from a blob (the ``ToolWaitPark`` exception, the graph
-executor's ``_PendingToolWait``), and counting them would flag ``graph/base.py``, ``graph/_node_dispatch.py`` and
-``model/yield_.py``, none of which sees a park blob. Writes (a subscript store, a dict-literal key, a constructor
-keyword) are not reads either: producers build the blob, the rule is about who interprets it.
-
-Known blind spots of this literal scan, each accepted on purpose:
-
-* ``notifying_results``, a graph entry's notifying key, is not scanned (``test_these_are_not_reads`` pins it): the
-  ruling names three keys, and every module that reads it today is already on the list for the other two; a reader
-  reaches an entry through ``pending_tool_waits`` or is handed the entries by a module that does.
-* a key held in a variable, or spelled inside a collection literal used as a key set (``yield_runtime``'s
-  ``{...} - set(data)`` required-keys check);
-* an attribute read on a ``ToolWaitParkedState`` rebuilt from a blob by ``from_jsonable``;
-* a key inside a SQL or JSON-path string (``"data->'graph_checkpoint'->'pending_tool_waits'"``);
-* a storage path tuple naming it, such as ``("parked_state", "graph_checkpoint", "pending_tool_waits")`` handed to
-  ``patch_if(set_paths=...)`` or a ``find`` filter;
-* ``operator.itemgetter("pending_tool_waits")`` and similar indirection.
-
-The scan walks the files under ``primer/`` on disk, not the files git tracks, so an untracked stray ``.py`` there that
-reads a key fails it locally (and nowhere else).
-"""
+What counts as a read (``blob_key_reads``): the key as a string literal in a subscript load, as the first argument of
+``.get`` / ``.pop`` / ``.setdefault``, on the left of an ``in`` / ``not in`` test, or as a ``match`` pattern key.
+Attribute access and writes are NOT reads."""
 
 from __future__ import annotations
 
@@ -119,9 +95,7 @@ def stale_entries(found: dict[str, list[tuple[int, str]]], allowlist: dict[str, 
     return sorted(path for path in allowlist if path not in found)
 
 
-# ---------------------------------------------------------------------------
 # The repository
-# ---------------------------------------------------------------------------
 
 
 def test_no_module_outside_the_allowlist_reads_the_batch_keys() -> None:
@@ -152,9 +126,7 @@ def test_every_allowlist_entry_names_an_existing_module_with_a_reason() -> None:
         assert reason.strip(), path
 
 
-# ---------------------------------------------------------------------------
 # The check itself, over a synthetic package
-# ---------------------------------------------------------------------------
 
 
 def _package(tmp_path: Path, modules: dict[str, str]) -> Path:

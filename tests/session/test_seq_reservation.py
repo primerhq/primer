@@ -73,7 +73,7 @@ async def test_a_row_that_is_gone_raises_not_found():
         await reserve_seq(sessions, "gone", last_seq=6, where={"turn_status": ["idle"]})
 
 
-# ---- reserve_next_seq ---------------------------------------------------------------------------------------------------------------------------
+# ---- reserve_next_seq ------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

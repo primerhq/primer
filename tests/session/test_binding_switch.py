@@ -1,10 +1,10 @@
 """Queued binding switch, applied at the drain checkpoint.
 
-Spec section 3 and 6. A switch requested mid-turn cannot take effect
-immediately: the running turn owns its binding. It is queued on the row
-and applied at the next checkpoint, BEFORE any queued steer drains, so
-a follow-up that was waiting behind the turn runs under the incoming
-binding rather than the outgoing one.
+A switch requested mid-turn cannot take effect immediately: the running
+turn owns its binding. It is queued on the row and applied at the next
+checkpoint, BEFORE any queued steer drains, so a follow-up that was
+waiting behind the turn runs under the incoming binding rather than the
+outgoing one.
 """
 
 import json

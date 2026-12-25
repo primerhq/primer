@@ -1,11 +1,13 @@
-"""The server's timeline nests every delegated call under the call that delegated it (tickets 01a11cca, 01a11cd4, the lead's review of #660).
+"""The server's timeline nests every delegated call under the call that delegated it.
 
-The timeline and the transcript reader each nest a delegated record under the call that delegated to it and pair a result with the call that made it. The transcript reader this file used to
-compare against belonged to the legacy console; with that console retired the comparison is gone, and what remains pinned here is the server half of the same contract, on the records written by
-the current producer and on records written BEFORE run ids existed (``delegated`` and ``delegate_tool_call_id`` only):
+What remains pinned here is the server half of the contract, on the records
+written by the current producer and on records written BEFORE run ids existed
+(``delegated`` and ``delegate_tool_call_id`` only):
 
-* a delegated call there carries the same raw id as the call that delegated to it (providers that synthesise ids reuse ``call_0``). The timeline registered the call in its raw-id map BEFORE it
-  looked up where to attach it, so it attached to ITSELF and vanished from the tree with everything under it; it looks the parent up first, so the delegated call keeps its place and its subtree.
+* a delegated call carries the same raw id as the call that delegated to it
+  (providers that synthesise ids reuse ``call_0``). The timeline must look the
+  parent up first, or the delegated call attaches to ITSELF and vanishes from
+  the tree with everything under it.
 """
 
 from __future__ import annotations

@@ -1,8 +1,10 @@
-"""Seglog Task 11: the REAL writers rotate the log, and everything a reader makes of it is the single-file golden (see ``tests/_support/log_golden.py``).
+"""The REAL writers rotate the log, and everything a reader makes of it is the single-file golden (see
+``tests/_support/log_golden.py``).
 
-Every scenario of the message-log golden is driven through the real session and executor with a tiny segment size (512 and 4096 bytes), with the log written whole
-and appended. The joined segments must be the golden's bytes, the history, the compaction state, the highest seq and the pending messages must be the golden's, and the
-commit history must have the golden's shape (the same commits and subjects; a rotation commit also touches the segment it closed).
+Every scenario of the message-log golden is driven through the real session and executor with a tiny segment size,
+with the log written whole
+and appended. The joined segments must be the golden's bytes, the history, the compaction state, the highest seq and
+the pending messages must be the golden's.
 """
 
 from __future__ import annotations

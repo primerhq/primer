@@ -1,8 +1,8 @@
 """The graph's own end: the record, its predicate, and every reader that has to treat it as the verdict of a graph turn.
 
-HAND-BUILT records, for the unit cases the real-writer pins (``test_graph_turn_real_writers.py``) cannot reach cheaply: the shape of the record and of ``is_graph_end``, the window scanner's
-rule (the end closes the window, and is a copy of a failure that already closed it), ``session_usage`` (the end is a turn end and not a model call), the timeline's status (a ``done`` that
-says ``stop_reason: "error"`` is a failed turn) and the final-result relay (the end is the verdict, not a text boundary).
+HAND-BUILT records, for the unit cases the real-writer pins (``test_graph_turn_real_writers.py``) cannot reach cheaply:
+the shape of the record and of ``is_graph_end``, the window scanner's rule, ``session_usage``, the timeline's status
+and the final-result relay.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def end_output(text: str, **extra) -> dict:
     return rec(0, "assistant_token", {"text": text, "end_node_id": "end", **extra}, "end")
 
 
-# ---- the record ------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the record ------------------------------------------------------------------------------------------------------
 
 
 def test_the_end_of_a_graph_that_completed() -> None:
@@ -120,7 +120,7 @@ def test_is_graph_end(record: dict, expected: bool) -> None:
     assert is_graph_end(record) is expected
 
 
-# ---- the window scanner ----------------------------------------------------------------------------------------------------------------------------------
+# ---- the window scanner ----------------------------------------------------------------------------------------------
 
 
 def _verdicts(records: list[dict]) -> list[str]:
@@ -133,7 +133,8 @@ def test_the_end_closes_the_window_of_a_graph_whose_nodes_finished() -> None:
 
 
 def test_a_graph_level_error_that_names_no_node_has_already_closed_the_window_and_the_end_is_a_copy() -> None:
-    """A top-level ``max_iterations_exceeded`` or routing error names no node: it ends the window, and the failure end that follows is that failure's copy, not a second window."""
+    """A top-level ``max_iterations_exceeded`` or routing error names no node: it ends the window, and the failure end
+    that follows is that failure's copy."""
     records = seqd([USER, node_done("w0"), rec(0, "error", {"code": "max_iterations_exceeded", "message": "graph ran for 1 iterations"}), end(failed=True)])
 
     assert _verdicts(records) == [INSIDE, INSIDE, CLOSES, COPY]
@@ -148,7 +149,8 @@ def test_the_release_marker_after_a_failure_end_is_a_copy_of_it() -> None:
 
 
 def test_a_node_level_error_does_not_make_the_turn_failed_so_the_end_still_closes() -> None:
-    """A node's error is inside the window and sets nothing: the failure end that follows is the window's one terminal, not a copy of it."""
+    """A node's error is inside the window and sets nothing: the failure end that follows is the window's one
+    terminal."""
     node_error = rec(0, "error", {"code": "server_error", "message": "boom", "fatal": True}, node="w0")
 
     assert _verdicts([USER, node_error, end(failed=True)]) == [INSIDE, INSIDE, CLOSES]
@@ -162,7 +164,7 @@ def test_a_reopened_invocation_has_its_own_end() -> None:
     assert len(turn_windows(lines(seqd(first + second)))) == 2
 
 
-# ---- usage ------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- usage -----------------------------------------------------------------------------------------------------------
 
 
 def test_the_end_is_a_turn_and_not_a_model_call() -> None:
@@ -183,7 +185,7 @@ def test_a_graph_that_failed_is_still_one_turn() -> None:
     assert session_usage(lines(seqd([USER, node_done("w0"), end(failed=True)]))).turns == 1
 
 
-# ---- the timeline's status --------------------------------------------------------------------------------------------------------------------------------
+# ---- the timeline's status -------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -202,7 +204,7 @@ def test_the_status_of_a_window_with_no_turn_log(records: list[dict], status: st
     assert timeline is not None and timeline["status"] == status
 
 
-# ---- the final-result relay ---------------------------------------------------------------------------------------------------------------------------
+# ---- the final-result relay ------------------------------------------------------------------------------------------
 
 
 def _final(records: list[dict]) -> str | None:
@@ -252,11 +254,12 @@ def test_a_cancel_after_the_end_is_not_a_completed_turn() -> None:
     assert _final([USER, tok("a", "w0"), node_done("w0"), end_output("A"), end(), rec(0, "cancelled", {"reason": "user"})]) is None
 
 
-# ---- the tail the relay parses ------------------------------------------------------------------------------------------------------------------------
+# ---- the tail the relay parses ---------------------------------------------------------------------------------------
 
 
 def test_the_tail_the_relay_parses_reaches_the_graph_invocation_boundary() -> None:
-    """A graph-final relay keeps the whole invocation even when it contains several node terminals."""
+    """A graph-final relay keeps the whole invocation even when it contains several node
+    terminals."""
     records = seqd([USER, tok("first", "w0"), node_done("w0"), tok("second", "w1"), node_done("w1"), tok("third", "w2"), node_done("w2"), end()])
     reversed_lines = list(reversed(lines(records)))
 
@@ -274,7 +277,7 @@ def test_a_log_that_does_not_end_in_a_graph_end_is_parsed_as_before() -> None:
     assert [r["seq"] for r in tail] == [5, 6, 7]
 
 
-# ---- The invocation_divider (hand-built records; the real writers are in test_graph_turn_reopen_paths.py) ---------------------------------------------------
+# ---- The invocation_divider (hand-built records; the real writers are in test_graph_turn_reopen_paths.py) ------------
 
 
 AGENT_DONE = rec(0, "done", {"stop_reason": "stop", "raw_reason": "stop"})          # an agent turn's own end: no node
@@ -301,7 +304,7 @@ def test_a_divider_after_an_agent_marker_is_inside() -> None:
 
 
 def test_an_agent_input_with_no_node_record_before_a_divider_stays_in_the_next_window() -> None:
-    """No node record means no graph run is open: the divider closes nothing, exactly as before this rule."""
+    """No node record means no graph run is open: the divider closes nothing."""
     records = seqd([USER, DIVIDER, USER, AGENT_DONE])
 
     assert _verdicts(records) == [INSIDE, INSIDE, INSIDE, CLOSES]
@@ -323,7 +326,8 @@ def test_a_divider_closes_a_graph_run_that_wrote_no_end_and_is_its_last_record()
 
 
 def test_a_divider_after_a_failed_graph_end_is_inside_and_the_next_end_is_not_a_copy() -> None:
-    """The review's B1 as a unit case: ``[user, node done, end(error), divider, node done, end]``. The restart wrote no user_input, so only the divider can forget the failure."""
+    """``[user, node done, end(error), divider, node done, end]``: the restart wrote no user_input, so only the
+    divider can forget the failure."""
     records = [USER, node_done("w0"), end(failed=True), DIVIDER, node_done("w0"), end()]
 
     assert _verdicts(records) == [INSIDE, INSIDE, CLOSES, INSIDE, INSIDE, CLOSES]
@@ -337,8 +341,9 @@ def test_a_node_record_opens_a_run_and_every_close_ends_it() -> None:
 
 
 def test_a_copy_closes_the_graph_run_too_so_a_later_divider_does_not_depend_on_the_order() -> None:
-    """A graph-level error closes the window, a node record after it (a late sibling) opens a run again, and the graph's end that follows is a COPY of the failure: it has closed nothing, but the run it
-    ends is over. A divider after it must be inside (the first record of the next window), as it is when the late node record never came (round 3 review: remove the order dependence)."""
+    """A graph-level error closes the window, a node record after it (a late sibling) opens a run again, and the
+    graph's end that follows is a COPY of the failure. A divider after it must be inside (the first record of the next
+    window)."""
     graph_error = rec(0, "error", {"code": "max_iterations_exceeded", "message": "graph ran for 1 iterations"})
     in_order = [USER, node_done("w0"), graph_error, end(failed=True), DIVIDER, node_done("w0"), end()]
     late_node = [USER, node_done("w0"), graph_error, node_done("w1"), end(failed=True), DIVIDER, node_done("w0"), end()]

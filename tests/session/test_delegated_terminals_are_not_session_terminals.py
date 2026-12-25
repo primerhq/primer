@@ -1,14 +1,10 @@
 """A delegated run's terminal record ends the SUBAGENT's turn, never the session's.
 
 A subagent's records are written inline into the parent session's ``messages.jsonl`` (``payload.delegated``), and each
-delegated run ends with a ``done`` of its own. Three readers decided "this record closes a turn" on their own and none
-asked whether it was delegated: ``timeline.closes_turn`` (the turn windows and the trace's turn ordinals),
-``turns.count_turn_state`` (open-turn detection) and the final-result relay's boundary scan. They now share one
-predicate, :mod:`primer.session.terminals`.
+delegated run ends with a ``done`` of its own. Every reader that decides "this record closes a turn" must ask whether it
+was delegated; they all share one predicate, :mod:`primer.session.terminals`.
 
-The log under test is built by the same code that writes one (``tests/ui_e2e/_delegation_seed.py``: the persistence
-layer's own translation for the parent, the real ``DelegationRecorder`` for the delegated records): a parent turn that
-calls a subagent (run R1), which calls another (run R2).
+The log under test is built by the same code that writes one (``tests/ui_e2e/_delegation_seed.py``).
 """
 
 from __future__ import annotations
@@ -60,9 +56,7 @@ def _with_the_parents_tool_round_done(records: list[dict]) -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------------------
 # closes_turn
-# ---------------------------------------------------------------------------
 
 
 def test_only_the_parents_final_done_closes_the_turn(seeded) -> None:
@@ -117,9 +111,7 @@ def test_a_done_that_says_the_tool_turn_cap_stopped_the_turn_closes_it() -> None
     assert has_open_turn(lines[:2], cursor=1) is True
 
 
-# ---------------------------------------------------------------------------
 # count_turn_state / has_open_turn
-# ---------------------------------------------------------------------------
 
 
 def test_the_delegated_dones_are_not_counted_against_the_users_input(seeded) -> None:
@@ -147,9 +139,7 @@ def test_a_tool_round_done_is_not_a_terminal_for_the_open_turn_count_either() ->
     assert has_open_turn(lines, cursor=1) is True
 
 
-# ---------------------------------------------------------------------------
 # The final-result relay
-# ---------------------------------------------------------------------------
 
 
 def test_a_parent_that_died_after_a_delegated_done_has_no_final_result(seeded) -> None:

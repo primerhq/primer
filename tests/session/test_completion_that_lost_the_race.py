@@ -1,17 +1,12 @@
 """A completion that lost the race to another ender announces no reply and is not counted completed.
 
-The clean-completion exit of ``run_one_session_turn`` writes the turn's terminal status through ``_transition_session_status``.
-When another path ended the row meanwhile (a force-delete, the pool's preempt convergence, the reconciler) that write is
-SKIPPED and the exit computes ``overridden`` from it. The exit announces what the ROW says (``session.ended`` with the
-row's reason; the channel relay and the drain honour ``overridden``), and for such a turn it emits no ``session.replied`` (the
-durable event log must not say a session replied that it also says was ended by something else) and counts it under its own
-``overridden`` status, not ``completed`` (a dashboard that sums completions must not include it, and the turn is still counted
-once, so ``turns_total`` over all statuses equals the turns that ran). ``TurnLogCompleted`` is still written, as for any turn
-whose model call finished; it is not pinned either way.
+When another path ended the row meanwhile the terminal write
+is SKIPPED and the exit computes ``overridden`` from it. For such a turn it emits no ``session.replied`` and counts
+it under its own ``overridden``
+status, not ``completed``. ``TurnLogCompleted`` is still written, as for any turn whose model call finished.
 
 Driven through the real ``run_one_session_turn``; the row is ended by another writer between the model's last event and the
-turn's terminal write, the way ``test_transition_reports_what_it_left`` injects the same race. Only the event recorder and the
-turn counter are spied.
+turn's terminal write. Only the event recorder and the turn counter are spied.
 """
 
 from __future__ import annotations

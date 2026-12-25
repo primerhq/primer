@@ -1,15 +1,8 @@
 """Shared fakes for the session-level peer-message tests.
 
-One in-memory "world" is enough to drive the real ``wake_session``, ``deliver_steer``, ``store_pending_steer`` and ``realize_next_pending``
-end to end: the storage is the suite's ``_FakeStorageProvider``, the workspace is a recorder (the on-disk slot FIFO and the
-``messages.jsonl`` lines each session was given), and the scheduler, the claim engine and the event bus only note what they were told.
-No behaviour is stubbed, so a test over this world reads the same rows and records a live server would.
-
-    world = make_world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    await deliver_steer(session_id="ses-b", text="hi", parallelism="queue", human_intent=False, **world.deliver_kwargs())
-    records(world, "ses-b")          # the decoded messages.jsonl records
-    slot(world, "ses-b").appended    # what reached the session's FIFO
+One in-memory "world" drives the real ``wake_session``, ``deliver_steer``, ``store_pending_steer`` and
+``realize_next_pending``: storage is the suite's ``_FakeStorageProvider``, the workspace records what it was
+given, and the scheduler, claim engine and event bus only note what they were told.
 """
 
 from __future__ import annotations
@@ -68,8 +61,9 @@ class FakeRegistry:
     """One :class:`FakeWorkspace` per workspace id. ``phase`` is what every workspace row reports (a ``workspace_lost`` session reopens
     only when it reads ``running``).
 
-    A workspace is removed the way a delete removes it: ``remove(id)`` takes the row (and so the instance) away, and ``destroying`` holds the ids a
-    destroy is running for, where the runtime is already gone and the row is still there (``is_being_destroyed``, as on the real registry)."""
+    A workspace is removed the way a delete removes it: ``remove(id)`` takes the row away, and
+    ``destroying`` holds the ids a caller may hand it.
+    destroy is running for, where the runtime is already gone and the row is still there (``is_being_destroyed``)."""
 
     def __init__(self, *, phase: str = "ready") -> None:
         self.workspaces: dict[str, FakeWorkspace] = {}

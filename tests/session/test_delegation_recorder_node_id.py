@@ -1,9 +1,8 @@
 """``DelegationRecorder`` stamps the graph node that delegated to a run.
 
-A delegated run's records say which CALL delegated to them by its raw provider id, and raw ids are not unique: two fan-out siblings (graph nodes ``A`` and ``B``) whose providers
-synthesise ``call_0`` both delegate under ``call_0``. The parent's own call rows carry their node (``node_id``), the delegated records had none, so a reader could not tell whose run a
-record was. ``delegate_node_id`` (the fan-out-instance-qualified node id, ``worker[0]`` for the first instance of ``worker``) is stamped on every record of the run when the caller gives
-it, and left off when it does not (a session that is not a graph, or a record written before this).
+Raw provider ids are not unique: two fan-out siblings whose providers synthesise ``call_0`` both delegate under
+``call_0``. ``delegate_node_id`` (the fan-out-instance-qualified node id) is stamped on every record of the run
+when the caller gives it, and left off when it does not.
 """
 
 from __future__ import annotations

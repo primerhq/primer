@@ -1,15 +1,12 @@
-"""The tap announces what a turn's final flush made durable (console review 2026-10-08, C-008 and C-011).
+"""The tap announces what a turn's final flush made durable.
 
-The message writer buffers records (100 ms or 16 KB, and the age flush happens only on the NEXT append), and the live tap reads
-the DURABLE ``messages.jsonl`` when a ``session:{sid}:tick`` wakes it. Dispatch ticked right after each ``append``, so for the
-last records of a turn the tick went out while they were still in the buffer; the clean-completion path then flushed and
-published nothing. The tap reader had already looked at the file for the last tick and had no reason to look again, so the
-turn's final assistant text and its DONE record stayed invisible to every live client until some LATER tick (the next
-message, a status change) came. The console showed a finished turn as "still thinking" or "no reply" until a reload.
+The message writer buffers records, and the live tap reads the DURABLE ``messages.jsonl`` when a
+``session:{sid}:tick`` wakes it. Dispatch must tick after the turn's final flush, or the turn's final assistant text
+and its DONE record stay invisible to every live client.
 
 These run the real dispatch with the real writer over a real ``LocalWorkspace``, and feed the real tap stream
-(``_stream_tap``) from the real router: the reader is woken ONLY by ticks, exactly as in production. The invariant is
-"every record the log holds when the turn has ended was announced to the tap", whichever way the turn ended.
+(``_stream_tap``) from the real router: the reader is woken ONLY by ticks. The invariant is "every record the log
+holds when the turn has ended was announced to the tap".
 """
 
 from __future__ import annotations
@@ -34,8 +31,8 @@ from tests.conftest import _FakeStorageProvider
 from tests._support.leases import session_lease as _lease
 
 WORKSPACE_ID = "w1"
-_SETTLE_S = 3.0          # how long the tap gets to deliver what it was told about; a green run returns at once
-_WRITE_LATENCY_S = 0.05  # one workspace write; a docker exec or a k8s runtime call is never instant
+_SETTLE_S = 3.0          # how long the tap gets to deliver what it was told about
+_WRITE_LATENCY_S = 0.05  # one workspace write; a remote runtime call is never instant
 
 
 class _Registry:
@@ -49,8 +46,9 @@ class _Registry:
 class _SlowWorkspaceWrites(_WorkspaceIOShim):
     """The production write path with a realistic cost per append.
 
-    A local file append finishes before the tap's queue hops are even scheduled, which would hide the race (the reader would
-    always look AFTER the flush). A remote workspace takes real time to take a write, and the tap reads in that window.
+    A local file append finishes before the tap's queue hops are scheduled, which would hide the race. A remote
+    workspace
+    takes real time to take a write, and the tap reads in that window.
     """
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
@@ -59,7 +57,7 @@ class _SlowWorkspaceWrites(_WorkspaceIOShim):
 
 
 class _Clean:
-    """A turn that streams some text and stops (several deltas, so the records are written one after another)."""
+    """A turn that streams some text and stops (several deltas)."""
 
     last_done_reason = "stop"
 
@@ -70,7 +68,7 @@ class _Clean:
 
 
 class _CancelledMidTurn:
-    """A turn that streams text and then waits (a slow tool or model call) until the test lands a hard Cancel."""
+    """A turn that streams text and then waits (a slow tool or model call) until a hard Cancel lands."""
 
     def __init__(self) -> None:
         self.resume = asyncio.Event()
@@ -101,7 +99,7 @@ class _ParksAfterText:
 
 
 async def _wait_for_subscriber(router: WorkspaceTapRouter) -> None:
-    """A tick published before the tap subscribed is dropped (ticks are advisory); poll the router's real registry."""
+    """A tick published before the tap subscribed is dropped (ticks are advisory)."""
     async def _poll() -> None:
         while not router._subs.get(WORKSPACE_ID):
             await asyncio.sleep(0)
@@ -116,7 +114,7 @@ def _durable_seqs(workspace, session_id: str) -> list[int]:
         if not line.strip():
             continue
         obj = json.loads(line)
-        # The log also holds the session's seed Message lines (no seq); the tap reads records only, and skips markers.
+        # The log also holds the session's seed Message lines (no seq); the tap reads records only.
         if isinstance(obj.get("seq"), int) and obj.get("kind") != "compaction_marker":
             seqs.append(obj["seq"])
     return seqs
@@ -127,12 +125,12 @@ async def _run_turn_with_a_live_tap(
 ) -> tuple[list[int], list[int], list[str]]:
     """Run one turn while a tap stream (woken only by ticks) follows the workspace.
 
-    ``while_running(sessions, bus, session_id, turn)``, when given, runs concurrently with the turn task (a Cancel landing mid-turn).
-    ``expect_cancelled_turn`` lets the turn task end in ``CancelledError`` (a hard preempt the turn does not absorb) so the
-    assertions on what the tap heard still run.
+    ``while_running(sessions, bus, session_id, turn)``, when given, runs concurrently with the turn task.
+    ``expect_cancelled_turn`` lets the turn task end in ``CancelledError`` so the assertions on what the tap heard
+    still run.
 
-    Returns ``(durable_seqs, announced_seqs, announced_classes)``: what the log holds once the turn is over, and what the tap
-    delivered to its client after being given up to ``_SETTLE_S`` seconds to catch up.
+    Returns ``(durable_seqs, announced_seqs, announced_classes)``: what the log holds once the turn is over, and what
+    the tap delivered to its client.
     """
     backend, workspace, session = await open_session(tmp_path)
     bus = InMemoryEventBus()
@@ -198,7 +196,8 @@ async def _run_turn_with_a_live_tap(
 
 
 def _land_a_hard_cancel(executor: _CancelledMidTurn):
-    """What ``cancel_session`` does to a running turn: set the flag on the row, publish the cancel signal."""
+    """What ``cancel_session`` does to a running turn: set the flag on the row, publish the cancel
+    signal."""
     async def land(sessions, bus, session_id: str, _turn) -> None:
         await asyncio.sleep(0.3)                       # the executor has streamed its text and is waiting
         row = await sessions.get(session_id)
@@ -212,8 +211,8 @@ def _land_a_hard_cancel(executor: _CancelledMidTurn):
 
 
 def _land_a_hard_preempt(executor: _CancelledMidTurn):
-    """What the pool does to a turn blocked in a long model call: the row is flagged by the Cancel route, then the pool's
-    ``cancel_once`` cancels the TASK (there is no bus key in this shape, the NOTIFY is what reaches the pool)."""
+    """What the pool does to a turn blocked in a long model call: the row is flagged by the Cancel route, then the
+    pool's ``cancel_once`` cancels the TASK."""
     async def land(sessions, bus, session_id: str, turn) -> None:
         await asyncio.sleep(0.3)                       # the executor has streamed its text and is waiting
         row = await sessions.get(session_id)
@@ -226,7 +225,8 @@ def _land_a_hard_preempt(executor: _CancelledMidTurn):
 
 class TestTheTapAnnouncesWhatTheFinalFlushMadeDurable:
     async def test_a_clean_turn_announces_its_last_records(self, tmp_path) -> None:
-        """The clean-completion path flushed and published nothing: the DONE record (and the final text) were never announced."""
+        """The clean-completion path flushed and published nothing: the DONE record (and the final text) were never
+        announced."""
         durable, announced, classes = await _run_turn_with_a_live_tap(tmp_path, _Clean())
         assert durable, "the turn wrote records"
         assert set(announced) == set(durable), (
@@ -249,7 +249,7 @@ class TestTheTapAnnouncesWhatTheFinalFlushMadeDurable:
 
     async def test_a_hard_preempted_cancel_announces_its_cancelled_record(self, tmp_path) -> None:
         """End on a turn blocked in a model call is a hard cancel of the task; the CANCELLED record must still be
-        written and announced, or no client ever hears the turn ended."""
+        written and announced."""
         executor = _CancelledMidTurn()
         durable, announced, classes = await _run_turn_with_a_live_tap(
             tmp_path, executor, while_running=_land_a_hard_preempt(executor), expect_cancelled_turn=True,
@@ -264,9 +264,9 @@ class TestTheTapAnnouncesWhatTheFinalFlushMadeDurable:
 
 
 def test_no_exit_flushes_a_turns_tail_without_a_tick_after_it() -> None:
-    """The rule in ``_flush_and_tick``'s docstring, kept by the code and not by memory: dispatch flushes the writer in exactly two
-    places, the helper (which ticks right after) and ``_write_cancelled_record`` (whose caller ticks after releasing the lock).
-    A new exit that calls ``writer.flush()`` itself is how the clean-completion path came to publish nothing."""
+    """The rule in ``_flush_and_tick``'s docstring: dispatch flushes the writer in exactly two places, the helper (which
+    ticks right after) and ``_write_cancelled_record`` (whose caller ticks after releasing the lock). A new exit that
+    calls ``writer.flush()`` itself is how the clean-completion path came to publish nothing."""
     import re
     from pathlib import Path
 

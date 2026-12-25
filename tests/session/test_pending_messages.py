@@ -1,7 +1,6 @@
 """Deferred-steer queue.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md sections 3 and 4
-(M5 routing rule). asyncio_mode=auto, so async tests need no marker.
+The M5 routing rule: asyncio_mode=auto, so async tests need no marker.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -56,7 +55,8 @@ class _SP:
 
     def __init__(self):
         self.pending = _PendingStorage()
-        # The cap's announcement reserves its seq on the session row, so the provider also serves the session storage.
+        # The cap's announcement reserves its seq on the session row, so the provider also serves the session
+        # storage.
         self.sessions = _InMemoryStorage(WorkspaceSession)
 
     def get_storage(self, cls):
@@ -202,12 +202,8 @@ async def test_under_cap_drops_nothing():
 async def test_over_cap_drops_oldest_and_records_it():
     """Bounded queue, drop oldest, record every drop.
 
-    Seeds rows DIRECTLY with explicit, strictly-increasing enqueued_at
-    timestamps (rather than via _MAX_PENDING_PER_SESSION rapid-fire calls
-    to store_pending_steer) so the test's own successive-call timing can
-    never collide with real wall-clock resolution and scramble which rows
-    count as "oldest" -- that would make the test itself flaky, not just
-    the code under test.
+    Seeds rows DIRECTLY with explicit, strictly-increasing enqueued_at timestamps so the test's own successive-call
+    timing can never scramble which rows count as "oldest".
     """
     from datetime import timedelta
 
@@ -218,12 +214,8 @@ async def test_over_cap_drops_oldest_and_records_it():
     registry = _FakeRegistry(ws)
     session = _row("s")
     await sp.sessions.create(session)
-    # Seeded rows are all placed in the past, so the "fresh" row stored via
-    # store_pending_steer below (a real datetime.now() call) reliably sorts
-    # AFTER every one of them -- anchoring base at "now" would instead let
-    # a fast test loop's real timestamp land BEFORE most seeded offsets,
-    # making "fresh" sort near the front and scrambling which rows this
-    # test can honestly claim are "the oldest".
+    # Seeded rows are all placed in the past, so the "fresh" row stored via store_pending_steer below
+    # (a real datetime.now() call) reliably sorts AFTER every one of them.
     base = datetime.now(UTC) - timedelta(hours=1)
     for i in range(_MAX_PENDING_PER_SESSION):
         ts = base + timedelta(seconds=i)
@@ -237,8 +229,8 @@ async def test_over_cap_drops_oldest_and_records_it():
         sp.pending.rows[row.id] = row
     assert len(sp.pending.rows) == _MAX_PENDING_PER_SESSION
 
-    # The cap-plus-one-th store pushes it over: the single oldest seeded
-    # row must be dropped and recorded.
+    # The cap-plus-one-th store pushes it over: the single oldest seeded row must be dropped and
+    # recorded.
     await store_pending_steer(
         storage_provider=sp, session=session, text="fresh",
         workspace_registry=registry,
@@ -263,8 +255,8 @@ async def test_over_cap_drops_oldest_and_records_it():
 
 
 async def test_over_cap_by_several_drops_all_of_the_oldest():
-    """Seeding well past the cap in one shot (e.g. a burst) must drop
-    ALL of the excess, oldest-first, not just one."""
+    """Seeding well past the cap in one shot must drop ALL of the excess, oldest-first, not just
+    one."""
     from datetime import timedelta
 
     from primer.session.pending_messages import _MAX_PENDING_PER_SESSION
@@ -309,9 +301,8 @@ async def test_over_cap_by_several_drops_all_of_the_oldest():
 
 
 async def test_missing_workspace_registry_skips_the_record_not_the_drop():
-    """A None workspace_registry (some test/edge-case callers) must not
-    crash the drop itself -- the cap is enforced either way, the
-    announcement is just unreachable without a workspace to write to."""
+    """A None workspace_registry must not crash the drop itself: the cap is enforced either way, the
+    announcement is just unreachable."""
     from primer.session.pending_messages import _MAX_PENDING_PER_SESSION
 
     sp = _SP()
@@ -325,10 +316,9 @@ async def test_missing_workspace_registry_skips_the_record_not_the_drop():
     assert len(sp.pending.rows) == _MAX_PENDING_PER_SESSION
 
 
-# ---- a message from another session never costs a person's queued steer (pivot P3 slice B, lead ruling R1) ---------------------------
-#
+# ---- a message from another session never costs a person's queued steer ----------------------------------------------
 # The cap is 50 messages per session. A peer message (``attribution["peer"]``) is refused when 50 already wait, and the cap drops the oldest
-# peer message before it drops anything else, so a peer can never push a person's steer out, even when two senders pass the check at once.
+# peer message before it drops anything else, so a peer can never push a person's steer out.
 
 
 def _peer(hops: int = 1) -> dict:
@@ -342,8 +332,8 @@ def _peer_text(label: str) -> str:
 
 
 def _seed(sp, rows) -> None:
-    """Queue ``rows``, oldest first, as ``(text, attribution)`` pairs, directly and at strictly increasing times in the past, as the cap tests above do:
-    which row is the oldest must never depend on the clock the test runs at."""
+    """Queue ``rows``, oldest first, as ``(text, attribution)`` pairs, directly and at strictly increasing times in the
+    past: which row is the oldest must never depend on the clock the test runs at."""
     base = datetime.now(UTC) - timedelta(hours=1)
     for i, (text, attribution) in enumerate(rows):
         ts = base + timedelta(seconds=i)
@@ -392,7 +382,8 @@ async def test_a_persons_steer_at_the_cap_evicts_the_oldest_peer_message_not_the
 
 
 async def test_a_persons_steer_at_the_cap_with_no_peer_message_queued_evicts_the_oldest_row_as_before():
-    """Only a ``peer`` attribution counts: a message with some other attribution is an ordinary one."""
+    """Only a ``peer`` attribution counts: a message with some other attribution is an ordinary
+    one."""
     from primer.session.pending_messages import _MAX_PENDING_PER_SESSION
 
     sp, ws = _SP(), _FakeWorkspace()
@@ -409,7 +400,8 @@ async def test_a_persons_steer_at_the_cap_with_no_peer_message_queued_evicts_the
 
 
 async def test_the_cap_drops_every_queued_peer_message_before_it_touches_a_persons_row():
-    """More over the cap than there are peer messages: all of them go first, oldest first, and only then the oldest of the rest."""
+    """More over the cap than there are peer messages: all of them go first, oldest first, and only then the oldest
+    of the rest."""
     from primer.session.pending_messages import _MAX_PENDING_PER_SESSION
 
     sp, ws = _SP(), _FakeWorkspace()
@@ -464,7 +456,7 @@ async def test_a_peer_message_is_stored_when_the_queue_is_one_short_of_the_cap()
     assert "person-0" in _queued_texts(sp) and _dropped(ws) == []
 
 
-# ---- a queued peer message that the session refuses is dropped, never lost silently, and never blocks the rows behind it ----------------
+# ---- a queued peer message the session refuses is dropped, never lost silently, never blocks the rows behind it ----
 
 
 def _wake_deps(ws):
@@ -509,9 +501,9 @@ async def test_when_the_wake_refuses_every_queued_peer_row_nothing_is_realized_a
 
 
 async def test_a_peer_row_behind_a_pause_stays_in_its_place_even_when_the_queue_is_full():
-    """The drain replays a queued message as a non-human wake, and a pause that landed since holds it. The hold used to store it AGAIN, which a full
-    queue refused, so the message was dropped on the record. Now it stays where it is (it is already queued, and its place is its order: audit
-    G7-03 (b)): nothing is stored again, so nothing is refused, dropped or written, and the queue is unchanged."""
+    """The drain replays a queued message as a non-human wake, and a pause that landed since holds it. The hold
+    stores it
+    again only when it is not already queued: when it is, the queue is unchanged."""
     from primer.session.enqueue import SessionWakeDeps
     from primer.session.pending_messages import _MAX_PENDING_PER_SESSION
 

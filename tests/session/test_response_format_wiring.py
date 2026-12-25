@@ -1,9 +1,9 @@
-"""AG-M3: a session turn is run with its structured-output schema.
+"""A session turn is run with its structured-output schema.
 
 Precedence (``primer.session.response_format``): the one-turn override a steer stamps beats the session's persistent
-``response_format``; with neither the executor falls back to its agent's own ``response_format`` (ruling D14, pinned in
-``tests/agent/test_agent_response_format_default.py``). The override is consumed by the turn that runs with it: the running
-flip clears it, so a retry of that turn falls back. Neither reached the executor before, and the override stayed on the row.
+``response_format``; with neither the executor falls back to its agent's own ``response_format``. The override is
+consumed by the turn that runs with it:
+the running flip clears it, so a retry of that turn falls back.
 """
 
 from __future__ import annotations

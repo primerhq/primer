@@ -1,13 +1,11 @@
 """The rest of a failed turn and the wake of a rested session are fenced in the DATA, not by an in-process lock.
 
-``session_lifecycle_lock`` is per process. The stuck-session sweeper is leader-elected and in k3s can run on another pod than the API that wakes a
-session, a Cancel can be set by another API process, and the pool's re-arm after a release takes no lock at all. So:
+``session_lifecycle_lock`` is per process, so:
 
-* the failure exit RESTS the session with ONE field-scoped ``patch_if`` guarded on the row not being ended, on ``cancel_requested`` being false and on
-  the binding epoch, not on a read it made earlier under the lock: a Cancel that lands after that read refuses the write and the session ends;
-* a wake or a resume of a row that carries ``last_turn_error`` restarts the sweeper's grace clock (``started_at``), because that row is RUNNING with
-  no lease in the instant between the write and the claim arming, and its old ``started_at`` made it exactly what the sweeper reaps;
-* the sweeper takes NO lock: a lock holder doing workspace I/O (a cancel's slot mirror, a wake's append) would stall every tick.
+* the failure exit RESTS the session with ONE field-scoped ``patch_if`` guarded on the row not being ended, on
+  ``cancel_requested`` being false and on the binding epoch;
+* a wake or a resume of a row that carries ``last_turn_error`` restarts the sweeper's grace clock (``started_at``);
+* the sweeper takes NO lock: a lock holder doing workspace I/O would stall every tick.
 """
 
 from __future__ import annotations
@@ -48,9 +46,9 @@ async def _fail_one_turn(storage_provider, io, bus, session) -> None:
 async def test_a_cancel_set_by_another_process_after_the_failure_exit_read_the_row_ends_the_session(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """The exit's own read (under the in-process lock) says no Cancel is pending; the Cancel lands in the stored row right after the stamp. The rest
-    must refuse in the write itself, and the session ends instead of resting with ``cancel_requested`` set (which would end it cancelled, without
-    ever calling the model, on the next send)."""
+    """The exit's own read says no Cancel is pending; the Cancel lands in the stored row right after the stamp.
+    The rest must refuse in the write
+    itself, and the session ends instead of resting with ``cancel_requested`` set."""
     session = await _seed_session(fake_storage_provider, "s-cancel-race")
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     real_get, real_patch_if, real_update = storage.get, storage.patch_if, storage.update
@@ -104,7 +102,7 @@ async def test_resting_is_one_field_scoped_write_and_no_whole_document_transitio
     assert len(rest) == 1, seen
     where = rest[0][2]
     assert where.get("cancel_requested") == [False] and "binding_epoch" in where and "status" in where, where
-    # (later bookkeeping, the drain cursor, still writes the whole row; what matters is that the STATUS moved by the field-scoped write)
+    # (later bookkeeping still writes the whole row; what matters is that the STATUS moved by the field-scoped write)
     first_waiting = next(i for i, c in enumerate(seen) if c[0] == "patch_if" and c[1].get("status") == "waiting")
     assert ("update_unless", SessionStatus.WAITING) not in seen[:first_waiting], "a whole-document write moved the status first"
     assert [c for c in seen[:first_waiting] if c[0] == "update_unless"] == []
@@ -112,15 +110,15 @@ async def test_resting_is_one_field_scoped_write_and_no_whole_document_transitio
 
 @pytest.mark.asyncio
 async def test_a_wake_restarts_the_grace_clock_of_a_rested_failure_so_a_sweeper_anywhere_leaves_it_alone(fake_storage_provider, fake_event_bus):
-    """The window is real on ANY pod: the wake has written RUNNING and the lease row is not visible yet. The sweeper here holds no lock at all, and
-    the row it reads is one the wake just started."""
+    """The window is real on ANY pod: the wake has written RUNNING and the lease row is not visible yet. The sweeper
+    here holds no lock at all."""
     row = await _rested_row(fake_storage_provider)
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     engine = _Engine()
 
     class _LeaseNotVisibleYet(_Engine):
         async def upsert(self, kind, entity_id) -> None:
-            return None                       # armed on the other side of a replica lag: has_lease still says no
+            return None                       # armed on the other side of a replica lag
 
     deps = SessionWakeDeps(
         storage_provider=fake_storage_provider, scheduler=_Scheduler(), claim_engine=_LeaseNotVisibleYet(),
@@ -156,8 +154,8 @@ async def test_a_wake_of_a_row_without_a_failure_keeps_its_original_start(fake_s
 
 @pytest.mark.asyncio
 async def test_the_sweeper_does_not_wait_for_the_lifecycle_lock(fake_storage_provider):
-    """A holder of the lock may be doing workspace I/O that never returns (a cancel's slot mirror, a wake's append): one such session must not stall
-    every tick, so the sweeper takes no lock."""
+    """A holder of the lock may be doing workspace I/O that never returns: one such session must not stall every
+    tick, so the sweeper takes no lock."""
     long_ago = datetime.now(timezone.utc) - timedelta(hours=1)
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     await sessions.create(WorkspaceSession(
@@ -172,11 +170,12 @@ async def test_the_sweeper_does_not_wait_for_the_lifecycle_lock(fake_storage_pro
     assert reaped == 1
 
 
-# ---- round 4 of the review of PR 623: a stamped row that is already RUNNING, and the fence itself ------------------------------------------------
+# ---- a stamped row that is already RUNNING, and the fence itself ---------------------------------------------------
 
 
 async def _stamped_running_row(storage) -> WorkspaceSession:
-    """The unfinished failure exit the sweeper reaps on purpose: RUNNING, turn 0, past the grace, stamped, no lease."""
+    """The unfinished failure exit the sweeper reaps on purpose: RUNNING, turn 0, past the grace, stamped, no
+    lease."""
     long_ago = datetime.now(timezone.utc) - timedelta(hours=1)
     row = WorkspaceSession(
         id=SID, workspace_id="ws-1", binding=AgentSessionBinding(agent_id="agent-a"), status=SessionStatus.RUNNING,
@@ -189,8 +188,8 @@ async def _stamped_running_row(storage) -> WorkspaceSession:
 
 @pytest.mark.asyncio
 async def test_a_wake_of_a_stamped_row_that_is_already_running_restarts_the_clock_too(fake_storage_provider, fake_event_bus):
-    """The restart is not for the statuses a wake MOVES to RUNNING (CREATED, PAUSED, WAITING): a message to a stamped row that is already RUNNING (a
-    failure exit that stamped and never finished) lands in the same window, between the sweeper's re-read and its write."""
+    """The restart is not for the statuses a wake MOVES to RUNNING: a message to a stamped row that is already
+    RUNNING lands in the same window, between the sweeper's re-read and its write."""
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     row = await _stamped_running_row(sessions)
     before = datetime.now(timezone.utc)
@@ -206,10 +205,10 @@ async def test_a_wake_of_a_stamped_row_that_is_already_running_restarts_the_cloc
 
 @pytest.mark.asyncio
 async def test_a_wake_between_the_sweepers_re_read_and_its_write_saves_a_stamped_running_row(fake_storage_provider, fake_event_bus):
-    """The window itself: the sweeper has read the stamped RUNNING row and asks the lease table (no lease yet); the user's message is woken in
-    that await. Its write must be refused, or the session the user just messaged is ended ``failure_exit_unfinished``."""
+    """The window itself: the sweeper has read the stamped RUNNING row and asks the lease table; the user's message
+    is woken in that await. Its write must be refused."""
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
-    _isolating(sessions)          # the in-memory fake hands out the STORED object: without copies the wake would also change the sweeper's snapshot
+    _isolating(sessions)          # the in-memory fake hands out the STORED object
     row = await _stamped_running_row(sessions)
     wake_deps = SessionWakeDeps(
         storage_provider=fake_storage_provider, scheduler=_Scheduler(), claim_engine=_Engine(),
@@ -229,7 +228,8 @@ async def test_a_wake_between_the_sweepers_re_read_and_its_write_saves_a_stamped
 
 @pytest.mark.asyncio
 async def test_the_sweepers_write_for_a_stamped_row_is_fenced_on_the_started_at_it_read(fake_storage_provider):
-    """Whatever moved ``started_at`` between the re-read and the write (a wake on another pod), the write is refused."""
+    """Whatever moved ``started_at`` between the re-read and the write, the write is
+    refused."""
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     await _stamped_running_row(sessions)
 

@@ -1,11 +1,7 @@
 """Integration tests for primer.session.dispatch.run_one_session_turn.
 
-Each test boots a fake executor that emits a scripted StreamEvent sequence,
-then verifies:
-- The correct SessionMessageRecord kinds and payloads are persisted to
-  messages.jsonl via FakeWorkspaceIO.
-- The correct tick events are published to the EventBus.
-- The ReleaseOutcome returned has the right success/drop_lease values.
+Each test boots a fake executor emitting a scripted StreamEvent sequence, then verifies the persisted records, the
+tick events published to the EventBus and the ReleaseOutcome values.
 """
 
 from __future__ import annotations
@@ -45,19 +41,13 @@ from tests._support.leases import make_lease as _make_lease
 from tests._support.fake_workspaces import FakeWorkspaceIO
 
 
-# ---------------------------------------------------------------------------
 # Helpers / stubs
-# ---------------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------
-# FakeWorkspaceIO  (local copy — mirrors tests/session/test_persistence.py)
-# ---------------------------------------------------------------------------
+# FakeWorkspaceIO  (mirrors tests/session/test_persistence.py)
 
 
-# ---------------------------------------------------------------------------
-# FakeExecutor  — async generator that yields scripted StreamEvents
-# ---------------------------------------------------------------------------
+# FakeExecutor - yields scripted StreamEvents
 
 
 class FakeExecutor:
@@ -74,11 +64,8 @@ class FakeExecutor:
 
 
 class _GraphLikeFakeExecutor(FakeExecutor):
-    """FakeExecutor + bind_coalesce_state, standing in for a graph
-    session's executor (01a0518b boundary d) - bind_scoped_call_resolver
-    is deliberately absent, mirroring a real WorkspaceGraphExecutor,
-    which has bind_coalesce_state but not the agent-only resolver
-    setter."""
+    """FakeExecutor + bind_coalesce_state, standing in for a graph session's executor; bind_scoped_call_resolver is
+    deliberately absent."""
 
     def __init__(self, events: list[Any]) -> None:
         super().__init__(events)
@@ -88,9 +75,7 @@ class _GraphLikeFakeExecutor(FakeExecutor):
         self.bound_coalesce_state = coalesce_state
 
 
-# ---------------------------------------------------------------------------
 # Session seeding helper
-# ---------------------------------------------------------------------------
 
 
 async def _seed_session(
@@ -113,9 +98,7 @@ async def _seed_session(
     return sess
 
 
-# ---------------------------------------------------------------------------
 # Fixtures
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -128,9 +111,7 @@ async def seeded_session(fake_storage_provider) -> WorkspaceSession:
     return await _seed_session(fake_storage_provider)
 
 
-# ---------------------------------------------------------------------------
 # Tests
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -140,8 +121,7 @@ async def test_run_one_session_turn_writes_assistant_token_and_done(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Happy-path: executor emits TextDeltas + Done → persists one
-    ASSISTANT_TOKEN + one DONE; publishes a tick per record plus one after the final flush."""
+    """Happy-path: executor emits TextDeltas + Done - persists one ASSISTANT_TOKEN + one DONE."""
     import json
 
     fake_executor = FakeExecutor([
@@ -164,8 +144,7 @@ async def test_run_one_session_turn_writes_assistant_token_and_done(
             await sub.aclose()
 
     collector = asyncio.create_task(_collect())
-    # Yield control so the collector coroutine gets to subscribe BEFORE
-    # the dispatch publishes any tick events.
+    # Yield control so the collector coroutine subscribes BEFORE the dispatch publishes any tick events.
     await asyncio.sleep(0)
 
     async def _build_executor(session: WorkspaceSession):
@@ -200,8 +179,7 @@ async def test_run_one_session_turn_writes_assistant_token_and_done(
     assert r0["payload"]["text"] == "hi there"
     assert r1["kind"] == SessionMessageKind.DONE
 
-    # One tick per record, then one after the turn's final flush naming the last seq: the per-record ticks go out while the
-    # records are still in the writer's buffer, so only the last one tells the tap there is something durable to read.
+    # One tick per record, then one after the turn's final flush naming the last seq.
     assert [t["seq"] for t in collected_ticks] == [1, 2, 2]
 
 
@@ -221,10 +199,9 @@ async def test_cancel_mid_stream_writes_cancelled_and_breaks(
     class _SlowExecutor:
         async def invoke(self, messages: list[Any], **kwargs: Any):
             yield TextDelta(text="starting…", index=0)
-            # Block until the test opens the gate (by which time cancel is set)
+            # Block until the test opens the gate
             await gate.wait()
-            # The dispatch loop should have already broken on cancel; this
-            # event should never be persisted.
+            # The dispatch loop should have already broken on cancel; this event should never be persisted.
             yield TextDelta(text="should-not-persist", index=0)
 
     async def _build_executor(session: WorkspaceSession):
@@ -238,7 +215,7 @@ async def test_cancel_mid_stream_writes_cancelled_and_breaks(
     )
     lease = _make_lease(seeded_session.id)
 
-    # Start the turn in the background so we can inject the cancel event
+    # Start the turn in the background
     turn_task = asyncio.create_task(run_one_session_turn(lease, deps))
 
     # Let the executor emit the first TextDelta, then fire cancel
@@ -246,8 +223,7 @@ async def test_cancel_mid_stream_writes_cancelled_and_breaks(
     await fake_event_bus.publish(f"session:{seeded_session.id}:cancel", {})
     # Give the cancel watcher time to set the internal cancel_event flag
     await asyncio.sleep(0.05)
-    # Now open the gate so the generator can advance — but cancel should
-    # already be flagged, so the loop breaks before processing the next event.
+    # Now open the gate so the generator can advance - cancel is already flagged.
     gate.set()
 
     outcome = await asyncio.wait_for(turn_task, timeout=2.0)
@@ -260,8 +236,8 @@ async def test_cancel_mid_stream_writes_cancelled_and_breaks(
     assert SessionMessageKind.CANCELLED in kinds
     assert SessionMessageKind.DONE not in kinds
 
-    # Cancel goes through the same streaming-phase finally
-    # as every other exit; turn_status must not survive as "running".
+    # Cancel goes through the same streaming-phase finally as every other exit; turn_status must not survive as
+    # "running".
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     row = await storage.get(seeded_session.id)
     assert row.turn_status == "idle"
@@ -275,14 +251,9 @@ async def test_cancel_mid_stream_closes_the_executor_generator(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A mid-turn cancel's `break` must aclose() the executor's
-    generator explicitly and synchronously (by the time run_one_session_turn
-    returns), not rely on CPython's asyncgen finalizer to get to it on some
-    later event-loop tick. For a graph session, that generator's own
-    finally is what cancels any still-in-flight fan-out node tasks - a
-    bare break alone would leave that cleanup pending indefinitely (well
-    past this function's return), not skipped, but pending is still a
-    real gap on a wide fan-out.
+    """A mid-turn cancel's `break` must aclose() the executor's generator explicitly and synchronously, not rely on
+    CPython's asyncgen finalizer. For a graph session, that generator's own finally cancels any still-in-flight node
+    tasks.
     """
     gate = asyncio.Event()
     closed = False
@@ -310,21 +281,18 @@ async def test_cancel_mid_stream_closes_the_executor_generator(
 
     turn_task = asyncio.create_task(run_one_session_turn(lease, deps))
 
-    # Let the executor emit the first TextDelta, then fire cancel - same
-    # choreography as test_cancel_mid_stream_writes_cancelled_and_breaks.
+    # Let the executor emit the first TextDelta, then fire cancel.
     await asyncio.sleep(0.05)
     await fake_event_bus.publish(f"session:{seeded_session.id}:cancel", {})
     await asyncio.sleep(0.05)
 
-    # The generator is parked at `await gate.wait()`, cancel is flagged
-    # but not yet actable - the dispatch loop's own cancel-check only
-    # runs in the loop BODY, after an event is received, so it can't fire
-    # until the generator yields again. Not closed yet.
+    # The generator is parked at `await gate.wait()`, cancel is flagged but not yet actable: the dispatch loop's
+    # cancel-check only runs in the loop BODY.
+
     assert not closed
     gate.set()
-    # Opening the gate lets the generator yield its second event; the
-    # loop body then sees cancel_event.is_set() and breaks - leaving the
-    # generator suspended mid-yield, exactly the case aclose() must cover.
+    # Opening the gate lets the generator yield its second event; the loop body then sees cancel_event.is_set() and
+    # breaks, leaving the generator suspended.
 
     outcome = await asyncio.wait_for(turn_task, timeout=2.0)
     assert outcome.drop_lease is True
@@ -342,15 +310,8 @@ async def test_turn_status_reads_running_for_the_whole_streaming_window(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Root-cause regression for the refresh-indicator diagnosis:
-    turn_status was declared Literal["idle","claimable",
-    "running"] but "running" was never actually written anywhere, so a
-    REST client polling a session mid-turn always saw "idle" no matter
-    how long the real turn ran (confirmed live: every 1s poll across a
-    real ~106s turn read "idle"). A client (or the UI's rowBusy gate)
-    polling storage while the executor is genuinely blocked mid-invoke -
-    simulating a real, in-flight LLM call, not an instant fake one - must
-    now see turn_status="running" with a real turn_started_at."""
+    """turn_status must be written as "running" while a turn runs: a client polling storage while the executor is
+    genuinely blocked mid-invoke must see turn_status="running"."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     gate = asyncio.Event()
 
@@ -422,8 +383,8 @@ async def test_yield_to_worker_writes_yielded_and_returns_no_drop(
     outcome = await run_one_session_turn(lease, deps)
 
     assert outcome.success is True
-    # Lease must be dropped and park columns populated so the
-    # session is not re-claimed in an infinite loop.
+    # Lease dropped and park columns populated so the session is not re-claimed.
+
     assert outcome.drop_lease is True
     assert outcome.park is not None
     assert outcome.park.parked_event_key == "timer:tc1"
@@ -433,9 +394,9 @@ async def test_yield_to_worker_writes_yielded_and_returns_no_drop(
     assert SessionMessageKind.YIELDED in kinds
     assert SessionMessageKind.DONE not in kinds
 
-    # A park ends this turn (a resume dispatches a fresh
-    # one later) even though session.status never changes - the finally
-    # block must still clear turn_status back to idle here.
+    # A park ends this turn (a resume dispatches a fresh one later).
+
+
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     row = await storage.get(seeded_session.id)
     assert row.turn_status == "idle"
@@ -482,7 +443,8 @@ async def test_each_record_gets_a_tick(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """One tick published per persisted SessionMessageRecord, and one more after the final flush (naming the last seq)."""
+    """One tick published per persisted SessionMessageRecord, and one more after the final flush."""
+
     ticks: list[dict[str, Any]] = []
 
     async def _collect() -> None:
@@ -536,26 +498,11 @@ async def test_tool_call_record_flushes_immediately(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a0518b (seam-split A-chat/workspace surface): when
-    tool_calls_as_claims is armed, a TOOL_CALL record is flushed to
-    workspace_io the instant it's appended, not batched with later
-    records into the buffer's normal 16KB/100ms flush. A claim-based
-    worker will read messages.jsonl from a different process, so the
-    record must be durable (flushed) before that worker can see it —
-    without the early flush, this turn's TOOL_CALL and DONE records would
-    both still fit under 16KB well within 100ms and land in a single
-    combined write at turn end.
-
-    7a gate review (verdict item A): this eager flush - and the
-    coalesce_state stash it exists alongside - is now gated on
-    ``executor._tool_calls_as_claims_enabled``; neither serves any
-    purpose when the flag is off (nothing on that path can ever produce
-    a ToolWaitPark to read the stash back, and the classic in-process
-    dispatch has no different-process reader to make durable for). The
-    fake here now says so explicitly, matching what a real executor
-    dispatching a claims batch always carries; the sibling test right
-    after this one pins the flag-off (no eager flush) side of the gate.
+    """When tool_calls_as_claims is armed, a TOOL_CALL record is flushed to workspace_io the instant it's appended: a
+    claim-based worker reads messages.jsonl from a different process, so the record must be durable first. The eager
+    flush and the coalesce_state stash are gated on ``executor._tool_calls_as_claims_enabled``.
     """
+
     fake_executor = FakeExecutor([
         ToolCallStart(id="call_0", name="my_tool", index=0),
         ToolCallEnd(id="call_0", arguments={}, index=0),
@@ -577,9 +524,9 @@ async def test_tool_call_record_flushes_immediately(
 
     lines = fake_workspace_io.read_lines(seeded_session.id)
     assert len(lines) == 2  # TOOL_CALL, DONE
-    # The TOOL_CALL record's own write must be a SEPARATE I/O call from
-    # the DONE record's — proof the flush happened at TOOL_CALL append
-    # time rather than being deferred to the end-of-turn flush.
+    # The TOOL_CALL record's write must be a SEPARATE I/O call from the DONE record's.
+
+
     assert fake_workspace_io.append_calls == 2
 
 
@@ -590,11 +537,9 @@ async def test_tool_call_record_does_not_eager_flush_when_flag_off(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """7a gate review (verdict item A): the mirror case - a flag-off
-    turn's TOOL_CALL and DONE records both fit comfortably under the
-    writer's 16KB/100ms buffer, so they land in ONE combined write at
-    turn end, not two - the eager per-tool-call flush this arc
-    introduced must not run unconditionally on the default path."""
+    """The mirror case: a flag-off turn's TOOL_CALL and DONE records fit under the writer's 16KB/100ms buffer, so
+    they land in ONE combined write at turn end."""
+
     fake_executor = FakeExecutor([
         ToolCallStart(id="call_0", name="my_tool", index=0),
         ToolCallEnd(id="call_0", arguments={}, index=0),
@@ -625,11 +570,9 @@ async def test_bind_coalesce_state_fires_for_graph_executor(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """01a0518b (graph-surface boundary d): dispatch.py's SECOND
-    defensive-getattr bind fires bind_coalesce_state with the turn's own
-    coalesce_state when the executor exposes it (a graph session) - the
-    FIRST bind (bind_scoped_call_resolver, agent-only) must stay a no-op
-    since this fake deliberately has no such method."""
+    """dispatch.py's SECOND defensive-getattr bind fires bind_coalesce_state with the turn's own coalesce_state when
+    the executor exposes it."""
+
     fake_executor = _GraphLikeFakeExecutor([
         Done(stop_reason="stop", raw_reason="stop"),
     ])
@@ -657,10 +600,9 @@ async def test_cancel_requested_on_entry_ends_without_executor(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A row that already carries cancel_requested=True must transition
-    to ENDED/cancelled at the start of dispatch — the executor must
-    never be invoked. This is what makes a cancel issued before the
-    api restart actually land after recovery."""
+    """A row already carrying cancel_requested=True must transition to ENDED/cancelled at dispatch start: the
+    executor must never run."""
+
     # Flip the row's cancel flag on disk.
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     seeded_session.cancel_requested = True
@@ -702,10 +644,9 @@ async def test_pause_requested_on_entry_clears_stale_interrupt_requested(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A row that carries pause_requested=True AND a stale
-    interrupt_requested=True (left over from an earlier turn that never
-    consumed it) must transition to PAUSED with interrupt_requested cleared
-    — otherwise a later /resume could downgrade a genuine Cancel to a Stop."""
+    """A row with pause_requested=True AND a stale interrupt_requested=True must transition to PAUSED with
+    interrupt_requested cleared."""
+
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     seeded_session.pause_requested = True
     seeded_session.pause_requested_at = _now()
@@ -779,11 +720,8 @@ async def test_clean_completion_transitions_to_ended_completed(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """After a clean turn (Done with stop_reason='stop'), the session's row
-    MUST transition to ENDED/completed. Pre-fix the row stayed at RUNNING
-    forever — a one-shot session would never end. Every clean turn now ends
-    regardless of autonomy (see test_dispatch_interactive_alive.py and
-    test_clean_completion_ends_for_interactive_session)."""
+    """After a clean turn (stop_reason='stop'), the row MUST transition to ENDED/completed."""
+
     session = await _seed_session(fake_storage_provider, autonomous=True)
     fake_executor = FakeExecutor([
         TextDelta(text="4", index=0),
@@ -809,10 +747,7 @@ async def test_clean_completion_transitions_to_ended_completed(
     assert row.status == SessionStatus.ENDED
     assert row.ended_reason == "completed"
     assert row.ended_at is not None
-    # A real client polling turn_status mid-turn now sees
-    # "running" instead of "idle" the whole way through (root cause of the
-    # refresh-indicator diagnosis, task 01a04d64-b4ba); it must still land
-    # back on "idle" once the turn is actually done.
+    # A real client polling turn_status mid-turn sees "running" instead of "idle".
     assert row.turn_status == "idle"
     assert row.turn_started_at is None
 
@@ -823,17 +758,9 @@ async def test_clean_completion_storage_failure_propagates_not_swallowed(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Before this fix, _transition_session_status swallowed a
-    session_storage.update() failure with a bare except+log and returned
-    normally, so run_one_session_turn still reported
-    ReleaseOutcome(success=True, ...) and _publish_terminal still announced
-    the caller-supplied status as settled fact -- even though the row never
-    actually changed. Now the write's exception must propagate: the row
-    stays at its pre-turn status (not silently ENDED), and the caller-side
-    safety net (proven in tests/worker/test_pool.py's
-    test_run_engine_session_survives_a_raised_terminal_write_failure) is
-    what turns this into an honest success=False release instead of a
-    stranded lease."""
+    """_transition_session_status must not swallow a storage.update() failure: the write's exception must
+    propagate."""
+
     session = await _seed_session(fake_storage_provider, autonomous=True)
     fake_executor = FakeExecutor([
         TextDelta(text="4", index=0),
@@ -844,9 +771,8 @@ async def test_clean_completion_storage_failure_propagates_not_swallowed(
         return fake_executor
 
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    # The terminal write is a field-scoped, conditional patch. Inject the
-    # failure only into the ENDED transition so earlier running/phase writes
-    # still exercise their production paths.
+    # The terminal write is a field-scoped, conditional patch: inject the failure only into the ENDED transition.
+
     orig_patch_if = storage.patch_if
 
     async def _failing_patch_if(entity_id, patch=None, **kwargs):
@@ -879,9 +805,7 @@ async def test_clean_completion_storage_failure_propagates_not_swallowed(
     row = await storage.get(session.id)
     assert row.status == SessionStatus.RUNNING
     assert row.ended_reason is None
-    # And no terminal event went out for a status we never actually
-    # persisted -- publishing an unpersisted reason is the actual defect
-    # this fix closes.
+    # And no terminal event went out for a status we never actually persisted.
     terminal_events = [p for p in published if p[0] == f"session:{session.id}:terminal"]
     assert terminal_events == [], (
         "must not publish a terminal status the write never persisted"
@@ -894,11 +818,9 @@ async def test_clean_completion_ends_for_interactive_session(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Regression: an INTERACTIVE (non-autonomous) agent session must ALSO
-    transition to ENDED/completed after a clean turn. The old
-    interactive-stays-WAITING downgrade hung every one-shot caller
-    (triggers/webhooks/API/e2e) forever. A new message reopens the ended
-    session via ``wake_session``."""
+    """An INTERACTIVE (non-autonomous) agent session must ALSO transition to ENDED/completed after a clean
+    turn."""
+
     session = await _seed_session(fake_storage_provider, autonomous=False)
     fake_executor = FakeExecutor([
         TextDelta(text="done", index=0),
@@ -950,13 +872,10 @@ async def test_clean_completion_mirrors_ended_onto_agent_session_slot(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """The dispatch terminal transition mirrors ENDED onto the executor's
-    on-disk AgentSession slot, so the workspace-side reads
-    (``get_workspace_session`` / ``list_*``) don't report a finished
-    worker-run session as still ``running``. The executor leaves its
-    AgentSession at RUNNING after a clean ``stop`` (dispatch decides ENDED),
-    so without the mirror the slot would stay RUNNING forever.
+    """The dispatch terminal transition mirrors ENDED onto the executor's on-disk AgentSession slot, so
+    workspace-side reads do not report a finished session as still ``running``.
     """
+
     session = await _seed_session(fake_storage_provider, autonomous=True)
     slot = _RecordingSlotSession()
     fake_executor = _ExecutorWithSession(
@@ -1008,8 +927,8 @@ async def test_executor_error_transitions_to_ended_failed(
     row = await storage.get(seeded_session.id)
     assert row.status == SessionStatus.ENDED
     assert row.ended_reason == "failed"
-    # The streaming-phase finally clears turn_status back
-    # to idle on every exit the try/except covers, including this one.
+    # The streaming-phase finally clears turn_status back to idle.
+
     assert row.turn_status == "idle"
     assert row.turn_started_at is None
 
@@ -1021,10 +940,9 @@ async def test_turn_stream_failure_ended_detail_carries_the_error_code(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A TurnStreamFailure means the LLM stream itself is why
-    the turn failed - ended_detail must carry that classifier code (not
-    a generic "failed"/exception-class string) so monitoring can tell
-    "the LLM was unreachable" apart from any other internal error."""
+    """A TurnStreamFailure means the LLM stream itself is why the turn failed: ended_detail must carry that
+    classifier code."""
+
     fake_executor = FakeExecutor([
         TurnStreamFailure(
             Error(code="llm_connect_error", message="connect failed", fatal=True),
@@ -1058,12 +976,8 @@ async def test_turn_stream_failure_ended_detail_falls_back_when_code_unset(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Several provider classifiers (NetworkError across ollama,
-    anthropic, openai, google, mcp) leave Error.code unset - ended_detail
-    must still resolve to something usable rather than None.
+    """Several provider classifiers leave Error.code unset - ended_detail must still resolve to something usable."""
 
-    An AUTONOMOUS session: an interactive one whose stream died without a code RESTS instead of ending, so it carries no
-    ``ended_detail``; what is pinned here is the detail an ENDED session carries."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.update(seeded_session.model_copy(update={"autonomous": True}))
     fake_executor = FakeExecutor([
@@ -1099,8 +1013,7 @@ async def test_turn_stream_failure_ended_detail_falls_back_when_code_unset(
 async def test_a_turn_that_cannot_reach_its_workspace_ends_failed_and_the_row_says_why(
     fake_storage_provider, fake_workspace_io, fake_event_bus, seeded_session, error, detail: str, problem: str,
 ) -> None:
-    """An ordinary failed turn: restartable, never ``workspace_lost``. The row names the reason, because the error
-    record may not be writable (it lives in the workspace)."""
+    """An ordinary failed turn: restartable, never ``workspace_lost``. The row names the reason."""
     fake_executor = FakeExecutor([error])
 
     async def _build_executor(session: WorkspaceSession):
@@ -1126,8 +1039,8 @@ async def test_a_turn_that_cannot_reach_its_workspace_ends_failed_and_the_row_sa
 async def test_a_turn_that_starts_on_an_offline_machine_pauses_at_once(
     fake_storage_provider, fake_event_bus, seeded_session,
 ) -> None:
-    """The record writes of a running turn wait for a machine whose link just dropped. A turn that could not start
-    writes nothing to the workspace, so it has nothing to wait for and pauses straight away."""
+    """The record writes of a running turn wait for a machine whose link just dropped."""
+
     refused = MachineOfflineError("test machine", last_seen_at=datetime.now(UTC))
 
     class _Registry:
@@ -1163,10 +1076,9 @@ async def test_a_skip_note_the_executor_yields_is_written_where_the_next_turn_re
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A skipped compaction is noted once per run: the executor yields the note, dispatch writes it as a
-    ``compaction_note`` record to the session's messages.jsonl, and the NEXT turn knows the run has its note because
-    ``last_compaction_state`` finds that record in the file. The executor-level tests persist the note by hand; this
-    is the chain with the real dispatch writer."""
+    """A skipped compaction is noted once per run as a ``compaction_note`` record; the NEXT turn finds it via
+    ``last_compaction_state``."""
+
     from primer.model.chat import ExtendedEvent, _CompactionNote
     from primer.workspace.session import last_compaction_state
 
@@ -1208,8 +1120,7 @@ async def test_an_exception_that_names_why_it_ended_the_turn_sets_ended_detail(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """The executor's ContextOverflowUnrecoverable carries its own code, so monitoring can tell "the prompt cannot
-    fit this model" apart from every other internal failure; an exception that names nothing leaves it unset."""
+    """The executor's ContextOverflowUnrecoverable carries its own code."""
     fake_executor = FakeExecutor([failure])
 
     async def _build_executor(session: WorkspaceSession):
@@ -1235,9 +1146,9 @@ async def test_context_overflow_unrecoverable_ends_the_session_with_its_typed_de
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """The executor's typed failure after a forced compaction and a rejected replay: the session ends with
-    its own ``ended_detail`` code (not a generic "failed"), and the ERROR record says how far recovery got
-    (so an operator can tell a turn whose tool rounds are safe in the history from one that lost them)."""
+    """The executor's typed failure after a forced compaction and a rejected replay: the session ends with its own
+    ``ended_detail``."""
+
     import json
 
     from primer.model.except_ import BadRequestError, ContextOverflowUnrecoverable
@@ -1277,8 +1188,9 @@ async def test_the_dispatch_binds_the_turns_event_log_writer_to_an_executor_that
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A compaction marker the executor writes mid-turn takes its seq from the writer the dispatch layer
-    appends the turn's events with; an executor without the hook (a fake, a graph executor) is left alone."""
+    """A compaction marker written mid-turn takes its seq from the writer the dispatch layer appends the turn's
+    events with."""
+
     class _Binding(FakeExecutor):
         bound: Any = None
 
@@ -1308,18 +1220,10 @@ async def test_executor_error_mirrors_ended_onto_agent_session_slot(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """The executor-error branch's _transition_session_status
-    call omitted executor=executor, unlike the cancel and clean-completion
-    branches right below it - so the mirror onto the on-disk AgentSession
-    slot silently no-op'd for every executor-raised failure (a missing
-    set_status, not an exception, since _sync_agent_session_ended treats
-    a None executor as "nothing to mirror onto"). The scheduler row still
-    transitioned to ENDED/failed (test_executor_error_transitions_to_ended_
-    failed pins that), so this gap was invisible to every existing test -
-    none of them used an executor exposing a `.session` slot on this path.
-    Mirrors test_clean_completion_mirrors_ended_onto_agent_session_slot's
-    shape, applied to the error branch instead of the happy path.
+    """The executor-error branch's _transition_session_status must thread executor=executor: without it the mirror
+    onto the on-disk AgentSession slot silently no-ops.
     """
+
     session = await _seed_session(fake_storage_provider, autonomous=True)
     slot = _RecordingSlotSession()
     fake_executor = _ExecutorWithSession([RuntimeError("kaboom")], slot)
@@ -1346,14 +1250,10 @@ async def test_executor_error_plus_write_failure_still_ends_session(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Failure isolation: LLM raises AND workspace IO also raises on the
-    error-record write.  The session MUST still transition to ENDED/failed
-    and the lease MUST be dropped (drop_lease=True).
-
-    Pre-fix the secondary IOError escaped the except block before
-    _transition_session_status ran, leaving the session stuck RUNNING
-    with no lease (t0539/t0630/t0649/t0679).
+    """Failure isolation: LLM raises AND workspace IO also raises on the error-record write. The session MUST still
+    transition to ENDED/failed and the lease MUST be dropped.
     """
+
 
     class _BrokenWorkspaceIO:
         """IO that always raises on append - simulates disk/mount failure."""
@@ -1394,16 +1294,9 @@ async def test_build_executor_notfound_converges_to_ended_failed(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Build-time fatal: ``build_executor`` raises (e.g. a graph-bound
-    session whose graph row was deleted -> NotFoundError at resolve).
-
-    The session MUST converge to ENDED/failed, never left stuck RUNNING.
-    Regression for e2e t0624: a graph-bound CREATED session whose graph
-    is deleted, then resumed, hung at status=running because the
-    ``build_executor`` call sat OUTSIDE the fatal try/except and the
-    exception escaped run_one_session_turn entirely (the worker's
-    _run_engine_session only logged it without transitioning the row).
+    """Build-time fatal: ``build_executor`` raises. The session MUST converge to ENDED/failed, never stuck RUNNING.
     """
+
     from primer.model.except_ import NotFoundError
 
     async def _build_executor(session: WorkspaceSession):
@@ -1431,18 +1324,15 @@ async def test_build_executor_notfound_converges_to_ended_failed(
         f"session left at {row.status!r} instead of ENDED"
     )
     assert row.ended_reason == "failed"
-    # A build_executor failure exits before the streaming try/finally is
-    # ever reached, so it needs its own turn_status clear -
-    # the row must not be left at "running" just because the executor
-    # never got as far as invoke().
+    # A build_executor failure exits before the streaming try/finally, so it needs its own turn_status clear.
+
     assert row.turn_status == "idle"
     assert row.turn_started_at is None
 
 
 class _SlotWorkspace:
-    """Minimal Workspace stand-in exposing only get_session, for the
-    build-executor-failure mirror fallback (no executor was ever built,
-    so there's nothing else this path needs)."""
+    """Workspace stand-in exposing only get_session, for the build-executor-failure mirror fallback."""
+
 
     def __init__(self, slot) -> None:
         self._slot = slot
@@ -1466,15 +1356,10 @@ async def test_build_executor_failure_mirrors_ended_onto_agent_session_slot(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """build_executor raising means no executor object was ever
-    created, so the .session-unwrap mirror path has nothing to work with
-    -- unlike test_executor_error_mirrors_ended_onto_agent_session_slot's
-    branch (executor exists, just wasn't threaded through). The on-disk
-    AgentSession slot isn't a build_executor artifact though: it was
-    allocated by the REST API at session-creation time and merely LOADED
-    mid-build (after the steps that actually fail), so it's reachable
-    from workspace_registry alone, independent of the failed build.
+    """build_executor raising means no executor was created, so the .session-unwrap mirror path has nothing to work
+    with. The on-disk AgentSession slot is reachable from workspace_registry alone.
     """
+
     from primer.model.except_ import NotFoundError
 
     slot = _RecordingSlotSession()
@@ -1505,10 +1390,9 @@ async def test_build_executor_failure_with_no_slot_does_not_crash(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """A graph-bound session predating holder allocation can have NO
-    on-disk slot at all (get_session returns None) -- the mirror fallback
-    must treat that as a normal no-op, same tolerance a missing executor
-    already gets, and the row must still converge to ENDED/failed."""
+    """A graph-bound session predating holder allocation can have NO on-disk slot: the mirror fallback treats that
+    as a no-op."""
+
     from primer.model.except_ import NotFoundError
 
     registry = _SlotWorkspaceRegistry(_SlotWorkspace(None))
@@ -1539,11 +1423,9 @@ async def test_build_executor_failure_without_workspace_registry_does_not_crash(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """workspace_registry is optional on SessionDispatchDeps (older/other
-    call paths that never thread it) -- when it's None (the default,
-    unset here), the mirror fallback must skip cleanly rather than
-    attempting a lookup, same as before this fix existed. The row must
-    still converge to ENDED/failed regardless."""
+    """workspace_registry is optional on SessionDispatchDeps - when it is None the mirror fallback must skip
+    cleanly."""
+
     from primer.model.except_ import NotFoundError
 
     async def _build_executor(session: WorkspaceSession):
@@ -1565,9 +1447,7 @@ async def test_build_executor_failure_without_workspace_registry_does_not_crash(
     assert row.ended_reason == "failed"
 
 
-# ---------------------------------------------------------------------------
-# Task 9 — Stop (interrupt) stays alive: WAITING, not ENDED
-# ---------------------------------------------------------------------------
+# Stop (interrupt) stays alive: WAITING, not ENDED
 
 
 def test_interrupt_transitions_to_waiting_not_ended() -> None:
@@ -1583,14 +1463,13 @@ async def test_interrupt_mid_stream_lands_waiting_and_clears_flag(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Interrupt (Stop) published mid-stream: CANCELLED record written
-    (reason='operator_interrupt'), but the row lands WAITING — alive —
-    instead of ENDED, and interrupt_requested is cleared so the next
-    turn is not re-interrupted."""
+    """Interrupt (Stop) published mid-stream: CANCELLED written (reason='operator_interrupt'), the row lands WAITING
+    and interrupt_requested is cleared."""
+
     import json
 
-    # Flip the row's interrupt flag on disk — mirrors what the
-    # /interrupt route does for a RUNNING session.
+    # Flip the row's interrupt flag on disk, as the /interrupt route does.
+
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     seeded_session.interrupt_requested = True
     await storage.update(seeded_session)
@@ -1649,16 +1528,14 @@ async def test_real_cancel_wins_over_stuck_interrupt_flag(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """I2 regression: a stale interrupt_requested=True (leaked from an
-    earlier turn that never consumed it) must not downgrade a genuine
-    concurrent Cancel to a Stop. Cancel is the stronger intent: when
-    cancel_requested is ALSO true at the disambiguation point, the row
-    must land ENDED/cancelled, not WAITING."""
+    """A stale interrupt_requested=True must not downgrade a concurrent Cancel to a Stop: when cancel_requested is
+    ALSO true, the row must land ENDED/cancelled."""
+
     import json
 
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    # Stale interrupt flag, as if left over from a previous turn that
-    # completed/parked/failed before ever consuming it.
+    # Stale interrupt flag, as if left over from a previous turn.
+
     seeded_session.interrupt_requested = True
     await storage.update(seeded_session)
 
@@ -1684,9 +1561,7 @@ async def test_real_cancel_wins_over_stuck_interrupt_flag(
     turn_task = asyncio.create_task(run_one_session_turn(lease, deps))
 
     await asyncio.sleep(0.05)
-    # A genuine hard cancel lands mid-turn (mirrors cancel_session()'s
-    # cancel_requested=True write; both interrupt and cancel publish the
-    # same "session:{id}:cancel" bus event).
+    # A genuine hard cancel lands mid-turn (mirrors cancel_session's cancel_requested write).
     row = await storage.get(seeded_session.id)
     row.cancel_requested = True
     await storage.update(row)
@@ -1704,12 +1579,9 @@ async def test_real_cancel_wins_over_stuck_interrupt_flag(
     kinds = [r["kind"] for r in records]
     assert SessionMessageKind.CANCELLED in kinds
 
-    # The functionally meaningful assertion: cancel must win the
-    # disambiguation, landing the row ENDED/cancelled (terminal) rather
-    # than WAITING (a Stop leaves the session alive). The CANCELLED record's
-    # reason follows the same decision: "operator_cancel" for a Cancel (it
-    # used to be "operator_interrupt" on both branches, which made the
-    # console label a real Cancel "stopped").
+    # cancel must win the disambiguation, landing the row ENDED/cancelled.
+
+
     cancelled = next(r for r in records if r["kind"] == SessionMessageKind.CANCELLED)
     assert cancelled["payload"]["reason"] == "operator_cancel"
     row = await storage.get(seeded_session.id)
@@ -1726,11 +1598,9 @@ async def test_interrupt_requested_cleared_after_clean_completion(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """I2 regression: a stale interrupt_requested=True that this turn
-    never consumed (e.g. it completed cleanly before any cancel event
-    fired) must not survive past the turn -- every terminal path clears
-    it, not just the interrupt-disambiguation branch, so it can't leak
-    into and downgrade a future genuine Cancel."""
+    """A stale interrupt_requested=True this turn never consumed must not survive past it: every terminal path
+    clears it."""
+
     session = await _seed_session(fake_storage_provider, autonomous=True)
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     session.interrupt_requested = True
@@ -1759,9 +1629,7 @@ async def test_interrupt_requested_cleared_after_clean_completion(
     assert row.interrupt_requested is False
 
 
-# ---------------------------------------------------------------------------
-# C1 — steering a RUNNING session must not strand the queued turn
-# ---------------------------------------------------------------------------
+# C1 - steering a RUNNING session must not strand the queued turn
 
 
 @pytest.mark.asyncio
@@ -1771,17 +1639,9 @@ async def test_turn_start_consumes_claimable_and_mid_turn_steer_survives(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """C1 regression (dispatch-side half): run_one_session_turn must (a)
-    consume a turn_status="claimable" it started with into "running" --
-    proving a stale, already-serviced claimable can't spin-claim this
-    session forever, AND that a real client polling turn_status mid-turn
-    now sees "running" instead of the "idle" it saw before task
-    01a04d64-b4ba/01a04d91-a7a0 (turn_status was declared but never
-    actually written as "running" anywhere) -- and (b) leave
-    turn_status="claimable" on the row if a NEW wake_session() steer lands
-    mid-turn, so the worker pool's post-release re-arm
-    (WorkerPool._maybe_rearm_session, exercised end-to-end in
-    tests/worker/test_pool.py) has a real signal to act on."""
+    """run_one_session_turn must consume a turn_status="claimable" into "running", and leave "claimable" if a NEW
+    steer lands mid-turn."""
+
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     seeded_session.turn_status = "claimable"
     await storage.update(seeded_session)
@@ -1792,16 +1652,15 @@ async def test_turn_start_consumes_claimable_and_mid_turn_steer_survives(
     class _SteeringExecutor:
         async def invoke(self, messages: list[Any], **kwargs: Any):
             nonlocal seen_turn_status_at_start, seen_turn_started_at_at_start
-            # By the time the executor is invoked, the turn-start consume
-            # step must already have flipped turn_status to "running" and
-            # stamped turn_started_at.
+            # By the time the executor is invoked, the turn-start consume step must already have flipped
+            # turn_status to "running".
+
             row = await storage.get(seeded_session.id)
             seen_turn_status_at_start = row.turn_status
             seen_turn_started_at_at_start = row.turn_started_at
             yield TextDelta(text="thinking", index=0)
-            # Simulate a wake_session() steer landing mid-turn (its
-            # row-write half; the messages.jsonl append is irrelevant to
-            # this assertion).
+            # Simulate a wake_session() steer landing mid-turn (its row-write half).
+
             fresh = await storage.get(seeded_session.id)
             fresh.turn_status = "claimable"
             await storage.update(fresh)
@@ -1835,16 +1694,10 @@ async def test_turn_start_consumes_claimable_and_mid_turn_steer_survives(
     )
 
 
-# ---------------------------------------------------------------------------
-# Per-session seq monotonicity across turns (invoke + follow-up steer)
-# ---------------------------------------------------------------------------
-#
-# Regression for the HIGH-severity per-session seq bug: dispatch created the
-# per-turn WorkspaceMessageWriter with NO start_seq (each turn restarted at
-# seq=1) and never persisted the advancing seq back to the row. That collided
-# every turn's records with wake_session's USER_INPUT seqs and with the prior
-# turn's records, so the seq-filtered tap path silently dropped physically
-# later records whose seq <= a previously-seen value.
+# Per-session seq monotonicity across turns: the per-turn WorkspaceMessageWriter must start at the row's seq and
+# persist the advancing seq back to the row.
+
+
 
 
 class _SeqFakeSlot:
@@ -1864,16 +1717,11 @@ class _SeqFakeSlot:
 
 
 class _BridgingWorkspaceIO(ListsFiles):
-    """Workspace IO serving BOTH surfaces the seq path touches.
-
-    * ``append_message_line`` — used by the WorkspaceMessageWriter that both
-      ``wake_session`` (USER_INPUT rows) and ``dispatch`` (turn output) drive.
-    * ``read_file`` + ``state_path`` + ``get_session`` — the tap reader's
-      seq-filtered live path (``read_session_since``) and wake's slot lookup.
-
-    Both writers and the reader target the same ``messages.jsonl`` bytes so a
-    tap client sees exactly what the two turns persisted.
+    """Workspace IO serving BOTH surfaces the seq path touches: ``append_message_line`` (the
+    WorkspaceMessageWriter) and ``read_file``/``state_path``/``get_session`` (the tap reader). Both target the same
+    ``messages.jsonl`` bytes.
     """
+
 
     state_path = ".state"
 
@@ -1933,20 +1781,10 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
     fake_storage_provider,
     fake_event_bus: InMemoryEventBus,
 ) -> None:
-    """Two turns on ONE session (first invoke + follow-up message after the
-    first turn ends) must persist strictly-increasing unique seqs, and a
-    seq-filtered tap reader that already consumed turn 1 must surface ALL of
-    turn 2 (none dropped).
+    """Two turns on ONE session must persist strictly-increasing unique seqs, and a seq-filtered tap reader that
+    consumed turn 1 must surface ALL of turn 2. Every clean turn ENDS the session, so the follow-up message is a
+    restart."""
 
-    Every clean turn now ENDS the session, so the follow-up message is a
-    restart (``wake_session``'s ENDED branch reopens: it writes an
-    INVOCATION_DIVIDER before the turn-2 USER_INPUT) rather than a live
-    steer — the seq-monotonicity invariant must hold across that boundary too.
-
-    FAILS before the dispatch seed+persist fix (turn writers restart at
-    seq=1, colliding with the USER_INPUT rows and each other, so the
-    ``after_seq`` reader drops turn 2 entirely).
-    """
     from primer.session.enqueue import SessionWakeDeps, wake_session
     from primer.tap.reader import read_session_since
     from primer.tap.selector import TapSelector
@@ -1964,8 +1802,8 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
             workspace_id="w1",
             binding=AgentSessionBinding(agent_id="ag1"),
             status=SessionStatus.CREATED,
-            # Every clean turn ends the session; the follow-up message (turn 2)
-            # restarts it via wake_session's ENDED reopen branch.
+            # Every clean turn ends the session; the follow-up message (turn 2) restarts it.
+
             autonomous=False,
             created_at=_now(),
             turn_status="idle",
@@ -2003,8 +1841,8 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
             Done(stop_reason="stop", raw_reason="stop"),
         ]),
     )
-    # The worker's release between the two turns (it bumps turn_no). Without it the next claim would be the
-    # re-claim of a completed turn whose release never committed, which takes the no-op path.
+    # The worker's release between the two turns (it bumps turn_no).
+
     from primer.claim.adapters.sessions import SessionClaimAdapter
 
     await SessionClaimAdapter(session_storage=storage).on_release(None, session_id, outcome=outcome)
@@ -2034,6 +1872,8 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
     assert len(seqs) == len(set(seqs)), f"duplicate seqs across turns: {seqs}"
     # turn 1: USER_INPUT(first), ASSISTANT_TOKEN, DONE
     # turn 2 (restart): INVOCATION_DIVIDER, USER_INPUT(second), ASSISTANT_TOKEN, DONE
+
+
     assert len(recs) == 7, f"expected 7 records, got {len(recs)}: {[r['kind'] for r in recs]}"
     assert [r["kind"] for r in recs].count(SessionMessageKind.USER_INPUT) == 2
     assert (
@@ -2066,10 +1906,10 @@ async def test_midturn_concurrent_steer_repeats_no_seq(
     fake_storage_provider,
     fake_event_bus: InMemoryEventBus,
 ) -> None:
-    """A steer that lands WHILE turn 1 is streaming writes a USER_INPUT at a seq the turn's writer does not use.
-
-    The turn's writer leases seqs on the row (ticket 01a16c3a N6), so the steer reserves one past the lease.
+    """A steer that lands WHILE turn 1 is streaming writes a USER_INPUT at a seq the turn's writer does not use: the
+    writer leases seqs on the row, so the steer reserves one past the lease.
     """
+
     from primer.session.enqueue import SessionWakeDeps, wake_session
 
     io = _BridgingWorkspaceIO()
@@ -2110,9 +1950,8 @@ async def test_midturn_concurrent_steer_repeats_no_seq(
     class _MidTurnSteerExecutor:
         async def invoke(self, messages: list[Any], **kwargs: Any):
             yield TextDelta(text="x", index=0)
-            # A concurrent steer lands mid-turn: wake_session writes a
-            # USER_INPUT record now, while this turn's buffered text is not
-            # yet flushed and its writer counter has not advanced.
+            # A concurrent steer lands mid-turn: wake_session writes a USER_INPUT record.
+
             await _steer_mid_turn()
             yield Done(stop_reason="stop", raw_reason="stop")
 
@@ -2135,32 +1974,16 @@ async def test_midturn_concurrent_steer_repeats_no_seq(
     )
 
 
-# ---------------------------------------------------------------------------
-# update_unless fencing for the two unlocked/lock-adjacent phase writers
-# (01a04d91-a7a0 follow-up): _write_agent_phase and _clear_turn_running each
-# do their OWN internal `storage.get()` before writing, so a naive
-# model_copy(update=...) + update() can revert a DIFFERENT field a
-# concurrent writer (wake_session's turn_status="claimable" steer) touched
-# in the gap between that read and the write - the exact class of race
-# primer.session.yields.durably_mark_session_resumable's own docstring
-# documents and update_unless exists to close atomically. Mirrors
-# tests/api/test_yields_durable_flip.py's
-# test_flip_rejects_a_row_ended_after_the_caller_snapshotted_it: since these
-# two functions read internally (no snapshot parameter to hand in
-# pre-raced), the interleaving is simulated by wrapping storage.get() with a
-# side effect that lands the race exactly between the function's own read
-# and its update_unless write.
-# ---------------------------------------------------------------------------
+# update_unless fencing for the two unlocked/lock-adjacent phase writers: each does its OWN internal storage.get()
+# before writing, so a whole-row write can revert a concurrent writer's field.
+
+
 
 
 class _RaceOnFirstGetStorage:
-    """Wraps a real Storage[WorkspaceSession]; the FIRST call to get()
-    also writes `race_update` to the underlying store as a side effect,
-    simulating a concurrent writer landing in the exact gap between the
-    wrapped function's own read and its later update_unless call. A
-    function that does not read first (``_clear_turn_running`` is one
-    guarded patch_if now, audit G7-03) meets the race right before its
-    write instead: the first patch_if lands it first."""
+    """Wraps a real Storage[WorkspaceSession]; the FIRST get() also writes `race_update`, simulating a concurrent
+    writer."""
+
 
     def __init__(self, inner, race_update: dict) -> None:
         self._inner = inner
@@ -2192,13 +2015,12 @@ class _RaceOnFirstGetStorage:
 async def test_write_agent_phase_does_not_revert_a_raced_in_claimable(
     fake_storage_provider,
 ):
-    """A wake_session() steer that flips turn_status to "claimable" in the
-    gap between _write_agent_phase's own read and write must survive -
-    the phase write must be rejected atomically (update_unless), not
-    silently clobber turn_status back to whatever the stale read saw."""
+    """A wake_session() steer that flips turn_status to "claimable" in the gap between _write_agent_phase's own read
+    and write must survive."""
+
     from primer.session.dispatch import _write_agent_phase
 
-    sess = await _seed_session(fake_storage_provider)  # turn_status="running"
+    sess = await _seed_session(fake_storage_provider)
     real_storage = fake_storage_provider.get_storage(WorkspaceSession)
     racing_storage = _RaceOnFirstGetStorage(
         real_storage, {"turn_status": "claimable"},
@@ -2219,12 +2041,10 @@ async def test_write_agent_phase_does_not_revert_a_raced_in_claimable(
 
 @pytest.mark.asyncio
 async def test_write_agent_phase_does_not_revert_a_raced_in_pause(fake_storage_provider):
-    """The same gap for the pause flag (the session-pause test that failed once on CI, cross-process): a pause that lands between the phase writer's own
-    read and its write must survive, and the phase must still be stamped. A whole-row write of the stale read put ``pause_requested`` back to false, and
-    the turn then rested WAITING instead of PAUSED."""
+
     from primer.session.dispatch import _write_agent_phase
 
-    sess = await _seed_session(fake_storage_provider)  # turn_status="running"
+    sess = await _seed_session(fake_storage_provider)
     real_storage = fake_storage_provider.get_storage(WorkspaceSession)
     racing_storage = _RaceOnFirstGetStorage(real_storage, {"pause_requested": True})
 
@@ -2255,12 +2075,10 @@ async def test_clear_interrupt_requested_does_not_revert_a_raced_in_pause(fake_s
 async def test_clear_turn_running_does_not_revert_a_raced_in_claimable(
     fake_storage_provider,
 ):
-    """Same race, for _clear_turn_running: a wake_session() steer landing
-    just before its guarded write must survive - the turn's own cleanup
-    must not stomp a fresh claim back to idle."""
+
     from primer.session.dispatch import _clear_turn_running
 
-    sess = await _seed_session(fake_storage_provider)  # turn_status="running"
+    sess = await _seed_session(fake_storage_provider)
     real_storage = fake_storage_provider.get_storage(WorkspaceSession)
     racing_storage = _RaceOnFirstGetStorage(
         real_storage, {"turn_status": "claimable"},
@@ -2275,9 +2093,7 @@ async def test_clear_turn_running_does_not_revert_a_raced_in_claimable(
     )
 
 
-# ---------------------------------------------------------------------------
-# last_used_at turn-start stamp (workspaces-as-pets 3.2)
-# ---------------------------------------------------------------------------
+# last_used_at turn-start stamp
 
 
 async def _seed_workspace(storage_provider, workspace_id: str = "w1") -> Workspace:
@@ -2326,7 +2142,7 @@ async def test_turn_start_stamp_failure_never_fails_the_turn(
     fake_storage_provider,
     monkeypatch,
 ) -> None:
-    """A storage failure while stamping last_used_at is logged, not raised: the turn runs to completion regardless."""
+
     await _seed_workspace(fake_storage_provider, seeded_session.workspace_id)
     workspace_storage = fake_storage_provider.get_storage(Workspace)
 

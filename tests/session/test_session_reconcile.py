@@ -1,11 +1,8 @@
 """Tests for primer.workspace.session_reconcile.reconcile_sessions_to_workspace_lost.
 
-No prior test file exercised this function at all. Adding coverage now
-because 01a04d91-a7a0 changed its behavior: a session reconciled to
-ENDED/workspace_lost must also have turn_status/turn_started_at reset,
-since a workspace confirmed permanently unreachable is exactly the crash
-scenario those fields exist to catch (the worker that was mid-turn on it
-is gone and never reached its own cleanup).
+A session reconciled to ENDED/workspace_lost must also have turn_status/turn_started_at reset, since a
+workspace confirmed permanently unreachable is exactly the crash scenario those fields exist to catch (the worker
+that was mid-turn on it is gone and never reached its own cleanup).
 """
 
 from __future__ import annotations
@@ -25,10 +22,8 @@ from tests._support.clock import utc_now as _now
 async def test_reconcile_clears_stale_running_turn_status(
     fake_storage_provider,
 ) -> None:
-    """A session stuck at turn_status='running' (its worker died along
-    with the workspace, so run_one_session_turn's own finally/except
-    cleanup never ran) must be reset to idle by reconciliation, not left
-    ENDED with a permanently-stuck 'running' turn_status."""
+    """A session stuck at turn_status='running' (its worker died with the workspace) must be reset to idle by
+    reconciliation, not left ENDED with a stuck 'running' turn_status."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     started = _now()
     await storage.create(WorkspaceSession(
@@ -57,9 +52,8 @@ async def test_reconcile_clears_stale_running_turn_status(
 async def test_reconcile_skips_already_ended_sessions(
     fake_storage_provider,
 ) -> None:
-    """An already-ENDED session on the lost workspace is left untouched -
-    reconciliation must not overwrite a real ended_reason/turn_status a
-    prior clean exit already wrote."""
+    """An already-ENDED session on the lost workspace is left untouched: reconciliation must not overwrite a real
+    ended_reason/turn_status a prior clean exit already wrote."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.create(WorkspaceSession(
         id="s-done",
@@ -80,7 +74,7 @@ async def test_reconcile_skips_already_ended_sessions(
     assert row.ended_reason == "completed"
 
 
-# ---- every session of the workspace, not the first page of them (ticket 01a11b93, found in the #541 review) -------------------------------------------------------
+# ---- every session of the workspace, not the first page of them ------------------------------------------------------
 
 
 def _row(session_id: str, workspace_id: str, status: SessionStatus) -> WorkspaceSession:
@@ -111,10 +105,11 @@ async def _statuses(storage, workspace_id: str) -> dict[str, tuple[SessionStatus
 
 @pytest.mark.asyncio
 async def test_open_sessions_beyond_the_first_page_are_ended_too(fake_storage_provider) -> None:
-    """The function read ONE page of 200 rows. A workspace with more sessions than that, ENDED ones included, kept every open session past the first page
-    running against a workspace that no longer exists (the row and the files are deleted by the destroy that called this)."""
+    """The function read ONE page of 200 rows. A workspace with more sessions than that kept every open session past
+    the first page running against a workspace that no longer exists."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    # 250 ended sessions first (they sort first by id), then 230 open ones: a single page of 200 holds ended rows only.
+    # 250 ended sessions first (they sort first by id), then 230 open ones: a single page of 200 holds ended rows
+    # only.
     for i in range(250):
         await storage.create(_row(f"a-{i:04d}", "w-gone", SessionStatus.ENDED))
     for i in range(230):
@@ -179,10 +174,11 @@ async def test_one_session_that_cannot_be_updated_does_not_stop_the_rest(fake_st
 
 @pytest.mark.asyncio
 async def test_a_page_that_cannot_be_read_part_way_still_ends_what_was_read(fake_storage_provider) -> None:
-    """Best-effort, as before: a failing query is logged and swallowed, and the sessions already read are not abandoned with it."""
+    """Best-effort: a failing query is logged and swallowed, and the sessions already read are not abandoned with
+    it."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    # 250 ended sessions that sort first: the status filter must be in the QUERY, or the one page that is read holds ended rows only and nothing is reconciled
-    # (a filter applied after the read is invisible to a test that has fewer ended rows than a page).
+    # 250 ended sessions that sort first: the status filter must be in the QUERY, or the one page that is read holds
+    # ended rows only and nothing is reconciled.
     for i in range(250):
         await storage.create(_row(f"a-{i:04d}", "w-gone", SessionStatus.ENDED))
     for i in range(450):
@@ -221,8 +217,8 @@ async def test_the_first_page_failing_reconciles_nothing_and_does_not_raise(fake
 
 @pytest.mark.asyncio
 async def test_the_same_on_a_real_sqlite_store(tmp_path) -> None:
-    """The fake pages by offset; the real backends page by key. Ending rows between pages must not move a key cursor, and the predicate (this workspace AND not
-    ended) must run in the database, so the same shape as the first test is repeated on a real SQLite store."""
+    """The fake pages by offset; the real backends page by key. Ending rows between pages must not move a key
+    cursor, and the predicate must run in the database."""
     from primer.storage.sqlite import SqliteConfig, SqliteStorageProvider
 
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "t.sqlite"))
@@ -248,12 +244,11 @@ async def test_the_same_on_a_real_sqlite_store(tmp_path) -> None:
         await sp.aclose()
 
 
-# ---- session.ended for the rows reconcile ends (the #718 carry-over) ----------------------------------------------------
+# ---- session.ended for the rows reconcile ends ---------------------------------------------------
 
 
 class _RecordingEventStore:
-    """EventStore duck type that records appends (the recorder contract in
-    primer/events/recorder.py)."""
+    """EventStore duck type that records appends."""
 
     def __init__(self) -> None:
         self.events: list[dict] = []
@@ -277,11 +272,8 @@ class _RecordingEventStore:
 async def test_reconcile_ends_publish_a_session_ended_for_each_session_it_ends(
     fake_storage_provider,
 ) -> None:
-    """Event consumers (the session.ended readers; the hold that trusts the
-    terminal instead of polling the row) must see a workspace-lost end the
-    way they see every other terminal: the row AND a durable session.ended
-    event carrying the row's own reason. A reconcile-ended row published
-    nothing (the #718 carry-over), so it stayed invisible to them."""
+    """Event consumers must see a workspace-lost end the way they see every other terminal: the row AND a durable
+    session.ended event carrying the row's own reason."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.create(_row("s-a", "w-gone", SessionStatus.RUNNING))
     await storage.create(_row("s-b", "w-gone", SessionStatus.WAITING))
@@ -304,8 +296,7 @@ async def test_reconcile_ends_publish_a_session_ended_for_each_session_it_ends(
 async def test_reconcile_publishes_no_session_ended_for_a_row_it_left_alone(
     fake_storage_provider,
 ) -> None:
-    """A row another path ended is not counted as reconciled and must not
-    get a second session.ended (the first terminal wins, event included)."""
+    """A row another path ended is not counted as reconciled and must not get a second session.ended."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.create(_row("s-done", "w-gone", SessionStatus.ENDED))
     store = _RecordingEventStore()
@@ -319,20 +310,16 @@ async def test_reconcile_publishes_no_session_ended_for_a_row_it_left_alone(
     assert [e for e in store.events if e["event_type"] == "session.ended"] == []
 
 
-# ---- the advisory recorder guard (pin the try/except around recorder_for) ------------------------------------------------
+# ---- the advisory recorder guard (pin the try/except around recorder_for) --------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_raising_recorder_for_does_not_stop_the_reconcile(
     fake_storage_provider, monkeypatch, caplog,
 ) -> None:
-    """The recorder is advisory: a storage provider whose recorder construction
-    raises must not fail the probe tick or the destroy (the best-effort contract
-    the #745 reconcile ends carry). The try/except around recorder_for pins this:
-    when the recorder cannot be built, reconcile logs a warning and ends the
-    sessions anyway. Remove the try/except and a raising recorder_for propagates
-    out of the reconcile (the predicted survivor M7), so this test is red without
-    the guard."""
+    """The recorder is advisory: a storage provider whose recorder construction raises must not fail the probe
+    tick or the destroy. When the recorder cannot be built, reconcile logs a warning and ends the sessions
+    anyway."""
 
     def _raise(sp):
         raise RuntimeError("recorder construction blew up")

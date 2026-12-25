@@ -1,16 +1,11 @@
 """Every ``ExternalToolCall`` status write is ONE guarded write (``resolve_external_row``).
 
-The four writers of a row's status (``apply_tool_results``, ``cancel_pending_external``, the read surface's
-``sweep_expired`` and ``flip_external_row``) used to write the whole row from a snapshot they had read, so a writer
-that lost a race overwrote the winner's terminal status. Each now moves the row out of ``pending`` with one
-``patch_if`` guarded on ``status == "pending"``: the first terminal status stands and a later writer's write is
-rejected.
+Each writer moves the row out of ``pending`` with one ``patch_if`` guarded on ``status == "pending"``: the first
+terminal status stands and a later writer's write is rejected.
 
-These run on a REAL SQLite storage, because the race needs a snapshot that is a copy (the in-memory fakes hand back
-the stored object itself, so a writer's mutation would be visible to the other side before any write). The race
-tests hold the LOSER at its write (``tests/_support/held_write.py``): it has done everything up to the write when
-the winner runs, which is the interleaving a whole-row update loses. The route-level races (the yields-cancel route
-and the read surface's sweep) are in ``tests/api/test_external_tools_guarded_writes.py``.
+These run on a REAL SQLite storage, because the race needs a snapshot that is a copy. The race tests hold the
+LOSER at its write (``tests/_support/held_write.py``): it has done everything up to the write when the winner
+runs, the interleaving a whole-row update loses.
 """
 
 from __future__ import annotations
@@ -61,7 +56,7 @@ def _call(row_id: str, tool_call_id: str, *, session_id: str = "sess-1", **over)
 
 
 async def _parked_session(provider, sid: str = "sess-1") -> WorkspaceSession:
-    """A single-event external park on ``tc-1`` whose row id is ``etool-fixed-1`` (the steer suite's shape)."""
+    """A single-event external park on ``tc-1`` whose row id is ``etool-fixed-1``."""
     now = datetime.now(UTC)
     row = WorkspaceSession(
         id=sid,
@@ -75,9 +70,7 @@ async def _parked_session(provider, sid: str = "sess-1") -> WorkspaceSession:
     return await provider.get_storage(WorkspaceSession).create(row)
 
 
-# ---------------------------------------------------------------------------
 # resolve_external_row
-# ---------------------------------------------------------------------------
 
 
 async def test_resolve_external_row_lands_on_a_pending_row_and_returns_it(provider) -> None:
@@ -154,7 +147,7 @@ async def test_resolve_external_row_raises_on_a_result_that_cannot_be_stored_and
     provider, result, error,
 ) -> None:
     """A value no JSON document can hold raises before the row is written: the encoding refuses the first two, the
-    storage's value check refuses the third (a string that is not valid Unicode)."""
+    storage's value check refuses the third."""
     from primer.session.external_calls import resolve_external_row
 
     calls = provider.get_storage(ExternalToolCall)
@@ -178,9 +171,9 @@ async def test_resolve_external_row_raises_on_a_result_that_cannot_be_stored_and
     ids=["nan", "infinity", "minus-infinity", "nested"],
 )
 async def test_resolve_external_row_stores_a_non_finite_number_as_null(provider, result, stored) -> None:
-    """NaN and the infinities are not JSON, and a whole-row write stores them as null (``dump_for_storage``), which
-    is also what the park receives for the same result. The guarded write stores the same null instead of refusing
-    the row, so a result carrying one still completes its call."""
+    """NaN and the infinities are not JSON, and a whole-row write stores them as null, which is also what the park
+    receives. The guarded write stores the same null instead of refusing the row, so a result carrying one still
+    completes its call."""
     from primer.session.external_calls import resolve_external_row
 
     calls = provider.get_storage(ExternalToolCall)
@@ -193,9 +186,7 @@ async def test_resolve_external_row_stores_a_non_finite_number_as_null(provider,
     assert (row.status, row.result, row.is_error) == ("completed", stored, False)
 
 
-# ---------------------------------------------------------------------------
 # cancel_pending_external: the filters and the landed ids
-# ---------------------------------------------------------------------------
 
 
 async def test_cancel_pending_external_returns_the_tool_call_ids_it_cancelled(provider) -> None:
@@ -297,16 +288,14 @@ async def test_cancel_pending_external_applies_both_filters_together(provider) -
     ]
 
 
-# ---------------------------------------------------------------------------
 # The races, each loser held AT its write
-# ---------------------------------------------------------------------------
 
 
 async def test_cancel_pending_external_held_at_its_write_while_a_result_completes_leaves_completed(
     provider, monkeypatch,
 ) -> None:
-    """N53b: a cancel that read the row ``pending`` and is held at its ``cancelled`` write while a result completes
-    the call. The result's ``completed`` stands, and the cancel does not report that id as cancelled."""
+    """A cancel that read the row ``pending`` and is held at its ``cancelled`` write while a result completes the
+    call: the result's ``completed`` stands, and the cancel does not report that id as cancelled."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     await _parked_session(provider)
@@ -334,10 +323,9 @@ async def test_cancel_pending_external_held_at_its_write_while_a_result_complete
 async def test_apply_tool_results_held_at_its_row_write_does_not_overwrite_a_row_that_left_pending(
     provider, monkeypatch,
 ) -> None:
-    """``apply_tool_results``' row write is the guarded helper: held at its ``completed`` write while a cancel of
-    the same call lands, it leaves the cancel's status and result on the row. The park took the result before the
-    row write (the wake comes first), so the call still counts as applied; reconciling that row with what the park
-    carries is the result route's d6 work, not this write's."""
+    """``apply_tool_results`'s row write is the guarded helper: held at its ``completed`` write while a cancel of
+    the same call lands, it leaves the cancel's status and result on the row. The park took the result before the row
+    write, so the call still counts as applied."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     await _parked_session(provider)
@@ -366,7 +354,7 @@ async def test_apply_tool_results_held_at_its_row_write_does_not_overwrite_a_row
 
 async def test_apply_tool_results_records_an_error_result_as_completed_with_is_error(provider) -> None:
     """An invoker's error result (``is_error: true``) completes the call like any result: the row is ``completed``
-    and carries ``is_error`` True, and the park receives the same flag."""
+    and carries ``is_error`` True."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     await _parked_session(provider)
@@ -386,15 +374,13 @@ async def test_apply_tool_results_records_an_error_result_as_completed_with_is_e
     assert session.parked_state["resume_event_payload"] == {"result": error, "is_error": True, WAKE_PARK_KEY: session.parked_at.isoformat(), WAKE_ENTRY_KEY: "etool-fixed-1"}
 
 
-# ---------------------------------------------------------------------------
 # apply_tool_results: the leaf and the row each result reaches
-# ---------------------------------------------------------------------------
 
 
 async def test_apply_tool_results_keeps_the_leaf_of_every_result_for_one_graph_park(provider) -> None:
-    """N2 (probe C5). One call carries the results of BOTH external calls of a graph park. Each result is its own ``resume_event_payloads`` leaf, and
-    the flip writes ``parked_state`` whole, so the second wake must start from the row the first one wrote: from one snapshot it dropped the first
-    leaf while BOTH rows say ``completed`` (that call cannot be answered again, and its node waits for its deadline)."""
+    """One call carries the results of BOTH external calls of a graph park. Each result is its own
+    ``resume_event_payloads`` leaf, and
+    the flip writes ``parked_state`` whole, so the second wake must start from the row the first one wrote."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     now = datetime.now(UTC)
@@ -419,10 +405,8 @@ async def test_apply_tool_results_keeps_the_leaf_of_every_result_for_one_graph_p
 
 
 async def test_apply_tool_results_names_and_completes_the_call_row_the_pending_entry_names(provider) -> None:
-    """N7. Two PENDING rows share the raw id ``tc-1``: the one the park waits on (its entry names ``etool-fixed-1``) and a stale one (a call whose park
-    hit the yield cap with no timeout, so nothing resolved its row). The result answers the ENTRY: the wake names the entry's row, so the entry fence
-    admits it, and that row is the one completed. Naming the pending row the lookup by raw id kept had the fence refuse the result, and completed the
-    stale row with it."""
+    """Two PENDING rows share the raw id ``tc-1``: the one the park waits on and a stale one. The result answers
+    the ENTRY: the wake names the entry's row, so that row is the one completed."""
     from primer.session.external_tools import _rows_by_tcid
 
     sessions = provider.get_storage(WorkspaceSession)
@@ -446,9 +430,7 @@ async def test_apply_tool_results_names_and_completes_the_call_row_the_pending_e
     assert ((await calls.get("etool-fixed-1")).status, (await calls.get("etool-stale")).status) == ("completed", "pending")
 
 
-# ---------------------------------------------------------------------------
-# apply_tool_results: round 3 of the #707 review
-# ---------------------------------------------------------------------------
+# apply_tool_results: round 3 of the review
 
 
 def _external_wait(node: str, tcid: str, key: str, row_id: str) -> dict:
@@ -471,7 +453,7 @@ class _RecordingBus:
 
 
 def _after_the_first_row_write(monkeypatch, action) -> None:
-    """Run ``action`` once, right after ``apply_tool_results`` wrote its FIRST call row: after the first wake, before the second re-read."""
+    """Run ``action`` once, right after ``apply_tool_results`` wrote its FIRST call row."""
     import primer.session.external_tools as external_tools
 
     real = external_tools.resolve_external_row
@@ -488,8 +470,8 @@ def _after_the_first_row_write(monkeypatch, action) -> None:
 
 
 async def test_apply_tool_results_keeps_three_leaves_and_each_wake_names_the_park_it_read_and_its_row(provider) -> None:
-    """N3 (probe N2a). THREE results for one graph park: each further wake re-reads the row, so the third keeps the second's leaf as the second kept
-    the first's; every leaf names the park the producer read and its own call row."""
+    """THREE results for one graph park: each further wake re-reads the row, so the third keeps the second's leaf as
+    the second kept the first's."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     parked_at = datetime.now(UTC) - timedelta(minutes=1)
@@ -513,10 +495,8 @@ async def test_apply_tool_results_keeps_three_leaves_and_each_wake_names_the_par
 
 
 async def test_two_requests_with_results_for_one_graph_park_that_read_one_snapshot_keep_all_three_leaves(provider) -> None:
-    """Ticket 01a122cc-effa (C6 through this producer). Two steer requests read the same graph park before either woke it: the first carries tc-1's
-    result, the second tc-2's and tc-3's. The second request's first wake starts from ITS snapshot, which has no tc-1 leaf (the re-read only comes before
-    a further wake of the same request), and the flip wrote the whole ``parked_state`` from it: tc-1's reply was dropped while its row says ``completed``,
-    so the call cannot be answered again and its node waits for its deadline. The flip writes only its own leaf, so all three replies stay."""
+    """Two steer requests read the same graph park before either woke it: the first carries tc-1's result, the
+    second tc-2's and tc-3's. The flip writes only its own leaf, so all three replies stay."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     waits = tuple(_external_wait(f"n{i}", f"tc-{i}", f"external_tool:gs:tc-{i}", f"etool-{i}") for i in (1, 2, 3))
@@ -544,10 +524,9 @@ async def test_two_requests_with_results_for_one_graph_park_that_read_one_snapsh
 
 
 async def test_apply_tool_results_does_not_wake_a_park_that_no_longer_waits_on_the_call_after_the_re_read(provider, monkeypatch) -> None:
-    """N1 (probe N2g). Between the first wake and the second, the second call was resolved elsewhere (a concurrent steer cancelled it) and the graph
-    re-parked on ANOTHER entry that shares its raw id under another key (n3's ask_user under ``call_0``). The re-read park does not wait on the second
-    call any more, so its wake (and publish) is skipped: landing on that park would have the resume answer n3's question with the external result (a
-    key that names no pending entry selects by the raw id)."""
+    """Between the first wake and the second, the second call was resolved elsewhere and the graph re-parked on
+    ANOTHER entry that shares its raw id under another key. The re-read park does not wait on the second call any
+    more, so its wake is skipped: landing on that park would have the resume answer the other entry's question."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     first, second = _external_wait("n1", "tc-1", "external_tool:gs:tc-1", "etool-1"), _external_wait("n2", "call_0", "external_tool:gs:call_0", "etool-2")
@@ -579,9 +558,8 @@ async def test_apply_tool_results_does_not_wake_a_park_that_no_longer_waits_on_t
 
 
 async def test_apply_tool_results_refuses_a_result_whose_entry_names_a_row_that_is_no_longer_pending(provider) -> None:
-    """N2 (probe N7b). The entry's own row was already CANCELLED (the yields cancel route wrote it; its bus copy has not flipped the park yet) and a
-    stale PENDING row shares the raw id. The validation is by the row the entry names: the call is already resolved, so the request is refused
-    with nothing applied, as the docstring says (409), instead of delivering a result for a cancelled call."""
+    """The entry's own row was already CANCELLED and a stale PENDING row shares the raw id. The validation is by the
+    row the entry names: the call is already resolved, so the request is refused (409)."""
     sessions = provider.get_storage(WorkspaceSession)
     calls = provider.get_storage(ExternalToolCall)
     await _parked_session(provider)
@@ -600,8 +578,9 @@ async def test_apply_tool_results_refuses_a_result_whose_entry_names_a_row_that_
 
 
 async def test_apply_tool_results_completes_the_rows_the_entries_of_both_graph_lists_name(provider) -> None:
-    """N3 (probe N7c). A graph park waits on a ToolCall node's external call (``pending_toolcalls``) and an agent node's (``pending_agent_yields``); two
-    pending rows share each raw id and the lookup by raw id keeps the STALE one of each. Each result names and completes the row its entry names."""
+    """A graph park waits on a ToolCall node's external call (``pending_toolcalls``) and an agent node's
+    (``pending_agent_yields``); two pending rows share each raw id and the lookup by raw id keeps the STALE one of
+    each. Each result names and completes the row its entry names."""
     from primer.session.external_tools import _rows_by_tcid
 
     sessions = provider.get_storage(WorkspaceSession)
@@ -631,9 +610,7 @@ async def test_apply_tool_results_completes_the_rows_the_entries_of_both_graph_l
     assert statuses == {"etool-a": "completed", "etool-a-stale": "pending", "etool-t": "completed", "etool-t-stale": "pending"}
 
 
-# ---------------------------------------------------------------------------
 # flip_external_row: best effort around the helper
-# ---------------------------------------------------------------------------
 
 
 async def test_flip_external_row_resolves_a_pending_row(provider) -> None:
@@ -661,7 +638,7 @@ async def test_flip_external_row_leaves_a_terminal_row_alone(provider) -> None:
 
 async def test_flip_external_row_swallows_a_missing_row_and_a_storage_error(provider, monkeypatch, caplog) -> None:
     calls = provider.get_storage(ExternalToolCall)
-    # no row id, and a row that does not exist: nothing to resolve, nothing raised, and nothing logged as a failure
+    # no row id, and a row that does not exist: nothing to resolve, nothing raised, nothing logged as a failure
     with caplog.at_level("ERROR", logger="primer.session.external_calls"):
         await flip_external_row(calls, row_id=None, status="cancelled", result={"cancelled": True})
         await flip_external_row(calls, row_id="etool-missing", status="cancelled", result={"cancelled": True})

@@ -1,4 +1,4 @@
-"""Seglog Task 5: the usage fold and its cache over a segmented log (design section 5.2, Review Focus 2).
+"""The usage fold and its cache over a segmented log.
 
 ``fold_usage`` keeps a fold of the log up to a LOGICAL offset (into ``concat(segments)``) and continues it with what was appended since; the
 session detail's totals are cached per log identity. A rotation adds a segment and leaves segment 0's size and time as they were, so both

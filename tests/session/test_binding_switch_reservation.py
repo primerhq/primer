@@ -1,15 +1,9 @@
-"""The switch reserves its seq under the lifecycle lock before it appends its marker (S2a PR-12a, plan 3.8 A3).
+"""The switch reserves its seq under the lifecycle lock before it appends its marker.
 
-``apply_binding_switch`` appended its AGENT_MARKER from the ``last_seq`` of a row it had read earlier and then wrote the
-whole row back, and its checkpoint caller ran outside the lifecycle lock with no bound on its workspace I/O. A steer that
-landed between the read and the write (``wake_session`` appends USER_INPUT at ``last_seq + 1`` and arms a turn) therefore
-got its seq REUSED by the marker (a repeated seq in ``messages.jsonl``), had its ``last_seq`` and ``turn_status`` written
-back over, and an unreachable workspace held the checkpoint (and, once it takes the lock, Cancel's) forever.
-
-Driven through the two public entry points, so the tests do not know the protocol's internals: the checkpoint helper
-(``apply_queued_binding_switch``, the body of every terminal exit's checkpoint and of the pool's ``_end_session``) and the
-HTTP route. The workspace is an in-memory ``messages.jsonl``; the race is injected the way it happens: a steer lands right
-after the code under test has read the row.
+The marker must not be appended from a ``last_seq`` read earlier: a steer that lands between the read and the write
+gets its seq REUSED by the marker and its ``last_seq`` written back over. Driven through the two public entry points,
+so the tests do not know the protocol's internals; the race is injected the way it happens: a steer lands right after
+the code under test has read the row.
 """
 
 from __future__ import annotations

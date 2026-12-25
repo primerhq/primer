@@ -1,11 +1,8 @@
-"""An operator's Cancel sticks against every wake no person stands behind (lead ruling 1 of the G7 fixes, the audit's aside to G7-01).
+"""An operator's Cancel sticks against every wake no person stands behind.
 
-Lead ruling R4 on #788 kept a session an operator cancelled from being reopened by a PEER message, and only by one: ``wake_session`` refused a
-``cancelled`` target when the wake carried a ``peer``. A trigger's ``session_append`` fire, a tool call with no calling session and the restart tool
-reopened it all the same. Now the refusal keys on ``human_intent``: any wake with ``human_intent=False`` (a peer message, a trigger fire, a tool call,
-a queued message no person wrote, realized later) is refused, before anything is written, under the session's lifecycle lock; a person's message (the
-REST steer route, a channel reply), a person's Restart (the REST restart route) and a person's steer queued before the Cancel (the lead's ruling on
-ticket 01a1120e) still reopen it. A queued message keeps who wrote it: the queue marks one no person wrote and no session sent (``{"machine": True}``).
+The refusal keys on ``human_intent``: any wake with ``human_intent=False`` (a peer message, a trigger fire, a tool
+call, a queued message no person wrote) is refused before anything is written, under the session's lifecycle lock. A
+person's message, Restart and steer queued before the Cancel still reopen it. A queued message keeps who wrote it.
 """
 
 from __future__ import annotations
@@ -148,7 +145,7 @@ async def test_a_trigger_message_queued_before_the_cancel_does_not_reopen_the_se
     assert (res.ok, res.skipped) == (True, False), res
     (queued,) = await _pending(world)
     # The queue must remember that no person typed it (the machine mark keeps the cancel-sticks rule), and who the fire's
-    # owner is (spec 13 Q1: the realized turn runs as the owner).
+    # owner is: the realized turn runs as the owner.
     assert queued.attribution == {MACHINE_ATTRIBUTION_KEY: True, "by": OWNER.model_dump(mode="json")}, "the queue must remember that no person wrote it"
 
     await _cancel_and_drain(world)

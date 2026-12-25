@@ -1,13 +1,10 @@
-"""Round 2 of the machine-wake fence (#702 security review, tickets 01a1208d and 01a12151-b225).
+"""The machine-wake fence: the trigger key carries the session, and every wake is stamped.
 
-* B1: ``trigger:{trigger_id}`` carried no session. The park stamp fences a SINGLE park, but a GRAPH park is exempt from it, so session A's fire still woke graph
-  session B parked on the same trigger with A's payload, past B's own subscription checks (the A-20 rank guard, a channel subscription's matcher). The key is now
-  ``trigger:{session_id}:{trigger_id}``; the dispatcher publishes the key the park stored, so a park in flight keeps its own.
-* B2: three producers read the park and published an UNSTAMPED wake: the cancel of a non-gate yield, the steer route's cancel of pending external calls, and the
-  ``wait_for_event`` sink (tests/api/test_yields.py, tests/api/test_external_tools_steer.py, tests/events/test_dispatcher.py). A cancel is judged by the stamp and
-  stays exempt from the deadline rule.
-* Pins: the 5 s window, a timeout marker or timer fire to a GRAPH park, ``is_timeout_payload`` by key presence (as the classifier reads it), the timer key scoped by
-  the graph node, the wording of the refusal WARNING.
+* ``trigger:{trigger_id}`` carried no session, so session A's fire woke graph session B parked on the same trigger with
+  A's payload. The key is now ``trigger:{session_id}:{trigger_id}``; the dispatcher publishes the key the park stored.
+* Producers that read the park must publish a STAMPED wake (``__yield_parked_at__``); a cancel is judged by the stamp
+  and stays exempt from the deadline rule.
+* Pins: the 5 s window, a timeout marker or timer fire to a GRAPH park, ``is_timeout_payload`` by key presence.
 """
 
 from __future__ import annotations
@@ -62,7 +59,7 @@ async def _flip_one(row: WorkspaceSession, key: str, payload: dict) -> tuple[int
     return flipped, await storage.get(row.id)
 
 
-# ---- N1: the window ---------------------------------------------------------------------------------------------------------------------------
+# ---- N1: the window --------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -70,8 +67,7 @@ async def _flip_one(row: WorkspaceSession, key: str, payload: dict) -> tuple[int
 @pytest.mark.parametrize("kind", ["timeout", "timer"])
 @pytest.mark.parametrize(("seconds", "lands"), [(30, False), (6, False), (4, True)])
 async def test_a_deadline_wake_lands_only_inside_the_five_second_window(kind, graph, seconds, lands) -> None:
-    """The publisher selected the row on ITS clock; the flipping node tolerates 5 s of skew. A park 30 s or 6 s ahead is refused (a graph park too: the stamp
-    does not judge a graph, the deadline does), one 4 s ahead is woken."""
+    """The publisher selected the row on ITS clock; the flipping node tolerates 5 s of skew."""
     key = "timer:s:call_0" if kind == "timer" else "ask_user:s:call_0"
     payload = {} if kind == "timer" else make_timeout_payload()
     row = _row("s", key, until=timedelta(seconds=seconds), tool="sleep" if kind == "timer" else "ask_user", graph=graph)
@@ -84,7 +80,7 @@ async def test_a_deadline_wake_lands_only_inside_the_five_second_window(kind, gr
 
 @pytest.mark.asyncio
 async def test_a_cancel_of_a_graph_park_whose_deadline_is_ahead_still_lands() -> None:
-    """A cancel is a decision, not a clock: exempt from the deadline rule (stamped with the park it read, it is judged by the stamp only on a single park)."""
+    """A cancel is a decision, not a clock: exempt from the deadline rule."""
     key = "ask_user:s:call_0"
     row = _row("s", key, until=timedelta(hours=1), tool="ask_user", graph=True)
 
@@ -95,8 +91,8 @@ async def test_a_cancel_of_a_graph_park_whose_deadline_is_ahead_still_lands() ->
 
 @pytest.mark.asyncio
 async def test_an_empty_payload_wake_that_is_not_a_timer_fire_lands_on_a_park_whose_deadline_is_ahead() -> None:
-    """Only a ``timer:`` key makes an empty payload a timer fire. A trigger fire with an empty result (``{}``) is an ordinary wake: the deadline rule does not
-    apply to it, and the park (here 1 hour from its deadline) is woken."""
+    """Only a ``timer:`` key makes an empty payload a timer fire. A trigger fire with an empty result (``{}``) is an
+    ordinary wake."""
     key = "trigger:s:T"
     row = _row("s", key, until=timedelta(hours=1), tool="subscribe_to_trigger", meta={"subscription_id": "sb-1", "trigger_id": "T"})
 
@@ -106,7 +102,7 @@ async def test_an_empty_payload_wake_that_is_not_a_timer_fire_lands_on_a_park_wh
     assert _refused() == 0
 
 
-# ---- N7: a timeout marker is recognised by its key, as the classifier reads it -------------------------------------------------------------------
+# ---- N7: a timeout marker is recognised by its key, as the classifier reads it ---------------------------------------
 
 
 def test_the_fence_and_the_classifier_agree_on_what_a_timeout_marker_is() -> None:
@@ -123,7 +119,7 @@ async def test_a_timeout_marker_with_a_false_value_is_still_judged_by_the_deadli
     assert (flipped, after.parked_status) == (0, "parked")
 
 
-# ---- B2: a stamped cancel of an old park cannot cancel the new one -----------------------------------------------------------------------------
+# ---- B2: a stamped cancel of an old park cannot cancel the new one ---------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -147,7 +143,7 @@ async def test_the_cancel_of_the_pending_sleep_lands_whatever_its_deadline() -> 
     assert (flipped, after.parked_status) == (1, "resumable")
 
 
-# ---- B1: the trigger key carries the session -----------------------------------------------------------------------------------------------------
+# ---- B1: the trigger key carries the session -------------------------------------------------------------------------
 
 
 async def _subscribe(sp, sid: str, trigger_id: str) -> str:
@@ -174,7 +170,7 @@ async def test_two_sessions_subscribing_to_one_channel_trigger_wait_on_different
     for sid in ("s1", "s2"):
         out = await handler(
             {"trigger_id": "T", "event_matcher": {"event_type": "command.invoked", "command_name": "approve"}},
-            # A provider-wide channel trigger is admin-only to park on (access-control P3 Decision 5): the sessions run as an admin.
+            # A provider-wide channel trigger is admin-only to park on: the sessions run as an admin.
             ctx=ToolContext(
                 tool_call_id="call_0", session_id=sid, workspace_id="ws",
                 initiated_by=PrincipalRef(type="user", id="admin-1", display="admin", role="admin", source="local", user_id="admin-1"),
@@ -187,8 +183,8 @@ async def test_two_sessions_subscribing_to_one_channel_trigger_wait_on_different
 
 @pytest.mark.asyncio
 async def test_one_sessions_trigger_fire_does_not_wake_a_graph_session_parked_on_the_same_trigger(caplog) -> None:
-    """The reviewer's probe. A, B (a GRAPH park, which the stamp does not judge) and C subscribed to trigger T; the fire is A's (stamped with A's park). It
-    reached B through the shared key, past B's own subscription checks. With the session in the key it reaches A only."""
+    """A, B (a GRAPH park, which the stamp does not judge) and C subscribed to trigger T; the fire is A's. With the
+    session in the key it reaches A only."""
     sp = _FakeStorageProvider()
     await _seed_trigger(sp, trigger_id="T")
     storage = sp.get_storage(WorkspaceSession)
@@ -210,7 +206,7 @@ async def test_one_sessions_trigger_fire_does_not_wake_a_graph_session_parked_on
 
 @pytest.mark.asyncio
 async def test_a_subscription_made_before_the_scoping_keeps_the_key_it_has() -> None:
-    """A park in flight sits on ``trigger:{trigger_id}``; the dispatcher publishes the key the park stored, so a fire for it still lands (one session)."""
+    """A park in flight sits on ``trigger:{trigger_id}``; the dispatcher publishes the key the park stored."""
     key = "trigger:T"
     row = _row("A", key, until=timedelta(hours=1), tool="subscribe_to_trigger", meta={"subscription_id": "sb-A", "trigger_id": "T"})
 
@@ -219,11 +215,11 @@ async def test_a_subscription_made_before_the_scoping_keeps_the_key_it_has() -> 
     assert (flipped, after.parked_status) == (1, "resumable")
 
 
-# ---- N5: the timer key carries the graph node --------------------------------------------------------------------------------------------------
+# ---- N5: the timer key carries the graph node ------------------------------------------------------------------------
 
 
 def test_a_call_with_a_chat_and_no_session_scopes_its_timer_key_by_the_chat() -> None:
-    """A chat-surface call has no session but has a chat id (``ask_user`` falls back to it the same way): scoped by that, never by the bare tool call id."""
+    """A chat-surface call has no session but has a chat id: scoped by that."""
     ctx = ToolContext(tool_call_id="call_0", session_id=None, workspace_id=None, chat_id="chat-1")
 
     assert timer_event_key(ctx) == "timer:chat-1:call_0"
@@ -247,8 +243,7 @@ async def test_the_sleep_tool_inside_a_graph_node_waits_on_a_node_scoped_key() -
     first, second = None, None
     token = set_current_graph_node_id("worker[0]")
     try:
-        # mode "wake": the detached sleep is the one that parks on
-        # the node-scoped timer key; the default hold waits inside the call.
+        # mode "wake": the detached sleep is the one that parks on the node-scoped timer key.
         first = await _sleep_handler({"seconds": 30, "mode": "wake"}, ctx=ctx)
     finally:
         reset_current_graph_node_id(token)
@@ -275,7 +270,7 @@ def test_the_python_runner_timer_inside_a_graph_node_waits_on_a_node_scoped_key(
     assert y.event_key == "timer:s-1:worker[1]:tc-1"
 
 
-# ---- N2: the refusal says why ------------------------------------------------------------------------------------------------------------------
+# ---- N2: the refusal says why ----------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

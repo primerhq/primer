@@ -1,14 +1,9 @@
 """The session row's launch-time base prompt is written only where it is pinned.
 
 ``base_prompt`` is one passive field: the create writes it, the three
-assembly sites read it (agent, graph, manual compaction), and nothing else
-touches it. There is no update or patch session route, so the immutability
-is by construction - this pin is the guard against the construction being
-broken: any module in ``primer/`` that names the field must be on the
-pinned list, and a listed module that stops naming it fails (the field
-moved somewhere the pin does not name). It is the field-level sibling of
-``tests/session/test_session_writer_set.py`` (which pins the whole-document
-writers of the row, of which this field adds none).
+assembly sites read it, and nothing else touches it. Any module in
+``primer/`` that names the field must be on the pinned list, and a listed
+module that stops naming it fails.
 """
 
 from __future__ import annotations

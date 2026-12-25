@@ -1,19 +1,9 @@
 """A person's message answers a pending ask_user.
 
-When a session is parked on ``system__ask_user`` and the person who owns the
-conversation sends a message, the message resolves the park instead of queueing
-behind the question: the park is stamped with ``{"person_said": <text>}``
-(bypassing the question's ``response_schema``) and the session is woken, exactly
-the way ``POST .../ask_user/respond`` resolves it. The resumed ``ask_user`` call
-returns ``{"answered": False, "person_said": <text>}``, so the transcript shows
-the person's reply the way an ask_user answer is recorded (the resumed tool
-result) and the console's answered-ask card renders it.
-
-Everything else still queues: a message from another session (a peer), a
-trigger's message (no person), an approval park (not ask_user), a graph
-session (its node keeps its park), and a channel steer (``may_answer_ask_user=False``):
-a channel has its own answer routing, so a thread reply must never be taken for
-this rule's answer too.
+When a session is parked on ``system__ask_user`` and the person who owns the conversation sends a message, the
+message resolves the park instead of queueing behind the question, the way ``POST .../ask_user/respond`` does.
+Everything else still queues: a message from another session, a trigger's message, an approval park, a graph
+session, and a channel steer (``may_answer_ask_user=False``).
 """
 
 from __future__ import annotations
@@ -112,8 +102,8 @@ async def _wake(world, *, text=ANSWER, human_intent=True, by=None, peer=None, ma
 
 @pytest.mark.asyncio
 async def test_the_owners_message_resumes_ask_user_with_person_said():
-    """The owner's person message resolves the park: it is stamped as the answer
-    (person_said), the session is woken, and nothing is queued."""
+    """The owner's person message resolves the park: it is stamped as the answer (person_said), the session is
+    woken, and nothing is queued."""
     world = make_world(with_bus=True)
     await _seed_parked_ask_user(world)
     row, receipt = await _wake(world, human_intent=True, by=OWNER)
@@ -129,14 +119,15 @@ async def test_the_owners_message_resumes_ask_user_with_person_said():
 
 
 def slot_not_appended(world) -> bool:
-    """The resolved message does NOT start a new turn: nothing was appended to the slot FIFO."""
+    """The resolved message does NOT start a new turn: nothing was appended to the slot
+    FIFO."""
     return not world.registry.workspace(WSID).slot(SID).appended
 
 
 @pytest.mark.asyncio
 async def test_another_sessions_message_still_queues():
-    """A message from another session (a peer) still queues, even from the same owner:
-    only the person's own message answers."""
+    """A message from another session still queues, even from the same owner: only the person's own message
+    answers."""
     world = make_world()
     await _seed_parked_ask_user(world)
     peer = PeerAttribution(
@@ -167,8 +158,7 @@ async def test_a_trigger_message_still_queues():
 
 @pytest.mark.asyncio
 async def test_an_approval_park_still_queues_a_person_message():
-    """A person's message while an APPROVAL is pending still waits for the
-    decision - the park is not an ask_user, so the message queues."""
+    """A person's message while an APPROVAL is pending still waits for the decision."""
     world = make_world()
     await seed_session(
         world,
@@ -199,8 +189,7 @@ async def test_an_approval_park_still_queues_a_person_message():
 
 @pytest.mark.asyncio
 async def test_a_graph_session_message_still_queues():
-    """Review Focus 4: a person's message to a GRAPH session while a node waits on
-    ask_user still queues - a graph node keeps its park."""
+    """A person's message to a GRAPH session while a node waits on ask_user still queues."""
     world = make_world()
     await _seed_parked_ask_user(
         world, initiated_by=OWNER,
@@ -217,9 +206,8 @@ async def test_a_graph_session_message_still_queues():
 
 @pytest.mark.asyncio
 async def test_the_message_is_in_the_transcript_as_the_answer():
-    """The resolved park, classified and fed to the ask_user resume hook, yields the
-    person's reply as the call's result - the record the worker writes to the
-    transcript, the way an ask_user answer is recorded."""
+    """The resolved park, classified and fed to the ask_user resume hook, yields the person's reply as the call's
+    result."""
     world = make_world(with_bus=True)
     await _seed_parked_ask_user(world)
     row, receipt = await _wake(world, human_intent=True, by=OWNER)
@@ -227,8 +215,7 @@ async def test_the_message_is_in_the_transcript_as_the_answer():
     fresh = await world.sessions.get(SID)
     raw = (fresh.parked_state or {}).get("resume_event_payload")
     assert raw is not None, "the answer was stamped on the park"
-    # The resume classification strips the primer-internal control keys (the wake gate)
-    # before the hook sees the payload, exactly as the worker runs it.
+    # The resume classification strips the primer-internal control keys before the hook sees the payload.
     classified = classify_marker_payload(raw, parked_at=PARKED_AT)
     assert "__yield_gate_id__" not in classified.payload, "the internal gate key is stripped"
     from primer.toolset.system import ask_user_resume
@@ -243,12 +230,9 @@ async def test_the_message_is_in_the_transcript_as_the_answer():
 
 @pytest.mark.asyncio
 async def test_a_channel_steer_still_queues():
-    """A channel thread steer (``deliver_steer(..., may_answer_ask_user=False)``) reaches
-    this function with ``human_intent=True``, no peer and ``by`` set to the row's owner --
-    otherwise an exact match for the owner-answers rule. A channel has its own answer
-    routing (a reply to the current question's message, matched upstream by its gate);
-    any OTHER thread message, including one sent while the session is still parked on an
-    earlier question, must queue rather than be taken as that answer."""
+    """A channel thread steer (``deliver_steer(..., may_answer_ask_user=False)``) reaches this function with
+    ``human_intent=True``, no peer and ``by`` set to the row's owner. A channel has its own answer routing; any
+    OTHER thread message must queue rather than be taken as that answer."""
     world = make_world()
     await _seed_parked_ask_user(world)
     row, receipt = await _wake(world, human_intent=True, by=OWNER, may_answer_ask_user=False)
@@ -262,10 +246,9 @@ async def test_a_channel_steer_still_queues():
 
 @pytest.mark.asyncio
 async def test_a_queued_channel_steer_still_does_not_answer_a_later_ask_user():
-    """Review finding on commit 3f0ba531c: ``may_answer_ask_user=False`` must survive the queue, not just the wake that
-    first saw the message. A channel steer that lands while the turn is busy is queued (deliver_steer's normal routing);
-    the turn then ends and the session parks on a question the steer knew nothing about. The drain (realize_next_pending)
-    realizing that queued row must still queue it behind the new question, never answer it, exactly as a direct wake would."""
+    """``may_answer_ask_user=False`` must survive the queue, not just the wake that first saw the message: a
+    channel steer that lands while the turn is busy is queued, and the drain realizing that row must still queue it
+    behind a new question."""
     from primer.session.pending_messages import realize_next_pending
 
     world = make_world()
@@ -302,9 +285,8 @@ async def test_a_queued_channel_steer_still_does_not_answer_a_later_ask_user():
 
 @pytest.mark.asyncio
 async def test_a_queued_persons_message_still_answers_a_later_ask_user():
-    """No regression: an ordinary queued message (no channel refusal, so its attribution carries no
-    may_answer_ask_user key, the same as a row queued before the key existed) still resolves a later ask_user
-    park when the drain realizes it, exactly as it did before this fix."""
+    """An ordinary queued message (no channel refusal, so its attribution carries no may_answer_ask_user key) still
+    resolves a later ask_user park when the drain realizes it."""
     from primer.session.pending_messages import realize_next_pending
 
     world = make_world()
@@ -339,9 +321,8 @@ async def test_a_queued_persons_message_still_answers_a_later_ask_user():
 
 @pytest.mark.asyncio
 async def test_a_different_persons_message_still_queues():
-    """The answer is the OWNER's: a person's message from somebody who is not the
-    row's ``initiated_by`` does not answer the ask_user - it is an access
-    boundary, so the message queues like any other non-owner wake."""
+    """The answer is the OWNER's: a person's message from somebody who is not the row's ``initiated_by`` does not
+    answer the ask_user; it queues like any other non-owner wake."""
     world = make_world()
     await _seed_parked_ask_user(world)  # owned by OWNER
     row, receipt = await _wake(world, human_intent=True, by=OTHER)

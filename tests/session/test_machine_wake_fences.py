@@ -1,14 +1,10 @@
-"""The machine-wake fences judge the pending entry's identity, and the flip is atomic (ticket 01a1223f, from the #702 review: N4, N6, N9).
+"""The machine-wake fences judge the pending entry's identity, and the flip is atomic.
 
-* N4: the park stamp fences a SINGLE park; a GRAPH park re-parks with a fresh ``parked_at`` whenever a sibling is resolved, so it is exempt, and a redelivered
-  trigger fire or external result had no protection there. Both producers know the identity of the pending entry they answer (``resume_metadata.subscription_id``
-  for a trigger park, ``external_call_row_id`` for an external park), so the wake names it (``__yield_entry__``) and the flip compares it with the entry that waits on
-  the event key, as ``gate_id`` does for a human gate. It judges a single park and a graph park alike.
-* N6: the ``wait_for_event`` sink checked the park by key only. A subscription whose park timed out still waits for its event, and delivered into a LATER evwait park
-  under the same tool_call_id that another subscription created. The sink names its subscription and delivers only into the park that subscription created.
-* N9: every wake fence judged the row ``find()`` returned, and the flip then wrote the WHOLE document guarded on ``status`` only, so a wake that read the old park and
-  wrote after a re-park landed and overwrote the new park (and any field another writer changed in the gap). The flip is one ``patch_if`` of the two fields it owns,
-  guarded on the park it read (``parked_at``), its ``parked_status`` and a status that is not ENDED.
+* The park stamp fences a SINGLE park; a GRAPH park is exempt. The wake names the entry (``__yield_entry__``) and the
+  flip compares it with the entry that waits on the event key.
+* The ``wait_for_event`` sink checks the park it creates, not just the key.
+* Every wake flip is one ``patch_if`` of the two fields it owns, guarded on the park it read (``parked_at``), its
+  ``parked_status`` and a status that is not ENDED.
 """
 
 from __future__ import annotations
@@ -50,7 +46,7 @@ async def _flip(row: WorkspaceSession, key: str, payload: dict) -> tuple[int, Wo
     return flipped, await storage.get(row.id)
 
 
-# ---- N4: a wake names the entry it answers ----------------------------------------------------------------------------------------------------
+# ---- N4: a wake names the entry it answers ---------------------------------------------------------------------------
 
 TRIGGER_KEY = "trigger:s:T"
 EXTERNAL_KEY = "external_tool:s:call_0"
@@ -102,7 +98,7 @@ async def test_an_external_result_for_the_pending_call_row_completes_it(graph) -
 
 @pytest.mark.asyncio
 async def test_a_wake_that_names_no_entry_is_judged_as_before() -> None:
-    """A producer from before this release (an older build in a rolling deploy) stamps nothing."""
+    """A producer from before this release stamps nothing."""
     row = _row("s", TRIGGER_KEY, until=timedelta(hours=1), tool="subscribe_to_trigger", meta={"subscription_id": "sb-NEW"}, graph=True)
 
     flipped, _after = await _flip(row, TRIGGER_KEY, {"ok": True})
@@ -112,7 +108,8 @@ async def test_a_wake_that_names_no_entry_is_judged_as_before() -> None:
 
 @pytest.mark.asyncio
 async def test_a_pending_entry_with_no_identity_is_judged_by_the_key_alone() -> None:
-    """A park written before the entry carried an id: the wake names one, there is nothing to compare it with."""
+    """A park written before the entry carried an id: the wake names one, there is nothing to
+    compare."""
     row = _row("s", TRIGGER_KEY, until=timedelta(hours=1), tool="subscribe_to_trigger", meta={}, graph=True)
 
     flipped, _after = await _flip(row, TRIGGER_KEY, with_wake_entry({"ok": True}, "sb-ANY"))
@@ -122,8 +119,8 @@ async def test_a_pending_entry_with_no_identity_is_judged_by_the_key_alone() -> 
 
 @pytest.mark.asyncio
 async def test_a_key_two_sibling_entries_share_admits_a_wake_that_names_either_and_refuses_one_that_names_neither() -> None:
-    """One graph session, two nodes subscribed to one trigger: the key is shared (it carries the session), the subscription ids are not. The flip admits a
-    wake that names either sibling, so it does not tell them apart: the resume then takes every entry on the fired key."""
+    """One graph session, two nodes subscribed to one trigger: the key is shared, the subscription ids are not. The
+    flip admits a wake that names either sibling."""
     key = TRIGGER_KEY
     entries = [
         {"node_id": "n1", "tool_call_id": "call_0", "event_key": key, "resume_metadata": {"subscription_id": "sb-1"}},
@@ -150,7 +147,7 @@ async def test_the_refusal_says_the_entry_is_not_the_pending_one(caplog) -> None
     assert "another entry" in message and "re-parked" in message
 
 
-# ---- N9: the flip is one guarded patch of the fields it owns ----------------------------------------------------------------------------------
+# ---- N9: the flip is one guarded patch of the fields it owns ---------------------------------------------------------
 
 
 def _parked(sid: str = "s", *, key: str = "ask_user:s:call_0", parked_at: datetime | None = None, multi: bool = False) -> WorkspaceSession:
@@ -160,7 +157,8 @@ def _parked(sid: str = "s", *, key: str = "ask_user:s:call_0", parked_at: dateti
 
 @pytest.mark.asyncio
 async def test_a_wake_that_read_the_old_park_does_not_overwrite_the_new_one() -> None:
-    """The wake read the row (park 1); in the gap the session resumed and PARKED AGAIN under the same key (park 2); the write must not land on park 2."""
+    """The wake read the row (park 1); in the gap the session resumed and PARKED AGAIN under the same key (park 2):
+    the write must not land on park 2."""
     storage = _FakeStorageProvider().get_storage(WorkspaceSession)
     old = _parked(parked_at=datetime.now(UTC) - timedelta(minutes=3))
     await storage.create(old)
@@ -208,7 +206,8 @@ async def test_a_row_that_ended_in_the_gap_is_not_flipped() -> None:
 
 @pytest.mark.asyncio
 async def test_a_row_another_wake_already_flipped_is_not_flipped_twice() -> None:
-    """A single-event park advances from ``parked`` only: the second of two racing wakes is refused (the first one's payload stands)."""
+    """A single-event park advances from ``parked`` only: the second of two racing wakes is
+    refused."""
     storage = _FakeStorageProvider().get_storage(WorkspaceSession)
     await storage.create(_parked())
     first = await storage.get("s")
@@ -222,8 +221,8 @@ async def test_a_row_another_wake_already_flipped_is_not_flipped_twice() -> None
 
 @pytest.mark.asyncio
 async def test_a_multi_event_park_still_accepts_a_second_wake_after_the_first_flipped_it() -> None:
-    """A multi-event park advances from ``parked`` OR ``resumable``: a concurrent reply to ANOTHER of its keys accumulates. (A second wake on the SAME
-    key is refused, ticket 01a12606: ``test_one_wake_per_key.py``.)"""
+    """A multi-event park advances from ``parked`` OR ``resumable``: a concurrent reply to ANOTHER of its keys
+    accumulates."""
     storage = _FakeStorageProvider().get_storage(WorkspaceSession)
     await storage.create(_parked(multi=True).model_copy(update={"parked_event_keys": ["ask_user:s:call_0", "ask_user:s:call_1"]}))
     first = await storage.get("s")
@@ -239,7 +238,7 @@ async def test_a_multi_event_park_still_accepts_a_second_wake_after_the_first_fl
 
 @pytest.mark.asyncio
 async def test_a_flip_on_the_current_snapshot_lands_and_writes_a_non_finite_number_as_null() -> None:
-    """The control, and the contract the whole-document write kept: the stored payload is the model's canonical dump (``NaN`` becomes ``null``)."""
+    """The control: the stored payload is the model's canonical dump (``NaN`` becomes ``null``)."""
     storage = _FakeStorageProvider().get_storage(WorkspaceSession)
     await storage.create(_parked())
     snapshot = await storage.get("s")
@@ -263,13 +262,13 @@ async def test_a_missing_row_still_raises_not_found() -> None:
         await durably_mark_session_resumable(ghost, event_key="ask_user:s:call_0", payload={}, session_storage=storage, engine=None)
 
 
-# ---- #707 review, round 2 ---------------------------------------------------------------------------------------------------------------------
+# ---- review, round 2 -------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_the_entry_fence_counts_only_the_entries_that_wait_on_the_fired_key() -> None:
-    """N5. The entry on the fired key carries no id (a park from before); a sibling on ANOTHER key carries one. The wake is judged by the fired key's
-    entries alone, so it lands: counting the sibling would refuse it."""
+    """The entry on the fired key carries no id; a sibling on ANOTHER key carries one. The wake is judged by the
+    fired key's entries alone."""
     key, other = "external_tool:s:n1:call_0", "trigger:s:T"
     entries = [
         {"node_id": "n1", "tool_call_id": "call_0", "event_key": key, "tool_name": "_external", "resume_metadata": {}},
@@ -288,7 +287,8 @@ async def test_the_entry_fence_counts_only_the_entries_that_wait_on_the_fired_ke
 
 @pytest_asyncio.fixture
 async def sp(tmp_path):
-    """A REAL SQLite storage: a row read there is a copy, so a write from a stale snapshot can happen (the in-memory fake hands back the stored object)."""
+    """A REAL SQLite storage: a row read there is a copy, so a write from a stale snapshot can
+    happen."""
     provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "fences.sqlite")))
     await provider.initialize()
     try:
@@ -298,7 +298,8 @@ async def sp(tmp_path):
 
 
 class _HoldBus:
-    """Records every publish and delivers none: the test hands a copy to the flip itself, as a bus that redelivers it late would."""
+    """Records every publish and delivers none: the test hands a copy to the flip
+    itself."""
 
     def __init__(self) -> None:
         self.published: list[tuple[str, dict]] = []
@@ -308,8 +309,7 @@ class _HoldBus:
 
 
 def _graph_park(sid: str, *, parked_at: datetime, toolcalls: tuple[dict, ...] = (), agent_yields: tuple[dict, ...] = ()) -> WorkspaceSession:
-    """A graph park shaped like the park writer's: the top-level ``yielded`` is the ``_approval`` projection of the primary (a ToolCall node's entry
-    first, whose metadata the projection rebuilds from ``original_call`` only), and every entry's key is in ``parked_event_keys``."""
+    """A graph park shaped like the park writer's: the top-level ``yielded`` is the ``_approval`` projection."""
     keys = [t["parked_event_key"] for t in toolcalls] + [e["event_key"] for e in agent_yields]
     if toolcalls:
         first = toolcalls[0]
@@ -335,9 +335,9 @@ _ASK_N2 = {"node_id": "n2", "tool_call_id": "call_1", "event_key": "ask_user:gs:
 
 @pytest.mark.asyncio
 async def test_the_cancel_of_a_tool_call_nodes_trigger_wait_names_the_subscription_of_the_entry_it_resolved(sp) -> None:
-    """N1 (probe A4). A graph park whose primary is a ToolCall node's ``subscribe_to_trigger``: the top-level projection carries ``original_call`` only, so
-    the cancel names the subscription of the pending entry it resolved by tool_call_id. The node then subscribes again under the same key (a trigger key
-    carries no tool_call_id) with a new subscription and a fresh ``parked_at``; the cancel redelivered after that must not end the new wait."""
+    """A graph park whose primary is a ToolCall node's ``subscribe_to_trigger``: the top-level projection carries
+    ``original_call`` only, so the cancel names the subscription of the pending entry it resolved by
+    tool_call_id."""
     from primer.api.routers.yields import CancelYieldedToolBody, post_cancel_yielded_tool
 
     sessions = sp.get_storage(WorkspaceSession)
@@ -347,7 +347,7 @@ async def test_the_cancel_of_a_tool_call_nodes_trigger_wait_names_the_subscripti
     await sessions.create(_graph_park("gs", parked_at=datetime.now(UTC) - timedelta(minutes=5), toolcalls=(wait,), agent_yields=(_ASK_N2,)))
     bus = _HoldBus()
 
-    # Called in-process, as the auth-disabled middleware would hand it over: the request carries the system principal, which clears the access gate.
+    # Called in-process, as the auth-disabled middleware would hand it over.
     request = SimpleNamespace(
         state=SimpleNamespace(actor=PrincipalRef.system()),
         app=SimpleNamespace(state=SimpleNamespace(storage_provider=sp, provider_registry=object())),
@@ -378,8 +378,8 @@ def _drift() -> float:
 
 
 class _HeldFlip:
-    """Holds the flip at its write: the first ``patch_if`` that writes ``parked_status="resumable"`` waits, after every fence ran on the snapshot and
-    before the backend sees the write, until the test has let another writer land."""
+    """Holds the flip at its write: the first ``patch_if`` that writes ``parked_status="resumable"`` waits, after every
+    fence ran on the snapshot, until the test has let another writer land."""
 
     def __init__(self, monkeypatch, storage) -> None:
         self.arrived, self.go = asyncio.Event(), asyncio.Event()
@@ -409,7 +409,7 @@ async def _held_flip(storage, monkeypatch, payload: dict):
 
 @pytest.mark.asyncio
 async def test_two_flips_of_one_single_park_on_sqlite_exactly_one_lands(sp) -> None:
-    """N5 (probe C1): two wakes that read the same park; only one may advance it, with its own payload."""
+    """N5 (probe C1): two wakes that read the same park; only one may advance it."""
     sessions = sp.get_storage(WorkspaceSession)
     await sessions.create(_ask_park())
     first, second = await sessions.get("s"), await sessions.get("s")
@@ -426,8 +426,8 @@ async def test_two_flips_of_one_single_park_on_sqlite_exactly_one_lands(sp) -> N
 
 @pytest.mark.asyncio
 async def test_a_flip_held_at_its_write_while_the_session_parks_again_is_refused_on_sqlite(sp, monkeypatch) -> None:
-    """N5 (probe C2): the flip is held at its write while the release writes a NEW park (the release's own shape: one ``patch_if`` of the park columns,
-    a fresh ``parked_at``); released, the flip must not land on the new park."""
+    """The flip is held at its write while the release writes a NEW park; released, the flip must not land on the new
+    park."""
     sessions = sp.get_storage(WorkspaceSession)
     await sessions.create(_ask_park())
     held, task = await _held_flip(sessions, monkeypatch, {"response": "for the old park"})
@@ -448,7 +448,8 @@ async def test_a_flip_held_at_its_write_while_the_session_parks_again_is_refused
 
 @pytest.mark.asyncio
 async def test_a_flip_held_at_its_write_keeps_the_fields_another_writer_changed_on_sqlite(sp, monkeypatch) -> None:
-    """N5 (probe C3): ``cancel_requested`` and ``last_seq`` written while the flip is held survive it (the flip writes only the two fields it owns)."""
+    """``cancel_requested`` and ``last_seq`` written while the flip is held survive
+    it."""
     sessions = sp.get_storage(WorkspaceSession)
     await sessions.create(_ask_park())
     held, task = await _held_flip(sessions, monkeypatch, {"response": "x"})
@@ -463,7 +464,8 @@ async def test_a_flip_held_at_its_write_keeps_the_fields_another_writer_changed_
 
 @pytest.mark.asyncio
 async def test_a_flip_held_at_its_write_while_the_session_ends_is_refused_on_sqlite(sp, monkeypatch) -> None:
-    """N5 (probe C4): the session ENDS while the flip is held; released, the flip must not advance an ended row."""
+    """The session ENDS while the flip is held; released, the flip must not advance an ended
+    row."""
     sessions = sp.get_storage(WorkspaceSession)
     await sessions.create(_ask_park())
     held, task = await _held_flip(sessions, monkeypatch, {"response": "x"})
@@ -477,14 +479,13 @@ async def test_a_flip_held_at_its_write_while_the_session_ends_is_refused_on_sql
     assert _drift() == 0
 
 
-# ---- #707 review, round 3 ---------------------------------------------------------------------------------------------------------------------
+# ---- review, round 3 -------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_park_whose_parked_at_is_stored_in_the_isoformat_spelling_is_still_woken(sp) -> None:
-    """B1 (probe P8, on SQLite). A park written outside the storage layer (a test fixture's raw SQL, an older build) can hold ``parked_at`` in the
-    ``isoformat()`` spelling (``+00:00``), not the canonical ``Z`` one ``raw_generation`` gives. Both spell the SAME instant, so both name the same
-    park: the flip lands and the drift tripwire stays quiet. A guard on the canonical spelling alone refused every wake of such a park for ever."""
+    """A park written outside the storage layer can hold ``parked_at`` in the ``isoformat()`` spelling (``+00:00``),
+    not the canonical ``Z`` one: both spell the SAME instant."""
     sessions = sp.get_storage(WorkspaceSession)
     parked_at = datetime.now(UTC) - timedelta(minutes=1)
     await sessions.create(_row("s", "ask_user:s:call_0", until=timedelta(hours=1), tool="ask_user", parked_at=parked_at))

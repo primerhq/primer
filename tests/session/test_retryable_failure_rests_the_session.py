@@ -1,14 +1,12 @@
 """A retryable model error leaves an interactive session RESTING instead of ending it.
 
-After the llm layer's own retries are exhausted, a transport failure of the model call (5xx, a 429, a dropped connection, a stall, a generation that
-ran out its total budget) used to END the session ``ended / failed``; a Retry or a new message reopened it as a fresh invocation. The lead's ruling
-(2026-10-09, Option B): an INTERACTIVE session whose turn failed with one of those codes rests (``WAITING``, no ``ended_reason``), the next send
-continues the same invocation, and the row still says the turn failed through ``last_turn_error``. Resting never retries by itself: the pool
-re-arms only a ``claimable`` row, and the failed turn left it ``idle``. Everything else keeps ending: a rejection the operator has to fix
-(``auth_error``, ``bad_request``, ``model_not_found``, ``unsupported_content``, ``context_overflow_unrecoverable``), a code nobody classified, a crash
-that is not a model error, and every autonomous, graph or trigger session (a resting one-shot would wedge a ``parallelism="skip"`` gate).
+An INTERACTIVE session whose turn failed with a retryable code (5xx, a 429, a dropped connection, a stall) rests
+(``WAITING``, no ``ended_reason``), the next send continues the same invocation, and the row still says the turn
+failed through ``last_turn_error``. Resting never retries by itself: the pool re-arms only a ``claimable`` row.
+Everything else keeps ending: a rejection the operator has to fix, an unclassified code, a crash that is not a model
+error, and every autonomous, graph or trigger session.
 
-``session.turn_failed`` is announced on EVERY failed turn, ended or resting (``session.ended`` is only for an ended one).
+``session.turn_failed`` is announced on EVERY failed turn, ended or resting.
 """
 
 from __future__ import annotations
@@ -29,8 +27,8 @@ from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
 from tests._support.slot_workspace import SlotWorkspace as _Workspace
 
 REST_CODES = ["server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout"]
-#: A stream that died WITHOUT a code is most often a broken connection (lead ruling 2026-10-09): it rests like the transport set. A code that IS
-#: set but that nobody classified ends the session, and so does everything the operator has to fix.
+#: A stream that died WITHOUT a code is most often a broken connection: it rests like the transport set. A code that IS
+#: set but that nobody classified ends the session.
 NO_CODE = "llm_stream_error"
 END_CODES = [
     "auth_error", "bad_request", "model_not_found", "unsupported_content", "context_overflow_unrecoverable", "a_code_nobody_classified",
@@ -61,7 +59,7 @@ async def _run(storage_provider, io, bus, monkeypatch, session, events, *, last_
     async def build(_session: WorkspaceSession):
         executor = FakeExecutor(events)
         if last_done_reason is not None:
-            executor.last_done_reason = last_done_reason     # what a real executor reports; a clean "stop" rests an interactive session
+            executor.last_done_reason = last_done_reason     # what a real executor reports
         return executor
 
     deps = SessionDispatchDeps(storage_provider=storage_provider, workspace_io=io, event_bus=bus, build_executor=build)
@@ -93,7 +91,8 @@ async def test_a_transport_failure_of_an_interactive_session_leaves_it_resting(
 
 
 def _raised(code: str, cls: str = "ServerError") -> Exception:
-    """What an adapter raises BEFORE a stream opens (an upstream 500 after the retries, a 429, a refused connection): the classified error itself."""
+    """What an adapter raises BEFORE a stream opens (an upstream 500 after the retries, a 429, a refused
+    connection): the classified error itself."""
     from primer.model import except_
 
     return getattr(except_, cls)("the provider said no", code=code)
@@ -107,8 +106,8 @@ def _raised(code: str, cls: str = "ServerError") -> Exception:
 async def test_an_error_the_adapter_raised_before_the_stream_opened_rests_the_session_too(
     cls, code, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """The common shape of an upstream 5xx: the OpenAI-compatible client raises, the retries are spent, and the classified error reaches dispatch as
-    the exception itself (not wrapped in a TurnStreamFailure)."""
+    """The common shape of an upstream 5xx: the client raises, the retries are spent, and the classified error reaches
+    dispatch as the exception itself."""
     session = await _seed_session(fake_storage_provider, "s-raised")
 
     _, emitted = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, session, [_raised(code, cls)])
@@ -185,7 +184,8 @@ async def test_a_crash_that_is_not_a_model_error_still_ends_the_session(
 async def test_an_autonomous_session_still_ends_on_a_transport_failure(
     code, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """A trigger or webhook one-shot has nobody to resume it: resting would wedge a ``parallelism="skip"`` subscription gate forever."""
+    """A trigger or webhook one-shot has nobody to resume it: resting would wedge a ``parallelism="skip"`` gate
+    forever."""
     session = await _seed_session(fake_storage_provider, "s-auto", autonomous=True)
 
     await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, session, [_failure(code)])
@@ -202,7 +202,7 @@ async def test_a_graph_bound_session_still_ends_on_a_transport_failure(
 
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     session = await _seed_session(fake_storage_provider, "s-graph")
-    # autonomous=False is an explicit override that a graph binding must not take: a graph run has nobody to resume it
+    # autonomous=False is an explicit override that a graph binding must not take
     await storage.update(session.model_copy(update={"binding": GraphSessionBinding(graph_id="g-1"), "autonomous": False}))
     session = await _row(fake_storage_provider, "s-graph")
 
@@ -217,8 +217,7 @@ async def test_a_graph_bound_session_still_ends_on_a_transport_failure(
 async def test_the_session_state_a_resting_failure_serves(
     turn_no, state, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """A failed turn does not bump ``turn_no``: a first-turn failure serves ``waiting`` (the value a never-started session serves), a later one
-    ``parked`` (resting after a completed turn). ``last_turn_error`` is what tells either from a healthy rest."""
+    """A failed turn does not bump ``turn_no``: a first-turn failure serves ``waiting``, a later one ``parked``."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     session = await _seed_session(fake_storage_provider, "s-state")
     await storage.update(session.model_copy(update={"turn_no": turn_no}))
@@ -257,9 +256,8 @@ async def test_the_event_says_whether_the_session_ended(fake_workspace_io, fake_
 async def test_the_log_of_a_rested_failure_has_the_shape_of_an_ended_one(
     fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """The turn windows (and the fold-on-read of ticket 01a11ca5, which makes a failed turn ONE window) depend on the records a failed turn
-    writes, not on whether the session then rests: the stream's ERROR, dispatch's ERROR, and the release marker the claim adapter writes when the
-    pool releases the failed turn. Each session is released as the pool releases it."""
+    """The turn windows (and the fold-on-read) depend on the records a failed turn writes, not on whether the session
+    then rests: the stream's ERROR, dispatch's ERROR, and the release marker the claim adapter writes."""
     from primer.claim.adapters.sessions import SessionClaimAdapter
 
     class _Registry:
@@ -289,8 +287,8 @@ async def test_the_log_of_a_rested_failure_has_the_shape_of_an_ended_one(
 async def test_the_next_send_continues_the_same_invocation_and_clears_the_failure(
     fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """The console's Retry (and any new message) on a rested failure: no reopen, so no invocation divider and no invocation bump; the failure is
-    cleared when the next turn starts, and the turn answers."""
+    """The console's Retry (and any new message) on a rested failure: no reopen, so no invocation divider; the failure
+    is cleared when the next turn starts."""
     workspace = _Workspace()
     session = await _seed_session(fake_storage_provider, "s-retry")
     wake = SessionWakeDeps(
@@ -327,7 +325,8 @@ def test_the_resting_codes_are_pinned():
 async def test_a_raised_transport_error_with_no_code_is_classified_by_its_class(
     cls, code, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """The adapters' own exhausted-pool error (``AggregatedLLM``'s ``RateLimitError``, aggregated.py) carries no code: the class says what it is."""
+    """The adapters' own exhausted-pool error (``AggregatedLLM's`` ``RateLimitError``) carries no code: the class says
+    what it is."""
     from primer.model import except_
 
     session = await _seed_session(fake_storage_provider, "s-bycls")
@@ -362,9 +361,8 @@ async def test_a_raised_error_with_no_code_that_is_not_a_transport_class_still_e
 async def test_a_cancel_that_lands_while_the_turn_fails_ends_the_session(
     fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """Whether the session rests is decided under the lifecycle lock, from a fresh read: a Cancel (the flag the route sets on a RUNNING row) that
-    landed since the turn started is not lost. Resting would have left ``cancel_requested`` on a WAITING row, and the NEXT send would have ended
-    the session as cancelled without ever calling the model."""
+    """Whether the session rests is decided under the lifecycle lock, from a fresh read: a Cancel that landed since the
+    turn started is not lost."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     session = await _seed_session(fake_storage_provider, "s-cancel")
 
@@ -390,8 +388,9 @@ async def test_a_cancel_that_lands_while_the_turn_fails_ends_the_session(
 async def test_a_failure_that_could_not_be_stamped_ends_the_session_instead_of_resting_it(
     fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """A rested first-turn failure WITHOUT its stamp has every mark of a session that never started, and the stuck-session sweeper would end it
-    `never_started` after the grace. When the stamp does not land the session ends, with the real reason."""
+    """A rested first-turn failure WITHOUT its stamp has every mark of a session that never started, and the
+    stuck-session sweeper would end it `never_started`. When the stamp does not land the session ends, with the real
+    reason."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     session = await _seed_session(fake_storage_provider, "s-unstamped")
     real_patch = storage.patch_if
@@ -414,7 +413,7 @@ async def test_a_failure_that_could_not_be_stamped_ends_the_session_instead_of_r
 async def test_a_failure_the_clean_arm_ends_is_announced_too(
     reason, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """``Done(stop_reason="error")`` and a failed graph run end the turn through the clean-completion arm, not through the exception exit."""
+    """``Done(stop_reason="error")`` and a failed graph run end the turn through the clean-completion arm."""
     session = await _seed_session(fake_storage_provider, f"s-{reason}")
 
     _, emitted = await _run(

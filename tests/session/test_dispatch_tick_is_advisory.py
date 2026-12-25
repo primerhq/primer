@@ -1,9 +1,8 @@
-"""AG-M1: a tick publish that fails never fails, strands or rewinds a turn.
+"""A tick publish that fails never fails, strands or rewinds a turn.
 
 The tick only tells the tap the log grew (the tap catches up on its next read), as ``_publish_terminal`` already treats its own
-publish. A NOTIFY on a reset pool connection used to (a) end an answered turn ENDED/failed when the per-record tick raised, and
-(b) escape the turn from the final flush's tick, before ``last_seq`` was written back, leaving the row RUNNING with no turn and
-``last_seq`` behind the records on disk.
+publish. A NOTIFY on a reset pool connection used to
+fail the turn.
 """
 
 from __future__ import annotations

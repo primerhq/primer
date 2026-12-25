@@ -1,17 +1,12 @@
-"""The running flip of ``run_one_session_turn`` is a conditional, field-scoped write (the lead's ruling on #383).
+"""The running flip of ``run_one_session_turn`` is a conditional, field-scoped write.
 
-``run_one_session_turn`` decides the ENDED, cancel and pause exits from the row it reads at the top; the flip to
-``turn_status="running"`` was a whole-document ``update`` of a second read, with no status check. So a row another process
-PAUSED or ENDED after the top read (the pause route writes PAUSED directly on a WAITING or CREATED row, the cancel
-route ENDS one) was run anyway: the flip wrote the stale status back over the pause, the turn ran on a paused or ended
-session, and a wake committed between the read and the write (a ``last_seq`` the next writer must not reuse) was
-reverted. The flip is now one ``patch_if`` of its own fields, ``where status in (created, running, waiting)``; when it is
-refused the row is read again and judged like the completed-turn guard judges it: gone is the vanished-before-dispatch
-exit, ENDED the ENDED exit, PAUSED the pause exit (``preserve_park``), and a row that reads live again is tried again.
+The flip to ``turn_status="running"`` is one ``patch_if`` of its own fields, ``where status in (created, running,
+waiting)``; when it is refused the row is read again and judged like the completed-turn guard judges it: gone is the
+vanished-before-dispatch exit, ENDED the ENDED exit, PAUSED the pause exit (``preserve_park``), and a row that reads
+live again is tried again.
 
 Every competing write is committed AFTER the top read and BEFORE the flip's own write, on the in-memory storage the
-dispatch tests use (a competing write REPLACES the stored object, as a real storage's commit does, so the top read keeps
-the row it saw).
+dispatch tests use.
 """
 
 from __future__ import annotations
@@ -31,7 +26,8 @@ from tests.session.test_dispatch import FakeExecutor, _make_lease, fake_workspac
 
 
 class _Run:
-    """One ``run_one_session_turn`` over a seeded session, counting the executors it builds."""
+    """One ``run_one_session_turn`` over a seeded session, counting the executors it
+    builds."""
 
     def __init__(self, session, io, bus, provider) -> None:
         self.session = session
@@ -52,9 +48,8 @@ class _Run:
         return await run_one_session_turn(_make_lease(self.session.id), deps)
 
     def commit_after_the_top_read(self, competing: dict | None) -> list:
-        """Another process writes the row right after the turn's top read returns (``competing`` as a
-        whole-document write from a fresh read, the way the pause and cancel routes write; ``None`` deletes the row).
-        The top read still gets the row it saw."""
+        """Another process writes the row right after the turn's top read returns (``competing`` as a whole-document
+        write; ``None`` deletes the row)."""
         real_get = self.storage.get
         fired: list = []
 
@@ -73,8 +68,7 @@ class _Run:
 
     def commit_just_before_the_flip_write(self, competing: dict | None) -> list:
         """Another process writes the row between the flip's read and its own write: the flip is told apart by the
-        ``agent_phase="thinking"`` stamp only it writes (a whole-document ``update`` of the old code, a ``patch_if``
-        of the new)."""
+        ``agent_phase="thinking"`` stamp."""
         real_get, real_update, real_patch_if = self.storage.get, self.storage.update, self.storage.patch_if
         fired: list = []
 
@@ -113,8 +107,8 @@ def run(seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider
 @pytest.mark.parametrize("turn_status", ["running", "idle", "claimable"])
 async def test_a_row_paused_after_the_top_read_runs_no_turn_and_keeps_its_pause(run, turn_status) -> None:
     """The pause route writes PAUSED directly on a WAITING or CREATED row. The turn's own top read predates it, so the
-    pause exit did not fire; the flip must not write the old status back and run the turn on a paused session. The
-    pause exit's own release: the lease drops, the park is kept, and a stale ``running`` is healed."""
+    pause exit did not fire; the flip must not write the old status back. The pause exit's own release: the lease
+    drops, the park is kept, and a stale ``running`` is healed."""
     fired = run.commit_after_the_top_read(
         {"status": SessionStatus.PAUSED, "turn_status": turn_status, "interrupt_requested": True},
     )
@@ -150,8 +144,8 @@ async def test_a_row_ended_after_the_top_read_runs_no_turn_and_stays_ended(run) 
 
 @pytest.mark.asyncio
 async def test_a_row_deleted_between_the_flips_read_and_its_write_gets_the_vanished_exit(run, caplog) -> None:
-    """The completed-turn guard's own first read already answers a row that is gone before it; this is the row deleted
-    AFTER the guard and before the flip's write: ``patch_if`` raises ``NotFoundError``, which is the vanished exit."""
+    """The row deleted AFTER the guard and before the flip's write: ``patch_if`` raises ``NotFoundError``, which is
+    the vanished exit."""
     fired = run.commit_just_before_the_flip_write(None)
 
     with caplog.at_level(logging.WARNING, logger="primer.session.dispatch"):
@@ -166,7 +160,7 @@ async def test_a_row_deleted_between_the_flips_read_and_its_write_gets_the_vanis
 
 @pytest.mark.asyncio
 async def test_a_row_reset_to_created_after_the_top_read_still_runs_its_turn(run) -> None:
-    """CREATED is not a settled status: the flip is allowed on a created, running or waiting row, as before."""
+    """CREATED is not a settled status: the flip is allowed on a created, running or waiting row."""
     run.commit_after_the_top_read({"status": SessionStatus.CREATED, "turn_status": "idle"})
 
     outcome = await run.go()
@@ -178,9 +172,7 @@ async def test_a_row_reset_to_created_after_the_top_read_still_runs_its_turn(run
 @pytest.mark.asyncio
 async def test_a_wake_committed_between_the_flips_read_and_its_write_is_not_erased(run) -> None:
     """The flip writes only its own fields: a ``last_seq`` another process committed between the flip's read and its
-    write (a steer's USER_INPUT seq) survives, and the turn's writer is seeded past it instead of reusing it. The old
-    whole-document ``update`` wrote the stale ``last_seq`` back, so the turn's records took seqs the steer already
-    used and the row's ``last_seq`` regressed."""
+    write survives, and the turn's writer is seeded past it instead of reusing it."""
     fired = run.commit_just_before_the_flip_write({"last_seq": 40})
 
     outcome = await run.go()
@@ -195,8 +187,8 @@ async def test_a_wake_committed_between_the_flips_read_and_its_write_is_not_eras
 
 @pytest.mark.asyncio
 async def test_a_row_paused_between_the_flips_read_and_its_write_runs_no_turn(run) -> None:
-    """The narrowest window: the pause commits after the flip READ the row and before it WROTE. The old update wrote
-    the read status back (RUNNING) over the PAUSED; the conditional write is refused by its status term."""
+    """The narrowest window: the pause commits after the flip READ the row and before it WROTE; the conditional write
+    is refused by its status term."""
     fired = run.commit_just_before_the_flip_write({"status": SessionStatus.PAUSED})
 
     outcome = await run.go()
@@ -210,8 +202,7 @@ async def test_a_row_paused_between_the_flips_read_and_its_write_runs_no_turn(ru
 @pytest.mark.asyncio
 async def test_a_refusal_while_the_row_reads_live_again_is_tried_again_then_given_back(run, caplog) -> None:
     """A status flipping paused and back between the write and the re-read refuses the flip while the re-read finds a
-    live row. It is tried again; a flip refused three times in a row gives the claim back unrun (requeued, not dropped)
-    instead of running a turn on a row the guard could not pin."""
+    live row. A flip refused three times in a row gives the claim back unrun."""
     real_patch_if = run.storage.patch_if
     refused: list = []
 
@@ -235,7 +226,8 @@ async def test_a_refusal_while_the_row_reads_live_again_is_tried_again_then_give
 
 @pytest.mark.asyncio
 async def test_the_flip_still_marks_the_turn_running_for_the_whole_turn_on_an_undisturbed_row(run) -> None:
-    """The control: no competing write. The row reads RUNNING/running with the phase stamps, the turn runs once."""
+    """The control: no competing write. The row reads RUNNING/running with the phase stamps, the turn runs
+    once."""
     seen: list[tuple[Any, Any, Any]] = []
 
     async def build(_session: WorkspaceSession):

@@ -1,11 +1,8 @@
 """A HAND-BUILT corpus of graph turns for the window scanner's unit cases. Not the writers' output: the writers are driven by ``test_graph_turn_real_writers.py``.
 
-A graph session turn is a user input, then the records of every node (each carries its ``node_id``), then the run's own end (no ``node_id``). The NODE records are real: they come from a
-real ``GraphExecutor`` fan-out (two workers that call a delegating tool and then answer) through the real ``translate_stream_event``, the delegated runs through the real ``run_subagent`` and
-``DelegationRecorder`` (the scenes of ``tests/graph/test_fanout_delegation_order.py``, which this module builds on). What is written AROUND them is built here to the shape the writers
-produce: the graph's own end (``primer.session.graph_end``, which session dispatch and the graph resume coordinator append), and, for the shapes that model a worker or an executor that died,
-``failure_exit`` and ``release_marker`` (``dispatch._end_turn_failed`` and ``claim/adapters/sessions._write_terminal_record``). An earlier version of this module appended a plain ``Done`` and
-called the result "written by the real writers": production wrote no such record, and a rule designed on that corpus never closed a real graph turn.
+A graph session turn is a user input, then the records of every node (each carries its ``node_id``), then the run's
+own end (no ``node_id``). The NODE records are real (a real ``GraphExecutor`` fan-out through the real
+``translate_stream_event``); what is written AROUND them is built here to the shape the writers produce.
 """
 
 from __future__ import annotations
@@ -98,13 +95,12 @@ def with_park(records: list[dict], after_seq: int) -> list[dict]:
 async def play(
     executor: GraphExecutor, log: _Log | None = None, *, user_text: str = "go", finish: str = "done",
 ) -> list[dict]:
-    """The records session dispatch writes for one turn of this executor (as ``_run`` of the delegation-order scene does), then a MODEL of the turn's own end.
+    """The records session dispatch writes for one turn of this executor, then a MODEL of the turn's own end.
 
-    The node records are real (the executor's stream through ``translate_stream_event``); the end is HAND-BUILT here, to the shape the real writers produce
-    (``tests/session/test_graph_turn_real_writers.py`` drives those writers themselves). ``finish``: ``"done"`` the graph's own end of a run that completed
-    (``primer.session.graph_end``), ``"failed"`` the graph's own end of a run that did not (the clean arm writes only that), ``"raised"`` dispatch's failure exit and the release marker (the
-    executor RAISED: the non-clean arm), ``"marker"`` the release marker alone (a worker that died: the lease was lost), ``"none"`` nothing (a turn that is still running).
-    Only ``"raised"`` catches an exception out of the stream (what it wrote before is the log); any other shape lets one fail the test.
+    The node records are real; the end is HAND-BUILT here, to the shape the real writers produce. ``finish``:
+    ``"done"`` or ``"failed"`` the graph's own end (``primer.session.graph_end``), ``"raised"`` dispatch's failure
+    exit and the release marker (the executor RAISED), ``"marker"`` the release marker alone (a worker that died:
+    the lease was lost), ``"none"`` nothing (a turn still running).
     """
     log, state = log if log is not None else _Log(), _CoalesceState()
     executor.bind_coalesce_state(state)

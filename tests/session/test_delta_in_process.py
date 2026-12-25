@@ -1,9 +1,7 @@
-"""A streamed turn's delta frames go out in process when the deployment says one process serves every reader (perf plan Task 7, finding M7).
+"""A streamed turn's delta frames go out in process when the deployment says one process serves every reader.
 
 Default (``deltas_in_process_only`` off): every frame is ``publish``ed, as before, so a split API / worker deployment still gets live tokens across
-processes. On: the delta and phase frames (the ``:delta`` key) use ``publish_local``; ticks and everything else still ``publish``. The operator
-sets it only when the process that runs the turn also serves every tap/SSE reader (one API+worker process); nothing here can detect a second
-API replica, so the safe default is off.
+processes. On: the delta and phase frames (the ``:delta`` key) use ``publish_local``; ticks and everything else still ``publish``.
 """
 from __future__ import annotations
 

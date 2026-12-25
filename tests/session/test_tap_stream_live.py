@@ -1,8 +1,9 @@
-"""The live tap STREAM (``_stream_tap``) against a real executor-written log, driven the way the server drives it (seglog PR A, the long-session journey).
+"""The live tap STREAM (``_stream_tap``) against a real executor-written log, driven the way the server drives it.
 
 The stream subscribes BEFORE the session exists (as the journey's does), then a session is created, steered from the API side (``wake_session``, with the tick it publishes
 on the bus), run by the dispatch (its own ticks), steered again, and so on, all in one event loop so the stream reads in between. Every record the messages route serves
-must come out of the stream once, but the compaction marker, which ``primer/tap/reader.py`` ``_parse_record`` skips by design (the e2e's "gap" was exactly those markers: every 28 KB answer compacts).
+must come out of the stream once, but the compaction marker, which ``primer/tap/reader.py`` ``_parse_record`` skips
+by design.
 """
 
 from __future__ import annotations

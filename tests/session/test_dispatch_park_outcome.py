@@ -24,9 +24,7 @@ from tests._support.clock import utc_now as _now
 from tests._support.leases import make_lease as _make_lease
 
 
-# ---------------------------------------------------------------------------
 # Helpers / stubs - mirrors tests/session/test_dispatch.py exactly
-# ---------------------------------------------------------------------------
 
 
 class FakeWorkspaceIO:
@@ -58,9 +56,7 @@ async def _seed_session(
     return sess
 
 
-# ---------------------------------------------------------------------------
 # Fixtures - same structure as test_dispatch.py
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -73,9 +69,7 @@ async def seeded_session(fake_storage_provider) -> WorkspaceSession:
     return await _seed_session(fake_storage_provider)
 
 
-# ---------------------------------------------------------------------------
 # Tests
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

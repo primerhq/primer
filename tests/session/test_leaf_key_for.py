@@ -1,13 +1,10 @@
-"""``leaf_key_for``: the ``resume_event_payloads`` dict key of a dispatch key (plan 3.4 g-0 "The leaf key is encoded", d16).
+"""``leaf_key_for``: the ``resume_event_payloads`` dict key of a dispatch key.
 
 ``patch_if`` refuses a ``set_paths`` element that holds a double quote, a backslash or a control character
 (``PatchSpecError``), because the SQLite JSON path is built as ``$."<element>"``. The leaf's dict key is the dispatch
-key, whose tail is a graph NODE id (constrained only by ``min_length=1``; a fan-out instance id already carries ``[``
-and ``]``) or, on a non-graph park, a raw provider ``tool_call_id``. A hook that wrote the raw key would turn a park
-whose node id contains a quote or a backslash into an unwakeable park, a regression against today's whole-document
-write, which accepts any key. ``leaf_key_for`` percent-encodes exactly ``%``, ``"``, ``\\`` and every character below
-U+0020, leaves every other key unchanged, and is injective (``%`` is escaped too), so only uniqueness of the dict key
-is at stake: the entry's own ``event_key`` stays the original string and nothing reads the dict key.
+key, whose tail is a graph NODE id or a raw provider ``tool_call_id``; a hook that wrote the raw key would turn a park
+whose node id contains a quote or a backslash into an unwakeable park. ``leaf_key_for`` percent-encodes exactly ``%``,
+``"``, ``\\`` and every character below U+0020, and is injective.
 """
 
 from __future__ import annotations

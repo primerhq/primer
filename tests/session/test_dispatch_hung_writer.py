@@ -1,14 +1,8 @@
 """A workspace that never answers must not hold a turn's exit at its last flush.
 
-``_flush_and_tick`` made the turn's last records durable with ``writer.flush()``, which waits without limit for the batch the writer
-keeps in flight. On the clean-completion exit, the failure exit and both park exits that wait held the lease release and the
-session's lifecycle (the cancelled exit has bounds of its own, but each of them waited the full time for the same dead batch, one
-after the other).
-
-Here the workspace stops answering and every exit is run through ``run_one_session_turn``: it must land, within the bound, with the loss
-logged and the tick published. The turn log is the PRODUCTION shape (``WorkspaceTurnLogWriter`` over the same workspace: its appends and
-its first-append bootstrap read go over the same dead connection), not the no-op the dispatch defaults to. Every test body is bounded: no
-path may hang the lane.
+The turn's last records are made durable within a bound: a dead batch must not hold the lease release and the session's
+lifecycle. Here the workspace stops answering and every exit is run through ``run_one_session_turn``: it must land,
+within the bound, with the loss logged and the tick published.
 """
 
 from __future__ import annotations
@@ -30,9 +24,7 @@ from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease, seeded_session  # noqa: F401  (fixtures are used by name)
 from tests.session.test_dispatch_interrupt import _build_returning, _request_stop, _StopAwareExecutor
 
-HARD_BOUND_S = 30.0    # the whole body of a test: the turn runs through run_one_session_turn; it only turns a hang into a failure
-# The Stop test is the one place a bound separates old from new: the old exit waits 5 s (the best-effort bound) and then 10 s (the CANCELLED
-# record's) for the dead batch, 15 s in all, and the new one lands at the writer's 0.2 s. 12 s is under the one and 60 times the other.
+HARD_BOUND_S = 30.0    # the whole body of a test: it only turns a hang into a failure
 STOP_HARD_BOUND_S = 12.0
 WRITE_BOUND_S = 0.2    # the writer's bound, and the turn log's
 
@@ -45,8 +37,7 @@ def _reset_metrics():
 
 
 class _Workspace(FakeWorkspaceIO):
-    """A workspace whose runtime connection can drop: while ``hung`` every call over it waits for ``release``, the message log's
-    appends and the turn log's appends and reads alike (they share the connection)."""
+    """A workspace whose runtime connection can drop: while ``hung`` every call over it waits for ``release``."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -71,8 +62,8 @@ class _Workspace(FakeWorkspaceIO):
 
 
 def _production_turn_log(io: _Workspace):
-    """What ``WorkerPool._turn_log_factory`` builds: a ``WorkspaceTurnLogWriter`` whose appends and bootstrap read go through the
-    workspace shim."""
+    """What ``WorkerPool._turn_log_factory`` builds: a ``WorkspaceTurnLogWriter`` whose appends and bootstrap read go
+    through the workspace shim."""
 
     def factory(_workspace_io: Any, session_id: str) -> WorkspaceTurnLogWriter:
         rel = f"sessions/{session_id}/turns.jsonl"
@@ -90,7 +81,7 @@ def _production_turn_log(io: _Workspace):
 
 @pytest.fixture
 def bounded_writes(monkeypatch):
-    # raising=False: before the bound exists the setting is inert and the tests fail by hanging, which the body bound reports
+    # raising=False: before the bound exists the setting is inert
     monkeypatch.setattr(persistence, "_WRITE_TIMEOUT_S", WRITE_BOUND_S, raising=False)
     monkeypatch.setattr(dispatch, "_BEST_EFFORT_IO_TIMEOUT_S", WRITE_BOUND_S)
 
@@ -100,7 +91,7 @@ async def _boom() -> None:
 
 
 async def _let_the_buffer_age() -> None:
-    """The tool_call record has now sat in the writer's buffer past its 100 ms age limit, as it does while a real tool runs."""
+    """The tool_call record has now sat in the writer's buffer past its 100 ms age limit."""
     await asyncio.sleep(0.15)
 
 
@@ -137,8 +128,8 @@ def _deps(storage, io, bus, executor, **extra: Any) -> SessionDispatchDeps:
 async def test_a_turn_exit_lands_when_the_workspace_never_answers_its_last_flush(
     seeded_session, fake_event_bus, fake_storage_provider, bounded_writes, caplog, exit_kind,
 ) -> None:
-    """``parked_after_a_tool_call`` is the NORMAL park shape: the tool_call record is buffered when the tool starts and the tool
-    runs longer than the age limit, so the park's own ``append`` runs the age flush, and THAT is what meets the dead batch."""
+    """``parked_after_a_tool_call`` is the NORMAL park shape: the tool_call record is buffered when the tool starts and
+    the tool runs longer than the age limit, so the park's own ``append`` runs the age flush."""
     sid = seeded_session.id
     io = _Workspace()
     io.hung = True                       # the connection dropped before the turn's records were flushed
@@ -179,9 +170,9 @@ class _Claims:
 async def test_a_tool_wait_park_lands_when_the_workspace_stops_answering_after_the_tool_call_was_flushed(
     fake_event_bus, fake_storage_provider, bounded_writes, caplog,
 ) -> None:
-    """The claims seam flushes the tool_call record at once (a claim worker reads the log from another process), so the workspace dies
-    AFTER that. A record buffered since then is older than the age limit when the park appends its YIELDED record: the append runs
-    the age flush and meets the dead batch inside the park arm's handler, where nothing caught it."""
+    """The claims seam flushes the tool_call record at once (a claim worker reads the log from another process), so the
+    workspace dies AFTER that. A record buffered since then is older than the age limit when the park appends its
+    YIELDED record: the append meets the dead batch inside the park arm's handler."""
     io = _Workspace()
     sid = "s-tool-wait"
     await fake_storage_provider.get_storage(WorkspaceSession).create(WorkspaceSession(
@@ -194,7 +185,7 @@ async def test_a_tool_wait_park_lands_when_the_workspace_stops_answering_after_t
 
         async def invoke(self, messages, **kwargs):
             yield ToolCallStart(id="call_a", name="tool_a", index=0)
-            yield ToolCallEnd(id="call_a", arguments={"x": 1}, index=0)       # flushed at once, the workspace is still up
+            yield ToolCallEnd(id="call_a", arguments={"x": 1}, index=0)       # flushed at once
             yield ExtendedEvent(extended=_ExecutorToolResult(call_id="call_a", output="ok", error=False))   # buffered
             io.hung = True
             await asyncio.sleep(0.15)
@@ -216,8 +207,8 @@ async def test_a_tool_wait_park_lands_when_the_workspace_stops_answering_after_t
 async def test_a_claims_turn_fails_instead_of_hanging_when_the_workspace_is_dead_before_the_tool_call_can_be_made_durable(
     fake_event_bus, fake_storage_provider, bounded_writes,
 ) -> None:
-    """A flush that MUST be durable (the tool_call record, before a claim worker can be armed to read it from another process) does
-    not carry on without it: the turn fails, with the lease released."""
+    """A flush that MUST be durable does not carry on without it: the turn fails, with the lease
+    released."""
     io = _Workspace()
     io.hung = True
     sid = "s-claims-dead"
@@ -249,17 +240,15 @@ async def test_a_claims_turn_fails_instead_of_hanging_when_the_workspace_is_dead
 async def test_a_stopped_turn_fails_its_later_writes_at_once_once_the_writer_has_given_up(
     seeded_session, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
 ) -> None:
-    """The cancelled exit waits for the writer three times (the output streamed before the Stop, the CANCELLED record, ...), each
-    bounded on its own (5 s and 10 s), and each for the SAME dead batch. With the writer's bound SHORTER than those (here 0.2 s;
-    the default is longer, so with it the exit keeps its own bounds as before) the first wait breaks the writer and the rest fail
-    at once, so the exit lands at the writer's bound."""
+    """The cancelled exit waits for the writer three times, each bounded on its own, and each for the SAME dead batch.
+    With the writer's bound SHORTER than those, the first wait breaks the writer and the rest fail at once."""
     monkeypatch.setattr(persistence, "_WRITE_TIMEOUT_S", WRITE_BOUND_S, raising=False)
     sid = seeded_session.id
     io = _Workspace()
     published = _Published(fake_event_bus)
 
     async def workspace_dies_then_stop() -> None:
-        await asyncio.sleep(0.2)               # the tool_call record has sat in the writer's buffer past its age limit
+        await asyncio.sleep(0.2)               # the tool_call record has sat in the buffer past its age limit
         io.hung = True
         await _request_stop(fake_storage_provider, fake_event_bus, sid)
         await asyncio.sleep(0.1)

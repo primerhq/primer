@@ -1,9 +1,8 @@
 """``completed_turn_no``: a turn that ran records itself complete before its release, and only such a turn does.
 
 The marker is the last write of the two terminal lock blocks of a turn that ran: the clean completion and the
-Stop/Cancel exit. It is written unconditionally (also when the drain cursor does not move) and fenced on the turn's
-own ``turn_no``. ``_end_turn_failed`` (a failed release does not bump ``turn_no``, so a reopened session would match its
-own marker), a park and the early exits write none. A failing marker write never fails the turn.
+Stop/Cancel exit. It is written unconditionally and fenced on the turn's own ``turn_no``. A park and the early exits
+write none. A failing marker write never fails the turn.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ TURN = 3
 
 
 class _Clean(FakeExecutor):
-    last_done_reason = "stop"     # an interactive clean stop: the session rests WAITING
+    last_done_reason = "stop"     # an interactive clean stop
 
 
 async def _seed(storage_provider, **fields) -> WorkspaceSession:
@@ -93,7 +92,7 @@ async def test_a_cancelled_turn_records_its_turn_as_completed(
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
 
     async def cancel_mid_turn():
-        await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed (the bus does not buffer)
+        await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed
         row = await sessions.get(SID)
         await sessions.update(row.model_copy(update={"cancel_requested": True}))
         await fake_event_bus.publish(f"session:{SID}:cancel", {})
@@ -112,7 +111,7 @@ async def test_a_cancelled_turn_records_its_turn_as_completed(
 async def test_a_failed_turn_never_records_a_completed_turn(
     fake_storage_provider, fake_workspace_io, fake_event_bus,
 ):
-    """``_end_turn_failed`` writes no marker: the stored row keeps the previous turn's (TURN - 1)."""
+    """``_end_turn_failed`` writes no marker: the stored row keeps the previous turn's."""
     await _seed(fake_storage_provider, completed_turn_no=TURN - 1)
     outcome = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, FakeExecutor([
         TextDelta(text="hi", index=0), RuntimeError("the executor blew up"),
@@ -178,7 +177,8 @@ async def test_a_marker_write_that_fails_does_not_fail_the_turn(
 
 @pytest.mark.asyncio
 async def test_the_marker_is_fenced_on_the_turns_own_turn_no(fake_storage_provider, fake_workspace_io, fake_event_bus):
-    """A row that moved on to another turn while this one ran is not marked with this turn's number."""
+    """A row that moved on to another turn while this one ran is not marked with this turn's
+    number."""
     await _seed(fake_storage_provider)
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
 
@@ -202,7 +202,8 @@ async def test_the_marker_is_fenced_on_the_turns_own_turn_no(fake_storage_provid
 
 
 async def _end_the_row(sessions, reason: str) -> None:
-    """What a force-delete (or the pool's preempt convergence, the reconciler) does to the row under the turn."""
+    """What a force-delete (or the pool's preempt convergence, the reconciler) does to the row under the
+    turn."""
     row = await sessions.get(SID)
     await sessions.update(row.model_copy(update={
         "status": SessionStatus.ENDED, "ended_reason": reason, "cancel_requested": True,
@@ -213,12 +214,13 @@ async def _end_the_row(sessions, reason: str) -> None:
 async def test_the_cancelled_exits_early_branch_records_no_completed_turn(
     fake_storage_provider, fake_workspace_io, fake_event_bus,
 ):
-    """The row is already ENDED when the cancelled exit takes the lock: it is left as it is, and so is the marker."""
+    """The row is already ENDED when the cancelled exit takes the lock: it is left as it is, and so is the
+    marker."""
     await _seed(fake_storage_provider, completed_turn_no=TURN - 1)
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
 
     async def the_delete_lands():
-        await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed (the bus does not buffer)
+        await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed
         await _end_the_row(sessions, "force_deleted")
         await fake_event_bus.publish(f"session:{SID}:cancel", {})
 
@@ -236,8 +238,7 @@ async def test_the_cancelled_exits_early_branch_records_no_completed_turn(
 async def test_a_completion_whose_write_another_path_beat_records_no_completed_turn(
     fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch,
 ):
-    """The row is ended after the stream and before the clean lock block: the terminal write is skipped
-    (``_leave_ended_row_alone``) and the row does not carry this turn's outcome."""
+    """The row is ended after the stream and before the clean lock block: the terminal write is skipped."""
     import primer.session.dispatch as dispatch
 
     await _seed(fake_storage_provider, completed_turn_no=TURN - 1)
@@ -262,8 +263,7 @@ async def test_a_stop_whose_write_another_path_beat_records_no_completed_turn(
     fake_storage_provider, fake_workspace_io, fake_event_bus,
 ):
     """The Stop decides WAITING inside the lock, and a writer the lock does not cover ends the row between that read
-    and the conditional write (flipped inside it: the rest is one field-scoped ``patch_if`` of ``status`` since ticket
-    01a16d9f): the write is refused, and no marker is written."""
+    and the conditional write: the write is refused, and no marker is written."""
     await _seed(fake_storage_provider, completed_turn_no=TURN - 1)
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     real_patch_if = sessions.patch_if
@@ -298,8 +298,8 @@ async def test_a_stop_whose_write_another_path_beat_records_no_completed_turn(
 async def test_an_identical_repeat_still_records_the_turn_as_completed(
     fake_storage_provider, fake_workspace_io, fake_event_bus,
 ):
-    """A row that already has the outcome the turn asks for (WAITING, completing WAITING) is not written (the write
-    does not land), yet the turn's own outcome stands: it is recorded as completed."""
+    """A row that already has the outcome the turn asks for is not written, yet the turn's own outcome stands: it is
+    recorded as completed."""
     await _seed(fake_storage_provider, status=SessionStatus.WAITING)
     outcome = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, _Clean([
         TextDelta(text="hi", index=0), Done(stop_reason="stop", raw_reason="stop"),
@@ -314,8 +314,8 @@ async def test_an_identical_repeat_still_records_the_turn_as_completed(
 
 
 def _record_row_writes(sessions) -> list[set[str]]:
-    """Every session-row write that applied, in order, as the set of fields it changed (a ``patch_if``: the fields
-    it names). Wraps ``update``, ``update_unless`` and ``patch_if`` on the shared in-memory storage."""
+    """Every session-row write that applied, in order, as the set of fields it changed. Wraps ``update``,
+    ``update_unless`` and ``patch_if`` on the shared in-memory storage."""
     writes: list[set[str]] = []
     real_update, real_update_unless, real_patch_if = sessions.update, sessions.update_unless, sessions.patch_if
 
@@ -364,7 +364,7 @@ def _assert_marker_is_the_last_write(writes: list[set[str]], *, cursor_moves: bo
         )
     else:
         assert cursor_at is None, f"the cursor was already ahead and must not be written: {writes}"
-    # Nothing is queued (no binding switch, no pending steer, no scheduler), so no checkpoint writes follow the block.
+    # Nothing is queued, so no checkpoint writes follow the block.
     assert marker_at == len(writes) - 1, f"a session-row write follows the marker: {writes[marker_at:]}"
 
 

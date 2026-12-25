@@ -150,16 +150,14 @@ def _node_rec(seq, kind, ts, node_id, **payload):
 
 
 def test_fanout_siblings_sharing_a_raw_tool_call_id_do_not_overwrite_each_other():
-    """THE regression this task exists for, reproduced at the
-    timeline level. Two concurrent fan-out sibling nodes can legitimately
-    mint the identical raw provider tool_call_id ("call_0" restarts every
-    llm.stream() call - persistence.py's own module comment). Before the
+    """Two concurrent fan-out sibling nodes can legitimately
+    mint the identical raw provider tool_call_id. Before the
     fix, _tree()'s `calls` dict was keyed by the bare id alone: the
     second sibling's TOOL_CALL record would silently overwrite the
     first's entry in that dict, and BOTH tool_result records would then
-    pair to whichever entry happened to still be there - one sibling's
-    real result, or neither. With scoped ids (persistence.py) plus the
-    node-keyed `calls` dict (timeline.py) as defense-in-depth, each
+    pair to whichever entry happened to still be there.
+    With scoped ids plus the
+    node-keyed `calls` dict as defense-in-depth, each
     sibling gets its own entry and its own correctly-paired result."""
     lines = [
         _node_rec(1, "tool_call", T0, "worker[0]", id="call_0", name="fs__read", arguments={}),

@@ -1,11 +1,8 @@
-"""An ERROR record never stores a URL credential (security ticket 01a11f35-ad20).
+"""An ERROR record never stores a URL credential.
 
-``messages.jsonl`` is served whole by ``GET /v1/sessions/{sid}/messages`` and read by every console. The adapters build the message of an in-stream
-EXCEPTION through ``describe_failure`` (which masks the provider's configured key, URL-borne credentials, Bearer and Basic tokens), but a stream
-``Error`` EVENT reached the record untouched: an OpenResponses ``error`` event carries the provider's own text, and any other source of an
-``Error`` or a graph node's failure text may carry a URL with userinfo or a ``?api_key=`` query. The record writer now redacts URL credentials
-(``primer.common.log.redact_url_secrets``, the same function dispatch's own ERROR record and the turn log already use), whatever produced the event.
-The adapter's own masking of an OpenResponses ``error`` event is tested in ``tests/llm/test_openresponses_error_event_text.py``.
+``messages.jsonl`` is served whole by ``GET /v1/sessions/{sid}/messages`` and read by every console, so any source of an
+``Error`` or a graph node's failure text may carry a URL with userinfo or a ``?api_key=`` query. The record writer
+redacts URL credentials (``primer.common.log.redact_url_secrets``), whatever produced the event.
 """
 
 from __future__ import annotations

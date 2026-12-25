@@ -1,10 +1,8 @@
 """The timeline pairs a TOOL_RESULT with the call of its own RUN.
 
-``_tree`` (``primer/session/timeline.py``) kept the calls of a turn in one map keyed by ``(node_id, scoped call id)`` and paired a result with ``calls[(node_id, call_id)]``. The recorder
-numbers a delegated run's scoped ids from a counter of its own (``x:tool:1:1`` for the run's first call), so a delegated call and its parent's, or the calls of two runs that overlap,
-share a scoped id: the later call replaced the earlier in the map, and a result paired with whichever call was registered last. Run on the real delegation seed the PARENT's
-``invoke_agent`` call ended with no status and no result, and the child's call showed the parent's answer. A delegated record carries ``delegate_run_id`` (results too), so the call is
-looked up by the run as well.
+A delegated call and its parent's share a scoped id, so a result must be
+looked up by the run as well: a delegated record carries ``delegate_run_id``
+(results too).
 """
 
 from __future__ import annotations
@@ -105,7 +103,8 @@ def test_a_result_with_no_run_pairs_as_before_in_a_session_that_never_delegated(
 
 
 def test_records_from_before_run_ids_pair_within_their_delegating_call_and_not_with_the_parents() -> None:
-    """Delegated records written before ``delegate_run_id`` carry only the delegating call's raw id. The console pairs them under ``call:<raw id>`` (``SH_callScope``), so a delegated
+    """Delegated records written before ``delegate_run_id`` carry only the delegating call's raw id. The console pairs
+    them under ``call:<raw id>``, so a delegated
     call and its parent's, which share the scoped id ``x:tool:1:1``, each get their own result; the timeline paired both under the parent's scope and the later call took both results."""
     old_call = _rec(2, "tool_call", None, id="x:tool:1:1", raw_id="call_0", name="system__invoke_agent", arguments={}, delegated=True, delegate_tool_call_id="call_0")
     old_result = _rec(3, "tool_result", None, call_id="x:tool:1:1", output="the child's answer", error=False, delegated=True, delegate_tool_call_id="call_0")
@@ -136,7 +135,7 @@ def test_a_client_action_attaches_to_the_call_of_its_own_run() -> None:
 
 def test_a_delegated_record_whose_call_id_is_not_a_string_reads_as_something_and_does_not_fail_the_timeline() -> None:
     """``SH_callScope`` joins ``"call:"`` and the id with ``+``, which coerces; ``_call_scope`` added them and raised ``TypeError`` for a number in a hand-edited or malformed log, failing the
-    whole route for the session. A bad record reads as something (``terminals.py``'s ``payload_of`` doctrine); it does not crash the reader."""
+    whole route for the session. A bad record reads as something; it does not crash the reader."""
     old_call = _rec(2, "tool_call", None, id="x:tool:1:1", raw_id=7, name="system__invoke_agent", arguments={}, delegated=True, delegate_tool_call_id=7)
     old_result = _rec(3, "tool_result", None, call_id="x:tool:1:1", output="the child's answer", error=False, delegated=True, delegate_tool_call_id=7)
     tl = _timeline([_call(1, "x:tool:1:1", "call_0"), old_call, old_result, _result(4, "x:tool:1:1", "helper finished")])
