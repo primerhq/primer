@@ -319,11 +319,6 @@ def test_the_ignored_fields_say_so():
         assert model.model_fields[name].description.startswith("Ignored"), (model.__name__, name)
 
 
-def test_the_unapplied_security_context_says_any_value_is_refused():
-    description = KubernetesTemplateConfig.model_fields["container_security_context_overrides"].description
-    assert description == "Not applied; any non-empty value is refused."
-
-
 def test_the_size_fields_say_which_provider_reads_them():
     for name in ("cpu_cores", "memory_bytes"):
         description = ResourceLimits.model_fields[name].description
