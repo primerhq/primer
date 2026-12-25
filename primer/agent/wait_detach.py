@@ -1,9 +1,8 @@
 """The engine's detach decision (non-blocking waits). A tool that yields parks the turn today; the engine now asks
 whether that yield DETACHES: a detached one becomes a stored ``SessionWait`` and the call answers at once, an attached
-one parks as it always did. What stays attached, per the owner's decisions: a call made inside a graph node (a node's
-flow depends on its node's result, and a node has no conversation to keep free), ``system__ask_user`` and an approval
-gate (both wait on the person in the conversation, and a person's message must never be locked out by them), and a
-client tool (the console runs it and answers in seconds).
+one parks as it always did. What stays attached, per the owner's decisions: a call made inside a graph node,
+``system__ask_user`` and an approval gate (both wait on the person in the conversation, and a person's message must
+never be locked out by them), and a client tool (the console runs it and answers in seconds).
 """
 
 from __future__ import annotations

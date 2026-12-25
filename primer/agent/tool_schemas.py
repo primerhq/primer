@@ -2,9 +2,8 @@
 (``primer/agent/approval_checks.py``) need the JSON Schema of the tool a policy gates, to say whether each of its
 ``preview_args`` names an argument of that tool. At write time there is no turn, so the schema is looked up here: every
 toolset the provider registry holds is asked to list its tools, under a clock: a toolset backed by an unreachable MCP
-server blocks rather than raising, and a policy write must not wait on it; the ``workspace`` toolset is no registry's,
-so its argument models are taken from the table below. A tool that cannot be found answers ``None``; the check then says
-the paths cannot be checked instead of guessing.
+server blocks rather than raising, and a policy write must not wait on it. A tool that cannot be found answers ``None``;
+the check then says the paths cannot be checked instead of guessing.
 """
 
 from __future__ import annotations

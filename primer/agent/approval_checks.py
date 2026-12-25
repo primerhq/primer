@@ -1,12 +1,9 @@
-"""Pre-write checks for :class:`~primer.model.tool_approval.ToolApprovalPolicy`, shared by the REST router and the system tools
-(task 01a111d1, D5 phase 2b).
-
-Moved out of ``primer/api/routers/tool_approval.py``, where they were bound to a ``Request``: one function per check over
-``(entity, storage_provider)`` raising :class:`~primer.common.entity_checks.EntityCheckError`. The router's hooks re-raise the exact
-exceptions they always raised (``ConflictError`` for a clash, a ``RequestValidationError`` with a ``body.*`` loc for a bad config),
-the system ``create_`` / ``update_tool_approval_policy`` tools answer ``conflict`` / ``validation-error``.
-
-The order is the router's: the toolset id, then uniqueness, then the approval config.
+"""Pre-write checks for :class:`~primer.model.tool_approval.ToolApprovalPolicy`, shared by the REST router and the
+system tools. One function per check over ``(entity, storage_provider)`` raising
+:class:`~primer.common.entity_checks.EntityCheckError`. The router's hooks re-raise the exact exceptions they always
+raised (``ConflictError`` for a clash, a ``RequestValidationError`` with a ``body.*`` loc for a bad config), the system
+``create_`` / ``update_tool_approval_policy`` tools answer ``conflict`` / ``validation-error``. The order is the
+router's: the toolset id, then uniqueness, then the approval config.
 """
 
 from __future__ import annotations
