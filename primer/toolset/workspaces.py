@@ -176,13 +176,12 @@ def _err_from_primer(exc: PrimerError, *, error_type: str) -> ToolCallResult:
 
 
 def _caller_is_admin(ctx: ToolContext | None) -> bool:
-    """Whether the caller of this tool call is an admin: the ONE rule for every admin check in this toolset (the reserved ``.state`` /
-    ``.tmp`` reads of A-22 and the admin-only template fields).
+    """Whether the caller of this tool call is an admin: the ONE rule for every admin check in this toolset.
 
-    The caller is :func:`~primer.access.person.person_for_tool`'s person, the one every access check of this toolset asks (final access
-    review F14): a ToolContext's ``initiated_by`` (a context with no initiator is an unknown caller, NOT the request's); with no context a
-    delegated (sub)agent run, which is unattributed even when an admin started it over MCP; then the acting person; then the MCP request's
-    actor. An unknown caller is no admin (fail closed); the internal ``system`` actor is.
+    The caller is :func:`~primer.access.person.person_for_tool`'s person, the one every access check of this toolset
+    asks: a ToolContext's ``initiated_by`` (a context with no initiator is an unknown caller, NOT the request's); with
+    no context a delegated (sub)agent run, which is unattributed even when an admin started it over MCP; then the acting
+    person; then the MCP request's actor. An unknown caller is no admin (fail closed); the internal ``system`` actor is.
     """
     return person_for_tool(ctx).is_admin
 
@@ -261,7 +260,7 @@ def _caller_actor(ctx: ToolContext | None) -> str:
 
 def _unknown_workspace(workspace_id: str) -> NotFoundError:
     """What a workspace that does not exist answers, in the registry's words (``WorkspaceRegistry.get_workspace_row``): an out-of-reach workspace
-    answers exactly this, so its id is never confirmed (lead ruling 3 of the G7 fixes)."""
+    answers exactly this, so its id is never confirmed."""
     return NotFoundError(f"Workspace {workspace_id!r} does not exist")
 
 
@@ -332,7 +331,7 @@ def _template_refusal(
 
 
 def _restore_template_secrets(entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None) -> None:
-    """The REST rule on the masks of a served template body (01a11d32): an admin's password comes back for the same origin and user, a non-admin's only for the whole unchanged URL."""
+    """The REST rule on the masks of a served template body: an admin's password comes back for the same origin and user, a non-admin's only for the whole unchanged URL."""
     restore_template_secrets(entity, existing, admin=_caller_is_admin(ctx))
 
 
@@ -607,9 +606,9 @@ class _WorkspacePathArgs(BaseModel):
     path: str = Field(..., min_length=1)
 
 
-# 01a0645c: bounds a recursive=True walk's own cost, same magnitude and
+# Bounds a recursive=True walk's own cost, same magnitude and
 # reasoning as the HTTP files route's _MAX_RECURSIVE_WALK_ENTRIES
-# (primer/api/routers/workspaces.py, 01a0644b) - a private module
+# (primer/api/routers/workspaces.py) - a private module
 # constant each, not shared, since these are unrelated call sites that
 # happen to want the same safety margin.
 _MAX_RECURSIVE_WALK_ENTRIES = 10_000
@@ -737,7 +736,7 @@ _OnMutate = Callable[[str], Awaitable[None]] | None
 _PrivilegeCheck = Callable[[Any, Any, "ToolContext | None"], ToolCallResult | None] | None
 #: ``(entity, existing, ctx) -> None``: puts the stored secrets back into a full-replace body (raises ``ValidationError`` for a mask that cannot be restored); the default is ``preserve_masked_secrets``.
 _RestoreSecrets = Callable[[Any, Any, "ToolContext | None"], None] | None
-#: ``(ctx) -> Access``: the ``access`` a create stores on the row, whatever the body sent (ownership stamping, access-control Phase 1).
+#: ``(ctx) -> Access``: the ``access`` a create stores on the row, whatever the body sent (ownership stamping).
 _StampAccess = Callable[["ToolContext | None"], Access] | None
 
 
@@ -775,7 +774,7 @@ def _make_list_handler(
             return _ok(await served(listed, ctx) if served is not None else listed)
         except BadRequestError as exc:
             # A bad cursor (forged, or not this request's) is a client error,
-            # answered like the secret-field refusal above (ticket 01a1212a).
+            # answered like the secret-field refusal above.
             return _err(exc.message, error_type="validation-error")
         except PrimerError as exc:
             # A genuine storage fault is a tool error, as in the system tools,
@@ -823,7 +822,7 @@ def _make_create_handler(
         entity = args.entity  # type: ignore[attr-defined]
         if stamp_access is not None:
             # The body's ``access`` is never trusted: the row is stored with the
-            # caller's ownership stamp instead (access-control Phase 1).
+            # caller's ownership stamp instead.
             entity.access = stamp_access(ctx)  # type: ignore[attr-defined]
         refusal = refuse_create(guards, entity)
         if refusal is None and privilege_check is not None:
@@ -885,7 +884,7 @@ def _make_update_handler(
                 f"{cls_name} {args.id!r} does not exist", error_type="not-found"  # type: ignore[attr-defined]
             )
         # The access check runs before the guards' refusals: a row the caller holds no level on answers exactly like a
-        # missing one, whatever the guards would say of it (a reserved id, a managed row) (spec 9).
+        # missing one, whatever the guards would say of it (a reserved id, a managed row).
         refusal = privilege_check(entity, existing, ctx) if privilege_check is not None else None
         if inspect.isawaitable(refusal):
             refusal = await refusal
@@ -894,10 +893,10 @@ def _make_update_handler(
         if refusal is not None:
             return refusal
         if preserve_access:
-            # The stored access is kept, whatever the body sent (access-control Phase 1).
+            # The stored access is kept, whatever the body sent.
             entity.access = existing.access  # type: ignore[attr-defined]
         # get_* serves a masked secret (a url file source's password, an env value) and this is a full replace, so a caller that reads a row and writes it back would store the mask: the REST
-        # routers run the same helper as an on_pre_update hook. A secret the caller really changed replaces the stored one; a mask that cannot be restored for this caller is refused (01a11d32).
+        # routers run the same helper as an on_pre_update hook. A secret the caller really changed replaces the stored one; a mask that cannot be restored for this caller is refused.
         try:
             if restore is not None:
                 restore(entity, existing, ctx)
@@ -906,7 +905,7 @@ def _make_update_handler(
         except PrimerValidationError as exc:
             return _err(exc.message, error_type="validation-error")
         if post_restore_check is not None:
-            # The reference check on the restored value (spec 5.2): the masks are put back, so a kept
+            # The reference check on the restored value: the masks are put back, so a kept
             # reference is judged like a written one, as the REST on_pre_update doors order it.
             refusal = post_restore_check(entity, existing, ctx)
             if inspect.isawaitable(refusal):
@@ -959,7 +958,7 @@ def _make_delete_handler(
                 f"{cls_name} {args.id!r} does not exist", error_type="not-found"
             )
         # The access check runs before the guards' refusals: an unreadable row answers like a missing one, so neither
-        # the managed-by refusal nor a reference blocker names what it holds (spec 9).
+        # the managed-by refusal nor a reference blocker names what it holds.
         refusal = privilege_check(None, existing, ctx) if privilege_check is not None else None
         if refusal is None:
             refusal = refuse_delete(guards, existing)
@@ -982,14 +981,10 @@ def _make_delete_handler(
 def _tool_args_schema(args_cls: type[BaseModel]) -> dict:
     """The args class's JSON schema, cached per class.
 
-    ``model_json_schema()`` is a pure function of the immutable model class,
-    and every toolset build re-derived it for all 34 workspaces tools. Every
-    args class is module-level (no ``create_model`` in this module), so the
-    cache is bounded by the class count. Nothing mutates the returned dicts
-    (the consumers are read-only: ``make_tool`` compiles a validator over the
-    schema, walks it for ``missing_paths``, stores it on the Tool; tools are
-    ``model_copy``d, which shares the dict), and ``make_tool``'s example
-    validation is the tripwire: a corrupted schema fails the next build.
+    ``model_json_schema()`` is a pure function of the immutable model class, and every toolset build re-derived it for
+    all workspaces tools. Every args class is module-level, so the cache is bounded by the class count. Nothing mutates
+    the returned dicts (the consumers are read-only), and ``make_tool``'s example validation is the tripwire: a
+    corrupted schema fails the next build.
     """
     return args_cls.model_json_schema()
 
@@ -1019,12 +1014,9 @@ def _tool(
 
 
 # ===========================================================================
-# watch_files — third yielding tool (M4 of the yielding-tools feature).
-# See docs/superpowers/specs/2026-05-22-yielding-tools-design.md §8.3.
-#
-# Pauses the agent's turn until one of the watched paths changes on
-# disk. The matching background watcher (primer/bus/watcher.py) polls
-# mtimes and publishes a coalesced change burst on the event bus.
+# watch_files -- third yielding tool. Pauses the agent's turn until one of the watched paths changes on disk. The
+# matching background watcher (primer/bus/watcher.py) polls mtimes and publishes a coalesced change burst on the event
+# bus.
 # ===========================================================================
 
 
@@ -1166,18 +1158,13 @@ async def _watch_files_handler(
 
 
 # ===========================================================================
-# invoke_graph - yielding tool (dynamic invocation). Runs a target graph
-# inside the current workspace session, namespaced under the session's
-# state (a child WorkspaceGraphExecutor), and returns its output text.
-# Declared yielding (``-> ToolCallResult | Yielded``) so the provider
-# classifies it as a session-only tool and excludes it from MCP; the
-# happy (non-parking) path returns a ToolCallResult. A child that parks
-# (an ask_user, an approval gate) parks the CALLING session: the child's
-# YieldToWorker passes through this handler, after ``run_invoke_graph``
-# pushed a ``GraphFrame`` (the child's identity and checkpoint) onto its
-# ``frames``, and the session's resume walks that frame back into the
-# child (``resume_invoke_graph``). A child that ends failed is an error
-# result (``ChildGraphFailed``).
+# invoke_graph - yielding tool (dynamic invocation). Runs a target graph inside the current workspace session,
+# namespaced under the session's state (a child WorkspaceGraphExecutor), and returns its output text. Declared yielding
+# so the provider classifies it as a session-only tool and excludes it from MCP; the happy (non-parking) path returns a
+# ToolCallResult. A child that parks (an ask_user, an approval gate) parks the CALLING session: the child's
+# YieldToWorker passes through this handler, after ``run_invoke_graph`` pushed a ``GraphFrame`` onto its ``frames``, and
+# the session's resume walks that frame back into the child (``resume_invoke_graph``). A child that ends failed is an
+# error result (``ChildGraphFailed``).
 # ===========================================================================
 
 
@@ -1245,12 +1232,9 @@ def build_workspaces_toolset(
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_workspaces`` toolset.
 
-    ``tap_router`` is the process-local
-    :class:`~primer.tap.router.WorkspaceTapRouter` (lives on
-    ``app.state.workspace_tap_router``); it is consulted ONLY by
-    ``workspace_tap`` to implement the bounded long-poll. When ``None``
-    the drain still works — it just degrades ``wait_seconds`` to a
-    non-blocking single drain.
+    ``tap_router`` is the process-local :class:`~primer.tap.router.WorkspaceTapRouter`; it is consulted ONLY by
+    ``workspace_tap`` to implement the bounded long-poll. When ``None`` the drain still works -- it just degrades
+    ``wait_seconds`` to a non-blocking single drain.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {}
 
@@ -1261,7 +1245,7 @@ def build_workspaces_toolset(
         return storage_provider.get_storage(WorkspaceTemplate)
 
     def _template_person(ctx: ToolContext | None):
-        """The person behind a template-tool call (access-control Phase 1): the run's initiator, else the MCP request's actor."""
+        """The person behind a template-tool call: the run's initiator, else the MCP request's actor."""
         return person_for_tool(ctx)
 
     async def _template_list_scope(ctx: ToolContext | None) -> Predicate | None:
@@ -1302,7 +1286,7 @@ def build_workspaces_toolset(
     async def _template_provider_refusal(
         entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
-        """A template may name only a workspace provider its saver may use (access-control P4 Task 5): as a missing one, unchanged ones unchecked."""
+        """A template may name only a workspace provider its saver may use: as a missing one, unchanged ones unchecked."""
         from primer.workspace.provider_use import provider_unusable, provider_unusable_message
 
         if existing is not None and existing.provider_id == entity.provider_id:
@@ -1324,9 +1308,9 @@ def build_workspaces_toolset(
     async def _template_reference_refusal(
         entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
-        """An env value may only name a secret the saver can use (spec 5.2), as the REST doors check. The update tool runs this
+        """An env value may only name a secret the saver can use, as the REST doors check. The update tool runs this
         AFTER the masks are restored (the ``post_restore_check`` slot), so it judges the value that will be stored; the
-        referrer stamp (spec 5.4) diffs that same value against the stored row."""
+        referrer stamp diffs that same value against the stored row."""
         try:
             await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
@@ -1337,9 +1321,9 @@ def build_workspaces_toolset(
     async def _workspace_provider_reference_refusal(
         entity: WorkspaceProvider, existing: WorkspaceProvider | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
-        """A credential field (a Kubernetes token, a container mTLS key) may only name a secret the saver can use (spec 5.2).
+        """A credential field (a Kubernetes token, a container mTLS key) may only name a secret the saver can use.
         The update operation is the generated route tool, which dispatches the REST door that runs the same check; the
-        referrer stamp (spec 5.4) records the saver on this create."""
+        referrer stamp records the saver on this create."""
         try:
             await check_secret_references(entity, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
@@ -1359,7 +1343,7 @@ def build_workspaces_toolset(
     async def _template_write_access_check(
         entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, ctx: ToolContext | None,
     ) -> ToolCallResult | None:
-        """``full`` before the admin-field checks (spec 9: a row the caller cannot reach answers as a missing one)."""
+        """``full`` before the admin-field checks (a row the caller cannot reach answers as a missing one)."""
         if existing is None:
             return _template_refusal(entity, None, ctx) or await _template_mount_refusal(entity, ctx)
         denial = _template_access_refusal(AccessLevel.FULL)(entity, existing, ctx)
@@ -1411,7 +1395,7 @@ def build_workspaces_toolset(
     async def _inv_provider(eid: str) -> None:
         await workspace_registry.invalidate(eid)
 
-    # What the REST workspace routers guard (task 01a111d1, D5 phase 1): the reserved bootstrap rows and a provider a template or a
+    # What the REST workspace routers guard: the reserved bootstrap rows and a provider a template or a
     # workspace still references. A workspace carries a create-time template snapshot, so its provenance template is not a delete
     # dependency.
     # Imported here: the registry and the bootstrap defaults import toolsets, so module-level imports would be cycles.
@@ -1589,7 +1573,7 @@ def build_workspaces_toolset(
 
     # ------------------- Workspace CRUD (no update) -------------------
     async def _default_workspace_id(ctx: ToolContext | None) -> str | None:
-        """The caller's own default workspace (access-control spec 6.7); an id-less person (auth disabled) gets the install-wide one."""
+        """The caller's own default workspace; an id-less person (auth disabled) gets the install-wide one."""
         from primer.bootstrap.prime import resolve_default_workspace_id
 
         return await resolve_default_workspace_id(storage_provider, person_for_tool(ctx))
@@ -1598,13 +1582,12 @@ def build_workspaces_toolset(
         row: WorkspaceRow, default_id: str | None, machine: "RunnerMachine | None" = None,
     ) -> dict[str, Any]:
         """A served workspace row: the stored row plus ``is_default``, ``env_uses_secret`` and ``exec_isolation``, the
-        response-only flags the REST rows carry (G7-09, lead ruling 5; fix round 1, item 2): an agent finds the default
-        workspace (prime) by the first, never by its name, which is a label anyone may give any workspace; the second says
-        the env names a ``${secret:NAME}`` placeholder, the boundary note the console's share dialog reads; the third is the
-        same value the REST detail computes (``_workspace_exec_isolation``), so the tool answer and the route's body agree
-        (M5 parity). ``machine`` is the row's ``RunnerMachine`` when the workspace lives on a remote machine: its
-        exec_isolation is the level that machine reported, never this host's (the routes read the machine rows the same
-        way, in one query for the whole page)."""
+        response-only flags the REST rows carry: an agent finds the default workspace (prime) by the first, never by its
+        name, which is a label anyone may give any workspace; the second says the env names a ``${secret:NAME}``
+        placeholder; the third is the same value the REST detail computes (``_workspace_exec_isolation``), so the tool
+        answer and the route's body agree. ``machine`` is the row's ``RunnerMachine`` when the workspace lives on a
+        remote machine: its exec_isolation is the level that machine reported, never this host's.
+        """
         from primer.api.routers.workspaces import _workspace_exec_isolation
 
         return {
@@ -1721,7 +1704,7 @@ def build_workspaces_toolset(
             changes["retention"] = args.retention
         if changes:
             try:
-                # Only the named fields (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved
+                # Only the named fields: a whole-row write of the row as read put back a phase another writer had moved
                 # since, so an update that read the row while a delete had it terminating left it terminating for ever after the delete failed.
                 row = await write_workspace_fields(_workspace_storage(), row, changes) or row
             except PrimerError as exc:
@@ -1745,7 +1728,7 @@ def build_workspaces_toolset(
         refusal = _refuse_non_admin(admin_only_override_fields(args.overrides), ctx)
         if refusal is not None:
             return refusal
-        # The overrides are kept on the workspace row and served masked (overrides.env): the copy-a-workspace move would start the workspace with the mask as the variable's value (01a1212a, round 3 of #711).
+        # The overrides are kept on the workspace row and served masked (overrides.env): the copy-a-workspace move would start the workspace with the mask as the variable's value.
         try:
             refuse_served_masks(args.overrides)
         except PrimerValidationError as exc:
@@ -1757,7 +1740,7 @@ def build_workspaces_toolset(
                 error_type="not-found",
             )
         # Materialising a workspace copies the template's config into it: the template is read here, so it needs read
-        # level, as on REST. A row the caller holds no level on answers exactly like a missing one (spec 9).
+        # level, as on REST. A row the caller holds no level on answers exactly like a missing one.
         denial = _template_access_refusal(AccessLevel.READ)(None, template, ctx)
         if denial is not None:
             return denial
@@ -1768,16 +1751,16 @@ def build_workspaces_toolset(
                     f"Workspace with id {args.id!r} already exists",
                     error_type="conflict",
                 )
-        # An overrides env value may only name a secret the creator can use (spec 5.2), on the args so the refusal
+        # An overrides env value may only name a secret the creator can use, on the args so the refusal
         # names overrides.env.<key> exactly as the REST door does (routers/workspaces.py).
         try:
             await check_secret_references(args, person=person_for_tool(ctx), provider=secret_provider)
         except EntityCheckError as exc:
             return _err(exc.tool_message(), error_type=exc.tool_error_type)
         try:
-            # The one create path of this tool and POST /v1/workspaces (ticket 01a16d72): the live instance, then the row with the first phase
+            # The one create path of this tool and POST /v1/workspaces: the live instance, then the row with the first phase
             # every create door writes (pending until the probe's first good ping), and the instance rolled back if the row write fails or
-            # is cancelled (a hard Cancel of the turn cancels every call whatever its flag). The caller is the owner (spec 6.1), as on REST.
+            # is cancelled (a hard Cancel of the turn cancels every call whatever its flag). The caller is the owner, as on REST.
             person = person_for_tool(ctx)
             access = Access.owned_by(person.user_id) if person.user_id else Access()
             row = await workspace_registry.create(
@@ -1790,16 +1773,16 @@ def build_workspaces_toolset(
             return _err(exc.message, error_type="validation-error")
         except WorkspaceNotImplementedError as exc:
             # A Kubernetes provider with variant=agent_sandbox: no backend builds it. Refused by materialise, the point REST passes too, in the
-            # words REST answers with its 501 (ticket 01a16d72 ruling 1); nothing was built.
+            # words REST answers with its 501; nothing was built.
             return _err_from_primer(exc, error_type="not-implemented")
         except WorkspaceRefusedError as exc:
             # A local provider this deployment refuses (a ConflictError): unchanged, so the conflict branch below is the id's alone.
             return _err_from_primer(exc, error_type="backend-error")
         except ConflictError as exc:
-            # Another create of this id got there first, past the check above (round 2 of #917): its workspace is left alone.
+            # Another create of this id got there first, past the check above: its workspace is left alone.
             return _err_from_primer(exc, error_type="conflict")
         except NotFoundError as exc:
-            # The template's provider is gone: REST's 404, in its words (round 2 of #917).
+            # The template's provider is gone: REST's 404, in its words.
             return _err_from_primer(exc, error_type="not-found")
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="backend-error")
@@ -2282,7 +2265,7 @@ def build_workspaces_toolset(
     registry[name] = entry
 
     async def _pause_workspace_session(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
-        # The REST route's pause, through its one helper (ticket 01a16d3c-9984): the pause is written on the session ROW, where the worker that
+        # The REST route's pause, through its one helper: the pause is written on the session ROW, where the worker that
         # claims the session next reads it, in whatever process; the slot's in-memory flag is never touched.
         try:
             args = _WorkspaceSessionArgs.model_validate(arguments)
@@ -2305,7 +2288,7 @@ def build_workspaces_toolset(
         return _ok(session)
 
     async def _resume_workspace_session(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
-        # The REST route's resume, through its one helper (ticket 01a16d3c-9984): it starts a session never started (``auto_start: false``),
+        # The REST route's resume, through its one helper: it starts a session never started (``auto_start: false``),
         # resumes a paused or waiting one, is a no-op on a running one and a conflict on an ended one, and arms the claim the worker takes.
         if scheduler is None or claim_engine is None:
             return _err(
@@ -2397,13 +2380,12 @@ def build_workspaces_toolset(
         if row is None or row.workspace_id != args.workspace_id:
             return _err(_session_not_on_workspace(args), error_type="not-found")
         if ctx is not None and ctx.session_id:
-            # An AGENT in a workspace session is steering another session (pivot P3, lead ruling 3): that is a message from the calling session, so it
-            # goes through the service ``message_session`` uses and gets its guards (who sent it, the hop count, the per-sender rate limit, the
-            # access level) and the rulings keyed on a peer message (it never evicts a person's queued steer; it never reopens a session an
-            # operator cancelled). A call with no calling session (the MCP endpoint, a chat) is a person or an API client steering, and takes the
-            # path below. The named workspace is checked first (above), and then the target's: a session whose person holds no access to it
-            # answers exactly as one that does not exist (access-control P2 T6). It announces
-            # ``session.steered`` for every delivery, as it always did.
+            # An AGENT in a workspace session is steering another session: that is a message from the calling session,
+            # so it goes through the service ``message_session`` uses and gets its guards (who sent it, the hop count,
+            # the per-sender rate limit, the access level) and the rulings keyed on a peer message. A call with no
+            # calling session (the MCP endpoint, a chat) is a person or an API client steering, and takes the path
+            # below. The named workspace is checked first, and then the target's: a session whose person holds no access
+            # to it answers exactly as one that does not exist. It announces ``session.steered`` for every delivery.
             try:
                 sent = await _send_from_session(
                     ctx,
@@ -2428,7 +2410,7 @@ def build_workspaces_toolset(
             session_id=args.session_id,
             text=args.instruction,
             parallelism="queue",
-            # 01a08c08: this is an agent's tool call steering ANOTHER
+            # This is an agent's tool call steering ANOTHER
             # session -- no human is behind it. Must not silently
             # clear an operator's pause on the target session.
             human_intent=trusted_responder_input is not None,
@@ -2492,7 +2474,7 @@ def build_workspaces_toolset(
         from primer.session.reset import SessionResetDeps, restart_session
 
         if ctx is not None and ctx.session_id:
-            # An AGENT in a workspace session is restarting another session (lead ruling 1 of the G7 fixes): that is a message from the calling
+            # An AGENT in a workspace session is restarting another session: that is a message from the calling
             # session, exactly as a steer from it is, so it goes through the service ``message_session`` uses and gets every one of its guards (the
             # the access level, the hop count, the per-sender rate limit) and its attribution (the prefix, ``payload.peer``,
             # the hop count of the reopened turn, the ledger row, ``session.messaged``). A session an operator cancelled is refused, as for any peer
@@ -2526,8 +2508,8 @@ def build_workspaces_toolset(
                 workspace_id=args.workspace_id,
                 session_id=args.session_id,
                 instruction=args.input,
-                # 01a08c08: no person stands behind a tool call (an MCP client, or a context with no session), so it does not clear a pause
-                # and does not reopen a session an operator cancelled (lead ruling 1 of the G7 fixes; only the REST Restart does).
+                # No person stands behind a tool call (an MCP client, or a context with no session), so it does not clear a pause
+                # and does not reopen a session an operator cancelled (only the REST Restart does).
                 human_intent=False,
                 # The reopened turn runs as the calling run's person (spec §13 Q1); a run with none keeps the session's own.
                 by=person_ref(run_principal(ctx)),
@@ -2639,24 +2621,13 @@ def build_workspaces_toolset(
             refused = await _refuse_reserved_read(ws, args.path, ctx)
             if refused is not None:
                 return refused
-            # 01a0645c: recursive=True used to walk the ENTIRE subtree
-            # before this call got a chance to slice it - same cost risk
-            # the files route (01a0644b, above in this same PR) already
-            # fixed, but a naive copy of that fix would silently mislead
-            # here: this tool's "total" field is agent-facing, persisted
-            # into the session transcript, and read back on resume/
-            # replanning - a `"total": 200` that's actually a capped
-            # partial count (because the walk stopped early) could lead
-            # the model to reason "small tree, safe to read everything"
-            # about a workspace that's actually huge. Ruling: cap the
-            # walk (bounded cost, same max_entries mechanism) AND be
-            # honest about it - request one MORE entry than the cap so a
-            # truncated walk is detected precisely (not guessed from
-            # `len(entries) == cap`, which would also misfire when the
-            # tree's true size happens to equal the cap exactly), then
-            # only add the truncated/note fields when it actually fires
-            # - every workspace under the cap gets byte-identical output
-            # to before this fix.
+            # recursive=True used to walk the ENTIRE subtree before this call got a chance to slice it. A naive cap
+            # would silently mislead here: this tool's "total" field is agent-facing, persisted into the session
+            # transcript, and read back on resume/replanning - a `"total": 200` that's actually a capped partial count
+            # could lead the model to reason "small tree, safe to read everything" about a workspace that's actually
+            # huge. So cap the walk (bounded cost, same max_entries mechanism) AND be honest about it - request one MORE
+            # entry than the cap so a truncated walk is detected precisely (not guessed from `len(entries) == cap`),
+            # then only add the truncated/note fields when it actually fires.
             walk_cap = (
                 min(args.offset + args.limit, _MAX_RECURSIVE_WALK_ENTRIES)
                 if args.recursive else None

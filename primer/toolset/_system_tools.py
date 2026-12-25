@@ -148,12 +148,13 @@ _REGEX_KEYWORDS = ("pattern", "patternProperties")
 
 
 def _regex_keyword_paths(schema: Any) -> list[str]:
-    """The paths (``#/properties/name/pattern``) of every ``pattern`` (a string) and ``patternProperties`` (an object) in ``schema``.
+    """The paths (``#/properties/name/pattern``) of every ``pattern`` (a string) and ``patternProperties`` (an object)
+    in ``schema``.
 
-    Every object of the document is searched, under ANY key, not only under the keywords that apply subschemas (``properties``, ``items``,
-    ``allOf`` ...): a ``$ref`` can point at any location (``{"$ref": "#/x", "x": {"pattern": ...}}`` validates against ``x``, and so does a
-    ``$ref`` into a value such as a ``default``). The walk is iterative, so a deeply nested document cannot exhaust the stack. A property
-    that happens to be NAMED ``patternProperties`` is reported too; one named ``pattern`` is not (its value is a schema, not a string).
+    Every object of the document is searched, under ANY key, not only under the keywords that apply subschemas: a
+    ``$ref`` can point at any location. The walk is iterative, so a deeply nested document cannot exhaust the stack. A
+    property that happens to be NAMED ``patternProperties`` is reported too; one named ``pattern`` is not (its value is
+    a schema, not a string).
     """
     found: list[str] = []
     stack: list[tuple[Any, str]] = [(schema, "#")]
@@ -171,13 +172,14 @@ def _regex_keyword_paths(schema: Any) -> list[str]:
 
 
 def _non_admin_schema_refusal(ctx: ToolContext, schema: dict[str, Any] | None) -> str | None:
-    """Why this run may not ask with this ``response_schema`` (the ``forbidden`` message), or ``None``: always ``None`` for an admin.
+    """Why this run may not ask with this ``response_schema`` (the ``forbidden`` message), or ``None``: always ``None``
+    for an admin.
 
-    ``ask_user`` is role user (pivot P1), and its ``response_schema`` is the AGENT's: ``POST /v1/sessions/{id}/ask_user/respond`` validates
-    the answer against it with jsonschema, synchronously in the API process's event loop, and ``pattern`` / ``patternProperties`` run as
-    Python ``re``. A run whose principal is not an admin (``run_principal`` under the role floor's own predicate: a context with no initiator
-    is not an admin, the system principal is) could otherwise park a catastrophic pattern (``(a+)+$``) and stall that loop for every user
-    with one answer. So such a run may not use either keyword anywhere in the schema; every other keyword stays open.
+    ``ask_user`` is role user, and its ``response_schema`` is the AGENT's: ``POST /v1/sessions/{id}/ask_user/respond``
+    validates the answer against it with jsonschema, synchronously in the API process's event loop, and ``pattern`` /
+    ``patternProperties`` run as Python ``re``. A run whose principal is not an admin could otherwise park a
+    catastrophic pattern (``(a+)+$``) and stall that loop for every user with one answer. So such a run may not use
+    either keyword anywhere in the schema; every other keyword stays open.
     """
     if schema is None or _role_allows(run_principal(ctx), "admin"):
         return None
@@ -203,7 +205,7 @@ def ask_user_resume(
 
     * real response (``{"response": <any>}`` from the POST endpoint) →
       ``{"response": <any>}``
-    * a person's message that answered the question (spec 5.6,
+    * a person's message that answered the question,
       ``{"person_said": <text>}`` from the steer's park resolution) →
       ``{"answered": false, "person_said": <text>}`` - outside the question's
       ``response_schema``
@@ -240,7 +242,7 @@ def ask_user_resume(
                 "elapsed_seconds": event_payload.elapsed_seconds,
             }
         )
-    # A person's message that answered the question (spec 5.6): the steer resolved the
+    # A person's message that answered the question: the steer resolved the
     # park with the person's text (no "response"), so the result is outside the question's
     # response_schema.
     if (
@@ -285,7 +287,7 @@ async def _ask_user_handler(
         return _err(refusal, error_type="forbidden")
 
     # Inside a graph node the ambient fan-out-instance id is folded into the key, as the approval gate's key is (primer.agent.tool_manager): two concurrent
-    # siblings that share a raw provider tool_call_id would otherwise wait on ONE key, and an answer to either could not say which it was for (C-033 round 2).
+    # siblings that share a raw provider tool_call_id would otherwise wait on ONE key, and an answer to either could not say which it was for.
     # Lazy import: primer.graph imports this toolset transitively at package-init time. None (every non-graph path) keeps the key byte-identical.
     from primer.graph._node_identity import current_graph_node_id
 

@@ -103,28 +103,17 @@ def _egress_refusal(exc: BaseException, _seen: set[int] | None = None) -> Egress
 class McpToolsetProvider(ToolsetProvider):
     """MCP-protocol tool source.
 
-    Stdio servers run as a per-dispatch subprocess: the subprocess and
-    MCP session are started at the beginning of a dispatch (a single
-    :meth:`call` / :meth:`list_tools` / task operation) and torn down
-    when that dispatch finishes -- even on error. They are NOT kept
-    alive for the provider's lifetime. This avoids stranding a live
-    subprocess on one worker that cannot serve a call landing on
-    another worker, at the cost of re-running the init handshake per
-    dispatch (accepted; within one dispatch the session is reused).
-    HTTP servers open a short-lived ``streamable_http`` session per
-    call (cheap; the SDK has no long-lived equivalent for stateless
-    HTTP MCP).
+    Stdio servers run as a per-dispatch subprocess: the subprocess and MCP session are started at the beginning of a
+    dispatch and torn down when that dispatch finishes -- even on error. They are NOT kept alive for the provider's
+    lifetime. This avoids stranding a live subprocess on one worker that cannot serve a call landing on another worker,
+    at the cost of re-running the init handshake per dispatch (within one dispatch the session is reused). HTTP servers
+    open a short-lived ``streamable_http`` session per call.
 
-    For an HTTP toolset with an OAuth block, the OAuth service supplies the
-    bearer token of the person the dispatch acts for
-    (:func:`primer.access.person.person_for_tool`: the run's ``initiated_by``
-    when a ``ToolContext`` comes with the call, else the acting person), or
-    the shared token of a client-credentials toolset. The provider is cached
-    per toolset and shared by every caller, so the person is read per
-    dispatch, never stored. A dispatch for nobody gets no browser token. A
-    rejected token is refreshed once by the transport auth flow; a sign-in
-    failure is surfaced after the SDK transport closes so its internal task
-    group cannot swallow the error.
+    For an HTTP toolset with an OAuth block, the OAuth service supplies the bearer token of the person the dispatch acts
+    for (:func:`primer.access.person.person_for_tool`), or the shared token of a client-credentials toolset. The
+    provider is cached per toolset and shared by every caller, so the person is read per dispatch, never stored. A
+    rejected token is refreshed once by the transport auth flow; a sign-in failure is surfaced after the SDK transport
+    closes so its internal task group cannot swallow the error.
     """
 
     # Listing means a round trip to another process or host that can be down, can need a sign-in, or can accept the
@@ -146,20 +135,17 @@ class McpToolsetProvider(ToolsetProvider):
         list_failure_ttl_seconds: float = LIST_FAILURE_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """``list_cache_ttl_seconds`` / ``list_failure_ttl_seconds``: how long a tool listing, and a listing failure, is kept (see ``_fetch_mcp_tools``).
+        """``list_cache_ttl_seconds`` / ``list_failure_ttl_seconds``: how long a tool listing, and a listing failure, is
+        kept.
 
-        ``egress_guard``: whether an http / sse connection goes through the egress guard (:mod:`primer.toolset.mcp_egress`: internal
-        addresses refused at connect time, ``PRIMER_EGRESS_ALLOW`` opts them in). A callable is awaited per dispatch, so a role change of the
-        toolset's author takes effect without rebuilding the provider. The registry guards every toolset an admin did not author; ``False``
-        (the default) leaves a transient or test provider as it was.
+        ``egress_guard``: whether an http / sse connection goes through the egress guard
+        (:mod:`primer.toolset.mcp_egress`: internal addresses refused at connect time, ``PRIMER_EGRESS_ALLOW`` opts them
+        in). A callable is awaited per dispatch, so a role change takes effect without rebuilding the provider.
+        ``False`` (the default) leaves a transient or test provider as it was.
 
-        ``allowed_stdio_commands``: when set, ``stdio_cfg.command[0]``
-        must match one of these strings exactly or :meth:`_open_session`
-        raises :class:`ConfigError`. ``None`` (the default) means no
-        allowlist is enforced -- the caller has decided either that all
-        Toolset rows are operator-trusted or that the auth layer
-        upstream gates who can create stdio toolsets at all. Operators
-        running multi-tenant deployments SHOULD set an allowlist.
+        ``allowed_stdio_commands``: when set, ``stdio_cfg.command[0]`` must match one of these strings exactly or
+        :meth:`_open_session` raises :class:`ConfigError`. ``None`` (the default) means no allowlist is enforced.
+        Operators running multi-tenant deployments SHOULD set an allowlist.
         """
         self._toolset_id = toolset_id
         self._config = config
@@ -219,10 +205,9 @@ class McpToolsetProvider(ToolsetProvider):
     def _classified(self, exc: Exception) -> PrimerError:
         """``classify_mcp_exception(exc)`` with the toolset's configured header values masked in its text.
 
-        A header value pasted with trailing whitespace is refused by h11 before the request leaves, and the library's message quotes the value whole
-        (``Illegal header value b'Bearer sk-...\\n'``). This text is served by ``GET /v1/toolsets/{id}/tools`` (502), by ``GET /v1/tools`` as the
-        toolset's ``unavailable_reason`` to every user who opens the agent picker, by the ``list_toolset_tools`` system tool to the agent (and so to the
-        model vendor) and by the catalogue's log (security ticket 01a11eda-2031). URL credentials are masked as well.
+        A header value pasted with trailing whitespace is refused by h11 before the request leaves, and the library's
+        message quotes the value whole. This text is served by the toolset tools routes and the catalogue's log. URL
+        credentials are masked as well.
         """
         err = classify_mcp_exception(exc)
         masked = redact_url_secrets(mask_values(err.message, self._header_secrets()))
@@ -241,21 +226,13 @@ class McpToolsetProvider(ToolsetProvider):
     def required_role(self, tool_name: str) -> str:
         """RBAC floor for an external (operator-configured) MCP tool.
 
-        Override the base ABC default of ``"admin"`` (fail-closed) with
-        ``"user"``. External MCP tools are operator-exposed third-party
-        tools: the operator's decision to configure and expose this MCP
-        toolset IS the authorization decision, so the per-tool floor
-        should default them to ``"user"`` -- preserving the pre-floor
-        behaviour where any authenticated, non-restricted user could call
-        them. Fail-closing these to ``"admin"`` (the ABC default) would
-        instead lock every non-admin invoker out of every operator-exposed
-        external tool, which is a regression, not a safeguard.
+        Override the base ABC default of ``"admin"`` (fail-closed) with ``"user"``. External MCP tools are
+        operator-exposed third-party tools: the operator's decision to configure and expose this MCP toolset IS the
+        authorization decision, so the per-tool floor should default them to ``"user"``. Fail-closing these to
+        ``"admin"`` would lock every non-admin invoker out, a regression, not a safeguard.
 
-        This provider has no per-tool ``required_role`` registry of its
-        own, so the floor is uniform across the toolset's tools. An
-        operator who wants to gate a specific external tool higher can do
-        so separately (e.g. via a policy layer above this provider); this
-        method only sets the default floor.
+        This provider has no per-tool ``required_role`` registry of its own, so the floor is uniform; an operator who
+        wants to gate a specific external tool higher can do so separately. This method only sets the default floor.
         """
         del tool_name  # uniform floor across this toolset's tools
         return "user"
@@ -538,18 +515,12 @@ class McpToolsetProvider(ToolsetProvider):
     async def _open_session(self, *, principal: str | None = None, ctx: ToolContext | None = None):
         """Yield a ready :class:`mcp.ClientSession` for one dispatch.
 
-        Stdio: starts a fresh subprocess + session at the start of the
-        ``with`` block and tears it down (subprocess terminated, pipes
-        closed, async contexts exited) when the block exits, even on
-        error. The subprocess is local to this dispatch -- concurrent
-        dispatches each get their own subprocess, so there is no shared
-        cached session to stomp. HTTP: opens a fresh session per call.
-        ``principal`` remains accepted for the common provider interface; it
-        never selects an OAuth token. The token is that of
-        ``person_for_tool(ctx)``.
+        Stdio: starts a fresh subprocess + session at the start of the ``with`` block and tears it down when the block
+        exits, even on error. The subprocess is local to this dispatch -- concurrent dispatches each get their own
+        subprocess. HTTP: opens a fresh session per call. ``principal`` remains accepted for the common provider
+        interface; it never selects an OAuth token. The token is that of ``person_for_tool(ctx)``.
 
-        Subclasses may override this entirely (used in tests to inject a
-        pre-built session over in-memory streams).
+        Subclasses may override this entirely (used in tests to inject a pre-built session over in-memory streams).
         """
         if self._config.transport == TransportType.STDIO:
             stack = AsyncExitStack()
@@ -587,29 +558,19 @@ class McpToolsetProvider(ToolsetProvider):
                 token = await self._oauth.access_token(target)
                 auth = McpBearerAuth(self._oauth, target, token)
 
-            # Structured, lexically-nested `async with` -- NOT AsyncExitStack.
-            # The HTTP/SSE transport client runs an anyio task group whose
-            # cancel scope must be entered AND exited in the same task. AsyncExitStack defers
-            # its __aexit__ callbacks, so on any failure (a refused connection is
-            # the common case -- e.g. a containerised Primer reaching a host
-            # `localhost:PORT` MCP URL) the task group got torn down in a
-            # different task -> "Attempted to exit cancel scope in a different
-            # task than it was entered in". That RuntimeError escaped the
-            # caller's error handling as a generic 500 and took the whole
-            # /v1/tools catalogue down with it. Lexical nesting keeps enter+exit
-            # in one task; the try/except maps connection/handshake failures
-            # onto the documented ProviderError/NetworkError envelope.
+            # Structured, lexically-nested `async with` -- NOT AsyncExitStack. The HTTP/SSE transport client runs an
+            # anyio task group whose cancel scope must be entered AND exited in the same task. AsyncExitStack defers its
+            # __aexit__ callbacks, so on any failure the task group got torn down in a different task -> "Attempted to
+            # exit cancel scope in a different task than it was entered in". That RuntimeError escaped the caller's
+            # error handling as a generic 500 and took the whole /v1/tools catalogue down with it. Lexical nesting keeps
+            # enter+exit in one task; the try/except maps connection/handshake failures onto the documented
+            # ProviderError/NetworkError envelope.
             #
-            # The two wire protocols no longer share one call shape (mcp>=2.0):
-            # legacy HTTP+SSE's sse_client still takes headers= directly, but
-            # streamable_http_client (renamed from streamablehttp_client) DROPPED
-            # its own headers= param in favour of an injected httpx.AsyncClient
-            # (http_client=) - see mcp.client.streamable_http.streamable_http_client's
-            # docstring. create_mcp_http_client is the SDK's own private factory
-            # for that client (same one streamable_http_client itself builds
-            # internally when http_client=None); importing it directly is the
-            # only way to keep the "recommended MCP timeouts" default while also
-            # injecting our headers.
+            # The two wire protocols no longer share one call shape (mcp>=2.0): legacy HTTP+SSE's sse_client still takes
+            # headers= directly, but streamable_http_client DROPPED its own headers= param in favour of an injected
+            # httpx.AsyncClient (http_client=). create_mcp_http_client is the SDK's own private factory for that client;
+            # importing it directly is the only way to keep the "recommended MCP timeouts" default while also injecting
+            # our headers.
             try:
                 if self._config.transport == TransportType.SSE:
                     from mcp.client.sse import sse_client
@@ -714,16 +675,11 @@ class McpToolsetProvider(ToolsetProvider):
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException as exc:  # noqa: BLE001
-            # BaseException on purpose. A launched process that is not
-            # an MCP server (or dies mid-handshake) makes the mcp
-            # client's OWN task group cancel ``initialize()``, so the
-            # failure arrives as CancelledError - a BaseException. The
-            # old ``except Exception`` missed it: the half-entered
-            # stack leaked, the event loop finalized its generators in
-            # a DIFFERENT task, and anyio's cancel-scope wreckage then
-            # cancelled the CALLER at a later await - every consumer of
-            # this provider (the /v1/tools catalogue first among them)
-            # answered a blanket 500 for one broken toolset.
+            # BaseException on purpose. A launched process that is not an MCP server (or dies mid-handshake) makes the
+            # mcp client's OWN task group cancel ``initialize()``, so the failure arrives as CancelledError - a
+            # BaseException. The old ``except Exception`` missed it: the half-entered stack leaked, the event loop
+            # finalized its generators in a DIFFERENT task, and anyio's cancel-scope wreckage then cancelled the CALLER
+            # at a later await.
             try:
                 await stack.aclose()
             except BaseException:  # noqa: BLE001 - teardown wreckage
@@ -745,7 +701,7 @@ class McpToolsetProvider(ToolsetProvider):
                     "immediately)"
                 ) from exc
             if isinstance(exc, Exception):
-                # Classified here, not by each caller: call and the task requests enter the session outside their own try (AG-M15).
+                # Classified here, not by each caller: call and the task requests enter the session outside their own try.
                 raise self._classified(exc) from exc
             raise
 
@@ -785,7 +741,7 @@ class McpToolsetProvider(ToolsetProvider):
                 "```json\n" + json.dumps(non_text, indent=2) + "\n```"
             )
         if not text_chunks and r.structured_content is not None:
-            # A result with only structuredContent reached the model as "" (AG-L3).
+            # A result with only structuredContent reached the model as "".
             text_chunks.append(json.dumps(r.structured_content))
 
         extended: dict[str, Any] | None = None
@@ -813,15 +769,10 @@ def mcp_task_resume(
 ) -> ToolCallResult:
     """Resume hook for MCP-task yields.
 
-    The bridge publishes ``{"result": <CallToolResult-shaped dict>}``
-    on the bus when a task transitions to a terminal state. This hook
-    translates that payload into a Primer :class:`ToolCallResult`:
-    ``timed_out`` at the deadline, and on a cancel the cancel contract's
-    result (``cancelled``, ``cancel_reason``, ``task_id``,
-    ``elapsed_seconds``). The upstream MCP task is not asked to cancel
-    on either; it runs on to its own terminal state and, once the park
-    resumes, the bridge's next tick no longer polls it, so its
-    completion is never delivered.
+    The bridge publishes ``{"result": <CallToolResult-shaped dict>}`` on the bus when a task transitions to a terminal
+    state. This hook translates that payload into a Primer :class:`ToolCallResult`: ``timed_out`` at the deadline, and
+    on a cancel the cancel contract's result. The upstream MCP task is not asked to cancel on either; it runs on to its
+    own terminal state and, once the park resumes, the bridge's next tick no longer polls it.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout  # local: cycle
 

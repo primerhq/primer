@@ -50,7 +50,7 @@ def to_yielded(
     params = yield_request.get("params") or {}
 
     # Inside a graph node the ambient fan-out-instance id is folded into the key, as ``_ask_user_handler`` does: two concurrent siblings that share a raw
-    # provider tool_call_id would otherwise wait on ONE key, and an answer to either could not say which it was for (C-033 round 3; the timer key too). Lazy
+    # provider tool_call_id would otherwise wait on ONE key, and an answer to either could not say which it was for (the timer key too). Lazy
     # import: primer.graph imports the toolsets transitively at package-init time. None (every non-graph path) keeps the key byte-identical.
     from primer.graph._node_identity import current_graph_node_id
 
