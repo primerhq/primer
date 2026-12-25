@@ -1,31 +1,14 @@
-"""Live repro of the lane N round 3 deadlock (ruling N3-1): a plain idempotent
-``CREATE INDEX IF NOT EXISTS`` racing ``CREATE INDEX CONCURRENTLY`` on the
-same table.
+"""Live repro of a deadlock: a plain idempotent ``CREATE INDEX IF NOT EXISTS`` racing ``CREATE INDEX CONCURRENTLY`` on
+the same table.
 
-Lane N's background builder (``PostgresModelStorage._maintain_indexes``)
-builds missing non-unique hot indexes CONCURRENTLY. The CIC build holds
-SHARE UPDATE EXCLUSIVE on the table for the session and, in its final wait
-(Postgres ``WaitForOlderSnapshots``), blocks on every older virtual
-transaction that still advertises a snapshot. A plain DDL whose transaction
-started earlier (and so is in that wait) but whose table lock request then
-queues behind the CIC's SHARE UPDATE EXCLUSIVE forms a two-node deadlock
-cycle; the detector kills one side with DeadlockDetectedError. The ensure
-side must retry its idempotent DDL unit in a fresh transaction
-(``execute_idempotent_ddl``); the CIC side self-retries in
-``_maintain_indexes`` and is left as is.
+The CIC build holds SHARE UPDATE EXCLUSIVE on the table and, in its final wait, blocks on every older virtual
+transaction. A plain DDL whose transaction started earlier but whose table lock request queues behind the CIC forms a
+two-node deadlock cycle; the detector kills one side. The ensure side must retry its idempotent DDL unit in a fresh
+transaction (``execute_idempotent_ddl``).
 
-The choreography below makes the deadlock deterministic (verified on
-Postgres 16; the plain side is the consistent victim):
-  1. the plain transaction starts and runs a filler statement, so the
-     backend advertises an xmin (an idle-in-transaction backend with no
-     snapshot is skipped by the CIC wait);
-  2. the CIC starts: its SHARE UPDATE EXCLUSIVE is granted (the filler holds
-     no table lock), it builds, and its final wait blocks on the plain's
-     virtual transaction (wait event ``virtualxid``);
-  3. the filler ends; the plain DDL now runs in the same transaction: its
-     ShareLock request queues behind the CIC's SHARE UPDATE EXCLUSIVE;
-  4. two-node cycle: the CIC waits on the plain's virtual transaction and
-     the plain waits on the CIC's table lock -> the detector fires in ~1s.
+The choreography makes the deadlock deterministic (verified on Postgres 16): the plain transaction starts and runs a
+filler statement; the CIC starts and its final wait blocks on the plain's virtual transaction; the filler ends and the
+plain DDL's lock request queues behind the CIC.
 """
 
 from __future__ import annotations

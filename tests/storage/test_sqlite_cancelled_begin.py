@@ -1,18 +1,12 @@
 """A cancellation that lands right after ``BEGIN`` must not leave the shared SQLite connection inside a transaction.
 
-``SqliteStorageProvider`` serves every request from ONE aiosqlite connection. ``read_snapshot()`` and ``transaction()`` issue
-``BEGIN`` and then enter a ``try`` whose ``except BaseException`` rolls back, but the ``await conn.execute("BEGIN")`` itself was
-OUTSIDE that ``try``. aiosqlite runs the statement on a worker thread, so a task cancelled while it awaits can be cancelled AFTER the
-thread already executed ``BEGIN``: the task unwinds, the write lock is released, and the connection stays in a transaction that
-nothing tracks. Every later ``BEGIN`` (any ``list``, any ``read_snapshot``) fails with "cannot start a transaction within a
-transaction" until the process restarts.
+``SqliteStorageProvider`` serves every request from ONE aiosqlite connection. ``read_snapshot()`` and ``transaction()``
+issue ``BEGIN`` and then enter a ``try`` whose ``except BaseException`` rolls back, but the ``await
+conn.execute("BEGIN")`` was OUTSIDE that ``try``. aiosqlite runs the statement on a worker thread, so a task cancelled
+while it awaits can be cancelled AFTER the thread already executed ``BEGIN``: the connection stays in a transaction that
+nothing tracks, and every later ``BEGIN`` fails until the process restarts.
 
-How it shows up: a browser that leaves a page while its request is in flight (the Platform > Toolsets page loads ``GET /v1/tools``, a
-fan-out of snapshot reads, and cancels it when you navigate away; a closed tab does the same). The server answers 502 to everything
-afterwards. Found while driving the console with Playwright on a SQLite scratch instance: it wedged after one run of two page loads.
-
-The race is made deterministic here: the wrapped ``execute`` runs ``BEGIN`` for real, then raises ``CancelledError``, which is exactly
-what the awaiting task sees when the cancellation arrives after the thread has run the statement.
+The race is made deterministic here: the wrapped ``execute`` runs ``BEGIN`` for real, then raises ``CancelledError``.
 """
 
 from __future__ import annotations

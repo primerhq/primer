@@ -1,14 +1,11 @@
-"""The workspace-lost reconcile against a writer that moves a session while its UPDATE waits, on a live Postgres (ticket 01a11d29, the race found in the review of #718).
+"""The workspace-lost reconcile against a writer that moves a session while its UPDATE waits, on a live Postgres.
 
-The reconcile ends each open session by ONE fenced ``patch_if`` (``where status`` is not ended). Writer A moves the row inside an open transaction, so it holds the row lock; the reconcile's
-UPDATE blocks on that lock; A commits. Under READ COMMITTED, Postgres then re-checks the reconcile's WHERE against A's committed version (EvalPlanQual). The fence is a multi-valued
-guard, and while it was compiled as ``IN (SELECT jsonb_array_elements(..))`` that re-check reused the one element the first pass matched: a row A moved from ``running`` to ``waiting`` was
-refused although it was not ended, and the reconcile read the refusal as "another path ended it" (uncounted, unlogged, never retried), leaving a session open on a dead workspace. #723
-compiles the guard as ``= ANY(ARRAY(..))``, which re-checks the whole list. The in-memory fake and SQLite have no such re-check, so this runs on Postgres only (gate:
-``PRIMER_TEST_POSTGRES_URL``, see ``tests/pg_gate.py``), with two real connections and a real row lock.
-
-What it pins for THIS caller: an open-to-open move while the UPDATE waits still ends the session ``workspace_lost`` and counts it, and a field A committed alongside survives; a move to
-ENDED keeps the other path's reason, is not counted, and is logged as left alone.
+The reconcile ends each open session by ONE fenced ``patch_if``. Writer A moves the row inside an open transaction, so
+it holds the row lock; the reconcile's UPDATE blocks; A commits. Under READ COMMITTED, Postgres re-checks the
+reconcile's WHERE against A's committed version (EvalPlanQual). The fence was compiled as ``IN (SELECT
+jsonb_array_elements(..))`` and that re-check reused the one element the first pass matched: a row A moved from
+``running`` to ``waiting`` was refused although it was not ended. The fix compiles the guard as ``= ANY(ARRAY(..))``.
+This runs on Postgres only (gate: ``PRIMER_TEST_POSTGRES_URL``).
 """
 
 from __future__ import annotations

@@ -1,16 +1,15 @@
-"""The OAuth store across two connection pools on a live Postgres (plan 07, Task 5).
+"""The OAuth store across two connection pools on a live Postgres.
 
-Two server processes share one database. Each has its own pool, which is what two ``PostgresStorageProvider`` instances on one schema are here, and a
-``McpOAuthStore`` over each. The in-memory fake never really overlaps two awaits and SQLite has one connection, so only this file can show the properties the
-sign-in rests on when the callers are different connections:
+Two server processes share one database. Each has its own pool and a ``McpOAuthStore`` over it. The in-memory fake never
+really overlaps two awaits and SQLite has one connection, so only this file can show the properties the sign-in rests on
+when the callers are different connections:
 
-* a pending sign-in is given to exactly ONE of any number of concurrent ``take_pending`` calls, whichever pool they come from;
+* a pending sign-in is given to exactly ONE of any number of concurrent ``take_pending`` calls;
 * two connects racing for the token row never write one version twice;
-* of two pools patching the refresh lease with the same guard, exactly one applies, and the lease can be released with the guard its holder read back
-  (the stored timestamp is in the form ``raw_generation`` reads, on the real backend);
+* of two pools patching the refresh lease with the same guard, exactly one applies;
 * the table holds ciphertext only.
 
-Gate: ``PRIMER_TEST_POSTGRES_URL`` (see ``tests/pg_gate.py``); the schema is a throwaway one, dropped afterwards.
+Gate: ``PRIMER_TEST_POSTGRES_URL`` (see ``tests/pg_gate.py``).
 """
 
 from __future__ import annotations

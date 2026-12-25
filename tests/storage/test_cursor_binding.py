@@ -1,4 +1,4 @@
-"""A cursor is bound to the request that issued it (ticket 01a1212a, vector 3).
+"""A cursor is bound to the request that issued it.
 
 ``_decode_cursor_for`` accepts only the keys ``_encode_cursor_for`` emits for THIS request's ``order_by`` plus the ``id`` tiebreaker. A cursor
 whose keys name other fields, are in another order, have extra/missing keys, or carry a non-scalar value is refused with ``BadRequestError``

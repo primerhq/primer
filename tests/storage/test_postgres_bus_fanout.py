@@ -1,4 +1,4 @@
-"""The Postgres bus over a real LISTEN/NOTIFY (perf plan Task 6): one shared listener serves every subscription. Live Postgres only."""
+"""The Postgres bus over a real LISTEN/NOTIFY: one shared listener serves every subscription. Live Postgres only."""
 from __future__ import annotations
 
 import asyncio

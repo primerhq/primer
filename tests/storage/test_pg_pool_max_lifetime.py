@@ -1,18 +1,13 @@
 """PoolConfig.max_lifetime is accepted but NOT enforced, and must say so.
 
-The field was documented as "seconds a connection may live before being
-recycled (defends against leaks)" and nothing ever read it: asyncpg has no
-maximum connection age, and the connections that matter most, the LISTEN
-connections a worker holds checked out for its whole life, would never be
-recycled by an age limit anyway (it could only ever touch idle pooled
-connections, which ``max_idle`` already closes). So an operator who tuned it
-was relying on a defence that does not exist.
+The field was documented as "seconds a connection may live before being recycled" and nothing ever read it: asyncpg has
+no maximum connection age, and the connections that matter most (the LISTEN connections a worker holds checked out)
+would never be recycled by an age limit anyway. So an operator who tuned it was relying on a defence that does not
+exist.
 
-The field is kept, so a saved config that sets it still validates, but its
-description now says plainly that it does nothing, and a non-default value logs
-one warning when a pool is created. These tests drive both providers with a
-stand-in ``asyncpg.create_pool`` that raises straight away, so no database is
-needed.
+The field is kept, so a saved config that sets it still validates, but its description now says plainly that it does
+nothing, and a non-default value logs one warning when a pool is created. These tests drive both providers with a
+stand-in ``asyncpg.create_pool`` that raises straight away, so no database is needed.
 """
 
 from __future__ import annotations

@@ -1,15 +1,13 @@
 """The graph walk behind an agent's and a graph's delete block survives a row it cannot read and a row deleted mid-walk.
 
 A graph names an agent or another graph through its ``nodes`` list, which the predicate language cannot match into, so
-``primer.storage.references`` reads every graph a page at a time. Two things the first version did not survive, on a real SQLite
-store (the in-memory fakes never decode a row, and their cursor is an offset):
+``primer.storage.references`` reads every graph a page at a time. Two things the first version did not survive:
 
-* a graph row the model cannot decode (a shape that drifted, a hand edit) made the page that holds it raise, so EVERY agent and graph
-  delete failed with a validation error, whatever it was asked to delete. Now the walk steps through that page one row at a time:
-  readable rows are still checked, and the unreadable one is a blocker (the safe direction for a delete guard) that is named by its
-  position, because a row that cannot be decoded has no id the typed API can return: it follows the last readable graph;
-* the walk paged by offset, so a graph deleted between two pages moved every later row up one place and the page boundary skipped a
-  row, which could be the one that names the parent. It now walks by cursor.
+* a graph row the model cannot decode made the page that holds it raise, so EVERY agent and graph delete failed. Now the
+  walk steps through that page one row at a time: readable rows are still checked, and the unreadable one is a blocker
+  named by its position;
+* the walk paged by offset, so a graph deleted between two pages moved every later row up one place and the page
+  boundary skipped a row. It now walks by cursor.
 """
 
 from __future__ import annotations

@@ -161,7 +161,7 @@ async def a_where_path_compares_the_nested_leaf(store: Store) -> None:
 
 async def a_leaf_guarded_absent_is_written_once(store: Store) -> None:
     """The use it exists for: two writers that each set a leaf only while it is absent. The first lands; the second, on the same guard, is refused
-    and leaves the first one's leaf and fields as they are (ticket 01a12606: one decision per gate)."""
+    and leaves the first one's leaf and fields as they are (one decision per gate)."""
     await _mk(store, "a", state={})
     leaf = ("state", "ps", "k")
     first = await store.patch_if("a", {"token": "one"}, where={leaf: [None]}, set_paths={leaf: {"v": 1}})
