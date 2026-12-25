@@ -1,19 +1,13 @@
-"""A graph AGENT node whose gated tool call is decided gets the decision applied (the review of #787, open item 3).
+"""A graph AGENT node whose gated tool call is decided gets the decision applied.
 
-A node's agent calls a tool that an approval policy gates. The gate parks the node (a ``pending_agent_yields`` entry whose ``tool_name`` is ``_approval``) and the worker resumes it with the decision.
-The resume loop used to answer EVERY such entry with ``ToolResultPart(output="")``, a successful empty result: an approved tool never ran, and the model read the same empty success whether the
-person approved or rejected. The same held for the inner gate of ``system__call_tool``, and for the agent node of a child graph (``invoke_graph``), which resumes through the same loop.
+A node's agent calls a tool that an approval policy gates; the gate parks the node and the worker resumes it with the
+decision. The resume loop used to answer EVERY such entry with an empty success result: an approved tool never ran, and
+the model read the same empty success whether the person approved or rejected.
 
-The node's own manager now answers the entry with the helper the agent session uses (``yield_runtime._resume_tool_approval``, which runs an approved ``call_tool`` park through
-``dispatch_inner_tool``):
-
-* APPROVED: the gated call runs with the resumed node's manager and context (the session, the run's identity, the executor's principal string), the inner tool's role is checked again, a principal
-  stored with a park is never read, and the real result is what the model reads. A tool that pauses again parks the node again on its own event.
-* REJECTED, timed out, cancelled or unreadable: nothing runs, and the model reads the rejection the agent session gives it (an error result that says so).
-* One approval runs at most one gated call, counted over agent-node gates and ToolCall inner-call gates together: it cannot be shown to be about several siblings that share a key, or that a key-less drain selects.
-
-These cases drive the real ``WorkspaceGraphExecutor`` with a real ``ToolExecutionManager``, policy-gated tools and the real worker adapter (``resume_graph_from_checkpoint``), after a live first run
-whose records go through the real ``translate_stream_event``. The last case drives the real ``resume_graph_engine``.
+The node's manager now answers the entry with the agent session's helper (``yield_runtime._resume_tool_approval``):
+APPROVED runs the gated call with the resumed node's manager and context; REJECTED, timed out or unreadable runs nothing
+and gives the model an error result. One approval runs at most one gated call, counted over agent-node and ToolCall
+gates together.
 """
 
 from __future__ import annotations

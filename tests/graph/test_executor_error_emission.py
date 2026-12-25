@@ -1,5 +1,5 @@
 """Failure paths emit a terminal :class:`_GraphErrorEvent` with the
-spec §5.4 ``code``/``node_id`` payload before the graph terminates."""
+``code``/``node_id`` payload before the graph terminates."""
 
 from __future__ import annotations
 

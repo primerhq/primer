@@ -1,4 +1,4 @@
-"""Phase 6 Task 6.1 — round-trip executor checkpoint state.
+"""Round-trip executor checkpoint state.
 
 The executor's ``snapshot_state`` / ``restore_state`` pair must capture
 enough internal state (GraphContext, ready set, fan-out bookkeeping,
@@ -71,7 +71,7 @@ async def test_snapshot_and_restore_preserves_state() -> None:
         ],
         edges=[
             _StaticEdge(from_node="begin", to_node="fo"),
-            # fo -> worker lives on the FanOut spec (Spec B §1.3 forbids
+            # fo -> worker lives on the FanOut spec (which forbids
             # static edges from a FanOut node).
             _StaticEdge(from_node="worker", to_node="fi"),
             _StaticEdge(from_node="fi", to_node="end"),
@@ -269,7 +269,7 @@ async def _mk_roundtrip_pair(graph: Graph):
 
 @pytest.mark.asyncio
 async def test_snapshot_and_restore_preserves_a_real_pending_failure() -> None:
-    """01a0812c matrix item M9b: _pending_ended_reason/_pending_ended_detail
+    """_pending_ended_reason/_pending_ended_detail
     must round-trip through a genuine checkpoint (fresh executor,
     snapshot -> restore), carrying a REAL (non-None) failure - not just
     tolerate their absence (M10's separate, different proof). A field
@@ -296,7 +296,7 @@ async def test_snapshot_and_restore_preserves_a_real_pending_failure() -> None:
 
 @pytest.mark.asyncio
 async def test_restore_tolerates_a_stale_round3_checkpoint() -> None:
-    """01a0812c matrix item M10: a checkpoint written by round-3 code
+    """a checkpoint written by older code
     (``settled_ids`` key present, no ``pending_ended_reason`` /
     ``pending_ended_detail`` keys at all - they did not exist yet) must
     still restore cleanly under the redesigned code. ``settled_ids`` is

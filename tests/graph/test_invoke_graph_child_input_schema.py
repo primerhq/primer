@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 7.1b: invoke_graph never checks the child graph's input_schema.
+"""invoke_graph never checks the child graph's input_schema.
 
 ``run_invoke_graph`` (``primer/graph/invoke_graph.py``) resolves the child graph and runs it without the
 pre-check the session-create path gives a graph's ``Begin.input_schema`` (``primer/workspace/
@@ -114,7 +114,7 @@ async def test_an_invalid_child_input_is_refused_with_the_session_create_error()
 @pytest.mark.asyncio
 async def test_a_backtracking_child_pattern_is_refused_bounded_instead_of_stalling():
     child = _RecordingChild()
-    # The measured hazard (review 2026-11-23, 7.1): (a|aa)+ on a long non-matching
+    # The measured hazard: (a|aa)+ on a long non-matching
     # value grows about 1.6x per character; unbounded this takes minutes.
     started = time.perf_counter()
     with pytest.raises(ValidationError) as exc_info:

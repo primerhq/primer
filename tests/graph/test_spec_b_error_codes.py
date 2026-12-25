@@ -1,21 +1,13 @@
-"""Spec B §1.4 ``ended_detail`` codes reach the session as ``error``
-``SessionMessageRecord``s with the expected payload shape.
+"""``ended_detail`` codes reach the session as ``error`` ``SessionMessageRecord``s with the expected payload shape.
 
-Most wiring exists from Phases 3/5/6 — this is the explicit end-to-end
-test that for every new Spec B code:
+For every new Spec B code:
 
 * the WorkspaceGraphExecutor emits a ``_GraphErrorEvent`` with that code,
-* the session-layer translator (``translate_stream_event``) turns it
-  into a ``SessionMessageRecord(kind=ERROR, payload={code, message,
-  node_id, path})``,
+* the session-layer translator (``translate_stream_event``) turns it into a ``SessionMessageRecord(kind=ERROR,
+  payload={code, message, node_id, path})``,
 * the executor's persisted state carries the same ``ended_detail``.
 
-Covers:
-
-* ``tool_output_invalid``      — ToolCall output doesn't match output_schema
-* ``tool_execution_failed``    — dispatcher raises RuntimeError
-* ``fanout_source_invalid``    — FanOut map source doesn't resolve to a list
-* ``fanin_upstream_failed``    — drain_then_fail with one sibling failing
+Covers: ``tool_output_invalid``, ``tool_execution_failed``, ``fanout_source_invalid``, ``fanin_upstream_failed``.
 """
 
 from __future__ import annotations

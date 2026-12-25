@@ -1,27 +1,13 @@
-"""_ToolDispatchBarrier: the graph surface's FIFO drain-through guarantee.
+"""``_ToolDispatchBarrier``: the graph surface's FIFO drain-through guarantee.
 
-01a0518b seam-split A-graph surface. Unlike chat/workspace (a pull-based
-async-generator chain where the consumer's translate_stream_event+append
-runs synchronously before the producer's next yield can be requested), the
-graph surface pushes events onto an UNBOUNDED asyncio.Queue: ``queue.put``
-never suspends, so a node's own task can race far ahead of the drainer
-with nothing to make it wait. The (future) seam-split dispatch needs to
-know a batch's ToolCallStart/ToolCallEnd events have actually been
-translated+appended by dispatch.py before it reads their seqs back out of
-coalesce state — this is the barrier that provides that guarantee.
+The graph surface pushes events onto an UNBOUNDED asyncio.Queue, so a node's own task can race far ahead of the drainer.
+The seam-split dispatch needs to know a batch's ToolCallStart/ToolCallEnd events have been translated+appended by
+dispatch.py before it reads their seqs back; this barrier provides that guarantee.
 
-This test drives a REAL two-worker fan-out (Begin -> planner -> FanOut(map)
--> worker -> End) through the real GraphExecutor/`_run_superstep_loop`
-machinery. One worker emits a real ToolCallStart onto the real shared
-per-superstep queue and immediately (racing) posts+awaits a
-`_ToolDispatchBarrier` on that same queue via `await_tool_dispatch_barrier`;
-the other worker runs a plain text turn concurrently, so the barrier's
-ordering guarantee is proven under genuine interleaved multi-node queue
-traffic, not a synthetic single-producer queue. The test's own consumption
-of the ToolCallStart event (standing in for dispatch.py's
-translate_stream_event + append) is deliberately delayed, so the barrier
-resolving only AFTER that delay completes is proof the mechanism enforces
-the ordering — not a timing coincidence.
+This test drives a REAL two-worker fan-out. One worker emits a real ToolCallStart onto the real shared per-superstep
+queue and immediately posts+awaits a ``_ToolDispatchBarrier`` on that same queue; the other worker runs a plain text
+turn concurrently. The test's consumption of the ToolCallStart event is delayed, so the barrier resolving only AFTER
+that delay completes proves the ordering is enforced.
 """
 
 from __future__ import annotations
@@ -295,27 +281,14 @@ async def test_barrier_waits_for_prior_event_to_drain_under_fanout() -> None:
 async def test_barrier_awaiting_node_is_cancelled_on_teardown() -> None:
     """An aborted superstep must not leave a barrier-awaiting node hanging.
 
-    If the consumer of ``invoke()`` stops draining early (breaks out of its
-    ``async for`` / closes the generator) while a node task is suspended on
-    ``await_tool_dispatch_barrier``'s future — i.e. its barrier sentinel is
-    still sitting undrained in the queue, and the drain loop never reaches
-    it — that node task must still get cancelled, not left awaiting a
-    future nothing will ever resolve.
+    If the consumer of ``invoke()`` stops draining early while a node task is suspended on
+    ``await_tool_dispatch_barrier``'s future, i.e. its barrier sentinel is still sitting undrained in the queue, that
+    node task must still get cancelled, not left awaiting a future nothing will ever resolve.
 
-    ``invoke()`` does a bare ``async for ev in self._run_superstep_loop(...):
-    yield ev`` with no explicit ``try/finally`` of its own, so closing
-    ``invoke()``'s generator does NOT synchronously close
-    ``_run_superstep_loop``'s (confirmed separately: closing an outer
-    generator that plainly ``async for``s over an inner one does not
-    synchronously run the inner one's ``finally`` — CPython drops the
-    inner generator via refcounting as part of the outer frame's teardown,
-    which schedules the inner's ``aclose()`` through the asyncgen finalizer
-    hook, i.e. on a LATER event-loop tick, not in-line). ``_run_superstep_loop``'s
-    own ``finally`` (which cancels every node task, "belt-and-braces... if
-    the caller closed the iterator early") is exactly what's expected to
-    run once that scheduled close happens — this test polls rather than
-    asserting immediately after ``aclose()`` returns, since the cancellation
-    is real but not synchronous with it.
+    ``invoke()`` does a bare ``async for`` over ``_run_superstep_loop`` with no explicit ``try/finally`` of its own, so
+    closing ``invoke()``'s generator does NOT synchronously close the inner one's ``finally``. ``_run_superstep_loop``'s
+    own ``finally`` (which cancels every node task) runs once that scheduled close happens; this test polls rather than
+    asserting immediately after ``aclose()`` returns.
     """
     llm = _RacingProbeLLM()
     graph = _two_worker_fanout_graph()

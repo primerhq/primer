@@ -1,4 +1,4 @@
-"""Phase 6 Task 6.3 — resume from a graph checkpoint.
+"""Resume from a graph checkpoint.
 
 After an operator approves a yielded ToolCall, the worker spins up a
 fresh executor and calls :meth:`resume_from_checkpoint(payload)`. The

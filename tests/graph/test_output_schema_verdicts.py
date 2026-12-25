@@ -1,4 +1,4 @@
-"""A graph node's output_schema verdicts and messages, pinned before the validation was bounded whole (Part 3 Task 109).
+"""A graph node's output_schema verdicts and messages, pinned before the validation was bounded whole.
 
 Characterization: each fixture schema and instance answers exactly the violation text (or ``None``) it did before GS-17.
 """

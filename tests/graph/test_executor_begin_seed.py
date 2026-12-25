@@ -40,7 +40,7 @@ def test_seeds_from_begin_when_present() -> None:
 
 
 def test_raises_when_multiple_begin_nodes() -> None:
-    """Spec topology rule §1.5 enforces exactly one Begin; this guard
+    """The topology rule enforces exactly one Begin; this guard
     is defence in depth in case the validator is bypassed."""
     g = Graph.model_construct(
         id="g",

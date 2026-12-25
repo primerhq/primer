@@ -1,17 +1,12 @@
-"""Concurrent graph siblings that delegate write each call row BEFORE the records of the run it started (ticket 01a11cca, the producer half).
+"""Concurrent graph siblings that delegate write each call row BEFORE the records of the run it started.
 
-``delegate_node_id`` says which node a delegated run belongs to, but both readers still need the CALL row to nest under, and the row has to be in the log first: ``_stream_agent_node``
-only ``queue.put()``s the ``ToolCallEnd`` (the queue is unbounded), the loop dispatched the tool without waiting for the drainer, and ``run_subagent``'s recorder appends straight to
-the writer. So with a REAL ``GraphExecutor`` fan-out of two workers that both call a delegating tool under raw id ``call_0`` the log read: both runs' first records, worker 0's call, the
-rest of both runs, worker 1's call. The legacy console put everything under worker 0's call and nothing under worker 1's; the timeline left the first records at the root.
+Both readers need the CALL row to nest under, and it must be in the log first. But ``_stream_agent_node`` only
+``queue.put()``s the ``ToolCallEnd``, the loop dispatched the tool without waiting for the drainer, and
+``run_subagent``'s recorder appends straight to the writer. So a fan-out of two workers calling a delegating tool under
+raw id ``call_0`` left the log with both runs' first records, then worker 0's call, then the rest.
 
-A graph node whose executor has a coalesce state bound (session dispatch binds one every turn) now awaits the dispatch barrier before the in-process tool loop too, as the claims path always
-did, so the drainer has written its calls before any tool runs. These cases drive the real executor, the real ``run_subagent``, the real ``DelegationRecorder`` and the real
-``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with the timeline reader.
-
-The same fan-out inside one or two SUBGRAPH nodes: the child executor shares the parent's coalesce state, so its agent node awaited a barrier on the CHILD's queue, which
-resolved once the child's drainer had forwarded the events to the PARENT's queue, not once session dispatch had written them. Every case below that folds a log runs at depth 0 (flat),
-1 and 2 (the number of subgraph nodes around the fan-out).
+A graph node whose executor has a coalesce state bound now awaits the dispatch barrier before the in-process tool loop,
+so the drainer has written its calls before any tool runs.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Phase 6 Task 6.2 — ToolCall yields → checkpoint + propagate YieldToWorker.
+"""ToolCall yields → checkpoint + propagate YieldToWorker.
 
 When a ToolCall node's dispatcher raises :class:`YieldToWorker` mid-graph,
 the executor must:

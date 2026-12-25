@@ -14,7 +14,7 @@ must guarantee:
 Multi-End independent-termination semantics live in
 :file:`test_multi_end_independent.py`.
 
-Phase 3's :file:`test_end_firing.py` covers ``_render_end_output`` as a
+:file:`test_end_firing.py` covers ``_render_end_output`` as a
 unit. This file is the integration variant exercising the full
 workspace executor end-to-end.
 """
@@ -111,7 +111,7 @@ async def _run_through_writer(
 async def test_empty_output_template_emits_no_payload(tmp_path: Path) -> None:
     """An End with an empty ``output_template`` still terminates the
     graph (completed) but produces no ``assistant_token`` record in
-    messages.jsonl at all. Live finding 01a064d3, ruling (c): an empty
+    messages.jsonl at all. An empty
     ASSISTANT_TOKEN was pure noise in every graph transcript (an empty
     answer bubble) - translate_stream_event's _GraphEndOutputEvent
     branch (primer/session/persistence.py) now returns None outright

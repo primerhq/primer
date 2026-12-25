@@ -1,4 +1,4 @@
-"""Spec §1.5 topology rules, split across two phases:
+"""Topology rules, split across two phases:
 
 * Persist-time (``Graph(...)`` construction) enforces *referential
   integrity* only — unique node ids, edge endpoints reference existing

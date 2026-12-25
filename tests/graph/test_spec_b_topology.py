@@ -1,4 +1,4 @@
-"""Spec B §1.3 topology rules: FanOut has no outgoing edges; FanOut spec
+"""Topology rules: FanOut has no outgoing edges; FanOut spec
 targets exist; FanOut targets are not Begin or another FanOut; map source
 not a fan-out target; FanIn >=1 incoming; reachability through FanOut
 implicit edges."""

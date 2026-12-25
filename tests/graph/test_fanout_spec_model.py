@@ -1,7 +1,7 @@
 """FanOutSpec discriminator validates per kind (broadcast/tee/map):
 each kind accepts its required fields and rejects the others.
 
-Spec B §1.1."""
+"""
 
 from __future__ import annotations
 

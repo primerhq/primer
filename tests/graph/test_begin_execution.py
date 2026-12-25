@@ -8,7 +8,7 @@ populated) or ``{{ nodes.begin.text }}`` (string / message-list input)
 to assert the materialised :class:`NodeOutput` is wired into Jinja
 context as the spec requires.
 
-Phase 3's :file:`test_begin_firing.py` already covers
+:file:`test_begin_firing.py` already covers
 ``_materialise_begin_output`` as a unit. This file is the integration
 variant: the full executor runs and we observe what the agent stub
 actually received in its prompt.

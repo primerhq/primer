@@ -51,7 +51,7 @@ class _TextDeltaExec:
 
 async def _resolve_graph(gid):
     # The resolved graph is read by run_invoke_graph for the Begin
-    # input_schema pre-check (review 2026-11-23, 7.1b) and passed through
+    # input_schema pre-check and passed through
     # to build_child_executor (a stub here): a real Graph without an
     # input_schema keeps the pre-check inert.
     from primer.model.graph import Graph, _BeginNode, _EndNode, _StaticEdge

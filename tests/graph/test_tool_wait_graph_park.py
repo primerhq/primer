@@ -1,28 +1,11 @@
-"""Graph third-list / mixed-park order tests (Phase 3 stage 7a, 01a0518b
-boundary d) - the leader-required proof that ``resume_from_checkpoint``
-drains a mixed (human-gate + tool_wait) or partial-wake (two independent
-fan-out tool_wait batches) pending set correctly, in EITHER arrival order.
+"""Graph third-list / mixed-park order tests - the proof that ``resume_from_checkpoint`` drains a mixed (human-gate +
+tool_wait) or partial-wake (two independent fan-out tool_wait batches) pending set correctly, in EITHER arrival order.
 
-Three orders, per the leader's own ruling (per-node wake keys make the
-pure graph tool_wait park inherently multi-event, so "two order tests"
-became three):
+Three orders: the tool_wait batch goes terminal before the human gate is answered; the human gate is answered before the
+tool_wait batch goes terminal; and a PURE park (no human gate) where node A's batch goes terminal while node B's is
+still mid-flight (partial wake).
 
-1. ``test_tools_finish_first_gate_survives_the_reprk`` - mixed superstep,
-   the tool_wait batch goes terminal BEFORE the human gate is answered.
-2. ``test_gate_answers_first_tool_wait_survives_the_reprk`` - same mixed
-   superstep, the human gate is answered BEFORE the tool_wait batch goes
-   terminal.
-3. ``test_node_a_before_node_b_partial_wake`` - PURE park (no human gate
-   at all), two independent fan-out-sibling nodes each raise their own
-   ``ToolWaitPark`` in the same superstep; node A's batch goes terminal
-   while node B's is still mid-flight (partial wake).
-
-Drives ``run_agent_turn`` via a direct monkeypatch keyed on the
-dispatched node's ``agent.id`` rather than standing up a full
-``_dispatch_as_claims``/tool_manager simulation - the scope under test is
-the EXECUTOR's own pending-list bookkeeping (``_pending_tool_waits`` /
-``_pending_agent_yields`` / drain-until-empty / re-park choice), not
-``_dispatch_as_claims`` itself (already covered at the agent-loop level).
+Drives ``run_agent_turn`` via a direct monkeypatch keyed on the dispatched node's ``agent.id``.
 """
 
 from __future__ import annotations
@@ -405,7 +388,7 @@ async def test_completed_sibling_is_not_re_executed_on_final_resume(
 
     B's own successor ("D") runs too: B settled beside A's park, and the
     park folds a settled sibling's successors into the checkpoint
-    (01a08016, AG-H1).
+    
     """
     call_counts: dict[str, int] = {}
     parked_once: set[str] = set()
@@ -521,7 +504,7 @@ async def test_failed_sibling_is_not_re_executed_and_stays_failed(
     assert ex._node_states["B"].status == NodeRuntimeStatus.FAILED
     assert ex._node_states["B"].error == b_error_at_park
 
-    # 01a0812c matrix item M2: the run-level verdict must survive A's own
+    # the run-level verdict must survive A's own
     # park too, not just B's per-node FAILED status - round 4's own MAJOR
     # finding was that fail_fast's run-level verdict got discarded by the
     # exact re-park exception unwind this drain took (any_failed/
@@ -567,26 +550,15 @@ def _cyclic_collision_graph() -> Graph:
 async def test_cyclic_loop_back_across_two_partial_resumes_still_dispatches(
     monkeypatch,
 ) -> None:
-    """Test matrix item 3 (verdict R3-1, the headline case): a node_id
-    (X) that legitimately ENDED in an earlier superstep of THIS SAME run
-    must still dispatch for real when it becomes ready again later - via
-    A's own resolution (A -> X, the cycle), while B's own batch is still
-    mid-flight in the SAME superstep as A.
+    """A node_id (X) that legitimately ENDED in an earlier superstep of THIS SAME run must still dispatch for real when
+    it becomes ready again later - via A's own resolution (A -> X, the cycle), while B's own batch is still mid-flight
+    in the SAME superstep as A.
 
-    Exact mechanism: superstep 3 dispatches {A, B}, both park. Resume 1
-    (A resolves) folds X into the accumulated ``ready`` via A's own
-    ``next_ready`` (A -> X) - ``ready`` becomes ``{B, X}``, persisted in
-    the repark's own checkpoint. Resume 2 (B resolves): method-entry
-    ``ready`` is this ``{B, X}``. R2-2's ``already_ended`` filter (and
-    R2-4's identical inheritance of it) computed "already ran" from
-    ``node_states[nid].status == ENDED`` alone - X's status IS ENDED at
-    this point (a REAL completion, from superstep 2, before the cycle
-    ever brought it back) - so the OLD filter wrongly deletes X, and
-    round 2's OWN ``next_ready`` (from B's edges alone) does not contain
-    X to add it back via the union. ``settled_ids`` cannot make this
-    mistake: reset at the start of EVERY superstep, X's superstep-2
-    completion is not a member of superstep 3's settled set, regardless
-    of what ``node_states`` still shows.
+    Exact mechanism: superstep 3 dispatches {A, B}, both park. Resume 1 (A resolves) folds X into the accumulated
+    ``ready`` via A's own ``next_ready``, so ``ready`` becomes ``{B, X}``, persisted in the repark's own checkpoint.
+    Resume 2 (B resolves): method-entry ``ready`` is this ``{B, X}``. The ``already_ended`` filter computed "already
+    ran" from ``node_states[nid].status == ENDED`` alone, and X's status IS ENDED at this point, a REAL completion from
+    superstep 2, so the OLD filter wrongly deletes X.
     """
     call_counts: dict[str, int] = {}
     ex = await _mk_executor_for_graph(_cyclic_collision_graph())
@@ -661,7 +633,7 @@ def _same_superstep_collision_graph() -> Graph:
     cycle-collision edge); B -> D. Unlike ``_cyclic_collision_graph``, X is
     NOT dispatched alone in its own earlier superstep - it settles in the
     SAME superstep A and B park in, which is the exact round-4 BLOCKER
-    topology (design doc §2): a per-superstep reset can't save X here
+    topology: a per-superstep reset can't save X here
     since there IS no superstep boundary between X's original settle and
     its re-admission via A's cycle edge - both happen within the same
     nominal superstep, across two separate resumes of it.
@@ -690,21 +662,14 @@ def _same_superstep_collision_graph() -> Graph:
 async def test_same_superstep_settle_survives_two_resumes_via_cycle_fold(
     monkeypatch,
 ) -> None:
-    """Test matrix item M3 - the exact round-4 BLOCKER topology (design doc
-    §2), distinct from M4's earlier-separate-superstep cyclic case: {A, B,
-    X} dispatch TOGETHER in one superstep. X completes normally (no park).
-    A parks with edge A -> X (cycles back to the SAME-superstep sibling
-    that already finished). B parks with an unrelated edge B -> D. A
-    resolves first (folding X back into self._ready_set via A's own
-    next_ready); B resolves second, with a next_ready that says nothing
-    about X at all.
+    """The exact BLOCKER topology, distinct from the earlier-separate-superstep cyclic case: {A, B, X} dispatch TOGETHER
+    in one superstep. X completes normally (no park). A parks with edge A -> X (cycles back to the SAME-superstep
+    sibling that already finished). B parks with an unrelated edge B -> D. A resolves first (folding X back into
+    self._ready_set via A's own next_ready); B resolves second, with a next_ready that says nothing about X at all.
 
-    X must survive BOTH resumes and dispatch for real - round 3's
-    ``settled_ids`` formula deleted X here specifically because it
-    subtracted from the ACCUMULATED ready set using a same-superstep
-    exclusion set that still (validly) remembered X's ORIGINAL, unrelated
-    settle; B's own, unrelated resume had no next_ready mention of X to
-    union it back in a second time.
+    X must survive BOTH resumes and dispatch for real - round 3's ``settled_ids`` formula deleted X here specifically
+    because it subtracted from the ACCUMULATED ready set using a same-superstep exclusion set that still (validly)
+    remembered X's ORIGINAL, unrelated settle.
     """
     call_counts: dict[str, int] = {}
     ex = await _mk_executor_for_graph(_same_superstep_collision_graph())
@@ -776,7 +741,7 @@ def _fail_fast_with_own_successor_graph() -> Graph:
     immediately, un-suppressed (no fan-out spec at all - an ordinary node
     failure is inherently fail-fast, no on_failure config to read). A's
     own successor C is exactly the 'more ready work' a naive resume would
-    dispatch despite the seeded failure (design doc §4b, matrix item M5).
+    dispatch despite the seeded failure.
     """
     return Graph(
         id="g-seeded-failure", description="begin -> {A,F}; A -> C",
@@ -798,23 +763,16 @@ def _fail_fast_with_own_successor_graph() -> Graph:
 async def test_seeded_failure_stops_admitting_new_work_but_lets_a_resumed_park_through(
     monkeypatch,
 ) -> None:
-    """Test matrix items M5 + M5b (design doc §4b, §7 item 2 - the single
-    highest-risk piece of this design). {A parks, F fails un-suppressed}
-    in one superstep.
+    """{A parks, F fails un-suppressed} in one superstep.
 
-    M5b first: A's FIRST park resolves into a SECOND park (a resumed
-    continuation raising a NEW park after the failure is already seeded)
-    - explicitly scoped OUT of special-casing (§4b): the re-park proceeds
-    normally, the seeded failure is picked up on the NEXT resume instead
-    of ending immediately. One needless round-trip, not a bug.
+    M5b first: A's FIRST park resolves into a SECOND park (a resumed continuation raising a NEW park after the failure
+    is already seeded) - explicitly scoped OUT of special-casing: the re-park proceeds normally, the seeded failure is
+    picked up on the NEXT resume instead of ending immediately. One needless round-trip, not a bug.
 
-    M5 second: A's SECOND park resolves and genuinely completes. The
-    drain is now fully clear, so ``_run_superstep_loop`` runs with
-    ``ended_reason_in="failed"`` already seeded - it must NOT dispatch A's
-    own successor (C) for fresh work despite C being folded into
-    self._ready_set by this same resume's edge-walk, and must still reach
-    the post-loop tail (break, not return) so ``_last_ended_reason`` and
-    the final ENDED ``_save_state`` both fire.
+    M5 second: A's SECOND park resolves and genuinely completes. The drain is now fully clear, so
+    ``_run_superstep_loop`` runs with ``ended_reason_in="failed"`` already seeded - it must NOT dispatch A's own
+    successor (C) for fresh work despite C being folded into self._ready_set by this same resume's edge-walk, and must
+    still reach the post-loop tail so ``_last_ended_reason`` and the final ENDED ``_save_state`` both fire.
     """
     call_counts: dict[str, int] = {}
     ex = await _mk_executor_for_graph(_fail_fast_with_own_successor_graph())
@@ -1018,7 +976,7 @@ async def test_multi_resume_accumulation_survives_three_separate_resumes(
 
 
 def _suppressed_fanout_plus_park_graph() -> Graph:
-    """begin -> fan(FanOut with TWO specs run concurrently, Spec B §1.1):
+    """begin -> fan(FanOut with TWO specs run concurrently):
     a broadcast(worker, count=1, on_failure="collect") AND a
     tee(park_node) - both specs' instances land in the SAME next
     superstep. worker[0] fails (suppressed by collect); park_node parks
@@ -1123,21 +1081,12 @@ async def test_suppressed_fanout_failure_does_not_seed_run_level_failure(
 async def test_ready_set_is_actually_empty_at_every_loop_tail_fold(
     monkeypatch,
 ) -> None:
-    """Pins the proof in _run_superstep_loop's own tail-fold comment
-    empirically, not just on paper: self._ready_set must be genuinely
-    EMPTY every time _compute_next_ready is called from inside
-    _run_superstep_loop's own while-loop tail - as opposed to
-    resume_from_checkpoint's OWN, separate call site to the same method,
-    which is NOT provably empty (that's exactly why THAT site uses a
-    union, not a bare assignment; see its own comment). Runs the M7
-    multi-resume, same-superstep-collision topology (three parking
-    siblings + a same-superstep collision target, the exact shape the
-    round-4 BLOCKER needed) across a full invoke() + three resumes, taps
-    _compute_next_ready, and records self._ready_set's contents at the
-    moment of every call made from _run_superstep_loop specifically
-    (distinguished from resume_from_checkpoint's own calls via the
-    immediate caller's frame) - every single one must be empty. A proof
-    sketch is a hypothesis until a test executes it; this is that test.
+    """Pins the proof in _run_superstep_loop's own tail-fold comment empirically: self._ready_set must be genuinely
+    EMPTY every time _compute_next_ready is called from inside _run_superstep_loop's own while-loop tail - as opposed to
+    resume_from_checkpoint's OWN, separate call site to the same method, which is NOT provably empty. Runs the M7
+    multi-resume, same-superstep-collision topology across a full invoke() + three resumes, taps _compute_next_ready,
+    and records self._ready_set's contents at the moment of every call made from _run_superstep_loop specifically -
+    every single one must be empty.
     """
     import sys
 

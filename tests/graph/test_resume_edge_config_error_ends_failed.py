@@ -1,10 +1,13 @@
 """An edge that cannot be evaluated after a RESUME ends the graph ``failed``, as it does in the main loop.
 
-The main loop catches the ``ConfigError`` of ``_compute_next_ready`` (a router that is not registered, one that names a node that does not exist), logs it and ends the run ``failed``. The same call in
-``resume_from_checkpoint`` caught only ``_RoutingFailed``, so the ``ConfigError`` left the method as a raw exception, the thread was never saved as ended and ``last_done_reason`` stayed ``None``. It now
-ends the run ``failed`` with no detail (like the main loop) and remembers the text of the failure for ``primer.graph.invoke_graph``, which tells the invoking agent what failed.
+The main loop catches the ``ConfigError`` of ``_compute_next_ready`` (a router that is not registered, one that names a
+node that does not exist), logs it and ends the run ``failed``. The same call in ``resume_from_checkpoint`` caught only
+``_RoutingFailed``, so the ``ConfigError`` left the method as a raw exception, the thread was never saved as ended and
+``last_done_reason`` stayed ``None``. It now ends the run ``failed`` with no detail and remembers the text of the
+failure for ``primer.graph.invoke_graph``.
 
-With real executors: a real ``GraphExecutor`` parks a ToolCall node at an approval gate and a fresh one resumes it, over a graph whose conditional edge names a router that is not registered.
+With real executors: a real ``GraphExecutor`` parks a ToolCall node at an approval gate and a fresh one resumes it, over
+a graph whose conditional edge names a router not registered.
 """
 
 from __future__ import annotations

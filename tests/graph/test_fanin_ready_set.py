@@ -1,6 +1,6 @@
 """FanIn ready-set: only fires when every incoming edge's source has
 produced a NodeOutput. For fan-out sources, expand to all synthesized
-instances. Spec B §2.2.
+instances.
 
 Builds Begin -> FanOut(broadcast worker count=3) -> FanIn -> End and asserts:
 - FanIn runs exactly once.
@@ -114,7 +114,7 @@ async def test_fanin_fires_after_all_workers_complete() -> None:
 
     # FanIn was added to next_ready exactly once, and at that moment the
     # worker aggregator already held all 3 instances. The actual FanIn
-    # dispatch / firing lands in Task 2.8 — this test only asserts the
+    # dispatch / firing lands elsewhere; this test only asserts the
     # ready-set timing.
     assert captured_fanin_visible == [3], (
         f"FanIn ready-set fired prematurely or not at all; "

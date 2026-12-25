@@ -1,11 +1,11 @@
-"""Phase 6 Task 6.4 — operator rejection / approval-timeout on resume.
+"""Operator rejection / approval-timeout on resume.
 
 When the worker resumes a graph but the operator rejected (or the
 approval timed out), the resume-path dispatcher raises
 :class:`_ToolApprovalRejected`. The graph executor:
 
 * stamps a failure NodeOutput onto ``context.nodes[node_id]`` with
-  ``ended_detail=rej.ended_detail_code`` (01a08be8: previously the
+  ``ended_detail=rej.ended_detail_code`` (previously the
   generic ``'tool_execution_failed'`` regardless of cause; now
   distinguishes a human rejection/timeout/cancellation from an actual
   tool crash)
@@ -135,16 +135,16 @@ async def test_resume_rejection_inside_fanout_collect_does_not_terminate() -> No
     """When the rejected ToolCall is inside a fan-out with on_failure='collect',
     the rejection stamps the NodeOutput but the graph keeps running.
 
-    NOTE: For Phase 6 we focus on the simpler single-ToolCall path; this
+    NOTE: this focuses on the simpler single-ToolCall path;
     test verifies the resume path's rejection branch composes naturally
-    with Phase 5's collect mode by checking that the NodeOutput is
+    with the collect mode by checking that the NodeOutput is
     stamped with the right ended_detail. The full fan-out composition
-    is exercised through Phase 5's collect tests + this test verifying
+    is exercised through the collect tests + this test verifying
     the synthetic rejection surfaces identically.
     """
     # We exercise the simpler claim: a rejection raised by the resume
     # dispatcher surfaces NodeOutput.ended_detail=rej.ended_detail_code
-    # — the same shape Phase 5's collect path expects from any
+    # the same shape the collect path expects from any
     # ended_detail-bearing node failure. This constructor doesn't pass
     # `kind`, so it resolves to the generic rejected value even though
     # the reason string below says "timed out" — kind classification

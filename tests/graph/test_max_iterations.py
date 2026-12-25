@@ -1,6 +1,6 @@
 """When ``max_iterations`` is hit, the executor ends with
 ``ended_reason='max_iterations_exceeded'`` (the value ``GraphThread`` allows and
-``primer/graph/base.py`` documents; lead ruling 4 of ticket 01a16d48), keeps
+``primer/graph/base.py`` documents), keeps
 ``ended_detail='max_iterations_exceeded'``, reports the run as failed to the
 session (``last_done_reason == "graph_failed"``) and emits a terminal
 :class:`_GraphErrorEvent`."""

@@ -1,6 +1,6 @@
 """End firing emits an ``assistant_token`` ``SessionMessageRecord``.
 
-Spec §4.4 / §2.2. The base executor emits a ``_GraphEndOutputEvent``
+The base executor emits a ``_GraphEndOutputEvent``
 immediately after End fires; the session-layer translator
 (``primer.session.persistence.translate_stream_event``) converts it
 into a ``SessionMessageRecord(kind=assistant_token, payload={text,

@@ -1,7 +1,7 @@
 """The structured answer of a round that also carried a real tool call survives a later plain-text answer (X3.5).
 
 The Anthropic adapter streams a ``response_format`` answer as the TEXT of a
-synthetic ``structured_output`` block (review 2026-11-23, 2.2, lane F). When
+synthetic ``structured_output`` block. When
 that round ALSO carries a real tool call, the turn continues; the round's
 text (the structured answer) is an assistant message in the produced history,
 and a later round that answers in plain text used to win the node output on

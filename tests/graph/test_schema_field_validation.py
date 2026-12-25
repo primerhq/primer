@@ -1,6 +1,6 @@
 """Reject malformed JSON Schema at graph save time.
 
-Spec §7.2 / Task 10.2. Fields that accept a user-supplied JSON Schema
+Fields that accept a user-supplied JSON Schema
 (``_BeginNode.input_schema``, ``_EndNode.output_schema``,
 ``_AgentNodeRef.input_schema``, ``_AgentNodeRef.response_format``) MUST
 validate the schema against the Draft 2020-12 meta-schema at construction

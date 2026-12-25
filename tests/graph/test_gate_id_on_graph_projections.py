@@ -1,11 +1,9 @@
-"""The gate id reaches every projection of a graph park a client reads (console review C-033, ticket 01a11f52-9d98).
+"""The gate id reaches every projection of a graph park a client reads.
 
-A graph park holds several gates at once, and only the first is projected onto the top-level ``yielded`` blob (the Inbox row reads nothing else). The
-per-gate lists the REST listers and the channel prompts read are ``pending_toolcalls`` / ``pending_agent_yields`` (the entries' own ``resume_metadata``)
-and ``pending_dispatch`` (the denormalised entry a channel prompt is built from). Each must carry the ``gate_id`` the gate was minted with, or a
-decision made from that projection could not name the gate it answers. These pin the three, on the real executor: the primary projection for an
-approval and for an agent-node ``ask_user``, the ``pending_dispatch`` entry for an approval and for a value-yielding tool_call (``ask_user``), and
-the snapshot that is checkpointed.
+A graph park holds several gates at once, and only the first is projected onto the top-level ``yielded`` blob. The
+per-gate lists the REST listers and the channel prompts read are ``pending_toolcalls`` / ``pending_agent_yields`` and
+``pending_dispatch``. Each must carry the ``gate_id`` the gate was minted with, or a decision made from that projection
+could not name the gate it answers. These pin the three, on the real executor.
 """
 
 from __future__ import annotations

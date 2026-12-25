@@ -1,18 +1,11 @@
-"""Unit tests for exception classes in primer/graph/_node_refs.py that
-carry their own structured terminal-state info, independent of any
-executor/graph setup.
+"""Unit tests for exception classes in primer/graph/_node_refs.py that carry their own structured terminal-state info,
+independent of any executor/graph setup.
 
-01a08be8: `_ToolApprovalRejected` used to carry only a freeform `reason`
-string - primer/graph/base.py's catch site had no way to tell a
-deliberate human rejection from an approval timeout from a cancellation,
-so all three (plus a genuine tool crash, in a different except block)
-were stamped with the same `ended_detail="tool_execution_failed"`. This
-mirrors `TurnStreamFailure.ended_detail_code` (primer/model/chat.py,
-introduced by #262 for the same class of problem: a caught exception
-resolving its own terminal-state code via a property, with a safe
-fallback, instead of the catch site hardcoding one string for every
-case) - see tests/agent/test_turn_stream_failure.py for the pattern this
-is deliberately matching.
+``_ToolApprovalRejected`` used to carry only a freeform ``reason`` string, so primer/graph/base.py's catch site could
+not tell a deliberate human rejection from an approval timeout from a cancellation, and all three (plus a genuine tool
+crash, in a different except block) were stamped with the same ``ended_detail="tool_execution_failed"``. This mirrors
+``TurnStreamFailure.ended_detail_code`` (primer/model/chat.py): a caught exception resolving its own terminal-state code
+via a property, with a safe fallback. See tests/agent/test_turn_stream_failure.py for the pattern.
 """
 
 from __future__ import annotations

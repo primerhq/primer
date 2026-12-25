@@ -1,6 +1,6 @@
 """Graph-runtime ``graph_transition`` records flow into the session log.
 
-Spec §2.6 / plan Task 3.1. The superstep loop emits a
+The superstep loop emits a
 ``_GraphTransitionEvent`` at every node ENTER (``phase='enter'``,
 ``status=None``) and EXIT (``phase='exit'``, ``status='completed'`` /
 ``'failed'``). The session-layer translator

@@ -1,6 +1,6 @@
 """Per-operator conditional-edge integration tests.
 
-Spec §3 + §7.3. Drives a small Begin -> Decider -> {End-A, End-B}
+Drives a small Begin -> Decider -> {End-A, End-B}
 graph through the full :class:`GraphExecutor` for every BranchCondition
 operator, plus the missing-path-False rule, bracket-index paths,
 AND-of-conditions, ``default_to``, and the no-match-no-default failure
@@ -224,7 +224,7 @@ async def test_missing_path_routes_via_default_to() -> None:
 @pytest.mark.asyncio
 async def test_bracket_index_path_resolves() -> None:
     """``items[2].name`` walks the bracketed index then a dotted segment
-    inside the resolved element (spec §3.2 path syntax)."""
+    inside the resolved element."""
     branches = [
         JsonPathBranch(
             conditions=[
@@ -308,7 +308,7 @@ async def test_no_match_no_default_to_emits_routing_failed() -> None:
     """When no branch matches and ``default_to`` is unset, the graph
     ends with ``ended_reason='failed'`` + ``ended_detail='routing_failed'``
     and a ``_GraphErrorEvent`` is emitted. Overlaps with
-    Phase 3 Task 3.6's coverage; reuse the pattern here to keep this
+    coverage; reuse the pattern here to keep this
     file's matrix complete."""
     # Single End topology — the no-default case can't reference end_b
     # because the topology validator would flag it unreachable.

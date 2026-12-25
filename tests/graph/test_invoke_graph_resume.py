@@ -1,4 +1,4 @@
-"""invoke_graph HITL parking + resume (Task 5 / 5.1).
+"""invoke_graph HITL parking + resume.
 
 Stub child executors (no live graph): exercise the descent of a child-graph
 park into a ``GraphFrame`` pushed onto the re-raised child yield (the worker

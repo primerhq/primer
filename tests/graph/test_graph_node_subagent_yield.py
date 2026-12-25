@@ -1,20 +1,15 @@
-"""Task 6.1 - a yield that ORIGINATES in a subagent invoked by a graph
-agent-node must park the graph session preserving the nested subagent frames,
-and resume must re-descend (continuation walk) before delivering the unwound
-result into the parked node.
+"""A yield that ORIGINATES in a subagent invoked by a graph agent-node must park the graph session preserving the nested
+subagent frames, and resume must re-descend (continuation walk) before delivering the unwound result into the parked
+node.
 
 Two layers:
 
-* DESCENT (faithful executor): a graph agent-node whose agent turn raises a
-  :class:`YieldToWorker` carrying ``.frames == [AgentFrame(subagent)]`` (exactly
-  what ``run_subagent`` produces when the subagent's ask_user yields) and
-  ``.yielded`` = the subagent's real leaf. The graph must record a
-  ``_PendingAgentYield`` that PRESERVES those frames + leaf, and the checkpoint
-  must round-trip them. The node's own ask_user park (no frames) is unchanged.
-
-* RESUME (pool branch, fakes): the worker's ``_resume_graph_engine`` nested
-  branch runs the continuation walk, then either delivers the result into the
-  node (Deliver) or re-parks the graph session (Repark).
+* DESCENT: a graph agent-node whose agent turn raises a ``YieldToWorker`` carrying ``.frames == [AgentFrame(subagent)]``
+  (what ``run_subagent`` produces when the subagent's ask_user yields) and ``.yielded`` = the subagent's real leaf. The
+  graph must record a ``_PendingAgentYield`` that PRESERVES those frames + leaf, and the checkpoint must round-trip
+  them.
+* RESUME (pool branch, fakes): the worker's ``_resume_graph_engine`` nested branch runs the continuation walk, then
+  delivers the result into the node or re-parks the graph session.
 """
 from __future__ import annotations
 

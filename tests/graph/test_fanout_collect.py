@@ -162,7 +162,7 @@ async def test_collect_stamps_node_error_and_lets_fanin_branch() -> None:
 @pytest.mark.asyncio
 async def test_collect_stamps_node_output_error_field() -> None:
     """The failed worker's NodeOutput in context.nodes carries both
-    ``error`` and ``ended_detail`` (Spec B §2.5 NodeOutput.error path).
+    ``error`` and ``ended_detail`` (NodeOutput.error path).
     """
     graph = Graph.model_construct(
         id="g-collect-stamp",

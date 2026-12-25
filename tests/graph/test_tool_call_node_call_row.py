@@ -1,14 +1,12 @@
-"""A graph ToolCall node's call is a transcript row, and the run it delegates to nests under it (ticket 01a11faa, found in the #659 review ruling).
+"""A graph ToolCall node's call is a transcript row, and the run it delegates to nests under it.
 
-A ToolCall node dispatches its tool through the executor's ``_dispatch_toolcall`` with a call id the dispatcher mints (a fresh uuid) and no event of its own: no ``tool_call`` row, no ``tool_result`` row, and the
-graph-node identity (``delegate_node_id``) is only published for agent and subgraph nodes. So a ToolCall node whose tool delegates (``system__invoke_agent`` and the like) left the delegated run's records at the root
-of the console and of the timeline, with no call to hang under, in a graph whose agent nodes nest correctly.
+A ToolCall node dispatches its tool through the executor's ``_dispatch_toolcall`` with a call id the dispatcher mints
+and no event of its own. So a ToolCall node whose tool delegates left the delegated run's records at the root of the
+console and of the timeline, with no call to hang under.
 
-The node now mints the call id itself, writes the call row (``ToolCallStart`` + ``ToolCallEnd`` under the node's id) and waits for the drainer to have written it before the tool runs (the barrier an agent node's
-loop awaits too), hands the id to the dispatcher so the manager's ``ToolCallPart`` carries it, publishes which node the dispatch belongs to for the delegation recorder, and writes the result row when the tool answers.
-
-These cases drive the real ``WorkspaceGraphExecutor`` (its own ``_dispatch_toolcall`` builds the ``ToolCallPart``), a manager that runs the real ``run_subagent`` under the id of the call it was handed (what the
-``system__invoke_agent`` tool does), the real ``DelegationRecorder`` and the real ``translate_stream_event`` the way ``dispatch.py`` wires them, and fold the log with the timeline reader.
+The node now mints the call id itself, writes the call row and waits for the drainer to have written it before the tool
+runs, hands the id to the dispatcher, publishes which node the dispatch belongs to for the delegation recorder, and
+writes the result row when the tool answers.
 """
 
 from __future__ import annotations
