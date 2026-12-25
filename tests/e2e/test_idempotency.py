@@ -24,7 +24,7 @@ from tests._support.e2e_bodies import anthropic_provider_body as _llm_body
 async def test_t0218_drain_third_call_does_not_toggle_state(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0218 — Distinct from T0028's two-call idempotency. After the
+    """Distinct from T0028's two-call idempotency. After the
     second drain leaves status=draining, a THIRD drain must still
     return 204 AND the worker row's identifying fields (id, host, pid)
     must remain stable across the call — no field toggling.
@@ -79,7 +79,7 @@ async def test_t0218_drain_third_call_does_not_toggle_state(
 async def test_t0307_worker_capacity_started_at_stable_across_drain(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0307 — Extends T0218 to cover the `capacity` and `started_at`
+    """Extends T0218 to cover the `capacity` and `started_at`
     fields specifically. After a drain, these worker-identity fields
     must remain unchanged.
     """
@@ -122,7 +122,7 @@ async def test_t0307_worker_capacity_started_at_stable_across_drain(
 async def test_t0250_concurrent_invalidate_calls_all_204(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0250 — Five parallel POSTs to /v1/llm_providers/{id}/invalidate.
+    """Five parallel POSTs to /v1/llm_providers/{id}/invalidate.
     Every response must be 204 (no race-induced 5xx); the row body
     after the burst is unchanged from before. Stress-tests the
     invalidate path's concurrency safety beyond T0026's two-call
@@ -165,7 +165,7 @@ async def test_t0250_concurrent_invalidate_calls_all_204(
 async def test_t0364_concurrent_invalidate_and_delete_same_provider(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0364 — Race POST /invalidate + DELETE on the same LLMProvider
+    """Race POST /invalidate + DELETE on the same LLMProvider
     id concurrently. The invalidate is unconditional (T0187 — silent
     204 even on missing rows), so it succeeds regardless. The DELETE
     succeeds (204) the first time. Both must produce clean envelopes;
@@ -196,7 +196,7 @@ async def test_t0364_concurrent_invalidate_and_delete_same_provider(
 async def test_t0365_concurrent_find_calls_return_identical_item_sets(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0365 — Six parallel POST /v1/toolsets/find calls with the
+    """Six parallel POST /v1/toolsets/find calls with the
     SAME body must all return the EXACT same set of ids. Pins
     determinism on a quiet table — no race-induced drift.
     """
@@ -257,7 +257,7 @@ async def test_t0365_concurrent_find_calls_return_identical_item_sets(
 async def test_t0278_put_with_body_omitting_id_uses_path_id(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0278 — PUT existing LLMProvider with a body that has NO `id`
+    """PUT existing LLMProvider with a body that has NO `id`
     field. The handler must implicit-fill the path id (no 422 for
     "missing required field"); subsequent GET returns the row with
     the path id preserved.
@@ -297,7 +297,7 @@ async def test_t0278_put_with_body_omitting_id_uses_path_id(
 async def test_t0266_parallel_puts_same_row_one_body_wins(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0266 — Two parallel PUTs to the same LLMProvider row with
+    """Two parallel PUTs to the same LLMProvider row with
     DIFFERENT bodies. Both must return 2xx (or one wins and the other
     409 — both are documented); the GET after the race returns one of
     the two bodies (no row corruption); never /errors/internal.
@@ -357,7 +357,7 @@ async def test_t0266_parallel_puts_same_row_one_body_wins(
 async def test_t0104_parallel_get_and_delete_no_internal_error(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0104 — race a GET and a DELETE on the same toolset row. The
+    """Race a GET and a DELETE on the same toolset row. The
     GET races against the DELETE in either order; both possibilities
     must surface as clean responses (200 if GET wins the read, 404
     if DELETE happened first), with no `/errors/internal` leak.
@@ -415,7 +415,7 @@ async def test_t0104_parallel_get_and_delete_no_internal_error(
 async def test_t0099_worker_drain_nonexistent_id_is_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0099 — `POST /v1/workers/<bogus>/drain` must NOT 500.
+    """`POST /v1/workers/<bogus>/drain` must NOT 500.
 
     The handler delegates to `Scheduler.drain_worker(worker_id)`. The
     worker doesn't exist, so the delegate may raise NotFoundError (→
@@ -454,7 +454,7 @@ async def test_t0099_worker_drain_nonexistent_id_is_clean(
 async def test_t0636_concurrent_drain_calls_idempotent(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0636 — Sister of T0218 (sequential drain idempotency) and
+    """Sister of T0218 (sequential drain idempotency) and
     T0307 (field stability across drain). Race two concurrent
     POST /v1/workers/{id}/drain calls. Both must return 204; the
     worker row's status remains "draining"; identity fields
@@ -522,7 +522,7 @@ async def test_t0636_concurrent_drain_calls_idempotent(
 async def test_t0682_worker_drain_missing_id_rfc7807_envelope_instance_echo(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0682 — Tightens T0099 (clean-4xx pin) to assert the §3
+    """Tightens T0099 (clean-4xx pin) to assert the §3
     RFC 7807 envelope shape on the 4xx path. Specifically: when the
     handler returns 4xx (i.e. not the 204 no-op branch), the envelope
     must include the documented ``instance`` field echoing the full

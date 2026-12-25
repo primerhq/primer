@@ -4,7 +4,7 @@ Direction A (Primer as MCP client): mount the in-repo stdio/http fixture
 servers as toolsets, select tools, call one end to end, and confirm failure
 isolation. Direction B (Primer as server): the /v1/mcp exposure allowlist,
 system-only floor, and disable. The external-client list/invoke (MCP-07/08)
-and endpoint auth (MCP-10) need an MCP client speaking to /v1/mcp.
+and endpoint auth need an MCP client speaking to /v1/mcp.
 
 The external-MCP variants (``*_external_*``) drive the SAME journeys against a
 REAL third-party MCP server, ``open-websearch`` (https://github.com/aas-ee/open-websearch),
@@ -242,7 +242,7 @@ async def test_call_mounted_mcp_tool_end_to_end(
     registry, base_url = mock_llm
     sc = f"scripted:mcp04-{unique_suffix}"
     marker = str(tmp_path / "mcp_marker.txt")
-    # MCP-03: scope the agent to exactly one tool from the mounted server.
+    # Scope the agent to exactly one tool from the mounted server.
     agent = await make_scripted_agent(
         authed_client, registry, base_url, suffix=unique_suffix, scenario=sc,
         tools=[f"{tid}__bump"],

@@ -1,4 +1,4 @@
-"""SMK workspace tests (Phase 2): file CRUD, mkdir, recursive delete, reserved
+"""SMK workspace tests: file CRUD, mkdir, recursive delete, reserved
 trees, download, git log, rename, pause/resume, diagnostic, and (via scripted
 agents) tool dispatch + two-agent collaboration.
 

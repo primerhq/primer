@@ -2,7 +2,7 @@
 
 LEAD-SCHEDULED: never run locally (AGENTS.md section 5); the implementer only collects and lints this file.
 
-The canvas toolset is on by default now that the canvas panel ships (S8), so an agent can draw it. Two journeys grant an agent the canvas
+The canvas toolset is on by default now that the canvas panel ships, so an agent can draw it. Two journeys grant an agent the canvas
 tools and drive a full turn: the agent applies a drawing and reads the user's value back, and the agent parks on ``canvas_wait`` for a
 matching click. The others draw as an operator (``POST .../canvas/ops``) and click as a person (``POST .../canvas/events``): the agent
 needs no canvas tool to be woken by a click.

@@ -1,4 +1,4 @@
-"""Journey: switching which agent runs a session (S1 P3 Task 18).
+"""Journey: switching which agent runs a session.
 
 Ported from tests/e2e/test_chat_agent_switch_journey.py. The shape
 carries over, but the meaning is stronger: on chats the agent was a

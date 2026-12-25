@@ -146,8 +146,8 @@ async def test_selecting_the_store_already_active_again_succeeds(world) -> None:
 
 @pytest.mark.parametrize("first_selection", [True, False], ids=["no-row-yet", "row-exists"])
 async def test_a_selection_of_the_same_store_written_during_the_probe_is_success(world, first_selection) -> None:
-    """Someone selected the very store this call selects while it was probing: no race was lost, the store asked for is the active one
-    . It used to answer 409."""
+    """Someone selected the very store this call selects while it was probing: no race was lost, the store asked for is the active one.
+    It used to answer 409."""
     sp, _, _ = world
     if not first_selection:
         await sp.get_storage(ArtifactStorageProvider).create(ArtifactStorageProvider(id="db-3", provider="db"))

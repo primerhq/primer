@@ -10,7 +10,7 @@ WHAT BOOTSTRAP MEANS NOW. S2 redefined it: it enables semantic search
 on the `system` collection, which startup regenerates from live state.
 It no longer builds the four `_internal_*` namespaces, and the CDC
 ingest worker that used to keep them current is no longer started. The
-per-entity routes (POST /v1/agents/search and friends) were deleted (D18);
+per-entity routes (POST /v1/agents/search and friends) were deleted;
 these tests read the system collection's search state instead.
 
 The eighteen CDC-to-search tests that lived here went with that: they
@@ -156,7 +156,7 @@ async def _wait_for_system_page(
 
 
 async def _assert_no_system_page(client: httpx.AsyncClient, path: str, *, settle_s: float = 7.0) -> None:
-    """The page does NOT appear while its entity is private: the live map lists only public rows (access-control P3).
+    """The page does NOT appear while its entity is private: the live map lists only public rows.
 
     Waits longer than the dispatcher's poll interval (5s), so a convergence that was going to write the page has had its chance.
     """
@@ -210,7 +210,7 @@ async def _drain_inflight_bootstrap(client: httpx.AsyncClient):
 async def test_t0053_config_delete_deactivates_subsystem(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0053 — full lifecycle: PUT config → bootstrap → DELETE config →
+    """Full lifecycle: PUT config → bootstrap → DELETE config →
     search on the system collection is off again."""
     embedder_id = f"emb-t0053-{unique_suffix}"
     ssp_id = f"ssp-t0053-{unique_suffix}"
@@ -285,7 +285,7 @@ async def bootstrapped_subsystem(
     `huggingface` extra installed means a real bootstrap attempt fails
     and skips here on nearly every call in this environment).
 
-    Structural fix for a real bug (2026-09-10): the previous shape had
+    Structural fix for a real bug: the previous shape had
     9 call sites doing
         await _bootstrap_subsystem(...)
         config_created = True
@@ -334,7 +334,7 @@ async def bootstrapped_subsystem(
 async def test_bootstrapped_subsystem_deactivates_even_when_wait_bootstrap_skips(
     client: httpx.AsyncClient, unique_suffix: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regression guard (2026-09-10) for the actual bug this file had:
+    """Regression guard for the actual bug this file had:
     9 call sites used to do
         await _bootstrap_subsystem(...)
         config_created = True
@@ -432,8 +432,8 @@ def _graph_body(entity_id: str, *, agent_id: str, description: str) -> dict:
 async def test_t0167_bootstrap_is_idempotent(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0167 — POST /v1/internal_collections/bootstrap a second time
-    after the first succeeds is idempotent (spec §11). Bootstrap runs
+    """POST /v1/internal_collections/bootstrap a second time
+    after the first succeeds is idempotent. Bootstrap runs
     inline, so the second call returns 200 with its own outcome rather
     than racing the first. The system collection's search stays
     enabled afterwards.
@@ -481,7 +481,7 @@ async def test_t0167_bootstrap_is_idempotent(
 async def test_t0168_put_config_with_missing_embedder_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0168 — PUT /v1/internal_collections/config referencing an
+    """PUT /v1/internal_collections/config referencing an
     embedding_provider_id that doesn't exist but a valid SSP. Mirrors
     T0068's permissive referential-integrity contract (rows are
     persisted; orphan surfaces at use-time): the API may either reject
@@ -542,7 +542,7 @@ async def test_t0168_put_config_with_missing_embedder_clean_envelope(
 async def test_t0169_put_config_reconfigure_embedder_works(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0169 — PUT /v1/internal_collections/config is an upsert before
+    """PUT /v1/internal_collections/config is an upsert before
     bootstrap (no activated_at). After the subsystem activates via
     bootstrap, vector-space-defining fields (embedding_provider_id,
     embedding_model, search_provider_id) are frozen: a second PUT
@@ -608,7 +608,7 @@ async def test_t0169_put_config_reconfigure_embedder_works(
 async def test_t0203_bootstrap_on_empty_db_returns_sane_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0203 — Bootstrap on a freshly-activated subsystem against a DB
+    """Bootstrap on a freshly-activated subsystem against a DB
     with zero agents/graphs/collections. Built-in tools (e.g. _system,
     _workspaces) are present but no user entities exist. Bootstrap must
     complete cleanly without error and return a sane envelope.
@@ -661,7 +661,7 @@ async def test_t0203_bootstrap_on_empty_db_returns_sane_envelope(
 async def test_t0224_bootstrap_envelope_counts_shape(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0224 — Spec §11 documents bootstrap as "Returns counts". This
+    """Spec §11 documents bootstrap as "Returns counts". This
     test pins the envelope shape: after seeding one Agent and one
     Graph, calling bootstrap must return a dict whose values include
     integers (the per-entity-type counts). T0167 only verified
@@ -750,7 +750,7 @@ async def test_t0224_bootstrap_envelope_counts_shape(
 async def test_t0225_get_config_after_put_echoes_written_values(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0225 — After PUT /v1/internal_collections/config, GET on the
+    """After PUT /v1/internal_collections/config, GET on the
     same endpoint must echo the written embedding_provider_id and
     embedding_model. Round-trip pin for the subsystem config row.
 
@@ -806,7 +806,7 @@ async def test_t0225_get_config_after_put_echoes_written_values(
 async def test_t0243_bootstrap_counts_reflect_seeded_entities(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0243 — Seed 3 agents + 2 graphs + 1 collection BEFORE bootstrap.
+    """Seed 3 agents + 2 graphs + 1 collection BEFORE bootstrap.
 
     The indexed count must cover at least the seeded entities. Each one
     becomes a document in the system collection, which also holds the
@@ -911,7 +911,7 @@ async def test_t0243_bootstrap_counts_reflect_seeded_entities(
 async def test_t0269_ic_config_put_with_empty_collections_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0269 — Spec §11 mentioned `collections=[...]` as a body field
+    """Spec §11 mentioned `collections=[...]` as a body field
     on PUT /v1/internal_collections/config. The actual model
     (primer/model/internal.py) does not have a `collections` field,
     so passing `collections=[]` should be silently ignored by Pydantic
@@ -970,7 +970,7 @@ async def test_t0269_ic_config_put_with_empty_collections_list(
 async def test_t0277_concurrent_bootstraps_during_fresh_put_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0277 — PUT config and fire two concurrent bootstrap POSTs
+    """PUT config and fire two concurrent bootstrap POSTs
     immediately after. Each POST must return a clean envelope (200 or
     a documented 4xx); never 5xx /errors/internal. After the dust
     settles, the subsystem must be active (search on the system collection enabled).
@@ -1040,7 +1040,7 @@ async def test_t0277_concurrent_bootstraps_during_fresh_put_clean_envelope(
 async def test_t0286_get_config_collections_field_round_trip(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0286 — Subsystem config introspection: pin GET response shape
+    """Subsystem config introspection: pin GET response shape
     after PUT with an explicit `collections` field. The actual model
     (primer/model/internal.py) does NOT define a `collections` field,
     so it's silently ignored on PUT (T0269 confirmed) and absent on
@@ -1117,7 +1117,7 @@ async def test_t0286_get_config_collections_field_round_trip(
 async def test_t0349_ic_config_get_after_delete_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0349 — Subsystem config lifecycle: PUT→GET(200)→DELETE(204)→
+    """Subsystem config lifecycle: PUT→GET(200)→DELETE(204)→
     GET(404). Mirror of T0020 (404 on fresh DB) from a different
     angle: the post-delete state is also 404 even though the row
     once existed.
@@ -1168,7 +1168,7 @@ async def test_t0349_ic_config_get_after_delete_returns_404(
 async def test_t0350_bootstrap_before_put_envelope_shape(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0350 — Extends T0021 (which only pins the slug). Pin the
+    """Extends T0021 (which only pins the slug). Pin the
     full RFC 7807 envelope shape on the bootstrap-without-config
     response: type/title/status/detail/instance all present and
     consistent.
@@ -1200,7 +1200,7 @@ async def test_t0350_bootstrap_before_put_envelope_shape(
 async def test_t0411_concurrent_bootstrap_and_delete_config_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0411 — Race a POST /bootstrap against a DELETE /config on the
+    """Race a POST /bootstrap against a DELETE /config on the
     internal-collections subsystem. Pin: both calls return 2xx/4xx
     (no 5xx, no `/errors/internal`). The system collection's search
     converges to a deterministic state: off (DELETE won, or bootstrap
@@ -1281,7 +1281,7 @@ async def test_t0411_concurrent_bootstrap_and_delete_config_clean(
 async def test_t0412_cdc_burst_create_with_concurrent_delete_config_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0412 — After bootstrap, fire 5 agent CREATEs concurrently with
+    """After bootstrap, fire 5 agent CREATEs concurrently with
     a DELETE config. Pin: subsystem ends up cleanly inactive
     (system-collection search off), every call returns 2xx/4xx (no /errors/internal),
     and no leftover ingestion task crashes the worker pool.
@@ -1393,7 +1393,7 @@ async def test_t0412_cdc_burst_create_with_concurrent_delete_config_clean(
 async def test_t0442_burst_put_config_converges_last_write_wins(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0442 — Fire 10 concurrent PUTs against
+    """Fire 10 concurrent PUTs against
     /v1/internal_collections/config with the SAME embedder_id (so
     each call is independently valid). Pin: every call returns
     < 500 with no /errors/internal; the subsequent GET reflects
@@ -1469,7 +1469,7 @@ async def test_t0442_burst_put_config_converges_last_write_wins(
 async def test_t0443_rapid_deactivate_reactivate_cycles_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0443 — T0091 covers a single deactivate→reactivate happy
+    """T0091 covers a single deactivate→reactivate happy
     path with one agent involved. T0443 stresses RESOURCE leakage
     by running 3 rapid cycles back-to-back with no agents created
     between them: PUT config → bootstrap → system search on → DELETE
@@ -1545,7 +1545,7 @@ async def test_t0443_rapid_deactivate_reactivate_cycles_clean(
 async def test_t0487_config_swap_reactivation_uses_latest_embedder(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0487 — Sibling of T0091/T0443 with one new variable: the
+    """Sibling of T0091/T0443 with one new variable: the
     re-PUT swaps `embedding_provider_id` to a DIFFERENT row.
     Pin: final GET /config reflects the second embedder; an agent
     created post-cycle is searchable (proves the CDC subsystem
@@ -1655,7 +1655,7 @@ async def test_t0487_config_swap_reactivation_uses_latest_embedder(
 async def test_t0488_agents_concurrent_with_in_flight_bootstrap_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0488 — Sibling of T0411 (bootstrap × delete-config) and T0412
+    """Sibling of T0411 (bootstrap × delete-config) and T0412
     (burst-create + delete-config). T0488 races 5 agent CREATEs
     against an IN-FLIGHT bootstrap (no pre-wait — the bootstrap
     starts at the same instant as the POSTs). Pin: every call clean
@@ -1775,7 +1775,7 @@ async def test_t0488_agents_concurrent_with_in_flight_bootstrap_clean(
 async def test_t0501_bootstrap_without_config_envelope_deterministic(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0501 — Sibling of T0021 (bootstrap-no-config returns 404).
+    """Sibling of T0021 (bootstrap-no-config returns 404).
     T0021 only checked the first call. T0501 sharpens by pinning:
 
       1. Two consecutive no-config bootstrap calls return identical
@@ -1825,7 +1825,7 @@ async def test_t0501_bootstrap_without_config_envelope_deterministic(
 async def test_t0502_three_consecutive_bootstraps_identical_shape(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0502 — T0167 covers the second bootstrap returning 200
+    """T0167 covers the second bootstrap returning 200
     cleanly; T0502 extends to a third call AND pins the envelope
     SHAPE is identical across all three (same set of top-level
     keys; values may differ if the orchestrator reports per-call
@@ -1904,7 +1904,7 @@ async def test_t0502_three_consecutive_bootstraps_identical_shape(
 async def test_t0554_post_collection_then_collections_search_reflects_cdc(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0554 — Reframed from the original "put_document into a
+    """Reframed from the original "put_document into a
     collection then search reflects" — that path requires the
     SearchService pipeline which is not yet wired (T0019 / T0034
     show only the entity-row-search path is live).
@@ -2011,7 +2011,7 @@ async def test_t0554_post_collection_then_collections_search_reflects_cdc(
 async def test_t0601_ic_bootstrap_racing_5_agent_deletes_clean_envelopes(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0601 — Race POST /bootstrap against 5 concurrent agent DELETEs.
+    """Race POST /bootstrap against 5 concurrent agent DELETEs.
     Bootstrap must return 200 or 4xx (never 5xx); each DELETE must
     return 204 or 404; the system collection's search ends in a clean
     state; never /errors/internal across the storm.
@@ -2154,7 +2154,7 @@ async def test_t0601_ic_bootstrap_racing_5_agent_deletes_clean_envelopes(
 async def test_t0602_ic_re_bootstrap_cycle_clean_envelopes(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0602 — Run the lifecycle DELETE config → PUT same config →
+    """Run the lifecycle DELETE config → PUT same config →
     bootstrap repeatedly. Each cycle ends with search enabled on the
     system collection; never /errors/internal.
 

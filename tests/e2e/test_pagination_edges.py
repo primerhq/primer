@@ -35,7 +35,7 @@ async def _delete_toolsets(client: httpx.AsyncClient, ids: list[str]) -> None:
 async def test_t0012_pagination_limit_plus_one_spans_pages(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0012 — create 6 items; with limit=5 the offset=5 page returns the 6th."""
+    """Create 6 items; with limit=5 the offset=5 page returns the 6th."""
     prefix = f"ts-t0012-{unique_suffix}"
     ids = await _seed_toolsets(client, prefix, 6)
     try:
@@ -67,7 +67,7 @@ async def test_t0012_pagination_limit_plus_one_spans_pages(
 async def test_t0118_pagination_total_stable_across_pages(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0118 — walking 7 seeded items in chunks of 3 (offsets 0/3/6),
+    """Walking 7 seeded items in chunks of 3 (offsets 0/3/6),
     every page must report `total=7`. Catches any total-recomputation
     drift between pages, e.g. if the count query were to ignore the
     predicate filter while the items query honoured it.
@@ -108,7 +108,7 @@ async def test_t0118_pagination_total_stable_across_pages(
 async def test_t0077_pagination_offset_above_total_returns_empty(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0077 — when `offset` exceeds `total`, the response is a normal
+    """When `offset` exceeds `total`, the response is a normal
     OffsetPageResponse with `items=[]`, `length=0`, but `total`
     reflects the true row count.
 
@@ -143,7 +143,7 @@ async def test_t0077_pagination_offset_above_total_returns_empty(
 async def test_t0013_pagination_limit_out_of_range_rejected(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0013 — limit=500 (above the documented 1..200 cap) yields 422."""
+    """limit=500 (above the documented 1..200 cap) yields 422."""
     resp = await client.get("/v1/toolsets?limit=500&offset=0")
     assert resp.status_code == 422, resp.text
     body = resp.json()
@@ -160,7 +160,7 @@ async def test_t0013_pagination_limit_out_of_range_rejected(
 async def test_t0195_pagination_limit_one_walks_full_set_once(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0195 — Seed N=5 rows with a shared prefix, walk the pages with
+    """Seed N=5 rows with a shared prefix, walk the pages with
     `limit=1` using offset pagination scoped to the prefix via POST
     /find. Each seeded id must appear exactly once across the walk;
     the page count equals N (since limit=1).
@@ -212,7 +212,7 @@ async def test_t0195_pagination_limit_one_walks_full_set_once(
 async def test_t0214_pagination_limit_at_documented_boundary(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0214 — Spec §4 says `limit` is bounded `1..200`. T0013 covers
+    """Spec §4 says `limit` is bounded `1..200`. T0013 covers
     far-out values (limit=500). This pins the off-by-one boundary:
     limit=200 must succeed, limit=201 must reject as 422
     /errors/validation-error.
@@ -241,7 +241,7 @@ async def test_t0214_pagination_limit_at_documented_boundary(
 async def test_t0300_pagination_limit_zero_rejected_422(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0300 — Spec §4 says `limit` is bounded `1..200`. T0214 covered
+    """Spec §4 says `limit` is bounded `1..200`. T0214 covered
     the upper bound (limit=200/201). This pins the lower bound:
     limit=0 must be rejected with 422 /errors/validation-error.
     """
@@ -261,7 +261,7 @@ async def test_t0300_pagination_limit_zero_rejected_422(
 async def test_t0362_offset_page_total_is_non_null_int_for_crud_entities(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0362 — Spec §4 says the cheap-count backend MAY return None
+    """Spec §4 says the cheap-count backend MAY return None
     for `total` if it can't supply a count cheaply. Pin that the
     standard CRUD entities (Toolset, LLMProvider) DO return a real
     int total in the offset envelope (the Postgres backend is
@@ -291,7 +291,7 @@ async def test_t0362_offset_page_total_is_non_null_int_for_crud_entities(
 async def test_t0363_offset_page_length_equals_items_count_on_partial_page(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0363 — Stricter than T0118 (total stability). Pin that
+    """Stricter than T0118 (total stability). Pin that
     `length` exactly mirrors `len(items)` even on a partial last
     page (where length < the requested limit).
 
@@ -333,7 +333,7 @@ async def test_t0363_offset_page_length_equals_items_count_on_partial_page(
 async def test_t0385_pagination_total_reflects_filtered_set(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0385 — POST /find with a LIKE predicate must report `total`
+    """POST /find with a LIKE predicate must report `total`
     equal to the count of MATCHING rows, not the whole table size.
     Seed N matching rows + M unrelated rows; total should be N.
     """
@@ -377,7 +377,7 @@ async def test_t0385_pagination_total_reflects_filtered_set(
 async def test_t0386_cursor_response_omits_total_offset_includes_it(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0386 — Pin runtime: the same predicate evaluated with cursor
+    """Pin runtime: the same predicate evaluated with cursor
     pagination must NOT carry `total` (per spec §4 CursorPageResponse
     shape; corrected in T0255), while offset pagination MUST carry it.
     """
@@ -422,7 +422,7 @@ async def test_t0386_cursor_response_omits_total_offset_includes_it(
 async def test_t0456_find_with_excessive_length_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0456 — Per primer/model/storage.py:237/261, OffsetPage.length
+    """Per primer/model/storage.py:237/261, OffsetPage.length
     and CursorPage.length both have `ge=1` but NO upper bound on the
     model. T0214 confirmed the GET list endpoints enforce the
     documented max=200 via 422; the find POST endpoints accept the
@@ -483,7 +483,7 @@ async def test_t0456_find_with_excessive_length_clean_envelope(
 async def test_t0416_cursor_pagination_length_at_documented_boundary(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0416 — Spec §4 caps page length at 200. T0214 pinned the
+    """Spec §4 caps page length at 200. T0214 pinned the
     offset-mode boundary (limit=200/201). T0416 pins the cursor-mode
     boundary on the same boundary value via /find body (length=200
     succeeds; length=201 rejected 422 /errors/validation-error).

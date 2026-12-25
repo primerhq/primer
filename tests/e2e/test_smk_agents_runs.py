@@ -1,4 +1,4 @@
-"""SMK agent run-based tests (Phase 1), driven by the scripted mock LLM.
+"""SMK agent run-based tests, driven by the scripted mock LLM.
 
 Covers AGT-02, AGT-03, AGT-06, AGT-08. The reply text lives in the session's
 messages.jsonl (read over the session WS); these tests assert on the turn-log

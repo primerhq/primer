@@ -1,4 +1,4 @@
-"""SMK foundation tests (Phase 2): health, auth, tokens, errors, bug capture.
+"""SMK foundation tests: health, auth, tokens, errors, bug capture.
 
 FND-02 (fresh-bootstrap seeding) and FND-08 (restart persistence) need a
 bootstrap-on / bringup server; they skip on the hermetic sqlite server.

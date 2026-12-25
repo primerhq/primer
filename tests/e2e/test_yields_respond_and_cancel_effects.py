@@ -286,7 +286,7 @@ async def _seed_ladder(
 async def test_t0780_ask_user_respond_404_when_parked_on_sleep(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0780 — POST /v1/sessions/{id}/ask_user/respond on a session
+    """POST /v1/sessions/{id}/ask_user/respond on a session
     parked on a NON-ask_user tool (sleep) must return 404; the row
     stays parked. Mirror of T0759 for the GET, defending the respond
     endpoint's tool-name guard.
@@ -326,7 +326,7 @@ async def test_t0780_ask_user_respond_404_when_parked_on_sleep(
 async def test_t0782_ask_user_respond_422_when_response_violates_schema(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0782 — When the parked yield supplied a JSON Schema in
+    """When the parked yield supplied a JSON Schema in
     resume_metadata.response_schema, the respond endpoint validates
     the inbound response server-side. A schema-violating body
     returns 422 /errors/validation-error, NOT /errors/internal,
@@ -379,7 +379,7 @@ async def test_t0782_ask_user_respond_422_when_response_violates_schema(
 async def test_t0783_ask_user_respond_flips_to_resumable_and_stamps_payload(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0783 — POST /v1/sessions/{id}/ask_user/respond on a valid
+    """POST /v1/sessions/{id}/ask_user/respond on a valid
     parked session must:
 
     * return 202 Accepted
@@ -441,7 +441,7 @@ async def test_t0783_ask_user_respond_flips_to_resumable_and_stamps_payload(
 async def test_t0784_cancel_yielded_tool_publishes_cancelled_marker(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0784 — POST /v1/sessions/{id}/yields/{tcid}/cancel on a
+    """POST /v1/sessions/{id}/yields/{tcid}/cancel on a
     valid parked session publishes a YieldCancelled marker payload
     onto the event bus. The listener flips parked_status to
     'resumable' and stamps resume_event_payload with the

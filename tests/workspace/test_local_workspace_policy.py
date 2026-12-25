@@ -154,8 +154,7 @@ class _Storage:
         return SimpleNamespace(items=[])
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
-        """The storage contract's guarded field write, with the reference semantics: a destroy marks the row ``terminating`` with one
-        ."""
+        """The storage contract's guarded field write, with the reference semantics: a destroy marks the row ``terminating`` with it."""
         from primer.model.except_ import NotFoundError
         from tests.storage._patch_reference import patch_model
 

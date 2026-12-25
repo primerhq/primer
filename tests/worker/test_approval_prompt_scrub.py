@@ -1,8 +1,8 @@
 """A channel approval prompt draws only the arguments the approval allowlist names.
 
 The PromptEnvelope the post-park channel dispatch posts carries the SCRUBBED arguments: the stamped
-allowlist (``resume_metadata["preview"]``), else the default rule for an unstamped park
-. A value the allowlist withholds must not reach the chat platform, in the structured ``tool_args``
+allowlist (``resume_metadata["preview"]``), else the default rule for an unstamped park.
+A value the allowlist withholds must not reach the chat platform, in the structured ``tool_args``
 or in the ``prompt`` text (which Slack posts as the fallback notification and Telegram posts when the
 tool name is absent). The decision round-trip reads the original arguments from the park, never from
 what was posted, so the scrubbing changes nothing downstream.

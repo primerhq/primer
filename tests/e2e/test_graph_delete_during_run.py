@@ -62,7 +62,7 @@ async def _seed_agent(
 async def test_t0737_delete_graph_during_running_graph_session(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0737 — Race a ``DELETE /v1/graphs/{gid}`` against worker-pool
+    """Race a ``DELETE /v1/graphs/{gid}`` against worker-pool
     dispatch of a graph-bound session with ``auto_start=true``. The
     contract guards the documented destructive-signal-during-execute
     invariant: clean envelopes throughout, even when the executor is

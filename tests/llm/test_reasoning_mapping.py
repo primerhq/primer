@@ -432,8 +432,8 @@ class TestCustom:
 
 
 class TestStrata:
-    """Strata, a flavor of both OpenAI wires: its own levels, none a true off
-    . xhigh and max are not verified there: both send what
+    """Strata, a flavor of both OpenAI wires: its own levels, none a true off.
+    xhigh and max are not verified there: both send what
     high sends."""
 
     @pytest.mark.parametrize("level, expected", [

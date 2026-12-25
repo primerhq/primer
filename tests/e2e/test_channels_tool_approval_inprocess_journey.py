@@ -98,7 +98,7 @@ from primer.model.workspace import (
 async def test_t0857_null_channel_adapter_tool_approval_journey(
     tmp_path,
 ) -> None:
-    """T0857 — Channels tool_approval branch end-to-end.
+    """Channels tool_approval branch end-to-end.
 
     Steps:
 

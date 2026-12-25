@@ -176,8 +176,8 @@ class TestReservedIds:
         ["system", "workspaces", "misc", "web", "trigger", "collections", "crud"],
     )
     async def test_a_toolset_cannot_take_a_built_in_toolset_id(self, world, builtin) -> None:
-        """The registry answers these ids from its own providers before it reads storage, so a stored row under one is a ghost
-        . The REST route and this tool refuse the same set."""
+        """The registry answers these ids from its own providers before it reads storage, so a stored row under one is a ghost.
+        The REST route and this tool refuse the same set."""
         sp, toolset, _ = world
 
         is_error, answer = await _call(toolset, "create_toolset", entity={**_toolset_body(), "id": builtin})

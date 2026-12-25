@@ -73,7 +73,7 @@ async def test_t0068_document_create_with_missing_collection_id_no_500(
 async def test_t0129_orphan_document_collection_documents_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0129 — when a Document references a collection_id that doesn't
+    """When a Document references a collection_id that doesn't
     exist (T0068 confirmed POST allows orphans), the read path that
     enumerates documents by that collection must return cleanly:
     either an empty list (the orphan is invisible there, treated as
@@ -123,7 +123,7 @@ async def test_t0129_orphan_document_collection_documents_clean(
 async def test_t0108_document_put_replaces_name_and_metadata(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0108 — PUT a Document with new `name` + `meta`; subsequent GET
+    """PUT a Document with new `name` + `meta`; subsequent GET
     reflects the new body, id is unchanged.
 
     NB: the `Document` Pydantic model only declares `id`,
@@ -168,7 +168,7 @@ async def test_t0108_document_put_replaces_name_and_metadata(
 async def test_t0087_multi_key_order_by_breaks_ties(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0087 — `order_by` with multiple keys applies them left-to-right.
+    """`order_by` with multiple keys applies them left-to-right.
     Two rows tied on the primary key are ordered by the secondary,
     and reversing the secondary's direction flips just the tied pair.
     """
@@ -250,7 +250,7 @@ async def test_t0087_multi_key_order_by_breaks_ties(
 async def test_t0088_order_by_jsonb_null_path_is_stable(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0088 — ordering on a JSONB nested key (`meta.tag`) where some
+    """Ordering on a JSONB nested key (`meta.tag`) where some
     rows have it set and others don't must:
     - not 500
     - produce a deterministic ordering across two consecutive calls
@@ -315,7 +315,7 @@ async def test_t0088_order_by_jsonb_null_path_is_stable(
 async def test_t0074_order_by_jsonb_nested_path_sorts_deterministically(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0074 — find with `order_by=[{field: "meta.tag", direction: ...}]`
+    """Find with `order_by=[{field: "meta.tag", direction: ...}]`
     sorts rows lexicographically by the JSONB-nested `meta.tag` value.
 
     Documents are the simplest entity with a free-form `meta` dict.
@@ -383,7 +383,7 @@ async def test_t0074_order_by_jsonb_nested_path_sorts_deterministically(
 async def test_t0177_collection_with_missing_embedder_provider_orphan_tolerated(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0177 — mirror of T0068 for Collection→EmbeddingProvider. The
+    """Mirror of T0068 for Collection→EmbeddingProvider. The
     Collection.embedder.provider_id is a foreign-key-like reference; the
     API may or may not enforce it at POST time.
 
@@ -452,7 +452,7 @@ async def test_t0177_collection_with_missing_embedder_provider_orphan_tolerated(
 async def test_t0204_collection_documents_paginates_with_offset_and_limit(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0204 - The `/v1/collections/{id}/documents` listing returns every
+    """The `/v1/collections/{id}/documents` listing returns every
     document in the collection. Seed N=5 documents under one real
     collection; assert each appears exactly once in the listing.
 
@@ -482,7 +482,7 @@ async def test_t0204_collection_documents_paginates_with_offset_and_limit(
         assert coll.status_code in (200, 201), coll.text
         coll_created = True
 
-        # S2: a document is a node with a body, created under a parent.
+        # A document is a node with a body, created under a parent.
         # The flat /v1/documents route makes an entity row with no
         # content, which never appears in a PATH listing.
         for did in doc_ids:
@@ -533,7 +533,7 @@ async def test_t0204_collection_documents_paginates_with_offset_and_limit(
 async def test_t0236_predicate_gt_on_jsonb_nested_numeric(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0236 — Seed 5 Documents with meta.score in [1, 2, 3, 4, 5];
+    """Seed 5 Documents with meta.score in [1, 2, 3, 4, 5];
     find with predicate `op=">", left=meta.score, right=3` must
     return exactly the rows with score 4 and 5. Pins integer-typed
     comparison on a JSONB nested field via the predicate translator.
@@ -616,7 +616,7 @@ async def test_t0236_predicate_gt_on_jsonb_nested_numeric(
 async def test_t0249_order_by_two_jsonb_keys_composite(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0249 — Seed Documents with overlapping meta.tag and varying
+    """Seed Documents with overlapping meta.tag and varying
     meta.score; find with order_by [meta.tag asc, meta.score desc]
     must return the documented composite sort sequence.
 
@@ -704,7 +704,7 @@ async def test_t0249_order_by_two_jsonb_keys_composite(
 async def test_t0253_collection_documents_items_carry_collection_id(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0253 - Seed Collection C with 3 Documents plus one document in a
+    """Seed Collection C with 3 Documents plus one document in a
     DIFFERENT collection; the listing for /v1/collections/{C}/documents
     must contain exactly C's documents and never the foreign one.
 
@@ -786,7 +786,7 @@ async def test_t0253_collection_documents_items_carry_collection_id(
 async def test_t0264_delete_embedder_with_referencing_collection_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0264 — Cascade orphan-tolerance pin. Create EmbeddingProvider
+    """Cascade orphan-tolerance pin. Create EmbeddingProvider
     + Collection that references it; DELETE the provider; the
     Collection row remains readable with its now-orphaned embedder
     reference (mirror of T0177 for the negative path — this time the
@@ -828,7 +828,7 @@ async def test_t0264_delete_embedder_with_referencing_collection_clean(
         )
         assert coll.status_code in (200, 201), coll.text
         coll_created = True
-        # S2: the embedder lives in the per-collection search config, which
+        # The embedder lives in the per-collection search config, which
         # is what makes it a reference that can be orphaned.
         enable = await client.put(
             f"/v1/collections/{coll_id}/search",
@@ -874,7 +874,7 @@ async def test_t0264_delete_embedder_with_referencing_collection_clean(
 async def test_t0270_collection_delete_then_recreate_with_different_embedder(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0270 — Mirror of T0119 (LLMProvider re-create) for the
+    """Mirror of T0119 (LLMProvider re-create) for the
     Collection entity. After DELETE, POSTing the same id with a
     different embedder body must succeed (201); GET reads the new
     body; no stale-cache rejection.
@@ -971,7 +971,7 @@ async def test_t0270_collection_delete_then_recreate_with_different_embedder(
 async def test_t0335_document_get_after_delete_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0335 — Document CRUD round-trip pin: create→get(200)→
+    """Document CRUD round-trip pin: create→get(200)→
     delete(204)→get(404) with the documented RFC 7807 envelope.
     Mirror of T0009 for Document.
     """
@@ -1009,7 +1009,7 @@ async def test_t0335_document_get_after_delete_returns_404(
 async def test_t0336_collection_delete_deletes_its_documents(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0336 - DELETE of a Collection deletes the Documents it owns: their
+    """DELETE of a Collection deletes the Documents it owns: their
     entity rows, their bodies and their vector chunks (ticket 01a1131f "F").
 
     This used to pin the opposite (orphan-tolerated like T0068): the child
@@ -1122,7 +1122,7 @@ async def test_t0336_collection_delete_deletes_its_documents(
 async def test_t0347_documents_find_predicate_by_collection_id(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0347 — Seed two collections × 3 documents each. POST
+    """Seed two collections × 3 documents each. POST
     /v1/documents/find with predicate `collection_id = X` returns
     exactly the 3 documents under collection X.
     """
@@ -1182,7 +1182,7 @@ async def test_t0347_documents_find_predicate_by_collection_id(
 async def test_t0348_documents_find_cursor_over_orphan_and_real(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0348 — Build a Collection (real parent) + several Documents
+    """Build a Collection (real parent) + several Documents
     referencing it AND several Documents referencing a missing
     collection_id (orphans, per T0068 tolerance). POST
     /v1/documents/find with cursor pagination filtered by id-prefix
@@ -1280,7 +1280,7 @@ async def test_t0348_documents_find_cursor_over_orphan_and_real(
 async def test_t0595_predicate_lt_on_jsonb_nested_numeric(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0595 — Sister of T0236 (`>`) for the `<` operator. Seed 5
+    """Sister of T0236 (`>`) for the `<` operator. Seed 5
     Documents with meta.score in [1..5]; find with `op="<", right=3`
     must return rows with score 1 and 2 (or surface the same JSONB
     type-coercion bug as T0236, which is documented and accepted).
@@ -1352,7 +1352,7 @@ async def test_t0595_predicate_lt_on_jsonb_nested_numeric(
 async def test_t0596_predicate_lte_on_jsonb_nested_numeric(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0596 — Third sibling of T0236; documents `<=` on JSONB
+    """Third sibling of T0236; documents `<=` on JSONB
     numerics. With score ∈ [1..5] and `<= 3`, the matching set is
     {1,2,3} (or the documented 502 from the JSONB-coercion bug).
 
@@ -1424,7 +1424,7 @@ async def test_t0596_predicate_lte_on_jsonb_nested_numeric(
 async def test_t0597_predicate_eq_int_against_jsonb_string_field(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0597 — Reverse-direction JSONB type-coercion check. T0236
+    """Reverse-direction JSONB type-coercion check. T0236
     pins int-literal against numeric JSONB field; this test pins
     int-literal against a STRING JSONB field. The translator may
     surface 200 (no rows match), 502 (asyncpg type bind crash), or
@@ -1503,7 +1503,7 @@ async def test_t0597_predicate_eq_int_against_jsonb_string_field(
 async def test_t0632_predicate_like_on_jsonb_nested_string_field(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0632 — Sister of T0236 family for the LIKE operator on a
+    """Sister of T0236 family for the LIKE operator on a
     JSONB nested string field. Seed 3 docs with `meta.tag` in
     {alpha, beta, gamma}; query `~= "alpha%"` should partition to
     just the alpha row (or surface the same JSONB-coercion 502
@@ -1575,7 +1575,7 @@ async def test_t0632_predicate_like_on_jsonb_nested_string_field(
 async def test_t0633_predicate_in_on_jsonb_nested_numeric_int_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0633 — Extends T0238 (mixed-type `in` list on `id`) to a
+    """Extends T0238 (mixed-type `in` list on `id`) to a
     JSONB nested numeric field. Seed 5 docs with `meta.score` in
     [1..5]; query `in [2, 4]` should partition to {2, 4} or surface
     the JSONB-coercion bug family (502).
@@ -1646,7 +1646,7 @@ async def test_t0633_predicate_in_on_jsonb_nested_numeric_int_list(
 async def test_t0635_order_by_jsonb_mixed_type_values_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0635 — Sister of T0249/T0276 for the mixed-type-value edge
+    """Sister of T0249/T0276 for the mixed-type-value edge
     case. Seed documents whose `meta.score` values are deliberately
     mixed types (int and string). order_by=[meta.score desc] must
     produce a clean envelope across two sequential calls — either
@@ -1742,7 +1742,7 @@ async def test_t0635_order_by_jsonb_mixed_type_values_clean_envelope(
 async def test_t0652_predicate_gte_float_on_jsonb_nested_numeric(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0652 — Sister of T0236 (`>` int-literal) / T0595 (`<`) /
+    """Sister of T0236 (`>` int-literal) / T0595 (`<`) /
     T0596 (`<=`) for the `>=` operator with a FLOAT literal. Seed 5
     docs with `meta.score` in [1..5]; query `>= 3.5` should return
     rows with score 4 and 5 (or surface the JSONB-coercion bug
@@ -1836,7 +1836,7 @@ async def test_t0652_predicate_gte_float_on_jsonb_nested_numeric(
 async def test_t0668_predicate_like_on_jsonb_nested_numeric_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0668 — Cross-type sibling of the T0236 family. LIKE is a
+    """Cross-type sibling of the T0236 family. LIKE is a
     string-only operator; running it against a JSONB nested NUMERIC
     field forces the SQL builder into a type-conversion path.
 
@@ -1913,7 +1913,7 @@ async def test_t0668_predicate_like_on_jsonb_nested_numeric_clean_envelope(
 async def test_t0669_predicate_in_on_jsonb_nested_numeric_float_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0669 — Float-list sibling of T0633 (int-list on JSONB
+    """Float-list sibling of T0633 (int-list on JSONB
     numeric). `in [2.5, 4.5]` against meta.score with int values
     [1..5] should return empty (no exact match) or surface the
     JSONB-coercion bug family with 502. Never /errors/internal.
@@ -1986,7 +1986,7 @@ async def test_t0669_predicate_in_on_jsonb_nested_numeric_float_list(
 async def test_t0670_predicate_eq_bool_against_jsonb_string_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0670 — Sister of T0597 (int vs string JSONB). `meta.tag = true`
+    """Sister of T0597 (int vs string JSONB). `meta.tag = true`
     where tags are strings. Acceptable: 200 empty, 4xx, or 502.
     Hard pin: never /errors/internal.
     """
@@ -2056,7 +2056,7 @@ async def test_t0670_predicate_eq_bool_against_jsonb_string_clean_envelope(
 async def test_t0653_predicate_in_on_jsonb_nested_string_with_string_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0653 — Sister of T0633 (int-list on JSONB numeric) for the
+    """Sister of T0633 (int-list on JSONB numeric) for the
     string-typed JSONB nested key. Seed 5 docs with `meta.tag` in
     {alpha, beta, gamma, delta, epsilon}; query `in [beta, delta]`
     must return exactly those 2 rows or surface the JSONB-coercion
@@ -2133,7 +2133,7 @@ async def test_t0653_predicate_in_on_jsonb_nested_string_with_string_list(
 async def test_t0700_cursor_walk_with_jsonb_predicate_and_order_by(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0700 — Triple combination: cursor + `>=` predicate on JSONB
+    """Triple combination: cursor + `>=` predicate on JSONB
     nested numeric `meta.score` + order_by on id. Hard pin: cursor
     walk terminates; clean envelopes throughout; NEVER /errors/internal
     even if the documented JSONB-coercion bug surfaces 502.

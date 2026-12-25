@@ -1,4 +1,4 @@
-"""SMK observability tests (Phase 2): metrics, health snapshot, turn logs,
+"""SMK observability tests: metrics, health snapshot, turn logs,
 workers status. OBS-04 (OTEL export) gates on a collector; OBS-03/06 are
 asserted at the level the live REST surface exposes.
 """
@@ -26,7 +26,7 @@ async def test_prometheus_metrics_endpoint(authed_client):
     body = r.text
     assert "# TYPE" in body  # Prometheus exposition format
     assert "_total" in body  # at least one counter is exported
-    # S7: the gap instruments are declared at import time, so their TYPE
+    # The gap instruments are declared at import time, so their TYPE
     # lines are exported even before the first sample lands.
     for family in ("worker_tasks_total", "turns_total", "sessions_active"):
         assert f"# TYPE {family}" in body, f"{family} missing from /metrics"

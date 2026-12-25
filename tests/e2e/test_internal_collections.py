@@ -40,7 +40,7 @@ async def test_t0020_internal_collections_config_404_when_inactive(
 async def test_t0021_bootstrap_404_when_no_config(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0021 — `POST /v1/internal_collections/bootstrap` returns 404 with
+    """`POST /v1/internal_collections/bootstrap` returns 404 with
     `/errors/not-found` when no config row exists.
 
     The handler raises ``NotFoundError("internal collections subsystem
@@ -69,7 +69,7 @@ async def test_t0021_bootstrap_404_when_no_config(
 async def test_t0326_ic_config_delete_before_put_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0326 — DELETE /v1/internal_collections/config when no config
+    """DELETE /v1/internal_collections/config when no config
     row exists. The handler must produce a clean envelope (404
     /errors/not-found OR 204 silent no-op like T0187 invalidate);
     NEVER /errors/internal.
@@ -91,7 +91,7 @@ async def test_t0326_ic_config_delete_before_put_clean_envelope(
 async def test_t0603_ic_config_put_empty_embedding_model_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0603 — Per primer/api/routers/internal_collections.py:79-86,
+    """Per primer/api/routers/internal_collections.py:79-86,
     `embedding_model` has `min_length=1`. Pin: explicit empty string
     is rejected with 422 /errors/validation-error. The Pydantic
     body validator runs before the embedding-provider lookup, so this
@@ -129,7 +129,7 @@ async def test_t0603_ic_config_put_empty_embedding_model_clean_envelope(
 async def test_t0612_ic_config_concurrent_deletes_converge_clean(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0612 — Fire two concurrent DELETEs on /v1/internal_collections/
+    """Fire two concurrent DELETEs on /v1/internal_collections/
     config. Both must return clean envelopes (204 / 404) — never
     /errors/internal under config-DELETE race. Subsequent GET must
     return 404 (no config row).
@@ -174,7 +174,7 @@ async def test_t0612_ic_config_concurrent_deletes_converge_clean(
 async def test_t0707_ic_config_put_against_deleted_embedding_provider(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0707 — Two-state pin: IC config write × provider lifecycle.
+    """Two-state pin: IC config write × provider lifecycle.
     Sequence:
         1. Create EmbeddingProvider X
         2. DELETE X
@@ -246,7 +246,7 @@ async def test_t0707_ic_config_put_against_deleted_embedding_provider(
 async def test_t0424_search_toolset_tools_before_activation_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0424 - ``_search`` is a retired alias of ``search``, and no toolset answers either id (the catalogue stopped listing ``search`` in the platform revamp). GETting /v1/toolsets/_search/tools must produce a clean envelope, never /errors/internal. Setup ensures the subsystem is OFF (idempotent DELETE)."""
+    """``_search`` is a retired alias of ``search``, and no toolset answers either id (the catalogue stopped listing ``search`` in the platform revamp). GETting /v1/toolsets/_search/tools must produce a clean envelope, never /errors/internal. Setup ensures the subsystem is OFF (idempotent DELETE)."""
     # Ensure subsystem is OFF.
     await client.delete("/v1/internal_collections/config")
 

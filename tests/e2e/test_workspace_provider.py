@@ -44,7 +44,7 @@ async def test_t0029_workspace_provider_has_no_put(
 async def test_t0116_workspace_provider_container_kind_clean_response(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0116 — POST WorkspaceProvider with `provider=container` and
+    """POST WorkspaceProvider with `provider=container` and
     a docker-runtime config. The model must accept the variant
     cleanly (no 5xx). Whether POST itself succeeds or the API
     rejects with a clean 4xx (e.g. backend not configured at this
@@ -91,7 +91,7 @@ async def test_t0116_workspace_provider_container_kind_clean_response(
 async def test_t0117_workspace_provider_kubernetes_kind_clean_response(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0117 — same shape contract pin for `provider=kubernetes`.
+    """Same shape contract pin for `provider=kubernetes`.
 
     Kubernetes config schema requires more fields than container; if
     POST rejects, the test still passes as long as the rejection is
@@ -130,7 +130,7 @@ async def test_t0117_workspace_provider_kubernetes_kind_clean_response(
 async def test_t0124_workspace_template_description_optional(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0124 — pin the actual contract: is `description` required on
+    """Pin the actual contract: is `description` required on
     WorkspaceTemplate? Either the POST succeeds (description optional)
     or it 422s with /errors/validation-error (description required).
     Both are clean contracts; the test records the actual behaviour
@@ -188,9 +188,9 @@ async def test_t0124_workspace_template_description_optional(
 async def test_t0052_delete_workspace_provider_round_trip(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0052 — POST WorkspaceProvider, DELETE, GET = 404 with the
+    """POST WorkspaceProvider, DELETE, GET = 404 with the
     /errors/not-found envelope. Mirrors the standard CRUD-delete
-    contract (T0009) for the immutable-by-design WorkspaceProvider.
+    contract for the immutable-by-design WorkspaceProvider.
     """
     entity_id = f"wp-del-{unique_suffix}"
     body = {
@@ -220,7 +220,7 @@ async def test_t0052_delete_workspace_provider_round_trip(
 async def test_t0305_workspace_provider_get_echoes_local_config(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0305 — Local-kind WorkspaceProvider config has no SecretStr
+    """Local-kind WorkspaceProvider config has no SecretStr
     fields (just `kind` + `root_path`). GET response must echo both
     fields byte-identical to the create body — pin that the provider
     config introspection works for non-secret backends.
@@ -252,7 +252,7 @@ async def test_t0305_workspace_provider_get_echoes_local_config(
 async def test_t0306_workspace_providers_find_predicate_provider_kind(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0306 — WorkspaceProvider supports POST /find with predicate
+    """WorkspaceProvider supports POST /find with predicate
     filtering. Seed two local providers; POST /find with predicate
     `provider = "local"` AND `id ~= prefix%` returns both seeded ids.
     """
@@ -309,7 +309,7 @@ async def test_t0306_workspace_providers_find_predicate_provider_kind(
 async def test_t0345_delete_workspace_provider_orphan_templates_still_listable(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0345 — Three-tier orphan tolerance pin: build
+    """Three-tier orphan tolerance pin: build
     WorkspaceProvider→two WorkspaceTemplates→one Workspace each;
     DELETE the WorkspaceProvider. Both orphaned WorkspaceTemplates
     must remain readable via GET (orphan tolerance per the same

@@ -187,7 +187,7 @@ async def _wait_for_parked(
 async def test_t0850_tool_approval_required_park_journey(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0850 — Multi-subsystem approval-required park journey.
+    """Multi-subsystem approval-required park journey.
 
     Walks the full park-time path:
 

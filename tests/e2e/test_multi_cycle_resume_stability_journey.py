@@ -122,7 +122,7 @@ async def _seed_ladder(
         json={
             "binding": {"kind": "agent", "agent_id": aid},
             "auto_start": False,
-            # The post-resume model call fails on a connect error. An interactive session now RESTS after a transport failure (C-024); this
+            # The post-resume model call fails on a connect error. An interactive session now RESTS after a transport failure; this
             # journey pins the ENDED on-disk slot, so the session is autonomous, which still ends on every failure.
             "autonomous": True,
         },
@@ -296,7 +296,7 @@ async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
 async def test_t0865_resume_after_on_disk_ended_clears_park(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0865 — Defence-in-depth pin: when _handle_resume's
+    """Defence-in-depth pin: when _handle_resume's
     inject_resume_messages call fails (e.g. because the on-disk
     AgentSession is already ENDED from a prior fatal turn), the
     resume branch must NOT leave the row stuck at
@@ -350,7 +350,7 @@ async def test_t0865_resume_after_on_disk_ended_clears_park(
         body1 = await _wait_for_resume(client, sid)
         assert body1["parked_status"] is None, body1
         assert body1["turn_no"] > baseline, body1
-        # 01a06bc1: parked_status clears as soon as the resume
+        # parked_status clears as soon as the resume
         # machinery injects the tool result and converts the park
         # back into a normal turn - BEFORE that turn's own LLM call
         # (the one that hits the bogus URL) actually runs and fails.

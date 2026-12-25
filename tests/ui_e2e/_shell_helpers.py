@@ -31,7 +31,7 @@ SHELL_CONSOLE_IGNORES = [
 
 
 def shell_state(page) -> str:
-    """What the page looks like, for a failure message (ticket 01a11b72): its url, its hash, and how many ``nv-root``, ``nv-overlay-body`` and
+    """What the page looks like, for a failure message: its url, its hash, and how many ``nv-root``, ``nv-overlay-body`` and
     setup-wizard elements it holds.
 
     A journey that waits for an element which never comes says only "not visible" and nothing about WHY. This says which it was: the shell never
@@ -454,7 +454,7 @@ def open_legacy_route(page: Page, console_url: str, route: str,
 # desktop branch, so open_legacy_route's nv-overlay-body wait can never
 # resolve there. A platform overlay whose top-level name IS a mobile
 # Platform nav id (see NV_PLAT_GROUPS) gets intercepted instead and lands on
-# the More tab's fact-sheet flow (M5) - which is a real surface, but a
+# the More tab's fact-sheet flow - which is a real surface, but a
 # read-only one (rows open a fact sheet; "Edit on desktop"). These helpers
 # drive the mobile shell on its own terms.
 

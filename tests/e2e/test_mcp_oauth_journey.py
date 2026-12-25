@@ -98,7 +98,7 @@ async def _run_echo(
 
 
 def _echoed(requests: list[dict], text: str = "hi") -> bool:
-    """The echo tool's own answer reached the model: a tool result that IS the text it was asked to echo (audit G4-17). Any tool-role message is
+    """The echo tool's own answer reached the model: a tool result that IS the text it was asked to echo. Any tool-role message is
     not enough: the listing alone would satisfy that, and a failing call answers a tool error."""
     return any(result.strip() == text for result in _tool_results(requests))
 

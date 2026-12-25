@@ -70,7 +70,7 @@ async def test_t0005_toolset_crud_round_trip(
 async def test_t0402_toolset_post_stdio_with_http_config_shape_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0402 — McpConfig is discriminated by `transport` and the
+    """McpConfig is discriminated by `transport` and the
     inner `config` field is a `StdioConfig | HttpConfig` union; a
     model_validator (primer/model/provider.py:548) enforces that the
     inner type matches the discriminator.
@@ -120,7 +120,7 @@ async def test_t0402_toolset_post_stdio_with_http_config_shape_422(
 async def test_t0451_toolset_mcp_http_url_variations_round_trip(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0451 — McpHttpConfig.url is a free-form `str` (min_length=1)
+    """McpHttpConfig.url is a free-form `str` (min_length=1)
     per primer/model/provider.py:511. Pin that several legitimate
     URL shapes round-trip byte-identically through CRUD: trailing
     slash, query string, port-only host, fragment, and a path with
@@ -181,7 +181,7 @@ async def test_t0451_toolset_mcp_http_url_variations_round_trip(
 async def test_t0509_post_entity_with_integer_id_returns_422(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0509 — Identifiable.id is `str` (with min_length=1). POSTing
+    """Identifiable.id is `str` (with min_length=1). POSTing
     an integer in the id field must be rejected by Pydantic strict
     string validation as 422 /errors/validation-error. Catches a
     regression where a permissive coercion accidentally turned an
@@ -220,7 +220,7 @@ async def test_t0509_post_entity_with_integer_id_returns_422(
 async def test_t0510_post_entity_with_empty_string_id_autogenerates(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0510 — Identifiable.id is optional: an empty (or omitted) id
+    """Identifiable.id is optional: an empty (or omitted) id
     autogenerates ``<prefix>-<hex>`` rather than persisting an empty,
     unaddressable id. POST with id="" must therefore return 201 with a
     real, addressable id (never /errors/internal, never an empty id).
@@ -261,7 +261,7 @@ async def test_t0510_post_entity_with_empty_string_id_autogenerates(
 async def test_t0511_post_entity_with_literal_null_string_id_round_trips(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0511 — id="null" is the JSON STRING containing the four
+    """id="null" is the JSON STRING containing the four
     characters n-u-l-l, distinct from the JSON literal `null`.
     Pydantic must accept it as a regular string. Pin: 201; GET
     by the same id returns 200 with the byte-exact id field.
@@ -335,7 +335,7 @@ async def test_t0511_post_entity_with_literal_null_string_id_round_trips(
 async def test_t0512_post_entity_with_path_traversal_id_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0512 — `id` is a body field, not a URL segment, so a
+    """`id` is a body field, not a URL segment, so a
     traversal-shaped value like "../foo-<suffix>" doesn't engage
     the URL router. Pin: POST returns either 201 (id is byte-
     preserved as a column value) or 4xx (a future validator rejects

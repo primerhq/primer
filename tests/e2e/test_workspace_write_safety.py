@@ -13,11 +13,11 @@ endpoint is intentionally read-only: it whitelists only
 has no ``access`` parameter. Those write-intent behaviors are exercised at
 the tool layer (agent sessions / MCP ``call_tool``), which is out of scope
 for a focused REST e2e, and are instead proven by unit tests: per-workdir
-exec serialization in ``tests/runtime/test_exec_task.py`` (Task 3),
+exec serialization in ``tests/runtime/test_exec_task.py``,
 lock-parity for the sandbox backend in
-``tests/workspace/sandbox/test_fake_lock_parity.py`` (Task 5), and the
-local backend's write-lock behavior in ``tests/workspace/test_local.py``
-(Task 8). What IS reachable and meaningful here, and what this module
+``tests/workspace/sandbox/test_fake_lock_parity.py``, and the
+local backend's write-lock behavior in ``tests/workspace/test_local.py``.
+What IS reachable and meaningful here, and what this module
 proves instead, is that concurrent writers hitting the real container
 runtime through the file API never produce a torn or interleaved file
 (atomicity + Tier-A locking) and that writes to independent paths are not

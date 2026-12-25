@@ -1,4 +1,4 @@
-"""SMK graph tests (Phase 1): validation, linear run, producer/judge loop.
+"""SMK graph tests: validation, linear run, producer/judge loop.
 
 Covers GRF-01, GRF-02, GRF-03, GRF-05, GRF-12 via the scripted mock LLM.
 """
@@ -67,7 +67,7 @@ async def test_linear_run_and_turn_logs(authed_client, mock_llm, unique_suffix, 
     sid = await start_graph_session(authed_client, workspace_id=wid, graph_id=gid)
     final = await wait_terminal(authed_client, sid)
     assert final.get("status") == "ended", final
-    # GRF-12: the run-level graph turn log is retrievable
+    # The run-level graph turn log is retrievable
     tl = await authed_client.get(f"/v1/graphs/{gid}/runs/{sid}/turn_log")
     assert tl.status_code == 200, tl.text
 

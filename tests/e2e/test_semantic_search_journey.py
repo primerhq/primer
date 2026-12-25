@@ -72,7 +72,7 @@ async def test_semantic_search_full_journey(
         })
         assert r.status_code == 201, r.text
 
-        # S2: the embedder and the vector store are the per-collection
+        # The embedder and the vector store are the per-collection
         # search config, not top-level collection fields.
         r = await client.put(f"/v1/collections/{coll_id}/search", json={
             "embedder": {"provider_id": emb_id, "model": "stub-embed"},

@@ -619,8 +619,8 @@ def test_check_json_value_is_the_one_judge_of_a_value():
 
 
 def test_a_float_of_magnitude_1e15_or_more_is_refused_like_the_int_limit():
-    """Postgres JSONB turns a float of magnitude 1e16 or more back into an int, so such a stored value would not round-trip
-    . The ints stop at 15 digits (``MAX_INT``); the floats stop at the same magnitude: 1e15 and up are refused."""
+    """Postgres JSONB turns a float of magnitude 1e16 or more back into an int, so such a stored value would not round-trip.
+    The ints stop at 15 digits (``MAX_INT``); the floats stop at the same magnitude: 1e15 and up are refused."""
     for value in (1e15, -1e15, 1e16, -1e16, 1e300, -1e300, float(10**15), 123456789012345678.0):
         assert check_json_value(value) == "number is out of range", value
         assert check_json_value([value]) == check_json_value({"k": [[value]]}) == "number is out of range", value

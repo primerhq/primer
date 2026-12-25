@@ -112,7 +112,7 @@ def _make_workspace(workspace_id: str, channel_id: str | None) -> Workspace:
 async def test_t0856_null_channel_adapter_dispatch_and_inbox_journey(
     tmp_path,
 ) -> None:
-    """T0856 — Wire the channels subsystem end-to-end via an
+    """Wire the channels subsystem end-to-end via an
     in-process FastAPI app + NullChannelAdapter, then drive both
     the outbound dispatch and inbound inbox paths.
 

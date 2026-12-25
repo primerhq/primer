@@ -286,7 +286,7 @@ async def test_onboarding_assembly_composes_subgraphs(
             authed_client, workspace_id=wid, agent_id=coordinator["agent_id"],
             instructions="Onboard the new customer.",
         )
-        # 01a0518a: the coordinator is a plain (interactive, non-autonomous)
+        # The coordinator is a plain (interactive, non-autonomous)
         # agent session, so its clean stop now rests it WAITING/parked
         # instead of ENDING it - wait_terminal (status in {"ended"}) would
         # poll its full timeout_s and never see that value, which is

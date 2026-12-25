@@ -26,7 +26,7 @@ from tests._support.runs import make_local_workspace, make_scripted_agent, start
 # Matches tests/e2e/conftest.py's own e2e user - a second, independently
 # authenticated client is how this test simulates "a refresh with zero
 # live-tap/prior-request context", the exact condition the original
-# refresh-mid-turn bug (01a04d64-b4ba) only reproduced under.
+# refresh-mid-turn bug only reproduced under.
 _E2E_USER = {"username": "e2e", "password": "e2e-password-123"}
 
 

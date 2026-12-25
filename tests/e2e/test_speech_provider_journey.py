@@ -1,4 +1,4 @@
-"""Speech round trip against a live server with a stub provider (S4 P1).
+"""Speech round trip against a live server with a stub provider.
 
 The stub speaks the OpenAI audio shape on localhost, so the journey
 exercises the real routers, registries and adapters end to end without

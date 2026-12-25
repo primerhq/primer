@@ -99,7 +99,7 @@ async def test_t0027_provider_secrets_never_echoed(
 async def test_t0211_post_with_unknown_extra_field_silently_accepted(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0211 — Pydantic's default config silently drops unknown fields
+    """Pydantic's default config silently drops unknown fields
     (extra="ignore"). POSTing /v1/llm_providers with an extra top-level
     field must succeed (201) and the field must NOT appear on the
     persisted row when GET-ed back.
@@ -146,7 +146,7 @@ async def test_t0211_post_with_unknown_extra_field_silently_accepted(
 async def test_t0726_post_with_deeply_nested_unknown_extra_keys_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0726 — Sister of T0211 (top-level unknown extra field). T0726
+    """Sister of T0211 (top-level unknown extra field). T0726
     deepens the probe: unknown extra keys are nested inside
     ``config:`` and inside one of the ``models[]`` entries — 2-3
     levels deep. The Pydantic config-discriminator must still

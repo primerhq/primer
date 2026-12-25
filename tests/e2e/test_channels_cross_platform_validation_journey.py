@@ -12,18 +12,17 @@ Steps:
   1. Slack — valid xapp-/xoxb- tokens → 201, secrets NOT echoed in
      plaintext (T0838 happy path).
   2. Slack — invalid app_token (no `xapp-` prefix) → 422
-     /errors/validation-error; never /errors/internal (T0839).
+     /errors/validation-error; never /errors/internal.
   3. Telegram — invalid bot_token (no colon, < 20 chars) → 422 with
-     a detail mentioning the shape rule (T0840).
+     a detail mentioning the shape rule.
   4. Telegram — valid bot_token → 201.
   5. Discord — valid 60-char bot_token → 201; secrets masked on GET
      round-trip (T0841 happy path).
-  6. Channel — POST with non-existent provider_id → 422 /errors/*
-     (T0844); never /errors/internal.
+  6. Channel - POST with non-existent provider_id → 422 /errors/*;
+     never /errors/internal.
   7. Channel — POST with valid provider_id (Slack from step 1) → 201.
   8. Channel — POST same (provider_id, external_id) again → 409
-     /errors/conflict; detail names both fields and the existing id
-     (T0845).
+     /errors/conflict; detail names both fields and the existing id.
   9. Reverse-order cleanup: channel → providers.
 
 Subsystems exercised in one test:
@@ -80,7 +79,7 @@ _FAKE_TELEGRAM_TOKEN = "1234567890:abcdefghij1234567890"
 async def test_t0860_channels_cross_platform_validation_journey(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0860 — ONE pytest function walks every observable validation +
+    """ONE pytest function walks every observable validation +
     uniqueness corner across Slack, Telegram, Discord ChannelProvider
     configs + Channel FK / uniqueness + Association uniqueness.
 

@@ -136,7 +136,7 @@ async def _drive_approval_park(
 async def test_t0861_approval_park_respond_resume_clears_park_and_advances_turn(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0861 -- End-to-end approval resume cycle: park, respond
+    """End-to-end approval resume cycle: park, respond
     approved, the engine resumes, parked columns clear, turn_no
     advances.
 

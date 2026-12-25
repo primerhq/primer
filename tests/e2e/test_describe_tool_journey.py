@@ -1,4 +1,4 @@
-"""E2E: ``system__describe_tool`` through a real agent session (pivot P1, task 6).
+"""E2E: ``system__describe_tool`` through a real agent session.
 
 An agent that carries only ``describe_tool`` is driven by the scripted mock LLM to describe two tools in one turn, and the tool results the model is handed
 (read back from the mock's captured requests) are the contract:

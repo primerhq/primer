@@ -158,9 +158,9 @@ async def test_meta_agent_builds_from_use_case(
             authed_client, workspace_id=wid, agent_id=meta["agent_id"],
             instructions="Use case: build an agent that returns the current date and time.",
         )
-        # 01a0518a: a plain agent session's clean stop now rests it
+        # A plain agent session's clean stop now rests it
         # parked, not ended. system__create_agent meets the gate the test
-        # enabled (audit G6-1): the run parks on it once and is approved.
+        # enabled: the run parks on it once and is approved.
         final, approvals = await wait_completed_approving(authed_client, sid, timeout_s=60)
         assert final.get("session_state") == "parked", final
         assert approvals == 1, "system__create_agent did not park on the gate the test enabled"

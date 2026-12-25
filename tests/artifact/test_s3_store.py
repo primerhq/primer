@@ -8,8 +8,7 @@ The tests that talk to S3 use moto's threaded server on 127.0.0.1 (``tests/artif
 runs in an environment with no AWS credentials, profile or region of the machine's own (``isolated_aws_env``).
 
 The lead rulings of slice D pinned here: the serves rule compares bucket, prefix, endpoint and region; a half pair of keys is refused,
-never completed from the ambient credentials; the secret is never logged; aiobotocore is imported by nothing but ``initialize``
-.
+never completed from the ambient credentials; the secret is never logged; aiobotocore is imported by nothing but ``initialize``.
 """
 
 from __future__ import annotations

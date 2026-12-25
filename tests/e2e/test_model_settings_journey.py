@@ -3,14 +3,14 @@
 An openchat provider of flavor vllm is seeded against the mock LLM (it records every request
 body it receives), so the journey asserts on what the model actually got:
 
-* the provider's settings route (Task 5) names the wire (openchat/vllm) and lists its settings,
+* the provider's settings route names the wire (openchat/vllm) and lists its settings,
   ``top_k`` among them;
 * a profile whose settings the wire accepts (the ``high`` level plus ``top_k`` and a sibling
   key inside ``chat_template_kwargs``) saves (201), and a turn under it reaches the model with
   ``top_k: 20`` and ``chat_template_kwargs == {"enable_thinking": true, "foo": 1}``: the level
   sets only its own leaf and the sibling key stays (spec section 4's merge);
 * a profile whose extended holds a key the wire does not name (``topk``) is refused on save
-  (422), the message naming the key and the wire's accepted keys (spec section 6);
+  (422), the message naming the key and the wire's accepted keys;
 * a profile with a custom reasoning value (``{"custom": "medium"}``) saves (201), and a turn
   under it reaches the model with ``reasoning_effort: "medium"`` written verbatim to the
   wire's custom target, and no ``chat_template_kwargs`` from the level.

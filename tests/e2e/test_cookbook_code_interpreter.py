@@ -203,7 +203,7 @@ async def test_code_interpreter_runs_untrusted_code_in_sandbox(
         # Container sessions need extra time (image boot + the tool turns).
         # NOTE: a *failed* session still reports status "ended"; a session
         # that completes cleanly now rests session_state="parked" instead
-        # (01a0518a) - wait_completed returns on either shape, so a turn-0
+        #  - wait_completed returns on either shape, so a turn-0
         # build failure (e.g. an unresolved toolset) is still distinguished
         # from a clean finish below.
         final = await wait_completed(authed_client, sid, timeout_s=180.0, interval_s=1.0)

@@ -1,4 +1,4 @@
-"""Two sessions in one workspace message each other (pivot P3, plan task 10).
+"""Two sessions in one workspace message each other.
 
 The full pipeline, live: the steered agent A lists its own workspace's
 sessions with workspaces__list_my_sessions (its own item is marked

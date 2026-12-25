@@ -212,8 +212,8 @@ async def test_saved_llm_probe_a_referrer_without_access_fails_closed_naming_the
 @pytest.mark.asyncio
 @respx.mock
 async def test_saved_llm_probe_a_disabled_referrer_fails_closed_naming_the_secret(probe_app) -> None:
-    """The referrer wrote the row and was disabled after: the LIVE user row decides
-    , so the probe fails closed even though the referrer owned the secret."""
+    """The referrer wrote the row and was disabled after: the LIVE user row decides,
+    so the probe fails closed even though the referrer owned the secret."""
     await _plant_secret(probe_app, owner=EVE_ID)
     await probe_app.storage.get_storage(LLMProvider).create(_llm_row(EVE_ID))
     users = probe_app.storage.get_storage(User)

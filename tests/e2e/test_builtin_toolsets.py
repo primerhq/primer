@@ -49,7 +49,7 @@ def _reviewed_generated_tools() -> dict[str, set[str]]:
 async def test_t0140_system_toolset_lists_tools(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0140 — `GET /v1/toolsets/system/tools` returns 200 with a
+    """`GET /v1/toolsets/system/tools` returns 200 with a
     non-empty list whose entries carry the documented fields:
     ``id``, ``description``, ``schema``, ``toolset_id``.
 
@@ -78,7 +78,7 @@ async def test_t0140_system_toolset_lists_tools(
 async def test_t0706_toolset_invalidate_then_tools_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0706 — Sister of LLMProvider invalidate→models cycle (T0032).
+    """Sister of LLMProvider invalidate→models cycle.
     For Toolset family: POST /v1/toolsets (initial config) → GET
     /tools (initial result) → PUT /v1/toolsets (new config) →
     POST /invalidate (drop cached provider) → GET /tools (rebuild
@@ -154,7 +154,7 @@ async def test_t0706_toolset_invalidate_then_tools_clean_envelope(
 async def test_t0141_workspaces_toolset_lists_tools(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0141 — `GET /v1/toolsets/workspaces/tools` returns 200 with
+    """`GET /v1/toolsets/workspaces/tools` returns 200 with
     the workspace-tool family. The exact tool ids are implementation
     detail, but at minimum some tool's id or description should
     reference exec / file operations.
@@ -194,7 +194,7 @@ _EXPECTED_MISC_TOOL_IDS = {
 async def test_t0494_misc_toolset_lists_expected_tools(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0494 - `GET /v1/toolsets/misc/tools` returns the five
+    """`GET /v1/toolsets/misc/tools` returns the five
     misc utility tools (get_datetime, uuid_v4, hash, calculate,
     inform_user). ask_user moved to `system` and sleep to `workspace_ext`
     in the yielding-tools reorg. Each carries the documented Tool fields and
@@ -270,7 +270,7 @@ async def test_t0494_misc_calculate_dispatches_end_to_end(
 async def test_t0176_mcp_stdio_unrunnable_command_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0176 — Spec §8 says stdio MCP commands are constrained by
+    """Spec §8 says stdio MCP commands are constrained by
     `AppConfig.mcp_stdio_allowed_commands`. The bringup config doesn't
     set the allow-list (default null = anything goes), so we probe the
     adjacent failure path instead: an MCP stdio Toolset configured
@@ -336,7 +336,7 @@ async def test_t0176_mcp_stdio_unrunnable_command_clean_envelope(
 async def test_t0189_tools_endpoint_on_missing_toolset_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0189 — GET /v1/toolsets/{missing}/tools on a non-existent toolset
+    """GET /v1/toolsets/{missing}/tools on a non-existent toolset
     id returns 404 /errors/not-found. Adjacent to T0140/T0141 which
     cover the built-in success case; this is the negative envelope pin.
     """
@@ -357,7 +357,7 @@ async def test_t0189_tools_endpoint_on_missing_toolset_returns_404(
 async def test_t0190_delete_builtin_system_toolset_clean_4xx(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0190 — `system` is an always-on toolset built at lifespan
+    """`system` is an always-on toolset built at lifespan
     startup (no row in storage). DELETE on its id must produce a
     documented envelope — either 404 because there's no storage row to
     delete, or a different documented 4xx if the handler special-cases
@@ -389,7 +389,7 @@ async def test_t0190_delete_builtin_system_toolset_clean_4xx(
 async def test_t0191_put_builtin_system_toolset_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0191 — PUT on the always-on `system` toolset id. The handler
+    """PUT on the always-on `system` toolset id. The handler
     must not crash on the built-in identifier — must surface either a
     clean 4xx (rejection) or 200/204 (silently accepted). NEVER 500
     /errors/internal.
@@ -432,7 +432,7 @@ async def test_t0191_put_builtin_system_toolset_clean_envelope(
 async def test_t0246_delete_builtin_workspaces_toolset_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0246 — Mirror of T0190 (DELETE system) for the second built-in
+    """Mirror of T0190 (DELETE system) for the second built-in
     toolset. The always-on workspaces provider has no storage row;
     DELETE on its id must produce a clean envelope and the built-in
     /tools endpoint must still work afterward.
@@ -462,7 +462,7 @@ async def test_t0246_delete_builtin_workspaces_toolset_clean_envelope(
 async def test_t0247_delete_search_toolset_before_activation_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0247 - ``search`` is not a toolset: no provider registers one, and the built-in catalogue stopped listing it in the platform revamp (it used to, gated on internal collections, and its card answered 404). DELETE of that id must produce a clean envelope (no /errors/internal); a later activation of the internal collections subsystem must still succeed."""
+    """``search`` is not a toolset: no provider registers one, and the built-in catalogue stopped listing it in the platform revamp (it used to, gated on internal collections, and its card answered 404). DELETE of that id must produce a clean envelope (no /errors/internal); a later activation of the internal collections subsystem must still succeed."""
     resp = await client.delete("/v1/toolsets/search")
     assert resp.status_code < 500, resp.text
     if resp.status_code >= 400:
@@ -523,7 +523,7 @@ async def test_t0247_delete_search_toolset_before_activation_clean(
 async def test_t0711_mcp_http_transport_tools_unreachable_url_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0711 — Sister of T0706 (which fixed the stdio transport
+    """Sister of T0706 (which fixed the stdio transport
     leak) for the HTTP transport. A toolset configured with HTTP
     transport pointing at a non-routable URL.
 

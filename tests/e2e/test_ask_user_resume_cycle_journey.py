@@ -129,7 +129,7 @@ async def _edit_park_over_mcp(client, suffix, detail, generation):
 async def test_t0862_ask_user_park_respond_resume_clears_park_and_advances_turn(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0862 -- End-to-end ask_user resume cycle: park, respond,
+    """End-to-end ask_user resume cycle: park, respond,
     engine resumes via the GENERIC registry hook
     (primer.toolset.misc.ask_user_resume), parked columns clear,
     turn_no advances.

@@ -110,7 +110,7 @@ async def _seed_agent(p) -> Agent:
     return agent
 
 
-#: The person who set the rule up. A fire runs as the trigger's and the subscription's owner and is refused when either lost access (access-control P3):
+#: The person who set the rule up. A fire runs as the trigger's and the subscription's owner and is refused when either lost access:
 #: the journey seeds the rows the way a real user's saves leave them, owned by that user.
 OWNER = PrincipalRef(type="user", id="u-evj", display="evj", role="user", source="local", user_id="u-evj")
 OWNED = Access(owners=[OWNER.id])
@@ -142,8 +142,7 @@ async def _seed_channel(p) -> Channel:
         provider_id="cp-evj",
         provider=ChannelProviderType.TELEGRAM,
         external_id="555",
-        # The room starts sessions: a binding that starts one does not fire in a room whose chats.enabled is false (ticket
-        # 01a16e37-b98e, ruling 4).
+        # The room starts sessions: a binding that starts one does not fire in a room whose chats.enabled is false.
         config=TelegramChannelConfig(
             chats={"enabled": True},
         ),

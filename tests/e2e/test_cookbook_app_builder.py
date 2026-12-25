@@ -297,12 +297,12 @@ async def test_app_builder_provisions_and_runs_mini_app(
         )
         assert r.status_code in (200, 201), r.text
         build_sid = r.json()["id"]
-        # 01a0518a: a plain interactive agent session (binding.kind="agent",
+        # A plain interactive agent session (binding.kind="agent",
         # no autonomous override) now rests parked on a clean stop instead
         # of ending - unlike run_sid below, which is a trigger-fired GRAPH
         # session and stays autonomous/ends as before.
         # system__create_agent, system__create_graph and trigger__create meet
-        # the gates the test enabled above (audit G6-1): each parks once and
+        # the gates the test enabled above: each parks once and
         # is approved; the collection and document writes are not gated.
         build_final, approvals = await wait_completed_approving(authed_client, build_sid, timeout_s=120)
         assert build_final.get("session_state") == "parked", (

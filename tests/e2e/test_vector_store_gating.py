@@ -26,7 +26,7 @@ import pytest
 async def test_t0017_collections_list_works_regardless_of_vector_store(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0017 — `GET /v1/collections` returns 200 even when no vector
+    """`GET /v1/collections` returns 200 even when no vector
     store is configured. The route enumerates Collection rows out of
     Postgres; it never consults the vector backend."""
     resp = await client.get("/v1/collections?limit=10&offset=0")
@@ -40,7 +40,7 @@ async def test_t0017_collections_list_works_regardless_of_vector_store(
 async def test_t0018_document_create_does_not_gate_on_vector_store(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0018 — `POST /v1/documents` writes the row directly without
+    """`POST /v1/documents` writes the row directly without
     embedding it; absence of vector_store does NOT cause a 503.
 
     Embedding into the vector store is a separate (currently lazy)

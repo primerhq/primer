@@ -8,7 +8,7 @@ block invariants the platform pins:
 
   1. Toolset DELETE blocked while a ToolApprovalPolicy
      references it (§2 directive: "cascade-block on Toolset delete")
-  2. ChannelProvider DELETE blocked while a Channel references it (§3)
+  2. ChannelProvider DELETE blocked while a Channel references it
 
 Plus a deliberate negative-cascade probe — WorkspaceProvider DELETE
 is NOT blocked by a referencing WorkspaceTemplate (no on_delete on
@@ -67,7 +67,7 @@ _FAKE_DISCORD_TOKEN = "x" * 60
 async def test_t0853_secured_workspace_setup_with_cascade_invariants(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0853 — Stand up a workspace with an approval-gated toolset
+    """Stand up a workspace with an approval-gated toolset
     and a chat-channel routing layer, then assert the cascade
     invariants over real HTTP.
 
@@ -218,7 +218,7 @@ async def test_t0853_secured_workspace_setup_with_cascade_invariants(
         )
         assert "/errors/internal" not in json.dumps(body), body
 
-        # ----- 9b. ChannelProvider blocked by channel (§3) ----------------
+        # ----- 9b. ChannelProvider blocked by channel ----------------
         r = await client.delete(f"/v1/channel_providers/{cp_id}")
         assert r.status_code == 409, r.text
         body = r.json()
