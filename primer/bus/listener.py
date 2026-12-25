@@ -19,7 +19,6 @@ from typing import Any
 from primer.int.claim import ClaimEngine
 from primer.int.event_bus import EventBus
 from primer.int.storage import Storage
-from primer.session.yields import durably_mark_session_resumable
 
 
 logger = logging.getLogger(__name__)
@@ -152,28 +151,6 @@ class YieldEventListener:
         total = getattr(self._sub, "dropped", None)
         if total is not None and total > self._dropped_logged:
             self._log_loss(total)
-
-    async def _flip_rows(self, rows, event) -> int:
-        """Flip the given parked rows to resumable, stamping the payload and the key that fired, and re-arming the
-        engine lease.
-
-        Delegates to the shared :func:`primer.session.yields.durably_mark_session_resumable` so this and the REST reply
-        handlers cannot diverge. Multi-event parks (``parked_event_keys``) accumulate replies into
-        ``parked_state['resume_event_payloads']`` and may advance from ``resumable``; single-event parks stamp
-        ``resume_event_payload`` and only advance from ``parked``.
-        """
-        flipped = 0
-        for sess in rows:
-            did = await durably_mark_session_resumable(
-                sess,
-                event_key=event.event_key,
-                payload=event.payload,
-                session_storage=self._storage,
-                engine=self._engine,
-            )
-            if did:
-                flipped += 1
-        return flipped
 
     async def _handle_event(self, event) -> None:
         """Flip every session parked on ``event.event_key`` to resumable and re-arm its engine lease.

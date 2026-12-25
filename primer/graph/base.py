@@ -90,7 +90,6 @@ from primer.graph._node_refs import (  # noqa: E402
     _FanoutSourceInvalid,
     _GraphEndOutputEvent,
     _GraphErrorEvent,
-    _GraphToolCallYield,
     _GraphTransitionEvent,
     _NodeDone,
     _PendingAgentYield,

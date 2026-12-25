@@ -552,7 +552,7 @@ async def durably_mark_session_resumable(
     perform it durably so a listener outage cannot silently drop an operator
     reply - see arch review D-C2).
 
-    Steps, mirroring the listener's original ``_flip_rows`` write exactly:
+    Steps, mirroring the listener's original row-flip write exactly:
 
     * Stamp the singular ``resume_event_payload`` / ``resume_event_key`` (the
       single-event resume path + a "last fired" hint).

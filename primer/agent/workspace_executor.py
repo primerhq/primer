@@ -909,15 +909,6 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             cache = self._own_log_cache = MessageLogCache()
         return await cache.view_log(SessionLog(StateRepoSource(self._session._state), f"sessions/{self._session.session_id}"))
 
-    def _messages_jsonl_rel(self) -> str:
-        """Return the ``messages.jsonl`` path relative to the state repo root. Forward-slash, ``.state``-relative (e.g.
-        ``"sessions/sess-1/messages.jsonl"``) -- the contract of :meth:`StateRepo.read_state_file`, which both the local
-        and sandbox (container/k8s) backends implement. Using the protocol read instead of a direct
-        ``self._session._state.path`` filesystem access is what lets agent sessions run on sandbox backends, whose state
-        lives in the workspace pod and exposes no local ``.path``.
-        """
-        return f"sessions/{self._session.session_id}/messages.jsonl"
-
     async def _read_messages_jsonl(self) -> list[Message]:
         """Rebuild the LLM history, honoring the last compaction marker. messages.jsonl is shared between the LLM
         conversation history and the session event log. Only the Message-shaped lines are LLM history; the event records
