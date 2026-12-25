@@ -1,18 +1,14 @@
-"""``DockerRuntimeAdapter.create_sandbox`` removes the container and the volume it made when it does not return a sandbox.
+"""``DockerRuntimeAdapter.create_sandbox`` removes the container and the volume it made when it does not return a
+sandbox.
 
-From ``containers.create_or_replace`` on there was no rollback at all: a readiness timeout (``_make_ws_sandbox`` polls for up to
-30 s), a failed start or connect, or a cancel or a caller's ``asyncio.timeout`` anywhere in that stretch left the container
-running and its volume behind, and the backend could not clean them up: it works on the sandbox ``create_sandbox`` returns, and
-none was returned. The rollback removes the container BY NAME (the create may have been cancelled before it returned a handle) and
-the volume only if this call made it, on its own task and bounded (``roll_back_shielded``).
+There was no rollback: a readiness timeout, a failed start or connect, or a cancel anywhere in that stretch left the
+container running and its volume behind. The rollback removes the container BY NAME (the create may have been cancelled
+before it returned a handle) and the volume only if this call made it, on its own task and bounded
+(``roll_back_shielded``).
 
-A readiness timeout reaches the caller as the ``ConfigError`` that names the image (platform revamp 2026-10, plan 08 task 5:
-the runtime never answered, so a custom image without it is the likeliest cause); it used to be the bare ``TimeoutError``
-("Runtime did not become ready within 30.0s", a 500). What these tests pin is the rollback, which is unchanged: the container
-and the volume this call made are removed whichever error ends it. A caller's own ``asyncio.timeout`` still surfaces as a
-``TimeoutError`` (it reaches ``create_sandbox`` as a cancel, which is not the silent-runtime error).
-
-These run WITHOUT a Docker daemon: a small stateful fake stands in for the aiodocker client.
+A readiness timeout reaches the caller as the ``ConfigError`` that names the image; it used to be the bare
+``TimeoutError`` (a 500). A caller's own ``asyncio.timeout`` still surfaces as a ``TimeoutError``. These run WITHOUT a
+Docker daemon: a stateful fake stands in for the aiodocker client.
 """
 
 from __future__ import annotations

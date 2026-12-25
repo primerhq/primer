@@ -1,4 +1,4 @@
-"""The Kubernetes template fields only an admin may write (platform revamp 2026-10, plan 08 task 3, design 14.2).
+"""The Kubernetes template fields only an admin may write.
 
 ``service_account_name`` and ``tolerations`` join the fields ``primer.workspace.template_privilege`` gates: a service account
 puts its token and permissions in the workspace pod, and a toleration lets the pod run on nodes the cluster keeps for its own

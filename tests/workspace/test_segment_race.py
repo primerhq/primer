@@ -1,4 +1,4 @@
-"""An event-row writer in ANOTHER process against rotating commits (seglog Task 10; design 4.4, Review Focus 5).
+"""An event-row writer in ANOTHER process against rotating commits.
 
 The API process writes a steer's record while a worker commits a turn. Both resolve the active segment under the session's ``flock``, so a row can never land in a
 segment after the commit that closed it staged it, and none is lost or reordered.

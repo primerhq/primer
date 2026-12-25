@@ -188,7 +188,7 @@ async def test_edit_cas_unsupported_falls_back_to_the_legacy_write(
 ) -> None:
     """A WSSandbox over a runtime below protocol 1.8 has the method, but the
     op is answered EUNSUPPORTED: the edit falls back to the legacy
-    read-modify-write instead of failing (review 2026-11-23, 5.9)."""
+    read-modify-write instead of failing."""
 
     class _OldRuntimeSandbox(FakeSandbox):
         async def write_file_cas(self, path, expected, content, *, mode=None):  # type: ignore[override]

@@ -1,22 +1,12 @@
 """The local ``exec`` tool kills the command's whole PROCESS GROUP on a timeout and on a cancel.
 
-Before, it killed only the shell. ``sh -c "sleep 30"`` forks (dash) and a pipeline or a backgrounded job always does, so
-the shell's death left its children running, holding the stdout pipe open:
+Before, it killed only the shell. ``sh -c "sleep 30"`` forks and a pipeline always does, so the shell's death left its
+children running, holding the stdout pipe open: the timeout was not a bound, and a CANCEL killed nothing at all while
+releasing the workspace write lock.
 
-* the timeout was not a bound: ``proc.wait()`` after ``proc.kill()`` returns only when the pipes close, so a command
-  with a 0.5 s timeout and a 3 s child returned after 3.0 s (a ``exec sleep 3``, which does not fork, after 0.5 s);
-* a CANCEL (the hard Cancel, a server shutdown, and the Stop's tool-cancel to come) killed nothing at all and released
-  the workspace write lock while the command kept running, so a leaked writer no longer serialised with the others.
-
-The command now starts in its own session (``start_new_session``, as ``LocalWorkspace.diagnostic_exec`` and the init
-command already do), and a timeout or a cancel SIGKILLs that group. What this does and does not reach, pinned below:
-
-* a process the command DELIBERATELY detached (``setsid``, a daemon that double-forks and calls ``setsid``) is in its own
-  session and survives the kill: the group kill never reaches out of the group the exec started;
-* ``nohup`` alone does NOT detach (it only ignores SIGHUP): such a job stays in the group and is killed on a timeout or a
-  cancel (SIGKILL cannot be ignored);
-* nothing is killed when the command FINISHES: a background job it left running (output redirected, so it does not hold
-  the pipes) is left alone, exactly as before.
+The command now starts in its own session (``start_new_session``) and a timeout or a cancel SIGKILLs that group. A
+deliberately detached process (``setsid``, a daemon) survives the kill; ``nohup`` alone does NOT detach and is killed;
+nothing is killed when the command FINISHES: a background job it left running is left alone.
 """
 
 from __future__ import annotations

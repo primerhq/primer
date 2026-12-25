@@ -1,4 +1,4 @@
-"""The sandbox state repo rotates the session log by whole-file writes (seglog Task 9): no runtime protocol change, the closed segment is not sent again."""
+"""The sandbox state repo rotates the session log by whole-file writes: no runtime protocol change, the closed segment is not sent again."""
 
 from __future__ import annotations
 
@@ -121,7 +121,7 @@ pytestmark_git = pytest.mark.skipif(shutil.which("git") is None, reason="git CLI
 
 
 @pytestmark_git
-@pytest.mark.parametrize("name", sorted(set(SCENARIOS) - {"graph_session", "canvas_records"}))   # the event-row scenarios wait for Task 10
+@pytest.mark.parametrize("name", sorted(set(SCENARIOS) - {"graph_session", "canvas_records"}))   # the event-row scenarios wait for the segment rewrite
 async def test_whole_file_writers_rotate_and_concat_equals_the_golden(name, tmp_path):
     """The executor's and the session's whole-file branches (the flag off, as on a sandbox) write through log_rewrite and rotate."""
     set_segment_bytes_default(2048)

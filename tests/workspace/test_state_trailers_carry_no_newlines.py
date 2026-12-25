@@ -1,4 +1,4 @@
-"""A commit trailer's value cannot add a trailer line (security ticket 01a11fbc-ffea).
+"""A commit trailer's value cannot add a trailer line.
 
 The state repo's trailers are written as ``f"{key}: {value}"`` lines of the commit message, and the history parser reads them back by line. A value
 holding CR or LF (the graph's ``X-Primer-Graph-Ended-Detail`` comes from a failure code) injected lines of its own: ``X-Primer-Graph: forged`` became

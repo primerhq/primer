@@ -1,18 +1,13 @@
 """The three spawn points confine a non-privileged template's commands.
 
-Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
-sections 5.2-5.4. Every local spawn point (the ``exec`` tool, the template
-init commands, the integrated terminal) reads the admin-only ``privileged``
-flag from the STORED template at spawn time and wraps the command in
-:func:`primer.workspace.local.confine.confine` unless the template opts
-out; a host that cannot sandbox refuses a non-privileged command with the
-named fix instead of running it unconfined.
+Every local spawn point (the ``exec`` tool, the template init commands, the integrated terminal) reads the admin-only
+``privileged`` flag from the STORED template at spawn time and wraps the command in
+``primer.workspace.local.confine.confine`` unless the template opts out; a host that cannot sandbox refuses a
+non-privileged command with the named fix instead of running it unconfined.
 
-These tests pin the wiring without running the platform sandbox (that is
-``test_sandbox_live.py``): a recording fake stands in for ``confine`` where
-the real one would spawn a sandbox binary the test host may lack, and a real
-UNAVAILABLE policy pins the refusals. The policy is installed through
-``monkeypatch`` so the module global never leaks into another test.
+These tests pin the wiring without running the platform sandbox (that is ``test_sandbox_live.py``): a recording fake
+stands in for ``confine`` where the real one would spawn a sandbox binary the test host may lack, and a real UNAVAILABLE
+policy pins the refusals. The policy is installed through ``monkeypatch`` so the module global never leaks.
 """
 
 from __future__ import annotations

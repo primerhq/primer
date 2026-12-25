@@ -1,19 +1,13 @@
-"""Live tests over the REAL home's toolchain layout (ruling 2026-12-10).
+"""Live tests over the REAL home's toolchain layout.
 
-The fake-home live tests (test_sandbox_live.py) pin the denial boundary;
-this file pins the other side: the toolchains a real host installs under
-the user's home actually RUN confined, read-only, while ~/.ssh and the
-config stay denied in the same run. A uv-managed python imports
-``sqlite3`` (a ``lib-dynload`` module): that is the dylib class the home
-deny used to kill with SIGABRT when the toolchain's ``bin/`` was allowed
-but its sibling ``lib/`` (libpython, the extension modules) was not, and
-the rc 127 "command not found" class when a ``~/.local/bin`` symlink
-resolves into the denied home.
+The fake-home live tests pin the denial boundary; this file pins the other side: the toolchains a real host installs
+under the user's home actually RUN confined, read-only, while ~/.ssh and the config stay denied in the same run. A
+uv-managed python imports ``sqlite3`` (a ``lib-dynload`` module): the home deny used to kill that with SIGABRT when the
+toolchain's ``bin/`` was allowed but its sibling ``lib/`` was not, and gave rc 127 "command not found" when a
+``~/.local/bin`` symlink resolves into the denied home.
 
-Every probe skips where the host lacks the toolchain, so a CI container
-runs none of them; the module skips where the platform cannot sandbox.
-The policy is the boot-time one (``build_policy`` over the real config),
-the workspace root a fresh temp dir, the env the confined one.
+Every probe skips where the host lacks the toolchain; the module skips where the platform cannot sandbox. The policy is
+the boot-time one, the workspace root a fresh temp dir.
 """
 
 from __future__ import annotations

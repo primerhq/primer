@@ -1,6 +1,6 @@
 """Tests for the Workspace.ping() liveness probe.
 
-Phase 7 probe task calls ``Workspace.ping()`` at ~30s intervals to drive
+The probe calls ``Workspace.ping()`` at ~30s intervals to drive
 phase transitions.  This module verifies:
 
 * The :class:`Workspace` ABC declares ``ping`` as abstract.

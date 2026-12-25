@@ -3,7 +3,7 @@
 These tests require:
 - Docker to be running (checked via aiodocker import + availability)
 - The default runtime image (``DOCKER_RUNTIME_IMAGE``) to be pre-built
-  (Task 6 is responsible for building it; these tests assume it exists)
+  (the backend is built elsewhere; these tests assume it exists)
 
 Skip gracefully when either precondition is absent.
 """

@@ -1,12 +1,11 @@
-"""A Docker workspace whose container has stopped no longer stays dead until primer restarts (review 5.6).
+"""A Docker workspace whose container has stopped no longer stays dead until primer restarts.
 
-The adapter already started a stopped container on re-attach, but the backend's cache kept handing out the old
-handle in the meantime: a container that stopped but still exists never makes its runtime client ``gone`` (only a 404
-handshake sets that; a stopped container just refuses every reconnect), so the cache miss that would run the re-attach
-never came. The backend now checks the container's state on every ``get`` and evicts a cached handle whose container
-is in a concrete non-running state; the re-attach that follows starts the container and reconnects. No Docker daemon:
-the aiodocker client is a fake, the reconnect and the wrapper build are monkeypatched (the real ``materialise`` opens
-real sandbox operations).
+The adapter already started a stopped container on re-attach, but the backend's cache kept handing out the old handle: a
+container that stopped but still exists never makes its runtime client ``gone`` (only a 404 handshake sets that), so the
+cache miss that would run the re-attach never came. The backend now checks the container's state on every ``get`` and
+evicts a cached handle whose container is in a concrete non-running state; the re-attach that follows starts the
+container and reconnects. No Docker daemon: the aiodocker client is a fake, the reconnect and the wrapper build are
+monkeypatched.
 """
 
 from __future__ import annotations

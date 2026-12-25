@@ -224,7 +224,7 @@ async def test_end_to_end_user_flow(tmp_path: Path) -> None:
         for m in pending
     )
 
-    # 7. The slot goes PAUSED and back (a pause itself is written on the session row, not the slot: ticket 01a16d8e).
+    # 7. The slot goes PAUSED and back (a pause itself is written on the session row, not the slot: ).
     await session.set_status(SessionStatus.PAUSED)
     assert await session.status() == SessionStatus.PAUSED
 

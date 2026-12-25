@@ -1,4 +1,4 @@
-"""Seglog Task 14 (PR B): append-only writes and segmentation are ON by default, and the flags stay as kill switches."""
+"""Append-only writes and segmentation are ON by default, and the flags stay as kill switches."""
 
 from __future__ import annotations
 

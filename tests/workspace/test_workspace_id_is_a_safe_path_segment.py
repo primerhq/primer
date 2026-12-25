@@ -1,33 +1,13 @@
 """A workspace id is one safe path segment: a traversal id may not materialise a workspace outside the configured root.
 
-From the #680 security review (N7, 2026-10-09). ``WorkspaceCreateBody.id``
-carried no pattern and ``LocalWorkspaceBackend.create`` did ``self._root / workspace_id`` followed by ``mkdir(parents=True)``:
-``../escape`` landed one directory ABOVE the root, ``/abs`` landed at the filesystem root, and ``.``/``..`` landed on the root
-itself or its parent. The same id becomes the durable row id, a ``LocalStateRepo`` workspace id and a git trailer value, a
-docker container-name suffix and a k8s object-name component.
+``WorkspaceCreateBody.id`` carried no pattern and ``LocalWorkspaceBackend.create`` did ``self._root / workspace_id``:
+``../escape`` landed ABOVE the root. The id becomes the durable row id, a git trailer value, a docker container-name
+suffix and a k8s object-name component.
 
-The one rule (``WORKSPACE_ID_PATTERN`` in ``primer/model/workspace.py``): a DNS-1123 label,
-``^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`` - lowercase letters, digits and ``-``, starting and ending with a letter or
-digit, at most 63 characters. It matches every id the platform generates (the bootstrap default ``primer``, the generated
-``ws-<hex>``). Uppercase is refused because on a case-insensitive filesystem (a macOS dev machine) ``Proj`` and ``proj``
-would be two rows over ONE directory - and the lowercase rule protects NEW ids only: a new ``proj`` can still adopt a
-legacy ``Proj`` directory (existing rows are NOT re-validated). k8s label VALUES allow uppercase, ``_`` and ``.``; the
-lowercase requirement comes from the Gateway API hostname (RFC 1123) and the k8s object names, which - like docker DNS
-names - also need no ``_`` and an alphanumeric end.
-
-The rule is enforced at every create entry (the REST body, the ``create_workspace`` tool args,
-``WorkspaceRegistry.materialise`` - the choke point REST, the tool, the bootstrap seed and any future path all pass
-through) and re-asserted in the local backend as defence in depth: create refuses an id that is not EXACTLY one segment
-under the root (checked lexically, so the configured root itself may be a symlink), then resolves the join for the
-containment test and refuses an id that IS a symlink, so the create rollback's ``rmtree`` and ``destroy`` never delete
-through an in-root symlink into another workspace's directory; a resolve()/is_symlink() failure (a looping link, a name
-the filesystem cannot hold, a NUL byte) is a validation error, not a 500. Re-attach checks the id LEXICALLY only - no
-resolve(), no is_symlink() - so a workspace DIRECTORY that is a symlink (an operator who moved a big workspace to
-another disk and left a link) still loads; destroy leaves a linked workspace's target in place (rmtree refuses a
-top-level link).
-
-The backend tests need git because ``LocalWorkspace.materialise`` shells out to it (same gate as
-``test_workspace_id_passthrough.py``).
+The rule (``WORKSPACE_ID_PATTERN``): a DNS-1123 label ``^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$``. Uppercase is refused
+because on a case-insensitive filesystem ``Proj`` and ``proj`` would be two rows over ONE directory; existing rows are
+NOT re-validated. Enforced at every create entry and re-asserted in the local backend: create refuses an id that is not
+EXACTLY one segment under the root.
 """
 
 from __future__ import annotations

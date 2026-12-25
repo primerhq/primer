@@ -1,4 +1,4 @@
-"""Event rows follow the ACTIVE segment of a session log and never rotate it (seglog Task 10; design 4.2 and 4.4).
+"""Event rows follow the ACTIVE segment of a session log and never rotate it.
 
 ``append_message_line`` is the event-row writer (a steer, the turn's records). It lists the slot and appends to the newest segment at that moment, under the session's
 messages lock and, locally, the per-session ``flock``; rotation belongs to ``LocalStateRepo.commit`` alone, which takes the same ``flock`` around resolve, rotate and append.

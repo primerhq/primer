@@ -1,4 +1,4 @@
-"""Running or binding an agent or graph needs read access on it (security review finding 3; spec 6.2 read = see it, run it)."""
+"""Running or binding an agent or graph needs read access on it (read = see it, run it)."""
 
 from __future__ import annotations
 

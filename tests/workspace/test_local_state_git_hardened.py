@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 5.1 (local half): primer's own git runs with
+"""primer's own git runs with
 hooks and the fsmonitor disabled, and without the API process environment.
 
 The reserved ``.state/.git`` tree is agent-writable through ``exec`` (the

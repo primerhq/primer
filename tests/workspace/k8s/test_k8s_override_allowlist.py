@@ -1,4 +1,4 @@
-"""The Kubernetes template overlays are checked against an allowlist (security review 2026-10-08, INJ-02).
+"""The Kubernetes template overlays are checked against an allowlist.
 
 The old check was a denylist of host/privilege keys; it let through Secret, PVC and projected volume sources, a service
 account (with its token automounted), node pinning and an extra container. Now only ``emptyDir`` and ``configMap``
@@ -44,7 +44,7 @@ _REFUSED = {
     "volumes through pod_overrides": ({"pod_overrides": {"volumes": [{"name": "h", "hostPath": {"path": "/"}}]}},
                                       "volumes"),
     "a structured value under an allowed key": ({"pod_overrides": {"dnsPolicy": {"x": 1}}}, "dnsPolicy"),
-    # security review 2026-11-23 (5.2): the security contexts are allowlisted now, so what is refused is the
+    # the security contexts are allowlisted now, so what is refused is the
     # non-surface, not the surface itself.
     "a pod securityContext key outside the v1 surface": (
         {"pod_overrides": {"securityContext": {"bogus": 1}}}, "bogus"),
@@ -117,7 +117,7 @@ def test_the_allowlisted_overlays_pass() -> None:
         pod_overrides={
             "shareProcessNamespace": False, "dnsPolicy": "ClusterFirst", "restartPolicy": "Always",
             "terminationGracePeriodSeconds": 5,
-            # security review 2026-11-23 (5.2): the manifest's safe defaults are admin-adjustable through these keys.
+            # the manifest's safe defaults are admin-adjustable through these keys.
             "automountServiceAccountToken": True,
             "securityContext": {
                 "runAsUser": 1000, "runAsGroup": 1000, "runAsNonRoot": True, "fsGroup": 1000,
@@ -163,7 +163,7 @@ def test_a_non_ascii_capability_name_is_refused_before_the_fold() -> None:
         ))
 
 
-# ---- platform revamp 2026-10 (plan 08, task 2): the typed placement fields do not widen the allowlist ---------------------
+# ---- the typed placement fields do not widen the allowlist -------------------------------------------------------------
 
 @pytest.mark.parametrize("overlay, key", [
     ({"nodeSelector": {"a": "b"}}, "nodeSelector"),

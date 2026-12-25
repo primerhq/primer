@@ -257,12 +257,10 @@ async def test_backend_init_command_timeout_kills_process(tmp_path: Path):
 # ===========================================================================
 # ops.py _subprocess_timeout() helper tests
 #
-# _subprocess_timeout() reads the env var at CALL time, so these tests only
-# monkeypatch the env. They must never importlib.reload(primer_runtime.ops):
-# a reload re-creates OpError, and every module or test that imported the
-# old class (server, exec, pty_op, runtime/tests/test_ops.py) then stops
-# matching what ops raises, for the rest of the process.
-# ===========================================================================
+# _subprocess_timeout() reads the env var at CALL time, so these tests only monkeypatch the env. They must never
+# importlib.reload(primer_runtime.ops): a reload re-creates OpError, and every module or test that imported the old
+# class then stops matching what ops raises, for the rest of the process.
+#  ===========================================================================
 
 
 def test_runtime_ops_subprocess_timeout_default(monkeypatch):

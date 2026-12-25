@@ -1,9 +1,9 @@
-"""Extracted ``create_session`` helper — Plan §3.2.
+"""Extracted ``create_session`` helper.
 
 Mirrors the core persist + auto-start + claim-register semantics of
 ``POST /v1/workspaces/{wid}/sessions`` so the trigger dispatcher
  can build fresh sessions without going through HTTP.
-Spec §12.5.
+
 """
 
 from __future__ import annotations
@@ -477,7 +477,7 @@ async def test_explicit_resume_of_created_session_sends_claim_upsert(
 class _FakeLiveWorkspace:
     """Records start_session calls; otherwise a no-op.
 
-    Also implements the WorkspaceIO.append_message_line surface (01a04dde-b331:
+    Also implements the WorkspaceIO.append_message_line surface (
     start_workspace_session now writes the modern USER_INPUT
     SessionMessageRecord via WorkspaceMessageWriter right after
     start_session's legacy write), so the fake fully satisfies what a
@@ -596,7 +596,7 @@ async def test_start_workspace_session_agent_happy_path(
 async def test_start_workspace_session_writes_modern_user_input_too(
     fake_storage_provider, fake_scheduler, fake_claim_engine,
 ):
-    """01a04dde-b331 write-side fix: initial_instructions must land as a
+    """write-side: initial_instructions must land as a
     modern SessionMessageRecord(kind=USER_INPUT) too, not just the
     legacy {role,parts} Message line start_session already wrote - the
     exact asymmetry that let a real create-with-initial_instructions

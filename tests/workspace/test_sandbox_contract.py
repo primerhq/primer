@@ -1,29 +1,12 @@
-"""Sandbox ABC contract test suite.
+"""Sandbox ABC contract test suite, parametrized over every concrete Sandbox impl.
 
-Parametrized over every concrete :class:`~primer.int.sandbox.Sandbox` impl so
-that any implementation can be verified against the same set of behavioural
-assertions.
+Fixtures: ``fake_sandbox`` (a host tmp_path, no network), ``ws_sandbox`` (a real ``RuntimeClient`` speaking to an
+in-process aiohttp test server running the actual ``primer_runtime.server`` code, no Docker) and ``remote_sandbox`` (the
+same reached as a workspace on a remote machine is: ``RuntimeClient(dial=...)`` over a ``PieceSocket``, the runner's
+stream code joining its other end to the runtime).
 
-Current fixtures
-----------------
-* ``fake_sandbox``: :class:`~tests._support.fake_sandbox.FakeSandbox`
-  backed by a host ``tmp_path``; no network, no containers.
-
-* ``ws_sandbox``    — :class:`~primer.workspace.runtime.ws_sandbox.WSSandbox`
-  backed by a real :class:`~primer.workspace.runtime.runtime_client.RuntimeClient`
-  that speaks to an in-process ``aiohttp`` test server running the actual
-  ``primer_runtime.server`` code against a ``tmp_path``.  No Docker required.
-
-* ``remote_sandbox`` -- the same, reached as a workspace on a remote machine
-  is: ``RuntimeClient(dial=...)`` over a ``PieceSocket``, and the runner's own
-  stream code joining its other end to the runtime.
-
-Adding a new implementation
----------------------------
-1. Add a new entry to ``_SANDBOX_FACTORIES`` at the bottom of this module that
-   maps a string name to a ``SandboxFactory`` callable.
-2. All existing contract tests pick it up automatically via the parametrized
-   ``sandbox`` fixture.
+To add an implementation: add an entry to ``_SANDBOX_FACTORIES`` mapping a name to a ``SandboxFactory`` callable; every
+contract test picks it up via the parametrized ``sandbox`` fixture.
 """
 
 from __future__ import annotations

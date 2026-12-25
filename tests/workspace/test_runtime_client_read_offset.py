@@ -1,4 +1,4 @@
-"""``RuntimeClient.read_file(path, offset=N)`` sends the offset only to a runtime that reported protocol 1.5 (perf plan Task 13, GI-15 folded in).
+"""``RuntimeClient.read_file(path, offset=N)`` sends the offset only to a runtime that reported protocol 1.5.
 
 An older runtime ignores an argument it does not know and would return the WHOLE file, so the client never sends it there: it reads the whole
 file as today and slices client-side. The answer is the same bytes either way.

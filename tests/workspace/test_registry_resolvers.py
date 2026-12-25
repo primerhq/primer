@@ -42,7 +42,7 @@ class _ReattachBackend:
 @pytest.mark.asyncio
 async def test_materialise_passes_resolvers(fake_storage_provider, monkeypatch):
     backend = _RecordingBackend()
-    # A real storage provider: materialise reads the template's provider row (an unimplemented variant is refused there, ticket 01a16d72).
+    # A real storage provider: materialise reads the template's provider row (an unimplemented variant is refused there).
     reg = WorkspaceRegistry(
         storage_provider=fake_storage_provider,
         secret_provider=_StubSecretProvider(),
@@ -108,11 +108,11 @@ async def test_reattach_uses_the_workspace_template_snapshot(
     assert backend.template is snapshot
 
 
-# ---- the G5 audit, G5-08: a row written without a snapshot still re-attaches -------------------------------------------------------------
+# a row written without a snapshot still re-attaches
 #
-# Migration 12 snapshots every row once, at boot; a process still on the code before it (a worker, a second API replica, during a
-# rollout) went on writing rows without one, and nothing backfilled them: re-attach got template=None and the workspace was "re-attach
-# failed" for good. These run on a real SQLite storage, so the backfill is the real field-scoped patch_if.
+# Migration 12 snapshots every row once, at boot; a process still on the older code went on writing rows without one,
+# and nothing backfilled them: re-attach got template=None and the workspace was "re-attach failed" for good. These run
+# on a real SQLite storage, so the backfill is the real field-scoped patch_if.
 
 
 @pytest.fixture

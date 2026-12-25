@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 5.1 (local half), fix round 1: the agent
+"""the agent
 ``write`` and ``edit`` tools refuse ONLY the workspace's git-internals
 directory (``.state/.git``) -- the directory primer's own per-turn commit
 reads, so a file planted there (a git hook, a clobbered config) is

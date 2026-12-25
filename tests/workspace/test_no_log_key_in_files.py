@@ -1,4 +1,4 @@
-"""Seglog Task 9 pin: no production code writes the session log through ``files={"messages.jsonl": ...}``.
+"""No production code writes the session log through ``files={"messages.jsonl": ...}``.
 
 Once a log has rotated, the log key in ``files`` would clobber segment 0 with content built from a read of segment 0 alone, so the state repos refuse it. A writer that
 cannot append reads the active segment (``primer.workspace.segments.read_active_segment``) and passes ``log_rewrite=LogRewrite(...)``.

@@ -1,9 +1,9 @@
-"""Phase 5 K8s -> WS-runtime migration tests.
+"""K8s -> WS-runtime migration tests.
 
 Verifies the building blocks added to ``primer.workspace.k8s.backend`` as
 the K8s backend is rewritten to use the workspace-runtime protocol. Each
 helper is exercised in isolation -- the full ``create()`` flow is wired
-up in later Phase 5 tasks.
+up in later tasks.
 """
 
 from unittest.mock import AsyncMock
@@ -156,7 +156,7 @@ async def test_create_namespaced_service_creates_headless_service():
 
 
 # ---------------------------------------------------------------------------
-# Task 5.4: StatefulSet manifest binds to Secret + Headless Service.
+# StatefulSet manifest binds to Secret + Headless Service.
 # ---------------------------------------------------------------------------
 
 
@@ -277,7 +277,7 @@ async def test_statefulset_manifest_service_name_matches_obj_name():
 
 
 # ---------------------------------------------------------------------------
-# Task 5.5: create()/get() return a SandboxWorkspace over a WSSandbox.
+# create()/get() return a SandboxWorkspace over a WSSandbox.
 # ---------------------------------------------------------------------------
 
 

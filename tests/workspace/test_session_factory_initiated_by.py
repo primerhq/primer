@@ -1,6 +1,6 @@
 """Unit tests for ``initiated_by`` threading through the session factory.
 
-Spec §8.2: WorkspaceSession persists a PrincipalRef projection of the
+WorkspaceSession persists a PrincipalRef projection of the
 actor that created it, so worker/scheduler resume can rehydrate
 ctx.identity. Mirrors the fixture setup in test_session_factory.py.
 """

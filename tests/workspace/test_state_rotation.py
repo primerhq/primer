@@ -1,4 +1,4 @@
-"""Rotating the session log inside ``LocalStateRepo.commit`` (seglog Task 8): the next segment is created and staged in the same commit."""
+"""Rotating the session log inside ``LocalStateRepo.commit``: the next segment is created and staged in the same commit."""
 
 from __future__ import annotations
 

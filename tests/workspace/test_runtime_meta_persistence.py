@@ -1,6 +1,6 @@
 """Workspace ``runtime_meta`` persistence + token redaction.
 
-Task 6.3 makes ``runtime_meta`` a required field on the persisted
+``runtime_meta`` is a required field on the persisted
 :class:`primer.model.workspace.Workspace` row. This module pins down:
 
 * every concrete backend's live :class:`Workspace` exposes a

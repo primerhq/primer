@@ -1,28 +1,14 @@
-"""Review 2026-11-23 finding 5.12 (local half), fix round 1: ``read``
-serves ANY window of ANY file with bounded memory.
+"""``read`` serves any window of any file with bounded memory.
 
-``read`` used to load the WHOLE file into the API process. It now
-iterates the file's lines from the start (never loading the whole
-file), skips to ``offset``, collects up to ``limit`` lines, and stops
-collecting -- with a truncation note -- once the returned text would
-exceed ``TOOL_RESULT_CAP_BYTES`` (50 KiB, the same cap the runtime's
-outer truncation applies to any tool result). Memory stays bounded by
-the cap; time is proportional to the offset.
+``read`` used to load the whole file into the API process. It now iterates the file's lines, skips to ``offset``,
+collects up to ``limit`` lines, and stops with a truncation note once the returned text would exceed
+``TOOL_RESULT_CAP_BYTES`` (50 KiB, the same cap the runtime's outer truncation applies). Memory stays bounded by the
+cap.
 
-Fix round 2: the line walk reads the file in bounded binary chunks and
-never buffers one line past the cap -- a newline-less line longer than
-the cap is served cut at its head with a note (round 1 read such a line
-whole into memory before the cap check ran) -- and the cap is measured
-in ENCODED bytes, so non-ASCII text cannot return 4x the cap.
-
-Fix round 3: the chunk state machine is replaced by a text-mode reader
-(`readline` bounded to the cap in characters, universal newlines,
-``errors="replace"``), which fixes two round-2 breakages -- the early
-stop for an over-budget line served a third line past ``limit`` with
-``had_more`` False, and binary mode left a trailing ``\\r`` on every
-CRLF line (and stopped splitting on a lone CR) -- and bounds the
-encoded result for invalid UTF-8 (a line of replaced bytes returns at
-most the cap plus the notes, not ~3x).
+The line walk reads bounded chunks and never buffers one line past the cap; a newline-less line longer than the cap is
+served cut at its head with a note. The cap is measured in ENCODED bytes, and the reader is text-mode (``readline``
+bounded to the cap in characters, universal newlines, ``errors="replace"``) so CRLF lines, lone CRs and invalid UTF-8
+all stay within cap plus the notes.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """RuntimeClient tests for the protocol 1.8 client-side behaviour.
 
-Review 2026-11-23: 5.3 (exec output retained capped per stream while still
+exec output retained capped per stream while still
 fully drained), 5.5 (a timed-out exec raises a visible TimeoutError),
 5.9 (the write_file_cas round-trip), 5.11 (the walk/search round-trips),
 5.12 (read_file offset+limit goes on the wire only to a 1.8 runtime, and
