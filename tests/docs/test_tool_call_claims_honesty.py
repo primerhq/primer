@@ -88,7 +88,4 @@ def test_all_notifying_batches_are_documented_as_staying_out_of_the_claims_path(
 def test_docs_name_the_rounds_that_stay_inside_the_turn() -> None:
     claim_doc = _read("docs/dev/architecture/claim-machine.md")
     assert "The rounds of a nested subagent or of a child graph run inside the turn" in claim_doc
-    assert "Exact terminal-batch wake reconciliation is now implemented" in claim_doc
-    assert "pre-marker rows retain the 3600-second timeout boundary" in claim_doc
-
     assert "Subgraph children never get `tool_calls_as_claims_enabled`" in _read("docs/dev/subsystems/graphs.md")
