@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from primer.api.errors import register_error_handlers
 from primer.api.routers._cdc_hooks import known_cdc_kinds
 from primer.api.routers._crud import make_crud_router
+from primer.model.except_ import NotFoundError
 from primer.model.storage import OffsetPage, OffsetPageResponse
 
 
@@ -66,8 +67,6 @@ class _AgentStorage:
         return entity
 
     async def delete(self, id: str, *, conn: Any | None = None) -> None:
-        from primer.model.except_ import NotFoundError
-
         if id not in self._items:
             raise NotFoundError(f"_Agent {id!r} not found")
         del self._items[id]

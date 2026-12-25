@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from primer.api.errors import register_error_handlers
 from primer.api.routers._crud import make_crud_router
 from primer.api.routers._references import ReferenceCheck, build_reference_block_hook
-from primer.model.except_ import ConflictError
+from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.principal import Principal
 from primer.model.storage import (
     FieldRef,

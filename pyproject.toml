@@ -282,7 +282,6 @@ ignore = [
     "E702",   # multiple-statements-on-one-line-semicolon
     "E741",   # ambiguous-variable-name
     "F811",   # redefinition (mostly pytest fixtures)
-    "F821",   # undefined-name (mostly TYPE_CHECKING-only annotation names)
     "F841",   # unused local var (some intentional in tests)
     "UP007",  # use-pep604-annotation (Optional[X] -> X | None)
     "UP042",  # str-enum -> StrEnum (behavioural; manual)

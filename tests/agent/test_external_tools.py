@@ -12,6 +12,7 @@ from primer.agent.external_tools import (
     external_resume_hook,
 )
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.model.except_ import NotFoundError
 from primer.model.chat import ToolCallPart
 from primer.model.external_tool import ExternalToolDef
 from primer.model.principal import PrincipalRef

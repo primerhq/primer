@@ -11,6 +11,8 @@ tweaks in the server do not flap the suite.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
 from tests._support.model_profiles import agent_model, profile_id_for, seed_llm_provider

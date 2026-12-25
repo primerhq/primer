@@ -240,6 +240,27 @@ async def test_search_on_unindexed_collection_is_graceful(authed_client, unique_
     assert r.json()["hits"] == []
 
 
+#: Three short, topically-distinct documents. Each query below has exactly one
+#: clearly-relevant doc, so "the right doc is in top-k" is a meaningful (not
+#: vacuous) assertion even for a real, fuzzy embedding model.
+_DOCS = {
+    "cats": (
+        "Cats are small domestic felines kept as pets. They purr, groom "
+        "themselves, and hunt mice. A cat sleeps for much of the day."
+    ),
+    "python": (
+        "Python is a high-level programming language widely used for data "
+        "science, automation, and building web servers. Its syntax favors "
+        "readability over terseness."
+    ),
+    "coffee": (
+        "Coffee is a brewed beverage prepared from roasted coffee beans. "
+        "People drink it for the caffeine and the flavor; espresso is a "
+        "concentrated form."
+    ),
+}
+
+
 @smk("SMK-KNW-02", "SMK-KNW-04", "SMK-KNW-06")
 @requires("embedder", "pgvector")
 async def test_ingest_search_and_chunks(authed_client, unique_suffix):

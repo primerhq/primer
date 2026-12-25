@@ -118,9 +118,9 @@ async def test_lifespan_mcp_mount_starts_and_stops_in_one_task_and_pins_nothing(
     running = asyncio.Event()
     release = asyncio.Event()
 
-    async def _drive_lifespan() -> None:
-        async with app.router.lifespan_context(app):
-            mount_was_live.append(app.state.mcp_session_manager is not None)
+    async def _drive_lifespan(driven_app) -> None:
+        async with driven_app.router.lifespan_context(driven_app):
+            mount_was_live.append(driven_app.state.mcp_session_manager is not None)
             running.set()
             await release.wait()
 
@@ -128,7 +128,7 @@ async def test_lifespan_mcp_mount_starts_and_stops_in_one_task_and_pins_nothing(
     states_before = len(anyio_asyncio._task_states)  # noqa: SLF001
 
     caplog.set_level(logging.ERROR, logger="primer.api._app_lifespan")
-    task = asyncio.create_task(_drive_lifespan(), name="lifespan-under-test")
+    task = asyncio.create_task(_drive_lifespan(app), name="lifespan-under-test")
     await running.wait()
     release.set()
     await task

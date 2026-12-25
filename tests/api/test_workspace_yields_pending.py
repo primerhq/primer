@@ -35,6 +35,7 @@ from primer.model.workspace import (
 )
 from primer.model.workspace_session import (
     AgentSessionBinding,
+    PendingSessionMessage,
     SessionStatus,
     WorkspaceSession,
 )
@@ -766,9 +767,7 @@ class TestDismissPendingMessage:
     """
 
     @staticmethod
-    def _pending(sid: str) -> "PendingSessionMessage":
-        from primer.model.workspace_session import PendingSessionMessage
-
+    def _pending(sid: str) -> PendingSessionMessage:
         now = datetime.now(timezone.utc)
         return PendingSessionMessage(
             id=f"{sid}:pending:{now.isoformat()}:1",
@@ -780,8 +779,6 @@ class TestDismissPendingMessage:
 
     @pytest.mark.asyncio
     async def test_dismiss_deletes_the_row(self, client, sp) -> None:
-        from primer.model.workspace_session import PendingSessionMessage
-
         wid = await _create_workspace(client)
         await sp.get_storage(WorkspaceSession).create(_make_session("sess-dm1", wid))
         pend = self._pending("sess-dm1")
