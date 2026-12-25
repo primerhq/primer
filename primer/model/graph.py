@@ -558,7 +558,7 @@ class _ToolCallNode(BaseModel):
     Spec B §1.1, §2.3. Resolves ``tool_id`` via the workspace session's
     ``ToolExecutionManager`` surface at runtime. Honors approval-yielding
     tools by checkpointing the graph executor and yielding the session
-    to WAITING (Spec B §4.8) — implemented in Phase 6 of the plan.
+    to WAITING (Spec B §4.8).
     """
 
     kind: Literal["tool_call"] = "tool_call"
@@ -1111,8 +1111,7 @@ class GraphThread(Identifiable):
 
     A create without an ``id`` is assigned ``gt-<hex>``, the scheme every
     entity with an ``_id_prefix`` uses and the prefix
-    :meth:`primer.graph.executor.GraphExecutor.open_thread` writes (lead
-    ruling 3 of ticket 01a16d48).
+    :meth:`primer.graph.executor.GraphExecutor.open_thread` writes.
     """
 
     _id_prefix: ClassVar[str] = "gt"

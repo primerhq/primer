@@ -64,7 +64,7 @@ def prepare_secret_write(entity: Secret, existing: Secret | None, *, box: Secret
 
 
 class Secret(Owned, Describeable):
-    """A named secret the platform substitutes into a run on the caller's behalf (spec 2.1, 2.3)."""
+    """A named secret the platform substitutes into a run on the caller's behalf."""
 
     _id_prefix: ClassVar[str] = "secret"
 

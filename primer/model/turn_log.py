@@ -93,8 +93,7 @@ class TurnLogCancelled(_TurnLogBase):
 
 
 class TurnLogPhase(_TurnLogBase):
-    """agent_phase transition audit record (01a04d91-a7a0, PHASE 1 of the
-    execution-lifecycle revamp). One per actual transition (thinking ->
+    """agent_phase transition audit record. One per actual transition (thinking ->
     responding -> executing -> ... -> waiting), not per token - mirrors
     the row write and tap frame dispatch.run_one_session_turn makes at
     the same moment. ``turn_no`` (inherited from _TurnLogBase) is the

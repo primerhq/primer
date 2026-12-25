@@ -226,7 +226,7 @@ def _outcome(matcher: EventMatcher, event: ChannelEvent, budget: MatchBudget | N
         return "no_match"
     bound = budget if budget is not None else EventTextBudget()
     if bound.exhausted:
-        # Spent: answer before compiling anything (round 2, B3).
+        # Spent: answer before compiling anything.
         return "budget_exhausted"
     started = time.perf_counter()
     try:

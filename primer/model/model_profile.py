@@ -61,7 +61,7 @@ class CustomReasoning(BaseModel):
     """A hand-written reasoning value, instead of one of the :class:`ReasoningLevel` presets.
 
     Sent verbatim to the wire's custom reasoning target (the catalogue's
-    ``custom_reasoning_key``), with no mapping or clamping (spec section 4):
+    ``custom_reasoning_key``), with no mapping or clamping:
     presets clamp to values the tables have verified, and an operator who
     wants an unverified value writes it here. A value the model refuses goes
     through the refusal retry like any profile setting.
@@ -236,7 +236,7 @@ class ModelProfileChoice(BaseModel):
     ``GET /v1/model_profiles`` is admin-only because a profile is provider configuration (its provider, its wire model name, its
     ``config.extended`` knobs). Any signed-in user may create an agent, and an agent must name a profile, so
     ``GET /v1/model_profiles/choices`` and the ``system::list_model_profile_choices`` tool answer with these four fields and no
-    other field of the row (audit G3-02, the lead's ruling).
+    other field of the row.
     """
 
     id: str = Field(..., description="The profile's id: what an agent's ``model.profile_id`` holds.")

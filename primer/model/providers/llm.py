@@ -43,7 +43,7 @@ class LLMProviderType(str, Enum):
 
 
 # Provider types that run an external, logged-in agent CLI as the model
-# backend (the claude_code plan, task 1). The child runs with the
+# backend (the claude_code plan). The child runs with the
 # operator's own CLI login. A runtime chosen at first-run setup is
 # published like any seed profile: an install seeded on a runtime is a
 # one-person install, so its operator owns the CLI login the plan belongs
@@ -262,7 +262,7 @@ class OpenRouterConfig(BaseModel):
 
 # Environment names a claude_code child must never be handed from the
 # worker: PRIMER_* is primer's own plumbing, the rest read like
-# credentials. Screened case-insensitively (task 1's global constraint).
+# credentials. Screened case-insensitively.
 _PASS_ENV_DENY_TOKENS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "DATABASE")
 
 
@@ -516,7 +516,7 @@ class LLMProvider(Grantable, Identifiable):
 
     @model_validator(mode="after")
     def _last_error_carries_no_configured_key(self) -> "LLMProvider":
-        """Mask the row's own configured credentials in ``last_error`` whenever the row is loaded (security ticket 01a11eda-2031).
+        """Mask the row's own configured credentials in ``last_error`` whenever the row is loaded.
 
         A probe failure written before the probes masked the key (a key pasted with trailing whitespace is quoted whole by h11's refusal) is
         served by ``GET /v1/llm_providers/{id}`` until the next probe replaces it. Scrubbed here, with the row's own config, rather than nulled by a

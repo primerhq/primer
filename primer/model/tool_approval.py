@@ -208,7 +208,7 @@ ApprovalDecision = Literal["approved", "rejected", "timeout", "cancelled"]
 class ToolApprovalRecord(Identifiable):
     """One durable, resolved tool-approval decision.
 
-    01a068da: written at RESPOND-TIME (the moment the operator's decision
+    Written at RESPOND-TIME (the moment the operator's decision
     actually arrives - ``tool_approval.py``'s ``_publish_decision``, the
     single-park agent-session respond path) for approved/rejected
     verdicts, with a resume-time write as a FALLBACK for verdicts that
