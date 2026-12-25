@@ -1,12 +1,8 @@
 """Generic CRUD-tool generators and entity extras for the ``system`` toolset.
 
-Split out of :mod:`primer.toolset.system` (a god-module decomposition). This
-module holds the *generative* surface - the per-entity CRUD factory
-(``_crud_tools_for``) and the entity-specific
-extra builders (provider ``fetch_models``, toolset ``list``/``call_tool``/
-``describe_tool``, collection search/list, document content/path tools). ``build_system_toolset``
-in ``system.py`` wires these into one provider; the generated tool ids (all
-f-string-built) are unchanged by the move.
+Split out of :mod:`primer.toolset.system`. This module holds the *generative* surface - the per-entity CRUD factory
+(``_crud_tools_for``) and the entity-specific extra builders. ``build_system_toolset`` in ``system.py`` wires these into
+one provider.
 """
 
 from __future__ import annotations
@@ -119,12 +115,9 @@ logger = logging.getLogger("primer.toolset.system")
 def _create_schema(model_cls: type) -> dict:
     """Self-contained JSON schema for {entity: <model>} (root-level $defs).
 
-    Cached process-wide: the schema is a pure function of the (immutable)
-    model class - the same wrapper model and the same full JSON schema on
-    every build of the process - and every toolset build re-derives it for
-    every CRUD entity, which dominates the per-test app fixture's cost.
-    The result is consumed read-only (make_tool validates examples against
-    it; tools are model_copied, never mutated in place).
+    Cached process-wide: the schema is a pure function of the (immutable) model class and every toolset build re-derives
+    it for every CRUD entity. The result is consumed read-only (make_tool validates examples against it; tools are
+    model_copied, never mutated in place).
     """
     wrapper = create_model(f"_Create_{model_cls.__name__}", entity=(model_cls, ...))
     return wrapper.model_json_schema()
@@ -168,7 +161,7 @@ def _refuse_unless_admin(ctx: ToolContext | None, note: str) -> ToolCallResult |
 def _access_refusal(person: Person, access: Access, need: AccessLevel, what: str) -> ToolCallResult | None:
     """The answer when ``person`` holds less than ``need`` on ``access``; ``None`` when the level clears.
 
-    A row the caller holds no level on answers exactly like a missing one (access-control spec 9); a level below
+    A row the caller holds no level on answers exactly like a missing one; a level below
     ``need`` answers ``forbidden``.
     """
     try:
@@ -186,7 +179,7 @@ def _owned_person(ctx: ToolContext | None) -> Person:
 
 
 async def _usable_tools(registry: "ProviderRegistry", spelled_id: str, *, ctx: ToolContext | None) -> frozenset[str] | None:
-    """The tools of the toolset the run's person may use: ``None`` every tool, a set only those (access-control P4 Task 2)."""
+    """The tools of the toolset the run's person may use: ``None`` every tool, a set only those."""
     from primer.access.tools import toolset_use
 
     return (await toolset_use(registry.storage_provider, _owned_person(ctx), [spelled_id]))[spelled_id]
@@ -202,14 +195,14 @@ async def _toolset_read_refusal(
     """READ on the toolset row under the id the model spelled; ``None`` when it clears or there is no row to check.
 
     Reserved and built-in ids have no storage row, so the check skips them: there is no row whose access could be read. A
-    row the caller holds no level on answers exactly like a missing one (access spec 9): the door's own not-found words
+    row the caller holds no level on answers exactly like a missing one: the door's own not-found words
     (``not_found_note``) when the door has an idiom of its own, the plain "does not exist" otherwise.
     """
     row = await registry.storage_provider.get_storage(Toolset).get(canonical_toolset_id(spelled_id))
     if row is None:
         return None
     person = _owned_person(ctx)
-    # A row the person holds no level on still opens to the tools it marks public (access-control P4 Task 2). The door passes, then lists, describes
+    # A row the person holds no level on still opens to the tools it marks public. The door passes, then lists, describes
     # or dispatches only those tools (``_usable_tools``): any other tool of the row is answered as one the toolset does not have.
     if level_of(person, row.access) is None and person.is_full_user and row.access.public_tools:
         return None
@@ -251,41 +244,28 @@ def _crud_tools_for(
 
     ``readable=False`` leaves out get and find (a secret's are the REST route tools, which serve the masked row).
 
-    ``owned`` enforces the row's ``access`` the way the REST ``owned=True`` router does (access-control Phase 1): the caller
-    is the run's ``initiated_by``; a list or find is confined to the caller's visibility predicate (an admin is unconfined);
-    get needs ``read`` and answers a row the caller may not read exactly like a missing id; create stamps the caller as sole
-    owner (an identity-less run stores an admin-managed row) and ignores any ``access`` in the body; update needs ``full``
-    and keeps the stored access; delete needs ``owner``.
+    ``owned`` enforces the row's ``access`` the way the REST ``owned=True`` router does: the caller is the run's
+    ``initiated_by``; a list or find is confined to the caller's visibility predicate (an admin is unconfined); get
+    needs ``read`` and answers a row the caller may not read exactly like a missing id; create stamps the caller as sole
+    owner and ignores any ``access`` in the body; update needs ``full`` and keeps the stored access; delete needs
+    ``owner``.
 
-    ``guards`` declares what the entity's REST router guards (managed rows, reserved ids, references that block a
-    delete; see :mod:`primer.toolset._system_guards`); ``None`` is no guards.
-
-    ``pre_create`` / ``pre_update`` are the entity's REST pre-write validators (the shared functions the router hooks also call):
-    they run after the guards, before the write, as the router orders them. A refusal (:class:`EntityCheckError`) is answered as a
-    typed error (``conflict`` or ``validation-error`` naming the field) and nothing is stored; ``None`` runs none.
+    ``guards`` declares what the entity's REST router guards; ``None`` is no guards. ``pre_create`` / ``pre_update`` are
+    the entity's REST pre-write validators: they run after the guards, before the write. A refusal
+    (:class:`EntityCheckError`) is answered as a typed error and nothing is stored; ``None`` runs none.
 
     With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost hint after cancellation.
 
-    ``admin_when(entity, existing)`` marks the writes that only an admin CALLER may make although the tool's static ``required_role``
-    is lower (``existing`` is ``None`` on a create): it answers the reason, which becomes the ``type=forbidden`` message, or ``None``
-    when any caller may. The handler checks the run's identity itself, because the tool manager's floor compares only the static role.
+    ``admin_when(entity, existing)`` marks the writes that only an admin CALLER may make although the tool's static
+    ``required_role`` is lower (``existing`` is ``None`` on a create): it answers the reason, which becomes the
+    ``type=forbidden`` message, or ``None`` when any caller may. The handler checks the run's identity itself, because
+    the tool manager's floor compares only the static role.
 
-    ``pre_delete(existing)`` is the entity's REST ``on_pre_delete`` work (a collection deletes its documents and vectors first): it runs
-    after the guards and the reference check and BEFORE the row is deleted, so the row is the last thing to go. It may return a ready
-    refusal (a :class:`ToolCallResult`, as the ``refuse_*`` guards do; ``None`` carries on). A refusal (:class:`EntityCheckError`) is a typed error; a :class:`ProviderError` (a vector store that cannot be reached) is
-    ``type=provider-error``, a :class:`ConflictError` (a writer that will not stop) ``type=conflict``; either way the row is left alone.
-    A delete with a ``pre_delete`` is several durable steps, so it is declared
-    NOT interruptible (a Stop between them would leave a half-deleted entity).
+    ``row_guard(row, ctx, write)`` / ``list_filter(ctx)`` serve a kind that inherits its access from a parent row (a
+    document from its collection), as the REST router's hooks do.
 
-    ``row_guard(row, ctx, write)`` / ``list_filter(ctx)`` serve a kind that inherits its access from a parent row (a document
-    from its collection), as the REST router's hooks of the same names do: the guard runs right after the row loads on get
-    (``write=False``), update and delete (``write=True``) and answers a ready refusal or ``None``; the filter is ANDed into
-    list and find (``None``: no filter).
-
-    Create/update use a self-contained wrapper-model schema (built via
-    ``_create_schema`` / ``_update_schema``) so the embedded ``$defs``
-    resolve at the document root for validation, rather than a generic
-    dict.
+    Create/update use a self-contained wrapper-model schema so the embedded ``$defs`` resolve at the document root for
+    validation.
     """
     storage = storage_provider.get_storage(model_cls)
     cls_name = model_cls.__name__
@@ -329,7 +309,7 @@ def _crud_tools_for(
         except BadRequestError as exc:
             # A bad cursor (a forged one, or one that does not belong to this
             # request) is a client error, like the secret-field refusal above,
-            # not a storage fault; answer it the same way (ticket 01a1212a nit).
+            # not a storage fault; answer it the same way.
             return _err(exc.message, error_type="validation-error")
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="storage-error")
@@ -766,7 +746,7 @@ def _list_toolset_tools_tool(
             args = _ToolsetIdArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # READ on the toolset row: a row the run holds no level on answers exactly like a missing one (access spec 9).
+        # READ on the toolset row: a row the run holds no level on answers exactly like a missing one.
         refusal = await _toolset_read_refusal(registry, args.toolset_id, ctx=ctx)
         if refusal is not None:
             return refusal
@@ -828,7 +808,7 @@ def _toolset_auth_status_tool(
                 error_type="not-found",
             )
         # The run's person's own sign-in (the shared one for client credentials), for a person who may use the toolset: one who may not
-        # gets exactly the missing answer (access-control P5 Task 3).
+        # gets exactly the missing answer.
         person = _owned_person(ctx)
         from primer.access.tools import may_use_toolset
 
@@ -899,7 +879,7 @@ async def _listed_tool(
     provider: Any, *, toolset_id: str, tool_name: str, ctx: ToolContext | None, cache: _ListingCache,
     allowed: frozenset[str] | None = None,
 ) -> Tool | ToolCallResult:
-    """The descriptor ``provider`` lists for ``tool_name``, or the refusal ``call_tool`` answers instead (audit G6-8).
+    """The descriptor ``provider`` lists for ``tool_name``, or the refusal ``call_tool`` answers instead.
 
     The listing is made as the run's own principal string (``ctx.principal``, the one the call itself is made with) and kept in ``cache`` for
     :data:`CALL_TOOL_LISTING_TTL_S`. It is bounded by the clock a turn gives the same listing (``tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S``, read at
@@ -936,7 +916,7 @@ async def _listed_tool(
     except Exception as exc:  # noqa: BLE001 - an adapter that fails with a bare exception is a provider failure to the caller
         return _err(f"toolset {toolset_id!r} could not list its tools: {type(exc).__name__}: {exc}", error_type="provider-error")
     cache.put(key, listed)
-    # Only the tools the person may use are said to exist (access-control P4 Task 2): a sibling of a public tool is answered as missing, and its name is not offered.
+    # Only the tools the person may use are said to exist: a sibling of a public tool is answered as missing, and its name is not offered.
     if allowed is not None:
         listed = {name: tool for name, tool in listed.items() if name in allowed}
     if tool_name in listed:
@@ -1023,7 +1003,7 @@ def _call_tool_tool(
         listed_name = tail
 
         # READ on the toolset row, BEFORE the dispatch: a run holding no level on the toolset never reaches its inner
-        # provider (access spec 9). The registry answers the missing row under this same canonical id.
+        # provider. The registry answers the missing row under this same canonical id.
         refusal = await _toolset_read_refusal(registry, toolset_id, ctx=ctx)
         if refusal is not None:
             return refusal
@@ -1036,7 +1016,7 @@ def _call_tool_tool(
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="provider-error")
 
-        # The inner tool, as the toolset LISTS it, before anything is decided about it (audit G6-8). An unknown name used to reach the role
+        # The inner tool, as the toolset LISTS it, before anything is decided about it. An unknown name used to reach the role
         # check, where it fails closed to ``admin``: a user-role run that mistyped a tool was told it "requires the 'admin' role", and a policy
         # was looked up on a name nothing runs. Everything below (the role, the gate, the park, the dispatch) uses the LISTED name.
         listed = await _listed_tool(provider, toolset_id=toolset_id, tool_name=listed_name, ctx=ctx, cache=listings, allowed=usable)
@@ -1071,7 +1051,7 @@ def _call_tool_tool(
         # the MCP endpoint's own gate does (no agent, no session): a
         # conditional policy that lets this call through (the shipped Rego
         # gate on create_toolset passes an http or sse body) must not refuse
-        # it here while the direct door runs it (review of #860, R860-3).
+        # it here while the direct door runs it.
         if approval_resolver is not None and ctx is None:
             policy = await approval_resolver.find(
                 toolset_id=toolset_id, tool_name=tool_name,
@@ -1111,7 +1091,7 @@ def _call_tool_tool(
                     session_id=ctx.session_id,
                     chat_id=ctx.chat_id,
                     requested_at=datetime.now(UTC),
-                    # The run's person and actor, as the direct gate builds them (P4 Task 1).
+                    # The run's person and actor, as the direct gate builds them.
                     identity=await tool_identity(ctx, registry.storage_provider),
                 )
                 verdict = await evaluate_approval_gate(
@@ -1138,7 +1118,7 @@ def _call_tool_tool(
                     # own name (``call_tool``), and the worker resume path
                     # keys the approval re-dispatch on ``_approval``. This is
                     # exactly how the agent loop parks for approval.
-                    # 01a0518f: fold in the ambient graph node instance id
+                    # Fold in the ambient graph node instance id
                     # the same way tool_manager.py's approval gate does -
                     # see that call site's comment for the full rationale.
                     event_key = wait_key("tool_approval", session_or_chat, current_graph_node_id(), ctx.tool_call_id)
@@ -1168,7 +1148,7 @@ def _call_tool_tool(
                                     "toolset_id": toolset_id,
                                     "tool_name": tool_name,
                                 },
-                                # The card filters the INNER call's arguments by the INNER tool's allowlist (design 01a11cd3-66b0), read off the
+                                # The card filters the INNER call's arguments by the INNER tool's allowlist, read off the
                                 # descriptor the lookup above listed.
                                 preview=resolve_preview(
                                     policy=policy, tool=listed, arguments=args.arguments,
@@ -1310,7 +1290,7 @@ def _describe_tool_tool(
         except ValidationError as exc:
             return _err_from_validation(exc)
         # READ on the toolset row: a row the run holds no level on answers exactly like a missing one, in this door's own
-        # words ("no toolset <id>") (access spec 9).
+        # words ("no toolset <id>").
         refusal = await _toolset_read_refusal(
             registry, args.toolset_id, ctx=ctx, not_found_note=f"no toolset {args.toolset_id!r}",
         )
@@ -1327,7 +1307,7 @@ def _describe_tool_tool(
         except AuthRequiredError:
             raise  # the consent URL is for the person: the run parks for it, exactly as for list_toolset_tools
         except McpSignInRequiredError as exc:
-            # As ``list_toolset_tools`` and ``call_tool`` answer it (ticket 01a16f1d ruling 6): it is a PrimerError, so it used to fall through
+            # As ``list_toolset_tools`` and ``call_tool`` answer it: it is a PrimerError, so it used to fall through
             # to ``provider-error`` below, with the same message.
             return _err(str(exc), error_type="sign-in-required")
         except PrimerError as exc:
@@ -1563,7 +1543,7 @@ def _collection_extras(
                 "and the document tree remain available",
                 error_type="conflict",
             )
-        # The searcher must be able to use the providers the search names, as on the REST route and the collections tool (P4 Task 6).
+        # The searcher must be able to use the providers the search names, as on the REST route and the collections tool.
         from primer.knowledge.search_use import unusable_search_provider
 
         if await unusable_search_provider(storage_provider, person_for_tool(ctx), coll.search) is not None:
@@ -1666,7 +1646,7 @@ def _collection_extras(
         _refresh,
     )
 
-    # ---- git collection sync / push (spec 3.2, 3.4) --------------------
+    # ---- git collection sync / push -------------------------------
     # The sync engine is built per call from the process registries, exactly like the REST
     # /collections/{id}/sync and /push doors: the same cache root, the same in-process
     # per-collection sync lock (manual and scheduled syncs serialize on it).
@@ -1698,7 +1678,7 @@ def _collection_extras(
         )
         return GitCollectionSyncer(
             storage_provider, tree, cache_root=default_cache_root(), secret_provider=secret_provider,
-            # A wiki-layout source rebuilds the system collection the way the boot does (task 3.2 step B).
+            # A wiki-layout source rebuilds the system collection the way the boot does.
             system_collection_rebuilder=make_wiki_rebuilder(
                 storage_provider,
                 await builtin_toolset_providers(provider_registry)
@@ -1763,7 +1743,7 @@ def _collection_extras(
             args = _PushCollectionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The FULL door applies the spec 3.2 read-only refusal: a read-only git
+        # The FULL door applies the read-only refusal: a read-only git
         # collection cannot push its documents back.
         coll, denied = await collection_for(
             collections, person_for_tool(ctx), args.collection_id, AccessLevel.FULL,
@@ -1970,7 +1950,7 @@ def _document_service_factory(
         if semantic_search_registry is not None:
             from primer.knowledge.indexing import make_document_path_rewriter, make_document_unindexer
 
-            # The same best-effort hooks the tree service gets (ticket 01a1131f), so a delete or a move through this service
+            # The same best-effort hooks the tree service gets, so a delete or a move through this service
             # reaches the vector store. Today the tools use it for put_document, move_document (its move) and the reads; the
             # delete tools go through the tree service, but nothing should have to remember to add the hooks when one starts
             # calling this service's delete.
@@ -2053,7 +2033,7 @@ def _document_write_tools(
 
     These replace the generic row-level CRUD tools of the same ids, which wrote only the ``Document`` entity row and so left a
     created document unreadable, unlisted and unindexed, and a deleted one behind as a ghost (its content row and chunks stayed,
-    and its path could never be written again). Ruling for task 01a111d1 (D3): create ignores the caller's id (the service mints
+    and its path could never be written again). create ignores the caller's id (the service mints
     it), update changes title and meta only, and all three refuse system collections, as the REST
     routes do.
     """
@@ -2064,7 +2044,7 @@ def _document_write_tools(
     async def _refuse_unwritable(
         ctx: ToolContext | None, collection_id: str, *, what: str, dangling_ok: bool = True,
     ) -> ToolCallResult | None:
-        """Full access on the collection (the document inherits it; P3 Decision 6), no system collection."""
+        """Full access on the collection (the document inherits it), no system collection."""
         _, denied = await collection_for(
             collections, person_for_tool(ctx), collection_id, AccessLevel.FULL, what=what, dangling_ok=dangling_ok)
         if denied is not None:
@@ -2153,7 +2133,7 @@ def _document_write_tools(
                     f"a document's {field} cannot be changed here; use move_document to relocate it",
                     error_type="bad-request",
                 )
-        # The changed fields alone, fenced on the place in the tree just checked (AG-L5): a whole-row write from this read undid a
+        # The changed fields alone, fenced on the place in the tree just checked: a whole-row write from this read undid a
         # move_document that landed in between.
         read = dump_for_storage(existing)
         changed = dump_for_storage(

@@ -1,20 +1,13 @@
 """Argument models and handler factories for the ``web`` toolset.
 
-Three tools live here:
+Three tools live here: ``web_search`` (delegates to a :class:`WebSearchService` and returns a JSON-serialised ``[{title,
+url, snippet}, ...]`` array), ``web_fetch`` (delegates to a :class:`WebFetchService` and returns clean markdown of a
+page's main content), and ``http_request`` (wraps :class:`httpx.AsyncClient` and returns a JSON-serialised ``{status,
+headers, body, truncated}`` object, capping the body at a configurable byte limit).
 
-* ``web_search`` — delegates to a :class:`WebSearchService` and returns
-  a JSON-serialised ``[{title, url, snippet}, …]`` array.
-* ``web_fetch`` - delegates to a :class:`WebFetchService` and returns
-  clean markdown of a page's main content with a title/source header.
-* ``http_request`` — wraps :class:`httpx.AsyncClient` and returns a
-  JSON-serialised ``{status, headers, body, truncated}`` object,
-  capping the body at a configurable byte limit.
-
-The handlers translate argument-validation failures into
-:class:`BadRequestError` (so the registry surfaces them) and
-upstream-runtime failures into a :class:`ToolCallResult` with
-``is_error=True`` so the LLM can react on the next turn rather than
-the executor crashing.
+The handlers translate argument-validation failures into :class:`BadRequestError` (so the registry surfaces them) and
+upstream-runtime failures into a :class:`ToolCallResult` with ``is_error=True`` so the LLM can react on the next turn
+rather than the executor crashing.
 """
 
 from __future__ import annotations
@@ -173,7 +166,7 @@ class DownloadArgs(BaseModel):
 
 
 def _errors_of(exc: ValidationError) -> str:
-    """A validation error's ``type``, ``loc`` and ``msg`` without the submitted input (AG-L6: a header or URL may carry a credential)."""
+    """A validation error's ``type``, ``loc`` and ``msg`` without the submitted input (a header or URL may carry a credential)."""
     return json.dumps(without_input(exc.errors()), default=str)
 
 
@@ -228,10 +221,8 @@ def make_download_descriptor(toolset_id: str) -> Tool:
 def make_web_search_handler(service: "WebSearchService") -> ToolHandler:
     """Build the async handler for the ``web_search`` tool.
 
-    Dispatches via the WebSearchService — the service consults the
-    active config singleton, resolves the active provider (or walks
-    the aggregated fallback chain), and returns hits. Wire schema
-    unchanged from prior versions; only the dispatch internals moved.
+    Dispatches via the WebSearchService -- the service consults the active config singleton, resolves the active
+    provider (or walks the aggregated fallback chain), and returns hits.
     """
 
     async def _handle(arguments: dict[str, Any]) -> ToolCallResult:
@@ -426,16 +417,14 @@ def make_download_handler(
 ) -> "ToolHandler":
     """Build the async handler for the ``download`` tool (workspace only).
 
-    Streams the remote file with a HARD size cap: the byte total is
-    checked as chunks arrive and the download is rejected the instant it
-    exceeds the cap, so a truncated (corrupt) file is never written. The
-    fully-buffered bytes are then written into the workspace via the
-    workspace backend, which owns path-confinement (a traversal or
+    Streams the remote file with a HARD size cap: the byte total is checked as chunks arrive and the download is
+    rejected the instant it exceeds the cap, so a truncated (corrupt) file is never written. The fully-buffered bytes
+    are then written into the workspace via the workspace backend, which owns path-confinement (a traversal or
     reserved-path write raises :class:`BadRequestError`).
 
-    Closes over a shared :class:`httpx.AsyncClient` (connection pooling),
-    the :class:`WorkspaceRegistry` (to resolve the live workspace from
-    ``ctx.workspace_id``), the default ``byte_cap`` and the ``timeout_seconds`` the whole transfer (every hop and the body) must fit in.
+    Closes over a shared :class:`httpx.AsyncClient` (connection pooling), the :class:`WorkspaceRegistry` (to resolve the
+    live workspace from ``ctx.workspace_id``), the default ``byte_cap`` and the ``timeout_seconds`` the whole transfer
+    must fit in.
     """
     if byte_cap <= 0:
         raise ValueError(f"byte_cap must be > 0, got {byte_cap!r}")

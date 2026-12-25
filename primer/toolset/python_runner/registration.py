@@ -1,13 +1,10 @@
 """Source to Tool descriptors, by AST only.
 
-Registration NEVER executes the module. The source is untrusted - an agent can
-reach the toolset-management tools - so the only safe way to inspect it on the
-host is structurally. Execution happens later, in the runner, behind isolation.
+Registration NEVER executes the module. The source is untrusted - an agent can reach the toolset-management tools - so
+the only safe way to inspect it on the host is structurally. Execution happens later, in the runner, behind isolation.
 
-Yielding is declared by a ``@resumes(fn)`` companion, not inferred from a
-return annotation. make_tool's explicit ``yields`` flag replaced exactly that
-kind of source introspection; this keeps the decision explicit while still
-giving authors a decorator to write.
+Yielding is declared by a ``@resumes(fn)`` companion, not inferred from a return annotation. make_tool's explicit
+``yields`` flag replaced exactly that kind of source introspection; this keeps the decision explicit.
 """
 
 from __future__ import annotations
@@ -284,16 +281,12 @@ def register_module(
 ) -> list[RegisteredTool]:
     """Parse ``source`` and return one RegisteredTool per decorated function.
 
-    ``require_docstrings=False`` drops the docstring-anatomy bar (used by
-    service bundles, whose descriptions never reach a model);
-    ``allow_yielding=False`` rejects ``@resumes`` companions outright
-    (used by callers with no park/resume path, e.g. the synchronous
-    service gateway). Defaults preserve the original strict behavior.
+    ``require_docstrings=False`` drops the docstring-anatomy bar (used by service bundles, whose descriptions never
+    reach a model); ``allow_yielding=False`` rejects ``@resumes`` companions outright. Defaults preserve the original
+    strict behavior.
 
-    Raises ``RegistrationError`` on the FIRST bad function -- callers that
-    persist a toolset (or otherwise need an all-or-nothing result) want
-    exactly that. For a full per-function report instead, see
-    :func:`register_module_report`.
+    Raises ``RegistrationError`` on the FIRST bad function -- callers that persist a toolset want exactly that. For a
+    full per-function report instead, see :func:`register_module_report`.
     """
     tool_nodes, resume_for = _parse_and_collect(
         source, allow_yielding=allow_yielding,
@@ -330,16 +323,11 @@ def register_module_report(
     require_docstrings: bool = True,
     allow_yielding: bool = True,
 ) -> list[RegisteredTool | ToolRegistrationFailure]:
-    """Like :func:`register_module`, but a bad function does not abort the
-    rest of the module: every ``@primer_tool`` function gets its own
-    verdict, in source order. Module-level problems (bad syntax, a
-    dangling ``@resumes`` reference, disallowed yielding) still raise
-    ``RegistrationError``, since those aren't attributable to one
-    function.
+    """Like :func:`register_module`, but a bad function does not abort the rest of the module: every ``@primer_tool``
+    function gets its own verdict, in source order. Module-level problems still raise ``RegistrationError``, since those
+    aren't attributable to one function.
 
-    Used by the dry-run validate endpoint, whose contract is a per-tool
-    array -- a module with 2 bad tools and 3 good ones should report all
-    5 verdicts, not abort after the first bad one.
+    Used by the dry-run validate endpoint, whose contract is a per-tool array.
     """
     tool_nodes, resume_for = _parse_and_collect(
         source, allow_yielding=allow_yielding,

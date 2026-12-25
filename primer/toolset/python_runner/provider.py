@@ -45,7 +45,7 @@ _DEFAULT_ADDRESS_SPACE_BYTES = 512 * 1024 * 1024
 _NO_SANDBOX = object()
 
 # The per-workspace sandbox-runner cache is a small LRU: a long-lived process
-# must not keep one dead handle per distinct workspace id (X3 round 1,
+# must not keep one dead handle per distinct workspace id,
 # M1), so the least-recently-used entry is evicted once the cache is full.
 _SANDBOX_RUNNER_CACHE_MAX = 64
 
@@ -108,15 +108,11 @@ async def python_tool_resume(
 class PythonToolsetProvider(ToolsetProvider):
     """One python toolset: its registered tools and the runner each call gets.
 
-    Runner selection is per CALL, keyed on the calling workspace: a call
-    from a container/k8s workspace runs in that workspace's sandbox
-    (``SandboxRunner``, isolation ``container``) when ``sandbox_runner_for``
-    was supplied at construction; every other call (no workspace, or a
-    workspace the resolver says has no sandbox) runs on ``runner`` (the
-    hardened local subprocess). A workspace that HAS a sandbox never falls
-    back to the local runner: if the sandbox cannot be resolved the call
-    fails, because running the tool on the host instead of its container
-    would be a downgrade of the isolation the deployment configured.
+    Runner selection is per CALL, keyed on the calling workspace: a call from a container/k8s workspace runs in that
+    workspace's sandbox (``SandboxRunner``, isolation ``container``) when ``sandbox_runner_for`` was supplied at
+    construction; every other call runs on ``runner`` (the hardened local subprocess). A workspace that HAS a sandbox
+    never falls back to the local runner: if the sandbox cannot be resolved the call fails, because running the tool on
+    the host instead of its container would be a downgrade of the isolation the deployment configured.
     """
 
     outside: ClassVar[bool] = True
@@ -203,7 +199,7 @@ class PythonToolsetProvider(ToolsetProvider):
         the dead handle would otherwise keep for the process's life. Only a
         gone handle is ever closed from here: a closed runtime client cannot
         reconnect, and the backend still owns a live workspace
-        (X3 round 1, M1; round 1b)."""
+        """
         previous = self._sandbox_runners.pop(workspace_id, None)
         self._sandbox_runners[workspace_id] = runner
         if (
