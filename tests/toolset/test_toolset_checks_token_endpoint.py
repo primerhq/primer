@@ -7,8 +7,12 @@ a server of the caller's choosing. ``repoints_stored_secrets`` counts the move, 
 
 from __future__ import annotations
 
+import pytest
+
+from primer.common import netguard
+from primer.common.entity_checks import EntityCheckError
 from primer.model.provider import Toolset
-from primer.toolset.toolset_checks import repoints_stored_secrets, toolset_admin_reason
+from primer.toolset.toolset_checks import check_mcp_url_resolves_public, repoints_stored_secrets, toolset_admin_reason
 
 MASK = "**********"
 STORED = "real-client-secret"
@@ -61,3 +65,22 @@ def test_re_entering_the_secret_lifts_the_repoint():
 def test_a_toolset_with_a_token_endpoint_and_no_change_is_not_a_repoint():
     stored = _toolset("https://home.example/token", STORED)
     assert repoints_stored_secrets(stored.model_copy(deep=True), stored) is False
+
+
+class _Person:
+    def __init__(self, admin: bool) -> None:
+        self.is_admin = admin
+
+
+async def test_a_token_endpoint_on_an_internal_address_is_reserved_to_an_admin(monkeypatch):
+    async def resolve(host: str, port: int) -> list[str]:
+        return ["10.0.0.5"] if host == "as.sneaky.example" else ["93.184.216.34"]
+
+    netguard.configure_egress_allow([])
+    monkeypatch.setattr(netguard, "_resolve", resolve)
+    assert toolset_admin_reason(_toolset("http://10.0.0.5/token", STORED)) is not None
+    named = _toolset("https://as.sneaky.example/token", STORED)
+    with pytest.raises(EntityCheckError, match="internal address"):
+        await check_mcp_url_resolves_public(named, _Person(False))
+    await check_mcp_url_resolves_public(named, _Person(True))
+    await check_mcp_url_resolves_public(_toolset("https://as.example/token", STORED), _Person(False))
