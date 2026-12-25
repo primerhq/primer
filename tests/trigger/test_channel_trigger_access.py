@@ -1,15 +1,18 @@
-"""A channel trigger needs READ on its channel (access-control Phase 3, Decision 5).
+"""A channel trigger needs READ on its channel.
 
-A channel trigger's events ARE channel content, so the person who saves the trigger - or binds a
-subscription onto it - must hold ``read`` on the channel it fires from:
+A channel trigger's events ARE channel content, so the person who saves the
+trigger - or binds a subscription onto it - must hold ``read`` on the channel
+it fires from:
 
-* a channel the person holds no level on is refused exactly like a missing one (404, missing-row
-  text over REST, ``type=not-found`` through the tools - spec 9: no leak of "exists but not yours"),
-* a provider-wide config (``channel_id`` null) listens to every channel the provider has and is
-  admin-only (403, ``code: access_denied`` over REST, ``type=forbidden`` through the tools).
+* a channel the person holds no level on is refused exactly like a missing
+  one (404, missing-row text over REST, ``type=not-found`` through the tools:
+  no leak of "exists but not yours"),
+* a provider-wide config (``channel_id`` null) listens to every channel the
+  provider has and is admin-only (403, ``code: access_denied`` over REST,
+  ``type=forbidden`` through the tools).
 
-Covered on every save door: the REST create/update routes, the trigger tools (the crud toolset
-re-exports the same handlers) and ``system__create_channel_binding``.
+Covered on every save door: the REST create/update routes, the trigger tools
+and ``system__create_channel_binding``.
 """
 
 from __future__ import annotations
@@ -362,7 +365,7 @@ async def test_a_user_cannot_bind_a_subscription_to_a_channel_trigger_on_an_unre
     )
     assert created.status_code == 201, created.text
     tid = created.json()["id"]
-    # Alice shares the trigger full with bob (binding needs full on it, access-control P3 Task 4), so the channel is what refuses him.
+    # Alice shares the trigger full with bob (binding needs full on it), so the channel is what refuses him.
     triggers = app.state.storage_provider.get_storage(Trigger)
     row = await triggers.get(tid)
     await triggers.update(row.model_copy(update={"access": Access(owners=row.access.owners, grants={bob: "full"})}))

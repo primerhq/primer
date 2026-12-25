@@ -1,12 +1,14 @@
 """A claimed scheduled trigger fires its due tick exactly once and catches up per its policy.
 
-The policy (``docs/dev/subsystems/triggers.md``, ``catchup`` on a ``scheduled`` trigger): ``none`` skips the missed ticks, ``one`` fires one
-catch-up for them (the most recent missed tick), ``all`` fires each missed tick once (at most 64, oldest first); in every policy the due tick (the
-latest tick at the claim) fires exactly once. A missed tick is one the platform did not fire when it came: from the trigger's ``next_fire_at``
-(the first tick no claim has fired) up to the due tick. Before, ``all`` replayed from ``last_fired_at`` THROUGH the due tick and then fired the
-current tick again (every tick twice, even with no downtime), and ``one`` and ``none`` both fired once with no catch-up.
+The policy (``catchup`` on a ``scheduled`` trigger, ``docs/dev/subsystems/triggers.md``):
+``none`` skips the missed ticks, ``one`` fires one catch-up for them (the most
+recent missed tick), ``all`` fires each missed tick once (at most 64, oldest
+first); in every policy the due tick (the latest tick at the claim) fires
+exactly once. A missed tick is one the platform did not fire when it came:
+from the trigger's ``next_fire_at`` up to the due tick.
 
-Driven through the worker's trigger handler (``run_engine_trigger``) on a fake clock (``primer.worker.engine_handlers._now``).
+Driven through the worker's trigger handler (``run_engine_trigger``) on a fake
+clock (``primer.worker.engine_handlers._now``).
 """
 
 from __future__ import annotations

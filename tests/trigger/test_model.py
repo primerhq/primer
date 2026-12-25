@@ -1,4 +1,4 @@
-"""Trigger + Subscription model tests — Spec §3."""
+"""Trigger + Subscription model tests."""
 
 from __future__ import annotations
 from datetime import datetime, timezone

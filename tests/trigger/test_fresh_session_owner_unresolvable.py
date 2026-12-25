@@ -1,12 +1,13 @@
-"""A fresh-session fire whose subscription owner is gone is refused up front (review of #853, B1).
+"""A fresh-session fire whose subscription owner is gone is refused up front.
 
-The fired run is the subscription owner's, and a run whose creator is deleted, disabled or holds a revoked or expired token is
-refused at its first turn (``resolve_run_principal``, lead ruling 2 of the G7 fixes). ``principal_for_fire`` fails closed to
-``user`` for such an owner, so the ``agent_fresh_session`` and ``graph_fresh_session`` dispatchers used to make a session that
-then failed unseen while the fire reported ``ok``. They now answer ``ok=False``, ``error_code="owner_unresolvable"``, and make
-no session, so the failure shows on the subscription. The access check runs before it: the owner's person must hold full on
-the target workspace statically (a role the person still carries), and the owner resolution here is what catches the gone user or
-token the static role cannot see.
+The fired run is the subscription owner's, and a run whose creator is deleted,
+disabled or holds a revoked or expired token is refused at its first turn
+(``resolve_run_principal``). ``principal_for_fire`` fails closed to ``user`` for
+such an owner, so the ``agent_fresh_session`` and ``graph_fresh_session``
+dispatchers answer ``ok=False``, ``error_code="owner_unresolvable"``, and make
+no session, so the failure shows on the subscription. The access check runs
+before it: the owner's person must hold full on the target workspace
+statically.
 """
 
 from __future__ import annotations

@@ -1,19 +1,16 @@
-"""X2.1: skip-policy fires serialized ACROSS processes.
+"""Skip-policy fires serialized ACROSS processes.
 
 A ``parallelism="skip"`` subscription's fire is a check-then-act (is a live
-session in flight?) that was serialized by a per-process asyncio lock alone:
-two API replicas delivering the same webhook burst each read "not busy" and
-each created a session (review 2026-11-23 6.8, cross-process follow-up). The
-fix adds a DB-level conditional claim on the subscription id (the row id is
-derived from it, so two claims conflict on every backend, as
-``claim_thread``'s do), held from the busy check through the session create;
-the in-process lock stays as the fast path, narrowed to skip-policy
-subscriptions.
+session in flight?) serialized by a per-process asyncio lock alone: two API
+replicas delivering the same webhook burst each read "not busy" and each
+created a session. The fix adds a DB-level conditional claim on the
+subscription id (the row id is derived from it, so two claims conflict on
+every backend, as ``claim_thread``'s do), held from the busy check through
+the session create.
 
-"Two processes" here means two ``DispatchDeps`` bundles over the SAME storage
-(the two replicas of one deployment share the store), or two storage
-provider instances over one SQLite file (two real connections). The live
-Postgres twin is ``tests/storage/test_conditional_claim_insert.py``.
+"Two processes" here means two ``DispatchDeps`` bundles over the SAME
+storage, or two storage provider instances over one SQLite file (two real
+connections).
 """
 
 from __future__ import annotations

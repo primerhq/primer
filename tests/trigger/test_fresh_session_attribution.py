@@ -1,4 +1,4 @@
-"""Trigger fresh-session attribution — Layer 3 Task 2.
+"""Trigger fresh-session attribution.
 
 ``agent_fresh_session`` / ``graph_fresh_session`` subscriptions fire
 sessions on behalf of the subscription's owner (security review A-20,
@@ -35,7 +35,7 @@ from primer.trigger.subscribers.graph_fresh_session import (
 def _agent_sub(workspace_id, agent_id) -> Subscription:
     return Subscription(
         id="sb-attr-1",
-        # Platform-owned (an ownerless subscription is refused at fire since access-control P3 Task 4): it takes the same
+        # Platform-owned (an ownerless subscription is refused at fire): it takes the same
         # trigger-typed, user-ranked attribution an ownerless row used to.
         owner=PrincipalRef.system(),
         trigger_id="tr-attr-1",
@@ -51,7 +51,7 @@ def _agent_sub(workspace_id, agent_id) -> Subscription:
 def _graph_sub(workspace_id, graph_id) -> Subscription:
     return Subscription(
         id="sb-attr-2",
-        # Platform-owned (an ownerless subscription is refused at fire since access-control P3 Task 4): it takes the same
+        # Platform-owned (an ownerless subscription is refused at fire): it takes the same
         # trigger-typed, user-ranked attribution an ownerless row used to.
         owner=PrincipalRef.system(),
         trigger_id="tr-attr-2",

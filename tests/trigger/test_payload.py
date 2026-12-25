@@ -1,4 +1,4 @@
-"""Payload-template rendering + fire_id helpers — Spec §6, §12.6."""
+"""Payload-template rendering + fire_id helpers."""
 
 from __future__ import annotations
 from datetime import datetime, timezone

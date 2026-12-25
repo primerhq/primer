@@ -1,4 +1,4 @@
-"""fire_trigger orchestrator — Spec §6."""
+"""fire_trigger orchestrator."""
 
 from __future__ import annotations
 
@@ -19,8 +19,7 @@ from tests._support.clock import utc_now as _now
 
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing dispatch rather than ownership.
+# A platform-owned subscription: these tests keep testing dispatch rather than ownership.
 _PLATFORM = PrincipalRef.system()
 
 

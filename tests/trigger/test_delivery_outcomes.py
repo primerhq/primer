@@ -1,19 +1,9 @@
 """A failed subscription delivery must leave a findable record.
 
-fire_trigger isolates every per-subscription failure and RETURNS it
-(ok=False) rather than raising, so before this the only trace was
-``Trigger.last_fire_error`` - the first failure of the LAST fire, cleared
-by the next clean one. A catchup replay fires the same trigger up to 64
-times then once more for the current tick, so N failed deliveries followed
-by one healthy tick left nothing at all. ``Subscription.last_fired_at`` /
-``last_fire_error`` (rendered by triggers.jsx) were never written anywhere.
-
-Two destinations answer two different questions, and these tests keep them
-apart:
-
-* the Subscription row is LATEST state ("what happened last time");
-* ``trigger.delivery_failed`` events are the HISTORY ("did the 03:00
-  delivery ever arrive").
+fire_trigger isolates every per-subscription failure and RETURNS it (ok=False)
+rather than raising. ``Subscription.last_fired_at`` / ``last_fire_error`` hold
+the LATEST state; ``trigger.delivery_failed`` events are the HISTORY. These
+tests keep the two apart.
 """
 
 from __future__ import annotations

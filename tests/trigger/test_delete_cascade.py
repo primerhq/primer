@@ -1,4 +1,4 @@
-"""``delete_trigger`` cascades to EVERY subscription of the trigger, however many there are (task 01a111d1, D2).
+"""``delete_trigger`` cascades to EVERY subscription of the trigger, however many there are.
 
 The cascade used to page the subscriptions with ``OffsetPage(offset, 200)``, delete each row of the page, and then advance the
 offset by 200. The rows deleted from a page shift the remaining ones down, so the next page started 200 rows too far on: with

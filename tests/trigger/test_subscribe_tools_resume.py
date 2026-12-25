@@ -1,16 +1,12 @@
 """The subscribe tools resume the session they parked, end to end on SQLite.
 
-``workspace_ext__subscribe_to_trigger`` and ``workspace_ext__subscribe_to_channel_event`` park under their own tool names, and no resume hook was
-registered for either: whatever woke the park (the fire, the yield cap, a person's cancel), the worker's resume raised ``ConfigError`` ("no resume
-hook registered") and answered the call ``{"is_error": true, "reason": "resume failed: ..."}``. They now resume as ``system__wait_for_event`` does:
+``workspace_ext__subscribe_to_trigger`` and ``workspace_ext__subscribe_to_channel_event``
+park under their own tool names. They resume as ``system__wait_for_event``
+does: on a fire, with what the fire delivered (``{ok, fire_context, payload}``);
+on the yield cap, ``{timed_out: true, elapsed_seconds, trigger_id}``; on a
+cancel, ``{cancelled: true, cancel_reason}``.
 
-* on a fire, with what the fire delivered (``{ok, fire_context, payload}``, the ``parked_session`` dispatcher's result);
-* on the yield cap, ``{timed_out: true, elapsed_seconds, trigger_id}``;
-* on a cancel, ``{cancelled: true, cancel_reason}``.
-
-Every step is the production one: the real tool handler parks (``YieldToWorker``), the session claim adapter writes the park (``ParkRequest``),
-``fire_trigger`` and the ``parked_session`` dispatcher publish the wake, the ``YieldEventListener`` flips the row, the ``TimeoutSweeper`` publishes the
-cap, the REST yield-cancel route publishes the cancel, and ``WorkerPool._run_engine_session`` runs the resume. Only the agent executor is a recording
+Every step is the production one. Only the agent executor is a recording
 stand-in (it would run the next LLM turn).
 """
 

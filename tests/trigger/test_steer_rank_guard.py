@@ -1,14 +1,14 @@
-"""A fire cannot steer a session that outranks it (lead review of #491, security review A-20).
+"""A fire cannot steer a session that outranks it.
 
-``session_append`` and ``parked_session`` subscriptions put text into an EXISTING session, which then runs at that session's own
-``initiated_by``. So a user who could point a subscription at an admin's session would drive an admin-ranked run. Each
-dispatcher now compares the target session's initiator with :func:`primer.trigger.owner.principal_for_fire` and refuses (a
-failed fire, ``error_code="steer_outranks_fire"``, nothing delivered) when the session outranks the fire.
-
-Before that rank question, the dispatcher asks the access question: the owner recorded on the row must
-hold full on the target's workspace (:func:`primer.trigger.reach.refuse_fire_out_of_reach`), else the fire is refused as
-``target_out_of_reach`` and the rank guard is never reached. A ``restricted`` owner holds no level on anything, so a
-restricted fire is refused by that check no matter who started the target.
+``session_append`` and ``parked_session`` subscriptions put text into an
+EXISTING session, which then runs at that session's own ``initiated_by``.
+Each dispatcher compares the target session's initiator with
+:func:`primer.trigger.owner.principal_for_fire` and refuses
+(``error_code="steer_outranks_fire"``, nothing delivered) when the session
+outranks the fire. The access question is asked first: the owner must hold
+full on the target's workspace
+(:func:`primer.trigger.reach.refuse_fire_out_of_reach`), else the fire is
+refused as ``target_out_of_reach``.
 """
 
 from __future__ import annotations
