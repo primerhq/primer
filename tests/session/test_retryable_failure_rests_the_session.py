@@ -325,7 +325,7 @@ def test_the_resting_codes_are_pinned():
 async def test_a_raised_transport_error_with_no_code_is_classified_by_its_class(
     cls, code, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
 ):
-    """The adapters' own exhausted-pool error (``AggregatedLLM's`` ``RateLimitError``) carries no code: the class says
+    """The adapters' own exhausted-pool error (``AggregatedLLM``'s ``RateLimitError``) carries no code: the class says
     what it is."""
     from primer.model import except_
 

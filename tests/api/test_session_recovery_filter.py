@@ -312,8 +312,7 @@ class TestBootRecovery:
     async def test_rearms_only_running_or_claimable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """proven through the real boot path: narrowed from
-        "every non-ENDED status" (pre-flip) to RUNNING or
+        """Narrowed from "every non-ENDED status" (pre-flip) to RUNNING or
         turn_status="claimable" only. A resting WAITING/idle session -
         the exact shape a clean, parked-flip turn now leaves behind -
         must NOT be re-armed on every restart, nor must a merely-CREATED

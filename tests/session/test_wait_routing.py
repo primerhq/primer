@@ -266,8 +266,8 @@ async def test_a_bus_event_fires_the_wait(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_logged_session_wake_fires_it(world: World) -> None:
-    """The wait_for_event path: the sink's session detached its yield, so it has a wait instead of a park. The event
-    fires the wait on the sink's key and completes the one-shot subscription."""
+    """The durable half of a wake: a session.wake row in the event log, replayed by the dispatcher's flip sink,
+    fires the wait, as it flips the park (the volatile publish may have been lost)."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -290,8 +290,10 @@ async def test_a_logged_session_wake_fires_it(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription(world: World) -> None:
-    """A timer wait whose deadline is due fires with an empty payload, as the timer
-    scheduler wakes a timer park."""
+    """A session with a subscription (sub-ws) whose wait fires through _deliver_session_wake: the sink's session
+    detached its yield, so the wait instead of a park fires on the key and the one-shot subscription completes
+    BEFORE the park-state checks run (they would call the event over, or a failure, and collect the subscription
+    with no delivery)."""
     sid = await _seed(world)
     key = f"evwait:{sid}:c1"
     wait = await create_wait(

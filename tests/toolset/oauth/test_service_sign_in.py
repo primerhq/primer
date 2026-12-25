@@ -1,9 +1,8 @@
-"""The shared MCP sign-in: start and finish a browser sign-in, connect client credentials, disconnect, read the status,
-12.4, 12.5 and 20 Q2).
+"""The shared MCP sign-in: start and finish a browser sign-in, connect client credentials, disconnect, read the status.
 
-Against the hermetic mock OAuth and MCP server, over the in-memory storage fake, with a clock the test moves. Review Focus 3 is pinned here: a callback
-that is replayed, late, declined at the provider, or for a toolset edited meanwhile writes no tokens and ends with its own code. So is the rule that no
-token, code, verifier or state reaches the log.
+Against the hermetic mock OAuth and MCP server, over the in-memory storage fake, with a clock the test moves.
+Pinned here: a callback that is replayed, late, declined at the provider, or for a toolset edited meanwhile writes
+no tokens and ends with its own code. So is the rule that no token, code, verifier or state reaches the log.
 """
 
 from __future__ import annotations

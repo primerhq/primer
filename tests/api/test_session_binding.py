@@ -152,8 +152,7 @@ async def test_busy_session_queues_the_switch(client, app):
 async def test_profile_only_change_still_bumps_and_marks(client, app):
     """Same agent, new model, is still a binding change.
 
-    The switch now checks the named profile (session model override plan,
-    so the row it names has to exist.
+    The switch now checks the named profile, so the row it names has to exist.
     """
     await _seed(app, "b-prof")
     from primer.model.model_profile import ModelProfile

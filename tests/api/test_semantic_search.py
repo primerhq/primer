@@ -108,8 +108,7 @@ async def test_ssp_delete_without_refs_succeeds(client):
 
     The richer cascade-block end-to-end test (where a Collection
     references the SSP and DELETE /v1/ssp/{id} must return 409) arrives
-    once Collection.search_provider_id exists, and later
-    (E2E journey).
+    once Collection.search_provider_id exists, in the E2E journey.
     """
     body = _ssp_body("ssp-cb-1")
     r = await client.post("/v1/ssp", json=body)

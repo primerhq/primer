@@ -1,5 +1,4 @@
-"""AuthMiddleware resolves Principal.source from the session's `src` claim
-"""
+"""AuthMiddleware resolves Principal.source from the session's `src` claim."""
 
 from __future__ import annotations
 
