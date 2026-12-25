@@ -197,11 +197,8 @@ def prune_prompt(
     largest first. ``shed_tokens`` is the amount still to shed after the sticky set has been applied. Phase 1 replaces
     results with the omitted placeholder, biggest first and older first among equals, skipping the newest
     ``keep_rounds`` tool messages, anything under ``min_tokens`` and anything the sticky set already reduced; it stops
-    as soon as enough has been shed (no over-pruning). With ``force=True``, when that is not enough, phase 2 truncates
-    the largest remaining results (the newest rounds included) to ``truncate_chars`` characters. It may shed less than
-    asked when there is nothing left to reduce; the outcome reports what was actually shed. ``placeholders`` is the text
-    a reduced result is replaced by (:data:`ALREADY_RAN_PLACEHOLDERS` for results that have executed and must not be
-    called again).
+    as soon as enough has been shed. With ``force=True``, when that is not enough, phase 2 truncates the largest
+    remaining results (the newest rounds included) to ``truncate_chars`` characters.
     """
     raw = list(messages)
     keys = result_keys(raw)

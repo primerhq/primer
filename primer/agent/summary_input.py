@@ -1,7 +1,6 @@
-"""Making what the compaction's summariser reads fit its own window. The summariser is one more model call, and it is
-sent the head the compaction replaces. A head that is too large for the model makes THAT call overflow, and nothing
-summarises. :func:`reduce_summary_input` shrinks the head in the order that loses the least, and says what it did so the
-compaction marker can record it:
+"""Making what the compaction's summariser reads fit its own window. A head that is too large for the model makes THAT
+call overflow, and nothing summarises. :func:`reduce_summary_input` shrinks the head in the order that loses the least,
+and says what it did so the compaction marker can record it:
 
 1. **Shed tool results**, largest first, to a placeholder that says the output was left out of the summariser's input.
    The call/result envelope stays.
@@ -108,9 +107,9 @@ def size_summariser_input(
     the call that overflowed carried besides the head and its frame. The room is the WINDOW less what this call itself
     reserves for its output and its frame. The retry is sized to ``safety`` of it. When OUR count says the call that
     overflowed did not fit the overflow is explained and the head is reduced to that; when it says the call fitted, the
-    provider counted more than we did and the head is reduced to :data:`PROVIDER_COUNTED_MORE` of our count, however
-    close to the room it is. ``head_known_to_fit``: an earlier round of a tool loop was accepted with the head and the
-    schemas in it, so the head alone, text only, fits: it is never cut below its own size.
+    provider counted more than we did and the head is reduced to :data:`PROVIDER_COUNTED_MORE` of our count.
+    ``head_known_to_fit``: an earlier round of a tool loop was accepted with the head and the schemas in it, so the head
+    alone, text only, fits: it is never cut below its own size.
     """
     room = window - summary_tokens - frame
     target = int(safety * room)

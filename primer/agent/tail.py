@@ -73,8 +73,7 @@ def pending_from(messages: Sequence[Message]) -> int:
     the run of user messages in front of them. Everything from there on is never summarised: a summary of the question
     the model is about to answer would delete the question. It is the CURRENT turn only. Tool rounds that belong to an
     EARLIER turn, one that ended without a final text reply, are not pending once a later user message follows them:
-    they are ordinary history and summarisable. A history that ends on a final assistant answer has nothing pending (the
-    index is ``len(messages)``).
+    they are ordinary history and summarisable. A history that ends on a final assistant answer has nothing pending.
     """
     n = len(messages)
     i = n
@@ -127,8 +126,7 @@ def split_for_compaction(
 
     Inside the pending suffix only the opening user run and the NEWEST round are protected. Once the tail has shrunk to
     the pending suffix and is still over budget, the turn's EARLIER rounds are summarised too, oldest first, each as a
-    whole unit. The summary goes after the user run (``summary_after``), so the compacted history reads ``[user run,
-    summary, newest rounds]``.
+    whole unit.
     """
     if tail_turns < 0:
         raise ValueError(f"tail_turns must be >= 0, got {tail_turns!r}")

@@ -2,11 +2,9 @@
 against the Stop event. The rules, in the order they apply:
 
 * A call that finishes and succeeds gives its REAL result: the Stop never throws a real result away.
-* "Interrupted" is decided by whether the Stop fired, not by the exception type. A park (``YieldToWorker`` /
-  ``ToolWaitPark``) is NOT hidden: it propagates, and the loop's handler ends a park that waits on no person as a Stop.
+* "Interrupted" is decided by whether the Stop fired, not by the exception type.
 * An interruptible call is cancelled and given :data:`UNWIND_BOUND_S` to unwind, so its own cleanup and any records it
-  writes land BEFORE the answer is recorded. A call that is not interruptible is not cancelled, only waited for, up to
-  :data:`NON_INTERRUPTIBLE_GRACE_S`.
+  writes land BEFORE the answer is recorded.
 * A call that will not go is ABANDONED: its :class:`~primer.agent.call_scope.CallScope` is flipped first, the task is
   kept in a strong set and a done-callback retrieves and logs its exception.
 * A hard Cancel of the turn cancels the call, waits for it (shielded, bounded) so its cleanup has run when the turn task
@@ -53,9 +51,7 @@ async def run_stoppable(
     ``interruptible`` is asked only once the Stop has fired, so a turn that is never stopped pays nothing for it. None
     means "the Stop fired and the call did not produce a result": the caller records the synthetic one. A call that is
     abandoned (on the Stop path AND on the hard-Cancel path) has its scope flipped BEFORE this returns or the
-    ``CancelledError`` leaves, so before the caller records anything. The call runs inside its own
-    :class:`~primer.agent.call_scope.CallScope`, bound in the call task's context and so inherited by everything the
-    call starts; abandoning the call flips it, and the delegation recorder drops what any of that still emits.
+    ``CancelledError`` leaves, so before the caller records anything.
     """
     loop = asyncio.get_running_loop()
     scope = CallScope(parent=current_call_scope(), interrupt=interrupt)

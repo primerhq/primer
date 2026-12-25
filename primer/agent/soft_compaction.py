@@ -4,8 +4,8 @@
 guard rebuilds the anchored view of the history, applies the recorded edits, renders the anchors, estimates the outgoing
 prompt, and appends the warning note while the estimate is at or above the agent's soft trigger and below the hard
 trigger - and while no context edit of the turn has freed nothing: once an edit is refused (or leaves the estimate no
-lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. The anchors and the
-two tool definitions ride on EVERY call; only the note comes and goes, and nothing it adds is stored.
+lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. Only the note comes
+and goes, and nothing it adds is stored.
 """
 
 from __future__ import annotations

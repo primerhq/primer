@@ -1,10 +1,9 @@
 """The tool round a park left unfinished, and how a resume finishes it. A model can ask for several tool calls in ONE
-round. The loop runs them one after another, and when one of them asks to wait (an approval gate, ``ask_user``, a timer,
-a nested run that parks) the park leaves in the middle of the round: the calls before it have run and have answers, the
-calls after it have not run. A provider that pairs every ``tool_use`` with a result (Anthropic, OpenAI) rejects the next
-request if one is missing, so the park carries the round and the resume finishes it before the model is called again. A
-park written before rounds were carried stores none: its round is empty, and the parked call alone is answered, as it
-always was.
+round. The loop runs them one after another, and when one of them asks to wait the park leaves in the middle of the
+round: the calls before it have run and have answers, the calls after it have not run. A provider that pairs every
+``tool_use`` with a result (Anthropic, OpenAI) rejects the next request if one is missing, so the park carries the round
+and the resume finishes it before the model is called again. A park written before rounds were carried stores none: its
+round is empty, and the parked call alone is answered, as it always was.
 """
 
 from __future__ import annotations
