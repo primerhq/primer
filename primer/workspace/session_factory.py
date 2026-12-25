@@ -1249,12 +1249,16 @@ async def resume_session(
             )
             if written is not None:
                 await scheduler.enqueue(session_id)
-                if written.parked_status == "parked" and is_tool_wait_park(written.parked_state):
+                if written.parked_status == "parked" and park_has_jobs(written.parked_state):
                     # A job that ended while the session was paused could not wake the round. A resume with a job still open parks again.
-                    await durably_mark_session_resumable(
-                        written, event_key=written.parked_event_key, payload={"tool_wait_ready": True},
-                        session_storage=sessions, engine=claim_engine,
-                    )
+                    # A graph that also waits at a step of its own is woken on a round's key, never on that step's.
+                    keys = written.parked_event_keys or [written.parked_event_key]
+                    round_key = next((k for k in keys if k and k.startswith("tool_wait:")), None)
+                    if round_key is not None:
+                        await durably_mark_session_resumable(
+                            written, event_key=round_key, payload={"tool_wait_ready": True},
+                            session_storage=sessions, engine=claim_engine,
+                        )
                 # Notify the ClaimEngine (forward-compat; no-op when not wired).
                 if claim_engine is not None:
                     await claim_engine.upsert(ClaimKind.SESSION, session_id)

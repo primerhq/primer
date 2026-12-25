@@ -109,7 +109,8 @@ async def test_a_stop_of_a_round_is_recorded_and_wakes_it(parked: _Round, status
     assert engine.woken == [(ClaimKind.SESSION, parked.session_id)]
 
 
-async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round) -> None:  # noqa: F811
+@pytest.mark.parametrize("own_gate", [False, True], ids=["round park", "graph park with its own gate"])
+async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round, own_gate: bool) -> None:  # noqa: F811
     for number in (0, 1):
         await parked.jobs.create(parked.task(number, state=ToolCallTaskState.DONE))
     await _set(parked, status=SessionStatus.PAUSED, parked_tool_batches=True)
@@ -127,6 +128,7 @@ async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round) -> N
 
     row = await parked.row()
     assert (row.status, row.parked_status) == (SessionStatus.RUNNING, "resumable")
+    assert row.parked_state["resume_event_key"] == parked.round_key
 
 
 @pytest.mark.parametrize(
