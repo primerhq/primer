@@ -41,6 +41,10 @@ class _Engine:
         assert kind is ClaimKind.SESSION
         return self.lease
 
+    async def lease_exists(self, kind, entity_ids) -> set[str]:
+        assert kind is ClaimKind.TOOL_CALL
+        return set(entity_ids)
+
 
 class _RaceStorage(_InMemoryStorage[WorkspaceSession]):
     def __init__(self, update: dict) -> None:
