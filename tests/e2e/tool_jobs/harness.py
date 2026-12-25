@@ -174,13 +174,20 @@ async def job_rows(schema: str, session_id: str) -> dict[str, tuple[str, list[st
 
 
 async def move_park_back(schema: str, session_id: str, *, hours: int) -> None:
-    """Make the session's park ``hours`` old, as if the clock had moved: every time the park holds goes back."""
+    """Make the session's park ``hours`` old, as if the clock had moved: every time the park holds goes back.
+
+    The times keep the server's spelling (six digits, ``Z``): its guarded writes compare the text, and Postgres' own
+    spelling drops trailing zeros.
+    """
+    def moved(field: str) -> str:
+        time = f"(data->>'{field}')::timestamptz - make_interval(hours => $2)"
+        return f"'{field}', to_char(({time}) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+
     conn = await asyncpg.connect(server_database_url())
     try:
         row = await conn.fetchrow(
-            f"UPDATE \"{schema}\".sessions SET data = data || jsonb_build_object("
-            "'parked_at', (data->>'parked_at')::timestamptz - make_interval(hours => $2), "
-            "'parked_until', (data->>'parked_until')::timestamptz - make_interval(hours => $2)) "
+            f"UPDATE \"{schema}\".sessions SET data = data || "
+            f"jsonb_build_object({moved('parked_at')}, {moved('parked_until')}) "
             "WHERE id = $1 AND data->>'parked_status' = 'parked' RETURNING id",
             session_id, hours,
         )
