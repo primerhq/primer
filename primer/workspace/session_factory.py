@@ -50,7 +50,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.session.runbook_seed import resolve_base_runbook
-from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs
 from primer.session.yields import durably_mark_session_resumable
 
 
@@ -1005,6 +1005,15 @@ class SessionInterruptDeps:
     claim_engine: Any | None = None
 
 
+def graph_round_is_resuming(s: WorkspaceSession) -> bool:
+    """A graph's round park that a worker may be resuming: the graph runs inside that resume, where no Stop reaches it."""
+    state = s.parked_state or {}
+    return (
+        s.status == SessionStatus.RUNNING and s.parked_status == "resumable" and not s.interrupt_requested
+        and is_tool_wait_park(state) and bool(state.get("graph_checkpoint"))
+    )
+
+
 async def interrupt_session(
     *, workspace_id: str, session_id: str, deps: SessionInterruptDeps, guard: SessionGuard | None = None,
 ) -> WorkspaceSession:
@@ -1023,7 +1032,8 @@ async def interrupt_session(
     text, because a graph or subagent resume runs model calls inline.
 
     A session parked on a round of tool jobs is different: its jobs are running or waiting, so the Stop is recorded (also while
-    the session is paused or the round resumable), the round is woken and its jobs are told to stop.
+    the session is paused or the round resumable), the round is woken and its jobs are told to stop. A graph's round that is
+    resumable is refused as resuming, and a graph that waits at a step of its own while jobs run is refused as waiting.
 
     Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard``
     (:data:`SessionGuard`) is the caller's rank rule (ticket 01a16d3c-a8bc), run on the row read under
@@ -1049,7 +1059,8 @@ async def interrupt_session(
         if s.status == SessionStatus.ENDED:
             raise ConflictError(f"Session {session_id!r} has ended")
         round_of_jobs = s.parked_status is not None and is_tool_wait_park(s.parked_state)
-        if s.status == SessionStatus.RUNNING and s.parked_status is not None and not round_of_jobs:
+        nothing_to_stop = s.parked_status is not None and (not round_of_jobs or graph_round_is_resuming(s))
+        if s.status == SessionStatus.RUNNING and nothing_to_stop:
             # Parked (waiting on an approval, an answer or a timer): no turn is running, so there
             # is nothing to stop. Recording the flag anyway would let it outlive the park and kill
             # the continuation after a LATER human decision (approve hours later, the approved tool
@@ -1062,6 +1073,11 @@ async def interrupt_session(
                 raise ConflictError(
                     f"Session {session_id!r}: the session is resuming; Stop is not available "
                     "during a resume. Use Cancel to end it."
+                )
+            if park_has_jobs(s.parked_state):
+                raise ConflictError(
+                    f"Session {session_id!r}: a step of its graph waits for you while tool calls of another step run; "
+                    "Stop is not available until that is answered. Use Cancel to end it."
                 )
             raise ConflictError(
                 f"Session {session_id!r}: no turn is running; the session is waiting for you "
