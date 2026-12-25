@@ -1,4 +1,4 @@
-"""Docs for the ``diagnostics`` toolset: the self-repair surface (spec 5.1 to 5.5).
+"""Docs for the ``diagnostics`` toolset: the self-repair surface.
 
 Written from the handlers in ``primer/toolset/diagnostics/tools.py``: the
 read tools pull the installation facts and the in-memory log, metrics and

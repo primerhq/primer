@@ -136,7 +136,7 @@ async def run_invoke_graph(
     from primer.workspace.session_factory import validate_graph_input
 
     graph = await services.resolve_graph(graph_id)
-    # Review 2026-11-23 7.1b: the child's Begin.input_schema gets the pre-check session create gives the same schema,
+    # The child's Begin.input_schema gets the pre-check session create gives the same schema,
     # with the same helper and errors. The tool's ``input`` is a string, so it is read as JSON first (a child whose
     # Begin expects an object is invoked with the object JSON-encoded), and as the plain string when it is not JSON.
     begin = next(

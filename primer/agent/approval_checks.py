@@ -153,7 +153,7 @@ async def published_model_names(storage_provider: "StorageProvider", provider_id
 
 
 async def check_preview_args(entity: ToolApprovalPolicy, *, tool_schema_of: "ToolSchemaOf | None") -> None:
-    """Every path of ``preview_args`` must name an argument of the tool the policy gates (design note 01a11cd3-66b0). A path that names nothing is a typo, and a typo
+    """Every path of ``preview_args`` must name an argument of the tool the policy gates. A path that names nothing is a typo, and a typo
     hides more than the operator meant, silently. A policy with no paths (``None`` or ``[]``) is never checked, so a policy on a tool that is not in the catalogue
     right now stays writable. Paths with a tool that cannot be found cannot be checked: the operator is told so rather than trusted."""
     paths = entity.preview_args

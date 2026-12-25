@@ -55,7 +55,7 @@ WIKI_TITLE = "Platform wiki"
 ROOT_INDEX_SLUG = "index"
 # Outer attempts of the claim loop: a higher version that loses the race to
 # a peer keeps going while the decision still says write, so it lands
-# without a reboot (lead ruling for slice 6).
+# without a reboot.
 _CLAIM_PASSES = 3
 # Optional override for tests; None reads primer.api.registries.provider_registry.RESERVED_TOOLSET_IDS.
 RESERVED_TOOLSET_IDS: frozenset[str] | None = None
@@ -835,7 +835,7 @@ async def _build_wiki(
         problems.append("skipped toolset(s): " + ", ".join(skipped))
     if problems:
         if strict:
-            # A sync must not record a state the content does not reflect (task 3.2 step B):
+            # A sync must not record a state the content does not reflect:
             # the fetched build is not the full build, so it fails instead of standing.
             raise WikiSourceError("degraded wiki build: " + "; ".join(problems))
         logger.info(

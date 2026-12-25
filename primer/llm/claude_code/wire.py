@@ -33,7 +33,7 @@ def _image_block(part: ImagePart) -> dict:
         }
     # No raw bytes (a url/file_id source): the CLI's stdin takes base64 and
     # fetching here would make tail_lines async, so the image renders as the
-    # history renderer's placeholder (spec 10, builder's call).
+    # history renderer's placeholder.
     return {"type": "text", "text": f"[image: {part.mime_type}]" if part.mime_type else "[image]"}
 
 

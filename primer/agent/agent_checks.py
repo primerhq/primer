@@ -300,7 +300,7 @@ def agent_pre_checks(
             entity, existing, storage_provider=storage_provider, person=person, provider_registry=provider_registry,
         )
 
-    # The tool factory passes the calling person to hooks that say they take one (the saver is checked, access-control P4 Task 4).
+    # The tool factory passes the calling person to hooks that say they take one (the saver is checked).
     pre_create.takes_person = True  # type: ignore[attr-defined]
     pre_update.takes_person = True  # type: ignore[attr-defined]
     return pre_create, pre_update

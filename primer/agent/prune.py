@@ -177,10 +177,10 @@ def prune_prompt(
     placeholders: Placeholders = DEFAULT_PLACEHOLDERS,
 ) -> PruneOutcome:
     """Reduce tool results in the RAW ``messages``: re-apply ``sticky``, then give back about ``shed_tokens`` MORE,
-    largest first. ``shed_tokens`` is the amount still to shed after the sticky set has been applied. Phase 1 replaces
+    largest first. ``shed_tokens`` is the amount still to shed after the sticky set has been applied. It first replaces
     results with the omitted placeholder, biggest first and older first among equals, skipping the newest
     ``keep_rounds`` tool messages, anything under ``min_tokens`` and anything the sticky set already reduced; it stops
-    as soon as enough has been shed. With ``force=True``, when that is not enough, phase 2 truncates the largest
+    as soon as enough has been shed. With ``force=True``, when that is not enough, it then truncates the largest
     remaining results (the newest rounds included) to ``truncate_chars`` characters.
     """
     raw = list(messages)

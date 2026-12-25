@@ -721,7 +721,7 @@ def repark_continuation(pool: "WorkerPool", session, parked, outcome):
 
 
 def repark_resumed_yield_outcome(pool: "WorkerPool", session, parked, yld):
-    """Re-park an AGENT session whose approved tool yielded for its own event (phase 2 of the two-phase park), keeping
+    """Re-park an AGENT session whose approved tool yielded for its own event (the second park of the call), keeping
     the turn's messages and frames so the result pairs with the outer session call.
     """
     from datetime import timedelta
@@ -744,8 +744,8 @@ def repark_resumed_yield_outcome(pool: "WorkerPool", session, parked, yld):
         turn_no=session.turn_no,
         started_at=now,
         tool_call_id=yld.tool_call_id,
-        # Phase 2 re-dispatches the SAME tool call directly (bypass_approval=True), outside the pipeline that mints
-        # scoped ids, so carry the phase-1 park's id forward: it answers the same durable TOOL_CALL record.
+        # The second park re-dispatches the SAME tool call directly (bypass_approval=True), outside the pipeline that mints
+        # scoped ids, so carry the first park's id forward: it answers the same durable TOOL_CALL record.
         scoped_tool_call_id=parked.scoped_tool_call_id,
         graph_checkpoint=getattr(yld, "graph_checkpoint", None),
         frames=list(getattr(yld, "frames", None) or []),

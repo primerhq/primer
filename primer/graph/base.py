@@ -1549,7 +1549,7 @@ class _BaseGraphExecutor(
 
     # ---- Public surface --------------------------------------------------
 
-    # ---- Reclaim resume (review 2026-11-23, 6.2) --------------------------
+    # ---- Reclaim resume -------------------------------------------------
 
     def bind_run_id(self, run_id: str) -> None:
         """Key this executor's persisted state to the run ``run_id``.
@@ -2192,7 +2192,7 @@ class _BaseGraphExecutor(
 
             # Drain any pending fan-out plans into the next-ready set. Each synthesized instance becomes a node in the
             # next superstep; per-instance dispatch resolves the underlying target node and renders its template with
-            # fanout_* in scope (Task 2.4).
+            # fanout_* in scope.
             next_ready |= self._drain_pending_fanout(context)
 
             # Additive, not a bare reset - union is the default pattern for every successor-fold site in this class.

@@ -207,7 +207,7 @@ class StreamTranslator:
 
         if ev_type == "content_block_stop":
             if index in self._open_structured:
-                # Spec 6.7 v1.5: the StructuredOutput input is NOT the answer
+                # The StructuredOutput input is NOT the answer
                 # (the CLI validates it and makes the model retry on a
                 # mismatch): nothing is emitted and nothing is recorded.
                 self._open_structured.discard(index)

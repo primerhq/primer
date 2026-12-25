@@ -862,7 +862,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         return self._autonomous
 
     def _append_only(self) -> bool:
-        """Whether this session's log is written by appending (``WorkerConfig.session_log_append_only``, stage 2). A duck-typed session says no."""
+        """Whether this session's log is written by appending (``WorkerConfig.session_log_append_only``). A duck-typed session says no."""
         append_only = getattr(self._session, "append_only", None)
         return bool(append_only()) if callable(append_only) else False
 
