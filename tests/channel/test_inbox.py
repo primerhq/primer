@@ -86,7 +86,7 @@ async def test_unknown_kind_rejected():
     await bus.initialize()
     try:
         inbox = ChannelInbox(event_bus=bus)
-        with pytest.raises(BadRequestError):
+        with pytest.raises(BadRequestError) as excinfo:
             await inbox.handle_response(
                 ResponseEnvelope(
                     kind="not-a-kind",
@@ -94,6 +94,7 @@ async def test_unknown_kind_rejected():
                     response=None, decision=None, reason=None,
                 ),
             )
+        assert "not-a-kind" in str(excinfo.value)
     finally:
         await bus.aclose()
 
