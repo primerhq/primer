@@ -74,7 +74,7 @@ from primer.session.pending_gates import (
     resolve_pending_gate,
     undecided_pending_gates,
 )
-from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs
 from primer.session.responder_attribution import classic_gate_responder_decision
 from primer.session.yields import durably_wake_session
 from primer.worker.yield_runtime import make_cancelled_payload
@@ -399,19 +399,21 @@ async def get_ask_user_pending(
         raise NotFoundError(
             f"Session {session_id!r} has no pending ask_user prompt"
         )
-    if is_tool_wait_park(blob):
-        gate = next((g for g in undecided_pending_gates(sess) if g["kind"] == "ask_user"), None)
-        if gate is None:
+    if park_has_jobs(blob):
+        # A job's question is asked first; a graph's own is left to the code below.
+        gate = next((g for g in undecided_pending_gates(sess) if g["kind"] == "ask_user" and "task_id" in g), None)
+        if gate is not None:
+            metadata = gate["resume_metadata"]
+            return AskUserPendingResponse(
+                tool_call_id=gate["tool_call_id"] or "",
+                prompt=metadata.get("prompt", ""),
+                response_schema=metadata.get("response_schema"),
+                gate_id=gate_id_of(metadata),
+                parked_at=gate_parked_at(sess, gate) or "",
+                **_choices_fields(metadata),
+            )
+        if is_tool_wait_park(blob):
             raise NotFoundError(f"Session {session_id!r} has no pending ask_user prompt")
-        metadata = gate["resume_metadata"]
-        return AskUserPendingResponse(
-            tool_call_id=gate["tool_call_id"] or "",
-            prompt=metadata.get("prompt", ""),
-            response_schema=metadata.get("response_schema"),
-            gate_id=gate_id_of(metadata),
-            parked_at=gate_parked_at(sess, gate) or "",
-            **_choices_fields(metadata),
-        )
     yielded = blob.get("yielded") or {}
     # A prompt whose answer is already stamped on the row (a respond landed, no worker has claimed the row yet) is not pending: it can only answer
     # 409 already_decided, then 404 gate_not_pending once claimed, so a poller that saw it would answer it twice (ticket 01a16ca6). It answers as
@@ -601,7 +603,7 @@ async def post_ask_user_respond(
                 f"Session {session_id!r} has no pending ask_user prompt"
             )
         raise NotFoundError(f"Session {session_id!r} park names nothing it waits on")
-    if is_tool_wait_park(blob):
+    if park_has_jobs(blob):
         blob = as_single_park(blob, tool_call_id=body.tool_call_id, gate_id=body.gate_id, kind="ask_user")
         if blob is None:
             raise GateNotPendingError(
@@ -824,7 +826,7 @@ async def post_cancel_yielded_tool(
         raise NotFoundError(
             f"Session {session_id!r} has no in-flight yield"
         )
-    if is_tool_wait_park(blob):
+    if park_has_jobs(blob):
         blob = as_single_park(blob, tool_call_id=tool_call_id, gate_id=body.gate_id)
         if blob is None:
             raise NotFoundError(
