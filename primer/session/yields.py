@@ -1,11 +1,5 @@
-"""Service-layer helper for resuming a parked session.
-
-The yielding-tools surface parks a session on ``sessions.parked_state``; the row carries an ``event_key`` inside
-``parked_state['yielded']``. Resuming the yield consists of publishing a payload onto that key - the event bus listener
-inside each worker pool catches the publish and atomically flips ``parked_status`` from ``"parked"`` to ``"resumable"``
-so the next claim loop picks the row up.
-
-The helper targets workspace sessions only: ``respond_to_yield`` reads the ``WorkspaceSession`` row and nothing else.
+"""Service-layer helper for resuming a parked workspace session: a payload published on the park's ``event_key`` is
+caught by a worker's bus listener, which flips ``parked_status`` from ``parked`` to ``resumable``.
 """
 
 from __future__ import annotations
@@ -180,21 +174,12 @@ def _same_gate_occurrence_for_responder_retry(
 
 
 def _dispatch_key_for(event_key: str, *, session_id: str) -> str:
-    """The ``resume_event_payloads`` accumulation key for ``event_key``.
+    """The ``resume_event_payloads`` accumulation key for ``event_key`` (``<kind>:<session_id>:<tail>``); only
+    uniqueness matters, as the resume reads each entry's own ``event_key``.
 
-    Every event_key producer emits the fixed shape ``"<kind>:<session_id>:<tail>"`` (``kind`` a hardcoded, colon-free
-    literal). ``tail`` is a bare ``tool_call_id`` for a non-graph park, or ``"<node_id>:<tool_call_id>"`` once a
-    graph-checkpoint capture site scopes it - two concurrent fan-out siblings can legitimately share a raw provider
-    tool_call_id, so accumulating by the bare tail alone silently overwrote one sibling's reply with the other's.
-
-    A ``tool_wait`` key is returned WHOLE: its tail could equal a human gate's ``<node>:<tool_call_id>`` once a node id
-    contains ``:``, and the second write would overwrite the human reply. Nothing reads the dict key (the resume reads
-    each entry's own ``event_key``), so only uniqueness matters.
-
-    Every other kind strips the ``"<kind>:<session_id>:"`` prefix POSITIONALLY: ``kind`` is recovered with ONE bounded
-    split, then the prefix is built from that ``kind`` plus the CALLER'S OWN KNOWN ``session_id`` (never re-derived by
-    counting colons), and stripped with an exact ``startswith``/slice - immune to a session_id or a future kind ever
-    containing a colon. Falls back to the full event_key when the expected prefix isn't found rather than raising.
+    A ``tool_wait`` key is returned WHOLE, or it could collide with a human gate's ``<node>:<tool_call_id>`` and
+    overwrite the reply. Others strip ``<kind>:<session_id>:`` positionally, from the CALLER'S session_id (colon-safe),
+    keeping the ``<node_id>:`` that keeps fan-out siblings apart; without that prefix the full key is kept.
     """
     kind = event_key.split(":", 1)[0]
     if kind == "tool_wait":
@@ -209,13 +194,9 @@ _LEAF_KEY_ESCAPED = frozenset('%"\\')
 
 
 def leaf_key_for(dispatch_key: str) -> str:
-    """The ``resume_event_payloads`` dict key under which the leaf for ``dispatch_key`` is stored.
-
-    The dispatch key can hold any character. ``patch_if`` refuses a ``set_paths`` element that holds a double quote, a
-    backslash or a control character (``PatchSpecError``), so a write that used the raw key would make a park with such
-    an id unwakeable. The key is percent-encoded for exactly ``%``, ``"``, ``\\`` and every character below U+0020 (the
-    mapping is injective); a key with none of those characters is returned UNCHANGED. Only uniqueness of the dict key
-    matters: the resume iterates ``.values()`` and reads each entry's own ``event_key``.
+    """The ``resume_event_payloads`` dict key for ``dispatch_key``: ``patch_if`` refuses a ``set_paths`` element with
+    ``"``, ``\\`` or a control character (the park would be unwakeable), so exactly those and ``%`` are percent-encoded
+    (injective). A key without them is UNCHANGED. A surrogate is still refused: nothing can store it.
     """
     return "".join(
         f"%{ord(ch):02X}" if ch in _LEAF_KEY_ESCAPED or ord(ch) < 0x20 else ch for ch in dispatch_key
@@ -223,40 +204,20 @@ def leaf_key_for(dispatch_key: str) -> str:
 
 
 def tool_wait_event_key(session_id: str, *, scoped_task_id: str) -> str:
-    """The wake key for a tool_wait batch's park: ``tool_wait:<session_id>:<turn_seg>:<node>``.
-
-    A PURE function of the batch's task id, with no stored copy and no turn argument - deliberately NOT a stored field
-    on the row: every site that needs it calls THIS function, so there is exactly one place the shape can drift from.
-
-    ``scoped_task_id`` is any ``ToolCallTask.id`` belonging to the batch, parsed by
-    :func:`primer.model.tool_call_task.parse_scoped_task_id` (the one parser), which raises ``MalformedScopedIdError``;
-    each caller decides what a malformed id means for it.
-
-    * The node is the FULL node id, split from the right, so a graph node id containing ``:`` keeps it. ``"x"`` for the
-      chat/workspace surface's own ``node_id=None`` convention.
-    * The turn segment is the one the id was minted with: the turn that MATERIALIZED the batch, which a batch's ids
-      carry through every round trip, so the key does not move when the session's own turn counter does.
-
-    The graph surface can have SEVERAL concurrent fan-out siblings each raise their OWN ``ToolWaitPark`` in the SAME
-    superstep, so each node's batch needs its own independently-derivable key; the chat/workspace surface collapses to
-    one key per turn. Shaped like every other event_key producer; :func:`_dispatch_key_for` returns ``tool_wait`` keys
-    whole. Distinct from ``ToolWaitPark.event_key`` (observability-only) - this is the FUNCTIONAL key the wake keys on.
+    """The wake key of a tool_wait batch's park, ``tool_wait:<session_id>:<turn_seg>:<node>``: a PURE function of any of
+    its task ids, never a stored field, so the shape has one source. The node is the full id split from the right (it
+    may hold ``:``; ``x`` for none), the turn segment is the turn that MATERIALIZED the batch, and a malformed id raises
+    ``MalformedScopedIdError``. This is the functional key, unlike ``ToolWaitPark.event_key``.
     """
     parsed = parse_scoped_task_id(scoped_task_id, session_id)
     return f"tool_wait:{session_id}:{parsed.turn_seg}:{parsed.node}"
 
 
 def tool_wait_event_key_or_none(session_id: str, *, scoped_task_id: str, site: str) -> str | None:
-    """:func:`tool_wait_event_key`, or ``None`` for a malformed id: logged at ERROR and counted under ``site``.
-
-    Never a guessed key. What a missing key means is the caller's call: the
-    adapter (``site="adapter"``) wakes nothing, because it runs inside the
-    release transaction and a raise there would roll back the task's
-    result; the materializer and the graph re-park builder leave that
-    batch's key out of the park; and a park arm left with no key at all
-    ends the turn failed rather than write a park nothing can wake (with no
-    ``parked_event_key`` it would have no timeout backstop either). Only an
-    id this code minted itself can get here, so any count is a bug.
+    """:func:`tool_wait_event_key`, or None for a malformed id (logged at ERROR, counted under ``site``; any count is a
+    bug), never a guessed key. The adapter then wakes nothing (a raise in the release would roll back the result), the
+    materializer leaves the key out, and a park arm left with no key ends the turn failed rather than write a park
+    nothing can wake.
     """
     try:
         return tool_wait_event_key(session_id, scoped_task_id=scoped_task_id)
@@ -270,14 +231,10 @@ def tool_wait_event_key_or_none(session_id: str, *, scoped_task_id: str, site: s
 
 
 def _wake_names_another_gate(session: WorkspaceSession, *, event_key: str, payload: dict[str, Any] | None) -> bool:
-    """Whether ``payload`` is a decision for a gate other than the one the session now has pending on ``event_key``.
-
-    A decision's wake is delivered by event key alone and at least once, so one redelivered after the session resumed
-    and PARKED AGAIN under the same provider id carries the same event key as the new gate. The wake names the gate it
-    decided (:data:`~primer.model.yield_.WAKE_GATE_ID_KEY`); when it does, and the pending entry that waits on
-    ``event_key`` carries an id, the two must be equal, else the flip is refused: nothing is written, one WARNING and
-    ``session_wake_gate_refused_total``. A wake with no id and a pending entry with none are judged by the event key
-    alone.
+    """Whether ``payload`` decides a gate other than the pending one on ``event_key``: a wake is delivered by key alone
+    and at least once, so a redelivery can name an earlier gate after a re-park. If both carry an id
+    (:data:`~primer.model.yield_.WAKE_GATE_ID_KEY`) they must match, else the flip is refused: nothing is written
+    (``session_wake_gate_refused_total``).
     """
     from primer.model.yield_ import WAKE_GATE_ID_KEY, gate_id_of
     from primer.session.pending_gates import enumerate_pending_gates
@@ -302,16 +259,10 @@ def _wake_names_another_gate(session: WorkspaceSession, *, event_key: str, paylo
 
 
 def _wake_names_another_entry(session: WorkspaceSession, *, event_key: str, payload: dict[str, Any] | None) -> bool:
-    """Whether a MACHINE wake answers a pending entry other than the one that waits on ``event_key`` now.
-
-    The park stamp fences a single park; a graph park re-parks with a fresh ``parked_at`` whenever a sibling is
-    resolved, so it is exempt. What survives a re-park is the identity of the ENTRY: the subscription a trigger fire or
-    a ``wait_for_event`` delivery answers (``resume_metadata.subscription_id``), the call row an external result answers
-    (``external_call_row_id``). A producer that knows it names it (:data:`~primer.model.yield_.WAKE_ENTRY_KEY`); when it
-    does, and an entry that waits on ``event_key`` carries an identity, the wake must name one of them, else the flip is
-    refused: nothing is written, one WARNING and ``session_wake_stale_refused_total``. A wake that names none and a
-    pending entry with none are judged as before. Two graph siblings that share a key are not told apart: a wake that
-    names either is admitted, and the resume takes every entry on the key.
+    """Whether a MACHINE wake answers a pending entry other than the one on ``event_key`` now. A graph park re-parks
+    with a fresh ``parked_at``, so the entry's identity fences it: a wake that names one
+    (:data:`~primer.model.yield_.WAKE_ENTRY_KEY`) must match, else it is refused (``session_wake_stale_refused_total``).
+    Without one on either side the key decides; siblings sharing a key are not told apart.
     """
     from primer.model.yield_ import WAKE_ENTRY_KEY, entry_id_of
     from primer.session.pending_gates import enumerate_pending_gates
@@ -344,23 +295,13 @@ of seconds, and ``elapsed_seconds`` in the sleep's result stays true)."""
 
 
 def _wake_is_for_an_earlier_park(session: WorkspaceSession, *, event_key: str, payload: dict[str, Any] | None) -> bool:
-    """Whether a MACHINE wake belongs to an earlier park than the one the session now has pending on ``event_key``.
+    """Whether a MACHINE wake belongs to an earlier park than the pending one on ``event_key``; a refusal writes nothing
+    (``session_wake_stale_refused_total``).
 
-    A machine wake is delivered by event key alone and at least once, so one redelivered after the session resumed and
-    PARKED AGAIN under the same provider id carries the key of the new park. Two checks, each refusing with nothing
-    written, one WARNING and ``session_wake_stale_refused_total``:
-
-    * a TIMEOUT marker, or a TIMER fire (the empty payload the ``TimerScheduler`` publishes on a ``timer:`` key),
-      applies only to a park whose deadline has passed (``parked_until`` no more than a few seconds ahead of this node's
-      clock); the redelivered marker of an expired gate otherwise timed out the later gate. A park with no deadline is
-      judged as before;
-    * a wake that names the park its producer read (:data:`~primer.model.yield_.WAKE_PARK_KEY`) must name the park now
-      pending. A graph park is not judged by the stamp: resolving one sibling re-parks the graph on the others with a
-      fresh ``parked_at``.
-
-    A cancel is judged by the stamp it carries and never by the deadline (it is a decision, not a clock). Everything
-    else is judged by the event key alone, as before: a human decision (fenced by its gate id instead,
-    :func:`_wake_names_another_gate`), a file-watcher event or an MCP bridge result (neither carries a stamp).
+    A TIMEOUT marker or TIMER fire applies only to a park whose ``parked_until`` has passed (a few seconds of skew;
+    none: the key decides). A wake naming the park its producer read (``WAKE_PARK_KEY``) must name the pending one,
+    except on a graph park, which re-parks with a fresh ``parked_at``. A cancel is judged by its stamp, never the
+    deadline; a human decision (fenced by its gate id), a watcher event or an MCP result by the key.
     """
     from primer.model.yield_ import WAKE_PARK_KEY
     from primer.worker.yield_runtime import is_timeout_payload
@@ -404,13 +345,9 @@ async def _rearm_if_redelivered(
     responder_decision: ResponderDecision | None = None,
     occurrence_where: dict[str, list[Any]] | None = None,
 ) -> bool:
-    """Whether a wake the flip refused is a redelivery of the wake the row already holds; if so the lease is re-armed,
-    as a landed flip re-arms it.
-
-    The row, read fresh, must still be the park ``session`` was read from (``parked_at``), ``resumable``, not ENDED, and
-    hold under this wake's key the payload this wake carries (``dumped``, the form the flip would have written).
-    Anything else (another decision holds the key, the park moved on or ended) is a refusal. Only the lease is touched:
-    the refused write wrote nothing, and this writes nothing either.
+    """Whether a refused wake is a redelivery of the wake the row already holds; if so re-arm the lease, writing
+    nothing. The fresh row must still be the park read (``parked_at``), ``resumable``, not ENDED, with this payload
+    under this key.
     """
     fresh = await session_storage.get(session.id)
     if fresh is None or fresh.status == SessionStatus.ENDED or fresh.parked_status != "resumable" or fresh.parked_at != session.parked_at:
@@ -435,9 +372,9 @@ async def _rearm_if_redelivered(
         if not _reservation_matches_decision(reservation, responder_decision):
             return False
     if engine is not None:
-        # Accepted TOCTOU (#740 r1): the row can re-park in the gap between the fresh read and this re-arm, so a refused wake can
-        # occasionally re-arm the lease of a park that is no longer the one compared; the upsert is idempotent and the resume
-        # coordinator's own guards apply at claim time, so the worst case is a harmless extra claim attempt.
+        # Accepted TOCTOU: the row can re-park in the gap between the fresh read and this re-arm, so a refused wake can
+        # occasionally re-arm the lease of a park that is no longer the one compared; the upsert is idempotent and the
+        # resume coordinator's own guards apply at claim time, so the worst case is a harmless extra claim attempt.
         await engine.mark_resumable(ClaimKind.SESSION, session.id)
     return True
 
@@ -455,52 +392,24 @@ async def durably_mark_session_resumable(
     _decision_attempt: int = 0,
     _occurrence_where: dict[str, list[Any]] | None = None,
 ) -> bool:
-    """Guarded, durable ``parked -> resumable`` flip for one session row.
+    """Guarded, durable ``parked -> resumable`` flip of one session row, shared by the bus listener and the REST reply
+    handlers; ``by`` is written as ``turn_person``.
 
-    ``by`` names the person whose input this wake carries (an ``ask_user`` answer, external tool results): written as
-    ``turn_person`` in the flip's own write, so the resumed turn runs as them. ``None`` (every other wake) leaves the
-    person the park was made with.
-
-    This is the single source of truth for the park->resumable transition, shared by the bus listener and the REST reply
-    handlers (which perform it durably so a listener outage cannot silently drop an operator reply).
-
-    * For a MULTI-event park (``parked_event_keys`` set) also accumulate ``resume_event_payloads[leaf_key]``, where the
-      leaf key is the dispatch key (see :func:`_dispatch_key_for`) through :func:`leaf_key_for`, so a second reply is
-      preserved rather than overwritten.
-    * ONE ``patch_if``: ``parked_status`` and ONLY this wake's leaves of ``parked_state``, as nested ``set_paths`` the
-      backend applies to the row's CURRENT document, guarded on the park it read (``parked_at``), a ``parked_status`` it
-      may advance from, a status that is not ENDED - see below - and, on a multi-event park, its own
-      ``resume_event_payloads`` entry being absent. Two wakes of one multi-event park on two keys that read the same row
-      therefore keep both entries.
-    * Re-arm the claim lease via ``engine.mark_resumable`` so the claim loop re-claims the row WITHOUT relying on any
-      bus. When no engine is wired the durable storage flip still lands; the lease re-arm is simply skipped.
-
-    ENDED-transition race: ``parked_status`` survives the ENDED transition (only reopen/abandon clear it), so a session
-    a DIFFERENT worker ended between the caller's own read of ``session`` and this write still carries
-    ``parked_status="parked"``. The fix is a conditional write, not a better-timed read: the ``patch_if`` guard admits
-    every status but ENDED, and the BACKEND evaluates it against the row's CURRENT value in the same statement as the
-    write (see ``Storage.patch_if``), so there is no gap left for the row to end in. ``flip_sessions_parked_on``'s
-    query-level exclusion is a separate, complementary optimization.
-
-    One wake per key: a single-event park only advances from ``parked``; a multi-event park also advances from
-    ``resumable`` (a reply to ANOTHER of its keys), but never over an entry its key already holds. Both refusals are the
-    backend's, in the write's own guard, so two wakes that read the same row cannot both land. A redelivery of the wake
-    the row already holds is answered as landed: the lease is re-armed as a landed flip re-arms it and nothing is
-    written. Returns True when this call advanced/accumulated the row or found it holding this very wake, False when the
-    guard rejected it.
-
-    Never call this directly from INSIDE a claim-engine transaction - see :class:`primer.int.claim.PostReleaseWake`'s
-    own docstring for why. This function is only ever invoked standalone (no surrounding transaction of its own), by
-    design, from every caller.
+    ONE ``patch_if`` of ``parked_status`` and only this wake's leaves (nested ``set_paths``), guarded against the
+    CURRENT row on ``parked_at``, a status not ENDED and an advanceable ``parked_status`` (``parked``; or ``resumable``
+    on a multi-event park, for another key, never over its own entry). Then ``engine.mark_resumable`` re-arms the lease
+    without a bus. A redelivery of the wake held is re-armed and counts as landed; False means refused. Never call it
+    inside a claim-engine transaction.
     """
     if by is not None and responder_decision is not None:
         raise ValueError("by and responder_decision are mutually exclusive")
     decision_epoch = _decision_epoch or secrets.token_hex(16)
     is_multi = bool(session.parked_event_keys)
     allowed = ("parked", "resumable") if is_multi else ("parked",)
-    # This wake's own leaves of ``parked_state``, never the whole state built from ``session``: the singular fields (the single-event resume path + a
-    # "last fired" hint) and, on a multi-event park, its entry in ``resume_event_payloads``. ``patch_if`` refuses an empty path element, so a key with
-    # nothing past its ``<kind>:<session_id>:`` prefix keeps its entry under the whole key.
+    # This wake's own leaves of ``parked_state``, never the whole state built from ``session``: the singular fields (the
+    # single-event resume path + a "last fired" hint) and, on a multi-event park, its entry in
+    # ``resume_event_payloads``. ``patch_if`` refuses an empty path element, so a key with nothing past its
+    # ``<kind>:<session_id>:`` prefix keeps its entry under the whole key.
     own: dict[str, Any] = {"resume_event_payload": dict(payload or {}), "resume_event_key": event_key}
     leaf_key: str | None = None
     if is_multi:
@@ -513,7 +422,8 @@ async def durably_mark_session_resumable(
         "resumable_at": datetime.now(timezone.utc),
     }))
     if session.parked_status not in allowed:
-        # A single-event park advances from ``parked`` only: this one already took a wake. Refused, unless that wake is this one.
+        # A single-event park advances from ``parked`` only: this one already took a wake. Refused, unless that wake is
+        # this one.
         return session.parked_status == "resumable" and await _rearm_if_redelivered(
             session, event_key=event_key, leaf_key=leaf_key, dumped=dumped,
             session_storage=session_storage, engine=engine,
@@ -538,21 +448,17 @@ async def durably_mark_session_resumable(
     }
     for leaf_key, entry in (dumped["parked_state"].get("resume_event_payloads") or {}).items():
         leaves[("parked_state", "resume_event_payloads", leaf_key)] = entry
-    # ONE guarded patch, evaluated by the backend against the CURRENT row. The guard is the park that was read
-    # (``parked_at``), a ``parked_status`` the flip may advance from (``parked``; ``parked`` or ``resumable`` for a
-    # multi-event park) and a status that is not ENDED. It writes ``parked_status`` and the leaves above as nested
-    # ``set_paths``, set on the row's current document: a wake of another key of the same multi-event park that landed
-    # after ``session`` was read keeps its entry. The park is named by its stored spelling: the storage layer writes
-    # ``parked_at`` canonically (pydantic's ``Z`` form, ``raw_generation``); a park written outside it (raw SQL, an
-    # older build) can hold the ``isoformat()`` spelling (``+00:00``) of the SAME instant, which names the same park, so
-    # both are accepted.
+    # ONE guarded patch against the CURRENT row, so a wake of another key that landed after the read keeps its entry.
+    # ``parked_at`` may be stored as ``Z`` or ``+00:00`` (raw SQL, an older build) for the SAME instant, so both are
+    # accepted.
     parked_at_spellings = [raw_generation(session, "parked_at")]
     if session.parked_at is not None and session.parked_at.isoformat() not in parked_at_spellings:
         parked_at_spellings.append(session.parked_at.isoformat())
     where: dict[Any, list[Any]] = {"parked_at": parked_at_spellings, "parked_status": list(allowed), "status": NON_ENDED_STATUSES()}
     if leaf_key is not None:
-        # One wake per key (ticket 01a12606): ``resumable`` is admitted for a reply to ANOTHER key of the park, never over the entry this key already
-        # holds. In the guard, so a second wake that read the same row is refused by the backend, not by a check of the snapshot.
+        # One wake per key: ``resumable`` is admitted for a reply to ANOTHER key of the park, never over the entry this
+        # key already holds. In the guard, so a second wake that read the same row is refused by the backend, not by a
+        # check of the snapshot.
         where[("parked_state", "resume_event_payloads", leaf_key)] = [None]
     patch: dict[str, Any] = {
         "parked_status": dumped["parked_status"],
@@ -602,8 +508,9 @@ async def durably_mark_session_resumable(
         where=where,
     )
     if landed is None:
-        # The row is no longer the one this wake read (it ended, resumed, or parked again), or its key already holds a wake. Rejected atomically at
-        # write time, not from the (possibly stale) snapshot above; a redelivery of the wake the key holds is answered as landed.
+        # The row is no longer the one this wake read (it ended, resumed, or parked again), or its key already holds a
+        # wake. Rejected atomically at write time, not from the (possibly stale) snapshot above; a redelivery of the
+        # wake the key holds is answered as landed.
         redelivered = await _rearm_if_redelivered(
             session, event_key=event_key, leaf_key=leaf_key, dumped=dumped, session_storage=session_storage, engine=engine,
             responder_decision=responder_decision,
@@ -649,25 +556,10 @@ async def durably_wake_session(
     by: "PrincipalRef | None" = None,
     responder_decision: ResponderDecision | None = None,
 ) -> bool:
-    """Durable flip for the REST reply handlers, repairing a missing lease (``by``: see
-    :func:`durably_mark_session_resumable`).
-
-    :func:`durably_mark_session_resumable` writes twice and the two writes CANNOT share a transaction
-    (``mark_resumable`` acquires its own connection). So a crash between them leaves the row ``resumable`` with NO lease
-    row - and ``claim_due`` JOINs the leases table, which makes the session permanently unclaimable. The reply handlers
-    must not report the reply accepted in that state.
-
-    A retry of the SAME reply after such a half-applied attempt is a redelivery of the wake the row holds, which the
-    helper itself answers as landed after re-arming the lease. This wrapper still ACTS on a False return on a row whose
-    ``parked_status`` is already ``resumable``: another reply holds the key, and its own flip may be the half-applied
-    one, so re-drive ``mark_resumable`` - an idempotent upsert - to re-create the lease that attempt lost. When the
-    lease is already healthy the upsert is a harmless no-op.
-
-    A raising ``patch_if`` (a missing row's ``NotFoundError`` too) still propagates untouched: the caller must NOT
-    report a reply accepted when the durable stamp never landed.
-
-    Returns the underlying helper's bool (True when this call advanced the row or found it holding this very reply,
-    False when the guard rejected it: the reply routes answer that 409 ``already_decided``).
+    """Durable flip for the REST reply handlers, repairing a missing lease. The two writes of
+    :func:`durably_mark_session_resumable` cannot share a transaction, so a crash between them leaves ``resumable`` with
+    NO lease, unclaimable for ever; a False on a ``resumable`` row therefore re-drives ``mark_resumable`` (idempotent).
+    A raising ``patch_if`` propagates: never report a reply accepted unstamped. False means 409 ``already_decided``.
     """
     did = await durably_mark_session_resumable(
         session,
@@ -695,12 +587,9 @@ async def durably_wake_session(
 
 @dataclass
 class RespondToYieldDeps:
-    """Collaborators :func:`respond_to_yield` needs.
+    """Collaborators of :func:`respond_to_yield`: one storage lookup and one bus publish; the rest is the worker pool's.
 
-    Kept tiny on purpose — the helper does one storage lookup and one
-    bus publish; everything else lives inside the worker pool's bus
-    listener and the resume-classifier in
-    :mod:`primer.worker.yield_runtime`.
+
     """
 
     storage_provider: Any
@@ -708,12 +597,8 @@ class RespondToYieldDeps:
 
 
 def _tool_call_id_for(blob: dict[str, Any]) -> str | None:
-    """Resolve tool_call_id from a parked_state blob.
-
-    Mirrors :func:`primer.api.routers.yields._tool_call_id_for`. Worker
-    writes it at the top level; older parks may have only had it inside
-    ``yielded.resume_metadata``. Falling back keeps the lookup robust
-    across upgrades.
+    """The ``tool_call_id`` of a parked_state blob (older parks held it only in ``yielded.resume_metadata``). Mirrors
+    :func:`primer.api.routers.yields._tool_call_id_for`.
     """
     tcid = blob.get("tool_call_id")
     if tcid:
@@ -737,14 +622,9 @@ _NEGATIVE = {
 
 
 def classify_approval_text(text: str) -> bool | None:
-    """Read a free-text reply to an approval gate.
-
-    Returns True to approve, False to reject, and None when the reply is not a decision at all, so the caller can keep
-    asking rather than guess.
-
-    Including its tokenisation: replies are lowercased and split on whitespace, with no punctuation stripping. "yes."
-    therefore does not approve, and the multi-word "do not" entry above can never match. Both are worth fixing, but
-    either change alters which replies approve a tool call.
+    """Read a free-text reply to an approval gate: True approves, False rejects, None is not a decision (ask again).
+    Replies are lowercased and split on whitespace with no punctuation stripping, so "yes." does not approve and "do
+    not" never matches; fixing either changes which replies approve a call.
     """
     tokens = (text or "").strip().lower().split()
     if not tokens:
@@ -758,6 +638,8 @@ def classify_approval_text(text: str) -> bool | None:
 
 def _job_wait_key(blob: dict[str, Any], *, tool_call_id: str, entry_id: str | None) -> str | None:
     """The key of the tool job's wait that ``entry_id`` (the producer's identity, e.g. a subscription) names, or None.
+
+
     """
     from primer.model.yield_ import entry_id_of
     from primer.session.pending_gates import enumerate_pending_gates
@@ -781,18 +663,10 @@ async def respond_to_yield(
     deps: RespondToYieldDeps,
     entry_id: str | None = None,
 ) -> None:
-    """Publish *result* onto the parked session's resume ``event_key``.
-
-    ``entry_id`` is the identity of the pending entry the producer answers (a trigger fire passes its subscription's
-    id): the wake names it, so the flip refuses a copy delivered after the session re-parked, graph parks included
-    (:func:`_wake_names_another_entry`).
-
-    Raises NotFoundError when the session doesn't exist, isn't parked, or is parked on a different ``tool_call_id``.
-
-    Notes: the helper does NOT write to ``parked_state`` itself - the worker pool's bus listener owns that flip via the
-    scheduler's atomic ``mark_resumable``. Calling this helper twice for the same yield is a no-op once the first
-    publish has flipped the row to ``resumable`` (the second publish goes onto the bus too, but ``mark_resumable`` is
-    idempotent so duplicate flips are harmless).
+    """Publish *result* onto the parked session's resume ``event_key``; the bus listener owns the flip, so a repeat is
+    harmless. ``entry_id`` names the pending entry answered (a trigger's subscription), so a copy delivered after a
+    re-park is refused. Raises NotFoundError when the session is missing, not parked, or parked on another
+    ``tool_call_id``.
     """
     storage = deps.storage_provider.get_storage(WorkspaceSession)
     session = await storage.get(session_id)
@@ -827,8 +701,8 @@ async def respond_to_yield(
         payload = result
     else:
         payload = {"response": result}
-    # The wake names the park this producer read: it is delivered by key alone, and one redelivered after the session re-parked under the same key must
-    # not decide the new park (security ticket 01a1208d).
+    # The wake names the park this producer read: it is delivered by key alone, and one redelivered after the session
+    # re-parked under the same key must not decide the new park.
     await deps.event_bus.publish(event_key, with_wake_entry(with_wake_park(payload, session.parked_at), entry_id))
 
 
@@ -844,7 +718,7 @@ __all__ = [
 #: The keys a multi-event (graph) park can wait on besides its primary one: the human gates and the machine wakes a
 #: graph node's tool can yield on (a timer, an event wait, a file watch, a remote MCP task, a trigger, a canvas answer).
 #: Any other key costs no second query. The flip's own guards (one wake per key, the park's deadline) keep a repeat or
-#: an early fire from landing (GR-4).
+#: an early fire from landing.
 _MEMBER_WAKE_PREFIXES = ("ask_user:", "tool_approval:", "timer:", "evwait:", "watch:", "mcp_task:", "trigger:", "canvaswait:")
 
 
@@ -855,35 +729,15 @@ async def flip_sessions_parked_on(
     session_storage,
     engine,
 ) -> int:
-    """Find every session parked on ``event_key`` and durably flip it.
-
-    The single shared core behind BOTH wake deliveries: the volatile
-    bus's YieldEventListener (transport-fast) and the event-log
-    dispatcher's flip sink (durable replay). Guarded flips make the
-    two racing each other a harmless no-op.
-
-    Single-event parks match on the singular ``parked_event_key``; a
-    membership fallback covers multi-event parks (graph supersteps),
-    gated to the human-reply and machine-wake keys (``_MEMBER_WAKE_PREFIXES``)
-    so the common path stays one keyed query. Returns the number of rows advanced.
+    """Flip every session parked on ``event_key``: the one core behind the bus listener and the event-log dispatcher
+    (guarded flips make their race harmless). Multi-event parks fall back to membership, only for
+    ``_MEMBER_WAKE_PREFIXES`` keys. Returns the rows advanced.
     """
     from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
 
     def _excluding_ended(pred: Predicate) -> Predicate:
-        """AND *pred* with status != ENDED.
-
-        parked_status survives the ENDED transition (only reopen/abandon
-        clear it), so a session a DIFFERENT worker ended before this
-        find() runs still matches parked_status="parked" here. This is a
-        candidate-set optimization, not the safety guarantee: it just
-        keeps an already-ended row out of the loop below entirely, so it
-        never reaches durably_mark_session_resumable at all in the common
-        case. That function's own write is independently guarded (its
-        one patch_if, atomic against the row's CURRENT
-        status) - so a row that slips past this filter, or ends in the
-        narrower gap between this find() and that write, is still
-        rejected there rather than getting a lease armed on it and
-        hitting workspace_executor's "cannot invoke ENDED session" guard.
+        """AND *pred* with status != ENDED (``parked_status`` survives ENDED). A candidate-set optimization only: the
+        guard in :func:`durably_mark_session_resumable` is what refuses an ended row.
         """
         return Predicate(
             left=pred,

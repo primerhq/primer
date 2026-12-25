@@ -1,19 +1,8 @@
 """Session message persistence - buffered jsonl appender.
 
-``WorkspaceMessageWriter`` serialises :class:`SessionMessageRecord` objects to newline-delimited JSON and appends them
-to ``<session-slot>/messages.jsonl`` in the workspace via an injected ``workspace_io`` dependency.
-
-Buffer policy (amortises workspace I/O cost): flush when accumulated bytes reach **16 KB**; flush when the oldest
-buffered record is **100 ms** old; flush on explicit :meth:`flush` or :meth:`aclose`. Tick events fire **per-record**
-(not per-flush) so live WebSocket subscribers see real-time deltas even when large batches are coalesced into a single
-I/O write.
-
-A batch the workspace never answers (its runtime connection dropped) does not hold the writer, or whoever flushes it,
-for ever: a flush waits for a batch in flight at most ``_WRITE_TIMEOUT_S`` after it started, then abandons it and BREAKS
-the writer (see :meth:`WorkspaceMessageWriter._do_flush`).
-
-The writer owns the monotonic ``seq`` counter; the caller's ``record.seq`` is always overwritten with the writer's
-internal counter so the stored value is authoritative.
+Flushes at 16 KB, when the oldest record is 100 ms old, or on :meth:`flush` / :meth:`aclose`; ticks fire per record. The
+writer owns ``seq`` (a caller's ``record.seq`` is overwritten). A batch the workspace never answers BREAKS the writer
+after ``_WRITE_TIMEOUT_S``.
 """
 
 from __future__ import annotations
@@ -78,33 +67,35 @@ _FLUSH_AGE_S = 0.100
 _SEQ_LEASE_BLOCK = 64
 _SEQ_LEASE_ATTEMPTS = 5
 
-#: One order per session among the writers that append while others may (the tool jobs, and the resume writers beside them): a
-#: writer takes one seq, has the record in the file, and only then lets go. Its own lock, not the session's lifecycle lock: a
-#: slow workspace write must not queue a Stop or a steer behind it.
+#: One order per session among the writers that append while others may (the tool jobs, and the resume writers beside
+#: them): a writer takes one seq, has the record in the file, and only then lets go. Its own lock, not the session's
+#: lifecycle lock: a slow workspace write must not queue a Stop or a steer behind it.
 _APPEND_ORDER = KeyedLock()
-#: A job holds it from the look at its row to the append of its result, and a round's resume while it reads which results the log
-#: holds: a call ended in between gets one record. Not across worker processes: there the log may show both, the later one counts.
+#: A job holds it from the look at its row to the append of its result, and a round's resume while it reads which
+#: results the log holds: a call ended in between gets one record. Not across worker processes: there the log may show
+#: both, the later one counts.
 TOOL_RESULT_ORDER = KeyedLock()
 
-# How long a request may stay unanswered, from the moment it is SENT (the backend has taken the session's messages_lock; see
-# ``primer.session.write_clock``), before a flush stops waiting for its batch and abandons it. A write that takes this long means the
-# workspace is not accepting writes (its runtime connection dropped, which a client that waits for the answer never reports); a
-# reconnect after a pod reschedule counts, so a deployment that reschedules slowly raises it. Generous on purpose: an abandoned batch is
-# lost for good and the writer closed. Set from ``AppConfig.session_message_write_timeout_seconds`` when the app is created
-# (:func:`configure_write_timeout`); a module value, read when a flush waits, so a test can shorten it.
+# How long a request may stay unanswered from when it is SENT (see ``primer.session.write_clock``) before a flush
+# abandons its batch: the workspace is not accepting writes (a dropped connection, which a waiting client never reports;
+# a slowly rescheduling deployment raises it). Generous on purpose: an abandoned batch is lost and the writer closed.
+# Set from ``AppConfig.session_message_write_timeout_seconds`` (:func:`configure_write_timeout`); read when a flush
+# waits.
 _WRITE_TIMEOUT_S = 30.0
 
-# How long a batch may wait in all, counting the wait for the messages_lock that the bound above leaves out, in bounds. A lock holder
-# that is itself stuck on the dead connection never lets go, and waiting for it without limit would be the original hang again.
+# How long a batch may wait in all, counting the wait for the messages_lock that the bound above leaves out, in bounds.
+# A lock holder that is itself stuck on the dead connection never lets go, and waiting for it without limit would be the
+# original hang again.
 _QUEUE_CAP_FACTOR = 4
 
 
 def stale_arm_grace_seconds() -> float:
-    """How long a wake may hold a turn ``arming`` before the session-messaging sweep judges it dead (audit G7-03).
+    """How long a wake may hold a turn ``arming`` before the session-messaging sweep judges it dead.
 
-    Above a live wake's documented worst case: it makes at most two message-log flushes while it holds the turn (a reopen's invocation divider,
-    then its USER_INPUT), and one flush waits at most ``_WRITE_TIMEOUT_S * _QUEUE_CAP_FACTOR`` before the writer gives up; plus a minute for its
-    database calls. Derived from ``session_message_write_timeout_seconds``, read when the sweep runs.
+    Above a live wake's documented worst case: it makes at most two message-log flushes while it holds the turn (a
+    reopen's invocation divider, then its USER_INPUT), and one flush waits at most ``_WRITE_TIMEOUT_S *
+    _QUEUE_CAP_FACTOR`` before the writer gives up; plus a minute for its database calls. Derived from
+    ``session_message_write_timeout_seconds``, read when the sweep runs.
     """
     return 2 * _WRITE_TIMEOUT_S * _QUEUE_CAP_FACTOR + 60.0
 
@@ -121,8 +112,8 @@ def write_timeout_seconds() -> float:
     """The write bound in force, for a caller that waits inside a write and must be done before it."""
     return _WRITE_TIMEOUT_S
 
-# Strong references to the appends in flight (see ``WorkspaceMessageWriter._do_flush``): the loop keeps only weak ones to its
-# tasks, and an append whose flushing task was cancelled has nobody else holding it.
+# Strong references to the appends in flight (see ``WorkspaceMessageWriter._do_flush``): the loop keeps only weak ones
+# to its tasks, and an append whose flushing task was cancelled has nobody else holding it.
 _APPENDS: set[asyncio.Task[None]] = set()
 
 
@@ -136,14 +127,10 @@ def _append_done(task: asyncio.Task[None]) -> None:
 
 
 class WorkspaceWriteTimeout(TimeoutError, WorkspaceUnreachableError):
-    """The workspace did not accept a batch of message records within ``_WRITE_TIMEOUT_S``, so the writer is closed.
-
-    Raised by the flush that gave up, and then by every append and flush of the broken writer, at once. A
-    ``TimeoutError``, so the exits that already treat a write that never returns as "carry on without it" take it as
-    they take their own bound; and a ``WorkspaceUnreachableError``, so any route that lets it out answers 503 and not
-    500. NOTE it is also an ``OSError`` (every ``TimeoutError`` is): a handler that turns an ``OSError`` into "the
-    workspace was removed" must let this one through first (``wake_session`` does). A write that FAILS (an ``OSError``,
-    a conflict) is not this: it raises as itself and leaves the writer open.
+    """A batch of records was not accepted within ``_WRITE_TIMEOUT_S``, so the writer is closed and every later append
+    and flush raises at once. A ``TimeoutError`` and a ``WorkspaceUnreachableError`` (503). NOTE it is also an
+    ``OSError``: a handler that reads an ``OSError`` as "the workspace was removed" must let it through first. A write
+    that FAILS raises as itself and leaves the writer open.
     """
 
     def __init__(self, message: str) -> None:
@@ -153,8 +140,7 @@ class WorkspaceWriteTimeout(TimeoutError, WorkspaceUnreachableError):
 class WorkspaceIO(Protocol):
     """Minimal interface the writer uses to persist message lines.
 
-    The concrete implementations live on the workspace runtimes
-    (added in Task 9).  Tests supply a :class:`FakeWorkspaceIO`.
+    The concrete implementations live on the workspace runtimes Tests supply a :class:`FakeWorkspaceIO`.
     """
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
@@ -164,22 +150,18 @@ class WorkspaceIO(Protocol):
     async def append_state_line(
         self, workspace_id: str, relative_path: str, line: bytes,
     ) -> None:
-        """Append ``line`` to ``relative_path`` inside the named workspace.
-
-        Used by :class:`primer.observability.turn_log_writer.WorkspaceTurnLogWriter`
-        to persist per-turn structured events at operator-controlled
-        paths (typically ``.state/sessions/<sid>/turns.jsonl``).
-        Implementations MUST be safe for concurrent callers writing
-        to distinct paths.
+        """Append ``line`` to ``relative_path`` in the workspace. Must be safe for concurrent callers writing to
+        distinct paths.
         """
         ...
 
 
 def _masked_failure_record(record: SessionMessageRecord) -> SessionMessageRecord:
-    """``record`` with the credentials masked in an error TOOL_RESULT's output (security ticket 01a11fbc-d6de).
+    """``record`` with the credentials masked in an error TOOL_RESULT's output.
 
-    The live turn writes its TOOL_RESULT records from a ``ToolResultPart`` (masked when it is built); the resume tails write theirs as dicts
-    (``tool_wait_resume_coordinator``, ``session/abandon``), so the writer is where every record passes. A successful result is never touched.
+    The live turn writes its TOOL_RESULT records from a ``ToolResultPart`` (masked when it is built); the resume tails
+    write theirs as dicts (``tool_wait_resume_coordinator``, ``session/abandon``), so the writer is where every record
+    passes. A successful result is never touched.
     """
     if record.kind != SessionMessageKind.TOOL_RESULT:
         return record
@@ -192,28 +174,13 @@ def _masked_failure_record(record: SessionMessageRecord) -> SessionMessageRecord
 
 
 class WorkspaceMessageWriter:
-    """Buffered jsonl appender for session messages.
+    """Buffered jsonl appender for session messages; the first record gets ``start_seq + 1`` (pass the row's
+    ``last_seq`` on a session with history).
 
-    Buffers up to 100 ms or 16 KB to amortise workspace I/O cost. Tick events fire per-record (not per-flush) so live WS
-    subscribers see real-time deltas.
-
-    Args:
-        workspace_io: Dependency satisfying :class:`WorkspaceIO`.
-        session_id: Identifies the workspace session being written.
-        start_seq: Initial value of the internal seq counter. The first appended record gets ``start_seq + 1``. Callers
-        that
-            append to a session with existing history pass the row's current ``last_seq`` so seqs stay monotonic.
-        lease: The session storage, for the writer of a running turn. Records written while the turn runs by anyone else
-            reserve their seq from the row; without a lease they read a ``last_seq`` the turn has not advanced and
-            repeat one
-            of its seqs. With one, the writer moves the row's ``last_seq`` ahead of the seqs it numbers,
-            ``_SEQ_LEASE_BLOCK``
-            at a time, and gives the unused rest back in :meth:`settle`.
-        shared: For a session whose log other writers append to at the same time. Needs ``lease``. It takes one seq at a
-        time
-            and has each record in the file before another shared writer of this process takes a seq, so the numbers in
-            the
-            file only go up. Writers in another process are not covered by the lock.
+    ``lease`` (the session storage, for a running turn): the writer moves the row's ``last_seq`` ahead by
+    ``_SEQ_LEASE_BLOCK`` and gives the rest back in :meth:`settle`, or records others write repeat its seqs. ``shared``
+    (needs ``lease``): for a log other writers append to; it takes one seq at a time and has each record in the file
+    before another shared writer of this process takes one. Writers in another process are not covered.
     """
 
     def __init__(
@@ -223,7 +190,8 @@ class WorkspaceMessageWriter:
         self._io = workspace_io
         self._session_id = session_id
         self._seq: int = start_seq
-        # A turn's writer passes the session storage: it then holds a LEASE on the row's ``last_seq`` (see ``_next_seq``).
+        # A turn's writer passes the session storage: it then holds a LEASE on the row's ``last_seq`` (see
+        # ``_next_seq``).
         self._lease = lease
         self._leased_to: int = start_seq
         self._shared = shared
@@ -235,33 +203,32 @@ class WorkspaceMessageWriter:
         self._oldest_at: float | None = None  # monotonic clock at first buffered record
         # The append of the batch last taken out of the buffer, while it is still running (see ``_do_flush``).
         self._write: asyncio.Task[None] | None = None
-        # When that append was handed over (monotonic clock), what its backend has reported about it (see ``write_clock``), and which
-        # seqs it carries, for the bound and for the log line of a loss.
+        # When that append was handed over (monotonic clock), what its backend has reported about it (see
+        # ``write_clock``), and which seqs it carries, for the bound and for the log line of a loss.
         self._write_started_at: float = 0.0
         self._write_clock: write_clock.WriteClock | None = None
         self._write_span: tuple[int, int] = (0, 0)
         # The seq of the oldest record in the buffer (0 when empty), for the same log line.
         self._buffer_first_seq: int = 0
-        # Set when a batch in flight went unanswered past the bound: the writer starts nothing after that (see ``_do_flush``).
+        # Set when a batch in flight went unanswered past the bound: the writer starts nothing after that (see
+        # ``_do_flush``).
         self._broken: str | None = None
 
     @property
     def last_seq(self) -> int:
-        """The highest seq assigned so far (== ``start_seq`` before any append).
-
-        Callers persist this back to the session row's ``last_seq`` at turn
-        boundaries so the next turn's writer (and any concurrent
-        ``wake_session``/``reset_session``) seed past this turn's records and
-        ``(session_id, seq)`` stays monotonic across turns.
+        """The highest seq assigned (``start_seq`` before any append). Persist it to the row's ``last_seq`` at turn
+        boundaries, so ``(session_id, seq)`` stays monotonic across turns.
         """
         return self._seq
 
     async def _next_seq(self) -> int:
-        """The seq of the next record this writer numbers, leasing a new block from the row when the last one is used up.
+        """The seq of the next record this writer numbers, leasing a new block from the row when the last one is used
+        up.
 
-        The lease is one guarded ``patch_if`` of ``last_seq`` alone, fenced on the value just read, so a writer that moved the
-        row first (a steer, an advisory record) is read again and the block starts past its seq: the writer's counter jumps
-        over it, which is the only time this writer's seqs are not contiguous. A row that is gone leaves the writer on its own counter.
+        The lease is one guarded ``patch_if`` of ``last_seq`` alone, fenced on the value just read, so a writer that
+        moved the row first (a steer, an advisory record) is read again and the block starts past its seq: the writer's
+        counter jumps over it, which is the only time this writer's seqs are not contiguous. A row that is gone leaves
+        the writer on its own counter.
         """
         if self._lease is not None and self._seq >= self._leased_to:
             for _ in range(_SEQ_LEASE_ATTEMPTS):
@@ -283,10 +250,11 @@ class WorkspaceMessageWriter:
         return self._seq + 1
 
     async def settle(self) -> None:
-        """Give back the part of the lease this writer did not use: the row's ``last_seq`` goes down to the writer's last seq.
+        """Give back the part of the lease this writer did not use: the row's ``last_seq`` goes down to the writer's
+        last seq.
 
-        Only when nobody took a seq past the lease (the row still holds exactly the lease's end); otherwise the row is only
-        ever raised to this writer's last seq, never lowered under a seq another writer took.
+        Only when nobody took a seq past the lease (the row still holds exactly the lease's end); otherwise the row is
+        only ever raised to this writer's last seq, never lowered under a seq another writer took.
         """
         if self._lease is None:
             return
@@ -303,25 +271,15 @@ class WorkspaceMessageWriter:
         await advance_last_seq(self._lease, self._session_id, self._seq)
 
     async def reserve_seq(self) -> int:
-        """Flush what is buffered, then hand out the next seq to a record somebody else writes.
-
-        A compaction marker is written by the executor straight into the log, outside this buffer. If
-        it took "the file's next seq" while records the writer has already numbered were still buffered,
-        the writer's next record would repeat it (and the marker would sit in the file before events with
-        lower seqs). Flushing first keeps the file in seq order; advancing the counter keeps it unique.
+        """Flush, then hand out the next seq to a record somebody else writes (the executor's compaction marker):
+        flushing first keeps the file in seq order, and advancing the counter keeps it unique.
         """
         await self._do_flush()
         self._seq = await self._next_seq()
         return self._seq
 
     async def append(self, record: SessionMessageRecord) -> int:
-        """Append a record; flush per buffer policy (a ``shared`` writer flushes every record).
-
-        The writer overwrites ``record.seq`` with its own monotonic counter.
-
-        Returns:
-            The assigned seq number (1-based, monotonically increasing).
-        """
+        """Append a record (a ``shared`` writer flushes every one) and return the seq the writer assigned it."""
         if not self._shared:
             return await self._buffer_record(record)
         async with _APPEND_ORDER.acquire(self._session_id):
@@ -377,25 +335,13 @@ class WorkspaceMessageWriter:
     # ------------------------------------------------------------------
 
     async def _do_flush(self) -> None:
-        """Write the current buffer to workspace_io and reset it.
+        """Write the buffer to ``workspace_io`` and reset it. A batch that left the buffer IS written even if the
+        flushing task is cancelled (its append runs as its own task), and a later flush waits for it, so the file stays
+        in seq order.
 
-        A batch that has left the buffer IS written, even if the task flushing it is cancelled while it waits: the
-        append runs as its own task, and the flushing task awaits it without cancelling it. A cancel (a Stop's cancel of
-        a call, a hard Cancel) used to land in that await after the buffer was emptied, so the batch was gone from the
-        buffer and was never written; the writer is shared, so one cancelled call could drop the parent turn's records
-        too.
-
-        A later flush waits for an append that is still in flight before it takes its own batch, so the file stays in
-        seq order. An append that fails still raises in the task that is awaiting it, as before.
-
-        None of those waits is unbounded. A batch the workspace never answers used to hold the flush that sent it and,
-        through the wait above, every flush after it, so a turn's exit never landed. A flush now waits for a batch until
-        it has been in flight ``_WRITE_TIMEOUT_S``, then ABANDONS it: it logs the loss, drops what is buffered behind
-        it, BREAKS the writer and raises :class:`WorkspaceWriteTimeout`. A broken writer starts no write after that, and
-        its appends and flushes raise at once, which is what keeps the file in order (nothing this writer holds can
-        overtake the abandoned batch). The abandoned batch is neither cancelled nor re-sent: if the workspace answers
-        late it is in the file exactly once. A write that FAILS (as opposed to never returning) raises as itself and
-        does not break the writer.
+        A batch unanswered for ``_WRITE_TIMEOUT_S`` is ABANDONED, never cancelled or re-sent: the loss is logged, what
+        is buffered behind it dropped, the writer BROKEN and :class:`WorkspaceWriteTimeout` raised, so nothing overtakes
+        it. A write that FAILS raises as itself and does not break the writer.
         """
         self._raise_if_broken()
         while self._write is not None and not self._write.done():
@@ -423,9 +369,11 @@ class WorkspaceMessageWriter:
         write.result()                                   # an append that failed raises here, in the task that awaited it
 
     async def _wait_for(self, write: asyncio.Task[None]) -> None:
-        """Wait for ``write`` until its limit (:meth:`_limit`); abandon it and break the writer if it is not done by then.
+        """Wait for ``write`` until its limit (:meth:`_limit`); abandon it and break the writer if it is not done by
+        then.
 
-        Does not cancel ``write`` when the WAITER is cancelled, and does not raise the write's own error (the caller reads it).
+        Does not cancel ``write`` when the WAITER is cancelled, and does not raise the write's own error (the caller
+        reads it).
         """
         while not write.done():
             remaining = self._limit() - time.monotonic()
@@ -435,15 +383,10 @@ class WorkspaceMessageWriter:
             await asyncio.wait({write}, timeout=remaining)         # the limit may have moved (the lock was taken): look again
 
     def _limit(self) -> float:
-        """The monotonic time past which the batch in flight is treated as hung.
-
-        ``_WRITE_TIMEOUT_S`` after the request was SENT, when the backend reports it (the wait for the session's
-        messages_lock is not the workspace being dead); and in all ``_QUEUE_CAP_FACTOR`` bounds after the hand-over, so
-        a lock holder that never lets go cannot hold the batch for ever. The one exception is a request that was sent
-        only just before that cap: it still gets a quarter of a bound to answer (a healthy slow commit that held the
-        lock for nearly the whole cap must not then lose its records), so the latest the limit can fall is
-        ``_QUEUE_CAP_FACTOR`` + 1/4 bounds after the hand-over. A backend that does not report keeps the clock from the
-        hand-over.
+        """When the batch in flight counts as hung: ``_WRITE_TIMEOUT_S`` after the request was SENT (waiting for
+        messages_lock is not a dead workspace), capped at ``_QUEUE_CAP_FACTOR`` bounds after the hand-over so a lock
+        holder cannot hold it for ever; a request sent just before the cap still gets a quarter bound. A backend that
+        does not report runs from the hand-over.
         """
         start = self._write_started_at
         clock = self._write_clock
@@ -492,8 +435,9 @@ class WorkspaceMessageWriter:
 async def publish_tick(event_bus: Any, session_id: str, seq: int) -> None:
     """Tell the tap the session's log now goes to ``seq``. Advisory: a publish that fails is logged and swallowed.
 
-    The record is already appended (or durable); a console catches up on its next read. A turn must not fail, strand its row or
-    skip writing ``last_seq`` back because a NOTIFY failed (AG-M1), as ``_publish_terminal`` already treats its own publish.
+    The record is already appended (or durable); a console catches up on its next read. A turn must not fail, strand its
+    row or skip writing ``last_seq`` back because a NOTIFY failed, as ``_publish_terminal`` already treats its own
+    publish.
     """
     if event_bus is None:
         return
@@ -527,20 +471,9 @@ class _SuppressedGraphEnd:
 
 @dataclass
 class _CoalesceState:
-    """Holds the in-progress TextDelta buffer so consecutive deltas coalesce into a single assistant_token record on
-    Done/ToolCallEnd.
-
-    Also accumulates the most-recent Usage event so that the DONE record can carry a ``usage`` envelope - the LLM
-    adapters emit Usage mid-stream and Done itself carries no token counts.
-
-    **Per-node keying.** Both the text buffer and the accumulated Usage are keyed by ``node_id`` (``None`` = the plain
-    agent-only path). Concurrent graph fan-out nodes interleave their events in a single merged stream, so a single
-    shared buffer would mix sibling nodes' text and let one node's Done carry a sibling's usage. Keying by node_id
-    isolates each node's coalescing.
-
-    Cosmetic note: a node's ``graph_transition`` record is emitted immediately (it never buffers), so it can interleave
-    seq-wise with a *concurrent* sibling node's still-buffered text. This is accepted as cosmetic - seqs stay monotonic
-    and nothing is lost; flush ordering is unchanged.
+    """The buffered deltas of a turn, coalesced into one record on Done/ToolCallEnd, plus the latest Usage for the DONE
+    envelope. Keyed by ``node_id`` (None = agent-only), as concurrent fan-out nodes share one stream; a sibling's
+    ``graph_transition`` can interleave seq-wise with buffered text (cosmetic).
     """
 
     text_buffers: dict[str | None, str] = field(default_factory=dict)
@@ -552,11 +485,9 @@ class _CoalesceState:
     # thinking never reached the transcript at all.
     reasoning_buffers: dict[str | None, str] = field(default_factory=dict)
     last_usage_by: dict[str | None, Usage] = field(default_factory=dict)
-    # Tool name carried from ToolCallStart (which has it) to the paired ToolCallEnd (same id, but no name field), keyed
-    # by (node_id, tool_call id) - so the TOOL_CALL record can persist the real name. Popped on ToolCallEnd. The LLM
-    # adapters synthesize call ids from a per-stream counter, so bare ids restart at the same value on every stream -
-    # concurrent graph fan-out siblings can legitimately share an id. Keying by node_id too keeps siblings isolated. An
-    # unmatched ToolCallStart leaves a dangling entry, bounded to this _CoalesceState's lifetime (one run).
+    # The name from ToolCallStart, for the paired ToolCallEnd (same id, no name), keyed by (node_id, call id): adapters
+    # number ids per stream, so concurrent fan-out siblings can share one. Popped on ToolCallEnd; an unmatched start
+    # stays for this state's lifetime.
     tool_names: dict[tuple[str | None, str], str] = field(default_factory=dict)
     # Per-node monotonic counter, incremented once per ToolCallStart, feeding the scoped tool-call id below. node_id
     # alone disambiguates SIBLINGS sharing a raw id within the same tool-round, but not two DIFFERENT tool-rounds on the
@@ -567,19 +498,13 @@ class _CoalesceState:
     # at the matching _ExecutorToolResult - the one guaranteed-last consumer, since loop.py's tool-rounds are strictly
     # sequential. Keyed by (node_id, raw_id) like tool_names above.
     scoped_call_ids: dict[tuple[str | None, str], str] = field(default_factory=dict)
-    # Scoped tool-call id -> the durable TOOL_CALL record's own seq. translate_stream_event is synchronous and never
-    # sees the seq (WorkspaceMessageWriter.append is async and owned by the caller), so the dispatch loop populates this
-    # immediately after append() returns, keyed by the SAME scoped id as scoped_call_ids above. Safe on this surface
-    # because the chat/workspace path is a pull-based async-generator chain with no fan-out queue in between. Never
-    # popped - bounded to this _CoalesceState's lifetime (one turn).
+    # Scoped call id -> the TOOL_CALL record's own seq, filled by the dispatch loop right after append() returns
+    # (translate_stream_event is synchronous and never sees it). Safe because this surface is a pull-based generator
+    # chain with no fan-out queue between. Never popped; lasts one turn.
     tool_call_record_seq: dict[str, int] = field(default_factory=dict)
-    # Scoped tool-call id -> the durable TOOL_CALL record's own tool name (payload["name"]), populated in the SAME
-    # dispatch-loop append site as tool_call_record_seq above. The except-ToolWaitPark branch needs a tool_name to
-    # construct each ToolCallTask row (a required field), but ToolWaitPark itself only carries scoped ids - resolving it
-    # from the record already written here avoids widening the exception's approved shape. NO ENTRY (not a fabricated
-    # placeholder string) when the record's own payload["name"] is missing: the except-ToolWaitPark branch's ``tool_name
-    # is None`` check must see a genuine miss, not an "unknown" string that would silently produce an unexecutable
-    # ToolCallTask row.
+    # Scoped id -> the TOOL_CALL record's tool name, for the ``ToolCallTask`` rows of a ToolWaitPark (which carries only
+    # ids). NO ENTRY, never a placeholder, when the name is missing: the ``tool_name is None`` check must see a miss, or
+    # an unexecutable row is made.
     tool_call_record_name: dict[str, str] = field(default_factory=dict)
     # Fingerprint and provenance of the most recent ASSISTANT_TOKEN record actually written to the log, whichever node
     # produced it. A global tracker, not per-node: "the preceding ASSISTANT_TOKEN" is a messages.jsonl-order concept,
@@ -606,14 +531,8 @@ class _CoalesceState:
 
 
 class _DeltaSink(Protocol):
-    """Duck-typed ephemeral-delta sink (``primer.tap.delta.DeltaBuffer``).
-
-    ``translate_stream_event`` is synchronous, so it can only drive the
-    *synchronous* half of the buffer: :meth:`on_delta` per content delta and
-    :meth:`close` when the durable record for a part is produced. The buffer
-    publishes its own frames on a separate async cadence; the translator
-    never blocks on I/O. Absent (``None``) the live path is skipped and the
-    durable-record behaviour is byte-identical to before.
+    """Duck-typed ephemeral-delta sink (``primer.tap.delta.DeltaBuffer``). The translator is synchronous, so it only
+    drives :meth:`on_delta` and :meth:`close`; None skips the live path.
     """
 
     def on_delta(self, pid: str, kind: str, delta: str) -> None: ...
@@ -624,17 +543,8 @@ class _DeltaSink(Protocol):
 def _round_part_id(
     state: _CoalesceState, node_id: str | None, kind: str, turn_no: int,
 ) -> str:
-    """The live/durable part_id of this node's CURRENT text/reasoning round.
-
-    ``part_id(node_id, kind, turn_no)`` is stable across the WHOLE turn, but a
-    turn makes one stream round per tool round and the coalesce buffers flush
-    into a durable record at every round's end (``ToolCallEnd``) and at
-    ``Done``. The frontend keeps ``store.parts`` alive for the whole session,
-    and a durable record finalizes its part (ui/foundation/session-store.js):
-    round 2's deltas and record on the same id would land on round 1's already
-    final part and be dropped, so every round after the first carries its own
-    id - the base id with the node's 1-based round number appended (round 1
-    keeps the legacy id, so single-round turns are byte-identical to before).
+    """The part_id of this node's CURRENT text/reasoning round: the frontend finalizes a part at its durable record, so
+    each later round gets the round number appended (round 1 keeps the bare id), or its deltas are dropped.
     """
     base = part_id(node_id, kind, turn_no)
     round_no = state.part_rounds.get(node_id, 0)
@@ -653,44 +563,15 @@ def translate_stream_event(
     delta_sink: "_DeltaSink | None" = None,
     turn_no: int = 0,
 ) -> "SessionMessageRecord | list[SessionMessageRecord] | None":
-    """Per-event translation following the chat-selective persistence cadence.
-
-    | Event                | Output                                          |
-    |----------------------|-------------------------------------------------|
-    | TextDelta            | None (coalesces into state.text_buffers[node])  |
-    | ReasoningDelta       | None (coalesces into state.reasoning_buffers)   |
-    | Usage                | None (accumulated in state.last_usage_by[node]) |
-    | ToolCallStart        | None (records name in state.tool_names[node,id])|
-    | ToolCallEnd          | flush reasoning, then text, then TOOL_CALL      |
-    | ExtendedEvent(_ExecutorToolResult) | TOOL_RESULT                    |
-    | ExtendedEvent(_ClientAction)       | CLIENT_ACTION                  |
-    | ExtendedEvent(_LlmCall)            | LLM_CALL                       |
-    | ExtendedEvent(_CompactionNote)     | COMPACTION_NOTE                |
-    | ExtendedEvent(_GraphNodeEvent) | reconstruct inner StreamEvent and    |
-    |                      |   recurse with node_id=event.extended.node_id   |
-    | Done                 | flush reasoning + text buffers, then DONE       |
-    |                      |   payload includes usage envelope when present  |
-    | Error (fatal)        | flush reasoning + text buffers, then ERROR      |
-    | Error (not fatal)    | ERROR                                           |
-    | _GraphErrorEvent     | flush every node's buffers, then ERROR          |
-    | _GraphTransitionEvent | GRAPH_TRANSITION (node enter/exit boundary)    |
-    | _GraphEndOutputEvent | ASSISTANT_TOKEN (graph End-node output)         |
-    | (others)             | None - silently dropped                         |
-
-    ``node_id`` attributes every produced record to its originating graph node. The default ``None`` is the plain
-    agent-only path. Forwarded per-node agent events arrive wrapped in an ``ExtendedEvent(_GraphNodeEvent)``; that
-    branch reconstructs the inner StreamEvent and recurses, supplying the wrapper's ``node_id``.
-
-    Worker code is responsible for synthetic kinds (USER_INPUT, CANCELLED, YIELDED, RESUMED). ``turn_no`` rides into
-    every ``part_id()`` call below - the caller's current turn - so a text/reasoning part's id never repeats across
-    turns on the same node.
+    """Translate one stream event into records (chat-selective cadence): deltas and Usage only accumulate; ToolCallEnd
+    and Done flush the buffers. ``node_id`` attributes the records to a graph node, and a ``_GraphNodeEvent`` is
+    unwrapped and recursed with its own. The worker writes USER_INPUT, CANCELLED, YIELDED and RESUMED. ``turn_no`` goes
+    into ``part_id()`` so ids never repeat across turns.
     """
     now = _now_utc()
 
-    # Graph runtime terminal-failure event (spec §5.4) and End-node
-    # output event (spec §4.4 / §2.2). Imported locally to avoid a
-    # hard import-time dependency from primer.session on primer.graph
-    # (the latter brings in jinja2 + jsonschema, which the agent-only
+    # Graph runtime terminal-failure event and End-node output event. Imported locally to avoid a hard import-time
+    # dependency from primer.session on primer.graph (the latter brings in jinja2 + jsonschema, which the agent-only
     # session path doesn't need).
     from primer.graph.base import (
         _GraphEndOutputEvent,
@@ -698,13 +579,8 @@ def translate_stream_event(
         _GraphTransitionEvent,
     )
 
-    # Per-node agent event forwarded by the graph executor (it wraps every child agent event in
-    # ``ExtendedEvent(_GraphNodeEvent(...))``, carrying node_id). Un-drop it: reconstruct the inner StreamEvent from its
-    # json dump and recurse with the wrapper's node_id so the inner event is persisted exactly as it would be on the
-    # agent-only path, but attributed to the node. ``inner_payload`` already includes the ``type`` discriminator, so the
-    # union adapter can re-validate it directly. NOTE the nesting case: a node's tool result arrives as _GraphNodeEvent
-    # wrapping an ExtendedEvent(_ExecutorToolResult) - reconstruction yields that ExtendedEvent and the recursion lands
-    # on the TOOL_RESULT branch below.
+    # A graph node's event, wrapped with its node_id: rebuild the inner StreamEvent and recurse, so it is persisted as
+    # on the agent path. A node's tool result arrives doubly wrapped and lands on the TOOL_RESULT branch.
     if isinstance(event, ExtendedEvent) and isinstance(event.extended, _GraphNodeEvent):
         try:
             inner = _STREAM_EVENT_ADAPTER.validate_python(event.extended.inner_payload)
@@ -785,12 +661,10 @@ def translate_stream_event(
         ):
             state.top_level_graph_end_emitted_turn_no = None
         top_level_end_emitted = state.top_level_graph_end_emitted_turn_no == turn_no
-        # A passthrough output_template (the common case: End just echoes the last node's answer) renders byte-identical
-        # text to an ordinary ASSISTANT_TOKEN in THIS turn. The worker's answer IS the graph's result, so a second
-        # record adds no information. A graph-End record is different: a nested End is a child's result and cannot stand
-        # for a parent's top-level result when another top-level End is present, while multiple top-level Ends are
-        # independent results. Compare final COALESCED text, never raw deltas. A whitespace-only transformation still
-        # writes both: accepted.
+        # A passthrough End renders the same text as an ordinary ASSISTANT_TOKEN of this turn, so a second record adds
+        # nothing. A graph-End record differs: a nested End cannot stand for the parent's result when another top-level
+        # End exists, and several top-level Ends are independent results. Compare final COALESCED text, never raw deltas
+        # (a whitespace-only change writes both: accepted).
         previous = state.last_assistant_token
         ordinary_duplicate = (
             previous is not None
@@ -884,10 +758,9 @@ def translate_stream_event(
         # Keyed by (node_id, id): synthesized ids can collide across
         # concurrent fan-out siblings, so node_id disambiguates.
         state.tool_names[(node_id, event.id)] = event.name
-        # 01a0518f: mint the scoped id NOW (not at End) - ToolCallDelta,
-        # which arrives between Start and End, needs the same id the
-        # durable TOOL_CALL record will carry, for live-arguments
-        # reconciliation to work. See _CoalesceState.scoped_call_ids.
+        # mint the scoped id NOW (not at End) - ToolCallDelta, which arrives between Start and End, needs the same id
+        # the durable TOOL_CALL record will carry, for live-arguments reconciliation to work. See
+        # _CoalesceState.scoped_call_ids.
         seq = state.tool_call_seq.get(node_id, 0) + 1
         state.tool_call_seq[node_id] = seq
         state.scoped_call_ids[(node_id, event.id)] = scoped_tool_call_id(
@@ -1040,9 +913,9 @@ def translate_stream_event(
             kind=SessionMessageKind.TOOL_RESULT,
             payload={
                 "call_id": scoped_call_id,
-                # A failure's text is whatever the tool's exception printed (httpx prints the request URL whole, credentials included) or a child
-                # agent's or graph's failure body; the file is served whole by GET /sessions/{sid}/messages (01a11fbc-d6de). A successful
-                # result is data and is stored as it is.
+                # A failure's text is whatever the tool's exception printed (httpx prints the request URL whole,
+                # credentials included) or a child agent's or graph's failure body; the file is served whole by GET
+                # /sessions/{sid}/messages. A successful result is data and is stored as it is.
                 "output": (
                     redact_credentials(event.extended.output)
                     if event.extended.error and isinstance(event.extended.output, str) else event.extended.output
@@ -1156,17 +1029,17 @@ def translate_stream_event(
         error_record = SessionMessageRecord(
             seq=1,
             kind=SessionMessageKind.ERROR,
-            # The record is served whole by ``/messages``: a URL credential or a query key in the provider's words must not be persisted
-            # (dispatch's own ERROR record and the turn log redact theirs the same way).
+            # The record is served whole by ``/messages``: a URL credential or a query key in the provider's words must
+            # not be persisted (dispatch's own ERROR record and the turn log redact theirs the same way).
             payload={"message": redact_credentials(event.message), "code": event.code, "fatal": event.fatal},
             node_id=node_id,
             created_at=now,
         )
         if not event.fatal:
             return error_record
-        # A failure scoped to a node (a graph fan-out names it) ends THAT node's stream only: a healthy parallel sibling keeps its
-        # buffers and its live part, and flushes them at its own Done or tool call. Unscoped (the agent-only path, or the run itself
-        # failing) it ends every stream.
+        # A failure scoped to a node (a graph fan-out names it) ends THAT node's stream only: a healthy parallel sibling
+        # keeps its buffers and its live part, and flushes them at its own Done or tool call. Unscoped (the agent-only
+        # path, or the run itself failing) it ends every stream.
         return _after_the_partial_output(error_record, state, delta_sink, turn_no, node_id=node_id if node_id is not None else _EVERY_NODE)
 
     # All other events (StreamStart, ToolCallDelta, MediaDelta,
@@ -1175,7 +1048,8 @@ def translate_stream_event(
     return None
 
 
-# "Every node" for ``flush_partial_output``: ``None`` is a real node id (the agent-only path), so "no filter" needs its own marker.
+# "Every node" for ``flush_partial_output``: ``None`` is a real node id (the agent-only path), so "no filter" needs its
+# own marker.
 _EVERY_NODE: Any = object()
 
 
@@ -1186,12 +1060,8 @@ def _after_the_partial_output(
     turn_no: int,
     node_id: "str | None | object" = _EVERY_NODE,
 ) -> "SessionMessageRecord | list[SessionMessageRecord]":
-    """``record`` preceded by whatever the turn had streamed and not yet written, or alone when nothing is buffered.
-
-    A terminal ERROR reaches neither a tool call nor ``Done``, the only places the coalesce buffers become records, so without this the
-    answer a model streamed before it died existed only in the live view and vanished on refresh. The text lands BEFORE the error, as it
-    does before a ``cancelled`` record (the caller of ``flush_partial_output`` on a Stop or Cancel). ``node_id`` limits the flush to one
-    node's buffers (a node-scoped failure); the default, ``_EVERY_NODE``, drains them all.
+    """``record`` preceded by whatever the turn had streamed and not yet written: a terminal ERROR reaches no flush
+    point, and the text must land BEFORE it, or it vanishes on refresh. ``node_id`` limits it to one node's buffers.
     """
     partial = flush_partial_output(state, delta_sink=delta_sink, turn_no=turn_no, node_id=node_id)
     return [*partial, record] if partial else record
@@ -1204,25 +1074,10 @@ def flush_partial_output(
     turn_no: int = 0,
     node_id: "str | None | object" = _EVERY_NODE,
 ) -> list[SessionMessageRecord]:
-    """Drain the coalesce buffers into records when a turn is cut short (Stop, Cancel or a failure).
-
-    Text and reasoning are coalesced and only become a durable record at a tool call (``ToolCallEnd``) or at ``Done``. A
-    turn stopped or failed mid-answer reaches neither, so what the model had already streamed lived only in the live tap
-    and vanished on refresh. This turns whatever is buffered into the same REASONING / ASSISTANT_TOKEN records those
-    flush points produce (thought before answer, as there), and closes the live parts so the client stops showing them
-    as still streaming. The caller appends the records, then the CANCELLED or ERROR record that explains why they end
-    there.
-
-    By default that is every node's buffers: the turn is over. ``node_id`` limits it to ONE node's for a failure that is
-    that node's alone: a healthy parallel sibling keeps its buffers and its live part and flushes them itself, instead
-    of having its answer split in two.
-
-    The same translator serves a delegated (subagent) run, through ``DelegationRecorder``, which keeps a coalesce state
-    of its own: a subagent's fatal Error drains THAT state ahead of its Error record and cannot reach the parent turn's
-    buffers.
-
-    ``last_assistant_token`` is deliberately NOT set: it feeds the final-result relay of a turn that completed, and a
-    stopped turn has no final result.
+    """Drain the coalesce buffers into records when a turn is cut short (Stop, Cancel, failure), thought before answer,
+    and close the live parts; append the CANCELLED or ERROR record after them. ``node_id`` limits it to one node's (a
+    healthy sibling keeps its buffers). ``last_assistant_token`` is deliberately NOT set: a stopped turn has no final
+    result.
     """
     now = _now_utc()
     records: list[SessionMessageRecord] = []
@@ -1274,20 +1129,9 @@ async def stash_and_flush_tool_call_record(
     writer: WorkspaceMessageWriter,
     tool_calls_as_claims_enabled: bool,
 ) -> None:
-    """The tool-dispatch seam's per-TOOL_CALL-record durability step - a SHARED helper so the live turn loop
-    (``primer.session.dispatch``) and a graph resume drain (``primer.worker.graph_resume._ResumeDrainTap``) cannot drift
-    into two independently-maintained copies of the same seam.
-
-    A no-op unless BOTH ``rec.kind == TOOL_CALL`` and ``tool_calls_as_claims_enabled``: neither the stash nor the flush
-    serves any purpose when the flag is off.
-
-    Stashes the record's own ``seq`` into ``coalesce_state.tool_call_record_seq`` (keyed by the record's own id - the
-    tool-dispatch seam's ``except ToolWaitPark`` row-creation reads this synchronously) and its ``name`` into
-    ``tool_call_record_name`` - no ``"or 'unknown'"`` fallback: a missing name must surface as a MISSING dict entry, not
-    a fabricated string, so that row-creation's own ``tool_name is None`` invariant check fails loudly instead of
-    producing an unexecutable ``ToolCallTask``. Then flushes ``writer`` immediately, bypassing its normal 16KB/100ms
-    buffered policy - a claim-based worker reads ``messages.jsonl`` from a DIFFERENT PROCESS once the seam is armed, so
-    unflushed bytes would be invisible to it; durable means flushed, always, for this one record kind, on this one path.
+    """Shared by the live turn loop and the graph resume drain; a no-op unless ``rec`` is a TOOL_CALL and
+    ``tool_calls_as_claims_enabled``. Stashes its seq and name (NO entry for a missing name) for the ``ToolWaitPark``
+    row creation, then flushes at once: a worker in ANOTHER PROCESS reads ``messages.jsonl``, so durable means flushed.
     """
     if rec.kind != SessionMessageKind.TOOL_CALL or not tool_calls_as_claims_enabled:
         return
@@ -1301,25 +1145,10 @@ async def stash_and_flush_tool_call_record(
 def stash_graph_scoped_ids(
     graph_checkpoint: dict[str, Any] | None, coalesce_state: "_CoalesceState",
 ) -> dict[str, int]:
-    """Stash node-qualified scoped tool-call ids into a graph checkpoint's pending entries, at the moment a
-    ``_CoalesceState`` that minted them is still in scope.
-
-    Two call sites share this: dispatch.py's top-level ``except YieldToWorker`` catch (a fresh park, ``coalesce_state``
-    populated by the live turn's own ``translate_stream_event`` calls), and the graph-resume drain's own repark catch (a
-    FRESH ``_CoalesceState`` seeded from the checkpoint's prior mints, see ``ParkedState.node_tool_call_seq``).
-
-    Mutates ``pending_toolcalls``/``pending_agent_yields`` entries IN PLACE, setting ``scoped_tool_call_id`` from
-    ``coalesce_state.scoped_call_ids`` keyed by ``(entry["node_id"], entry["row_call_id"] or entry["tool_call_id"])``,
-    but only when the entry doesn't already carry one: an entry stashed by an EARLIER park in this same checkpoint's
-    history keeps its original id rather than being re-derived (there is nothing to re-derive from a resume-time
-    ``coalesce_state`` that never minted it).
-
-    A ``pending_agent_yields`` entry whose park left its tool round unfinished (``remaining_calls``, the calls after the
-    parked one, not run) also gets ``remaining_scoped_call_ids``, ``{raw id: scoped id}`` of those calls, unless it
-    already carries them: the resume drain writes their results under the ids of their call rows.
-
-    Returns a snapshot of ``coalesce_state.tool_call_seq`` (the per-node monotonic mint counters) for
-    ``ParkedState.node_tool_call_seq`` - {} for an agent-bound park.
+    """Stamp ``scoped_tool_call_id`` (and ``remaining_scoped_call_ids`` for an unfinished round) into a graph
+    checkpoint's pending entries IN PLACE, while the ``_CoalesceState`` that minted them is in scope; an entry that
+    already has one keeps it. Returns the per-node mint counters for ``ParkedState.node_tool_call_seq`` ({} for an agent
+    park).
     """
     if graph_checkpoint is None:
         return {}
@@ -1342,13 +1171,9 @@ def stash_graph_scoped_ids(
 
 
 class TurnInvariantError(RuntimeError):
-    """A deterministic bookkeeping invariant of the turn broke: running it again cannot help, so it must end failed.
-
-    Raised when the state the turn reads proves it (a row of another session holds the id, a parked call has no
-    durable TOOL_CALL record, a row of this session holds the id under a different record_seq), so a retry would
-    run into the same state. The live-turn park arms of ``primer.session.dispatch`` end the session failed on it.
-    It is NOT for transient storage errors: those keep propagating as themselves and do not end the session. A
-    ``RuntimeError``, so a caller that catches that keeps working.
+    """A deterministic bookkeeping invariant of the turn broke (another session's row holds the id, a parked call has no
+    durable TOOL_CALL record, or a different record_seq): the park arms end the session failed. NOT for transient
+    storage errors. A ``RuntimeError``.
     """
 
 
@@ -1357,34 +1182,12 @@ async def _create_tool_call_task_idempotent(
 ) -> None:
     """Create ``task``, tolerating a crash-and-retry replay of the SAME scoped id.
 
-    Crash window: a worker can crash AFTER a park branch has created every ``ToolCallTask`` row but BEFORE the
-    ``ParkRequest`` this turn returns is ever applied by ``on_release`` (that write happens in the CALLER, one layer
-    above). The session's lease then simply expires (never released) and the turn re-runs from scratch.
-
-    That re-run mints the IDENTICAL scoped ids and record_seq values as the crashed attempt, deterministically, for two
-    independent reasons: (1) the seed seq is read from ``session.last_seq``, which the crashed attempt never advanced
-    (the durable append only completes AFTER this) - so the re-run's fresh writer starts counting from the SAME base and
-    produces the SAME seq for the same append order; (2) a park never reaches the normal turn-persist step (the
-    assistant/tool_use message lives only in the exception's ``llm_messages``, lost with the crash), so the re-run's LLM
-    prompt is byte-identical to the crashed attempt's.
-
-    So a ``ConflictError`` here on retry, with the existing row's ``record_seq`` matching what THIS attempt just
-    computed, is proof of exactly that replay - not a real collision - and is treated as a no-op. A MISMATCHED
-    ``record_seq`` means something else entirely created this id, which is not safe to paper over: raise loudly rather
-    than silently resurrecting or overwriting scheduling state a worker might already be running against.
-
-    This doctrine only covers a BYTE-IDENTICAL replay. If the re-run's LLM instead emits a genuinely DIFFERENT batch,
-    the crashed attempt's OWN rows become orphans - see ``primer.worker.tool_wait_resume_coordinator``'s module
-    docstring for the required liveness check.
-
-    The "record_seq must match, else it's not a real replay" half of this doctrine does NOT hold at the graph-resume
-    repark call site (``strict=False``): there, ``persist_resume_tool_result_record_for_graph`` durably advances
-    ``last_seq`` BEFORE the drain runs, and a crash-then-retry re-enters the SAME drain, so the retry's own record_seq
-    for the SAME scoped id is legitimately DIFFERENT from the first attempt's. Comparing record_seq there would turn
-    every crash-retry into a raised RuntimeError, which the caller maps to ``_end_session(failed)`` - a crash-retry
-    KILLS the session instead of replaying it. ``strict=False`` therefore treats ANY existing row for this scoped id as
-    a replay without comparing record_seq at all; ``strict=True`` (the live-turn park catches, where the precondition
-    genuinely holds) keeps the mismatch-raises-loudly behavior.
+    A crash after the rows are created but before ``on_release`` applies the park re-runs the turn, which mints
+    identical ids and record_seq (``last_seq`` never advanced), so a ``ConflictError`` whose row has this record_seq is
+    a replay and a no-op; a different record_seq raises. A re-run that emits a DIFFERENT batch orphans the old rows (the
+    liveness check in ``tool_wait_resume_coordinator``). ``strict=False`` (the graph-resume repark, where ``last_seq``
+    advanced before the drain and the retry's record_seq differs) treats ANY existing row as a replay, as comparing
+    would end the session failed.
     """
     from primer.model.except_ import ConflictError
 
@@ -1443,24 +1246,11 @@ async def materialize_pending_tool_wait_rows(
     strict: bool = True,
     run_as: "PrincipalRef | None" = None,
 ) -> list[str]:
-    """Materialize ``ToolCallTask`` rows for every co-pending tool_wait batch found in a graph checkpoint's own
-    ``pending_tool_waits`` list - one independent batch per graph node that raised its own ``ToolWaitPark`` in the same
-    superstep. Returns each batch's own wake key (see ``tool_wait_event_key``), for the caller to fold into its own
-    ``event_keys``/``parked_event_keys``. A batch whose task id does not parse gets no key (logged at ERROR and counted,
-    never guessed) and is left out of the list; its rows are still created.
-
-    ``strict`` distinguishes the two call shapes: dispatch.py's ORIGINAL park catches pass the FULL, freshly-produced
-    ``pending_tool_waits`` list, where every entry's scoped ids MUST already have a durable TOOL_CALL record in
-    ``coalesce_state`` (a miss there is a genuine invariant violation - keep raising loudly, ``strict=True``, the
-    default). The repark path's ``pending_tool_waits`` can be a MIX of entries carried over untouched from a PRIOR park
-    and genuinely NEW entries this resume's own dispatch just produced - pass ``strict=False`` there so an untouched
-    entry's scoped ids are silently skipped (already materialized earlier) rather than raising.
-
-    Shared by BOTH graph park paths: the classic ``except YieldToWorker`` branch and the pure ``except ToolWaitPark``
-    branch both read this SAME ``graph_checkpoint['pending_tool_waits']`` shape, rather than the pure branch's own
-    FLATTENED ``ToolWaitPark.outstanding_task_ids``/``notifying_results`` fields - flattening across nodes would lose
-    the per-node grouping ``batch_task_ids``/the wake key both need to keep "one gated call's siblings don't block
-    another node's siblings" true. ``[]`` for an agent-bound park: a no-op.
+    """Create the ``ToolCallTask`` rows of every co-pending tool_wait batch in a graph checkpoint (one per node) and
+    return each batch's wake key. A batch whose id does not parse gets no key (logged and counted, never guessed) and is
+    left out; its rows are still created. ``strict`` (dispatch's original park): every scoped id must have a durable
+    TOOL_CALL record, else it raises. ``strict=False`` (repark): carried-over entries are skipped. Grouped per node,
+    never flattened, so one gated call's siblings do not block another's.
     """
     from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimKind
     from primer.model.tool_call_task import (
@@ -1564,11 +1354,9 @@ async def materialize_pending_tool_wait_rows(
                 session_id=session_id,
                 strict=strict,
             )
-        # Store the QUALIFIED form in the entry itself (it is the dict inside the checkpoint that is parked), so the
-        # blob, the rows and the leases agree and every later reader looks the rows up by the id it finds there.
-        # An id this call SKIPPED (its rows were created by an earlier park) keeps the form it was stored in: a
-        # park written before ids were qualified (a development flag-on park) has its rows under the BARE id, and
-        # rewriting the entry to a qualified id the rows do not have would make the next wake find nothing.
+        # Store the QUALIFIED id in the entry (the dict parked in the checkpoint), so blob, rows and leases agree. An id
+        # this call SKIPPED (an earlier park made its rows) keeps its stored form: a park written before ids were
+        # qualified has rows under the BARE id, and a rewritten entry would make the next wake find nothing.
         def _stored(original: str, scoped: str) -> str:
             return original if (scoped in skipped and original == scoped) else tool_call_task_id(session_id, scoped)
 
@@ -1587,19 +1375,8 @@ async def materialize_pending_tool_wait_rows(
 
 
 def infer_agent_phase(event: StreamEvent) -> str | None:
-    """Map a raw StreamEvent to the agent_phase it implies, or ``None`` if this event kind carries no phase information.
-
-    Deliberately operates on the RAW event, before translate_stream_event's coalescing: TextDelta/ReasoningDelta only
-    produce a durable record at a flush point (ToolCallEnd or Done), which would tell a live phase signal about
-    "responding" started far too late - the whole point of the phase field is to be true WHILE the tokens are streaming.
-    A pure function, no side effects, so the caller decides what to do with a transition.
-
-    * ReasoningDelta -> "thinking"
-    * TextDelta -> "responding" (the final answer has started).
-    * ToolCallStart -> "executing".
-    * ToolCallEnd -> "thinking" (the tool result is about to be appended and the agent will re-request a completion).
-    * Done / Error -> "waiting" (the turn is ending).
-    * Everything else -> None (no transition implied).
+    """The agent_phase a raw StreamEvent implies, or None. Reads the RAW event, before coalescing: the durable record of
+    a delta comes only at a flush point, far too late for a live phase.
     """
     if isinstance(event, ReasoningDelta):
         return "thinking"
