@@ -1,34 +1,16 @@
 """Central tool-dispatch registry for the agent executors.
 
-Composes any number of :class:`primer.int.ToolsetProvider`s with an
-optional list of :class:`primer.workspace.WorkspaceTool`s and presents
-a single ``list_tools`` / ``execute`` surface to the agent loop.
-
-Routing rules:
-
-* If ``call.name`` matches a key in the workspace-tool registry,
-  dispatch via ``WorkspaceTool.execute`` (after building a
-  :class:`primer.workspace.tool.ToolCallContext`).
-* Otherwise, look up which :class:`ToolsetProvider` owns the tool
-  (built lazily on the first ``list_tools`` call) and dispatch via
-  ``ToolsetProvider.call``.
+Composes toolset providers and optional workspace tools into one ``list_tools`` / ``execute`` surface: a name in the
+workspace-tool registry runs ``WorkspaceTool.execute``, else the owning :class:`ToolsetProvider`'s ``call``.
 
 Errors:
 
-* Unknown tool name -> :class:`UnsupportedContentError`.
-* A toolset that cannot LIST its tools does not end the turn. An MCP toolset
-  (``ToolsetProvider.lists_remotely``) that fails to list, needs a sign-in or
-  does not answer within :data:`primer.agent.tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S`
-  is left out of the catalogue: :meth:`ToolExecutionManager.unavailable_toolsets`
-  names its state (needs sign-in, unreachable, timed out, failed), the agent loop
-  tells the model in those words, and a call that names one of its tools is
-  answered with a tool error that carries the reason. Any other provider that
-  fails to list still fails the turn.
-* :class:`AuthRequiredError` raised by a CALL -> propagates so the workspace
-  executor can transition the session to WAITING / ``_ToolApprovalWaiting``.
-* Any other :class:`PrimerError` from a call -> caught and converted to a
-  :class:`ToolResultPart` with ``error=True`` so the LLM can react
-  rather than the executor crashing.
+* An unknown tool name raises :class:`UnsupportedContentError`.
+* A remote (MCP) toolset that cannot LIST does not end the turn: it is left out,
+  :meth:`ToolExecutionManager.unavailable_toolsets` names its state, and a call to one of its tools answers a tool error
+  with the reason. Any other provider that fails to list fails the turn.
+* :class:`AuthRequiredError` from a CALL propagates, so the workspace executor can move the session to WAITING.
+* Any other :class:`PrimerError` from a call becomes a :class:`ToolResultPart` with ``error=True``.
 """
 
 from __future__ import annotations
@@ -107,12 +89,8 @@ WORKSPACE_TOOLSET_ID = "workspace"
 # it runs, so its approval card also shows the inner tool's allowlisted arguments (``ToolExecutionManager._call_tool_inner_paths``).
 _CALL_TOOL = ("system", "call_tool")
 
-# Reserved toolset whose tools are workspace-session-only. An agent may
-# bind it like any other toolset, but its tools are registered into the
-# agent's live tool context ONLY when the agent runs in a workspace
-# session. On a CHAT (chat_id set, no workspace session) they are dropped
-# at resolution time so they never enter the chat's context window - the
-# whole point of the workspace_ext toolset (context optimization).
+# Reserved toolset whose tools are workspace-session-only: bound like any other, but registered only in a workspace
+# session, so on a chat they never enter the context window.
 WORKSPACE_EXT_TOOLSET_ID = "workspace_ext"
 
 # Reserved toolset id for invoker-supplied per-invocation tools. Kept as
@@ -133,12 +111,8 @@ _GRANT_TOOLSET_IDS: frozenset[str] = frozenset(
     {_EXTERNAL_TOOLSET_ID, _CLIENT_TOOLSET_ID}
 )
 
-# Tool ids surfaced to the LLM are scoped as ``toolset_id<sep>bare_name`` so
-# tools with colliding bare names across different toolsets stay
-# distinguishable. The separator is ``__`` (two underscores) — chosen
-# because most tool names are kebab-case or snake_case and rarely contain
-# a double underscore in practice. ``ToolExecutionManager.list_tools``
-# rejects bare ids that contain this separator.
+# Tool ids surfaced to the LLM are scoped ``toolset_id__bare_name`` so equal bare names stay distinct;
+# ``ToolExecutionManager.list_tools`` rejects a bare id containing the separator.
 _SCOPE_SEPARATOR = "__"
 
 # ``system__call_tool`` forwards a call to ANOTHER toolset's tool, so whether a Stop may cancel it is decided by the
@@ -152,14 +126,11 @@ _STARTS_AGENT: frozenset[tuple[str, str]] = frozenset({("system", "invoke_agent"
 # purpose; it is treated as protected (when unsure, wait) rather than followed without bound.
 _CALL_TOOL_LOOKTHROUGH_DEPTH = 4
 
-# The longest ``name`` label the tool metrics carry (GS-38): an MCP server's tool names are its own, of any length.
+# The longest ``name`` label the tool metrics carry: an MCP server's tool names are its own, of any length.
 _METRIC_LABEL_MAX = 128
 
-# The output envelope every NON-ERROR tool result the model sees must fit in (review
-# 2026-11-23 findings 2.6 + 5.4): toolset results (MCP and internal) had no cap at all,
-# and the workspace cap was skipped when the tool itself reported ``truncated``. A
-# result over the envelope is spilled to the session's tmp cache when one is bound,
-# else reduced to a byte-bounded head and tail.
+# The output envelope every tool result the model sees must fit in: one over it is spilled to the session's tmp cache
+# when one is bound, else cut to a byte-bounded head and tail.
 _TOOL_OUTPUT_MAX_BYTES = 50 * 1024
 _TOOL_OUTPUT_MAX_LINES = 2000
 # A preview line count, and the byte bound of a preview (a single 5 MiB line must not
@@ -194,11 +165,11 @@ async def _replay(tools: list[Tool]) -> AsyncIterator[Tool]:
 
 
 def _without_credentials(result: ToolResultPart) -> ToolResultPart:
-    """``result`` with the credentials a failure message can carry masked out of its text (security ticket 01a11fbc-d6de).
+    """``result`` with the credentials a failure message can carry masked out of its text.
 
-    An error result's text is whatever the tool's exception printed (httpx prints the whole request URL, userinfo and ``?api_key=`` included) or a
-    child agent's or graph's failure body; it goes back into the model's context as the tool result, into the session record and, for an exposed
-    tool, over MCP. A successful result is data and is returned as it was.
+    An error result's text is whatever the tool's exception printed (httpx prints the whole request URL, userinfo and
+    ``?api_key=`` included) or a child agent's or graph's failure body, and it goes to the model, the session record
+    and, for an exposed tool, over MCP. A successful result is data and is returned as it was.
     """
     if not result.error or not isinstance(result.output, str):
         return result
@@ -209,23 +180,9 @@ def _without_credentials(result: ToolResultPart) -> ToolResultPart:
 class ToolExecutionManager:
     """Registry that owns every tool the agent can invoke.
 
-    Two kinds of dispatch entries:
-
-    * **Toolset entry** -- backed by a :class:`ToolsetProvider`.
-      Dispatch calls
-      ``provider.call(tool_name=..., arguments=..., principal=...)``.
-      Used for system tools and MCP servers.
-    * **Workspace entry** -- backed by a :class:`WorkspaceTool` +
-      its parent :class:`AgentSession`. Dispatch builds a
-      :class:`ToolCallContext` and calls ``tool.execute(args, ctx)``.
-      Used only by :class:`WorkspaceAgentExecutor`.
-
-    Workspace-tool dispatch additionally wraps the result in the
-    truncation envelope: if the returned ``output`` exceeds the
-    workspace's truncation thresholds and the tool didn't already
-    truncate, the manager writes the full output to
-    ``session.cache_output(...)`` and replaces the result's ``output``
-    field with a preview-plus-hint string.
+    A toolset entry is backed by a :class:`ToolsetProvider` (system tools, MCP servers). A workspace entry is a
+    :class:`WorkspaceTool` plus its parent :class:`AgentSession`, used only by :class:`WorkspaceAgentExecutor`.
+    ``_execute`` caps the size of tool results.
     """
 
     def __init__(
@@ -251,10 +208,8 @@ class ToolExecutionManager:
         # builds), every dispatched call lands a ``tool.called`` event.
         self._event_recorder = event_recorder
         self._toolsets: dict[str, ToolsetProvider] = dict(toolset_providers or {})
-        # Invoker-supplied per-invocation tools (spec: external tool
-        # calls). Registered as one more toolset provider under the
-        # reserved ``external`` id; its tools bypass the agent allowlist
-        # because they are per-invocation grants, not Agent.tools entries.
+        # Invoker-supplied per-invocation tools, one more toolset provider under the reserved ``external`` id. They
+        # bypass the agent allowlist: they are grants for one invocation.
         if external_tools:
             from primer.agent.external_tools import (
                 EXTERNAL_TOOLSET_ID,
@@ -267,11 +222,10 @@ class ToolExecutionManager:
             )
         self._workspace_tools: dict[str, "WorkspaceTool"] = dict(workspace_tools or {})
         self._workspace_session = workspace_session
-        # ``(session_id, workspace_id)`` of the session this manager runs for when it has no session slot to read them from: a graph session
-        # with no holder slot (``build_graph_executor``, review of #870 F6). Every identity it builds names them (``_scope``: each ToolContext, the
-        # approval gate, the tool.called and llm.called events), so a tool called from inside that session never sees a call with no session at
-        # all (which the reach rule reads as a person's, reaching every workspace). It gives the manager no workspace tools and no workspace_ext
-        # tools: those need the slot itself.
+        # ``(session_id, workspace_id)`` for a session with no session slot (a graph session with no holder,
+        # ``build_graph_executor``). Every identity this manager builds names them (``_scope``), so no call looks
+        # sessionless, which the reach rule reads as a person's, reaching every workspace. It gives no workspace or
+        # workspace_ext tools: those need the slot.
         self._run_scope = run_scope
         self._approval_resolver = approval_resolver
         self._provider_registry = provider_registry
@@ -280,58 +234,32 @@ class ToolExecutionManager:
         # Any to avoid importing primer.graph here). None outside a
         # workspace-session dispatch; stamped onto the workspace ToolContext.
         self._graph_services = graph_invocation_services
-        # Persisted attribution of the enclosing run (the workspace
-        # session's own ``initiated_by``, or a richer per-call identity a
-        # future MCP dispatch thread supplies). Stamped onto every
-        # ``ToolContext`` this manager builds so a tool that creates a
-        # child session (``create_workspace_session``) can propagate it —
-        # see ``ToolContext.initiated_by``.
+        # Persisted attribution of the enclosing run (the session's own ``initiated_by``, or a richer per-call
+        # identity), stamped onto every ``ToolContext`` so a tool that creates a child session can propagate it.
         self._initiated_by = initiated_by
         # The innermost acting entity this manager runs for (``ToolContext.actor``); None means the bound session's agent (:meth:`_actor`).
         self._actor_override = actor
-        # 01a0518b: the enclosing session turn's own turn number, stamped
-        # onto every ToolContext this manager builds (mirrors
-        # initiated_by's propagation) so nested subagent calls
-        # (system__invoke_agent) can read it straight off ctx and thread
-        # it into their own run_agent_turn call unchanged - a nested call
-        # belongs to the OUTER turn, not a freshly-minted one.
+        # The enclosing session turn's own number, stamped onto every ToolContext, so a nested subagent call threads it
+        # unchanged into its own ``run_agent_turn``: a nested call belongs to the OUTER turn.
         self._turn_no = turn_no
         self._inform_sink: "Callable[[str], Awaitable[int]] | None" = None
-        # The soft layer's ContextEditHandler (compaction controls): answers the
-        # runtime ctx__ tools (primer.agent.context_tools) before any catalogue
-        # routing, allowlist, approval or tool record. None (the default): a
-        # ctx__ call answers "no such tool".
+        # The soft layer's ContextEditHandler: answers the runtime ``ctx__`` tools before any catalogue routing,
+        # allowlist, approval or tool record. None (default): a ``ctx__`` call answers "no such tool".
         self.context_edit_handler: "ContextEditHandler | None" = None
-        # The agent's scoped-tool surface. Filters list_tools() to just
-        # the listed ids and execute() rejects calls for anything else.
-        # ``None`` means "no filter" — useful for callers that aren't
-        # agent-driven (graph executors using a parent manager directly,
-        # tests that want to enumerate everything a toolset exposes).
-        # An *empty list* still means "no filter" so unconfigured manager
-        # paths don't accidentally lock themselves out; callers that
-        # want zero tools should construct the manager with an empty
-        # ``toolset_providers`` dict instead. Stored as a frozenset for
-        # O(1) membership tests on the hot dispatch path.
+        # The agent's scoped-tool surface: filters ``list_tools()``, and ``execute()`` rejects anything else. ``None``
+        # AND an empty list both mean "no filter" (so unconfigured paths do not lock themselves out); a caller that
+        # wants zero tools passes an empty ``toolset_providers``.
         self._tools_allowlist: frozenset[str] | None = (
             frozenset(tools) if tools else None
         )
-        # Built lazily on first list_tools / execute.
-        # Scoped tool id (``toolset_id__bare_name``) -> (toolset_id, bare_name).
-        # Tool ids surfaced to the LLM are scoped to avoid collisions across
-        # toolsets; dispatch splits the scope back to the bare name before
-        # calling the underlying provider.
+        # Built lazily on first list_tools / execute. Scoped id -> (toolset_id, bare_name); dispatch splits the scope
+        # back to the bare name.
         self._tool_to_toolset: dict[str, tuple[str, str]] = {}
-        # Scoped ids of every VISIBLE tool declared ``tool_class="notifying"``.
-        # Filled beside the catalogue in ``list_tools`` (after the agent
-        # allowlist filter), so the notifying set can never name a tool this
-        # agent may not call; the agent loop reads it to pick the self-resume
-        # branch.
+        # Scoped ids of every VISIBLE ``tool_class="notifying"`` tool, filled in ``list_tools`` after the allowlist
+        # filter, so it can never name a tool this agent may not call.
         self._notifying: set[str] = set()
-        # Scoped ids of every tool a Stop must NOT cancel (``Tool.interruptible`` False for a
-        # toolset tool, ``WorkspaceTool.interruptible`` False for a workspace tool), VISIBLE TO
-        # THIS AGENT OR NOT: ``system__call_tool`` reaches tools outside the agent's allowlist, and
-        # :meth:`is_interruptible_call` must still find their declaration. Filled in ``list_tools``;
-        # the loop asks only once a Stop has fired.
+        # Scoped ids of every tool a Stop must NOT cancel, VISIBLE TO THIS AGENT OR NOT: ``system__call_tool`` reaches
+        # tools outside the allowlist. Filled in ``list_tools``; asked only once a Stop has fired.
         self._uninterruptible: set[str] = set()
         # Scoped ids of the tools declared ``read_only`` (``Tool.read_only``): the only ones a batch may run concurrently
         # (:meth:`is_parallel_safe`), and only when ``parallel_readonly_tool_calls`` is on.
@@ -340,15 +268,13 @@ class ToolExecutionManager:
         # Separate map so dispatch can look up the WorkspaceTool from
         # ``_workspace_tools`` (still keyed by bare name).
         self._workspace_scoped: dict[str, str] = {}
-        # Scoped tool id -> its descriptor, EVERY tool the toolsets and the workspace offer, visible to this agent or not (like the routing table
-        # and ``_uninterruptible``): the approval park resolves the card's allowlist from the descriptor (``resolve_preview``), and a tool reached
-        # through ``call_tool`` was never in the visible catalogue.
+        # Scoped id -> descriptor of EVERY tool offered, visible or not: the approval card's allowlist comes from it,
+        # and ``call_tool`` reaches tools never in the visible catalogue.
         self._descriptors: dict[str, Tool] = {}
         self._catalogue: list[Tool] | None = None
-        # Toolset id -> why it was left out of THIS manager's catalogue (an MCP toolset that could not list its tools): the
-        # reason a call into it answers, and the state the model is told (a fixed word, never the server's text). Set with
-        # the catalogue and kept for the manager's life; the manager is built per turn, so the next turn lists the toolset
-        # again (no tool-list cache).
+        # Toolset id -> why it was left out of THIS manager's catalogue (an MCP toolset that could not list): a call
+        # into it answers with the reason, and the model is told a fixed state word, never the server's text. The
+        # manager is built per turn, so the next turn lists again.
         self._unavailable: dict[str, str] = {}
         self._unavailable_states: dict[str, str] = {}
         self._index_lock = asyncio.Lock()
@@ -361,13 +287,8 @@ class ToolExecutionManager:
 
     @property
     def toolset_providers(self) -> dict[str, ToolsetProvider]:
-        """Snapshot of registered toolset providers, keyed by toolset id.
-
-        Returned as a shallow copy so callers can iterate or reuse the
-        mapping without mutating internal state. Used by composers
-        (e.g. :class:`primer.graph.WorkspaceGraphExecutor`) that need
-        to merge a base manager's providers with workspace-bound
-        tools into a fresh manager.
+        """Shallow copy of the registered toolset providers, keyed by toolset id, for composers that merge them with
+        workspace tools into a fresh manager.
         """
         return dict(self._toolsets)
 
@@ -385,11 +306,11 @@ class ToolExecutionManager:
         return self._event_recorder
 
     def _scope(self) -> tuple[str | None, str | None, str | None]:
-        """``(session_id, workspace_id, agent_id)`` of the session this manager runs for: its slot's, else ``run_scope``'s (a graph session with
-        no holder slot; no agent), else Nones.
+        """``(session_id, workspace_id, agent_id)`` of the run: from the session slot, else ``run_scope`` (no agent),
+        else Nones.
 
-        The ONE source of the run's session identity (review of #874, G1): the ToolContext of every call (:meth:`context_for`), the approval
-        gate's context and park key, the ``tool.called`` event and, through :attr:`workspace_session_scope`, the ``llm.called`` one.
+        The ONE source of the run's session identity: every ToolContext, the approval gate's context and park key,
+        ``tool.called`` and ``llm.called``.
         """
         sess = self._workspace_session
         if sess is not None:
@@ -431,17 +352,9 @@ class ToolExecutionManager:
     ) -> "ToolExecutionManager":
         """Build a manager pre-wired for a :class:`WorkspaceAgentExecutor`.
 
-        Pulls the workspace tool list off ``session.workspace_tools``
-        and registers it; ``toolset_providers`` are passed through.
-        ``tools`` (when supplied) is the agent's scoped tool surface —
-        see :class:`primer.model.agent.Agent.tools`.
-        ``graph_invocation_services`` (when supplied) wires invoke_graph
-        so the dispatched tool can run a child graph in this session.
-        ``initiated_by`` (when supplied) is the enclosing session's own
-        attribution, propagated onto every ``ToolContext`` this manager
-        builds — see ``ToolContext.initiated_by``. ``turn_no`` (when
-        supplied) is the enclosing session's own turn number, propagated
-        the same way — see ``ToolContext.turn_no``.
+        Registers ``session.workspace_tools`` beside ``toolset_providers``; ``tools`` is the agent's scoped surface.
+        ``graph_invocation_services`` wires invoke_graph; ``initiated_by`` and ``turn_no`` are the enclosing session's,
+        stamped onto every ``ToolContext``.
         """
         ws_tools = {t.id: t for t in session.workspace_tools}
         manager = cls(
@@ -470,13 +383,8 @@ class ToolExecutionManager:
     ) -> "ToolExecutionManager":
         """A new manager bound to ``session``, preserving everything else.
 
-        The graph path composes the workspace's tools onto per-node
-        managers by rebuilding them. Rebuilding from scratch was how a
-        node lost the agent allowlist and the approval resolver at once:
-        every tool in every granted toolset offered, and no gate able to
-        fire. Deriving from the live manager keeps the security-relevant
-        state in one place, so a new constructor argument cannot be
-        silently dropped by a second call site again.
+        The graph path adds the workspace's tools to per-node managers this way. Derive from the live manager, never
+        rebuild: a rebuild drops the allowlist and the approval resolver, and every tool is then offered ungated.
         """
         return type(self).for_workspace(
             toolset_providers=dict(self._toolsets),
@@ -503,19 +411,15 @@ class ToolExecutionManager:
     ) -> list[Tool]:
         """Merged catalogue across every dispatcher.
 
-        Emitted ``Tool.id`` values are scoped: ``toolset_id__bare_name``.
-        Bare tool ids that already contain ``__`` raise :class:`ConfigError`
-        because the double underscore is reserved as the scope separator.
+        ``Tool.id`` values are scoped ``toolset_id__bare_name``; a bare id containing ``__`` raises
+        :class:`ConfigError`.
 
-        A toolset whose provider lists remotely (``lists_remotely``: MCP) is listed
-        first, all of them at once and each bounded
-        (:func:`primer.agent.tool_listing.list_remote_toolset`). One that cannot
-        list is LEFT OUT instead of failing the turn, and
-        :meth:`unavailable_toolsets` says why. Cancelling this call cancels those
-        listings and is never absorbed.
+        A toolset that lists remotely (MCP) is listed first, all at once, each bounded
+        (:func:`primer.agent.tool_listing.list_remote_toolset`); one that cannot is LEFT OUT and
+        :meth:`unavailable_toolsets` says why. Cancelling this call cancels those listings and is never absorbed.
 
-        The listing acts as the run's person (``initiated_by``), whoever the calling task inherited (access-control P5 Task 1): an MCP toolset
-        sends that person's OAuth token, and nobody else's.
+        The listing acts as the run's person (``initiated_by``), whoever the calling task inherited: an MCP toolset
+        sends that person's OAuth token and nobody else's.
         """
         with acting_as(person_from_ref(self._initiated_by)):
             return await self._list_tools(principal=principal)
@@ -527,26 +431,18 @@ class ToolExecutionManager:
             catalogue: list[Tool] = []
             unavailable: dict[str, str] = {}
             unavailable_states: dict[str, str] = {}
-            # The ``workspace_ext`` toolset is special: its tools are
-            # registered into the agent's tool context ONLY inside a
-            # workspace session. On a chat (no workspace session) they are
-            # suppressed even if the agent bound them, so the high-token
-            # workspace-only yielding tools never enter chat context. The
-            # chat path constructs this manager with ``chat_id`` set and no
-            # ``workspace_session``; the workspace path always has a
-            # ``workspace_session``. We key on the session being absent so
-            # any non-session caller (chats and bare managers) gets the
-            # filter - these tools require a session to function anyway.
+            # ``workspace_ext`` tools are registered ONLY in a workspace session; on a chat they are suppressed even if
+            # the agent bound them. Keyed on the session being absent, so a bare manager gets the filter too.
             suppress_workspace_ext = self._workspace_session is None
-            # What the run's person may use of each toolset (access-control P4 Task 2), BEFORE any remote listing: a toolset the person
-            # may use no tool of is never contacted, so it costs no connection and no sign-in prompt, and is noticed instead.
+            # Read what the run's person may use BEFORE any remote listing: a toolset with no usable tool is never
+            # contacted (no connection, no sign-in prompt) and is noticed instead.
             use = await self._tool_use()
             for toolset_id, usable in use.items():
                 if usable is not None and not usable:
                     unavailable[toolset_id] = tool_listing.NO_ACCESS
                     unavailable_states[toolset_id] = tool_listing.NO_ACCESS
-            # The remote toolsets (MCP) are listed first and together, so one that hangs costs the turn its bound once,
-            # not once per toolset. The walk below then takes them in registration order like every other toolset.
+            # Remote toolsets are listed first and together, so a hanging one costs its bound once, not once per
+            # toolset.
             remote = await self._list_remote_toolsets(
                 principal=principal, skip_workspace_ext=suppress_workspace_ext, skip=frozenset(unavailable),
             )
@@ -557,11 +453,8 @@ class ToolExecutionManager:
                     suppress_workspace_ext
                     and toolset_id == WORKSPACE_EXT_TOOLSET_ID
                 ):
-                    # Drop the whole workspace_ext toolset from the visible
-                    # catalogue in a chat context. The routing table is also
-                    # left unpopulated for these ids, so a model that somehow
-                    # references one gets the standard "not registered"
-                    # rejection in ``_execute_inner``.
+                    # Drop all workspace_ext in a chat. No routing entry either, so a model that names one gets the
+                    # standard "not registered" rejection.
                     continue
                 if toolset_id in unavailable:
                     continue  # no usable tool for this person: noticed above, nothing of it listed
@@ -595,20 +488,10 @@ class ToolExecutionManager:
                             f"contains {_SCOPE_SEPARATOR!r} which is "
                             "reserved as the scope separator"
                         )
-                    # Per-tool workspace-only suppression (additive to the
-                    # workspace_ext toolset-id skip above): a tool that
-                    # declares ``requires_workspace`` reads ctx.workspace_id
-                    # for file I/O and only functions inside a workspace
-                    # session. Outside one (chats, bare managers) drop it
-                    # entirely - do NOT populate the routing table - so it
-                    # never enters chat context AND a model that somehow
-                    # references it gets the standard "not registered"
-                    # UnsupportedContentError in ``_execute_inner``, exactly
-                    # like the workspace_ext toolset-id skip. Read straight
-                    # off the descriptor (mirrors the ``toolset_id`` check
-                    # above); ``InternalToolsetProvider.requires_workspace``
-                    # is the same flag surfaced for the MCP guard. Keyed on
-                    # the same session-absent condition.
+                    # A ``requires_workspace`` tool reads ``ctx.workspace_id``, so outside a workspace session it is
+                    # dropped with no routing entry: it never enters chat context, and a model that names it is told
+                    # "not registered". ``InternalToolsetProvider.requires_workspace`` is the same flag for the MCP
+                    # guard.
                     if suppress_workspace_ext and t.requires_workspace:
                         continue
                     if usable is not None and t.id not in usable:
@@ -640,11 +523,8 @@ class ToolExecutionManager:
                         self._notifying.add(scoped_id)
                     scoped_tool = t.model_copy(update={"id": scoped_id})
                     catalogue.append(scoped_tool)
-            # Workspace tools (always under the WORKSPACE_TOOLSET_ID scope).
-            # Workspace tools are agent-implicit and bypass the
-            # allowlist — they're injected by the workspace binding,
-            # not picked from a registered toolset, so the operator
-            # never has to enumerate them in the agent definition.
+            # Workspace tools (under the WORKSPACE_TOOLSET_ID scope) are agent-implicit and bypass the allowlist: the
+            # workspace binding injects them.
             for ws_tool in self._workspace_tools.values():
                 if _SCOPE_SEPARATOR in ws_tool.id:
                     raise ConfigError(
@@ -679,10 +559,8 @@ class ToolExecutionManager:
     ) -> dict[str, tool_listing.ToolListing]:
         """List every remote toolset at once, each bounded; toolset id -> what it answered.
 
-        A provider is remote when it says so (``lists_remotely``). The flag is read with ``getattr(..., False) is True``
-        so that a duck-typed fake, or a mock whose every attribute is truthy, is listed inline as it always was. The
-        ``workspace_ext`` toolset is not asked on a chat, as in the walk. The bound is read from the module at the
-        moment of listing, so a test can lower it.
+        Remote means ``getattr(provider, "lists_remotely", False) is True``, so a duck-typed fake or a mock is listed
+        inline. ``workspace_ext`` is not asked on a chat. The bound is read from the module at listing time.
         """
         remote = {
             toolset_id: provider
@@ -694,8 +572,8 @@ class ToolExecutionManager:
         if not remote:
             return {}
         timeout_s = tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S
-        # gather, not a TaskGroup or a loop of waits: it is how the calling task's cancellation reaches every listing,
-        # and ``list_remote_toolset`` answers its failures as values, so no sibling is ever cancelled for another's sake.
+        # gather, not a TaskGroup or a loop of waits: the calling task's cancellation then reaches every listing, and
+        # ``list_remote_toolset`` returns its failures as values, so no sibling is cancelled for another's sake.
         listings = await asyncio.gather(
             *(
                 tool_listing.list_remote_toolset(provider, principal=principal, timeout_s=timeout_s)
@@ -716,20 +594,17 @@ class ToolExecutionManager:
         return await toolset_use(sp, person_from_ref(self._initiated_by), self._toolsets)
 
     def unavailable_toolsets(self) -> dict[str, str]:
-        """Toolset id -> the state of a toolset left out of this turn (an MCP toolset that could not list its tools); a copy.
+        """Toolset id -> state of a toolset left out of this turn (a copy).
 
-        The state is a word of :data:`primer.agent.tool_listing.NOTICE_STATES` (needs sign-in, unreachable, timed out,
-        failed), never the server's text: the agent loop reads this every model call and puts it in the SYSTEM message
-        (:func:`primer.agent.tool_listing.with_system_notice`; audit G4-14). Empty until :meth:`list_tools` has run, and when
-        nothing was left out. A call into one of these toolsets is answered with the full reason (:meth:`_left_out_toolset`).
+        The state is one of :data:`primer.agent.tool_listing.NOTICE_STATES`, never the server's text: the agent loop
+        puts it in the SYSTEM message on every model call. Empty until :meth:`list_tools` has run, or when nothing was
+        left out.
         """
         return dict(self._unavailable_states)
 
     def _left_out_toolset(self, scoped_name: str) -> tuple[str, str] | None:
-        """``(toolset id, reason)`` of the left-out toolset a scoped tool name belongs to, or ``None``.
-
-        There is no routing entry for these tools (they were never listed), so the name is matched on its prefix; a
-        toolset id may itself hold the separator, so the most specific id wins.
+        """``(toolset id, reason)`` of the left-out toolset a scoped name belongs to, or ``None``: matched on the
+        prefix, the most specific id winning (an id may hold the separator).
         """
         match: tuple[str, str] | None = None
         for toolset_id, reason in self._unavailable.items():
@@ -743,9 +618,10 @@ class ToolExecutionManager:
     parallel_readonly_tool_calls: bool = False
 
     async def is_parallel_safe(self, call: ToolCallPart) -> bool:
-        """Whether THIS call may run beside its batch siblings: its tool is declared read-only, is not notifying, yielding or uninterruptible,
-        and has no approval policy (a gated call parks the session and must be decided in order). ``call_tool`` is never parallel: the tool it
-        forwards to is not looked through. Anything the manager does not know is not parallel."""
+        """Whether THIS call may run beside its batch siblings: declared read-only, not notifying, yielding or
+        uninterruptible, and with no approval policy (a gated call parks and is decided in order). ``call_tool`` and
+        unknown tools are never parallel.
+        """
         name = call.name
         if name not in self._read_only or name in self._notifying or name in self._uninterruptible:
             return False
@@ -803,33 +679,26 @@ class ToolExecutionManager:
     def is_notifying(self, tool_name: str) -> bool:
         """True iff the SCOPED ``tool_name`` was declared notifying.
 
-        The index is built beside the VISIBLE catalogue, so it is a subset
-        of what this agent may call. Anything else is False: a tool that
-        never entered the routing table, and a tool the agent's allowlist
-        hides, both fall through to the standard dispatch path and get the
-        usual not-registered rejection instead of a synthetic success.
+        The index is built beside the VISIBLE catalogue; anything else (unrouted or hidden by the allowlist) is False
+        and gets the usual not-registered rejection, never a synthetic success.
         """
         return tool_name in self._notifying
 
     def is_interruptible(self, tool_name: str) -> bool:
         """False iff the SCOPED ``tool_name`` is a tool a Stop must not cancel.
 
-        The loop asks this only after a Stop has fired on a running call: an interruptible call is cancelled, one that
-        is not (a file write, a multi-step mutator) is waited for and its real result recorded. The index is built by
-        :meth:`list_tools`, which runs before the model can name a tool, so every tool a call can reach is in it. A name
-        it does not know is interruptible (cancelling is the default; ``execute`` refuses an unknown tool anyway).
+        Asked only after a Stop has fired: an interruptible call is cancelled, any other is waited for and its real
+        result recorded. :meth:`list_tools` builds the index before the model can name a tool; an unknown name is
+        interruptible (``execute`` refuses it anyway).
         """
         return tool_name not in self._uninterruptible
 
     def is_interruptible_call(self, call: ToolCallPart) -> bool:
         """False iff a Stop must not cancel THIS call: :meth:`is_interruptible`, looking through ``call_tool``.
 
-        ``system__call_tool`` forwards inline to another toolset's tool, so cancelling it cancels that tool mid-write
-        however the wrapped tool was declared; asking about the outer name alone made every ``interruptible=False``
-        declaration bypassable through it. The wrapped (toolset_id, tool_name) is resolved against the same index (a
-        ``call_tool`` wrapped in a ``call_tool`` is followed, to a bound), and the wrapped tool does not have to be one
-        this agent may call directly. Arguments that do not name a tool fall back to the outer tool's own flag
-        (``execute`` rejects them anyway); an unknown wrapped tool is interruptible, as for :meth:`is_interruptible`.
+        ``system__call_tool`` forwards inline to another toolset's tool, so cancelling it cancels that tool mid-write.
+        The wrapped tool is resolved against the same index (nested wrappers followed to a bound) and need not be one
+        the agent may call directly; unnamed or unknown ones fall back to the outer flag.
         """
         name, arguments = call.name, call.arguments
         for _ in range(_CALL_TOOL_LOOKTHROUGH_DEPTH):
@@ -842,17 +711,16 @@ class ToolExecutionManager:
         return name != _CALL_TOOL_ID and self.is_interruptible(name)
 
     def context_for(self, call_id: str, *, principal: str | None = None) -> ToolContext | None:
-        """The :class:`ToolContext` a toolset call ``call_id`` of this run is dispatched with, or ``None`` with no session and no chat.
+        """The :class:`ToolContext` a toolset call ``call_id`` of this run is dispatched with, or ``None`` with no
+        session and no chat.
 
-        Yielding tools (ask_user, sleep, watch_files, ...) declare a ``ctx: ToolContext`` parameter so they can form session-scoped event
-        keys and raise YieldToWorker; owner-dependent tools read the run's ``initiated_by`` off it. Built from the bound workspace session,
-        else the chat; non-yielding handlers ignore it (the provider only injects ctx when the handler's signature declares it). Without it
-        the generic toolset path crashes with a missing-argument TypeError before the session can ever park. ``principal`` is the string
-        the outer dispatch received (:attr:`ToolContext.principal`): a tool that runs another tool for this run (``system__call_tool``)
-        passes this same context on, so the inner tool sees the run's session, identity, turn and principal, never ones a model chose.
-        A bare manager (no session, no chat: ``invoke_agent`` over MCP) has no context to give, and the inner role check ranks such a
-        call as an ordinary user (:func:`primer.agent.inner_dispatch.run_principal`). A manager built for a session that has no slot
-        (``run_scope``: a graph session with no holder) names that session and its workspace all the same.
+        Yielding tools declare a ``ctx`` parameter to build session-scoped event keys and raise YieldToWorker, and
+        owner-dependent tools read ``initiated_by`` off it; without one a yielding handler fails on the missing argument
+        before the session can park. ``principal`` is the outer dispatch's string, and a tool that runs another for this
+        run (``system__call_tool``) passes this context on, so the inner tool never sees ids or an identity a model
+        chose. A bare manager (``invoke_agent`` over MCP) has none, and the inner role check ranks such a call as an
+        ordinary user (:func:`primer.agent.inner_dispatch.run_principal`); a ``run_scope`` manager still names its
+        session and workspace.
         """
         if self._workspace_session is not None or self._run_scope is not None:
             session_id, workspace_id, agent_id = self._scope()
@@ -865,8 +733,8 @@ class ToolExecutionManager:
                 initiated_by=self._initiated_by,
                 turn_no=self._turn_no,
                 principal=principal,
-                # The agent the approval gate names in its context (``ApprovalContext.agent_id``, below): a door that gates another tool for
-                # this run reads it here, so a policy keyed on the agent fires through the door too (audit G6-7).
+                # ``ApprovalContext.agent_id`` below: a door that gates another tool for this run reads it too, so a
+                # policy keyed on the agent fires through the door.
                 agent_id=agent_id,
                 actor=self._actor(),
             )
@@ -891,31 +759,19 @@ class ToolExecutionManager:
         principal: str | None = None,
         bypass_approval: bool = False,
     ) -> ToolResultPart:
-        """Dispatch one tool call; return a ToolResultPart for the LLM.
+        """Dispatch one tool call and return its ToolResultPart.
 
-        ``call.name`` is the **scoped** id (``toolset_id__bare_name``) the
-        catalog returned from :meth:`list_tools`. The dispatcher splits
-        the scope and forwards the bare name to the underlying provider.
-
-        If ``bypass_approval`` is True, the approval gate is skipped even
-        when a resolver is configured. The worker's resume path sets this
-        after the operator has approved the call.
-
-        The call acts as the run's person (``initiated_by``), whoever the calling task inherited (access-control P5 Task 1): its writes are
-        attributed to that person and an MCP toolset sends that person's OAuth token.
+        ``call.name`` is the **scoped** id from :meth:`list_tools`. ``bypass_approval`` skips the approval gate (the
+        worker's resume, after the operator approved). The call acts as the run's person (``initiated_by``), whoever the
+        calling task inherited: writes are attributed to them and MCP sends their OAuth token.
         """
         with acting_as(person_from_ref(self._initiated_by)):
             return await self._execute(call, principal=principal, bypass_approval=bypass_approval)
 
     async def _detach_yield(self, call: ToolCallPart, exc: YieldToWorker) -> ToolResultPart | None:
-        """The detach decision for one yield (non-blocking waits, Task 2).
-
-        Returns the call's immediate answer when the yield detaches - a
-        stored ``SessionWait`` and the ``wait_call_result`` shape - and
-        ``None`` when the yield stays a park (a graph node, an ask_user, an
-        approval, a client tool: ``is_detachable``), or when there is no
-        session/workspace to store the wait for or no storage to store it
-        in (a chat-only invocation parks as today).
+        """The call's immediate answer when the yield detaches (a stored ``SessionWait``), else ``None``: it stays a
+        park for a graph node, ask_user, an approval, a client tool (``is_detachable``), or with no session, workspace
+        or storage to hold the wait.
         """
         import json as _json
 
@@ -955,28 +811,16 @@ class ToolExecutionManager:
                         call, principal=principal, bypass_approval=bypass_approval,
                     ))
                 except YieldToWorker as _yield_exc:
-                    # Non-blocking waits (Task 2): a yield that detaches
-                    # becomes a stored SessionWait and the call answers at
-                    # once; a yield that stays attached (a graph node, an
-                    # ask_user, an approval, a client tool) re-raises and
-                    # parks as it always did.
+                    # A detachable yield becomes a stored SessionWait and answers at once; any other re-raises and
+                    # parks.
                     _wait_result = await self._detach_yield(call, _yield_exc)
                     if _wait_result is None:
                         raise
                     result = _wait_result
-                # The 50 KiB / 2000-line envelope every tool result passes
-                # through (finding 2.6): MCP and internal toolset results,
-                # workspace results, and error results alike (a megabyte of
-                # error text is as much context as one of output; review
-                # 2026-11-23, 2.6 round 1). A bound session spills to its tmp
-                # cache; without one (chat path) the model gets a
-                # byte-bounded head and tail. A workspace tool that bounded
-                # its own output (read/exec self-cap to TOOL_RESULT_CAP_BYTES,
-                # reported via the reserved ``_self_capped`` metadata key)
-                # opts out WITH a hard ceiling: re-capping would spill what
-                # the tool deliberately kept (read's window note, exec's
-                # stderr tail); anything above the ceiling is capped whatever
-                # the flag says (5.4 stays closed).
+                # The output cap every result passes, error results included: a bound session spills to its tmp cache, a
+                # chat gets a byte-bounded head and tail. A workspace tool that bounded itself (the reserved
+                # ``_self_capped`` key) is exempt up to a hard ceiling, so its window note and stderr tail are not
+                # re-cut; above that it is capped regardless.
                 _meta = result.metadata
                 _self_capped = bool(_meta and _meta.pop("_self_capped", None))
                 if not _meta:
@@ -1000,9 +844,7 @@ class ToolExecutionManager:
                         error=result.error,
                     )
                 if _capped is not result.output:
-                    # model_copy (not a rebuild): an error result keeps its
-                    # ``error=True`` through the cap (round 0 rebuilt it as a
-                    # success, review 2026-11-23, 2.6 round 1).
+                    # model_copy, not a rebuild: an error result keeps ``error=True`` through the cap.
                     result = result.model_copy(update={"output": _capped})
                 _metrics.tool_calls_total.labels(self._metric_label(call.name), "ok").inc()
                 await self._emit_tool_called(call, ok=not result.error)
@@ -1013,8 +855,9 @@ class ToolExecutionManager:
                 # A PrimerError here is a routing or gate answer the callers already handle; a park and a sign-in leave as they always did.
                 if isinstance(_exc, (PrimerError, YieldToWorker, ToolWaitPark)):
                     raise
-                # Anything else is the tool's own failure (W16, ruling D1): an error result and the turn goes on. On the claims path a raise
-                # was retried as transient, re-running earlier side effects. The text is fixed: the exception's may carry paths or secrets.
+                # Any other exception is the tool's own failure: an error result and the turn goes on (a raise would be
+                # retried on the claims path, re-running earlier side effects). The text is fixed: the exception's may
+                # carry paths or secrets.
                 logger.exception("ToolExecutionManager: tool %r raised; answered as a tool error", call.name)
                 _tracing.record_failure(_span, _exc)  # the span still says the call failed (masked, as an escaping exception was)
                 return ToolResultPart(id=call.id, output=f"tool {call.name} failed with an internal error; see the server logs", error=True)
@@ -1026,12 +869,9 @@ class ToolExecutionManager:
     async def _answer_context_edit(self, call: ToolCallPart) -> ToolResultPart:
         """Answer a ``ctx__delete`` / ``ctx__replace`` call through the soft layer.
 
-        Argument validation against the tool schema answers ``validation-error``;
-        a :class:`primer.agent.context_edits.ContextEditError` becomes a tool
-        error of its kind (``not-found``, ``bad-request``); with no handler the
-        call answers ``not-found`` (``no such tool``). The answer is the
-        handler's one line; the edit it records (and only it) is the new stored
-        data of a ctx__ call.
+        Bad arguments answer ``validation-error``, a :class:`primer.agent.context_edits.ContextEditError` answers its
+        own kind, and no handler answers ``not-found``. The handler's one line, and the edit it records, is all that is
+        stored.
         """
         handler = self.context_edit_handler
         if handler is None:
@@ -1054,19 +894,16 @@ class ToolExecutionManager:
         return ToolResultPart(id=call.id, output=answer, error=False)
 
     def _metric_label(self, name: str) -> str:
-        """The ``name`` label a call is counted under (GS-38): its scoped id when the routing table knows it, else ``unknown``, so a model
-        that invents names adds one series, not one per name."""
+        """The ``name`` label a call is counted under: its scoped id if routed, else ``unknown``, so invented names add
+        one series.
+        """
         if name in self._workspace_scoped or name in self._tool_to_toolset:
             return name[:_METRIC_LABEL_MAX]
         return "unknown"
 
     async def _emit_tool_called(self, call: ToolCallPart, *, ok: bool) -> None:
-        """Land a ``tool.called`` on the platform event log (when wired).
-
-        The recorder swallows its own failures, and a yielded call (the
-        park path raises through execute) records ok=False here then a
-        fresh event on the resumed dispatch: the log narrates attempts,
-        not tool semantics.
+        """Land ``tool.called`` on the platform event log, if wired. The recorder swallows its own failures; a yielded
+        call records ok=False, then again on the resumed dispatch: the log narrates attempts.
         """
         if self._event_recorder is None:
             return
@@ -1079,22 +916,14 @@ class ToolExecutionManager:
         )
 
     def _unknown_tool_hint(self, name: str) -> str:
-        """The closing hint the unknown-tool error appends, never a dispatch:
-        the tools on this turn's surface whose bare name (the part after the
-        first scope separator) equals the called bare name, up to three when
-        several share it; with none, one close full-name match (difflib,
-        cutoff 0.8). The pool is filtered by exactly the rules the dispatch
-        gate applies - the agent's registered tool list when it is narrower
-        than the routing table, and the provider's role floor for this
-        run's principal - so the hint never names a tool the agent may not
-        call; workspace tools bypass both gates at dispatch and stay
-        candidates. A provider without a readable role floor is skipped -
-        fail closed, never suggest a tool whose role cannot be read - and
-        the whole computation fails closed to empty: the hint decorates the
-        error and must never replace it. A table key without the separator
-        carries no bare name and is skipped. Empty when nothing matches,
-        keeping the existing message as is for the callers and tests that
-        match its text."""
+        """The hint the unknown-tool error appends (it never replaces the error or dispatches): tools on this turn's
+        surface with the called bare name (up to three), else one close full-name match.
+
+        The pool follows the dispatch gate's rules (the agent's registered list when narrower, the provider's role floor
+        for this run's principal), so it never names a tool the agent may not call; workspace tools bypass both and
+        stay. A provider with no readable role floor is skipped, the whole computation fails closed to empty, and a key
+        without the separator is ignored. Empty when nothing matches, leaving the message as callers match it.
+        """
         try:
             candidates: list[str] = []
             for scoped, (toolset_id, bare) in self._tool_to_toolset.items():
@@ -1138,7 +967,7 @@ class ToolExecutionManager:
         principal: str | None = None,
         bypass_approval: bool = False,
     ) -> ToolResultPart:
-        """Internal dispatch — routes to workspace or toolset provider."""
+        """Internal dispatch: routes to workspace or toolset provider."""
         # Lazy-build the index if list_tools wasn't called yet.
         if self._catalogue is None:
             await self.list_tools(principal=principal)
@@ -1195,32 +1024,24 @@ class ToolExecutionManager:
             if denial is not None:
                 return denial
 
-        # Approval gate: runs after routing and the role floor, before
-        # dispatch.
-        # The ``external`` pseudo-toolset is exempt by design: the caller
-        # mediates every external call (it answers its own tool), so an
-        # approval layer on top adds nothing, and a policy row targeting
-        # the reserved id must not gate it.
+        # Approval gate, after routing and the role floor, before dispatch. ``external`` is exempt: the caller mediates
+        # every external call, and a policy row on that id must not gate it.
         if (
             not bypass_approval
             and self._approval_resolver is not None
             and toolset_id != _EXTERNAL_TOOLSET_ID
         ):
-            # The gate is keyed on the toolset as the platform knows it. An agent's ``tools`` entry or a graph node's ``tool_id`` may carry a retired prefix
-            # (``_system__x``): the registry resolves it to the very provider ``system__x`` runs, so it meets the same policy, and a Rego or LLM gate reads the
-            # current id on its context. ``toolset_id`` itself stays as written: it is the key of the routing table the call is dispatched through.
+            # The gate is keyed on the platform's toolset id: a retired prefix (``_system__x``) resolves to the provider
+            # of ``system__x``, so it meets the same policy (Rego and LLM gates read the current id). ``toolset_id``
+            # stays as written: it keys the routing table.
             gate_toolset_id = canonical_toolset_id(toolset_id)
             policy = await self._approval_resolver.find(
                 toolset_id=gate_toolset_id, tool_name=bare_name,
             )
             if policy is not None and policy.enabled:
-                # Derive identity from the bound workspace session so the
-                # approval event key is session-scoped
-                # (``tool_approval:<session_id>:<call_id>``). Without this
-                # session_id falls back to "unknown" and every approval gate
-                # shares one event key, so one session's respond spuriously
-                # resumes another's. chat-surface approvals (no workspace
-                # session) keep session_id=None for now (out of scope).
+                # Identity comes from the bound workspace session so the approval key is session-scoped
+                # (``tool_approval:<session_id>:<call_id>``): otherwise every gate shares one key and one session's
+                # respond resumes another's. Chat-surface approvals keep ``session_id=None``.
                 scope_session_id, _, scope_agent_id = self._scope()
                 ctx = ApprovalContext(
                     tool_name=bare_name,
@@ -1241,12 +1062,8 @@ class ToolExecutionManager:
                 )
                 if verdict.required:
                     from primer.agent.approval import approval_resume_metadata
-                    # Lazy import: primer.graph (this contextvar's home
-                    # package) imports primer.agent.tool_manager
-                    # transitively at package-init time (base.py ->
-                    # _agent_node.py -> here), so a module-level import
-                    # the other direction would be circular. See the
-                    # module docstring on primer.graph._node_identity.
+                    # Lazy import: primer.graph imports this module at package init, so a module-level import back would
+                    # be circular (see primer.graph._node_identity).
                     from primer.graph._node_identity import (
                         current_graph_node_id,
                     )
@@ -1263,24 +1080,17 @@ class ToolExecutionManager:
                                 "policy_id": policy.id,
                             },
                         )
-                    # 01a0518f: fold the ambient graph node instance id
-                    # (set only while a graph node's turn is in flight -
-                    # see primer.graph._node_identity) into the event_key
-                    # so concurrent fan-out siblings of the SAME node
-                    # stop sharing one key when their raw provider
-                    # tool_call_id collides. None (every non-graph path,
-                    # e.g. a plain agent session or chat) keeps the
-                    # existing shape byte-identical.
+                    # Fold the ambient graph node instance id (set only while a graph node's turn is in flight) into the
+                    # event_key, so fan-out siblings of the SAME node do not share a key when their raw tool_call_ids
+                    # collide. None keeps the plain shape byte-identical.
                     event_key = wait_key("tool_approval", session_or_chat, current_graph_node_id(), call.id)
                     raise YieldToWorker(
                         Yielded(
                             tool_name="_approval",
                             event_key=event_key,
                             timeout=policy.timeout_seconds,
-                            # Built by the one shared builder, which
-                            # stamps who may decide (P6: the evaluator's
-                            # per-call spec, else the policy row's; None =
-                            # anyone) for every approval park alike.
+                            # Built by the one shared builder, which stamps who may decide (the evaluator's per-call
+                            # spec, else the policy row's; None = anyone) for every approval park alike.
                             resume_metadata=approval_resume_metadata(
                                 policy=policy,
                                 verdict=verdict,
@@ -1302,13 +1112,9 @@ class ToolExecutionManager:
                         tool_call_id=call.id,
                     )
 
-        # Secret placeholders (spec 2.2): the listed argument fields (the exec
-        # command, the web fetch headers) resolve for the person this run acts
-        # as, after the approval gate (the card shows the placeholder) and
-        # before dispatch. A named secret the run may not use is a forbidden
-        # tool error naming the secret, never a silent empty string. The
-        # transcript keeps what the model wrote: only the dispatched copy
-        # carries the value.
+        # Secret placeholders resolve for the person this run acts as, after the approval gate (the card shows the
+        # placeholder) and before dispatch. A secret the run may not use is a forbidden tool error naming it, never a
+        # silent empty string; only the dispatched copy carries the value.
         used: list[tuple[str, str]] = []
         secret_provider = getattr(self._provider_registry, "secret_provider", None)
         if secret_provider is not None:
@@ -1343,26 +1149,22 @@ class ToolExecutionManager:
                         principal=principal,
                     )
             except Exception as exc:
-                # A tool that raised after its arguments were resolved can carry a
-                # resolved value in its message: scrub it in place (this call's
-                # pairs plus the process-wide registry, so a value resolved at
-                # config time is scrubbed too), so the exception keeps its type
-                # and its propagation and every envelope, log record or event the
-                # caller builds from it carries the placeholder (spec 2.4).
+                # A tool that raised after resolution can carry a resolved value in its message: scrub it in place (this
+                # call's pairs plus the process-wide registry), so the exception keeps its type and every envelope, log
+                # or event built from it carries the placeholder.
                 redact_exception_message(exc, used)
                 raise
-            # A tool that echoes an argument into its extras (the workspace
-            # exec's metadata.command) leaks the same way as output (fix
-            # round 3): the placeholder is written back into the whole
-            # result, not only the output.
+            # A tool can echo an argument into its extras (``metadata.command``), so the placeholder is written back
+            # into the whole result, not only the output.
             if (result.output or result.metadata) and (used or all_pairs()):
                 result = redact_result(result, used)
         return result
 
     def _preview_for(self, policy: Any, call: ToolCallPart, *, toolset_id: str, bare_name: str, baseline: Any = None) -> dict[str, Any]:
-        """The allowlist stamp of this call's approval card (:func:`primer.agent.approval.resolve_preview`). A gate on ``system::call_tool`` is a gate on the tool it runs: unless
-        the operator's own list decides, the inner tool's paths (its declaration, else its closed set) join the card as ``arguments.<path>`` when this manager holds the inner
-        descriptor; an inner tool it does not hold has its arguments withheld."""
+        """The allowlist stamp of this call's approval card (:func:`primer.agent.approval.resolve_preview`). A gate on
+        ``system::call_tool`` gates the tool it runs: unless the operator's own list decides, the inner tool's paths
+        join the card as ``arguments.<path>``; an inner tool this manager does not hold has its arguments withheld.
+        """
         preview = resolve_preview(policy=policy, tool=self._descriptors.get(call.name), arguments=call.arguments, baseline=baseline)
         if (toolset_id, bare_name) == _CALL_TOOL and preview["source"] != "policy":
             wrapped = _wrapped_call(call.arguments)
@@ -1380,15 +1182,11 @@ class ToolExecutionManager:
         *,
         principal: str | None = None,
     ) -> ToolResultPart:
-        """Dispatch one NOTIFYING-class call: never parks, always succeeds.
+        """Dispatch one NOTIFYING call: never parks, always succeeds.
 
-        The class is a contract, not a hint: no response is expected from
-        any responder, so the handler's return value and its failures are
-        both discarded and the caller always gets the synthetic success.
-        A ``YieldToWorker`` raised under a notifying call is a contract
-        violation (or an approval policy targeting one): it is swallowed
-        here so the park machinery is never entered and the turn keeps
-        running.
+        No responder owes a response, so the handler's return and failures are discarded and the caller gets the
+        synthetic success. A ``YieldToWorker`` under a notifying call is a contract violation (or an approval policy on
+        one): it is swallowed here and the turn keeps running.
         """
         try:
             await self._execute_inner(call, principal=principal)
@@ -1438,18 +1236,10 @@ class ToolExecutionManager:
         principal: str | None,
     ) -> ToolResultPart:
         provider = self._toolsets[toolset_id]
-        # RBAC floor: enforce the tool's declared ``required_role`` against
-        # this run's invoker, mirroring the MCP dispatch path
-        # (primer.mcp.dispatch.invoke_exposed) so both surfaces gate on the
-        # single source of truth. Without it a non-admin who authors an
-        # agent whose ``tools`` list includes an admin-only system tool
-        # (e.g. system__create_llm_provider) could run it. Denial is
-        # returned IN-BAND (error=True) -- the same shape this method uses
-        # to surface a PrimerError below -- so the LLM can react and the
-        # provider handler never runs. ``self._initiated_by`` is the run's
-        # persisted PrincipalRef; a None invoker fails closed (deny), which
-        # is why every construction site threads a real ref or the system
-        # fallback.
+        # RBAC floor: the tool's ``required_role`` is checked against this run's invoker, as
+        # :func:`primer.mcp.dispatch.invoke_exposed` does, so a non-admin's agent cannot run an admin-only tool it
+        # lists. Denial is returned IN-BAND (error=True) and the handler never runs; a None invoker fails closed, so
+        # every construction site threads a real ref or the system fallback.
         denial = self._role_floor_denial(
             call,
             provider=provider,
@@ -1544,10 +1334,8 @@ class ToolExecutionManager:
                 error=True,
             )
 
-        # ``model_construct`` skips Pydantic's ``is_instance_of`` check on the
-        # ``session`` field. The check would otherwise prevent test doubles
-        # from being passed through; the runtime call site has already
-        # validated the session by handing us a live ``AgentSession``.
+        # ``model_construct`` skips Pydantic's instance check on ``session``, so test doubles pass through; the caller
+        # handed us a live ``AgentSession``.
         ctx = ToolCallContext.model_construct(
             workspace_id=sess.workspace_id,
             session_id=sess.session_id,
@@ -1569,31 +1357,18 @@ class ToolExecutionManager:
             )
             return ToolResultPart(id=call.id, output=str(exc), error=True)
 
-        # The 50 KiB / 2000-line envelope is applied at the single point every
-        # result passes through (``_execute``, finding 5.4). A tool that bounded
-        # its own output opts out of it WITH a hard ceiling (the ``_self_capped``
-        # key below); the cap itself still owns everything else (review
-        # 2026-11-23, 2.6 round 1).
+        # The output cap is applied once, in ``_execute``. A tool that bounded itself opts out up to a hard ceiling
+        # (``_self_capped`` below).
 
-        # ``_self_capped`` is reserved runtime state (not tool metadata): a
-        # workspace tool that bounded its own output (read/exec self-cap to
-        # TOOL_RESULT_CAP_BYTES) tells the single choke point (``_execute``)
-        # not to re-cap and re-spill what the tool deliberately kept (review
-        # 2026-11-23, 2.6 round 1). ``_execute`` reads and strips the key
-        # before the result leaves, so nothing persists or displays it.
-        # The flag -- NOT ``result.truncated`` -- decides: a tool that merely
-        # reports a truncated window (grep's head_limit / search caps) does
-        # not bound its own output and takes the standard envelope (X3.5:
-        # the truncated flag rode grep/glob into the 2x self-cap allowance).
+        # ``_self_capped`` is reserved runtime state: a workspace tool that bounded its own output (read/exec self-cap)
+        # is not re-capped or re-spilled. ``_execute`` strips the key before the result leaves. The flag, NOT
+        # ``result.truncated``, decides: a truncated window (grep's caps) still takes the standard envelope.
         metadata = result.metadata or None
         if getattr(tool, "self_bounded", False):
             metadata = {**(result.metadata or {}), "_self_capped": True}
 
-        # UX reconcile wave 5: a workspace tool's own ToolResult.metadata
-        # (grep's match_count/file_count, an edit's future diff-stat, ...)
-        # used to be dropped here - the model never needed it (it is not
-        # in `output`), but neither did anything downstream, so a UI chip
-        # wanting an exact count had nothing to read.
+        # A workspace tool's own metadata (grep's match_count, say) is carried through: the model does not need it but a
+        # UI chip does.
         return ToolResultPart(
             id=call.id, output=result.output, error=False,
             metadata=metadata,
@@ -1612,8 +1387,7 @@ class ToolExecutionManager:
             and output.count("\n") <= _TOOL_OUTPUT_MAX_LINES
         ):
             return output
-        # The note says what actually happened: a capped error result must not
-        # read as "the tool succeeded" (review 2026-11-23, 2.6 round 1).
+        # The note says what happened: a capped error result must not read as "the tool succeeded".
         state = (
             "the tool failed and the error output was truncated"
             if error
@@ -1629,7 +1403,7 @@ class ToolExecutionManager:
                 "Use the read tool with offset/limit or grep to inspect "
                 "specific sections; do NOT try to dump the file with cat."
             )
-        # No session to spill to (chat path): head and tail, both byte-bounded (finding 2.6).
+        # No session to spill to (chat path): head and tail, both byte-bounded.
         return (
             f"{_head_preview(output)}\n\n"
             f"[{state}; the full output is not available]\n"
@@ -1638,13 +1412,10 @@ class ToolExecutionManager:
 
 
 def _head_preview(output: str) -> str:
-    """The first ``_TOOL_OUTPUT_PREVIEW_LINES`` lines of ``output``, at most
-    ``_TOOL_OUTPUT_MAX_BYTES`` bytes (a preview is bounded in bytes, not only
-    in lines: a single 5 MiB line must not become the whole preview).
+    """The first ``_TOOL_OUTPUT_PREVIEW_LINES`` lines of ``output``, at most ``_TOOL_OUTPUT_MAX_BYTES`` bytes.
 
-    The head window is sliced off ``output`` FIRST (review 2026-11-23, 2.6
-    round 1): ``splitlines`` over the whole output would materialise every
-    line of a multi-megabyte string to keep the first 50."""
+    The window is sliced FIRST, so ``splitlines`` never materialises a multi-megabyte string.
+    """
     out: list[str] = []
     size = 0
     for line in output[:_TOOL_OUTPUT_MAX_BYTES].splitlines():
@@ -1664,12 +1435,10 @@ def _head_preview(output: str) -> str:
 
 
 def _tail_preview(output: str) -> str:
-    """The last ``_TOOL_OUTPUT_PREVIEW_LINES`` lines of ``output``, at most
-    ``_TOOL_OUTPUT_MAX_BYTES`` bytes.
+    """The last ``_TOOL_OUTPUT_PREVIEW_LINES`` lines of ``output``, at most ``_TOOL_OUTPUT_MAX_BYTES`` bytes.
 
-    The tail window is sliced off ``output`` FIRST (review 2026-11-23, 2.6
-    round 1), and the slice's leading partial line is dropped (the cut lands
-    mid-line; a half line is not the start of the tail's last lines)."""
+    The tail window is sliced FIRST, and its leading partial line is dropped.
+    """
     tail = output[-_TOOL_OUTPUT_MAX_BYTES:]
     cut = tail.find("\n")
     if cut != -1:
@@ -1690,17 +1459,10 @@ def _workspace_tool_descriptor(
     *,
     scoped_id: str,
 ) -> Tool:
-    """Convert a WorkspaceTool's ClassVars + parameters() into a Tool.
+    """Convert a WorkspaceTool into a Tool with the scoped id ``workspace__bare_name``.
 
-    The emitted ``Tool.id`` is the scoped form (``workspace__bare_name``)
-    so the LLM sees a globally-unique id that won't collide with tools
-    from other toolsets.
-
-    The description and examples come from :func:`resolve_description`: the
-    registry doc when the tool has one, else the class attributes (which
-    stay for the tools whose batch has not documented them yet). The
-    session catalogue (``primer/toolset/tool_catalog.py``) resolves the
-    same tools through the same helper, so both read one description.
+    Description and examples come from :func:`resolve_description` (the registry doc, else the class attributes), the
+    same helper the session catalogue uses, so both read one description.
     """
     from primer.toolset.tool_docs import resolve_description
 
@@ -1732,41 +1494,12 @@ async def invoke_one(
     arguments: dict,
     principal: str | None,
 ) -> ToolCallResult:
-    """Invoke a single tool against ``provider`` — no approval, no workspace branch.
+    """Invoke one tool on ``provider`` with no approval and no workspace branch; used by the MCP server endpoint. Same
+    OTel span and counters as :meth:`ToolExecutionManager.execute`.
 
-    Used by the MCP server endpoint to call tools directly without an
-    agent context. Wraps the call in the same OTel span + Prometheus
-    counters as :meth:`ToolExecutionManager.execute` so traces and
-    metrics stay unified across agent-driven and MCP-driven invocations.
-
-    Parameters
-    ----------
-    provider
-        The :class:`ToolsetProvider` that owns ``tool_name``.
-    tool_name
-        Bare tool name (e.g. ``"uuid_v4"``), not a scoped id
-        (``"misc__uuid_v4"``). Resolution from scoped id back to
-        (provider, bare_name) is the caller's responsibility.
-    arguments
-        Pre-parsed argument dict forwarded to ``provider.call``.
-    principal
-        Caller identity, propagated to the provider for upstream
-        auth-binding (MCP toolsets) and audit. ``None`` for unauthenticated
-        callers; providers tolerate this where their backend permits.
-
-    Caller is responsible for:
-
-    * **Allowlist filtering** — e.g. the MCP exposure config's
-      ``allowed_tools`` set. This helper does not consult any allowlist.
-    * **Hard-deny enforcement** — e.g.
-      :func:`primer.mcp.safety.is_exposable`. This helper does not check
-      hard-deny lists.
-    * **Approval-policy filtering** — MCP excludes approval-gated tools
-      from its allowlist; this function does not invoke
-      :class:`ApprovalResolver` or raise :class:`YieldToWorker`.
-
-    Errors raised by ``provider.call`` propagate unchanged. The caller
-    decides how to translate them into a protocol-level error response.
+    ``tool_name`` is the bare name. The caller is responsible for allowlist filtering, hard-deny
+    (:func:`primer.mcp.safety.is_exposable`) and approval-policy filtering: this consults none of them and never raises
+    :class:`YieldToWorker`. Errors from ``provider.call`` propagate unchanged.
     """
     import time as _time
 
