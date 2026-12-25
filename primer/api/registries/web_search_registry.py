@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from primer.api.registries._invalidation import BusInvalidated
-from primer.api.registries.retirement import RETIRE_IDLE_SECONDS, AdapterRetirement
+from primer.api.registries._per_row import PerRowRegistry
+from primer.api.registries.retirement import RETIRE_IDLE_SECONDS
 from primer.int.coordinator import InvalidationTopic
-from primer.model.except_ import NotFoundError
 from primer.model.web_search import (
     WebSearchProvider,
     WebSearchProviderType,
 )
-from primer.secret.placeholders import resolve_row
-from primer.secret.references import referrer_identity
 from primer.web_search.adapter import WebSearchAdapter
 
 
@@ -29,8 +25,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class WebSearchRegistry(BusInvalidated):
+class WebSearchRegistry(PerRowRegistry[WebSearchAdapter]):
     """Cache + lifecycle for per-row WebSearchAdapter instances."""
+
+    _logger = logger
 
     def __init__(
         self,
@@ -41,90 +39,15 @@ class WebSearchRegistry(BusInvalidated):
         secret_provider: "SecretProvider | None" = None,
         storage_provider: "StorageProvider | None" = None,
     ) -> None:
-        self._retirement = AdapterRetirement(retire_idle_seconds)
-        self._init_invalidation(InvalidationTopic.WEB_SEARCH_PROVIDER)
-        self._storage = storage
-        self._factory = factory or default_web_search_factory
-        self._secret_provider = secret_provider
-        # For the referrer's live user row; None on an unwired install.
-        self._storage_provider = storage_provider
-        self._instances: dict[str, WebSearchAdapter] = {}
-        self._lock = asyncio.Lock()
-        # Bumped by every eviction and flush: a get that read its row before one never caches what it built (GX-4).
-        self._generation = 0
+        super().__init__(
+            topic=InvalidationTopic.WEB_SEARCH_PROVIDER, label="web search", storage=storage,
+            factory=factory or default_web_search_factory, retire_idle_seconds=retire_idle_seconds,
+            secret_provider=secret_provider, storage_provider=storage_provider,
+        )
 
     async def get(self, provider_id: str) -> WebSearchAdapter:
-        """The row's live adapter, cached per id; built outside the lock, and the loser of a same-id race is closed."""
-        # Fast path: cache hit under the lock.
-        async with self._lock:
-            cached = self._instances.get(provider_id)
-            if cached is not None:
-                return cached
-
-        # Slow path: storage + construct OUTSIDE the lock.
-        generation = self._generation
-        row = await self._storage.get(provider_id)
-        if row is None:
-            raise NotFoundError(
-                f"web search provider {provider_id!r} does not exist"
-            )
-        # The api_key may hold ${secret:NAME}; the build is the one moment the value is known.
-        row = await resolve_row(
-            row, self._secret_provider,
-            identity=await referrer_identity(row, self._storage_provider, site=f"web search provider {provider_id!r}"),
-            site=f"web search provider {provider_id!r}",
-        )
-        candidate = self._retirement.track(self._factory(row))
-
-        # Insert under the lock with a re-check.
-        async with self._lock:
-            winner = self._instances.get(provider_id)
-            if winner is None:
-                if self._generation == generation:
-                    self._instances[provider_id] = candidate
-                else:
-                    self._retirement.retire(candidate)  # built from a row read before an eviction: for this caller only
-                return candidate
-
-        # Race-loser path: close our candidate, return the winner.
-        try:
-            await candidate.aclose()
-        except Exception as exc:  # noqa: BLE001 — non-fatal
-            logger.warning(
-                "WebSearchRegistry: race-loser aclose failed: %s", exc,
-            )
-        return winner
-
-    async def _invalidate_local(self, provider_id: str) -> None:
-        """Drop the cached instance for one id (this process); retire it."""
-        async with self._lock:
-            self._generation += 1
-            inst = self._instances.pop(provider_id, None)
-        if inst is not None:
-            self._retirement.retire(inst)         # closed once its in-flight calls are done (GX-1)
-
-    def _flush_local(self) -> None:
-        """A bus reconnect may have dropped evictions: retire every cached adapter (in-flight calls finish), so the next get rebuilds."""
-        self._generation += 1
-        instances, self._instances = list(self._instances.values()), {}
-        for inst in instances:
-            self._retirement.retire(inst)
-
-    async def aclose(self) -> None:
-        """Unsubscribe, then drop + aclose every cached instance."""
-        await self._unbind_invalidation_bus()
-        async with self._lock:
-            instances = list(self._instances.values())
-            self._instances.clear()
-        for inst in instances:
-            try:
-                await inst.aclose()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "WebSearchRegistry.aclose: instance close failed: %s",
-                    exc,
-                )
-        await self._retirement.close_all()
+        """The row's live adapter, cached per id."""
+        return await self._get(provider_id)
 
 
 def default_web_search_factory(
