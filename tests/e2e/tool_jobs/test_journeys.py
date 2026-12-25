@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import signal
-import time
+import threading
 import uuid
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -48,22 +47,6 @@ from tests.e2e.tool_jobs.harness import (
 )
 
 
-@pytest.fixture
-def request_times(mock_llm) -> Iterator[dict[str, float]]:
-    """When the scripted model was first asked, by model name."""
-    registry, _ = mock_llm
-    times: dict[str, float] = {}
-    resolve = registry.resolve
-
-    def timed(request: dict) -> Rule:
-        times.setdefault(request.get("model", ""), time.monotonic())
-        return resolve(request)
-
-    registry.resolve = timed
-    yield times
-    del registry.resolve
-
-
 async def _start(
     api: httpx.AsyncClient, mock_llm, tmp_path: Path, *, suffix: str, calls: list[ToolEmit], tools: list[str], done: str,
 ) -> tuple[str, str]:
@@ -87,15 +70,16 @@ def _slow_round(read_id: str, write_id: str, marker: Path, seconds: float) -> li
     ]
 
 
-async def test_two_agents_in_one_message_run_at_the_same_time(api, mock_llm, request_times, tmp_path: Path) -> None:
+async def test_two_agents_in_one_message_run_at_the_same_time(api, mock_llm, tmp_path: Path) -> None:
     registry, base_url = mock_llm
     s = uuid.uuid4().hex[:8]
+    # Neither agent's answer can end before the other has been asked: run one after the other, the first one's breaks.
+    both_asked = threading.Barrier(2, timeout=60)
     children = {}
     for name, word in (("a", "alpha"), ("b", "bravo")):
         children[name] = await make_scripted_agent(
             api, registry, base_url, suffix=f"child-{name}-{s}", scenario=f"scripted:tool-jobs-child-{name}-{s}",
-            # eight words, half a second apart: each answer streams for at least four seconds
-            rules=[Rule(emit_text=" ".join([word] * 8), text_chunk_words=1, chunk_delay_s=0.5)],
+            rules=[Rule(emit_text=word, ends_together=both_asked)],
         )
     calls = [
         ToolEmit("system__invoke_agent", {"agent_id": child["agent_id"], "prompt": "go"}, f"call_{name}")
@@ -106,8 +90,6 @@ async def test_two_agents_in_one_message_run_at_the_same_time(api, mock_llm, req
     )
     await wait_for_text(api, session_id, f"both-back-{s}")
 
-    first, second = (request_times[child["model"]] for child in children.values())
-    assert abs(first - second) < 3.0, "the second agent only started after the first had answered"
     results = tool_results(registry, model)
     assert "alpha" in results["call_a"] and "bravo" in results["call_b"], results
 

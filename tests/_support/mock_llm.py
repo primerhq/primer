@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -81,6 +82,9 @@ class Rule:
     # Mutually exclusive with ``emit_tool``. See :class:`ToolEmit` and :data:`ToolChunking`.
     emit_tools: list[ToolEmit] | None = None
     emit_tools_chunking: ToolChunking = "per_call"
+    # A text answer ends only once every answer that shares this barrier has been asked for; past the barrier's timeout
+    # the stream breaks. It proves that requests overlap without comparing clocks.
+    ends_together: threading.Barrier | None = None
 
     def __post_init__(self) -> None:
         if self.emit_tools is None:
@@ -321,6 +325,8 @@ def build_app(registry: ScriptRegistry) -> Starlette:
                     yield _chunk(model, {"content": piece})
                     if rule.chunk_delay_s and i + step < len(words):
                         await asyncio.sleep(rule.chunk_delay_s)
+                if rule.ends_together is not None:
+                    await asyncio.to_thread(rule.ends_together.wait)
                 if rule.fail_mid_stream:
                     payload = {"error": {"message": rule.fail_mid_stream, "type": "server_error", "code": "server_error"}}
                     yield f"data: {json.dumps(payload)}\n\n"
