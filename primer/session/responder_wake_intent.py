@@ -1,7 +1,7 @@
 """Responder intent construction and atomic arm/log/promote helpers.
 
-Public callers cannot manufacture authority. S4.5B lets the authenticated REST
-route create :class:`TrustedResponderInput`; every other path remains ineligible.
+Public callers cannot manufacture authority. Only the authenticated REST route creates a :class:`TrustedResponderInput`;
+every other path is ineligible.
 """
 
 from __future__ import annotations

@@ -44,7 +44,7 @@ async def delete_session_rows(
                 "delete_session: session-slot cleanup failed (row still removed)",
                 extra={"session_id": session_id, "workspace_id": workspace_id, "exception": type(exc).__name__, "error": str(exc)},
             )
-    # The thread mappings that pointed here: a leaked mapping would steer a session that no longer exists (S6 section 9).
+    # The thread mappings that pointed here: a leaked mapping would steer a session that no longer exists.
     try:
         from primer.channel.correlation import CorrelationStore
 
@@ -67,8 +67,8 @@ async def delete_session_rows(
         pass
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: canvas cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
-    # The session's waits go with the row (non-blocking waits, Task 3): every caller ends up here (the DELETE route, a workspace
-    # destroy, the retention sweep), so a gone session leaves no wait the sweeper would retry on.
+    # The session's waits go with the row: every caller ends up here (the DELETE route, a workspace destroy, the
+    # retention sweep), so a gone session leaves no wait the sweeper would retry on.
     try:
         from primer.model.session_wait import SessionWait
         from primer.session.waits import list_waits

@@ -1,30 +1,29 @@
 """Which tool_wait batches a park references: the one membership test over a ``parked_state`` blob.
 
-Phase 3 stage 7a (plan 3.3, the lead's ruling C1). :func:`batches_referenced_by_park` is THE answer to "which
-batches does this park hold, and which task ids are in them": the executor liveness check, wake hook, resolver,
-strict terminal-wake reconciler and timeout step all build on this contract.
-The modules that read the blob's batch keys themselves on main are a frozen allowlist in a hygiene test
-(``tests/session/test_tool_wait_batch_readers.py``) that fails any new reader; later PRs shrink the list as they
-move those readers here.
+:func:`batches_referenced_by_park` is THE answer to "which batches does this park hold, and which task ids are in them":
+the executor liveness check, wake hook, resolver, strict terminal-wake reconciler and timeout step all build on this
+contract. The modules that read the blob's batch keys themselves on main are a frozen allowlist in a hygiene test
+(``tests/session/test_tool_wait_batch_readers.py``) that fails any new reader; later PRs shrink the list as they move
+those readers here.
 
 A BATCH is one group of tool-call tasks parked together:
 
-* a graph park holds one batch per node, as the entries of ``graph_checkpoint['pending_tool_waits']``. That is true
-  of the classic ``ParkedState`` blob of a MIXED park (a human gate beside the batches; it has no top-level
-  ``kind``) and of the pure tool_wait blob's own ``graph_checkpoint``. An entry stores ``outstanding_task_ids`` and
+* a graph park holds one batch per node, as the entries of ``graph_checkpoint['pending_tool_waits']``. That is true of
+  the classic ``ParkedState`` blob of a MIXED park (a human gate beside the batches; it has no top-level ``kind``) and
+  of the pure tool_wait blob's own ``graph_checkpoint``. An entry stores ``outstanding_task_ids`` and
   ``notifying_results`` (``[id, result]`` pairs, the id first).
-* the agent surface holds ONE batch: the top-level ``outstanding_task_ids`` / ``notifying_task_ids`` of a tool_wait
-  blob (``kind == "tool_wait"``) that has NO ``graph_checkpoint``.
+* the agent surface holds ONE batch: the top-level ``outstanding_task_ids`` / ``notifying_task_ids`` of a tool_wait blob
+  (``kind == "tool_wait"``) that has NO ``graph_checkpoint``.
 
-A pure graph tool_wait blob ALSO carries top-level lists, flattened across its nodes (``ToolWaitPark`` is flattened
-by the graph executor). Whenever a ``graph_checkpoint`` is present they are a projection of its entries, not a batch,
-and are ignored: read as one, "the batch's first id" would give one node's key to every node's tasks.
+A pure graph tool_wait blob ALSO carries top-level lists, flattened across its nodes (``ToolWaitPark`` is flattened by
+the graph executor). Whenever a ``graph_checkpoint`` is present they are a projection of its entries, not a batch, and
+are ignored: read as one, "the batch's first id" would give one node's key to every node's tasks.
 
 The key of a batch is its first STORED id, ``outstanding[0]``, else ``notifying[0]``, exactly as the blob holds it
-(session-qualified since S1b, bare in a park written before that). The helper is pure and parser-free: it never
-splits an id (the membership question needs no session id), so a caller that wants a wake key derives it from the
-key it got here. It never raises on a malformed blob: a value of the wrong type contributes nothing, so a broken
-entry hides neither its well-formed siblings nor the rest of the park.
+(session-qualified since S1b, bare in a park written before that). The helper is pure and parser-free: it never splits
+an id (the membership question needs no session id), so a caller that wants a wake key derives it from the key it got
+here. It never raises on a malformed blob: a value of the wrong type contributes nothing, so a broken entry hides
+neither its well-formed siblings nor the rest of the park.
 """
 
 from __future__ import annotations

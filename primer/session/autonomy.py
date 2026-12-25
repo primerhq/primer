@@ -1,9 +1,6 @@
-"""Derive whether a session is autonomous (self-driving) or interactive.
-
-Autonomous sessions (graphs, agent loops) get Pause/Cancel controls and END
-after a clean turn; interactive sessions (agents awaiting a human) get
-Stop/End and STAY ALIVE after a clean turn so the user can keep chatting.
-See docs/superpowers/reqs/studio-agents-interact.md §4.4 / §8.1.
+"""Derive whether a session is autonomous (self-driving) or interactive. Autonomous sessions (graphs, agent loops) get
+Pause/Cancel controls and END after a clean turn; interactive sessions (agents awaiting a human) get Stop/End and STAY
+ALIVE after a clean turn so the user can keep chatting.
 """
 
 from __future__ import annotations

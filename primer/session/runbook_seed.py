@@ -1,14 +1,8 @@
-"""Resolving the runbook a session is seeded with (base_runbook at create).
-
-The create names a page under ``runbooks/`` in the system wiki by slug
-path, and the server reads it: the page's stored text becomes the
-session's base prompt, copied verbatim, without the model ever seeing
-or altering the page. Only pages under ``runbooks/`` may seed a session
-(any other path, including ``..`` hops and their encoded forms, is a
-ValidationError, a 422 at the API surface); a well-formed path with no
-stored page is a NotFoundError, a 404. The row records the page with
-the content hash of the wiki build that held it, and the stored text
-outlives any later rename or removal of the page.
+"""Resolving the runbook a session is seeded with (base_runbook at create): the named page's stored text becomes the
+session's base prompt, copied verbatim, without the model ever seeing or altering the page. Only pages under
+``runbooks/`` may seed a session (any other path, including ``..`` hops and their encoded forms, is a ValidationError, a
+422); a well-formed path with no stored page is a NotFoundError, a 404. The row records the page with the content hash
+of the wiki build that held it, and the stored text outlives any later rename or removal of the page.
 """
 
 from __future__ import annotations
@@ -43,14 +37,10 @@ def _normalize_runbook_path(path: str) -> str:
 async def resolve_base_runbook(
     storage_provider: Any, path: str,
 ) -> tuple[str, BaseRunbookRef]:
-    """The page text and the reference a seeded session stores.
-
-    Reads the runbook page with the tree read ``wiki_read`` uses (the
-    system collection through :class:`DocumentTreeService`) and pairs its
-    stored body, verbatim, with a :class:`BaseRunbookRef` carrying the
-    page path and the content hash of the stored wiki stamp (None when no
-    build has written one yet). A path that is not a page under
-    ``runbooks/`` raises :class:`ValidationError`; a well-formed path
+    """The page text and the reference a seeded session stores. Reads the runbook page with the tree read ``wiki_read``
+    uses (the system collection through :class:`DocumentTreeService`) and pairs its stored body, verbatim, with a
+    :class:`BaseRunbookRef` carrying the page path and the content hash of the stored wiki stamp (None when no build has
+    written one yet). A path that is not a page under ``runbooks/`` raises :class:`ValidationError`; a well-formed path
     without a stored page raises :class:`NotFoundError`.
     """
     normalized = _normalize_runbook_path(path)
