@@ -294,7 +294,7 @@ def test_an_ollama_error_that_is_a_decoded_json_object_keeps_its_text():
     assert isinstance(err, ServerError) and err.message.endswith("(HTTP 500): the model crashed"), err.message
 
 
-# ---- round 2 of the review of PR 619: the key floors, Basic auth, the walk bounds, control characters, the fallback log ----------------------------
+# ---- the key floors, Basic auth, the walk bounds, control characters, the fallback log ----------------------------
 
 KEYLESS_PLACEHOLDERS = ("EMPTY", "none", "dummy", "ollama", "lm-studio", "no-key-required", "not-needed", "sk-no-key-required")
 
@@ -454,7 +454,7 @@ def test_an_ollama_connection_error_raised_from_none_carries_its_own_text_not_th
     assert err.message.endswith("(ConnectionError): Failed to connect to Ollama. Please check that Ollama is running."), err.message
 
 
-# ---- round 3 of the review of PR 619: the scan limit, the exact Basic rule, escapes, unconfigured Basic credentials ----------------------------
+# ---- the scan limit, the exact Basic rule, escapes, unconfigured Basic credentials ----------------------------
 
 
 def _b64(text: str) -> str:
@@ -529,7 +529,7 @@ async def test_words_after_basic_that_do_not_decode_to_a_credential_are_left_alo
         assert err.message.endswith(sentence), err.message
 
 
-# ---- follow-up of the review of PR 619: repr escapes, secrets with whitespace, a lazy collapse, the ':' guard ------------------------------------
+# ---- repr escapes, secrets with whitespace, a lazy collapse, the ':' guard ------------------------------------
 
 
 @pytest.mark.parametrize("escape", ["\\n", "\\t", "\\r", "\\x1b", "\\x00"])

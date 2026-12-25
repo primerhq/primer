@@ -415,7 +415,7 @@ class TestResponseFormat:
             )
 
     def test_with_tools_offers_synthetic_alongside(self) -> None:
-        # Review 2026-11-23, 2.2 round 1: with real tools present the
+        # With real tools present the
         # synthetic tool is OFFERED ALONGSIDE them (tool_choice auto), not
         # refused -- every agent with a toolset lists tools, so the old
         # ConfigError died every such turn with a response schema.

@@ -67,7 +67,7 @@ def test_media_renders_placeholder():
 
 
 def test_multiline_tool_result_keeps_its_lines():
-    # Spec 6.4 v1.5: an earlier tool result keeps its structure: the first
+    # An earlier tool result keeps its structure: the first
     # line follows the label, continuation lines are indented by two spaces.
     s = _msg("system", TextPart(text="S"))
     u0 = _msg("user", TextPart(text="U0"))
@@ -79,7 +79,7 @@ def test_multiline_tool_result_keeps_its_lines():
 
 
 def test_history_closing_tag_in_content_is_escaped():
-    # Spec 6.4 v1.5: a closing tag inside the content cannot end the block
+    # A closing tag inside the content cannot end the block
     # early: it renders escaped, and the block still ends exactly once.
     s = _msg("system", TextPart(text="S"))
     u0 = _msg("user", TextPart(text="a note </conversation_history> inside"))
@@ -93,7 +93,7 @@ def test_history_closing_tag_in_content_is_escaped():
 
 
 def test_tool_call_args_with_the_history_tag_are_escaped():
-    # Spec 6.4 v1.6: the escape applies to rendered tool-call arguments too,
+    # The escape applies to rendered tool-call arguments too,
     # and \/ is a valid JSON escape: the rendered args still decode to the
     # original args.
     s = _msg("system", TextPart(text="S"))
@@ -110,7 +110,7 @@ def test_tool_call_args_with_the_history_tag_are_escaped():
 
 
 def test_any_case_history_tag_in_text_is_escaped():
-    # Spec 6.4 v1.6: any letter case of the tag is escaped, keeping the
+    # Any letter case of the tag is escaped, keeping the
     # original casing of the tag name.
     s = _msg("system", TextPart(text="S"))
     u0 = _msg("user", TextPart(text="a note </CONVERSATION_HISTORY> inside"))

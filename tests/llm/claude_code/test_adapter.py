@@ -1,4 +1,4 @@
-"""ClaudeCodeLLM: drive the operator's claude CLI as an LLM provider (the claude_code plan, task 7).
+"""ClaudeCodeLLM: drive the operator's claude CLI as an LLM provider.
 
 One fresh CLI process per model step. The stream tests run against the
 fake_claude double, with the FAKE_CLAUDE_* names passed through the
@@ -282,7 +282,7 @@ async def test_a_stdout_line_longer_than_64k_streams_cleanly(fake_claude, tmp_pa
 
 
 async def test_structured_output_comes_from_the_result_line_as_one_text_delta(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.4: the validated answer is the result line's structured_output,
+    """The validated answer is the result line's structured_output,
     emitted as ONE TextDelta followed by Done(stop); the attempt's own input is
     never streamed (it is unvalidated and may have been retried)."""
     _stream_env(monkeypatch, tmp_path, "structured_output")
@@ -301,7 +301,7 @@ async def test_structured_output_comes_from_the_result_line_as_one_text_delta(fa
 
 
 async def test_structured_output_retry_emits_only_the_result_value(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.4: the first attempt's input is invalid, the CLI makes the model
+    """The first attempt's input is invalid, the CLI makes the model
     retry; only the result line's structured_value is emitted -- never the first
     attempt's input, and the held Done is emitted once, at the result."""
     _stream_env(monkeypatch, tmp_path, "structured_output_retry")
@@ -322,7 +322,7 @@ async def test_structured_output_retry_emits_only_the_result_value(fake_claude, 
 
 
 async def test_structured_output_failure_never_emits_an_answer(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.4: a failing result (retries exhausted) is an error, not an
+    """A failing result (retries exhausted) is an error, not an
     answer: the held Done is dropped, nothing is emitted after the fatal Error."""
     fixture = tmp_path / "structured_failed.ndjson"
     fixture.write_text(
@@ -381,7 +381,7 @@ async def test_pre_event_failing_result_is_scrubbed_and_raised(fake_claude, tmp_
 
 
 async def test_pre_event_overflow_raises_a_bad_request_with_the_cli_text(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.6 v1.6: a result the CLI rejects as too long, BEFORE any event,
+    """A result the CLI rejects as too long, BEFORE any event,
     is a BadRequestError that keeps the CLI text (through describe_failure,
     which keeps it for this class and caps its length), so is_context_overflow
     (and the reactive compaction) recognise it."""
@@ -416,7 +416,7 @@ async def test_pre_event_overflow_raises_a_bad_request_with_the_cli_text(fake_cl
 
 
 async def test_mid_stream_overflow_yields_a_fatal_bad_request(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.6 v1.5: the same too-long result AFTER the first event is a fatal
+    """The same too-long result AFTER the first event is a fatal
     yielded Error with code bad_request (never raised), and
     is_context_overflow_error recognises it for the agent loop."""
     fixture = tmp_path / "overflow_mid.ndjson"
@@ -441,7 +441,7 @@ async def test_mid_stream_overflow_yields_a_fatal_bad_request(fake_claude, tmp_p
 
 
 async def test_disabled_command_reply_is_a_normal_answer(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.6: a user message that is a known command name gets the
+    """A user message that is a known command name gets the
     CLI's "isn't available" reply, VERIFIED on the real CLI 2.1.322: the
     synthetic assistant line is NOT translated (that would double the text),
     and the successful result line that arrives before any Done answers with
@@ -457,7 +457,7 @@ async def test_disabled_command_reply_is_a_normal_answer(fake_claude, tmp_path, 
 
 
 async def test_result_without_value_and_no_text_yields_no_answer(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.5: a successful result line WITHOUT structured_output and with
+    """A successful result line WITHOUT structured_output and with
     no buffered text yields no answer (the held Done is emitted, nothing before
     it) -- it is not an error, because the result line came."""
     fixture = tmp_path / "structured_no_value.ndjson"
@@ -488,7 +488,7 @@ async def test_result_without_value_and_no_text_yields_no_answer(fake_claude, tm
 
 
 async def test_events_after_done_are_dropped(tmp_path):
-    """Once a Done that is not held is yielded, the step ends at once (spec 6.2
+    """Once a Done that is not held is yielded, the step ends at once (
     step 9 v1.5): the CLI is killed, and a second message the CLI would have
     generated is never read. Nothing after the Done is streamed."""
     fixture = tmp_path / "two_messages_no_result.ndjson"
@@ -518,7 +518,7 @@ async def test_events_after_done_are_dropped(tmp_path):
 
 
 async def test_done_without_response_format_ends_the_step_promptly(tmp_path):
-    """Spec 6.2 step 9 v1.5: a Done that is not held (no response_format) ends
+    """A Done that is not held (no response_format) ends
     the step at once -- the CLI is killed, never left running to spend plan or
     block on a bridge-held call. The measured shape: a complete tool block, then
     a max_tokens stop, then a CLI that waits for the tool result it never gets."""
@@ -554,7 +554,7 @@ async def test_done_without_response_format_ends_the_step_promptly(tmp_path):
 
 
 async def test_done_after_a_primer_tool_call_ends_the_step_promptly(tmp_path):
-    """Spec 6.2 step 9 v1.6: a response_format step that has emitted a primer
+    """A response_format step that has emitted a primer
     tool call must NOT wait for the result line (the bridge holds the call, so
     the CLI never writes one): the message's Done ends the step at once
     whatever its stop reason (here max_tokens after a complete tool block),
@@ -597,7 +597,7 @@ async def test_done_after_a_primer_tool_call_ends_the_step_promptly(tmp_path):
 
 
 async def test_held_done_from_a_rejected_message_does_not_block_the_early_exit(tmp_path):
-    """Spec 6.2 step 9 v1.6: a Done held from an earlier message (StructuredOutput
+    """A Done held from an earlier message (StructuredOutput
     call alone, rejected by the CLI and retried) must not block the early exit
     once a later message emits a primer tool call: the next Done ends the step
     at once whatever its stop reason, so exactly one Done is ever yielded and
@@ -656,7 +656,7 @@ async def test_held_done_from_a_rejected_message_does_not_block_the_early_exit(t
 
 
 async def test_cli_messaging_socket_is_removed_after_the_kill(tmp_path):
-    """Spec 6.8 v1.6: after the kill, the CLI's messaging socket (named in its
+    """After the kill, the CLI's messaging socket (named in its
     init line) is unlinked -- only when its NORMALISED path is under
     /tmp/cc-socks/; a socket anywhere else (including a `..` that escapes the
     directory) is left alone."""
@@ -760,7 +760,7 @@ async def test_oversize_stdout_line_is_classified_not_raw(tmp_path, monkeypatch)
 async def test_stall_timeout_after_done_ends_the_stream_silently(tmp_path):
     """A stall or total timeout while waiting for the result line AFTER Done was
     yielded must be a log plus return, never an Error after the terminal event.
-    (Since spec 6.2 step 9 v1.5 the step breaks and kills at a non-held Done, so
+    (The step breaks and kills at a non-held Done, so
     the stall is never observed here: the stream still must end at Done, quietly.)"""
     import time
 
@@ -858,7 +858,7 @@ async def test_missing_binary_raises_config_error():
 
 
 async def test_spawn_failure_is_a_classified_provider_error(tmp_path):
-    """Spec 6.6 v1.5: an OSError at spawn (a shebang whose interpreter does not
+    """An OSError at spawn (a shebang whose interpreter does not
     exist: the file passes the binary pre-check, exec fails with ENOENT/
     ENOEXEC) is a classified ProviderError, never a raw OSError."""
     script = tmp_path / "bad-claude"
@@ -874,7 +874,7 @@ async def test_spawn_failure_is_a_classified_provider_error(tmp_path):
 
 
 async def test_bridge_not_connected_is_a_retryable_error(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.6 v1.5: tools were registered but the CLI's init line does not
+    """Tools were registered but the CLI's init line does not
     report the bridge (p) as connected: the model would run without its tools,
     so the step fails with a RETRYABLE error (the worker backs off and
     re-enqueues the session)."""
@@ -920,7 +920,7 @@ async def test_effort_and_json_schema_flags(fake_claude, tmp_path, monkeypatch):
 
 
 async def test_structured_result_without_value_uses_the_buffered_text(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.5: a successful result line WITHOUT structured_output falls
+    """A successful result line WITHOUT structured_output falls
     back to the buffered text: the answer is the streamed text as ONE TextDelta."""
     fixture = tmp_path / "structured_prose.ndjson"
     fixture.write_text(
@@ -950,7 +950,7 @@ async def test_structured_result_without_value_uses_the_buffered_text(fake_claud
 
 
 async def test_prose_then_structured_call_emits_only_the_result_value(fake_claude, tmp_path, monkeypatch):
-    """Spec 6.7 v1.5 (problem a): the model streams prose and ends end_turn
+    """The model streams prose and ends end_turn
     BEFORE calling StructuredOutput. The first message's Done is held too (with
     response_format set, every Done is held) and the prose is buffered, never
     streamed; the answer is the result's structured_output and only that."""
@@ -989,7 +989,7 @@ async def test_prose_then_structured_call_emits_only_the_result_value(fake_claud
 
 
 async def test_cli_exit_after_held_done_without_result_line_is_cli_failed(tmp_path):
-    """Spec 6.7 v1.5 (problem b): a CLI that exits after a held Done with no
+    """A CLI that exits after a held Done with no
     result line and no answer (no buffered text, no structured_output) is an
     error, not an empty Done(stop)."""
     fixture = tmp_path / "structured_no_result.ndjson"
@@ -1020,7 +1020,7 @@ async def test_cli_exit_after_held_done_without_result_line_is_cli_failed(tmp_pa
 
 
 async def test_cli_exit_after_held_done_emits_the_buffered_text(tmp_path):
-    """Spec 6.7 v1.5: a CLI that exits after a held Done with no result line but
+    """A CLI that exits after a held Done with no result line but
     WITH buffered text: the buffered text is the answer (one TextDelta + the
     held Done), not an error."""
     fixture = tmp_path / "prose_no_result.ndjson"

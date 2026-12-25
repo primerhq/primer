@@ -1,31 +1,14 @@
-"""Review 2026-11-23 finding 2.2: structured output on the Anthropic adapter must
-work with no tools.
+"""Structured output on the Anthropic adapter must work with no tools.
 
-Three surfaces used to fail:
+The agent loop sent ``tool_choice="auto"`` even with no tools, and the adapter's
+response_format emulation raised ConfigError for any non-None tool_choice, so
+every agent/graph turn with a response schema died. The emulated answer arrived
+as a ``structured_output`` TOOL CALL, so ``judge_structured`` saw no answer.
 
-* the agent loop sent ``tool_choice="auto"`` even with no tools, and the
-  adapter's response_format emulation raised ConfigError for any non-None
-  tool_choice, so every agent/graph turn with a response schema died;
-* the emulated answer arrived as a ``structured_output`` TOOL CALL, so
-  ``judge_structured`` (which keeps only TextDelta) saw no answer: the
-  approval judge always failed closed to "required", and memory merge
-  confirms silently returned None.
-
-The fix is both sides: the loop sends no tool_choice when there are no
-tools, and the adapter streams the emulated answer out as TEXT (the
-synthetic block is registered as a text kind, its input JSON becomes
-TextDelta, and a ``tool_use`` stop reason with no real tool block maps
-to ``stop``). These tests drive the REAL paths: the agent loop with the
-real adapter and a fake SDK client (tools empty, response_format set),
-the approval judge (``_dispatch_llm_judge``), and the memory merge
-confirm (``curate._confirm``).
-
-Round 1 (review 2026-11-23, 2.2 round 1): with REAL tools present the
-synthetic tool is OFFERED ALONGSIDE them (tool_choice auto) instead of
-raising ConfigError, so a tool-using agent with a response schema works;
-and a caller's REAL tool named "structured_output" without
-response_format is never swallowed into text (the text path is keyed on
-the emulation flag, not the tool name).
+The fix is both sides: the loop sends no tool_choice when there are no tools,
+and the adapter streams the emulated answer out as TEXT. These tests drive the
+REAL paths: the agent loop with the real adapter and a fake SDK client, the
+approval judge (``_dispatch_llm_judge``), and the memory merge confirm.
 """
 
 from __future__ import annotations

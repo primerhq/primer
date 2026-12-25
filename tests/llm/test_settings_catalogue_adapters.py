@@ -1,7 +1,7 @@
-"""Adapters send exactly what their wire's catalogue names (PMS Task 2).
+"""Adapters send exactly what their wire's catalogue names.
 
 Spec: docs/superpowers/specs/2026-11-26-profile-model-settings-design.md,
-sections 3 and 5. Task 1's catalogue names the accepted keys per wire; this
+The catalogue names the accepted keys per wire; this
 pins that every adapter accepts exactly those keys (dropping the rest with a
 WARNING that names them) and places each key on the wire where its
 setting's wire_path says (SDK keyword vs extra_body vs options vs the

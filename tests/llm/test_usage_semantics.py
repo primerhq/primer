@@ -1,19 +1,12 @@
 """What ``Usage.input_tokens`` means, per provider kind, pinned from payloads.
 
 ``Usage.input_tokens`` is documented as the WHOLE prompt the provider processed,
-cached tokens included, and ``cached_input_tokens`` as a subset of it. A consumer
-that reads the provider's own usage as the size of the prompt (the live compaction
-trigger will) is only right where an adapter honours that. These tests pin each
-adapter's mapping from a payload shaped like the vendor's documentation, so a
-semantic change in an adapter fails here instead of quietly shifting every
-decision made from usage.
+cached tokens included, and ``cached_input_tokens`` as a subset of it. These
+tests pin each adapter's mapping from a payload shaped like the vendor's
+documentation, so a semantic change in an adapter fails here.
 
-Sources (fetched 2026-10-04): Anthropic prompt-caching docs ("total_input_tokens =
-cache_read_input_tokens + cache_creation_input_tokens + input_tokens"; the API's
-``input_tokens`` EXCLUDES cached tokens); Gemini ``UsageMetadata`` ("promptTokenCount
-... is still the total effective prompt size, including the cached content"); the
-OpenAI usage objects (``prompt_tokens`` / ``input_tokens`` include cached tokens, with
-``cached_tokens`` a subset). NOT VERIFIED against live servers: OpenRouter, LM Studio,
+Sources: Anthropic prompt-caching docs; Gemini ``UsageMetadata``; the OpenAI
+usage objects. NOT VERIFIED against live servers: OpenRouter, LM Studio,
 llama.cpp, vLLM (all through the OpenChat mapping) and Ollama.
 """
 

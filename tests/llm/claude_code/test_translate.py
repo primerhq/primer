@@ -167,7 +167,7 @@ def test_feed_failing_result_emits_fatal_error():
 
 
 def test_failing_result_overflow_keeps_the_cli_text_as_bad_request():
-    # Spec 6.6 v1.5: a too-long prompt is bad_request (not
+    # A too-long prompt is bad_request (not
     # claude_code_result_error), keeping the CLI text, so primer's
     # context-overflow handling recognises it on both channels.
     t = StreamTranslator(unalias=UNALIAS)
@@ -214,13 +214,13 @@ def test_unrelated_failing_text_is_not_rate_limit():
     assert t.error_for_result({"type": "result", "is_error": True, "result": "Something exploded"}) is None
 
 
-# --- The CLI's internal StructuredOutput tool (spec 6.7 v1.4) ---
+# --- The CLI's internal StructuredOutput tool ---
 
 def test_structured_output_is_held_not_emitted_at_block_stop():
     # The fixture is the real-CLI shape: init lists tools ["StructuredOutput"],
     # the model calls it, the CLI answers it itself, the message ends with
     # stop_reason tool_use and the result line carries structured_output.
-    # Spec 6.7 v1.5: the CLI validates the input and retries on mismatch, so the
+    # The CLI validates the input and retries on mismatch, so the
     # ANSWER is the result line's structured_output -- the translator emits NO
     # text at all; the structured-only message's Done is still produced (stop,
     # raw tool_use, no kill) for the adapter to hold until the result line.
@@ -258,7 +258,7 @@ def test_structured_output_with_truncated_input_emits_nothing():
 
 
 def test_structured_output_retry_holds_every_done():
-    # Spec 6.7 v1.5: the first attempt's input does not match the schema; the CLI
+    # The first attempt's input does not match the schema; the CLI
     # makes the model retry. Every Done is held (for the adapter to wait for the
     # result line), no kill, no text; the adapter takes the result line's
     # structured_output as the answer.

@@ -1,33 +1,20 @@
-"""Shared claude CLI test double (the claude_code plan, task 2).
+"""Shared claude CLI test double.
 
 A stand-in for the operator's ``claude`` binary. The :func:`fake_claude` fixture
 wraps this file in a ``#!/bin/sh`` executor; tests point ``binary_path`` at the
-wrapper. Later claude_code tasks reuse the same double.
+wrapper.
 
 The surfaces it speaks:
 
-- ``--version`` -> prints ``$FAKE_CLAUDE_VERSION`` (default ``2.1.322``) shaped
-  like the real CLI's line;
-- ``auth status`` -> prints the real CLI's JSON shape (``loggedIn``,
-  ``authMethod``, ``email``, ``orgId``, ``orgName``). ``loggedIn`` comes from
-  ``FAKE_CLAUDE_LOGGED_IN`` (``1``/``0``, default ``1``). The account fields are
-  FAKE values that must never leak into primer's responses;
+- ``--version`` -> prints ``$FAKE_CLAUDE_VERSION`` (default ``2.1.322``);
+- ``auth status`` -> prints the real CLI's JSON shape. ``loggedIn`` comes from
+  ``FAKE_CLAUDE_LOGGED_IN`` (``1``/``0``, default ``1``);
 - anything else (the provider's stream call) -> drains stdin, then prints the
   NDJSON file named by ``FAKE_CLAUDE_FIXTURE``. With ``FAKE_CLAUDE_DELAY`` set
-  (float seconds) it sleeps that long BEFORE each printed fixture line, so a
-  test can stop the stream mid-way and watch the cleanup. With
-  ``FAKE_CLAUDE_FIXTURE_SEQ`` (a comma-separated list of NDJSON paths) set
-  instead, successive stream calls consume the list one fixture per
-  invocation, counting through a ``.count`` file next to ``FAKE_CLAUDE_RECORD``
-  (so the count survives the per-call process); a call past the end replays the
-  last fixture.
+  it sleeps that long BEFORE each printed fixture line.
 
 With ``FAKE_CLAUDE_RECORD`` set, the double writes ``{"argv", "env", "stdin", "pid"}``
-(plus ``tools_list`` when ``FAKE_CLAUDE_TOOLS_LIST`` is ``1``) there, BEFORE
-any fixture line goes to stdout: a test that kills the CLI mid-stream (a tool
-round, a Stop) still reads the record back. ``env`` is the child's WHOLE
-environment, which is how a test pins what ``child_env`` scrubbed and what
-``pass_env`` let through.
+there, BEFORE any fixture line goes to stdout.
 """
 
 from __future__ import annotations
@@ -160,15 +147,10 @@ def write_fake_wrapper(tmp_path: Path) -> str:
     """The double wrapped in a ``#!/bin/sh`` executor the provider can exec as the CLI.
 
     The wrapper ``exec``s the python interpreter, so the recorded ``pid`` is the
-    DIRECT child (the process-group leader), not an intermediate shell. The
-    wrapper also unsets the names the POSIX shell adds on top of the environment
-    the provider passed (``PWD``, ``SHLVL``, ``OLDPWD``, ``_``), and
-    :func:`main` drops the two CPython injects at interpreter startup on macOS
-    (``LC_CTYPE``, ``__CF_USER_TEXT_ENCODING``): the real ``claude`` is a
-    non-Python binary that carries nothing of those, so the recorded env stays
-    a faithful pin of what the provider gave the child. Shared by the
-    :func:`fake_claude` fixture and the journey tests that point a live
-    provider's ``binary_path`` at the double.
+    DIRECT child. The wrapper also unsets the names the POSIX shell adds on top
+    of the environment the provider passed (``PWD``, ``SHLVL``, ``OLDPWD``,
+    ``_``), and :func:`main` drops the two CPython injects at interpreter
+    startup on macOS (``LC_CTYPE``, ``__CF_USER_TEXT_ENCODING``).
     """
     wrapper = tmp_path / "fake-claude"
     wrapper.write_text(

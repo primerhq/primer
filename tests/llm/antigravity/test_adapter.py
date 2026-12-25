@@ -1,4 +1,4 @@
-"""AntigravityLLM end-to-end against the fake agy double (the antigravity plan, task 4).
+"""AntigravityLLM end-to-end against the fake agy double.
 
 One fresh ``agy`` child per model step; the stream tests run against the
 double (``tests.llm.antigravity.fake_agy``), with the ``FAKE_AGY_*`` names

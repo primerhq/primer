@@ -1,4 +1,4 @@
-"""OpenChatLLM against a response that carries SEVERAL tool calls (Phase 3 stage 7a, slice S1-D).
+"""OpenChatLLM against a response that carries SEVERAL tool calls.
 
 Every other adapter test feeds `_translate_chunk` hand-built single-call chunks. The 7a executor parks a
 session on a whole batch, so the thing it depends on is that one assistant response with N calls reaches

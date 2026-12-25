@@ -1,4 +1,4 @@
-"""The per-wire model settings catalogue and its validator (PMS Task 1).
+"""The per-wire model settings catalogue and its validator.
 
 Spec: docs/superpowers/specs/2026-11-26-profile-model-settings-design.md,
 sections 3 and 5 (the table is the catalogue's content).
@@ -215,7 +215,7 @@ def test_wire_of():
 
 
 def test_every_wire_has_a_catalogue():
-    # Task 6 adds the strata wires; until then the enums carry no strata.
+    # The strata wires add strata; until then the enums carry no strata.
     for provider in LLMProviderType:
         if provider is LLMProviderType.OPENCHAT:
             flavours = [f.value for f in OpenChatFlavor]

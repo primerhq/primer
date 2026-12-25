@@ -1,12 +1,10 @@
 """A failed model call says which provider failed and what the provider said.
 
-Every llm adapter turned an SDK exception into a fixed label ("OpenAI server error") that dropped the provider's own message and named OpenAI for
-any OpenAI-compatible endpoint (LM Studio, vLLM, a proxy). The classification code (``server_error``, ``rate_limit``...) is what the console's
-failure words read and stays as it was; the MESSAGE now names the provider by its configured id and kind, carries the provider's own text capped,
-and has credentials masked out of it (the configured API key, the Base URL's password, URL-borne secrets).
+Every llm adapter turned an SDK exception into a fixed label that dropped the provider's own message. The MESSAGE now names the provider by its
+configured id and kind, carries the provider's own text capped, and has credentials masked out of it.
 
-The SDK exceptions here are the real ones: the openai and anthropic clients run over an in-process transport so ``body`` has the shape the SDK
-gives it, and gemini and ollama exceptions are built with their real constructors.
+The SDK exceptions here are the real ones: the openai and anthropic clients run over an in-process transport, and gemini and ollama exceptions are
+built with their real constructors.
 """
 
 from __future__ import annotations

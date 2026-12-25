@@ -1,18 +1,9 @@
 """tests/llm must never reach the real network.
 
 These are unit tests of the provider adapters: every request is meant to be
-intercepted in-process. The failure this guards against is a mock that
-silently misses. That is exactly what happened to test_openrouter.py: the
-openai SDK moved to ``httpx2``, respx (which patches ``httpx`` only) stopped
-intercepting, and the tests sent real requests to openrouter.ai. They were
-excluded from CI, so nothing noticed, and a miss looked like a credentials
-error (a real 401) instead of a missing mock.
-
-The adapters wrap transport failures into their own error types, so a
-blocked connection could be swallowed and surface as an unrelated
-NetworkError. The guard therefore records every attempt and fails the test
-at teardown naming the host, so it stays loud however the code under test
-handles the error.
+intercepted in-process. The guard records every attempt and fails the test at
+teardown naming the host, so it stays loud however the code under test handles
+the error.
 """
 
 from __future__ import annotations

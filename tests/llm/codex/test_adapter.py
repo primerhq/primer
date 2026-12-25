@@ -1,4 +1,4 @@
-"""CodexLLM end-to-end against the fake codex double (the codex plan, task 5).
+"""CodexLLM end-to-end against the fake codex double.
 
 One fresh ``codex app-server`` child per model step; the stream tests run
 against the double (``tests.llm.codex.fake_codex``), with the ``FAKE_CODEX_*``

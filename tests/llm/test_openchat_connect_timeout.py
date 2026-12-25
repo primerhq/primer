@@ -1,17 +1,12 @@
-"""D-A3-01: the openchat adapter must honour the configured connect timeout.
+"""The openchat adapter must honour the configured connect timeout.
 
-A black-holing upstream (accepts the TCP connection, never writes a byte)
-used to hold the rate-limiter slot for the openai SDK's default read
-timeout (600 s) while the call hung inside a bare ``create()``: with
-``max_concurrency=1`` every other session on the provider queued behind
-it. The openresponses adapter already bounds that phase with
-``Limits.connect_timeout_seconds``; this test pins the same treatment for
-openchat: the call fails at the configured bound with the
-``connect_timeout`` failure, and the held slot is released with it.
+A black-holing upstream used to hold the rate-limiter slot for the openai SDK's
+default read timeout (600 s). This test pins the same treatment for openchat:
+the call fails at the configured bound with the ``connect_timeout`` failure,
+and the held slot is released with it.
 
-Loopback only (tests/llm's network guard allows it). No mock LLM: the
-house ``_SilentServer`` black hole from test_stop_stalled_stream (a real
-socket, a real SDK, a server that reads the request and stays silent).
+Loopback only (tests/llm's network guard allows it). No mock LLM: the house
+``_SilentServer`` black hole from test_stop_stalled_stream.
 """
 
 from __future__ import annotations
