@@ -50,6 +50,8 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.session.runbook_seed import resolve_base_runbook
+from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.yields import durably_mark_session_resumable
 
 
 if TYPE_CHECKING:
@@ -994,12 +996,13 @@ class SessionInterruptDeps:
     """Bundle of collaborators :func:`interrupt_session` needs.
 
     ``event_bus`` is optional: when present, a Stop on a RUNNING session publishes ``session:{id}:cancel`` (the fast path). Without a
-    bus the Stop is still recorded on the session row, which the worker polls, so it is delayed, not lost. No scheduler and no
-    claim engine: a Stop touches neither, which is why the tool built on this works in a deployment that has not wired them.
+    bus the Stop is still recorded on the session row, which the worker polls, so it is delayed, not lost. No scheduler. The claim
+    engine is optional too: it only wakes a round of jobs at once, and without it the periodic repair does.
     """
 
     storage_provider: Any
     event_bus: Any | None = None
+    claim_engine: Any | None = None
 
 
 async def interrupt_session(
@@ -1018,6 +1021,9 @@ async def interrupt_session(
     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
     text, because a graph or subagent resume runs model calls inline.
+
+    A session parked on a round of tool jobs is different: its jobs are running or waiting, so the Stop is recorded (also while
+    the session is paused or the round resumable), the round is woken and its jobs are told to stop.
 
     Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard``
     (:data:`SessionGuard`) is the caller's rank rule (ticket 01a16d3c-a8bc), run on the row read under
@@ -1042,7 +1048,8 @@ async def interrupt_session(
             guard(s)
         if s.status == SessionStatus.ENDED:
             raise ConflictError(f"Session {session_id!r} has ended")
-        if s.status == SessionStatus.RUNNING and s.parked_status is not None:
+        round_of_jobs = s.parked_status is not None and is_tool_wait_park(s.parked_state)
+        if s.status == SessionStatus.RUNNING and s.parked_status is not None and not round_of_jobs:
             # Parked (waiting on an approval, an answer or a timer): no turn is running, so there
             # is nothing to stop. Recording the flag anyway would let it outlive the park and kill
             # the continuation after a LATER human decision (approve hours later, the approved tool
@@ -1060,7 +1067,7 @@ async def interrupt_session(
                 f"Session {session_id!r}: no turn is running; the session is waiting for you "
                 "(an approval, an answer or a timer). Use Cancel to end it."
             )
-        if s.status == SessionStatus.RUNNING:
+        if s.status == SessionStatus.RUNNING or (round_of_jobs and s.status == SessionStatus.PAUSED):
             now = datetime.now(timezone.utc)
             where = {
                 field: [raw_generation(s, field)]
@@ -1083,6 +1090,12 @@ async def interrupt_session(
                     f"Session {session_id!r} changed while it was being interrupted; try again"
                 )
             s = written
+            if round_of_jobs:
+                # The same wake a job that ends sends: a claim of the session then ends the round.
+                await durably_mark_session_resumable(
+                    s, event_key=s.parked_event_key, payload={"tool_wait_ready": True},
+                    session_storage=sessions, engine=deps.claim_engine,
+                )
             if event_bus is not None:
                 try:
                     await event_bus.publish(
@@ -1220,6 +1233,12 @@ async def resume_session(
             )
             if written is not None:
                 await scheduler.enqueue(session_id)
+                if written.parked_status == "parked" and is_tool_wait_park(written.parked_state):
+                    # A job that ended while the session was paused could not wake the round. A resume with a job still open parks again.
+                    await durably_mark_session_resumable(
+                        written, event_key=written.parked_event_key, payload={"tool_wait_ready": True},
+                        session_storage=sessions, engine=claim_engine,
+                    )
                 # Notify the ClaimEngine (forward-compat; no-op when not wired).
                 if claim_engine is not None:
                     await claim_engine.upsert(ClaimKind.SESSION, session_id)

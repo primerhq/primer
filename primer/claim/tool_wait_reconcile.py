@@ -13,6 +13,7 @@ from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.task_gates import project_task_gates
 from primer.session.tool_wait_batches import (
+    is_tool_wait_park,
     strict_batches_referenced_by_park,
     task_is_live_for_session,
 )
@@ -114,12 +115,15 @@ async def _verify_and_mark_batch_resumable(
         (session.parked_tool_batches is not True and not marker_is_legacy_hook)
         or session.parked_status not in {"parked", "resumable"}
         or session.status in {SessionStatus.ENDED, SessionStatus.PAUSED}
-        or session.pause_requested
         or session.cancel_requested
-        or session.interrupt_requested
         or session.parked_at is None
     ):
         return _finish(source, "lifecycle")
+
+    # A pause does not block the wake: the claim finds the pause, keeps the park and pauses, and the resume goes on from it.
+    if session.interrupt_requested and is_tool_wait_park(session.parked_state):
+        # A Stop ends the round whatever its jobs are doing, so no job has to end for it to be woken.
+        return _finish(source, await _wake_for_a_stop(session, session_storage, engine, source=source, now=now))
 
     refs = strict_batches_referenced_by_park(session.parked_state)
     event_keys = _current_event_keys(session)
@@ -185,6 +189,27 @@ async def _verify_and_mark_batch_resumable(
         )
         return _finish(source, detail)
     return _finish(source, "not_ready")
+
+
+async def _wake_for_a_stop(
+    session: WorkspaceSession, session_storage: "Storage[WorkspaceSession]", engine: "ClaimEngine", *,
+    source: Source, now: datetime | None,
+) -> Detail:
+    """Wake a round that carries a Stop, or arm the claim of one already ``resumable`` and left without one."""
+    if session.parked_status == "resumable":
+        if source in {"boot", "periodic"}:
+            current = now or datetime.now(timezone.utc)
+            if session.resumable_at is None or current - session.resumable_at < RESUMABLE_REARM_GRACE:
+                return "grace"
+            if await engine.has_lease(ClaimKind.SESSION, session.id):
+                return "lease_present"
+        await engine.mark_resumable(ClaimKind.SESSION, session.id)
+        return "lease_rearmed"
+    applied = await durably_mark_session_resumable(
+        session, event_key=session.parked_event_key, payload=_PAYLOAD,
+        session_storage=session_storage, engine=engine, _occurrence_where=_occurrence_where(session),
+    )
+    return "advanced" if applied else "stale"
 
 
 async def verify_and_mark_batch_resumable(

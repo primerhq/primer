@@ -1349,7 +1349,7 @@ async def run_one_session_turn(
             parked_at=parked_at,
         )
         async with session_lifecycle_lock().acquire(session_id):
-            await _clear_interrupt_requested(session_storage, session_id)
+            # A Stop that landed on this turn stays on the row: it ends the round (no clear here).
             await _persist_last_seq(session_storage, session_id, writer.last_seq, writer)
             # LAST, after every durable write of the park (ticket 01a10b54-3212).
             await _stash_pending_park(session_storage, session_id, session.turn_no, park_request)
@@ -2213,6 +2213,53 @@ async def _end_cancelled_at_claim(deps: "SessionDispatchDeps", session_storage: 
         await _publish_terminal(deps, row, SessionStatus.ENDED, row.ended_reason)
     await _apply_pending_switch_at_checkpoint(deps, row)
     await _realize_pending_at_checkpoint(deps, row)
+    return ReleaseOutcome(success=True, drop_lease=True)
+
+
+async def land_stopped_round(deps: "SessionDispatchDeps", session: "WorkspaceSession") -> ReleaseOutcome:
+    """A Stop of a round of jobs, once its jobs are ended and their results given to the turn: the CANCELLED record, and the
+    session waits for input as after a Stop of a turn. The release clears the park and counts the turn."""
+    from primer.model.external_tool import ExternalToolCall
+    from primer.session.external_tools import cancel_pending_external
+
+    session_id = session.id
+    session_storage = deps.storage_provider.get_storage(WorkspaceSession)
+    seq = None
+    async with session_lifecycle_lock().acquire(session_id):
+        row = await session_storage.get(session_id)
+        if row is None:
+            return _drop_vanished_row(session_id, "under the stop of its round")
+        if row.status == SessionStatus.ENDED:
+            return ReleaseOutcome(success=True, drop_lease=True)
+        cancelled = row.cancel_requested
+        if not cancelled:
+            reserved = await reserve_next_seq(session_storage, session_id)
+            if reserved is not None:
+                writer = WorkspaceMessageWriter(workspace_io=deps.workspace_io, session_id=session_id, start_seq=reserved - 1)
+                seq = await _write_cancelled_record(writer, session_id, _STOP_REASON)
+            new_status, ended_reason = _interrupt_post_status()
+            await _transition_session_status(
+                session_storage, session, new_status=new_status, ended_reason=ended_reason,
+                expected_epoch=session.binding_epoch, workspace_registry=deps.workspace_registry,
+            )
+            await _clear_interrupt_requested(session_storage, session_id)
+            await _advance_drain_cursor(session_storage, session_id)
+            await _clear_turn_running(session_storage, session_id)
+            await _mark_turn_completed(session_storage, session_id, session.turn_no, deps)
+    if cancelled:  # a Cancel wins over the Stop
+        return await _end_cancelled_at_claim(deps, session_storage, session_id)
+    if seq is not None:
+        await publish_tick(deps.event_bus, session_id, seq)
+    # A job that waited on an external tool is ended with the rest: its pending request goes with it.
+    try:
+        await cancel_pending_external(
+            call_storage=deps.storage_provider.get_storage(ExternalToolCall), session_id=session_id, reason="stopped by user",
+        )
+    except Exception:  # noqa: BLE001 - the Stop has landed
+        logger.warning("session %s: could not cancel its pending external tool calls", session_id, exc_info=True)
+    await _publish_terminal(deps, session, new_status, ended_reason)
+    await _apply_pending_switch_at_checkpoint(deps, session)
+    await _realize_pending_at_checkpoint(deps, session)
     return ReleaseOutcome(success=True, drop_lease=True)
 
 

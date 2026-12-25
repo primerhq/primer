@@ -60,6 +60,7 @@ from primer.session.dispatch import (
     run_one_session_turn,
 )
 from primer.session.slot_view import rows_for_session_ids
+from primer.session.tool_wait_batches import is_tool_wait_park
 
 if TYPE_CHECKING:
     from primer.agent.approval import ApprovalResolver
@@ -1458,12 +1459,19 @@ class WorkerPool:
                     # either on a graph session; all of them pass through here). A Stop recorded
                     # before that must not outlive it: it would be honoured by the first poll of
                     # the continuation and kill it before its first token. A later explicit
-                    # human action wins over an earlier Stop.
-                    await clear_interrupt_for_resume(session_storage, sid)
+                    # human action wins over an earlier Stop. A round of jobs keeps it: the
+                    # Stop is for that round, and it ends it.
+                    round_of_jobs = is_tool_wait_park(session_row.parked_state)
+                    if not round_of_jobs:
+                        await clear_interrupt_for_resume(session_storage, sid)
                     handler = self._select_resume_handler(session_row)
                     try:
                         with current_session(sid):
-                            outcome = await handler(engine_lease, session_row)
+                            if round_of_jobs and session_row.interrupt_requested:
+                                io_shim.register_session(sid, session_row.workspace_id)
+                                outcome = await tool_wait_resume_coordinator.stop_round(self, deps, session_row)
+                            else:
+                                outcome = await handler(engine_lease, session_row)
                     except (WorkspaceRefusedError, ProfileUnusable, executor_builders.RunRefused):
                         # the typed arms below decide these
                         raise

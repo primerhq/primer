@@ -520,7 +520,9 @@ DOCS: dict[str, ToolDoc] = {
             "``interrupt_requested: false`` means nothing was running and nothing was "
             "recorded (the session was idle, paused or not started). "
             "``type=conflict`` when the session has ended or is parked waiting on an "
-            "approval, an answer or a timer (cancel it instead). A session may stop "
+            "approval, an answer or a timer (cancel it instead); a session waiting on "
+            "tool calls that run as jobs takes the Stop, also when paused, and its "
+            "jobs are ended. A session may stop "
             "itself; an autonomous session that does waits until something wakes it, "
             "and a graph session stops between graph events, not at the next model "
             "call. Needs full access on the workspace." + _ACCESS

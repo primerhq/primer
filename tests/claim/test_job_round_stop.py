@@ -1,0 +1,124 @@
+"""A Stop, a pause and a resume of a session parked on a round of jobs, on the in-memory storage and on Postgres."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from pydantic_core import to_jsonable_python
+
+from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.tool_wait_reconcile import verify_and_mark_batch_resumable
+from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
+from primer.model.tool_call_task import ToolCallTaskState
+from primer.model.workspace_session import SessionStatus
+from primer.session.task_gates import park_round_again
+from primer.storage import raw_generation
+from primer.workspace.session_factory import SessionInterruptDeps, interrupt_session, resume_session
+from tests.claim.test_job_gate_answers import NOW, _Engine, _Round, parked  # noqa: F401  (the fixture is used by name)
+
+
+class _Leases:
+    """Records the session claims it is asked to arm."""
+
+    def __init__(self) -> None:
+        self.woken: list[tuple[ClaimKind, str]] = []
+
+    async def mark_resumable(self, kind: ClaimKind, entity_id: str) -> None:
+        self.woken.append((kind, entity_id))
+
+    async def upsert(self, kind: ClaimKind, entity_id: str) -> None:
+        self.woken.append((kind, entity_id))
+
+    async def has_lease(self, kind: ClaimKind, entity_id: str) -> bool:
+        return False
+
+    async def enqueue(self, session_id: str) -> None:
+        return None
+
+
+async def _set(world: _Round, **fields) -> None:
+    row = await world.row()
+    where = {name: [raw_generation(row, name)] for name in fields}
+    assert await world.sessions.patch_if(world.session_id, to_jsonable_python(fields), where=where) is not None
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["first park", "parked again"])
+@pytest.mark.parametrize("stopped", [True, False], ids=["stopped", "not stopped"])
+async def test_a_round_that_holds_a_stop_is_parked_resumable(parked: _Round, first: bool, stopped: bool) -> None:  # noqa: F811
+    read = await parked.row()
+    if first:
+        outcome = ReleaseOutcome(success=True, park=ParkRequest(
+            parked_state=read.parked_state, parked_event_key=read.parked_event_key, parked_until=None, parked_at=NOW,
+        ))
+    else:
+        outcome = park_round_again(read, handed=frozenset())
+    if stopped:
+        await _set(parked, interrupt_requested=True)
+
+    await SessionClaimAdapter(session_storage=parked.sessions, task_storage=parked.jobs).on_release(
+        None, parked.session_id, outcome=outcome,
+    )
+
+    row = await parked.row()
+    assert row.parked_status == ("resumable" if stopped else "parked")
+    assert row.interrupt_requested is stopped
+
+
+async def test_a_pause_keeps_the_turn_number_of_a_round(parked: _Round) -> None:  # noqa: F811
+    await SessionClaimAdapter(session_storage=parked.sessions).on_release(
+        None, parked.session_id, outcome=ReleaseOutcome(success=True, drop_lease=True, preserve_park=True),
+    )
+    assert (await parked.row()).turn_no == 0
+
+
+@pytest.mark.parametrize("status", [SessionStatus.RUNNING, SessionStatus.PAUSED], ids=["running", "paused"])
+async def test_a_stop_of_a_round_is_recorded_and_wakes_it(parked: _Round, status: SessionStatus) -> None:  # noqa: F811
+    await _set(parked, status=status)
+    engine = _Leases()
+
+    answered = await interrupt_session(
+        workspace_id="ws-answers", session_id=parked.session_id,
+        deps=SessionInterruptDeps(
+            storage_provider=SimpleNamespace(get_storage=lambda _model: parked.sessions), claim_engine=engine,
+        ),
+    )
+
+    assert answered.interrupt_requested is True
+    row = await parked.row()
+    assert (row.interrupt_requested, row.parked_status, row.status) == (True, "resumable", status)
+    assert engine.woken == [(ClaimKind.SESSION, parked.session_id)]
+
+
+async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round) -> None:  # noqa: F811
+    await _set(parked, status=SessionStatus.PAUSED)
+    engine = _Leases()
+
+    await resume_session(
+        workspace_id="ws-answers", session_id=parked.session_id, sessions=parked.sessions, scheduler=engine,
+        claim_engine=engine,
+    )
+
+    row = await parked.row()
+    assert (row.status, row.parked_status) == (SessionStatus.RUNNING, "resumable")
+
+
+@pytest.mark.parametrize(
+    ("fields", "state"),
+    [({"interrupt_requested": True}, ToolCallTaskState.QUEUED), ({"pause_requested": True}, ToolCallTaskState.DONE)],
+    ids=["a stop, jobs still open", "a pause, jobs done"],
+)
+async def test_the_repair_wakes_a_stopped_round_and_one_whose_pause_is_pending(
+    parked: _Round, fields: dict, state: ToolCallTaskState,  # noqa: F811
+) -> None:
+    for number in (0, 1):
+        await parked.jobs.create(parked.task(number, state=state))
+    await _set(parked, parked_tool_batches=True, **fields)
+
+    detail = await verify_and_mark_batch_resumable(
+        session_id=parked.session_id, session_storage=parked.sessions, task_storage=parked.jobs,
+        engine=_Engine(), source="periodic",
+    )
+
+    assert detail == "advanced"
+    assert (await parked.row()).parked_status == "resumable"
