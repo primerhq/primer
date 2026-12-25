@@ -168,15 +168,10 @@ a one-line reason; it may not simply be omitted.
   in the same workflow run remain usable. Reports must match the aggregate's
   source SHA and timing-baseline hash.
 
-  The initial baseline is the successful #1031 report (36,191 collected
-  outcomes, 2,481 modules, about 14,271 worker-seconds). API tests account for
-  about 71% of duration, so subsystem-only shards would be imbalanced. The
-  expected 20-30 minute unit lane is an estimate, not a demonstrated speedup;
-  compare same-source CI runs, including setup, collection, aggregate latency
-  and runner-minutes. Refresh measured costs with
+  When the shards drift apart, refresh the measured costs from a green run with
   `python scripts/tests/ci_weights.py <all-four-unit.xml-paths> --source <run-url>`
-  from the repository root; it writes the committed timing baseline. A future
-  refresh must cover the complete unit collection, not one shard's report.
+  from the repository root of that run's commit; it writes the committed timing
+  baseline and needs all four reports.
   The suite runs in parallel by default (`-n auto --dist loadscope` is baked
   into `addopts`). `loadscope` keeps each module's tests on one worker because
   a few `tests/api` modules use module/class-scoped fixtures that do not
