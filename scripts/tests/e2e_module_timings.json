@@ -70,7 +70,7 @@
     "tests/e2e/test_harvest_session.py": {"seconds": 42.622, "tests": 3},
     "tests/e2e/test_idempotency.py": {"seconds": 1.0, "tests": 7},
     "tests/e2e/test_internal_collections.py": {"seconds": 0.644, "tests": 7},
-    "tests/e2e/test_internal_collections_lifecycle.py": {"seconds": 51.58, "tests": 26},
+    "tests/e2e/test_internal_collections_lifecycle.py": {"seconds": 51.58, "tests": 11},
     "tests/e2e/test_lance_ssp_collection_search_journey.py": {"seconds": 0.0, "tests": 1},
     "tests/e2e/test_llm_provider_crud.py": {"seconds": 2.48, "tests": 13},
     "tests/e2e/test_lmstudio_full_execution_journey.py": {"seconds": 0.0, "tests": 1},
