@@ -215,7 +215,7 @@ def _signal_group(proc: asyncio.subprocess.Process, sig: int) -> None:
     if proc.returncode is not None:
         return
     try:
-        os.kill(proc.pid, sig)
+        os.kill(proc.pid, sig)  # not proc.send_signal: its poll could reap the leader first (exit code 255)
     except OSError:
         pass          # ProcessLookupError: gone; PermissionError: it changed uid, and the group signal is all we have
 

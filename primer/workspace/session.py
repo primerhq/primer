@@ -469,7 +469,8 @@ class CompactionFold:
 def last_compaction_state(raw_lines: "list[str]") -> LastCompaction:
     """What the compaction strategy and the executor need to know about the newest compaction.
 
-    ``tokens_after`` is the estimated prompt size the newest compaction marker left. ``noted`` is the ``(outcome,
+    ``tokens_after`` is the estimated prompt size the newest compaction marker left, so that a summary is not summarised
+    again before the prompt has grown. ``noted`` is the ``(outcome,
     reason)`` of the newest ``compaction_note`` record since that marker; a compaction that reaches the same verdict
     again is part of the same run and is not noted again. The next marker, a different verdict, or a rewind that cuts
     the note away ends the run.
