@@ -241,7 +241,7 @@ async def test_the_claim_stamp_is_taken_before_claim_due_not_after_its_hooks(res
                 await asyncio.sleep(claim_lag)  # the per-lease on_claim hooks, before the leases are handed out
             return leases
 
-    async with _World(concurrency=CONCURRENCY + 1 if reserved else CONCURRENCY, reserved=reserved) as w:
+    async with _World(reserved=reserved) as w:
         w.claim_task.cancel()
         with suppress(asyncio.CancelledError):
             await w.claim_task
@@ -270,7 +270,7 @@ async def test_the_claim_stamp_excludes_the_wait_for_a_pool_connection(reserved)
                 claim_statement_at.set(loop.time())  # then the statement
             return leases
 
-    async with _World(concurrency=CONCURRENCY + 1 if reserved else CONCURRENCY, reserved=reserved) as w:
+    async with _World(reserved=reserved) as w:
         w.claim_task.cancel()
         with suppress(asyncio.CancelledError):
             await w.claim_task

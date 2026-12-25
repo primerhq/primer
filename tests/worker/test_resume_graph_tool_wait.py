@@ -382,7 +382,7 @@ async def test_resume_graph_engine_gives_each_reply_to_the_one_that_asked(monkey
         assert pool.agent_tool_result_tcids == ["tc-b"]
     else:
         assert outcome.park.parked_event_keys == ["ask_user:B:tc-b", "tool_wait:gs-1:0:A"]
-        assert outcome.park.drained_reply_keys == {"job"}
+        assert outcome.park.drained_reply_keys == {"job", "empty", "odd"}, "every entry it looked at, a reply or not"
         assert pool.agent_tool_result_tcids == [] and pool.repark_calls == []
 
 

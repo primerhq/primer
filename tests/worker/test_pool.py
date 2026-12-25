@@ -59,7 +59,7 @@ async def test_pool_start_registers_worker(worker_pool, scheduler):
     await worker_pool.start()
     workers = await scheduler.list_workers()
     assert len(workers) == 1
-    assert workers[0].capacity == 2
+    assert workers[0].capacity == 3  # 2 for turns and triggers, 1 for jobs
     from primer.worker.identity import stable_worker_label
     assert workers[0].label == stable_worker_label(worker_pool.config)
     await worker_pool.drain_and_stop()
@@ -768,7 +768,7 @@ async def test_metrics_snapshot_includes_in_flight_and_capacity(scheduler, engin
     assert "primer_session_turns_total" in snap
     assert "primer_session_turn_duration_seconds" in snap
     # Capacity tracks the configured concurrency.
-    assert snap["primer_worker_capacity"] == 3
+    assert snap["primer_worker_capacity"] == 4  # 3 for turns and triggers, 1 for jobs
     # Nothing has run yet — in_flight is 0, counters 0, dicts empty.
     assert snap["primer_worker_in_flight"] == 0
     assert snap["primer_worker_claims_total"] == 0
