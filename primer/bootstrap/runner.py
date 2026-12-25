@@ -1,28 +1,7 @@
-"""BootstrapRunner — idempotent first-boot provider creation.
+"""BootstrapRunner: idempotent first-boot creation of the reserved providers.
 
-Creates the four reserved-id providers on first boot so a fresh
-``primer api`` install is immediately usable. Each ``_ensure_*``
-method is independent: a failure in one records the error and
-continues so the other providers are still attempted.
-
-The bootstrap marker (``system_state.bootstrap_completed_at``) is only
-stamped when ALL four ensure-steps succeed. If any step errored the
-marker stays NULL so a subsequent run (or ``primer init --force``) can
-retry.
-
-Usage example (from the lifespan)::
-
-    runner = BootstrapRunner(
-        storage=storage_provider,
-        embedder_storage=storage_provider.get_storage(EmbeddingProvider),
-        ssp_storage=storage_provider.get_storage(SemanticSearchProvider),
-        cross_encoder_storage=storage_provider.get_storage(CrossEncoderProvider),
-        workspace_provider_storage=storage_provider.get_storage(WorkspaceProvider),
-        workspace_template_storage=storage_provider.get_storage(WorkspaceTemplate),
-        root_dir=Path(config.home_dir).expanduser(),
-    )
-    if await runner.needs_bootstrap():
-        result = await runner.run()
+Each ``_ensure_*`` step is independent. The completion marker (``system_state.bootstrap_completed_at``) is stamped only
+when every step succeeded, so a failed run is retried later (or by ``primer init --force``).
 """
 
 from __future__ import annotations
@@ -70,18 +49,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class BootstrapResult:
-    """Outcome of a single :meth:`BootstrapRunner.run` call.
-
-    Attributes
-    ----------
-    created:
-        Reserved ids that were absent and were created successfully.
-    skipped:
-        Reserved ids that were already present and were left unchanged.
-    errors:
-        ``(reserved_id, repr(exception))`` pairs for any step that raised.
-        If this list is non-empty the bootstrap marker is NOT stamped,
-        and a subsequent run will retry the failed steps.
+    """Outcome of one run: reserved ids ``created`` and ``skipped`` (already present), and ``errors`` as ``(id, repr)``
+    pairs. Any error withholds the completion marker.
     """
 
     created: list[str] = field(default_factory=list)
@@ -90,44 +59,11 @@ class BootstrapResult:
 
 
 class BootstrapRunner:
-    """Idempotently creates the four reserved providers on first boot.
+    """Idempotently creates the reserved providers on first boot.
 
-    Parameters
-    ----------
-    storage:
-        The top-level :class:`~primer.int.storage_provider.StorageProvider`.
-        Used for ``get_system_state`` / ``set_bootstrap_completed`` only.
-    embedder_storage:
-        :class:`~primer.int.storage.Storage` bound to
-        :class:`~primer.model.provider.EmbeddingProvider`.
-    ssp_storage:
-        :class:`~primer.int.storage.Storage` bound to
-        :class:`~primer.model.provider.SemanticSearchProvider`.
-    cross_encoder_storage:
-        :class:`~primer.int.storage.Storage` bound to
-        :class:`~primer.model.provider.CrossEncoderProvider`.
-    workspace_provider_storage:
-        :class:`~primer.int.storage.Storage` bound to
-        :class:`~primer.model.workspace.WorkspaceProvider`.
-    workspace_template_storage:
-        :class:`~primer.int.storage.Storage` bound to
-        :class:`~primer.model.workspace.WorkspaceTemplate`.
-    root_dir:
-        Filesystem root used for resolving tilde paths in the factory
-        specs (e.g. ``~/.primer/workspaces`` → ``root_dir / "workspaces"``).
-        The directory is NOT created here; providers create sub-dirs on
-        first use.
-    db_config:
-        The app's storage backend config (``AppConfig.db``). When the app
-        runs against Postgres, the reserved pgvector SSP is seeded from
-        the app's own connection settings (the deterministic default
-        vector backend in Postgres mode, C2 ruling A); on embedded
-        SQLite there is no Postgres to point at and the step is a no-op.
-    legacy_vector_store:
-        The legacy top-level ``vector_store`` config block, if the config
-        file still carries one (``AppConfig.legacy_vector_store``). When
-        present it is migrated into the reserved pgvector SSP and a
-        deprecation WARNING is logged.
+    ``root_dir`` resolves the ``~/.primer`` paths in the factory specs and is not created here. On Postgres,
+    ``db_config`` seeds and follows the reserved pgvector provider; a legacy ``vector_store`` block is migrated into it,
+    with a WARNING.
     """
 
     def __init__(
@@ -154,37 +90,19 @@ class BootstrapRunner:
         self._legacy_vector_store = legacy_vector_store
         self._skip_log = logger.info      # a marked boot repeats the skips every restart: it lowers this to DEBUG
 
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
-
     async def needs_bootstrap(self) -> bool:
         """Return ``True`` iff ``system_state.bootstrap_completed_at IS NULL``."""
         state = await self._storage.get_system_state()
         return state.bootstrap_completed_at is None
 
     async def run(self, *, force: bool = False) -> BootstrapResult:
-        """Idempotently create the four reserved providers.
-
-        Parameters
-        ----------
-        force:
-            When *True*, ignore the completion marker and re-attempt all
-            ensure-steps.  Still skips rows that already exist.
-
-        Returns
-        -------
-        BootstrapResult
-            Contains the ids that were created, skipped, or errored.
+        """Create the reserved providers that are missing. ``force`` ignores the completion marker; existing rows
+        stay.
         """
         if not force and not await self.needs_bootstrap():
-            # Marker is set and caller did not ask for force. The rows that do
-            # not depend on an optional extra were settled on the first boot
-            # and are reported as skipped without a read. The extra-gated rows
-            # are re-checked on every boot (a cheap get-then-create), so
-            # installing an extra and restarting creates its default rows. The
-            # API refuses to delete a reserved row, so this never resurrects a
-            # row an operator removed.
+            # The marker is set: rows that need no extra were settled on the first boot. Extra-gated rows are re-checked
+            # each boot, so installing an extra creates its rows. The API refuses to delete a reserved row, so nothing
+            # is resurrected.
             result = BootstrapResult()
             await self._skip_all_present(result)
             self._skip_log = logger.debug
@@ -222,10 +140,6 @@ class BootstrapRunner:
 
         return result
 
-    # ------------------------------------------------------------------
-    # Private: ensure-* steps
-    # ------------------------------------------------------------------
-
     async def _ensure_local_workspace_provider(
         self, result: BootstrapResult
     ) -> None:
@@ -244,11 +158,8 @@ class BootstrapRunner:
             result.created.append(reserved_id)
             logger.debug("bootstrap: created workspace provider %r", reserved_id)
         except ConflictError:
-            # Another pod won the create between the miss above and here.
-            # A fresh install boots the API and every worker together and
-            # they all bootstrap, so this is the normal outcome for all but
-            # one of them, not a failure: recording it as an error is what
-            # stops the marker being stamped.
+            # Another process won the create: normal when the API and every worker boot together. It is skipped, not an
+            # error, since an error would withhold the marker.
             result.skipped.append(reserved_id)
             logger.debug(
                 "bootstrap: %r created concurrently by another boot",
@@ -276,11 +187,7 @@ class BootstrapRunner:
             result.created.append(reserved_id)
             logger.debug("bootstrap: created workspace template %r", reserved_id)
         except ConflictError:
-            # Another pod won the create between the miss above and here.
-            # A fresh install boots the API and every worker together and
-            # they all bootstrap, so this is the normal outcome for all but
-            # one of them, not a failure: recording it as an error is what
-            # stops the marker being stamped.
+            # Lost the create race: skipped, not an error.
             result.skipped.append(reserved_id)
             logger.debug(
                 "bootstrap: %r created concurrently by another boot",
@@ -302,10 +209,7 @@ class BootstrapRunner:
                 result.skipped.append(reserved_id)
                 return
 
-            # Only register the default HuggingFace embedder when its backing
-            # dependency is installed. The slim image ships without the
-            # 'huggingface' extra (sentence-transformers), so registering the
-            # row here would create a default provider that fails at use time.
+            # The slim image ships without the ``huggingface`` extra, so a default embedder row would fail at use time.
             if not has_extra("huggingface"):
                 result.skipped.append(reserved_id)
                 self._skip_log(
@@ -323,11 +227,7 @@ class BootstrapRunner:
             result.created.append(reserved_id)
             logger.debug("bootstrap: created embedder %r", reserved_id)
         except ConflictError:
-            # Another pod won the create between the miss above and here.
-            # A fresh install boots the API and every worker together and
-            # they all bootstrap, so this is the normal outcome for all but
-            # one of them, not a failure: recording it as an error is what
-            # stops the marker being stamped.
+            # Lost the create race: skipped, not an error.
             result.skipped.append(reserved_id)
             logger.debug(
                 "bootstrap: %r created concurrently by another boot",
@@ -342,19 +242,11 @@ class BootstrapRunner:
     async def _ensure_pgvector_ssp(
         self, result: BootstrapResult
     ) -> None:
-        """Seed the reserved pgvector SSP (the authoritative vector default).
+        """Seed the reserved pgvector provider, the default vector backend on Postgres, from the app's own connection
+        settings.
 
-        Deterministic selection (C2 ruling A): when the app runs against
-        Postgres, the reserved pgvector provider is created from the app's
-        own connection settings, so a fresh Postgres-mode install has a
-        working pgvector semantic backend out of the box. A legacy
-        top-level ``vector_store`` config block (if the config file still
-        carries one) is migrated into the same row and a deprecation
-        WARNING is logged. Embedded-SQLite mode has no Postgres to point a
-        pgvector provider at, so the step is a no-op there and Lance
-        (extra-gated) remains the default. When the selected pgvector
-        backend is unavailable the step raises an actionable error --
-        there is no silent fallback to Lance.
+        A legacy ``vector_store`` block is migrated into the row, with a WARNING. A no-op on SQLite. An unavailable
+        pgvector raises; there is no silent fallback to Lance.
         """
         reserved_id = RESERVED_PGVECTOR_SSP
         legacy = self._legacy_vector_store
@@ -448,9 +340,8 @@ class BootstrapRunner:
             )
 
     async def _follow_app_settings(self) -> None:
-        """Every boot, marker or not: bring the reserved pgvector provider's connection in step with the app's Postgres settings (GI-1).
-
-        Nothing here may fail the boot: a row that cannot be converged stays as it was.
+        """Every boot: bring the reserved pgvector row in step with the app's Postgres settings. Never fails the
+        boot.
         """
         db = self._db_config
         if self._legacy_vector_store is not None or db is None or db.provider != StorageProviderType.POSTGRES or not isinstance(db.config, PostgresConfig):
@@ -468,12 +359,11 @@ class BootstrapRunner:
             logger.warning("bootstrap: could not bring the reserved pgvector provider in step with the app", exc_info=True)
 
     async def _converge_pgvector_ssp(self, existing: Any, app_cfg: PgVectorConfig) -> None:
-        """Keep the reserved row's connection in step with the app's Postgres settings (GI-1).
+        """Keep the reserved row's password, pool and schema in step with the app's, only while it points at the app's
+        own server.
 
-        A row created at first boot is a snapshot: a rotated app password, new pool settings or a schema the first boot did not copy never reached it. While
-        the row still points at the app's own server (host, port, database and user the same: an operator who pointed it elsewhere is left alone) its
-        password and pool follow the app, and so does its schema, but only while the schema it is on holds no vector collections, so a move never orphans a
-        vector table. The operator's tuning (distance metric, HNSW and the rest) is never touched.
+        The schema moves only while its current one holds no vector collections, so no vector table is orphaned. The
+        operator's tuning is never touched.
         """
         old = existing.config
         if not isinstance(old, PgVectorConfig) or (old.hostname, old.port, old.database, old.username) != (
@@ -514,9 +404,7 @@ class BootstrapRunner:
                 result.skipped.append(reserved_id)
                 return
 
-            # Only register the default Lance SSP when lancedb is installed
-            # (the 'lance' extra). A build without it shouldn't carry a
-            # default provider that can't open a store.
+            # A build without the ``lance`` extra must not carry a default provider that cannot open a store.
             if not has_extra("lance"):
                 result.skipped.append(reserved_id)
                 self._skip_log(
@@ -534,11 +422,7 @@ class BootstrapRunner:
             result.created.append(reserved_id)
             logger.debug("bootstrap: created SSP %r", reserved_id)
         except ConflictError:
-            # Another pod won the create between the miss above and here.
-            # A fresh install boots the API and every worker together and
-            # they all bootstrap, so this is the normal outcome for all but
-            # one of them, not a failure: recording it as an error is what
-            # stops the marker being stamped.
+            # Lost the create race: skipped, not an error.
             result.skipped.append(reserved_id)
             logger.debug(
                 "bootstrap: %r created concurrently by another boot",
@@ -579,11 +463,7 @@ class BootstrapRunner:
             result.created.append(reserved_id)
             logger.debug("bootstrap: created cross-encoder %r", reserved_id)
         except ConflictError:
-            # Another pod won the create between the miss above and here.
-            # A fresh install boots the API and every worker together and
-            # they all bootstrap, so this is the normal outcome for all but
-            # one of them, not a failure: recording it as an error is what
-            # stops the marker being stamped.
+            # Lost the create race: skipped, not an error.
             result.skipped.append(reserved_id)
             logger.debug(
                 "bootstrap: %r created concurrently by another boot",
@@ -595,16 +475,8 @@ class BootstrapRunner:
             )
             result.errors.append((reserved_id, repr(exc)))
 
-    # ------------------------------------------------------------------
-    # Private: path resolution helpers
-    # ------------------------------------------------------------------
-
     def _resolve_wp_paths(self, spec: dict[str, Any]) -> dict[str, Any]:
-        """Replace tilde paths in the workspace-provider config dict.
-
-        ``spec["config"]["root_path"]`` may be ``"~/.primer/workspaces"`` —
-        replace the ``~/.primer`` prefix with ``self._root_dir``.
-        """
+        """Resolve a ``~/.primer`` ``root_path`` in a workspace-provider spec against ``root_dir``."""
         cfg = spec.get("config", {})
         if isinstance(cfg, dict) and "root_path" in cfg:
             cfg["root_path"] = str(self._resolve_path(str(cfg["root_path"])))
@@ -612,10 +484,7 @@ class BootstrapRunner:
         return spec
 
     def _resolve_ssp_paths(self, spec: dict[str, Any]) -> dict[str, Any]:
-        """Replace tilde paths in the SSP config dict.
-
-        ``spec["config"]["path"]`` may be ``"~/.primer/vector"``.
-        """
+        """Resolve a ``~/.primer`` ``path`` in an SSP spec against ``root_dir``."""
         cfg = spec.get("config", {})
         if isinstance(cfg, dict) and "path" in cfg:
             cfg["path"] = self._resolve_path(str(cfg["path"]))
@@ -623,30 +492,16 @@ class BootstrapRunner:
         return spec
 
     def _resolve_path(self, raw: str) -> Path:
-        """Resolve a ``~/.primer/...`` template against ``root_dir``.
-
-        If the path starts with ``~/.primer/`` the ``~/.primer`` prefix
-        is replaced with ``self._root_dir``.  Any remaining ``~``-only
-        path is expanded via :func:`Path.expanduser`.  Absolute or
-        relative paths without ``~`` are returned unchanged.
-        """
+        """Resolve ``~/.primer/...`` against ``root_dir``; other ``~`` paths expand, the rest pass through."""
         _tilde_primer = "~/.primer"
         if raw.startswith(_tilde_primer):
             suffix = raw[len(_tilde_primer):]  # e.g. "/workspaces"
             return self._root_dir / suffix.lstrip("/")
         return Path(raw).expanduser()
 
-    # ------------------------------------------------------------------
-    # Private: helpers
-    # ------------------------------------------------------------------
-
     async def _skip_all_present(self, result: BootstrapResult) -> None:
-        """Fill ``result.skipped`` with the extra-independent reserved ids.
-
-        Used when the marker is already set (force=False, early exit).
-        We don't query storage: the marker is only stamped once these
-        succeeded. The extra-gated ids (embedder, Lance, cross-encoder)
-        are not listed here; the caller re-runs their ensure steps.
+        """Report the extra-independent reserved ids as skipped without a read: the marker was stamped once they
+        succeeded.
         """
         result.skipped.extend([
             RESERVED_LOCAL_WORKSPACE_PROVIDER,

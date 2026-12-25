@@ -1,10 +1,6 @@
-"""Derived setup completeness (S5 spec section 3).
+"""Derived setup completeness: an LLMProvider, a ModelProfile and the seeded objects exist.
 
-Setup is complete iff an LLMProvider row exists, a ModelProfile row
-exists, and the seeded objects of spec section 4 exist. There is NO
-stamp: every predicate is evaluated live, so deleting the primer agent (or
-the last profile) honestly reopens the wizard. Auth-disabled mode is
-unaffected because nothing here keys on users.
+Evaluated live, with no stamp, so deleting the primer agent or the last profile reopens the wizard.
 """
 
 from __future__ import annotations
@@ -54,8 +50,8 @@ async def evaluate_setup_state(storage_provider) -> SetupState:
         missing.append(MISSING_LLM_PROVIDER)
     if not await _has_any(storage_provider, ModelProfile):
         missing.append(MISSING_MODEL_PROFILE)
-    # The default workspace is whatever system state records (an install that predates the record: its legacy row). It is
-    # missing when nothing names one, or when the one named has no row (the ensure pass creates it under that id).
+    # The default workspace system state records (or an older install's legacy row); missing when nothing names one or
+    # the named one has no row.
     default_id = await resolve_default_workspace_id(storage_provider)
     workspaces = storage_provider.get_storage(Workspace)
     if default_id is None or await workspaces.get(default_id) is None:

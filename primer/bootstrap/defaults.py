@@ -1,69 +1,33 @@
-"""Reserved-id constants and factory specs for auto-bootstrap providers.
+"""Reserved ids and factory specs for the bootstrapped rows.
 
-Defines one reserved id per built-in provider kind, and a matching
-factory-spec dict describing the CREATE body shape that
-:class:`primer.bootstrap.runner.BootstrapRunner` uses to upsert the
-row idempotently on first boot.
-
-Design note
------------
-Factory specs are plain dicts that exactly mirror the Pydantic model
-fields so callers can do ``Model(**spec)`` directly.  They are NOT
-consulted at registry lookup time — a reserved id that has been
-bootstrapped lives in storage like any other row.  The lookup-time
-role of reserved ids is limited to API protection (Task 3):
-POST → 409, DELETE → 403.
-
-Reserved ids by kind
---------------------
-* ``local``         — :class:`primer.model.workspace.WorkspaceProvider`
-* ``huggingface``   — :class:`primer.model.provider.EmbeddingProvider`
-* ``lance``         — :class:`primer.model.provider.SemanticSearchProvider`
-* ``huggingface-ce``— :class:`primer.model.provider.CrossEncoderProvider`
-
-LLM providers are intentionally excluded — they require API keys and
-must be provisioned explicitly by the operator.
+The specs mirror the model fields, so ``Model(**spec)`` builds a row. The API protects the reserved provider ids (POST
+409, DELETE 403). LLM providers are not bootstrapped: they need API keys.
 """
 
 from __future__ import annotations
 
-# ---------------------------------------------------------------------------
-# Reserved-id string constants
-# ---------------------------------------------------------------------------
 
 RESERVED_LOCAL_WORKSPACE_PROVIDER: str = "local"
 RESERVED_HUGGINGFACE_EMBEDDER: str = "huggingface"
 RESERVED_LANCE_SSP: str = "lance"
-# The authoritative pgvector semantic provider (C2 ruling A): bootstrap
-# creates it when the app runs against Postgres (deterministic selection:
-# pgvector is the default vector backend in Postgres mode; Lance remains
-# the default for embedded-SQLite mode and is extra-gated). Its config is
-# derived at run time from the app's own Postgres connection (or from a
-# legacy 'vector_store' config block being migrated), so unlike the Lance
-# spec it is NOT a static entry in RESERVED_SSPS.
+# The pgvector provider is created only on Postgres, with its config derived from the app's connection (or a legacy
+# ``vector_store`` block), so it is not a static entry in RESERVED_SSPS. Lance is the default on SQLite.
 RESERVED_PGVECTOR_SSP: str = "pgvector"
 RESERVED_HUGGINGFACE_CROSS_ENCODER: str = "huggingface-ce"
 RESERVED_LOCAL_WORKSPACE_TEMPLATE: str = "local-default"
 
-# S5 seeded-world reserved ids. Deliberately NOT part of ALL_RESERVED_IDS:
-# that set is consumed by the provider router guards (POST -> 409,
-# DELETE -> 403) and these are not provider rows. They are ensure-seeded
-# by primer.bootstrap.seed and remain user-editable and deletable.
+# Seeded-world ids, deliberately not in ALL_RESERVED_IDS (that set guards the provider routers): these rows stay
+# user-editable and deletable.
 RESERVED_PRIMER_AGENT: str = "primer"
 
-# The default workspace ("prime") is named by ``SystemState.default_workspace_id``, never by one of these constants:
-# code reads it through ``primer.bootstrap.prime.resolve_default_workspace_id``. The two ids and the display name
-# live here only so the ensure pass, the adoption of an existing install and that resolver agree on them, and
-# ``tests/bootstrap/test_default_workspace_not_hardcoded.py`` fails when any other module names them. (The earlier
-# constant ``RESERVED_DEFAULT_WORKSPACE`` was deleted: it let every caller assume the id was ``primer``.)
-# ``LEGACY_DEFAULT_WORKSPACE_ID`` is what every install created before the field existed calls its default workspace
-# (it is kept, only renamed for display); ``PRIME_WORKSPACE_ID`` is what a fresh install creates.
+# Read the default workspace through ``primer.bootstrap.prime.resolve_default_workspace_id``, never from these names:
+# ``tests/bootstrap/test_default_workspace_not_hardcoded.py`` fails when another module uses them. ``primer`` is the id
+# an older install kept, ``prime`` the one a fresh install creates.
 LEGACY_DEFAULT_WORKSPACE_ID: str = "primer"
 PRIME_WORKSPACE_ID: str = "prime"
 PRIME_WORKSPACE_NAME: str = "prime"
 
-# Convenience set of all reserved ids — for quick membership tests in
-# router guards (Task 3) and BootstrapRunner (Task 4).
+# All reserved provider ids, for the router guards and BootstrapRunner.
 ALL_RESERVED_IDS: frozenset[str] = frozenset({
     RESERVED_LOCAL_WORKSPACE_PROVIDER,
     RESERVED_HUGGINGFACE_EMBEDDER,
@@ -73,17 +37,8 @@ ALL_RESERVED_IDS: frozenset[str] = frozenset({
     RESERVED_LOCAL_WORKSPACE_TEMPLATE,
 })
 
-# ---------------------------------------------------------------------------
-# Factory specs
-#
-# Each value is a dict whose keys match the Pydantic model's fields.
-# ``BootstrapRunner`` passes these dicts to ``Model(**spec)`` after
-# substituting any path templates (``~`` expansion, tmp_path injection).
-#
-# The ``~`` in path strings is intentionally left unresolved here so
-# BootstrapRunner can expand them relative to its ``root_dir`` argument
-# rather than the process cwd at import time.
-# ---------------------------------------------------------------------------
+# Factory specs: keys match the model's fields. ``~`` stays unresolved here so BootstrapRunner expands it against its
+# ``root_dir``, not the process's home at import.
 
 # ---- local workspace provider -------------------------------------------
 
@@ -99,12 +54,7 @@ RESERVED_WORKSPACE_PROVIDERS: dict[str, dict] = {
     },
 }
 
-# ---- HuggingFace embedder -----------------------------------------------
-#
-# BAAI/bge-small-en-v1.5 is a public model; no HF token is required.
-# HuggingFaceConfig.token is optional; the default row still supplies an
-# empty string; the adapter converts empty strings (and a missing token)
-# to None when calling SentenceTransformer(..., token=None).
+# A public model: no token needed (the adapter turns an empty one into None).
 
 RESERVED_EMBEDDERS: dict[str, dict] = {
     RESERVED_HUGGINGFACE_EMBEDDER: {
@@ -124,10 +74,6 @@ RESERVED_EMBEDDERS: dict[str, dict] = {
     },
 }
 
-# ---- LanceDB semantic-search provider -----------------------------------
-#
-# ``path`` uses a tilde prefix — BootstrapRunner expands it via
-# Path("~/.primer/vector").expanduser() before constructing the model.
 
 RESERVED_SSPS: dict[str, dict] = {
     RESERVED_LANCE_SSP: {
@@ -144,10 +90,7 @@ RESERVED_SSPS: dict[str, dict] = {
     },
 }
 
-# ---- HuggingFace cross-encoder ------------------------------------------
-#
-# cross-encoder/ms-marco-MiniLM-L-6-v2 is public; no token required.
-# HuggingFaceCrossEncoderConfig.token is optional (None is fine).
+# A public model: no token needed.
 
 RESERVED_CROSS_ENCODERS: dict[str, dict] = {
     RESERVED_HUGGINGFACE_CROSS_ENCODER: {
@@ -168,12 +111,7 @@ RESERVED_CROSS_ENCODERS: dict[str, dict] = {
     },
 }
 
-# ---- Local workspace template -------------------------------------------
-#
-# Minimal Local-backed template that references the reserved ``local``
-# workspace provider. Lets a fresh install materialise a workspace via
-# ``POST /v1/workspaces {"template_id": "local-default"}`` without any
-# operator setup.
+# A minimal template on the reserved ``local`` provider, so a fresh install can create a workspace with no setup.
 
 RESERVED_WORKSPACE_TEMPLATES: dict[str, dict] = {
     RESERVED_LOCAL_WORKSPACE_TEMPLATE: {
@@ -181,7 +119,7 @@ RESERVED_WORKSPACE_TEMPLATES: dict[str, dict] = {
         "description": "Default minimal local workspace template (auto-bootstrapped).",
         "provider_id": RESERVED_LOCAL_WORKSPACE_PROVIDER,
         "backend": {"kind": "local"},
-        # Public, owned by no one: every user may create workspaces from it; admins manage it (access spec 6.7).
+        # Public and owned by no one: every user may create workspaces from it; admins manage it.
         "access": {"public": True},
     },
 }
