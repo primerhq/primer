@@ -334,7 +334,7 @@ def _build_default_toolset_factory(
                 from primer.toolset.mcp_egress import author_is_trusted
 
                 async def guard() -> bool:  # noqa: F811 - the per-dispatch decision: guard unless an admin authored it
-                    return not await author_is_trusted(storage_provider, toolset)
+                    return not await author_is_trusted(storage_provider, toolset.id, toolset)
 
             return McpToolsetProvider(
                 toolset_id=toolset.id,

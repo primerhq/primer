@@ -73,8 +73,9 @@ toolset never wait on or write each other's row.
   PKCE, and the authorization-code, client-credentials, refresh, revocation and
   dynamic-registration requests.
 - `primer/toolset/oauth/store.py` encrypts and persists OAuth state.
-- `primer/toolset/oauth/egress.py` routes the OAuth client's requests: the MCP
-  host directly, every other host through the private-destination guard.
+- `primer/toolset/oauth/egress.py` routes the OAuth client's requests: the
+  toolset's own endpoints by the rule of its MCP calls, every other host through the
+  private-destination guard.
 - `primer/toolset/oauth/service.py` owns the sign-in lifecycle and status:
   `ToolsetOAuthService`, the public `ToolsetAuthStatus` and `SignInStart`
   models, and the refresh lease.
@@ -139,7 +140,7 @@ that cookie, then exchanges the code, stores the token as the sign-in of the per
 the pending row names, clears the cookie and returns to the console. A callback without the cookie, or with another
 browser's, is `invalid_state` and does not spend the sign-in, so an authorize URL
 that leaks (a browser history, a shared link, a provider-side log) and is
-completed with another account at the provider connects nothing (audit G4-01). A
+completed with another account at the provider connects nothing. A
 replay, late callback, denial, or edited state writes no token either.
 
 In the console the cookie arrives because the flow stays in one browser: the
@@ -205,7 +206,7 @@ fails only its own calls: they answer `needs_sign_in` with the `KEY_CHANGED`
 reason, and the process logs an ERROR that names the toolset and says the
 encryption key differs. It never clears the shared tokens, so the processes that
 can open them keep using them; only a Disconnect or Reconnect of that sign-in replaces the
-row (lead ruling on audit G4-10). The status a process serves is its own view, so
+row. The status a process serves is its own view, so
 a misconfigured process reports `needs_sign_in` while the others report
 `connected`.
 The token, client, pending-sign-in, and lease rows use the same storage provider as
@@ -274,7 +275,7 @@ list is omitted from the current turn. The model receives the heading
 `Toolsets unavailable this turn, so their tools are not offered:` followed by a
 bullet naming the toolset and its state in a fixed word (`needs sign-in`,
 `unreachable`, `timed out` or `failed`): never the server's text, which a
-`tools/list` error can be (audit G4-14). A call into the toolset answers the
+`tools/list` error can be. A call into the toolset answers the
 fuller reason as a tool error. The next turn tries to list it again.
 
 OAuth callbacks reveal no toolset-existence oracle: an unknown toolset is handled
@@ -284,7 +285,7 @@ covers the toolset `url`, `resource_uri`, and `token_endpoint`; a stored masked
 secret never follows a move to another origin.
 
 Discovery uses a protected-resource document only when it describes this server
-(RFC 9728 section 3.3, audit G4-07; `protocol.is_resource_of`): its `resource` is
+(RFC 9728 section 3.3; `protocol.is_resource_of`): its `resource` is
 the server's canonical URL, the configured `resource_uri`, or a parent of the
 server's URL on the same origin (a document covering the whole origin, which many
 servers publish and the MCP SDK's client accepts too). A document for another
@@ -302,54 +303,50 @@ sign-in or connect.
 Every answer body the OAuth client reads (a discovery document, a token or a
 registration answer) is streamed and read to 1 MiB (`protocol.MAX_BODY_BYTES`,
 through `primer.common.bounded_read.read_capped`) before it is parsed, because the
-servers that send them are named by the MCP server's metadata (audit G4-15). A
+servers that send them are named by the MCP server's metadata. A
 larger document is not used, and a larger token or registration answer is a
 temporary server error; a revocation answer's body is never read.
 
-Who may point an MCP toolset at an internal address (review of workspaces, W25).
-An http / sse MCP toolset is user-tier, and the server sends requests to its URL on
-create (the probe) and on every listing. A URL that writes an internal address out
-(a loopback, link-local, private or cloud-metadata IP literal, or `localhost`) is
-admin-only to save: `toolset_admin_reason` (`primer/toolset/toolset_checks.py`)
-returns the reason on the REST route and the system tools alike.
-A name that resolves to an internal address is caught at connect time:
-`McpToolsetProvider` connects through `primer/toolset/mcp_egress.py`
-(`GuardedNetworkBackend` on the SDK's `httpx2` pool: the name is resolved on every new
-connection, any internal answer is refused with `McpEgressRefused`, and the connection
-goes to the address that passed, so a name re-bound after the save is refused too)
-unless an admin authored the toolset (`author_is_trusted`: an enabled admin owns it, or
-it has no owner, as a platform-seeded row; read per dispatch, so
-a role change applies at once). The create probe for a caller below admin goes through
-the same guard and answers 403 `forbidden_role` instead of a port scan. A save by a caller
-below admin also resolves the URL's host once (`check_mcp_url_resolves_public`, bounded
-at 2 s, off the loop, `PRIMER_EGRESS_ALLOW` honoured, a failed lookup refuses nothing)
-and is refused with the same reason when any answer is internal: this closes a full
-grantee of an admin-owned toolset repointing it at a name that resolves internal (its
-admin author makes it trusted, so the connect-time guard does not run). Active DNS
-rebinding against such a toolset remains (the name can be re-bound after the snapshot);
-it needs a hostile grantee the admin chose and the attacker's DNS. The operator's
-`PRIMER_EGRESS_ALLOW` opts internal servers back in for everyone.
+Who may point an MCP toolset at an internal address. An http / sse MCP toolset is
+user-tier, and the server sends requests to its URL on create (the probe) and on
+every listing.
 
-The OAuth client does not call private addresses an MCP server names (audit
-G4-08). Its transport (`primer/toolset/oauth/egress.py`) routes each request by
-host and port: the MCP URL's own host and port, and those of a token endpoint the
-toolset configures, are reached directly by the OAuth client (the MCP client's own
-connection to the MCP URL is guarded unless an admin authored the toolset: below);
-any other host or port (another service on the MCP
+- **On save.** A URL that writes an internal address out (a loopback, link-local,
+  private or cloud-metadata IP literal, or `localhost`) is admin-only:
+  `toolset_admin_reason` (`primer/toolset/toolset_checks.py`) returns the reason on
+  the REST route and the system tools alike. A save by a caller below admin also
+  resolves the URL's host once (`check_mcp_url_resolves_public`, bounded at 2 s, off
+  the loop) and is refused with the same reason when any answer is internal; a failed
+  lookup refuses nothing.
+- **On connect.** `McpToolsetProvider` connects through `primer/toolset/mcp_egress.py`
+  unless an admin authored the toolset: the name is resolved on every new connection,
+  any internal answer is refused, and the connection goes to the address that passed.
+  `author_is_trusted` decides per dispatch, so a role change applies at once: an
+  enabled admin owns the toolset, or nobody does (a platform-seeded row). The create
+  probe for a caller below admin goes through the same guard and answers 403
+  `forbidden_role`.
+- **On sign-in.** The OAuth client's requests to the toolset's own endpoints (the MCP
+  URL's host and port, and those of a token endpoint the toolset configures) follow
+  the same rule: direct when an admin authored the toolset, else through that guard.
+- The operator's `PRIMER_EGRESS_ALLOW` opts internal servers back in for everyone.
+
+The OAuth client does not call private addresses an MCP server names. Any host or
+port that is not one of the toolset's own endpoints (another service on the MCP
 server's machine, the protected-resource document a 401 points at, the
 authorization server's metadata, token, registration and revocation endpoints)
 passes `primer.common.ssrf`'s private-destination policy at connect time
-(`ssrf.public_addresses` through `netguard.GuardedNetworkBackend`) and connects to
-the address that passed. A refused endpoint is a 400 naming the URL (a refresh
-keeps its tokens and reports `error`). The only opt-in is the policy's existing
-one, `workspace_allow_private_url_sources` (`PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES`),
-for deployments whose MCP servers use an authorization server on a private
-network; it lets private and loopback addresses through and NEVER link-local or
-cloud-metadata ones (ruling D19), so a hostile MCP server's OAuth endpoints cannot
-reach the metadata service because an operator wanted a file server. The address
-rule itself is `primer/common/addrules.py`, shared with `netguard` (every IPv6 form
-that carries an IPv4 address is judged by it: mapped, NAT64, 6to4, compatible, SIIT). Like the web tools' guarded client, the explicit transport means httpx
-does not apply `HTTP(S)_PROXY` to these calls.
+(`ssrf.public_addresses` through `netguard.GuardedNetworkBackend`), whoever authored
+the toolset, and the connection goes to the address that passed. The only opt-in is
+`workspace_allow_private_url_sources` (`PRIMER_WORKSPACE_ALLOW_PRIVATE_URL_SOURCES`),
+for deployments whose MCP servers use an authorization server on a private network;
+it lets private and loopback addresses through and NEVER link-local or
+cloud-metadata ones.
+
+A refused endpoint is a 400 naming the URL (a refresh keeps its tokens and reports
+`error`). The address rule itself is `primer/common/addrules.py`, shared with
+`netguard` (every IPv6 form that carries an IPv4 address is judged by it: mapped,
+NAT64, 6to4, compatible, SIIT). The explicit transport means httpx does not apply
+`HTTP(S)_PROXY` to these calls.
 
 ## 10. Testing patterns
 
@@ -385,7 +382,7 @@ tests under `tests/api/` and `tests/toolset/`.
   console. The state record alone was first taken as the binding ("public like
   SSO's"), but SSO binds its state to a signed cookie, and a state-only callback
   let anyone who obtained an admin's authorize URL attach their own provider
-  account as the shared sign-in (audit G4-01). The `primer_mcp_oauth` cookie now
+  account as the shared sign-in. The `primer_mcp_oauth` cookie now
   binds the callback to the browser that started the sign-in.
 - **The callback re-checks the person (Decision 5 of the access-control Phase 5
   plan).** A sign-in can outlive the access it was started with by up to ten

@@ -8,7 +8,6 @@ opens the connection; the pool swap mirrors ``netguard.transport_over``.
 
 from __future__ import annotations
 
-import ssl
 from typing import Any
 
 import httpcore2
@@ -54,16 +53,16 @@ def guarded_mcp_http_client(
     return httpx2.AsyncClient(**kwargs)
 
 
-async def author_is_trusted(storage_provider: Any, toolset: Any) -> bool:
-    """Whether an admin authored ``toolset`` (its server may then be internal): any owner is an enabled admin, or it
-    has none (platform-seeded).
+async def author_is_trusted(storage_provider: Any, toolset_id: str, known: Any) -> bool:
+    """Whether an admin authored the toolset (its server may then be internal): any owner is an enabled admin, or it
+    has none (platform-seeded). ``known`` (anything with ``access``) answers when the toolset has no row.
 
     The row is read again, so a change of owners or of an owner's role applies on the next dispatch.
     """
     from primer.model.provider import Toolset
     from primer.model.user import User
 
-    row = await storage_provider.get_storage(Toolset).get(toolset.id) or toolset
+    row = await storage_provider.get_storage(Toolset).get(toolset_id) or known
     access = getattr(row, "access", None)
     owners = list(getattr(access, "owners", None) or [])
     if not owners:
