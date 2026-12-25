@@ -11,7 +11,7 @@ import io
 import os
 import stat
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,9 @@ from primer.workspace.local.tools._common import (
     TOOL_RESULT_CAP_BYTES,
     resolve_workspace_path,
 )
+
+if TYPE_CHECKING:
+    import regex
 
 
 _BINARY_SNIFF_BYTES = 1024

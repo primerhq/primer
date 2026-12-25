@@ -35,7 +35,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -164,6 +164,9 @@ from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_i
 from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.storage import raw_generation
 from primer.storage.secret_fields import refuse_secret_fields
+
+if TYPE_CHECKING:
+    from primer.model.principal import PrincipalRef
 
 
 logger = logging.getLogger(__name__)

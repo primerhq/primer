@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import mcp.types as mcp_types
 from mcp import ClientSession
@@ -41,6 +41,9 @@ from primer.model.provider import (
 from primer.model.yield_ import ToolContext, Yielded
 from primer.toolset.oauth.bearer import McpBearerAuth
 from primer.toolset.oauth.service import OAuthTarget, ToolsetOAuthService
+
+if TYPE_CHECKING:
+    from primer.worker.yield_resume_registry import ResumeContext
 
 
 # Canonical tool_name for MCP task parks in the resume registry.

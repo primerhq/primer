@@ -18,10 +18,13 @@ import inspect
 import logging
 import re as _re
 from collections.abc import Awaitable, Callable
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, Union
 
 from primer.model.except_ import ConfigError
 from primer.model.graph import GraphContext, JsonPathBranch, NodeOutput
+
+if TYPE_CHECKING:
+    from primer.model.graph import BranchCondition
 
 
 logger = logging.getLogger(__name__)

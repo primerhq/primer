@@ -26,6 +26,9 @@ from primer.storage import raw_generation
 
 if TYPE_CHECKING:
     from primer.access.person import Person
+    from primer.model.principal import PrincipalRef
+    from primer.model.workspace_session import WorkspaceSession
+    from primer.workspace.session_factory import SessionFactoryDeps
 
 logger = logging.getLogger(__name__)
 
