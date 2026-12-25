@@ -40,7 +40,7 @@ from tests._support.runs import (
     start_agent_session,
     wait_completed,
 )
-from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
+from tests._support.runbook_instance import isolated_config
 from tests._support.tool_records import (
     last_tool_result as _last_tool_result,
     scenario_requests as _scenario_requests,

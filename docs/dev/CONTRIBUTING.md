@@ -137,10 +137,9 @@ a one-line reason; it may not simply be omitted.
   `macos-sandbox` (the workspace and python-runner confinement suites, on a
   macOS runner since sandbox-exec has no Linux equivalent) remain separate.
   The e2e live-server lane is now three parallel whole-file shards
-  on the same shard plugin (its own `e2e_module_timings.json` baseline; the
-  W7 lifecycle files are pinned to shard 0 so their evidence steps colocate
-  with the tests), gated by an `e2e (live server)` aggregate that needs all
-  three and proves their union, preserving the required check name. The
+  on the same shard plugin (its own `e2e_module_timings.json` baseline),
+  gated by an `e2e (live server)` aggregate that needs all three and proves
+  their union, preserving the required check name. The
   ui-e2e Playwright lane is sharded the same way (three whole-file shards,
   its own `ui_e2e_module_timings.json` baseline), gated by a `ui-e2e
   (Playwright)` aggregate that proves their union and preserves the check

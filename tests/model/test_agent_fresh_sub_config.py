@@ -3,7 +3,7 @@
 A subscription saved before the runbook and priority seeds - or one that simply does not use them -
 must serialize, and store, exactly the pre-seed shape on every JSON dump path (the API read view,
 the storage JSONB, the events): the two keys are absent, not null (the e2e at
-tests/e2e/test_wiki_w7_t4_lifecycle.py asserts the served channel binding config equals what was
+tests/e2e/test_runbook_channel.py asserts the served channel binding config equals what was
 sent). The omitting serializer sits on the row (Subscription), not on the config model: a
 serializer on the nested model would mark every config.* path as secret-holding for the storage
 query guard (primer.storage.secret_fields), refusing the config.agent_id predicates the
