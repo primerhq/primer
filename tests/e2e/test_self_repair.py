@@ -6,7 +6,7 @@ injected as an older log-file line, applies a verified patch to a
 test-only module inside the installed package tree, asks the server to
 restart itself, and is resumed after the re-exec before the turn
 completes. The server serves this checkout (``sys.executable -m primer``
-from the repo root, the same launch the W7 lifecycle test uses), so the
+from the repo root, the same launch the runbook journeys use), so the
 package root is a writable git checkout for both the test and the
 server; the test-only module is removed again when the test ends, and
 the patch store, restart journal and log file live in the server's own

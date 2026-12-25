@@ -20,7 +20,7 @@ import uvicorn
 
 @dataclass
 class EmbeddingScript:
-    model: str = "w7-embedding"
+    model: str = "runbook-embedding"
     requests: list[dict] = field(default_factory=list)
 
     @staticmethod
