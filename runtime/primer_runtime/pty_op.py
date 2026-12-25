@@ -1,46 +1,11 @@
 """Interactive PTY op handler for the workspace runtime.
 
-Spawns a login shell (or an arbitrary command) attached to a
-pseudo-terminal, streams the master-side output to the caller as
-:class:`~protocol.Event` frames, and accepts stdin / window-size changes
-via single-shot control requests.  This is the runtime half of the Studio
-integrated terminal.
+Spawns a login shell (or an arbitrary command) attached to a pseudo-terminal, streams the master-side output to the
+caller as :class:`~protocol.Event` frames, and accepts stdin / window-size changes via single-shot control requests.
+This is the runtime half of the Studio integrated terminal.
 
-Protocol
---------
-Open (long-lived streaming op)::
-
-    {"req_id": 9, "op": "pty_open",
-     "args": {"cmd": ["/bin/bash", "-l"], "cols": 80, "rows": 24,
-              "workdir": "sub/dir", "env": {"FOO": "bar"}}}
-
-Outgoing (streaming)::
-
-    {"req_id": 9, "event": "pty_open"}                         ← shell ready
-    {"req_id": 9, "event": "data", "data": {"data_b64": ...}}  ← pty output
-    ...
-    {"req_id": 9, "event": "exit", "data": {"code": 0}}        ← child exited
-
-Control (single-shot; reference the open op via ``target_req_id``)::
-
-    {"req_id": 10, "op": "pty_stdin",  "args": {"target_req_id": 9, "data_b64": ...}}
-    {"req_id": 11, "op": "pty_resize", "args": {"target_req_id": 9, "cols": 120, "rows": 40}}
-    {"req_id": 12, "op": "pty_close",  "args": {"target_req_id": 9}}
-
-Each control op replies with a single-shot :class:`~protocol.Response`
-(``ok=True`` on success, or an ``OpError``/``ENOENT`` for an unknown
-target).  This mirrors the ``watch_start`` / ``watch_cancel`` split — the
-long-lived op streams events while short control requests act on it.
-
-Spawning + reading
-------------------
-The PTY is created with :func:`os.openpty` and the child is launched via
-``asyncio.create_subprocess_exec(stdin=stdout=stderr=slave, start_new_session=True)``.
-The master fd is drained with ``loop.add_reader`` (fully non-blocking, no
-executor threads) into an :class:`asyncio.Queue` that a single per-session
-task forwards in order so terminal output never re-orders.  On child exit
-the master read returns EOF (or ``EIO`` on Linux), the child is reaped, and
-the final ``exit`` event carries its return code.
+Protocol: ``pty_open`` opens the long-lived streaming op; ``pty_stdin``, ``pty_resize`` and ``pty_close`` are
+single-shot control requests that reference the open op via ``target_req_id``.
 """
 
 from __future__ import annotations
@@ -75,7 +40,7 @@ _READ_CHUNK = 65536
 # degradation.
 _OUTPUT_QUEUE_MAX_CHUNKS = 256
 
-# Cap on stdin bytes queued for a program that is not reading them (GI-3). The master fd is non-blocking, so a paste
+# Cap on stdin bytes queued for a program that is not reading them. The master fd is non-blocking, so a paste
 # the pty cannot take yet waits here and the loop's writer callback drains it; a paste that would push the queue past
 # the cap is refused whole. 1 MiB is far beyond any typed or pasted input and small next to the runtime's memory.
 _STDIN_PENDING_MAX = 1024 * 1024
@@ -158,7 +123,7 @@ class PtySession:
 
         The master fd is non-blocking: what the pty takes now is written (looping over short writes), and the rest
         waits in ``_pending`` for the writer callback, so input stays in order and a program that is not reading
-        holds up only its own terminal (GI-3). ``OSError`` means the pty is gone (child exited between frames), so
+        holds up only its own terminal. ``OSError`` means the pty is gone (child exited between frames), so
         the write is dropped and the reader task emits ``exit`` and self-deregisters.
 
         Raises ``BufferError`` when the queued input would pass ``_STDIN_PENDING_MAX``; nothing of *data* is written.
@@ -374,17 +339,12 @@ async def _run_pty(
         )))
         return
     except Exception as exc:  # noqa: BLE001 — protocol boundary: the client
-        # is waiting on this op; an uncaught exception here would leave it
-        # hanging with no frame at all.
-        #
         # An OpError raised inside primer_runtime.ops may NOT be the same class
         # as the OpError imported at the top of this module when the package is
         # loaded via BOTH the installed dist AND the `runtime` pythonpath entry
-        # (two module objects → split class identity; happens under
-        # pytest-xdist in CI). In that case `except OpError` above misses it and
-        # we land here. Duck-type it so a path-escape still reports its real
-        # code (EACCES) rather than being masked as EINTERNAL. ErrorCode is a
-        # StrEnum, so the foreign copy's .code still serialises to "EACCES".
+        # (two module objects → split class identity). Duck-type it so a
+        # path-escape still reports its real code (EACCES) rather than being
+        # masked as EINTERNAL.
         if type(exc).__name__ == "OpError" and hasattr(exc, "code") and hasattr(exc, "message"):
             code, message = exc.code, exc.message
         else:
@@ -404,7 +364,7 @@ async def _run_pty(
 
     # ---- Spawn the child attached to a pty ------------------------------
     master_fd, slave_fd = pty.openpty()
-    os.set_blocking(master_fd, False)  # a write the pty cannot take must never block the loop (GI-3)
+    os.set_blocking(master_fd, False)  # a write the pty cannot take must never block the loop
 
     def _child_preexec() -> None:
         # Start a new session and make the pty slave the controlling

@@ -1,22 +1,13 @@
 """EVENTS_SUBSCRIBE: broadcast workspace lifecycle to any subscriber.
 
-One long-lived streaming op (mirrors WATCH_START: keyed by its req_id,
-cancelled on connection close). A subscriber names the kinds it wants:
+One long-lived streaming op (mirrors WATCH_START: keyed by its req_id, cancelled on connection close). A subscriber
+names the kinds it wants: ``file_changed`` (served by the watch machinery) and ``exec_started`` / ``exec_exited``
+(served by the app-level :class:`EventBroadcaster`, every EXEC op the server runs notifies it, regardless of which
+connection requested the exec).
 
-* ``file_changed`` — served by the existing inotify subscription
-  machinery (:func:`primer_runtime.watch.start_watch`) under the same
-  req_id, so change frames arrive exactly as the watch op emits them
-  (``watch_open`` / ``change`` / ``watch_closed``).
-* ``exec_started`` / ``exec_exited`` — served by the app-level
-  :class:`EventBroadcaster`: every EXEC op the server runs notifies it,
-  regardless of which connection requested the exec, and each matching
-  subscriber receives a ``ws_event`` frame.
-
-The broadcaster never raises out of :meth:`EventBroadcaster.broadcast`,
-and never waits on a subscriber's socket: each subscriber has a bounded
-queue drained by its own task. A subscriber whose queue is full
-loses that event (counted and logged); one whose send fails (connection
-gone) is dropped.
+The broadcaster never raises out of :meth:`EventBroadcaster.broadcast`, and never waits on a subscriber's socket: each
+subscriber has a bounded queue drained by its own task. A subscriber whose queue is full loses that event (counted and
+logged).
 """
 
 from __future__ import annotations

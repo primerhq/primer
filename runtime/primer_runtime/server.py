@@ -71,7 +71,7 @@ RUNTIME_VERSION: str = "1.0.0"
 
 _PROTOCOL_MAJOR: int = int(PROTOCOL_VERSION.split(".")[0])
 
-# Largest inbound frame (GI-4). aiohttp's 4 MiB default dropped the connection, and every terminal, exec and watch on it,
+# Largest inbound frame. aiohttp's 4 MiB default dropped the connection, and every terminal, exec and watch on it,
 # for any file over about 3 MiB. The platform's RuntimeClient accepts the same (``_MAX_WS_MSG_SIZE``) and refuses to send
 # more, so a too-big request fails alone; this covers its 128 MiB workspace-file PUT (a ~96 MiB file, base64).
 _MAX_MSG_SIZE: int = 256 * 1024 * 1024
@@ -199,7 +199,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
     # op, a big read) blocks the message loop below.
     op_registry = MutatingOpRegistry()
 
-    # The teardown runs however the loop ends (GI-8): a reply that cannot be sent because the client left, or any
+    # The teardown runs however the loop ends: a reply that cannot be sent because the client left, or any
     # other raise, would otherwise leave this connection's shells, execs and watches running for ever.
     live_sockets: set = request.app[_KEY_LIVE_SOCKETS]
     live_sockets.add(ws)  # only a connection that got this far: the ``finally`` below takes it out again

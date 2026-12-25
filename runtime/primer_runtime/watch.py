@@ -1,30 +1,10 @@
 """Watch op handler for the workspace runtime.
 
-Uses ``watchfiles`` (inotify-backed on Linux) to push file-change events to
-subscribers.  ``aionotify`` was evaluated but not available in the dev
-environment; ``watchfiles`` is a mature, well-maintained alternative.
+Uses ``watchfiles`` (inotify-backed on Linux) to push file-change events to subscribers. ``aionotify`` was evaluated but
+not available in the dev environment.
 
-Protocol
---------
-Incoming::
-
-    {"req_id": 9, "op": "watch_start",
-     "args": {"paths": ["rel/path", "rel/glob/*"], "events": ["modify","delete"]}}
-
-Outgoing (streaming)::
-
-    {"req_id": 9, "event": "watch_open"}
-    {"req_id": 9, "event": "change", "path": "...", "mtime": ..., "size": ...}
-    ...
-    {"req_id": 9, "event": "watch_closed"}   ← on cancel or WS close
-
-Cancel::
-
-    {"req_id": 10, "op": "watch_cancel", "args": {"target_req_id": 9}}
-    ← {"req_id": 9, "event": "watch_closed"}
-
-Each subscription runs in its own asyncio Task.  ``watch_cancel`` looks up
-the subscription by ``target_req_id`` and cancels its task.
+Protocol: ``watch_start`` opens the streaming op (``watch_open`` / ``change`` / ``watch_closed``); ``watch_cancel``
+looks up the subscription by ``target_req_id`` and cancels its task.
 """
 
 from __future__ import annotations
@@ -262,7 +242,7 @@ async def _run_subscription(
     if not watch_dirs:
         watch_dirs = [str(root)]
 
-    # Built off the loop (GI-9): the recursive watch walks the whole tree, directory links included, and a link to a big
+    # Built off the loop: the recursive watch walks the whole tree, directory links included, and a link to a big
     # tree stalled every connection of the runtime while awatch built it on the loop.
     try:
         watcher = await asyncio.to_thread(_build_watcher, watch_dirs)
@@ -301,7 +281,7 @@ async def _run_subscription(
                         if not _matches_any(changed_path, resolved_patterns):
                             continue
 
-                        # A change behind a directory link that leaves the workspace is not the workspace's (GI-9).
+                        # A change behind a directory link that leaves the workspace is not the workspace's.
                         if not pathlib.Path(os.path.realpath(changed_path)).is_relative_to(root):
                             continue
 

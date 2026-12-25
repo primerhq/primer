@@ -140,7 +140,7 @@ async def run_exec(
         )
         remember_group(proc.pid)
 
-        # Collect events in an async queue so stdout/stderr can be read concurrently. Bounded like the PTY's (GI-7): a
+        # Collect events in an async queue so stdout/stderr can be read concurrently. Bounded like the PTY's: a
         # full queue stops the readers, the pipe fills and the command blocks on its output while the client is slow,
         # instead of the whole output piling up in the runtime's memory.
         queue: asyncio.Queue[Event | None] = asyncio.Queue(maxsize=_QUEUE_MAX)
@@ -210,16 +210,12 @@ async def run_exec(
         except TimeoutError:
             timed_out = True
         finally:
-            # EVERY way out of the exec but the command finishing stops the whole group: the timeout, a cancel (WS close,
-            # an exec cancelled while it awaits the queue), and a generator closed where it is suspended at a ``yield``
-            # (GeneratorExit: a task cancelled while it was blocked in ``send`` closes it there, which no ``except`` arm
-            # saw, so the process was never signalled). Keyed on ``finished`` and not on ``proc.returncode``: the shell
-            # can be gone while a job it left behind, still in the group, is not. The write lock is released only after
-            # this returns (the ``async with lock_ctx`` above), with a deliberate exception: a consumer cancel that
-            # ARRIVES while the stop is waiting (a second cancel after the first started the stop, or a cancel after the
-            # timeout started it; in the SIGTERM grace or in the kill wait) does not wait it out. The stop's ``finally``
-            # sends the SIGKILL (it cannot be ignored) and the cancel then propagates at once, so the lock is released
-            # once the SIGKILL has been SENT, not once the group is confirmed gone.
+            # EVERY way out of the exec but the command finishing stops the
+            # whole group: the timeout, a cancel, and a generator closed where
+            # it is suspended at a ``yield``. Keyed on ``finished`` and not on
+            # ``proc.returncode``: the shell can be gone while a job it left
+            # behind, still in the group, is not. A consumer cancel that arrives
+            # while the stop is waiting does not wait it out.
             try:
                 if not finished:
                     await stop_process_group(proc)
@@ -318,13 +314,10 @@ def _broadcast_done(task: asyncio.Task[None]) -> None:
 async def _announce(broadcaster: Any, kind: str, data: dict[str, Any]) -> None:
     """Broadcast a lifecycle event so that a cancel of the exec task cannot cut it off.
 
-    The broadcast awaits each subscriber's socket, and an ``exec_cancel`` can land in that window: a client that left
-    the wait just as the command ended. Awaited directly, the cancel would abandon the ``exec_exited`` fan-out half done.
-    Here the broadcast runs as its own task and the exec task only waits for it behind a shield: a cancel ends the exec
-    task and leaves the broadcast to finish. The price is that a broadcast to a subscriber whose socket has stalled
-    outlives the exec task, until the socket answers or the loop is torn down. ``exec_started`` is deliberately not
-    announced this way: it is awaited inside the ``try`` of ``_run_exec_stream``, so a cancel there may leave that one
-    fan-out half done, and the ``finally`` still announces ``exec_exited``.
+    Awaited directly, a cancel would abandon the ``exec_exited`` fan-out half done. Here the broadcast runs as its own
+    task and the exec task only waits for it behind a shield: a cancel ends the exec task and leaves the broadcast to
+    finish. ``exec_started`` is deliberately not announced this way: a cancel there may leave that fan-out half done,
+    and the ``finally`` still announces ``exec_exited``.
     """
     task = asyncio.ensure_future(broadcaster.broadcast(kind, data))
     _BROADCASTS.add(task)
