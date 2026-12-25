@@ -1,17 +1,8 @@
-"""Field-scoped writes to a :class:`User` row (SEC-05 review).
+"""Field-scoped writes to a :class:`User` row.
 
-The auth routes read the user, await argon2 (tens of milliseconds), and
-used to write the WHOLE document back with ``storage.update``. Anything
-another request committed in that gap was lost: a login finishing after a
-sign-out-everywhere put the old ``session_epoch`` back and so re-validated
-the cookies the user had just revoked; a stale admin edit did the same; a
-stale sign-out could undo a concurrent ``disabled=True``.
-
-Every writer here touches only its own fields through
-:meth:`Storage.patch_if`, so a concurrent writer's other fields always
-survive. A write that moves ``session_epoch`` is a compare-and-set on the
-epoch it read, re-read and retried when another bump got there first, so
-two bumps never collapse into one.
+A whole-document write after an ``await`` (argon2) would undo what another request committed meanwhile, such as a
+sign-out-everywhere. Each writer patches only its own fields, and a write that moves ``session_epoch`` is a
+compare-and-set on the epoch read, retried, so two bumps never collapse into one.
 """
 
 from __future__ import annotations
@@ -37,10 +28,8 @@ def _stored(user: User, fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def stamp_login(storage: Storage[User], user: User, *, at: datetime) -> User | None:
-    """Write ONLY ``last_login_at``, iff the password just verified and the enabled flag still hold.
-
-    Returns the stored user (its ``session_epoch`` is the one to sign the cookie with), or ``None``
-    when the password changed or the account was disabled while the hash was being verified.
+    """Write only ``last_login_at``, if the verified password and the enabled flag still hold. Returns the row (sign the
+    cookie with its epoch), else ``None``.
     """
     return await patch_if_checked(
         storage, user.id, _stored(user, {"last_login_at": at}),
@@ -60,15 +49,11 @@ async def write_user_fields(
     check: Callable[[User], None] | None = None,
     conn: Any | None = None,
 ) -> User:
-    """Write ``fields`` (and, with ``bump_epoch``, ``session_epoch + 1``) and nothing else.
+    """Write ``fields`` (plus ``session_epoch + 1`` with ``bump_epoch``) and nothing else, guarded on the epoch just
+    read and retried on a lost race.
 
-    The write is guarded on the ``session_epoch`` read just before it; when another writer moved the
-    epoch first, the row is re-read and the write retried, so a bump is never lost and never undone.
-    ``check`` runs on every fresh read and may raise to abandon the write (for example, the password
-    the caller verified is no longer the stored one).
-    A field factory derives its patch from that same fresh read on each retry.
-    ``conn`` keeps the read, guarded write and drift probe in the caller's
-    transaction when it already holds a row lock.
+    ``check`` runs on every fresh read and may raise to abandon the write (the verified password changed); a field
+    factory derives from that read. ``conn`` keeps it all in the caller's transaction.
     """
     for _ in range(_EPOCH_ATTEMPTS):
         current = await storage.get(user_id, conn=conn)

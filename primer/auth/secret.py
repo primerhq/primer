@@ -1,21 +1,9 @@
-"""Resolve the session-signing secret, and the key that seals the MCP OAuth tokens.
+"""The session-signing secret, and the key that seals the MCP OAuth tokens.
 
-Session secret priority:
-1. ``AuthConfig.session_secret`` (loaded at config time from the
-   ``PRIMER_AUTH__SESSION_SECRET`` env var, or its flat alias
-   ``PRIMER_SESSION_SECRET``, the nested name winning when both are set).
-   Operator-set; takes precedence.
-2. ``system_state.session_secret`` column. Auto-generated on first
-   need, persisted for restart durability.
-
-If neither is set, this module generates a fresh 32-byte hex secret,
-writes it back via :meth:`StorageProvider.set_session_secret` (which stores
-it only when none is stored), and returns what the database then holds.
-
-Encryption key (:func:`resolve_secret_box`): ``AppConfig.encryption_key``
-(``PRIMER_ENCRYPTION_KEY``) when set, else the session secret above, with a
-warning, because the session secret sits in the same database as the values
-it would then protect.
+The session secret is ``AuthConfig.session_secret`` (``PRIMER_AUTH__SESSION_SECRET`` or ``PRIMER_SESSION_SECRET``), else
+the one in ``system_state``, generated on first need (only if none is stored, and the stored value is returned). The
+sealing key is ``PRIMER_ENCRYPTION_KEY``, else the session secret, with a warning: that sits in the same database as the
+values it protects.
 """
 
 from __future__ import annotations
@@ -61,13 +49,11 @@ async def resolve_session_secret(
 
 
 async def resolve_secret_box(config: AppConfig, storage_provider: StorageProvider, *, session_secret: str | None = None) -> SecretBox:
-    """The box that seals the MCP OAuth tokens, client secrets and pending sign-ins this process stores.
+    """The box that seals the MCP OAuth tokens, client secrets and pending sign-ins.
 
-    ``config.encryption_key`` is the key material when it is set; it must be at least :data:`MIN_ENCRYPTION_KEY_LENGTH` characters, else
-    :class:`~primer.model.except_.ConfigError` (a weak key would look like protection and not be, so the process does not start). Without it the session
-    secret is the material (:func:`resolve_session_secret`: the operator's, else the persisted one, generated on first need) and
-    :data:`SECRET_BOX_FALLBACK_WARNING` is logged once. Every server process must resolve the same material, or the tokens one seals the others cannot open.
-    ``session_secret`` is the secret the caller already resolved, so one process never resolves it twice.
+    ``config.encryption_key`` must have at least :data:`MIN_ENCRYPTION_KEY_LENGTH` characters (else ``ConfigError``, so
+    a weak key never looks like protection). Without it the session secret is used and a warning logged once. Every
+    server process must resolve the same material; ``session_secret`` is one the caller already resolved.
     """
     key = config.encryption_key
     if key is not None:

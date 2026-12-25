@@ -1,16 +1,5 @@
-"""Argon2id password hashing + verification.
-
-argon2-cffi is the OWASP-recommended modern password hash. We use
-the ``PasswordHasher`` interface with the library's default parameters,
-which target ~50ms per hash on commodity hardware — slow enough to
-resist offline attacks, fast enough to not block the event loop
-noticeably on a single login.
-
-The hasher's ``hash()`` returns a PHC-format string (``$argon2id$...``)
-that encodes the algorithm, parameters, salt, and digest. ``verify()``
-reads those parameters back from the stored hash, so we can rotate the
-``PasswordHasher`` construction parameters without invalidating
-existing hashes.
+"""Argon2id password hashing and verification, at argon2-cffi's default parameters. The stored PHC string carries them,
+so they can change without invalidating existing hashes.
 """
 
 from __future__ import annotations
@@ -26,9 +15,8 @@ from argon2.exceptions import VerifyMismatchError, InvalidHashError
 
 _hasher = PasswordHasher()
 
-#: How many password hashes or verifications run at once, and how many more may wait for one (review of gaps-security, GS-15). An argon2id hash costs
-#: 64 MiB and about 50 ms of CPU: unbounded, an anonymous login flood with fresh usernames ran hundreds at once and queued the rest on the shared
-#: default thread pool, starving every other ``to_thread`` user of the process. The hash PARAMETERS are untouched.
+#: Password hashes and verifications run at once, and how many more may wait. Each costs 64 MiB and about 50 ms of CPU,
+#: so a login flood must not starve every other ``to_thread`` user. The hash parameters are untouched.
 HASH_CONCURRENCY = 4
 HASH_MAX_WAITING = 16
 
@@ -41,8 +29,9 @@ class HashBusy(Exception):
 
 
 class HashGate:
-    """``HASH_CONCURRENCY`` slots and a bounded wait queue for the password work of the sign-in routes. One per app (it holds an event-loop bound
-    semaphore). ``slot()`` waits for a slot, or raises :class:`HashBusy` at once when ``HASH_MAX_WAITING`` requests already wait."""
+    """``HASH_CONCURRENCY`` slots and a bounded queue, one per app. ``slot()`` raises :class:`HashBusy` at once when the
+    queue is full.
+    """
 
     def __init__(self, concurrency: int = HASH_CONCURRENCY, max_waiting: int = HASH_MAX_WAITING) -> None:
         self._slots = asyncio.Semaphore(concurrency)
@@ -66,24 +55,13 @@ class HashGate:
 
 
 async def hash_password(plaintext: str) -> str:
-    """Hash a plaintext password. Off-loads to the hashing pool because argon2
-    is intentionally CPU-expensive (~50ms) and we don't want to block
-    the event loop on the login endpoint.
-
-    Returns the full PHC string (e.g. ``$argon2id$v=19$m=65536,t=3,...``).
-    """
+    """Hash ``plaintext`` off the event loop; returns the PHC string."""
     return await asyncio.get_running_loop().run_in_executor(_POOL, _hasher.hash, plaintext)
 
 
 async def verify_password(plaintext: str, stored_hash: str | None) -> bool:
-    """Constant-time-ish password check.
-
-    Returns ``True`` on match, ``False`` on mismatch or malformed hash.
-    Never raises on bad inputs — wrap argon2's exception taxonomy in
-    a boolean so callers don't need to learn it. A ``None`` or empty
-    ``stored_hash`` — e.g. an account provisioned without a password —
-    returns ``False`` immediately without touching argon2, so a
-    password-less row can never be authenticated.
+    """Check a password: ``False`` on a mismatch or a malformed hash, never an error. A ``None`` or empty
+    ``stored_hash`` (a password-less account) is ``False`` without touching argon2.
     """
     if not stored_hash:
         return False

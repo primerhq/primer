@@ -1,43 +1,10 @@
-"""In-process throttling of sign-in attempts (architecture review A-07).
+"""In-process throttling of sign-in attempts, per ``(username, client address)``.
 
-``POST /v1/auth/login`` used to be a free online guessing oracle: forty wrong passwords in a row for one account all answered 401
-and the forty-first, correct one, answered 200. This is the counter the route now consults.
-
-The rule, per ``(username, client address)``:
-
-* the first ``free_attempts`` (5) attempts in a row are never delayed;
-* from the ``free_attempts``-th on, the NEXT attempt must wait ``base_delay * 2 ** k`` seconds (2, 4, 8, ... capped at ``max_delay``,
-  15 minutes), where ``k`` counts the attempts made since the free ones;
-* an attempt made while a wait is in force is refused WITHOUT being examined and does not extend the wait, so hammering a locked
-  key costs the attacker nothing extra and the legitimate user nothing more than the wait already set;
-* one success forgets the key; a key idle for ``forget_after`` (1 hour) starts again from zero.
-
-The count is taken when an attempt STARTS (:meth:`LoginThrottle.reserve`), not when it fails. A password check is slow and the
-route awaits it, so counting afterwards would let a burst of parallel guesses all pass the check made before any of them finished.
-:meth:`reserve` never awaits, so on one event loop it is atomic.
-
-Every kind of failure is an attempt (unknown user, no local password, disabled, wrong password), and the key is the submitted
-string, not the account: the refusal must not depend on the account existing, or a 429 would tell an attacker which usernames are
-real.
-
-Limits, stated on purpose:
-
-* **One process.** The state lives in this object. A deployment with several API replicas (or uvicorn ``--workers`` > 1) gives each
-  its own counters, so the effective limit is multiplied by the replica count until the state is shared. Nothing here is persisted
-  and a restart forgets everything.
-* **The key is only as good as the client address.** The route passes ``request.client.host`` and nothing else (``X-Forwarded-For``
-  is never parsed here, a client can write it). Behind a reverse proxy uvicorn only rewrites it when the proxy is trusted
-  (``FORWARDED_ALLOW_IPS``); otherwise every client shares the proxy's address and the key degrades to the username alone. That is
-  still safe against guessing, but one attacker can then keep an account in backoff for everybody.
-* **Per username, not per address.** One address trying one password against many usernames makes one attempt per key and is never
-  throttled. This is a brake on guessing one account, not a defence against password spraying.
-* **Bounded memory.** At most ``max_entries`` keys are tracked. When full, the oldest key that is not currently waiting is evicted,
-  looking at the oldest 64 keys; only when all 64 are waiting is the oldest of them evicted, waiting or not. So flooding with
-  invented usernames ages out idle keys first, and forgets a locked one only when the table is full AND the 64 oldest keys are all
-  waiting. An attacker who locks 64 keys of their own and then fills the table (``max_entries`` requests, one counted attempt each) can
-  steer eviction onto the oldest waiting key, which may be the one it wants released: that key loses its wait and its count and gets its
-  free attempts back. The wait it loses is usually short (a key's wait grows only by attempts made after the previous wait elapsed), but
-  this is a hole in "a locked key stays locked" and is NOT closed here (ticket 01a11a82-af8b).
+After 5 attempts the next must wait 2, 4, 8 ... seconds (at most 15 min); a refused attempt is not examined and does not
+extend the wait; a success or an idle hour forgets the key. An attempt counts when it STARTS, so parallel guesses cannot
+all pass, and the key is the submitted string, so a 429 reveals no account. State is per process, unpersisted and
+bounded (``max_entries``). The address is ``request.client.host`` only: behind a proxy, set ``FORWARDED_ALLOW_IPS``. It
+slows guessing one account; it does not stop password spraying.
 """
 
 from __future__ import annotations
@@ -96,10 +63,8 @@ class LoginThrottle:
         self._entries: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
 
     def reserve(self, username: str, client: str) -> int:
-        """Count an attempt that is about to be made, or refuse it.
-
-        Returns ``0`` when the attempt may proceed (it has been counted; a failure needs no further call) or the whole seconds the
-        caller must wait, at least 1, when it must be refused (nothing is counted, and the wait is not extended).
+        """Count an attempt about to be made, or refuse it: ``0`` to proceed (already counted), else the whole seconds
+        to wait (nothing counted, the wait not extended).
         """
         now = self._clock()
         key = (username[:_USERNAME_KEY_LIMIT], client)
@@ -124,13 +89,8 @@ class LoginThrottle:
         return 0
 
     def first_refusal(self, username: str, client: str) -> bool:
-        """Whether a refusal of ``(username, client)`` that :meth:`reserve` has just answered is the FIRST of the current wait.
-
-        True once per wait, then False until a counted attempt sets the next one, so a caller that logs a refusal logs one line per wait
-        and not one per request: a client hammering a locked key costs the log nothing more than the wait already set. Call it right
-        after a :meth:`reserve` that returned a wait (it never awaits, so nothing can interleave); a key that is not waiting is not
-        announced. It reads the clock again to tell "still waiting" from "expired", so a wait that expires between the two calls (two
-        clock reads, no await between them, so only a clock tick apart) is not announced either; that costs one missing log line.
+        """Whether the refusal :meth:`reserve` just answered is the FIRST of this wait, so a caller logs one line per
+        wait. Call it right after :meth:`reserve`; neither awaits.
         """
         entry = self._entries.get((username[:_USERNAME_KEY_LIMIT], client))
         if entry is None or entry.announced or entry.blocked_until <= self._clock():
@@ -143,11 +103,8 @@ class LoginThrottle:
         self._entries.pop((username[:_USERNAME_KEY_LIMIT], client), None)
 
     def refund(self, username: str, client: str) -> None:
-        """Give back the attempt :meth:`reserve` counted for ``(username, client)``: it turned out fine, so it must not count as a failure.
-
-        For a budget that should count FAILURES only (the per-address one: people behind one office address who sign in correctly never use it
-        up) while still counting at the START of an attempt, which is what keeps a burst of parallel guesses from all passing the check. A wait
-        the refunded attempt had just set is lifted when the count falls back below the free attempts.
+        """Give back the attempt :meth:`reserve` counted, because it did not fail (for a budget that counts failures
+        only, yet counts at the start). A wait it set is lifted once the count is below the free attempts.
         """
         entry = self._entries.get((username[:_USERNAME_KEY_LIMIT], client))
         if entry is None or entry.attempts <= 0:
