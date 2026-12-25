@@ -101,6 +101,38 @@ async def test_reads_a_node_thread_in_order(client, node_thread_setup):
 
 
 @pytest.mark.asyncio
+async def test_a_tool_round_trip_reads_back_behind_the_input_message(client, app, fake_storage_provider):
+    """Tool call and result lines are Messages too: none of them is skipped, and the node's input stays first."""
+    call = {"type": "tool_call", "id": "n-call-1", "name": "audit_probe", "arguments": {"target": "audit"}}
+    result = {"type": "tool_result", "id": "n-call-1", "output": "ok", "error": False}
+    lines = [
+        _msg("user", "the node's input message"),
+        {"role": "assistant", "parts": [call]},
+        {"role": "tool", "parts": [result]},
+        _msg("assistant", "the node's answer"),
+    ]
+    ws = _FakeWorkspace()
+    ws.write(
+        ".state/graphs/sess-tools/nodes/writer/messages.jsonl",
+        "\n".join(json.dumps(line) for line in lines) + "\n",
+    )
+    await _seed_run(
+        app, fake_storage_provider,
+        graph_id="g-tools", session_id="sess-tools", workspace_id="ws-node", ws=ws,
+    )
+
+    r = await client.get("/v1/graphs/g-tools/runs/sess-tools/nodes/writer/messages")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] == 4
+    first, second = body["items"][0], body["items"][1]
+    assert (first["index"], first["message"]["role"]) == (0, "user")
+    assert first["message"]["parts"] == [{"type": "text", "text": "the node's input message"}]
+    assert second["index"] == 1
+    assert second["message"]["parts"][0]["name"] == "audit_probe"
+
+
+@pytest.mark.asyncio
 async def test_pages_by_offset(client, node_thread_setup):
     sess_id, _ws = node_thread_setup
     r = await client.get(

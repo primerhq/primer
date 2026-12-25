@@ -327,23 +327,27 @@ async def test_response_format_racing_a_turn_that_parks_keeps_the_park_and_the_t
     assert _park_fields(row) == _park_fields(_row(**park)), "the PUT erased the park committed after its read"
 
 
-@pytest.mark.parametrize("case", ["mid_turn", "invalid_schema", "clear"])
+@pytest.mark.parametrize("case", ["mid_turn", "invalid_schema", "unknown_session", "clear"])
 async def test_response_format_keeps_its_mid_turn_refusal_and_its_schema_validation(
     client, sp, monkeypatch, case: str,
 ) -> None:
-    """Pin: a turn in flight is still 409 and an invalid schema still 422, both before any write; null clears."""
+    """Pin: a turn in flight is 409, an invalid schema 422 and an unknown session 404, all before any write; null clears."""
+    sid = SID
     if case == "mid_turn":
         before = await _seed(sp, status=SessionStatus.RUNNING, turn_status="running")
         body, expected = {"response_format": SCHEMA}, 409
     elif case == "invalid_schema":
         before = await _seed(sp)
         body, expected = {"response_format": {"type": 42}}, 422
+    elif case == "unknown_session":
+        before = await _seed(sp)
+        body, expected, sid = {"response_format": SCHEMA}, 404, "nope"
     else:
         before = await _seed(sp, response_format=SCHEMA)
         body, expected = {"response_format": None}, 200
     writes = _wrap(monkeypatch, sp)
 
-    r = await client.put(f"/v1/workspaces/{WID}/sessions/{SID}/response_format", json=body)
+    r = await client.put(f"/v1/workspaces/{WID}/sessions/{sid}/response_format", json=body)
 
     assert r.status_code == expected, r.text
     row = await _stored(sp)

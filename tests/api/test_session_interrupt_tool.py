@@ -158,6 +158,7 @@ async def test_the_same_states_give_the_same_stop_through_the_route_and_the_tool
         assert fragment in outcome.detail, (fragment, outcome.detail)
     stored = await fake_storage_provider.get_storage(WorkspaceSession).get(sid)
     assert stored.interrupt_requested is recorded, "a Stop is recorded on the row exactly when a turn was running to stop"
+    assert stored.status == status, "a Stop, taken or refused, never moves the session's status"
     assert published == ([f"session:{sid}:cancel"] if publishes else [])
     if kind == "ok":
         assert outcome.flag is recorded, "the ANSWER says whether a Stop was recorded: interrupt_requested false = nothing recorded"
@@ -242,6 +243,26 @@ async def test_a_session_can_stop_itself_the_tool_does_not_special_case_the_call
     assert not result.is_error, result.output
     assert json.loads(result.output)["interrupt_requested"] is True
     assert published == ["session:s-self:cancel"]
+
+
+async def test_a_stopped_session_stays_alive_and_takes_a_cancel_which_an_ended_one_refuses(
+    client, toolset, fake_storage_provider,
+):
+    """Stop and Cancel are different verbs on the same session, whichever surface says them."""
+    await _seed(fake_storage_provider, sid="s-then-cancel", status=SessionStatus.RUNNING)
+    await _seed(fake_storage_provider, sid="s-over", status=SessionStatus.ENDED)
+    sessions = fake_storage_provider.get_storage(WorkspaceSession)
+
+    assert (await _stop("tool", client, toolset, "s-then-cancel")).flag is True
+    over_rest = (await client.get("/v1/sessions/s-then-cancel")).json()
+    assert over_rest["interrupt_requested"] is True and over_rest["status"] != "ended"
+
+    resp = await client.post(f"/v1/workspaces/{WID}/sessions/s-then-cancel/cancel")
+    assert resp.status_code == 200, resp.text
+    assert (await sessions.get("s-then-cancel")).cancel_requested is True
+
+    refused = await client.post(f"/v1/workspaces/{WID}/sessions/s-over/cancel")
+    assert refused.status_code == 409, refused.text
 
 
 async def test_the_route_and_the_tool_call_the_one_shared_helper(client, toolset, fake_storage_provider, monkeypatch):
