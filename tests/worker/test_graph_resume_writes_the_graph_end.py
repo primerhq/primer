@@ -209,15 +209,14 @@ async def test_a_tool_wait_resume_that_drains_to_completion_closes_the_turn(monk
 
 
 @pytest.mark.asyncio
-async def test_a_tool_wait_resume_with_nothing_ready_ends_the_turn_failed(monkeypatch) -> None:
-    from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+async def test_a_tool_wait_resume_whose_job_rows_are_gone_ends_the_turn_failed(monkeypatch) -> None:
+    from primer.model.tool_call_task import ToolCallTask
     from primer.worker.tool_wait_resume_coordinator import resume_graph_tool_wait
 
     storage, io, session, parked, factory = await _tool_wait_world(monkeypatch)
     tasks = storage.get_storage(ToolCallTask)
     for task_id in ("A:tool:0:1", "B:tool:0:1"):
-        task = await tasks.get(task_id)
-        await tasks.update(task.model_copy(update={"state": ToolCallTaskState.QUEUED, "result_state": None}))
+        await tasks.delete(task_id)
     pool = _OrderRecordingPool(storage=storage, io=io, executor_factory=factory)
 
     outcome = await resume_graph_tool_wait(pool, session, parked)

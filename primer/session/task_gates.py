@@ -17,7 +17,7 @@ from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import OffsetPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-from primer.model.workspace_session import NON_ENDED_STATUSES
+from primer.model.workspace_session import NON_ENDED_STATUSES, SessionStatus
 from primer.model.yield_ import parse_wait_deadline
 from primer.session.pending_gates import PENDING_TASK_GATES, enumerate_pending_gates
 from primer.session.tool_wait_batches import batches_referenced_by_park, is_tool_wait_park
@@ -123,7 +123,9 @@ async def project_task_gates(
     """
     for _ in range(_ATTEMPTS):
         session = await session_storage.get(session_id, conn=conn)
-        if session is None or session.parked_status not in ("parked", "resumable") or not is_tool_wait_park(session.parked_state):
+        if session is None or session.status is SessionStatus.ENDED:
+            return
+        if session.parked_status not in ("parked", "resumable") or not is_tool_wait_park(session.parked_state):
             return
         state = session.parked_state or {}
         jobs = await _jobs_with_gates(task_storage, session, conn)
