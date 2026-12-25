@@ -7,7 +7,7 @@ a writer with a stale read repeats. A reply is stored on the session row, and th
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -115,8 +115,9 @@ async def project_task_gates(
 ) -> None:
     """Rebuild ``session_id``'s list of job gates from its job rows.
 
-    Writes the list, the keys the session waits on (the round's own, then each gate's) and ``parked_until`` (the earliest
-    gate deadline, or none). A session that is not parked on a round of jobs is left alone.
+    Writes the list, the keys the session waits on (the round's own, then each gate's), ``parked_until`` (the earliest
+    gate deadline, or none) and the phase of a session holding no turn: ``executing`` while no job waits for an answer.
+    A session that is not parked on a round of jobs is left alone.
 
     ``only_if_changed`` skips the write when the row already says all of it: for the periodic check only. A writer inside
     a transaction must always write, or one that read before a later commit could leave the row out of date.
@@ -146,10 +147,16 @@ async def project_task_gates(
         ):
             return
         revision = state.get(_REVISION)
+        # The console shows "Running tool" while the jobs run. A turn that holds the session owns its phase.
+        phase = {} if session.turn_status != "idle" else {
+            "agent_phase": "waiting" if entries else "executing",
+            "agent_phase_turn_no": session.turn_no,
+            "agent_phase_stamped_at": datetime.now(timezone.utc),
+        }
         try:
             written = await session_storage.patch_if(
                 session_id,
-                to_jsonable_python({"parked_event_keys": event_keys, "parked_until": until}),
+                to_jsonable_python({"parked_event_keys": event_keys, "parked_until": until, **phase}),
                 set_paths={("parked_state", PENDING_TASK_GATES): entries, ("parked_state", _REVISION): uuid4().hex},
                 where={
                     "status": NON_ENDED_STATUSES(),

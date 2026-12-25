@@ -1011,9 +1011,9 @@ class WorkspaceSession(Identifiable):
             "between turns / on park / on turn end - the same moments "
             "turn_status returns to 'idle'. Additive/optional, no "
             "migration: existing rows simply read None (equivalent to "
-            "'waiting'). None whenever turn_status is 'idle' - only "
-            "meaningful while a turn is genuinely running, mirroring "
-            "turn_started_at's own scope."
+            "'waiting'). Meaningful while a turn is running; with "
+            "turn_status 'idle' only 'executing' says something: the "
+            "session waits on tool calls that are running as jobs."
         ),
     )
     agent_phase_turn_no: int | None = Field(

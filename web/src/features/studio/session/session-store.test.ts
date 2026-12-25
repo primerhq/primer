@@ -464,6 +464,36 @@ describe("syncSessionRow", () => {
     expect(s.turnNo).toBe(4);
   });
 
+  it("an idle row that runs tool calls as jobs stays live", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "idle",
+      agent_phase: "executing",
+    });
+    expect(handle.store.getState().agentPhase).toBe("executing");
+
+    // One of them waits for a person: nothing runs, the indicator goes.
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "idle",
+      agent_phase: "waiting",
+    });
+    expect(handle.store.getState().agentPhase).toBeNull();
+  });
+
+  it("an ended row is idle whatever phase it was left with", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "ended",
+      turn_status: "idle",
+      agent_phase: "executing",
+    });
+    expect(handle.store.getState().agentPhase).toBeNull();
+  });
+
   it("an unknown agent_phase is ignored and the previous phase kept", () => {
     const { wid, sid } = freshIds();
     const handle = getSessionStore(wid, sid);

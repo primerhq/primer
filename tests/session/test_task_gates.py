@@ -72,6 +72,24 @@ async def _stores(session: WorkspaceSession, *tasks: ToolCallTask):
     return sessions, jobs
 
 
+@pytest.mark.parametrize(
+    ("turn_status", "state", "phase"),
+    [
+        ("idle", ToolCallTaskState.RUNNING, "executing"),
+        ("idle", ToolCallTaskState.GATED, "waiting"),
+        ("running", ToolCallTaskState.RUNNING, None),
+    ],
+    ids=["jobs run", "one waits for an answer", "a turn holds the session"],
+)
+async def test_the_phase_says_whether_the_jobs_run_or_wait(turn_status, state, phase):
+    gate = _gate(IDS[0]) if state is ToolCallTaskState.GATED else None
+    sessions, jobs = await _stores(_session(turn_status=turn_status), _task(IDS[0], state=state, gate=gate))
+
+    await project_task_gates(sessions, jobs, SESSION_ID)
+
+    assert (await sessions.get(SESSION_ID)).agent_phase == phase
+
+
 async def test_the_gated_jobs_of_the_turn_are_listed_on_the_session_row():
     sessions, jobs = await _stores(
         _session(),
