@@ -358,7 +358,7 @@ async def test_resume_graph_engine_gives_each_reply_to_the_one_that_asked(monkey
     ))
     pool = _FakePool(storage=storage, workspace_io=_FakeWorkspaceIO(), executor_factory=_mk_parallel_executor)
 
-    replies = {"job": {"event_key": job_key, "payload": {"decision": "approved"}}}
+    replies = {"job": {"event_key": job_key, "payload": {"decision": "approved"}}, "empty": None, "odd": "not a dict"}
     if gate_answered_too:
         replies["own"] = {"event_key": "ask_user:B:tc-b", "payload": {"decision": "approved"}}
     session = _session()
