@@ -1,24 +1,16 @@
-"""ClaimAdapter for ClaimKind.TOOL_CALL (Phase 3 stage 7a).
+"""ClaimAdapter for ClaimKind.TOOL_CALL: what a job's release does.
 
-Dormant behind ``WorkerConfig.tool_calls_as_claims_enabled`` (default
-off). With the flag on, the dispatch seam's park handlers
-(``primer.session.dispatch`` and
-``primer.session.persistence.materialize_pending_tool_wait_rows``) create
-the ToolCallTask rows and upsert the TOOL_CALL leases this adapter
-governs, and ``on_release`` below is the gate / terminal / retry
-bookkeeping plus the last-sibling wake.
+The park handlers (``primer.session.dispatch`` and ``primer.session.persistence``) create the ToolCallTask
+rows and their leases; ``on_release`` is the gate, terminal and retry bookkeeping and the last-sibling wake.
 
 Every ``on_release`` branch is ONE field-scoped ``Storage.patch_if``, fenced on the row still
 being QUEUED or RUNNING and still carrying the releaser's per-claim ``claim_token``. A release
 whose claim was cancelled, deleted or taken over underneath it writes nothing and wakes nothing,
 and a release with no token never matches.
 
-BUILT: ``run_engine_tool_call`` (``primer/worker/engine_handlers.py``,
-registered unconditionally as ``WorkerPool._run_engine_tool_call``) claims
-and runs the jobs of an agent session's round. The transitions below are
-what its releases drive; a gated job is queued again by the hand-over of its
-reply (``primer.session.task_gates.forward_task_wakes``). Graph-bound
-execution is unsupported.
+``run_engine_tool_call`` (``primer/worker/engine_handlers.py``) claims and runs the jobs of an agent's
+round, in a session or in a graph node. A gated job is queued again by the hand-over of its reply
+(``primer.session.task_gates.forward_task_wakes``).
 See "Tool-call claims" in docs/dev/architecture/claim-machine.md.
 """
 

@@ -189,10 +189,8 @@ class _BaseGraphExecutor(
         # tool-dispatch seam can scope any ToolCallTask rows it creates. None is a no-op for callers that haven't opted
         # into tool_calls_as_claims.
         self._turn_no = turn_no
-        # TOP-LEVEL ONLY - neither a subgraph node (_GraphNodeRef) nor a nested SUBAGENT turn (system__invoke_agent)
-        # inherits this; both are hardcoded off at their respective _build_sub_executor / run_agent_turn call sites: a
-        # subgraph child's own ToolWaitPark would otherwise propagate into the PARENT's _stream_node dispatch as an
-        # unrecognized non-agent-node park and deadlock the superstep.
+        # Top level only: a subgraph node's child graph and a nested subagent turn never inherit this, and
+        # their calls run inside the turn (see WorkspaceGraphExecutor._build_sub_executor).
         self._tool_calls_as_claims_enabled = tool_calls_as_claims_enabled
         # The per-turn _CoalesceState _agent_node.py's mixin needs to build a NODE-QUALIFIED resolve_scoped_call closure
         # fresh at each dispatch: unlike the chat/workspace surface's single turn-wide resolver, keyed (None, raw_id),
