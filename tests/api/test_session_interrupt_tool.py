@@ -116,6 +116,8 @@ async def _stop(surface: str, client, toolset, sid: str, *, workspace_id: str = 
 
 SURFACES = pytest.mark.parametrize("surface", ["route", "tool"])
 
+_GRAPH_ROUND = {"pending_tool_waits": [{"node_id": "A", "outstanding_task_ids": ["s:A:tool:0:1"]}]}
+
 # id -> (status, row fields, expected kind, a Stop is recorded, the bus key went out, fragments the refusal must carry)
 SCENARIOS = {
     "running": (SessionStatus.RUNNING, {}, "ok", True, True, ()),
@@ -128,6 +130,15 @@ SCENARIOS = {
     "resuming": (
         SessionStatus.RUNNING, {"parked_status": "resumable"}, "conflict", False, False,
         ("resuming", "Stop is not available during a resume", "Cancel"),
+    ),
+    "a-graph-gate-beside-jobs": (
+        SessionStatus.RUNNING, {"parked_status": "parked", "parked_state": {"graph_checkpoint": _GRAPH_ROUND}}, "conflict", False,
+        False, ("a step of its graph waits for you", "Cancel"),
+    ),
+    "a-graph-round-resuming": (
+        SessionStatus.RUNNING,
+        {"parked_status": "resumable", "parked_state": {"kind": "tool_wait", "graph_checkpoint": _GRAPH_ROUND}},
+        "conflict", False, False, ("resuming", "Cancel"),
     ),
 }
 

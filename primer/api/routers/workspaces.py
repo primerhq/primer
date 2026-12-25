@@ -2262,9 +2262,10 @@ async def switch_session_binding(
             sessions, session_id, request,
             where=lambda fresh: {"parked_status": ["parked", "resumable"], "turn_no": [fresh.turn_no]},
         )
-        if not asks_a_person(queued):
+        from primer.workspace.session_factory import SessionInterruptDeps, graph_round_is_resuming, interrupt_session as _stop
+
+        if not asks_a_person(queued) or graph_round_is_resuming(queued):
             return queued
-        from primer.workspace.session_factory import SessionInterruptDeps, interrupt_session as _stop
 
         return await _stop(
             workspace_id=workspace_id,
@@ -2970,7 +2971,8 @@ async def interrupt_session(
     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
     text, because a graph or subagent resume runs model calls inline. A session parked on a
-    round of tool jobs takes the Stop, and its jobs are ended. Access (P2 Task 3):
+    round of tool jobs takes the Stop, and its jobs are ended (a graph's round that is
+    resumable is refused as resuming). Access (P2 Task 3):
     full on the session's workspace (it inherits its access), before anything is recorded
     or published; a stranger answers the session's missing-row text.
     """
