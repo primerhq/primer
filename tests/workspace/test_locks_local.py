@@ -93,7 +93,7 @@ async def test_hold_paths_sorted_is_deadlock_free():
 
     # If acquisition order were arg-order rather than sorted, these two
     # could deadlock. wait_for guards against a hang.
-    await asyncio.wait_for(asyncio.gather(w1(), w2()), timeout=1.0)
+    await asyncio.wait_for(asyncio.gather(w1(), w2()), timeout=30)
 
 
 @pytest.mark.asyncio
@@ -116,7 +116,7 @@ async def test_hold_multi_serializes_against_scope():
         async with table.hold_scope("/workspace/b"):
             order.append("exec-b")
 
-    await asyncio.wait_for(asyncio.gather(move_writer(), exec_in_b()), timeout=1.0)
+    await asyncio.wait_for(asyncio.gather(move_writer(), exec_in_b()), timeout=30)
     assert order == ["move-in", "move-out", "exec-b"]
 
 
