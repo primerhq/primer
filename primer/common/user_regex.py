@@ -50,8 +50,7 @@ try:  # The engine's own parser: a private API, pinned here and in the tests.
     _CONDITIONAL, _LOOKAROUND_CONDITIONAL = _core.Conditional, _core.LookAroundConditional
 except (ImportError, AttributeError) as exc:  # pragma: no cover - exercised only by a regex upgrade
     raise RuntimeError(
-        "regex._regex_core no longer provides the parser API primer.common.user_regex walks "
-        "(G6-4/G6-5 round 2); the user-regex bounds need a new hook before this regex release can be used"
+        "regex._regex_core no longer provides the parser API primer.common.user_regex walks; the user-regex bounds need a new hook before this regex release can be used"
     ) from exc
 
 MAX_PATTERN_LENGTH = 1000

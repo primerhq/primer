@@ -314,7 +314,7 @@ class AppConfig(BaseSettings):
         default=None,
         description=(
             "The address another process of THIS deployment (a worker, or another API process behind a load "
-            "balancer) dials to reach this one directly (spec 2026-12-22-remote-workspace-provider-design, 5.5): "
+            "balancer) dials to reach this one directly: "
             "RunnerMachine.owner_url. Unset, resolved_advertise_url derives it from host and port: host itself, or, "
             "when host is a wildcard bind, the address this machine uses to reach others. That default suits a single "
             "machine, Docker Compose and Kubernetes pods. Env: PRIMER_ADVERTISE_URL."

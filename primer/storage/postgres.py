@@ -993,7 +993,7 @@ class PostgresStorage(Storage[ModelT]):
             msg = f"could not create the unique index {name} on {self._qualified}: duplicate rows already exist"
             if name not in _DUP_TOLERANT_UNIQUE_INDEX_NAMES:
                 raise ProviderError(f"{msg}; resolve them and restart", cause=exc) from exc
-            logger.warning("%s; continuing without it until an admin resolves them (GS-20)", msg)
+            logger.warning("%s; continuing without it until an admin resolves them", msg)
 
     async def _maintain_indexes(self) -> None:
         """Bring a pre-existing table's non-unique indexes up to date in the background, retrying with backoff until done."""
@@ -1065,7 +1065,7 @@ class PostgresStorage(Storage[ModelT]):
             )
             logger.warning(
                 "could not create the unique index in %r: duplicate rows already "
-                "exist; continuing without it until an admin resolves them (GS-20)",
+                "exist; continuing without it until an admin resolves them",
                 ddl,
             )
 

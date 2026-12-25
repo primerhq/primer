@@ -1,17 +1,20 @@
-"""Tests for scripts/docs/export_reference.py (docs revamp, task P1)."""
+"""Tests for scripts/docs/export_reference.py."""
 
 from __future__ import annotations
+
+import json
 
 import typer
 
 import click
-import pytest
 import yaml
 
+from primer.api.app import create_app
 from primer.api.config import AppConfig
 from primer.cli import app
+from scripts.check_growth import HISTORY
 from scripts.docs.export_reference import (
-    _public,
+    _clean,
     env_name,
     render_api_pages,
     render_cli_page,
@@ -19,15 +22,6 @@ from scripts.docs.export_reference import (
     render_tool_pages,
 )
 
-
-def _board_id(n: int, suffix: str = "") -> str:
-    """A board ticket id shape for a test input.
-
-    The numbers are synthetic; the export only needs the shape (01a plus
-    five hex digits, optional -dddd suffix), and the ids are stripped, so
-    the expected outputs never depend on their values.
-    """
-    return "01a" + format(n, "05x") + suffix
 
 SAMPLE = [
     {"id": "system__b", "description": "B. More.", "input_schema": {}},
@@ -429,293 +423,14 @@ def test_main_writes_no_openapi_document(tmp_path, monkeypatch):
     assert not (tmp_path / "src" / "reference").exists()
 
 
-# The internal references the site's published reference pages carried
-# (docs revamp P1e): board ticket ids, plan task refs, review ids, design-
-# doc paths, user-approved and leader-ruling notes. Each pair is the copy as
-# rendered and the copy the export must publish instead.
-INTERNAL_REFERENCE_CASES = [
-    pytest.param(
-        f"probably do not ({_board_id(1)}): an output cap that fills the model's "
-        "context window.",
-        "probably do not: an output cap that fills the model's context window.",
-        id="board-id-alone",
-    ),
-    pytest.param(
-        "The caller must own the workspace (P2 Task 2, replacing the old "
-        "session-rank scan): a stranger answers the missing-row text",
-        "The caller must own the workspace (replacing the old session-rank "
-        "scan): a stranger answers the missing-row text",
-        id="task-ref-keeps-its-explanation",
-    ),
-    pytest.param(
-        "the program must be on the allowlist and no argument may carry "
-        f"shell syntax (400 otherwise). Before {_board_id(2)} (A-06) only the "
-        "first token was checked and the whole string then ran through a "
-        "shell.",
-        "the program must be on the allowlist and no argument may carry "
-        "shell syntax (400 otherwise).",
-        id="change-history-sentence-dropped",
-    ),
-    pytest.param(
-        f"Since {_board_id(3)} the workspace was renamed, so the old rows keep "
-        "their name. New rows use the new name.",
-        "New rows use the new name.",
-        id="since-id-sentence-dropped",
-    ),
-    pytest.param(
-        "so only on the user's first login (pivot plan P2 task 14). The "
-        "session runs",
-        "so only on the user's first login (pivot plan). The session runs",
-        id="lowercase-task-word",
-    ),
-    pytest.param(
-        f"Gated like a steer (G3-01 / ticket {_board_id(4, '-0001')}): the switch re-points",
-        "Gated like a steer: the switch re-points",
-        id="review-id-and-ticket",
-    ),
-    pytest.param(
-        f"leaves the row PAUSED with the flag still set (ticket {_board_id(5)}; an "
-        "autonomous session whose turn ends it still ends).",
-        "leaves the row PAUSED with the flag still set (an autonomous session "
-        "whose turn ends it still ends).",
-        id="ticket-keeps-its-explanation",
-    ),
-    pytest.param(
-        "the one path the ``pause_workspace_session`` tool takes too "
-        f"(ticket {_board_id(6, '-0002')}).",
-        "the one path the ``pause_workspace_session`` tool takes too.",
-        id="ticket-alone",
-    ),
-    pytest.param(
-        f"the pending response served. {_board_id(7)}: the field carries a unique index",
-        "the pending response served. The field carries a unique index",
-        id="sentence-leading-id",
-    ),
-    pytest.param(
-        "(the lookup always missed, so every fan-out node showed \"pending\" "
-        f"forever regardless of its real status - {_board_id(8)} item 1). "
-        "Resolution mirrors",
-        "(the lookup always missed, so every fan-out node showed \"pending\" "
-        "forever regardless of its real status). Resolution mirrors",
-        id="board-id-with-item",
-    ),
-    pytest.param("Size caps answer 413 (FS-04)", "Size caps answer 413",
-                 id="review-id-alone"),
-    pytest.param("could make their browser begin one (GS-39).",
-                 "could make their browser begin one.", id="gs-review-id"),
-    pytest.param("and a user's does not (A-20).", "and a user's does not.",
-                 id="a20-review-id"),
-    pytest.param("with ``files_hidden: true`` (A-22). Admins get the full tree",
-                 "with ``files_hidden: true``. Admins get the full tree",
-                 id="a22-review-id"),
-    pytest.param(
-        "Ends only the caller's own session (SEC-05, declared rule): the "
-        "user's other sessions",
-        "Ends only the caller's own session (declared rule): the user's other "
-        "sessions",
-        id="review-id-keeps-its-explanation",
-    ),
-    pytest.param(
-        "Phase 3 stage 7a (docs/superpowers/2026-08-29-phase3-execution-"
-        f"topology-design.md, {_board_id(9)}, user-approved). Standalone non-gated "
-        "agent batches are implemented with this boundary:",
-        "Phase 3 stage 7a. Standalone non-gated agent batches are implemented "
-        "with this boundary:",
-        id="design-doc-path",
-    ),
-    pytest.param(
-        f"Phase 3 stage 7a ({_board_id(9)}) pool-class separation (leader ruling C: "
-        "'build the minimal form into 7a's first cut'). None (default) = no "
-        "reservation;",
-        "Phase 3 stage 7a pool-class separation. None (default) = no "
-        "reservation;",
-        id="leader-ruling",
-    ),
-    pytest.param(
-        "What this process should do: 'api' / 'worker' / 'api+worker'. See "
-        "docs/superpowers/specs/2026-05-10-background-execution-scheduler-"
-        "design.md.",
-        "What this process should do: 'api' / 'worker' / 'api+worker'.",
-        id="see-design-doc-sentence",
-    ),
-    pytest.param(
-        "0 is the kill switch: no new segment is started; existing segments "
-        "are always read. See docs/superpowers/specs/2026-11-02-segmented-"
-        "session-log-design.md.",
-        "0 is the kill switch: no new segment is started; existing segments "
-        "are always read.",
-        id="see-design-doc-sentence-2",
-    ),
-    pytest.param(
-        "Access (P2 Task 3): a pause is a full act in the session",
-        "Access: a pause is a full act in the session",
-        id="task-ref-keeps-its-colon",
-    ),
-    pytest.param(
-        "Delegates to :func:`x.cancel_session`.",
-        "Delegates to `x.cancel_session`.",
-        id="role-becomes-code-span",
-    ),
-    pytest.param(
-        "is always a non-restricted, authenticated :class:`User` - reading it",
-        "is always a non-restricted, authenticated `User` - reading it",
-        id="class-role",
-    ),
-    pytest.param(
-        "builds an AND-joined predicate and dispatches to :meth:`Storage.find`.",
-        "builds an AND-joined predicate and dispatches to `Storage.find`.",
-        id="meth-role",
-    ),
-    pytest.param(
-        "the tool's resume hook IS called with a :class:`YieldCancelled` payload",
-        "the tool's resume hook IS called with a `YieldCancelled` payload",
-        id="class-role-mid-sentence",
-    ),
-    pytest.param(
-        "Rewrites the name on the on-disk :class:`~primer.model.SessionInfo` row",
-        "Rewrites the name on the on-disk `primer.model.SessionInfo` row",
-        id="role-keeps-the-dotted-path",
-    ),
-    pytest.param(
-        "Parent directories are created on demand at initialize() time.",
-        "Parent directories are created on demand at initialize() time.",
-        id="literal-call-parens-1",
-    ),
-    pytest.param(
-        "the lifespan raises and the process exits (``storage_provider."
-        "initialize()`` is unconditional)",
-        "the lifespan raises and the process exits (``storage_provider."
-        "initialize()`` is unconditional)",
-        id="literal-call-parens-2",
-    ),
-    pytest.param(
-        "so a naive CRUD .get() returns 404 for them",
-        "so a naive CRUD.get() returns 404 for them",
-        id="literal-call-parens-3",
-    ),
-    pytest.param(
-        "Renamed from 'schema' to avoid shadowing Pydantic's BaseModel.schema().",
-        "Renamed from 'schema' to avoid shadowing Pydantic's BaseModel.schema().",
-        id="literal-call-parens-4",
-    ),
-    pytest.param(
-        "List sessions across workspaces, optionally filtered.  Per spec "
-        "\u00a711.2. When no filter query param is given",
-        "List sessions across workspaces, optionally filtered. When no filter "
-        "query param is given",
-        id="per-spec-sentence",
-    ),
-    pytest.param(
-        "the text format is a scrape target, not a UI API "
-        "(12-s7-design.md section 6). Values are this process's own "
-        "instruments",
-        "the text format is a scrape target, not a UI API. Values are this "
-        "process's own instruments",
-        id="design-doc-paren",
-    ),
-    pytest.param(
-        "Pure derivation (12-s7-design.md section 6): no trace system, no "
-        "new write path.",
-        "Pure derivation: no trace system, no new write path.",
-        id="design-doc-paren-keeps-its-colon",
-    ),
-    pytest.param(
-        "so the retry answers ``recorded`` and redelivers nothing (W57c)",
-        "so the retry answers ``recorded`` and redelivers nothing",
-        id="work-item-tag",
-    ),
-    pytest.param(
-        "distinct from cancel-session (\u00a79.2 of the spec): the tool's "
-        "resume hook IS called",
-        "distinct from cancel-session: the tool's resume hook IS called",
-        id="section-paren",
-    ),
-    pytest.param(
-        "Gated like a steer (studio-agents-interact \u00a74.4): the switch "
-        "re-points",
-        "Gated like a steer: the switch re-points",
-        id="named-section-paren",
-    ),
-    pytest.param(
-        "fail loudly on a mismatch (Task 14 stage 1). Costs one full parse "
-        "per read",
-        "fail loudly on a mismatch. Costs one full parse per read",
-        id="task-stage-paren",
-    ),
-    pytest.param(
-        "Commit the pending documents of a writable collection and push "
-        "them (spec 3.4). A read-only collection is refused 403",
-        "Commit the pending documents of a writable collection and push "
-        "them. A read-only collection is refused 403",
-        id="spec-number-paren",
-    ),
-    pytest.param(
-        "the live client toolset (S3 spec section 4). ``attached_seq`` is "
-        "the replay cursor",
-        "the live client toolset. ``attached_seq`` is the replay cursor",
-        id="s-plan-spec-section-paren",
-    ),
-    pytest.param(
-        "the same per-token rate-limit bucket as the POST (S6 section 4), "
-        "so a caller that received a burst",
-        "the same per-token rate-limit bucket as the POST, so a caller "
-        "that received a burst",
-        id="s-plan-section-paren",
-    ),
-    pytest.param(
-        "an account, handing over what it owned (access-control Phase 6 "
-        "Task 1).  The sequence is idempotent",
-        "an account, handing over what it owned. The sequence is "
-        "idempotent",
-        id="access-control-phase-task-paren",
-    ),
-    pytest.param(
-        "only the sessions of workspaces they read (access-control P2 "
-        "Task 5): the filter is part of the query",
-        "only the sessions of workspaces they read: the filter is part "
-        "of the query",
-        id="access-control-p-task-paren",
-    ),
-    pytest.param(
-        "and index it.  S2: the old asynchronous bootstrap pipeline is "
-        "gone. Enabling runs the pipeline",
-        "and index it. The old asynchronous bootstrap pipeline is gone. "
-        "Enabling runs the pipeline",
-        id="s-plan-label-recapitalised",
-    ),
-    pytest.param(
-        "none of them are read, so none can come back here. The child env "
-        "is Task 5's scrubbed child_env (controller ruling).",
-        "none of them are read, so none can come back here.",
-        id="plan-task-sentence-dropped",
-    ),
-    pytest.param(
-        "whatever an approval's spec admits stays",
-        "whatever an approval's spec admits stays",
-        id="prose-spec-kept-1",
-    ),
-    pytest.param(
-        "the gate's stamped spec does not admit the override",
-        "the gate's stamped spec does not admit the override",
-        id="prose-spec-kept-2",
-    ),
-]
+def test_a_role_becomes_a_code_span():
+    assert _clean("Rewrites the on-disk :class:`~primer.model.SessionInfo` row.") == (
+        "Rewrites the on-disk `primer.model.SessionInfo` row."
+    )
 
 
-@pytest.mark.parametrize(("source", "published"), INTERNAL_REFERENCE_CASES)
-def test_the_export_publishes_no_internal_references(source, published):
-    assert _public(source) == published
-
-
-def test_the_export_keeps_legitimate_text():
-    # Review ids are matched only inside parentheses, so standard codes stay
-    # wherever they appear, and the config page's own cross-reference does.
-    for text in (
-        "(UTF-8)",
-        "ISO-8601 timestamps",
-        "SHA-256 digest",
-        "RFC 7807 problem envelope",
-        "(default 30)",
-        "(see tool_call_reserved_concurrency, derived when unset)",
-    ):
-        assert _public(text) == text
+def test_public_texts_name_no_ticket_spec_or_plan():
+    """The site, the console and every API client show these descriptions exactly as the code has them."""
+    public = json.dumps([create_app().openapi(), AppConfig.model_json_schema()], indent=1, ensure_ascii=False)
+    lines = public.replace("\\n", "\n").splitlines()
+    assert [line for line in lines if "RFC" not in line and HISTORY.search(line)] == []

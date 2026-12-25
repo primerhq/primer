@@ -80,8 +80,7 @@ class ParkSessionBody(BaseModel):
         ...,
         description=(
             "Full parked_state blob, e.g. {tool_call_id, yielded: "
-            "{tool_name, event_key, resume_metadata}, ...} - shape "
-            "documented in the yielding-tools design spec section 5.2."
+            "{tool_name, event_key, resume_metadata}, ...}."
         ),
     )
     parked_event_key: str = Field(

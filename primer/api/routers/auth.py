@@ -684,7 +684,7 @@ async def login(
 async def logout(request: Request, response: Response) -> None:
     """Clear this browser's session cookie. Idempotent.
 
-    Ends only the caller's own session (SEC-05, declared rule): the user's
+    Ends only the caller's own session: the user's
     other sessions, and any copy of this cookie taken before, stay valid
     until they expire. ``POST /v1/auth/logout-all`` ends all of them.
     """
@@ -739,7 +739,7 @@ async def change_password(
     account whose ``password_hash`` is ``None``, via the verify_password
     guard) is rejected with 401 ``invalid_credentials``.
 
-    A successful change ends every session of the account (SEC-05): the
+    A successful change ends every session of the account: the
     session epoch is incremented, so cookies minted before the change,
     including any stolen copy, stop working, and the caller is handed a
     fresh cookie of the new epoch so it stays signed in.

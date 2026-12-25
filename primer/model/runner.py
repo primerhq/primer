@@ -90,7 +90,7 @@ class RunnerMachine(Identifiable):
         default=None, description="Set while a control connection is live; cleared on a clean close.",
     )
     owner_url: str | None = Field(
-        default=None, description="Where another primer process reaches the connection's owner (spec 5.5).",
+        default=None, description="Where another primer process reaches the connection's owner.",
     )
     last_seen_at: datetime | None = Field(default=None, description="Written every 15 s by the connection's owner.")
     report: RunnerReport | None = Field(default=None, description="The runner's latest self-report.")

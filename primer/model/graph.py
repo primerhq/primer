@@ -164,7 +164,7 @@ class ExecutionContext(BaseModel):
     identity: PrincipalRef | None = Field(
         default=None,
         description=(
-            "Rich actor projection for this run (§8.4), exposed to templates "
+            "Rich actor projection for this run, exposed to templates "
             "as ctx.identity.{type,id,display,role,source,user_id}. Sourced from the "
             "session/chat's persisted initiated_by (system fallback for "
             "historical rows). Exposes no secrets. Distinct from the bare "
@@ -177,7 +177,7 @@ class ExecutionContext(BaseModel):
             "True when this run's workspace is the install's default (prime), set by the "
             "build site from SystemState.default_workspace_id. A prompt part guarded on "
             "ctx.workspace_is_prime renders only in the prime workspace (the Primer "
-            "agent's manager part, spec 5)."
+            "agent's manager part)."
         ),
     )
     now: str | None = Field(
@@ -224,8 +224,8 @@ class GraphContext(BaseModel):
         ...,
         description=(
             "The graph's initial input. Historically a ``list[Message]`` "
-            "(the messages passed to ``invoke()``); spec §4.3 widens "
-            "this to ``Any`` so the workspace executor can seed it from "
+            "(the messages passed to ``invoke()``); it is "
+            "``Any`` so the workspace executor can seed it from "
             "``session.metadata['graph_input']`` (dict / str / list / "
             "any JSON-serialisable value). Begin-firing code branches "
             "on the runtime type to materialise the right NodeOutput."
@@ -1143,7 +1143,7 @@ class GraphThread(Identifiable):
     ended_detail: str | None = Field(
         default=None,
         description=(
-            "Spec §5.4 failure code (e.g. ``end_output_invalid``, "
+            "Failure code (e.g. ``end_output_invalid``, "
             "``template_error``, ``routing_failed``) carried alongside "
             "``ended_reason='failed'``, and ``max_iterations_exceeded`` "
             "alongside the ``ended_reason`` of the same name. ``None`` for "

@@ -1668,7 +1668,7 @@ async def get_session_turn_timeline(
     """Fold this turn's records into a tree: model calls, tool round-trips,
     graph nodes, delegated subagent calls, and any wait segment.
 
-    Pure derivation (12-s7-design.md section 6): no trace system, no new
+    Pure derivation: no trace system, no new
     write path. ``turn_no`` is the window ordinal produced by terminal
     counting over every record in messages.jsonl (a failed turn is ONE
     window, however many error records it wrote, and a graph turn is ONE

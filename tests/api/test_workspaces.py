@@ -1607,7 +1607,7 @@ class TestWorkspaceRouter:
             "title": "Not Implemented",
             "status": 501,
             "detail": (
-                "Workspace pause is reserved in v1 (see redesign spec §8.4). "
+                "Workspace pause is reserved in v1. "
                 "Backend implementations: container=docker stop, "
                 "k8s=STS scale-to-0, local=no-op."
             ),
@@ -1615,7 +1615,7 @@ class TestWorkspaceRouter:
             "extensions": {
                 "error": "not_implemented",
                 "message": (
-                    "Workspace pause is reserved in v1 (see redesign spec §8.4). "
+                    "Workspace pause is reserved in v1. "
                     "Backend implementations: container=docker stop, "
                     "k8s=STS scale-to-0, local=no-op."
                 ),
@@ -1630,7 +1630,7 @@ class TestWorkspaceRouter:
         body = resp.json()
         request_id = body["extensions"].pop("request_id")
         assert request_id
-        message = "Workspace resume is reserved in v1 (see redesign spec §8.4)."
+        message = "Workspace resume is reserved in v1."
         assert body == {
             "type": "/errors/not-implemented",
             "title": "Not Implemented",

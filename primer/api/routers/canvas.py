@@ -525,7 +525,7 @@ async def post_canvas_event(
 
     A retried POST (its ``client_event_id`` recorded already) records nothing. Its event is delivered again only when it wakes the agent,
     the agent has not read it, no queued steer carries it and the stored event is older than the redelivery grace (about 30 s): inside the
-    grace the first POST's delivery may still be running, so the retry answers ``recorded`` and redelivers nothing (W57c); older than it,
+    grace the first POST's delivery may still be running, so the retry answers ``recorded`` and redelivers nothing; older than it,
     the first POST's delivery failed, so the click must not be lost. A read event was delivered (``recorded``), a queued one waits
     (``queued``), a silent one waits in the canvas for the next digest (``recorded``), and one the ring no longer holds cannot be delivered
     (``recorded``).

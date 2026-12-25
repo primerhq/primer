@@ -58,81 +58,6 @@ def _code_flags(text: str) -> str:
     return re.sub(r"(?<![\w`-])(--\w[\w.-]*)(?![\w-])", r"`\1`", text)
 
 
-# Internal references must not reach the public site. Board ticket ids, plan
-# task refs, plan section and label refs, review ids, design-doc paths,
-# spec numbers, phase labels, ruling notes, user-approved notes and leader
-# ruling quotes come from primer's own docstrings and config descriptions;
-# the route docstrings also feed agent tool descriptions whose size pins must
-# not move this close to a release, so the export strips them here rather
-# than at the source. Review ids are matched only inside parentheses, so
-# UTF-8, ISO-8601, SHA-256 and RFC 7807 stay.
-_BOARD_ID = r"(?:ticket\s+)?01a[0-9a-f]{5,}(?:-[0-9a-f]{4})?(?:\s+item\s+\d+)?"
-_TASK_REF = r"P\d+\s+[Tt]ask\s+\d+"
-_REVIEW_ID = r"(?<![A-Za-z0-9])[A-Z]{1,3}[0-9]?-[0-9]{2}(?![0-9])"
-_SUPERPOWERS = r"docs/superpowers/\S+"
-_LEADER_RULING = r"leader\s+ruling\s+[A-Za-z]+\s*:\s*'(?:[^']|'[^'])*'"
-# A design-doc file name with its optional section number, bare of any path.
-_DESIGN_DOC = r"[\w-]+-design\.md(?:\s+section\s+\d+)?"
-# The separators a dropped token may leave behind (a dash only as a spaced
-# word separator, which is how these docstrings write an en dash).
-_SEP = r"(?:\s*[,;:/-]\s*)*"
-
-
-def _drop(text: str, pat: str) -> str:
-    """Remove every match of pat plus the separators it leaves behind."""
-    return re.sub(rf"\s*{_SEP}({pat}){_SEP}", " ", text)
-
-
-def _history_sentences(text: str) -> str:
-    """Drop sentences whose time word was anchored on a board id.
-
-    "Before <id> the first token was checked" is change history, not a
-    reference. Once the id goes, the sentence would open with a time word
-    whose object is missing, so the whole sentence goes and the sentences
-    around it stay.
-    """
-    anchor = re.compile(
-        r"(?:(?<=^)|(?<=\.\s))"
-        r"(?:Before|After|Since|Until|As of)\s+"
-        r"(?:ticket\s+)?01a[0-9a-f]{5,}(?:-[0-9a-f]{4})?(?:\s+item\s+\d+)?",
-    )
-    while True:
-        m = anchor.search(text)
-        if m is None:
-            return text
-        end = text.find(". ", m.end())
-        stop = len(text) if end == -1 else end + 1
-        text = text[: m.start()] + text[stop:]
-
-
-def _in_parens(text: str, pos: int) -> bool:
-    """Whether pos sits inside more open than close parens."""
-    return text.count("(", 0, pos) > text.count(")", 0, pos)
-
-
-def _plan_task_sentences(text: str) -> str:
-    """Drop sentences that name a plan task outside parentheses.
-
-    "The child env is Task 5's scrubbed child_env" is plan prose, not a
-    reference: the sentence has no point once the task is out, so the whole
-    sentence goes and the sentences around it stay. A task ref inside
-    parentheses is a note the paren pass drops, and its sentence keeps.
-    """
-    anchor = re.compile(r"\bTask\s+\d+(?:\s+stage\s+\d+)?\b")
-    while True:
-        hit = next(
-            (c for c in anchor.finditer(text) if not _in_parens(text, c.start())),
-            None,
-        )
-        if hit is None:
-            return text
-        start = text.rfind(". ", 0, hit.start())
-        start = 0 if start == -1 else start + 2
-        end = text.find(". ", hit.end())
-        stop = len(text) if end == -1 else end + 1
-        text = text[:start] + text[stop:]
-
-
 # A Sphinx role the site never renders, followed by a backticked name:
 # the marker goes and the name stays a plain code span (a leading ~ or a
 # dotted path is kept as written, without the ~).
@@ -143,87 +68,21 @@ def _roles(text: str) -> str:
     return _ROLE.sub(r"`\2`", text)
 
 
-def _public_paren(m: re.Match) -> str:
-    """The paren's content with its internal references dropped.
-
-    A paren that was empty in the source is a call mention (``name()``) and
-    stays. Review ids, user-approved notes, work-item tags, plan section
-    refs, spec numbers and phase labels inside are dropped. A paren holding
-    a section sign or the word ruling is a pointer, so it goes whole; an
-    emptied paren goes away with its leading space, and so does a paren
-    whose leftover is only 'access-control' (its pointer, not a claim); a
-    kept one keeps its leading space.
-    """
-    inner = m.group(2)
-    if inner == "":
-        return m.group(1) + "()"
-    inner = _drop(_drop(inner, _REVIEW_ID), r"user-approved")
-    inner = re.sub(r"\bW\d+[a-z]?\b", " ", inner)
-    inner = re.sub(r"\bTask\s+\d+(?:\s+stage\s+\d+)?", " ", inner)
-    inner = _drop(inner, r"spec\s+\d+(?:\.\d+)*")
-    inner = re.sub(r"\bS\d+(?:\s+spec)?\s+section\s+\d+", " ", inner)
-    inner = re.sub(r"\bPhase\s+\d+", " ", inner)
-    if re.search(r"\bruling\b", inner) or "\u00a7" in inner:
-        return ""
-    left = inner.strip(" ,;:/-")
-    if left in ("", "access-control"):
-        return ""
-    return m.group(1) + "(" + left + ")"
-
-
-def _public(text: str) -> str:
-    """The copy with primer's internal references stripped."""
-    text = _roles(text)
-    text = _history_sentences(text)
-    text = _plan_task_sentences(text)
-    text = re.sub(r"\s*See\s+" + _SUPERPOWERS, " ", text)
-    text = re.sub(r"\s*" + _SUPERPOWERS, " ", text)
-    text = re.sub(r"\s*" + _LEADER_RULING, " ", text)
-    # A spec pointer: 'Per spec' is only ever followed by the section it
-    # points at, so the pair drops wherever it stands; a sentence that is
-    # only the pointer is gone with it.
-    text = re.sub(r"Per spec\s+\u00a7[\d.]+", " ", text)
-    # An id or a plan label at the head of a sentence explains the
-    # sentence: drop it with its colon and start the sentence with a
-    # capital. The leading context is kept, whatever whitespace separates
-    # it from the label.
-    text = re.sub(
-        r"((?:^|(?<=\.)\s*))"
-        r"((?:ticket\s+)?01a[0-9a-f]{5,}(?:-[0-9a-f]{4})?(?:\s+item\s+\d+)?|S\d+)"
-        r"\s*:\s+([a-z])(\w*)",
-        lambda m: m.group(1) + m.group(3).upper() + m.group(4),
-        text,
-    )
-    for pat in (_BOARD_ID, _TASK_REF, r"user-approved", _DESIGN_DOC):
-        text = _drop(text, pat)
-    text = re.sub(r"(\s*)\(([^()]*)\)", _public_paren, text)
-    # A bare section reference no paren or sentence rule caught.
-    text = re.sub(r"\s*\u00a7[\d.]+", " ", text)
-    # A dropped token may strand its punctuation next to a word. A colon is
-    # not re-attached: a Sphinx role (now a code span) or a reference's own
-    # colon needs the space, and the paren drop already leaves its colon in
-    # place.
-    text = re.sub(r"(\w) ([.,;])", r"\1\2", text)
-    return re.sub(r"  +", " ", text).strip()
-
-
 def _clean(text: str) -> str:
     """Site copy carries no em or en dash and no newline inside a cell.
 
     The API docstrings write an em dash as a space-delimited double hyphen
     (`` -- ``); the site's markdown pipeline would turn that into an en
     dash, so a standalone ``--`` collapses to a single hyphen. A ``--``
-    touching a word is a flag and is left for ``_code_flags``. Every string
-    also passes through ``_public``, which strips internal references.
+    touching a word is a flag and is left for ``_code_flags``.
     """
-    return _public(
-        _code_flags(
-            re.sub(r"(?<=\s)--(?=\s)", "-", text)
-            .replace("\u2014", "-")
-            .replace("\u2013", "-")
-            .replace("\n", " ")
-        )
+    text = _code_flags(
+        re.sub(r"(?<=\s)--(?=\s)", "-", text)
+        .replace("\u2014", "-")
+        .replace("\u2013", "-")
+        .replace("\n", " ")
     )
+    return re.sub(r"  +", " ", _roles(text)).strip()
 
 
 def _cell(text: str) -> str:
