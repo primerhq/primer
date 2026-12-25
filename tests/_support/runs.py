@@ -2,7 +2,7 @@
 
 Build a scripted agent (LLM provider + agent whose model name is the mock
 scenario id), materialise a local workspace, start a session, and poll it to
-a terminal state. Used by the Phase 1+ run-based tests.
+a terminal state. Used by the run-based tests.
 """
 from __future__ import annotations
 
@@ -229,7 +229,7 @@ async def wait_terminal(
 ) -> dict:
     """Poll until the session reaches ``status in _TERMINAL`` ("ended").
 
-    01a0518a: a clean stop on a plain INTERACTIVE agent session
+    A clean stop on a plain INTERACTIVE agent session
     (start_agent_session, no autonomous override) no longer reaches
     "ended" - it rests WAITING/parked instead, so this will burn its
     full timeout_s and return a non-"ended" row for that case. Still
@@ -282,36 +282,17 @@ async def wait_completed(
     timeout_s: float = 60.0,
     interval_s: float = 0.5,
 ) -> dict:
-    """Poll until an interactive agent session's turn cleanly finishes,
-    however it now surfaces.
+    """Poll until an interactive agent session's turn cleanly finishes, however it now surfaces.
 
-    Never wait on ``status=="waiting"`` alone for this: the rest is TWO
-    writes (dispatch stamps status=WAITING, then on_release bumps
-    turn_no in a later update), so a status-only poll can stop inside
-    the gap and read a stale session_state (01a0590e, a CI-only flake
-    that hit three times before being traced).
+    Never wait on ``status=="waiting"`` alone: the rest is TWO writes (dispatch stamps status=WAITING, then on_release
+    bumps turn_no in a later update), so a status-only poll can stop inside the gap and read a stale session_state.
 
-    01a0518a: a clean stop on a plain interactive (non-autonomous) agent
-    session rests it WAITING (session_state="parked") instead of ending
-    it; a genuine failure/internal error still reaches ENDED as before
-    (the flag only gates the plain clean-stop case). Use this instead of
-    :func:`wait_terminal` for a plain agent session where the caller
-    needs "the turn is over, whichever way it went" - then read
-    ``session_state`` / ``status`` / ``ended_reason`` off the result to
-    tell success from failure.
+    A clean stop on a plain interactive (non-autonomous) agent session rests it WAITING (session_state="parked") instead
+    of ending it; a genuine failure/internal error still reaches ENDED as before. Use this instead of
+    :func:`wait_terminal` for a plain agent session, then read the row's status fields off the result.
 
-    ``session_state="parked"`` is ALSO what a genuinely-yielding-tool
-    park reads (parked_status set) - including the transient window a
-    session sits in between "the operator answered" and "a worker has
-    actually claimed the row and cleared the park" (parked_status flips
-    ``"parked" -> "resumable"`` the instant the reply lands, then back to
-    ``None`` once claimed - see primer.session.yields and
-    primer.claim.adapters.sessions.on_release). Stopping here on THAT
-    transient shape is wrong - the turn hasn't run yet, so require
-    ``parked_status is None`` too: that's only true once a real
-    yielding-tool park has fully resolved, or - the case this helper
-    exists for - a clean stop rested the row via turn_no>0 with no
-    yielding-tool park in play at all.
+    ``session_state="parked"`` is ALSO what a genuinely-yielding-tool park reads transiently. Require ``parked_status is
+    None`` too.
     """
     iters = max(1, int(timeout_s / interval_s))
     last: dict = {}
@@ -335,15 +316,15 @@ async def wait_completed_approving(
     timeout_s: float = 60.0,
     interval_s: float = 0.5,
 ) -> tuple[dict, int]:
-    """:func:`wait_completed`, approving every approval gate the session parks on meanwhile; returns the last row and how many gates it approved.
+    """:func:`wait_completed`, approving every approval gate the session parks on meanwhile; returns the last row and
+    how many gates it approved.
 
-    A journey whose scripted agent makes a write whose approval policy is enabled parks on its gate before the write runs (the shipped gate rows
-    seed disabled; ``enable_gate`` or an operator's own policy is what puts one on). A gate is approved through the respond route with its
-    ``gate_id``; a respond that finds the gate already decided (404, or 409 for a gate replaced meanwhile) is not counted.
+    A journey whose scripted agent makes a write whose approval policy is enabled parks on its gate before the write
+    runs. A gate is approved through the respond route with its ``gate_id``; a respond that finds the gate already
+    decided (404, or 409 for a gate replaced meanwhile) is not counted.
 
-    A gate is answered once: the poller keeps the gates it answered (``tool_call_id`` with ``gate_id``: the provider id alone repeats across
-    rounds, a gate id does not) and skips one served again (ticket 01a16ca6: the pending read served a decided gate until a worker claimed the
-    row).
+    A gate is answered once: the poller keeps the gates it answered (``tool_call_id`` with ``gate_id``: the provider id
+    alone repeats across rounds, a gate id does not) and skips one served again.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s

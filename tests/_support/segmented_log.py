@@ -1,11 +1,13 @@
-"""The reader matrix of the segmented session log (seglog Task 1, characterization).
+"""The reader matrix of the segmented session log, characterization.
 
-``messages.jsonl`` is read by many places. Segmentation (``messages.jsonl`` = segment 0, then ``messages.0001.jsonl`` ...) must not change what
-ANY of them answers. This module builds logs (the normalised bytes of the message-log golden scenarios, plus one hand-built run with every record kind), cuts them
-into segments at record boundaries, installs them in a real local workspace, and runs EVERY reader on the result, returning a comparable value per reader.
+``messages.jsonl`` is read by many places. Segmentation (``messages.jsonl`` = segment 0, then ``messages.0001.jsonl``
+...) must not change what ANY of them answers. This module builds logs (the normalised bytes of the message-log golden
+scenarios, plus one hand-built run with every record kind), cuts them into segments at record boundaries, installs them
+in a real local workspace, and runs EVERY reader on the result, returning a comparable value per reader.
 
-``tests/session/test_segmented_readers_golden.py`` pins each reader's answer on the single-file log (the contract), and requires the segmented form to give the same
-answer for every reader that is not listed in ``KNOWN_SEGMENT_GAPS``; each task that makes a reader segment-aware removes it from that list.
+``tests/session/test_segmented_readers_golden.py`` pins each reader's answer on the single-file log, and requires the
+segmented form to give the same answer for every reader not in ``KNOWN_SEGMENT_GAPS``; each task that makes a reader
+segment-aware removes it from that list.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ WS = "ws-seg"
 FIXED_TS = "2026-11-01T12:00:00+00:00"
 _WHEN = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
 
-#: Readers that do not yet read a segmented log (they open ``messages.jsonl`` alone). Each seglog task that fixes a reader deletes its name here; a name left
+#: Readers that do not yet read a segmented log. Each seglog task that fixes a reader deletes its name here; a name left
 #: in the list that no longer fails anywhere is itself a test failure, so the list can only shrink.
 KNOWN_SEGMENT_GAPS: frozenset[str] = frozenset()
 

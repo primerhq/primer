@@ -1,14 +1,13 @@
 """A scratch directory for an ``asyncio.run`` scenario that is removed AFTER the loop has been shut down.
 
-The pattern this replaces, ``with tempfile.TemporaryDirectory() as tmp:`` INSIDE the coroutine, removes the directory while the
-loop is still alive: ``asyncio.run`` has not yet cancelled and awaited the tasks the scenario left behind, closed its async
-generators or waited for the default executor's threads (``to_thread`` work cannot be cancelled). A ``git`` write that is
-still in flight then creates a file under ``.git`` while ``shutil.rmtree`` walks it, and the removal fails with
-``OSError: [Errno 39] Directory not empty: '.git'`` (seen once on a loaded, coverage-instrumented CI runner:
-tests/agent/test_tier2_keeps_the_turn.py).
+The pattern this replaces, ``with tempfile.TemporaryDirectory() as tmp:`` INSIDE the coroutine, removes the directory
+while the loop is still alive: ``asyncio.run`` has not yet cancelled and awaited the tasks the scenario left behind,
+closed its async generators or waited for the default executor's threads. A ``git`` write still in flight then creates a
+file under ``.git`` while ``shutil.rmtree`` walks it, and the removal fails with ``OSError: [Errno 39] Directory not
+empty``.
 
-Here the directory is removed once ``asyncio.run`` has returned, so every task and every executor thread of the scenario is done,
-and a removal that still meets ENOTEMPTY (a process that is just exiting) is retried a few times before it is a failure.
+Here the directory is removed once ``asyncio.run`` has returned, so every task and executor thread is done, and a
+removal that still meets ENOTEMPTY is retried a few times before it is a failure.
 """
 
 from __future__ import annotations

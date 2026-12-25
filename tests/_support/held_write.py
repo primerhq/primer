@@ -1,15 +1,13 @@
 """Hold ONE storage write at the write itself, for the race tests of the guarded external-row writers.
 
 The interleaving rule of these tests: the LOSER's write is intercepted, signals that it arrived, and waits on a
-two-party barrier BEFORE it is forwarded to the real storage; the test then runs the winner to completion and only
-then releases the barrier. The hold has to sit on the WRITE and not on a read: a writer that reads the row after a
-read-side pause sees the winner's terminal status and returns early, so the race the test is meant to drive never
-happens and an unguarded whole-row write would survive it.
+two-party barrier BEFORE it is forwarded to the real storage; the test then runs the winner to completion and only then
+releases the barrier. The hold has to sit on the WRITE and not on a read: a writer that reads after a read-side pause
+sees the winner's terminal status and returns early, so the race never happens.
 
-:func:`hold_write` wraps a storage handle's ``update`` and ``patch_if`` and matches either form of the write: a
-whole-row ``update(entity)`` whose entity has ``id == row_id`` and ``status == status`` (the shape before the writers
-were guarded), or ``patch_if(row_id, patch, ...)`` whose patch sets ``status`` to ``status`` (the guarded shape).
-Only the FIRST matching write is held; every other write goes straight through.
+:func:`hold_write` wraps a storage handle's ``update`` and ``patch_if`` and matches a whole-row ``update(entity)`` whose
+entity has ``id == row_id`` and ``status == status``, or ``patch_if(row_id, patch, ...)`` whose patch sets ``status``.
+Only the FIRST match is held.
 """
 
 from __future__ import annotations

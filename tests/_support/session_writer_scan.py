@@ -1,100 +1,15 @@
 """Whole-document writers of ``Storage[WorkspaceSession]``, found by following the HANDLE TYPE.
 
-``tests/session/test_session_writer_set.py`` pins the result of :func:`scan` against
-``tests/session/session_writers.txt``. This module is pure ``ast`` over source files: it imports
-nothing from ``primer``, reads nothing but ``*.py`` under the root it is given, and its output is
-sorted, so two runs over the same tree are byte-identical. ``python -m tests._support.session_writer_scan
-[<package dir>]`` prints the result as JSON (default: the repo's ``primer/``), for reading a diff by eye.
+``tests/session/test_session_writer_set.py`` pins :func:`scan` against ``tests/session/session_writers.txt``. Pure
+``ast``, output sorted, ``primer/`` only.
 
-What a handle is
-================
-A *session handle* is any expression that evaluates to ``Storage[WorkspaceSession]``. The scan tracks
-a set of model names per expression (``Storage[Agent]`` is a handle too, it is just not a session
-one), flow-insensitively, to a fixpoint over the whole package:
+Writers are ``update``, ``update_unless``, ``upsert``, ``replace``, ``put`` on a session handle. ``create`` is not a
+writer. ``patch_if``/``patch_if_checked`` are NOT pinned but collected in ``ScanResult.patches``; ``delete`` in
+``ScanResult.deletes``.
 
-* ``<expr>.get_storage(WorkspaceSession)`` under any local, attribute or closure name, and under any
-  import alias of the model (``import ... WorkspaceSession as _WorkspaceSession``);
-* a parameter annotated ``Storage[WorkspaceSession]`` (quoted or not, ``Optional`` or not), a class
-  attribute annotated so, and ``self.x = <handle>`` in any method of the class (or a base class);
-* a parameter with no usable annotation (none, ``Any``, bare ``Storage``) NAMED like a session store:
-  a name ending in ``session_storage``, ``sessions_storage``, ``session_store`` or ``sessions_store``
-  (optionally behind a ``<prefix>_``), or exactly ``sessions``; any attribute chain whose last
-  component is named so;
-* a parameter whose default is ``Depends(<fn>)`` where ``<fn>`` returns a handle;
-* a call of a function that returns a handle (found by return annotation or ``return <handle>``, matched
-  by the callee's simple name across the package);
-* aliases (``b = a``), closures (a nested function sees its enclosing functions' handles), and call
-  sites: when a call passes a handle as an argument, the callee's matching parameter is a handle (callees
-  are matched by simple name, over-approximating; a constructor call feeds ``__init__``).
-
-What is a writer
-================
-``update``, ``update_unless``, ``upsert``, ``replace`` and ``put`` on a session handle. They are
-reported at the INNERMOST enclosing function's qualified name (``Class.method`` or ``outer.inner``), so
-a nested closure is not also attributed to the function that defines it. A bare attribute reference
-(``asyncio.to_thread(sessions.update, row)``) and ``getattr(handle, "update")`` count like a call.
-``Storage`` today has ``update`` and ``update_unless`` only; the other names guard against the API
-growing. ``create`` inserts a new row and never overwrites one, so it is not a writer.
-
-DECISION, ``patch_if`` / ``patch_if_checked``: the pin is about WHOLE-DOCUMENT writers, the writes
-that can erase a concurrent field change (a park committed between a get and an update). A
-field-scoped ``patch_if`` cannot, so it is NOT in the pinned set. The sites are still collected, in
-``ScanResult.patches``, so a reader of the scan can see the converted writers; the pin test does not
-compare them. ``patch_if_checked(handle, ...)`` (``primer.storage.cas``) takes the handle as its first
-argument and is reported there as ``patch_if_checked``. ``delete`` is reported separately
-(``ScanResult.deletes``) and pinned as a regression guard.
-
-Unresolved candidates
-=====================
-A call ``<receiver>.update(...)`` / ``.update_unless(...)`` on a receiver the scan cannot PROVE is not
-a session store is a candidate session writer it could not resolve:
-
-* a receiver of an UNKNOWN model (``Storage[Any]``, ``Storage[T]``, ``get_storage(model_cls)``, a model
-  taken from ``type(row)`` or ``row.__class__``, an alias to something that is not a class of the
-  package) is ALWAYS a candidate, whatever it is asked to write: it may be the session model. This is
-  what keeps the generic CRUD factories (``primer/toolset/_system_crud.py``)
-  visible: adding ``WorkspaceSession`` to a ``crud_specs`` tuple would otherwise ship a whole-document
-  ``update_workspace_session`` tool and the pin would stay green;
-* a receiver with NO type at all is a candidate only when the call has the whole-document shape (the
-  first argument is a ``.model_copy(...)`` call, or a local assigned from one, or an identifier of the
-  receiver or the argument contains ``session``), which keeps ``dict.update`` and friends out;
-* a receiver typed ``Storage[<a REAL class of the package that is not the session model>]`` is
-  positively classified and never a candidate (a name that is not a class defined under the scanned
-  root does not count).
-
-The pin test makes every candidate carry a hand-written reason, so a NEW unresolved receiver fails until
-someone looks at it. A candidate's ``method`` is ``<receiver>.<method>`` (``storage.update``). Sites are
-keyed on ``(file, function, method)`` and counted; two writes on one line are two sites (``col`` tells
-them apart), and a second def of the same name in one scope is reported as ``name#2``.
-
-Limits (the scan is a tripwire, not a proof)
-============================================
-Closed on purpose, each with a test: tuple / ``for`` / ``with ... as`` binding targets
-(``a, b = x, y``), a handle passed positionally to a ``@staticmethod``, writes inside default arguments
-and decorators (run in the enclosing scope), ``cast(Storage[...], x)``, a model alias bound anywhere in
-a module (``M = WorkspaceSession``), generic handles (the unresolved rule above), two writes on one
-line, two defs of one name in one scope.
-
-NOT seen, so a write like this is caught only when its receiver or argument LOOKS like a session or a
-whole-document copy (the unresolved rule), and a handle that never LOOKS like one is missed:
-
-* the REST generic CRUD: ``make_crud_router(model_cls=WorkspaceSession, storage_dep=get_session_storage)``
-  loses the handle through ``Depends(storage_dep)`` (there are about 24 ``make_crud_router`` instances;
-  none registers the session model today);
-* a handle FACTORY passed by reference (``_make_update_handler(..., storage_factory)`` in
-  ``primer/toolset/workspaces.py`` already has this shape) and a handle behind a ``@property``, a
-  ``functools.partial``, a container (``handles["s"].update``) or a dynamic ``getattr(handle, name)``;
-* ``other._rows.update(...)`` reached from outside the class that owns the attribute, a handle stored
-  in a deps-dataclass field with a non-session name, and the unbound form ``Storage.update(h, row)``;
-* flow: typing is flow-insensitive, so a receiver typed as another model hides a later reassignment of
-  the same name to a session handle, and one name used for two handles merges them;
-* two classes sharing an attribute name without a base-class link, a class that subclasses
-  ``Storage[WorkspaceSession]`` and writes via ``self`` / ``super()``, and a call passed to a callee that
-  the simple-name match misses (an aliased import, ``*args`` / ``**kwargs`` forwarding, a callback
-  table).
-
-It scans ``primer/`` only (nothing under ``scripts/`` or ``runtime/`` references ``WorkspaceSession``
-today). A site SWAP in one function (one converted, one added) keeps the count and passes.
+A write on a receiver the scan cannot PROVE is not a session store is a candidate: an UNKNOWN-model receiver is ALWAYS
+one; an untyped receiver only when the call has whole-document shape; a ``Storage[<real non-session class>]`` receiver
+is never one. The pin test requires a reason per candidate.
 """
 
 from __future__ import annotations

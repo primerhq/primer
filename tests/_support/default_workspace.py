@@ -1,16 +1,16 @@
 """The id of the default workspace, read from the server.
 
-The journeys used to open the workspace ``primer`` by name. The default workspace is whichever one the server says it is: ``primer`` on an
-install that predates ``SystemState.default_workspace_id``, ``prime`` on a fresh one. ``GET /v1/workspaces`` marks it with a response-only
+The default workspace is whichever one the server says it is: ``primer`` on an install that predates
+``SystemState.default_workspace_id``, ``prime`` on a fresh one. ``GET /v1/workspaces`` marks it with a response-only
 ``is_default``, and these helpers read that mark, so a journey runs against either.
 
-* ``default_workspace_id(client)``: for the e2e journeys, which hold an (authenticated) ``httpx.AsyncClient`` rooted at the server.
-* ``default_workspace_id_sync(base_url)``: for the ui_e2e journeys, which hold only a URL (``tests/ui_e2e/_shell_helpers.py::default_wid``
-  wraps it). Cached per URL, since a test session runs against one server.
+* ``default_workspace_id(client)``: for the e2e journeys, which hold an (authenticated) ``httpx.AsyncClient`` rooted at
+  the server.
+* ``default_workspace_id_sync(base_url)``: for the ui_e2e journeys, which hold only a URL. Cached per URL.
 * ``pick_default_workspace_id(rows)``: the pure pick, shared by both.
 
-The listing is paged, not truncated: the e2e database is shared and long lived, so it can hold more workspaces than one page and the default
-may sit beyond the first.
+The listing is paged, not truncated: the e2e database is shared and long lived, so the default may sit beyond the first
+page.
 """
 
 from __future__ import annotations
