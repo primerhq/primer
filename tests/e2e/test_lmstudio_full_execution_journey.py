@@ -1,9 +1,7 @@
 """E2E: LM-Studio-driven full agent-execution journey.
 
-Third post-pivot user-journey on the API surface. Where the prior
-journeys avoided LLM dispatch (test_full_journey_no_llm uses
-auto_start=False; test_yielding_tools_journey uses direct DB park
-injection), this test exercises **the full real-LLM execution path**:
+Third post-pivot user-journey on the API surface. This test exercises
+**the full real-LLM execution path**:
 
   seed → POST session (auto_start=True) → worker claims → LLM responds
   → turn completes → .state commits → terminal status
