@@ -898,6 +898,22 @@ def classify_approval_text(text: str) -> bool | None:
     return None
 
 
+def _job_wait_key(blob: dict[str, Any], *, tool_call_id: str, entry_id: str | None) -> str | None:
+    """The key of the tool job's wait that ``entry_id`` (the producer's identity, e.g. a subscription) names, or None."""
+    from primer.model.yield_ import entry_id_of
+    from primer.session.pending_gates import enumerate_pending_gates
+
+    if entry_id is None:
+        return None
+    return next(
+        (
+            gate["event_key"] for gate in enumerate_pending_gates(blob)
+            if "task_id" in gate and gate["tool_call_id"] == tool_call_id and entry_id_of(gate["resume_metadata"]) == entry_id
+        ),
+        None,
+    )
+
+
 async def respond_to_yield(
     *,
     session_id: str,
@@ -945,15 +961,15 @@ async def respond_to_yield(
             f"Session {session_id!r} has no in-flight yield to resume"
         )
     blob: dict[str, Any] = session.parked_state or {}
-    expected = _tool_call_id_for(blob)
-    if expected != tool_call_id:
-        raise NotFoundError(
-            f"No in-flight yield with tool_call_id {tool_call_id!r} "
-            f"on session {session_id!r}"
-        )
-
-    yielded: dict[str, Any] = blob.get("yielded") or {}
-    event_key: str | None = yielded.get("event_key")
+    event_key: str | None = _job_wait_key(blob, tool_call_id=tool_call_id, entry_id=entry_id)
+    if event_key is None:
+        expected = _tool_call_id_for(blob)
+        if expected != tool_call_id:
+            raise NotFoundError(
+                f"No in-flight yield with tool_call_id {tool_call_id!r} "
+                f"on session {session_id!r}"
+            )
+        event_key = (blob.get("yielded") or {}).get("event_key")
     if not event_key:
         # Defensive — every park written by the current runtime carries
         # an event_key. A missing one means a corrupted park; the
@@ -983,9 +999,9 @@ __all__ = [
 
 
 #: The keys a multi-event (graph) park can wait on besides its primary one: the human gates and the machine wakes a graph node's tool can
-#: yield on (a timer, an event wait, a file watch, a remote MCP task). Any other key costs no second query. The flip's own guards (one wake
-#: per key, the park's deadline) keep a repeat or an early fire from landing (GR-4).
-_MEMBER_WAKE_PREFIXES = ("ask_user:", "tool_approval:", "timer:", "evwait:", "watch:", "mcp_task:")
+#: yield on (a timer, an event wait, a file watch, a remote MCP task, a trigger, a canvas answer). Any other key costs no second query. The
+#: flip's own guards (one wake per key, the park's deadline) keep a repeat or an early fire from landing (GR-4).
+_MEMBER_WAKE_PREFIXES = ("ask_user:", "tool_approval:", "timer:", "evwait:", "watch:", "mcp_task:", "trigger:", "canvaswait:")
 
 
 async def flip_sessions_parked_on(
