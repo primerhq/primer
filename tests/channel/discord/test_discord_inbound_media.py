@@ -18,8 +18,6 @@ from primer.model.channel import (
     DiscordChannelConfig, DiscordChannelProviderConfig,
 )
 from primer.model.provider import SqliteConfig
-from primer.model.storage import OffsetPage
-from primer.storage.q import Q
 from primer.storage.sqlite import SqliteStorageProvider
 
 
@@ -98,14 +96,6 @@ async def _setup(tmp_path, async_closers, *, with_artifacts=True):
         storage_provider=p, event_bus=InMemoryEventBus(),
         artifact_registry=_StubArtifactRegistry(store) if with_artifacts else None)
     return p, adapter, store
-
-
-async def _user_parts(p, chat_id):
-    rows = (await p.get_storage(ChatMessage).find(
-        Q(ChatMessage).where("chat_id", chat_id).build(),
-        OffsetPage(offset=0, length=10))).items
-    um = [r for r in rows if r.kind == "user_message"][0]
-    return um.payload["parts"]
 
 
 @pytest.mark.asyncio

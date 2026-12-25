@@ -142,16 +142,6 @@ def _make_adapter(sp, store) -> SlackChannelAdapter:
     )
 
 
-async def _user_parts(sp, chat_id) -> list[dict]:
-    # A fresh thread-chat's first inbound user_message lands at seq 1.
-    chat = await sp.get_storage(Chat).get(chat_id)
-    assert chat is not None and chat.last_seq >= 1, "no user_message persisted"
-    row = await sp.get_storage(ChatMessage).get(
-        ChatMessage.make_id(chat_id, chat.last_seq))
-    assert row is not None and row.kind == "user_message"
-    return row.payload.get("parts", [])
-
-
 @pytest.fixture(autouse=True)
 def _patch_httpx(monkeypatch):
     import primer.channel.slack.adapter as adapter_mod

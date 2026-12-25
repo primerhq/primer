@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from primer.api.errors import register_error_handlers
 from primer.api.routers._crud import make_crud_router
 from primer.model.common import Identifiable
+from primer.model.except_ import NotFoundError
 from primer.model.storage import OffsetPage, OffsetPageResponse
 
 

@@ -16,6 +16,7 @@ import pytest
 
 from primer.mcp.server import current_actor
 from primer.model.access import Access
+from primer.model.except_ import NotFoundError
 from primer.model.principal import Principal
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.toolset.workspaces import build_workspaces_toolset
