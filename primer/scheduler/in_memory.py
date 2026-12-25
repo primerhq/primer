@@ -194,9 +194,8 @@ class InMemoryScheduler(Scheduler):
     async def enqueue(
         self, session_id: str, *, ready_at: datetime | None = None,
     ) -> None:
-        # The claim engine owns runnable state (its leases carry next_attempt_at), and nothing reads the ready queue (no
-        # consumer drives watch_ready). A wake used to put the session id onto every worker's ready queue, which grew
-        # unboundedly. It now only records the notify for the metric.
+        # The claim engine owns runnable state (its leases carry next_attempt_at) and nothing reads a ready queue, so
+        # this only counts the notify for the metric.
         async with self._lock:
             self._notify_received_total += len(self._workers)
 
@@ -227,8 +226,7 @@ class InMemoryScheduler(Scheduler):
         for s in self._sessions.values():
             key = s.status.value
             sessions_by_status[key] = sessions_by_status.get(key, 0) + 1
-        # The claim engine owns the runnable state (its leases), so the scheduler's runnable depth is always 0: a wake
-        # no longer enqueues onto the unread ready queue.
+        # The claim engine owns the runnable state (its leases), so the scheduler's runnable depth is always 0.
         runnable = 0
         return {
             "primer_sessions_active": sessions_by_status,

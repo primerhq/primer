@@ -216,16 +216,12 @@ async def _insert_lease_row(
     conn, table: str, *, lease_id: str, key: str, owner_id: str,
     ttl_seconds: int, max_concurrency: int,
 ) -> str | None:
-    """One admission attempt: COUNT-then-INSERT under the per-key advisory lock.
-    Returns the lease id, or None when the key is at the caller's limit.
+    """One admission attempt: COUNT then INSERT under the per-key advisory lock. Returns the lease id, or None at the
+    caller's limit.
 
-    Under READ COMMITTED the COUNT subquery does not see other transactions'
-    as-yet uncommitted inserts and does not lock the counted rows, so a burst
-    of concurrent acquires for the same key all read the same sub-limit count
-    and over-admit (observed peak >> cap). Serialise per-key admits with a
-    transaction-scoped advisory lock so the count reflects every committed
-    holder. The lock is keyed by the rate-limit key (hashtext -> int4) and is
-    released automatically at COMMIT/ROLLBACK.
+    Under READ COMMITTED a burst of acquires would all count the same committed rows and over-admit. The
+    transaction-scoped lock on the rate-limit key makes each count see every committed holder, and COMMIT or ROLLBACK
+    releases it.
     """
     async with conn.transaction():
         await conn.execute(
@@ -459,14 +455,9 @@ class PostgresRateLimiter(RateLimiter):
     async def _admit_pass(self, queue: _KeyQueue) -> None:
         """Admit waiters in arrival order, one slot per successful insert, until an insert fails.
 
-        A coalesced release (several slots freed in one wake) admits as many waiters as there are slots instead of one,
-        so the rest do not wait for the fallback poll. The attempts stay bounded by the slots freed, not the line: the
-        first failing insert (no slot for that waiter) stops the pass, so a long line of equal-limit callers costs one
-        attempt per admitted waiter plus the one that finds the limit, not one per waiter.
-
-        The queue lock is held per admission, not across the whole pass: a coalesced release of N slots otherwise holds
-        the lock for N DB round trips, and a caller on the same key blocks in ``enqueue`` (the same lock) for the whole
-        pass, so a short timeout ``try_acquire`` can lapse while a slot was in fact free.
+        Several slots freed in one wake admit as many waiters, so the rest do not wait for the fallback poll. The queue
+        lock is held per admission, not for the pass, or a caller on the same key would block in ``enqueue`` through
+        every round trip.
         """
         while True:
             async with queue._lock:
@@ -588,10 +579,8 @@ class _PostgresInvalidationSubscription(InvalidationSubscription):
 class PostgresInvalidationBus(InvalidationBus):
     """Thin wrapper on the EventBus with topic-key conventions.
 
-    Bus type is irrelevant — wherever the EventBus impl ships events
-    cross-process (Postgres LISTEN/NOTIFY in production, in-memory queue
-    in tests) the invalidation broadcast inherits that delivery
-    guarantee.
+    Bus type is irrelevant -- wherever the EventBus impl ships events cross-process the invalidation broadcast inherits
+    that delivery guarantee.
     """
 
     def __init__(self, event_bus: "EventBus") -> None:

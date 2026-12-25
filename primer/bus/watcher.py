@@ -192,8 +192,7 @@ class WatcherManager(_BackgroundTask):
         self._sp = storage_provider
         self._resolve = workspace_root_resolver
         self._scan = scan_interval_seconds
-        # poll_interval_seconds is kept for API compatibility but no longer
-        # used internally — the new probes are push-based.
+        # Kept for API compatibility and not used: the probes are push-based.
         self._poll = poll_interval_seconds
         # event_key → live watcher
         self._watchers: dict[str, EventDrivenWatcher] = {}

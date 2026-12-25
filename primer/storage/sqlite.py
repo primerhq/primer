@@ -1,22 +1,9 @@
 """SQLite-backed :class:`StorageProvider` and :class:`Storage[T]`.
 
-Embedded single-file backend. aiosqlite serialises all SQL through
-its background thread; one connection per provider is sufficient.
-WAL mode (the default) allows external readers (e.g. a ``sqlite3``
-shell) without blocking the application's writes.
-
-Schema layout mirrors the Postgres backend:
-
-.. code-block:: sql
-
-    CREATE TABLE IF NOT EXISTS <table> (
-        id          TEXT PRIMARY KEY,
-        data        TEXT NOT NULL,          -- JSON-encoded
-        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-Per-model tables are created lazily on first use (same as Postgres).
+Embedded single-file backend. aiosqlite serialises all SQL through its background thread; one connection per provider is
+sufficient. WAL mode (the default) allows external readers (e.g. a ``sqlite3`` shell) without blocking the application's
+writes. Schema layout mirrors the Postgres backend: id TEXT PRIMARY KEY, data TEXT NOT NULL (JSON),
+created_at/updated_at TEXT. Per-model tables are created lazily on first use (same as Postgres).
 """
 
 from __future__ import annotations
@@ -98,12 +85,11 @@ logger = logging.getLogger(__name__)
 
 
 async def _rollback_while_unwinding(conn) -> None:
-    """Roll back while an exception (an error or a cancellation) is already propagating, and never let a failing rollback replace it.
+    """Roll back while an error or a cancellation is already propagating, without letting a failing rollback replace it.
 
-    A rollback that raises inside an ``except`` block REPLACES the exception being handled. For an error that loses the real cause;
-    for a ``CancelledError`` it swallows the cancellation, and the task that was cancelled sees an ordinary failure instead. A failed
-    rollback is logged (the connection may now be left open, which the log line is the only trace of) and the caller re-raises what
-    it was already handling.
+    A rollback that raises inside an ``except`` block replaces the exception being handled: a real cause is lost, a
+    ``CancelledError`` is swallowed. A failed rollback is logged (the connection may stay open) and the caller
+    re-raises.
     """
     try:
         await conn.rollback()
@@ -114,16 +100,8 @@ async def _rollback_while_unwinding(conn) -> None:
 ModelT = TypeVar("ModelT", bound=Identifiable)
 
 
-# ---------------------------------------------------------------------------
-# Hot-field expression indexes
-# ---------------------------------------------------------------------------
-#
-# Mirrors ``primer.storage.postgres._HOT_FIELD_INDEXES``: a handful of
-# fields need a dedicated unique/lookup index on the extracted JSON scalar.
-# Keyed by table name (post ``_table_name_for`` mapping). Each entry is
-# ``(index_suffix, unique, expr)`` where the final index name is
-# ``<table>_<suffix>`` and ``expr`` is a SQLite ``json_extract`` expression
-# list suitable for ``CREATE [UNIQUE] INDEX ... ON "{table}" {expr}``.
+# Hot-field expression indexes, as ``primer.storage.postgres._HOT_FIELD_INDEXES``: by table name, ``(index_suffix,
+# unique, expr)``, named ``<table>_<suffix>``, with ``expr`` a ``json_extract`` expression.
 _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     # M2: the same hot fields as the postgres registry (single-process installs scan too, just later).
     "sessioncreationintent": [("state", False, "(json_extract(data,'$.state'), id)")],
@@ -184,10 +162,7 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("username_uniq", True, "(json_extract(data,'$.username'))"),
     ],
     "toolapprovalrecord": [
-        # Mirrors postgres._HOT_FIELD_INDEXES' toolapprovalrecord entry --
-        # see its comment. SQLite's UNIQUE index treats NULL the same way
-        # (distinct from every other NULL), so pre-migration rows with no
-        # gate_event_key do not collide.
+        # Mirrors postgres._HOT_FIELD_INDEXES' toolapprovalrecord entry; NULLs do not collide here either.
         (
             "gate_event_key_uniq",
             True,
@@ -201,12 +176,9 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
 }
 
 
-# The one hot-field index that may be created over pre-existing
-# conflicting rows (GS-20): a pre-fix database can already hold duplicate
-# usernames -- the race the index exists to stop -- and CREATE UNIQUE INDEX
-# over them would fail inside _ensure_table and break every later user read
-# and write. Tolerate the violation for this (table, suffix) pair only (log
-# and continue without the index); every other hot-field index keeps raising.
+# The one hot-field index that may meet conflicting rows: an older database can already hold duplicate usernames, and a
+# failing CREATE UNIQUE INDEX in _ensure_table would break every user read and write. Only this pair tolerates the
+# violation (log and go on without the index); every other hot-field index raises.
 _DUP_TOLERANT_UNIQUE_INDEXES = (("user", "username_uniq"),)
 
 
@@ -224,12 +196,8 @@ def _table_name_for(model_class: type[BaseModel]) -> str:
 
 
 def _escape_like(value: str) -> str:
-    """Escape SQL ``LIKE`` metacharacters in a value bound as a literal prefix.
-
-    Escapes the escape char first, then ``%`` and ``_``, so the value matches
-    LITERALLY under a ``LIKE ? ESCAPE '\\'`` clause. Used by the content
-    store's prefix listing so a path prefix containing ``%`` or ``_`` does not
-    over-match.
+    """Escape ``LIKE`` metacharacters (the escape character first), so a path prefix with ``%`` or ``_`` matches
+    literally under ``LIKE ? ESCAPE '\\'``.
     """
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -241,33 +209,21 @@ class SqliteStorageProvider(StorageProvider):
         self._config = config
         self._conn: aiosqlite.Connection | None = None
         self._handles: dict[type[Identifiable], SqliteStorage[Any]] = {}
-        # SQLite uses ONE shared aiosqlite connection for every Storage handle,
-        # the claim engine, the scheduler, and every concurrent request. A
-        # transaction (BEGIN..COMMIT) on that single connection is therefore a
-        # PROCESS-WIDE critical section: while one is open, NO other write may
-        # touch the connection, or it would be silently swept into (or lost
-        # by) the transaction. ``_write_lock`` serialises every write -- both
-        # standalone single-statement writes and the whole transactional unit
-        # -- so no foreign write can interleave between BEGIN and COMMIT. The
-        # transaction captures only its own statements; unrelated writes wait
-        # for the lock and then commit independently.
+        # SQLite uses ONE shared aiosqlite connection for every Storage handle, the claim engine, the scheduler, and
+        # every concurrent request. A transaction (BEGIN..COMMIT) on that single connection is therefore a PROCESS-WIDE
+        # critical section: while one is open, NO other write may touch the connection. ``_write_lock`` serialises every
+        # write so no foreign write can interleave between BEGIN and COMMIT. The transaction captures only its own
+        # statements; unrelated writes wait for the lock and then commit independently.
         self._write_lock = asyncio.Lock()
-        # The asyncio Task that currently holds an open ``transaction()``
-        # block, or ``None``. Writes issued from THAT task (the document
-        # entity + body writes the transaction itself performs) must NOT try
-        # to re-acquire ``_write_lock`` (it is already held -> deadlock) and
-        # must NOT commit on their own (the transaction commits them as a
-        # unit). Any OTHER task's write is a foreign write: it blocks on the
-        # lock and gets its own commit.
+        # The asyncio Task that currently holds an open ``transaction()`` block, or ``None``. Writes issued from THAT
+        # task must NOT try to re-acquire ``_write_lock`` (it is already held -> deadlock) and must NOT commit on their
+        # own (the transaction commits them as a unit). Any OTHER task's write is a foreign write: it blocks on the lock
+        # and gets its own commit.
         self._txn_task: asyncio.Task[Any] | None = None
 
     async def _ensure_events_schema(self) -> None:
-        """Lazily create the event-log tables once per provider.
-
-        The storage write path appends CRUD events for registered
-        kinds; tests construct providers without running the lifespan's
-        explicit ``ensure_schema``, so the seam ensures it on first
-        need and caches the fact.
+        """Create the event-log tables once per provider, on first need: the write path appends events for registered
+        kinds, and a provider built without the lifespan has not run ``ensure_schema``.
         """
         if getattr(self, "_events_schema_ready", False):
             return
@@ -291,37 +247,13 @@ class SqliteStorageProvider(StorageProvider):
 
     @asynccontextmanager
     async def _write_guard(self):
-        """Serialise a single write on the shared connection.
+        """Serialise one write on the shared connection. Yields ``True`` when the caller commits its own statement,
+        ``False`` when the transaction it runs inside does.
 
-        Acquires ``_write_lock`` unless the caller is already inside its own
-        transaction (which holds the lock for the whole BEGIN..COMMIT). Yields
-        ``True`` when the caller should commit its own statement (standalone
-        write), ``False`` when it must defer to the enclosing transaction.
-
-        01a06cb3: the standalone branch rolls back on ANY exception raised
-        by the caller's body (a failed ``execute`` -- e.g. a UNIQUE
-        violation surfaced as the expected ``ConflictError`` dedup path, or
-        a plain bug -- or a ``CancelledError`` landing between ``execute``
-        and ``commit``). aiosqlite's default isolation_level opens an
-        IMPLICIT transaction on the first DML statement; without this
-        rollback that transaction is left open on the shared connection
-        with nothing tracking it (``_txn_task`` is only set by
-        :meth:`transaction`/:meth:`read_snapshot`), so the very next
-        ``read_snapshot`` -- any unrelated ``list``/paged read on the same
-        connection, possibly by a different caller entirely -- fails its
-        own ``BEGIN`` with "cannot start a transaction within a
-        transaction". ``BaseException``, not ``Exception``, matching
-        :meth:`transaction`'s own pattern: a plain ``except Exception``
-        would let a cancellation slip through and wedge the connection by
-        the identical mechanism, just a sneakier trigger to hit.
-
-        The reentrant branch above (already-open outer :meth:`transaction`)
-        is deliberately untouched: a statement that fails there belongs to
-        the OUTER transaction, whose own ``except BaseException: rollback``
-        already owns it. Rolling back HERE too would discard whatever the
-        enclosing transaction had already written before this statement,
-        not just this statement's own (nonexistent, since it never
-        committed) effect.
+        The standalone branch rolls back on ANY exception, a cancellation included (``BaseException``): the first DML
+        opens an implicit transaction, and one left open makes the next ``BEGIN`` on the connection fail. Inside the
+        caller's own transaction nothing is rolled back here: that would discard what the transaction already wrote, and
+        it rolls itself back.
         """
         if self._in_own_transaction():
             # Reentrant write from inside the held transaction: the lock is
@@ -333,10 +265,10 @@ class SqliteStorageProvider(StorageProvider):
             try:
                 yield True
             except BaseException:
-                # Every writer enters here: tests/storage/test_write_guard_coverage.py pins that structurally for this module and the
-                # correlation store (ticket 01a070ea routed the system_state setters and the correlation upsert through it), so while
-                # this lock is held no other writer has an uncommitted statement open on the connection. The rollback ends this
-                # unit's own implicit transaction and nothing else.
+                # Every writer enters here: tests/storage/test_write_guard_coverage.py pins that structurally for this
+                # module and the correlation store, so while this lock is held no other writer has an uncommitted
+                # statement open on the connection. The rollback ends this unit's own implicit transaction and nothing
+                # else.
                 await _rollback_while_unwinding(self.connection)
                 raise
 
@@ -344,24 +276,10 @@ class SqliteStorageProvider(StorageProvider):
     async def _begin(conn) -> None:
         """Issue ``BEGIN`` so that a cancelled task cannot leave a transaction open.
 
-        aiosqlite hands the statement to a worker thread through a queue, and a statement that is queued cannot be recalled. A task
-        cancelled while it awaits the result (a browser that leaves a page mid-request, a closed tab) therefore unwinds without knowing
-        whether ``BEGIN`` has run: it may still be queued behind another statement, be running, or be done, and in every case it WILL
-        run. The task then leaves before the ``try`` that rolls back, the write lock is released, and the connection stays inside a
-        transaction nothing tracks: every later ``BEGIN`` fails with "cannot start a transaction within a transaction" until the
-        process restarts. So a CANCELLATION here rolls back. The rollback is queued behind the ``BEGIN`` on the same worker thread, so
-        it runs after it, and it is a no-op when there is nothing to roll back. The cancellation is always re-raised, even if the
-        rollback fails (:func:`_rollback_while_unwinding`).
-
-        Why that cannot discard anyone else's work: this runs under ``_write_lock``, and every writer holds that lock from its first
-        statement to its commit (:meth:`_write_guard`, :meth:`transaction`; ``tests/storage/test_write_guard_coverage.py`` pins it
-        structurally for this module and the correlation store, ticket 01a070ea), so a transaction open here is this task's own.
-        Residual, stated plainly: a writer added later that executes on the shared connection WITHOUT the guard would have its
-        uncommitted statement rolled back here. It would already wedge the connection by the same mechanism, and the structural test
-        is what keeps that from happening.
-
-        Only a cancellation rolls back. A ``BEGIN`` that fails on its own (an ``OperationalError``) propagates untouched, as before;
-        healing a connection an earlier leak left open is a separate decision.
+        aiosqlite queues the statement to a worker thread, where it runs even if the waiting task is cancelled, so a
+        cancellation rolls back: the rollback is queued behind the ``BEGIN`` and does nothing when there is nothing
+        open. The cancellation is always re-raised. No other task's work can be lost, because every writer holds
+        ``_write_lock`` from its first statement to its commit. A ``BEGIN`` that fails on its own propagates untouched.
         """
         try:
             await conn.execute("BEGIN")
@@ -371,22 +289,13 @@ class SqliteStorageProvider(StorageProvider):
 
     @asynccontextmanager
     async def transaction(self):
-        """Group writes on the shared connection into one atomic transaction.
+        """Group writes on the shared connection into one atomic transaction: COMMIT on a clean exit, ROLLBACK if the
+        body raises.
 
-        Holds ``_write_lock`` for the entire ``BEGIN``..``COMMIT``/``ROLLBACK``
-        so no other coroutine can write to the shared connection while the
-        transaction is open -- the transaction therefore captures only its own
-        statements and a concurrent unrelated write keeps its own independent
-        durability (it simply waits for the lock). Yields the shared connection
-        so callers thread it as the ``conn`` kwarg for backend parity; SQLite
-        ignores the value (reentrancy is detected via the owning task), but
-        threading it keeps the call sites identical to Postgres.
-
-        Issues ``COMMIT`` on clean exit and ``ROLLBACK`` if the body raises.
-        A ``try/finally`` always clears ``_txn_task`` even if COMMIT itself
-        raises, so the connection can never be left in a "skip commit" state.
-        Not re-entrant: a nested ``transaction()`` from the same task raises
-        ``ConfigError`` (and never deadlocks).
+        Holds ``_write_lock`` for the whole of it, so it captures only its own statements and other writes wait. Yields
+        the connection for parity with Postgres; SQLite finds the open transaction by its owning task and ignores
+        ``conn``. ``_txn_task`` is cleared even when COMMIT raises, or later writes would skip their commit. A nested
+        call from the same task raises ``ConfigError``.
         """
         if current_transaction() is not None or self._in_own_transaction():
             raise ConfigError(
@@ -483,22 +392,11 @@ class SqliteStorageProvider(StorageProvider):
 
     @asynccontextmanager
     async def read_snapshot(self):
-        """Group a set of reads into ONE consistent snapshot.
+        """Group reads into ONE consistent snapshot.
 
-        Holds ``_write_lock`` (and issues ``BEGIN``..``COMMIT``) across the
-        enclosed reads so no foreign write can commit between them. Motivating
-        case: a paginated ``list()`` runs its page ``SELECT`` and its
-        ``COUNT(*)`` as two statements on the shared connection with an
-        ``await`` between them; without this a concurrent ``create``/``delete``
-        could slip in and make the reported ``total`` disagree with the page it
-        accompanies. Because every write goes through :meth:`_write_guard`
-        (which acquires the same lock), holding it here freezes the data set for
-        the whole read pair.
-
-        When the caller is already inside its OWN :meth:`transaction`, the reads
-        are already serialised under the held lock, so run them inline --
-        opening a nested ``BEGIN`` would fail and the outer unit owns the
-        commit. This makes the snapshot re-entrant and deadlock-free.
+        Holds ``_write_lock`` around them, so no write lands between a page's ``SELECT`` and its ``COUNT(*)``. Inside
+        the caller's own :meth:`transaction` they run inline: that lock is held already, and a nested ``BEGIN`` would
+        fail.
         """
         current_transaction()
         if self._in_own_transaction():
@@ -753,13 +651,11 @@ class SqliteStorageProvider(StorageProvider):
 
     @asynccontextmanager
     async def migration_lock(self):
-        """An exclusive ``flock`` on ``<database>.migrate-lock`` beside the database file.
+        """An exclusive ``flock`` on ``<database>.migrate-lock``, so ``primer init`` beside a running API, or two
+        providers on one file, never run the chain at once.
 
-        A file lock rather than an in-process one, so ``primer init`` beside a
-        running API, or two providers on one file, never run the chain at
-        once. Polled with ``LOCK_NB`` so no blocking call runs on the loop;
-        closing the descriptor releases it. Not the database file itself:
-        closing any descriptor on that would drop SQLite's own locks.
+        Polled with ``LOCK_NB``, so nothing blocks the loop. Not on the database file itself: closing any descriptor on
+        that would drop SQLite's own locks.
         """
         import fcntl  # POSIX only, like the local workspace locks
 
@@ -854,11 +750,9 @@ async def _append_crud_event(
 ) -> None:
     """Append one CRUD event on ``conn`` WITHOUT acquiring the write guard.
 
-    Called from inside a Storage write's guard block so the event rides
-    the exact same commit (or rollback) as the entity statement. The
-    payload is the row's own JSON dump, so the event carries exactly
-    what was stored. The actor is the acting person (``user:<id>``),
-    else ``system`` (access-control P5 Task 1).
+    Called from inside a Storage write's guard block so the event rides the exact same commit (or rollback) as the
+    entity statement. The payload is the row's own JSON dump, so the event carries exactly what was stored. The actor is
+    the acting person (``user:<id>``), else ``system``.
     """
     await conn.execute(
         "INSERT INTO events (event_type, occurred_at, actor, entity_kind,"
@@ -908,14 +802,9 @@ class SqliteStorage(Storage[ModelT]):
         # provider has not been initialised yet.
         conn = self._provider.connection
         try:
-            # Serialise the DDL on the shared write lock and only commit when
-            # NOT inside an enclosing transaction. The unconditional commit
-            # this used to do would prematurely commit an in-progress
-            # transactional unit (a torn write: the first document write runs
-            # _ensure_table -> committed the entity early, so a failing body
-            # write left a committed orphan). Inside a transaction the DDL is
-            # part of the unit and is committed/rolled back with it; since the
-            # DDL is ``IF NOT EXISTS`` a rollback simply re-runs it next time.
+            # DDL takes the write lock and commits only OUTSIDE a transaction: a commit inside one would commit the
+            # half-written unit early. There the DDL is part of the unit, and after a rollback ``IF NOT EXISTS`` runs it
+            # again next time.
             async with self._provider._write_guard() as should_commit:  # noqa: SLF001
                 await conn.execute(ddl)
                 for suffix, unique, expr in _SQLITE_HOT_FIELD_INDEXES.get(
@@ -930,11 +819,8 @@ class SqliteStorage(Storage[ModelT]):
                     except sqlite3.IntegrityError:
                         if (self._table, suffix) not in _DUP_TOLERANT_UNIQUE_INDEXES:
                             raise
-                        # A pre-fix database already holds duplicate
-                        # usernames (GS-20): skip this index. The failed
-                        # CREATE does not abort the open transaction, so the
-                        # table DDL still commits and reads work without the
-                        # index.
+                        # The failed CREATE does not abort the open transaction, so the table DDL still commits and
+                        # reads work without the index.
                         logger.warning(
                             "could not create unique index %s_%s: "
                             "duplicate rows already exist; continuing "
@@ -972,13 +858,10 @@ class SqliteStorage(Storage[ModelT]):
         return self._model.model_validate(data, context=stored_row_context())
 
     def _decode_row(self, id_: str, data_json: str) -> ModelT:
-        """``_from_row`` under the read-path contract: a row the model no longer decodes (drifted
-        shape, hand edit, non-object or invalid JSON) is a condition of the stored data, not of the
-        caller's request or of the backend, so it is classified as a
-        :class:`primer.model.except_.RowDecodeError` whose message names the model and the row id,
-        never the stored values (pydantic's own text carries the input, and the input is the stored
-        document). ``patch_if`` decodes through ``_from_row`` directly: there the
-        unreadable document is the caller's own patch, reported as itself.
+        """``_from_row`` for the read path: a row the model no longer decodes is the stored data's fault, not the
+        caller's or the backend's, so it raises :class:`primer.model.except_.RowDecodeError` naming the model and the
+        row id, never the stored values (pydantic's own text carries them). ``patch_if`` calls ``_from_row`` directly:
+        there the unreadable document is the caller's own patch.
         """
         try:
             return self._from_row(id_, data_json)
@@ -1609,12 +1492,8 @@ class SqliteStorage(Storage[ModelT]):
     ) -> str:
         """Strict "past this key" in the key's own direction, NULL-safe.
 
-        Ordering tuple is ``(null_flag ASC, value <dir>)`` so:
-          * a non-null cursor key is passed by a NULL row (flag 1 > 0)
-            OR a same-flag row whose value is strictly past it;
-          * a null cursor key (flag 1, sorts last) can only be passed on
-            this key by the id tiebreaker, never by the value, so it
-            contributes no value comparison here.
+        NULLs sort last, so a non-null key is passed by a NULL row or by a same-flag row strictly past it; a null key is
+        passed only by the id tiebreaker and adds no comparison here.
         """
         null_expr, val_expr = self._cursor_key_exprs(k)
         if k.get("is_null"):
@@ -1629,8 +1508,7 @@ class SqliteStorage(Storage[ModelT]):
         )
 
 
-# Map sqlite3 exception classes onto primer domain exceptions.
-# Used by CRUD methods in Task 5.
+# Map sqlite3 exception classes onto primer domain exceptions. Used by the CRUD methods.
 def _wrap_sqlite_error(exc: Exception, *, model_name: str, op: str) -> Exception:
     """Translate sqlite3 errors into primer domain exceptions."""
 
@@ -1661,21 +1539,11 @@ def _wrap_sqlite_error(exc: Exception, *, model_name: str, op: str) -> Exception
 
 
 class SqliteDocumentContentStore(DocumentContentStore):
-    """SQLite-backed document body store keyed by stable document id.
+    """Document bodies keyed by stable document id, in ``document_content``.
 
-    Holds bodies in a ``document_content`` table with a
-    ``UNIQUE(collection_id, path)`` index, making it authoritative for
-    path<->id resolution and path uniqueness. Shares the provider's
-    single aiosqlite connection.
-
-    SQLite uses one shared connection, so the ``conn`` kwarg has nothing
-    to thread; it is accepted for Protocol parity and ignored. Each write
-    commits on its own EXCEPT while the owning provider has a
-    :meth:`SqliteStorageProvider.transaction` block open
-    (``provider.in_transaction``), in which case the per-write ``commit()``
-    is suppressed and the enclosing transaction commits both the entity row
-    and the body row together. The conformance suite calls these methods
-    outside any transaction, so the per-call commit still happens there.
+    ``UNIQUE(collection_id, path)`` makes it the authority for path to id and for path uniqueness. ``conn`` is accepted
+    for parity and ignored: there is one shared connection. A write commits on its own, except inside the provider's
+    :meth:`SqliteStorageProvider.transaction`, which commits the entity row and the body row together.
     """
 
     def __init__(self, provider: "SqliteStorageProvider") -> None:
@@ -1687,11 +1555,8 @@ class SqliteDocumentContentStore(DocumentContentStore):
 
     async def ensure_schema(self) -> None:
         try:
-            # Serialise on the shared write lock; commit only when not inside
-            # an enclosing transaction (the unconditional commit this used to
-            # do would prematurely commit an in-progress transactional unit).
-            # The DDL is ``IF NOT EXISTS`` so a rollback inside a transaction
-            # just re-runs it next time.
+            # Commit only outside an enclosing transaction: a commit inside one would commit its half-written unit.
+            # After a rollback IF NOT EXISTS runs the DDL again next time.
             async with self._provider._write_guard() as should_commit:  # noqa: SLF001
                 await self._conn.execute(
                     "CREATE TABLE IF NOT EXISTS document_content ("
@@ -1753,19 +1618,12 @@ class SqliteDocumentContentStore(DocumentContentStore):
 
     @staticmethod
     def _fts_query(query: str) -> str:
-        """The most-words FTS5 form of a user query.
+        """The most-words FTS5 form of a user query: a page holding any word matches, and bm25 puts the page holding
+        more first.
 
-        FTS5 ANDs every word by default, so a natural-language question is a
-        total miss unless one page holds ALL of its words. The OR of the
-        query's atoms matches every page holding any of them, and bm25 still
-        orders the page matching more of them first. A quoted phrase stays a
-        phrase. An exclusion (-term) becomes a NOT and applies to every
-        positive atom: NOT binds tighter than OR, so one trailing NOT would
-        exclude only from the last atom. Operator words (AND/OR/NOT, any
-        case) and a bare dash are not words to search for. With no positive
-        atom the legacy quoted-token form stands: FTS5 has no leading NOT, so
-        a dash-only query keeps the behaviour it has always had (the tokens
-        searched for).
+        A quoted phrase stays a phrase. An exclusion (-term) is applied to every positive atom, because NOT binds
+        tighter than OR and a trailing one would exclude only from the last. Operator words and a bare dash are dropped.
+        With no positive atom every token is quoted and ANDed.
         """
         positives = []
         exclusions = []
@@ -1784,7 +1642,7 @@ class SqliteDocumentContentStore(DocumentContentStore):
             elif atom != "-" and atom.upper() not in ("AND", "OR", "NOT"):
                 positives.append('"' + atom.replace('"', '""') + '"')
         if not positives:
-            # the legacy form: quote every token, ANDed
+            # every token quoted, ANDed
             return " ".join(
                 '"' + t.replace('"', '""') + '"'
                 for t in query.split() if t
@@ -2009,13 +1867,10 @@ __all__ = [
 
 
 class SqliteEventStore(EventStore):
-    """Platform event log on the provider's shared SQLite connection.
+    """The platform event log on the provider's shared connection.
 
-    Sibling of :class:`SqliteDocumentContentStore`: same connection,
-    same write-guard discipline, ``ensure_schema`` on boot. Because
-    SQLite serialises every write on the shared connection, an append
-    issued inside a caller's write-guard block commits atomically with
-    the caller's own statements.
+    SQLite serialises every write on it, so an append inside a caller's write guard commits with the caller's
+    statements.
     """
 
     def __init__(self, provider: "SqliteStorageProvider") -> None:

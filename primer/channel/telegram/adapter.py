@@ -157,7 +157,8 @@ class TelegramChannelAdapter(ChannelAdapter):
             "tool_call_id": envelope.tool_call_id,
         }
         if envelope.gate_id:
-            # The full id lives in the tag's cache entry (callback_data is 64 bytes); a click on this button brings it back to the inbox (C-033).
+            # The full id lives in the tag's cache entry (callback_data is 64 bytes); a click on this button brings it
+            # back to the inbox.
             ids["gate_id"] = envelope.gate_id
         self._tag_cache[tag] = ids
         if parts is not None:

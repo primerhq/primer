@@ -123,7 +123,7 @@ class McpTaskBridge(_BackgroundTask):
         # nobody else's; a park that names nobody gets no browser token. The wake below is the bridge's own write and
         # stays system.
         person = person_from_ref(park.get("person"))
-        # Review finding 4: a person disabled, or no longer able to use the toolset, since the call parked is not polled for with their token.
+        # A person disabled, or without access to the toolset, since the call parked is not polled for with their token.
         if self._sp is not None and person.user_id is not None and not await user_may_use_toolset(self._sp, person.user_id, toolset_id):
             reason = (
                 f"the person this run acts for may no longer use the MCP toolset {toolset_id} (disabled, or their access was removed), so task "

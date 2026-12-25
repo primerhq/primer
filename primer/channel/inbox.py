@@ -45,22 +45,12 @@ def _single_park_tool_call_id(blob: dict[str, Any], yielded: dict[str, Any]) -> 
 
 
 def _matching_event_keys(row: Any, env: ResponseEnvelope) -> list[str]:
-    """Every pending entry on ``row`` that ``env`` could be answering.
+    """Every pending entry on ``row`` that ``env`` could be answering, as event keys in no particular order.
 
-    01a0518f: the row's OWN stored ``event_key`` is the source of truth -
-    a graph park's event_key is node-qualified since the contextvar-based
-    approval-gate fix, which a bare ``f"{kind}:{session_id}:{tcid}"``
-    reconstruction can no longer reproduce. Searches every surface a
-    pending item can live on: the single-park blob
-    (``parked_state['yielded']``), the gates of a round's jobs
-    (``parked_state['pending_task_gates']``) and, for a graph park, the checkpoint's
-    ``pending_agent_yields`` + ``pending_dispatch`` (mirrors
-    ``primer.worker.yield_runtime.merge_pending_dispatch``'s combined
-    view). Returns event_keys in no particular priority order; the caller
-    logs + picks the first on an actual collision (two fan-out siblings
-    sharing a raw tool_call_id are still ambiguous from a channel reply
-    alone - the wire format has no other field to disambiguate, same as
-    the REST respond routes).
+    The key STORED on the row is the source of truth: a graph park's key is node-qualified and cannot be rebuilt. It
+    looks at the single park (``parked_state['yielded']``), the gates of a round's jobs (``pending_task_gates``) and,
+    for a graph, the checkpoint's ``pending_agent_yields`` and ``pending_dispatch``. Two fan-out siblings sharing a raw
+    tool_call_id stay ambiguous from a channel reply alone; the caller logs that and takes the first.
     """
     from primer.session.pending_gates import PENDING_TASK_GATES
 
@@ -97,18 +87,10 @@ def _matching_event_keys(row: Any, env: ResponseEnvelope) -> list[str]:
             entry.get("kind") in wanted_names
             and entry.get("tool_call_id") == env.tool_call_id
         ):
-            # pending_dispatch entries (primer.graph._checkpoint's
-            # _toolcall_dispatch_entry) don't carry their own event_key -
-            # the graph-native ToolCall node's park key is always the
-            # unscoped tool_approval:<session_id>:<tool_call_id> shape
-            # (its tool_call_id is a uuid4 the node mints for each dispatch,
-            # never provider-raw, so it was never collision-prone; the node
-            # publishes it for the manager through primer.graph._node_identity's
-            # current_toolcall_id, which _dispatch_toolcall reads, and the
-            # approved re-dispatch runs under a fresh one). Reconstruct exactly
-            # that shape, not the generic fallback (which would use
-            # env.kind's literal string, "tool_approval", correctly here
-            # since _approval is the only kind pending_dispatch models).
+            # pending_dispatch entries don't carry their own event_key - the graph-native ToolCall node's park key is
+            # always the unscoped tool_approval:<session_id>:<tool_call_id> shape (its tool_call_id is a uuid4 the node
+            # mints for each dispatch, never provider-raw, so it was never collision-prone). Reconstruct exactly that
+            # shape, not the generic fallback.
             keys.append(f"tool_approval:{env.session_id}:{env.tool_call_id}")
     return keys
 
@@ -123,10 +105,7 @@ class ChannelInbox:
         storage_provider: "StorageProvider | None" = None,
     ) -> None:
         self._event_bus = event_bus
-        # Optional (01a0518f): enables the stored-event_key LOOKUP path
-        # below instead of reconstructing it. None (e.g. a lightweight
-        # test app) degrades to the pre-existing reconstruct-only
-        # behaviour - never a hard dependency.
+        # Without it (a lightweight test app) the event key is rebuilt instead of looked up.
         self._storage_provider = storage_provider
 
     async def handle_response(self, env: ResponseEnvelope) -> None:
@@ -134,9 +113,8 @@ class ChannelInbox:
             raise BadRequestError(
                 f"unknown ResponseEnvelope kind {env.kind!r}"
             )
-        # An approval reply is judged against ONE pending gate, resolved ONCE here: the same entry supplies the approver spec the reply
-        # is checked against, the event_key it is published to and the data of the audit record. (The check and the publish used to
-        # read the row separately through two matchers, so they could land on different entries when two gates share a tool_call_id.)
+        # An approval reply is judged against ONE pending gate, resolved ONCE: the same entry supplies the approver
+        # spec, the event_key and the data of the audit record, so two gates sharing a tool_call_id cannot be mixed.
         captured = (
             await self._resolve_approval_gate(env)
             if env.kind == "tool_approval" else None
@@ -169,7 +147,7 @@ class ChannelInbox:
         event_key = (
             captured["gate"].get("event_key") if captured is not None else None
         ) or (asked.get("event_key") if asked is not None else None) or await self._resolve_event_key(env)
-        # The wake names the gate it decides (C-033 round 2, PR 4), whether or not the reply named it: a redelivery after the session re-parked under the
+        # The wake names the gate it decides, whether or not the reply did, so a redelivery after a re-park under the
         # same key cannot decide a later gate.
         from primer.model.yield_ import gate_id_of, with_wake_gate
 
@@ -179,42 +157,19 @@ class ChannelInbox:
             else {"decision": env.decision, "reason": env.reason},
             gate_id_of((resolved or {}).get("resume_metadata")),
         )
-        # 01a07be5 gate-review-2 finding 4: the gate's data was captured BEFORE
-        # publish, not after. A post-publish re-read can resolve a
-        # SUCCESSOR gate re-parked under the same tool_call_id (e.g. a
-        # nested continuation minting a fresh pending entry that reuses
-        # this raw id once the park has already advanced) if the publish
-        # is processed synchronously within this same tick. Capturing
-        # first guarantees the record describes the gate actually being
-        # decided right now, not whatever is pending by the time we look.
+        # The gate's data is captured BEFORE the publish: read after it, a successor gate re-parked under the same
+        # tool_call_id could be described instead.
         logger.info(
             "channel inbox publishing %s for session=%s tool_call=%s "
             "event_key=%s",
             env.kind, env.session_id, env.tool_call_id, event_key,
         )
-        # 01a06b82 gate-review R1: publish FIRST, record AFTER. Writing
-        # the record before the publish landed meant a publish that
-        # raised (or a listener that never actually advanced the park)
-        # left a permanently WRONG "decided" record on the books: the
-        # gate then genuinely times out, the resume-time synthesis tries
-        # to write the TRUE ("rejected", "timed-out") verdict, loses the
-        # gate_event_key race to that earlier wrong write, and that
-        # ConflictError used to be swallowed as an ordinary benign dedup
-        # no-op. Publishing first means a raise here skips the record
-        # entirely (no decision reached the system, nothing to record);
-        # write_approval_record's warn_on_decision_mismatch on the
-        # resume-time write is the remaining safety net for the case
-        # where publish() itself succeeds but the listener still never
-        # advances the park.
+        # Publish FIRST, record AFTER: a record written before a publish that then raised would be permanently wrong,
+        # since the gate times out and the true verdict loses to it. ``warn_on_decision_mismatch`` on the resume-time
+        # write covers a publish the listener never acts on.
         #
-        # The publish is DUAL when a storage provider is wired (the
-        # mcp-task bridge's pattern): a durable ``session.wake`` event in
-        # the log (replayed by the dispatcher's flip sink when the volatile
-        # delivery is lost - a mailbox overflow, a NOTIFY that never
-        # reached the listener) plus the legacy key publish for the
-        # transport-fast path. Without a provider (a lightweight test
-        # app) it degrades to the volatile publish alone; a failed
-        # volatile publish is tolerated by the durable half having landed.
+        # With a storage provider the publish is DUAL: a durable ``session.wake`` event and the key publish. Without one
+        # only the volatile publish is left.
         if self._storage_provider is not None:
             from primer.events.wake import emit_session_wake
 
@@ -231,15 +186,12 @@ class ChannelInbox:
     async def _resolve_approval_gate(self, env: ResponseEnvelope) -> "dict | None":
         """The SPECIFIC pending approval gate ``env`` answers, read ONCE, before anything is published.
 
-        Returns ``{"gate", "agent_id", "parked_at"}``, or ``None`` when there is no gate to judge: no storage_provider wired (a
-        lightweight test app; production always wires one), no such session (a chat surface), or no pending ``_approval`` entry for the
-        tool_call_id (a park shape this lookup does not model, answered as before). A lookup that FAILS raises (ticket 01a11b64): it
-        cannot be shown that the gate is unrestricted, so the reply is refused and nothing is published. So does a row whose checkpoint
-        NAMES a gate for the tool_call_id (:func:`_matching_event_keys` finds it) when no pending entry carrying a spec resolves: the
-        spec of that gate cannot be read, and the event-key lookup that follows would publish with no check at all.
+        Returns ``{"gate", "agent_id", "parked_at"}``, or ``None`` when there is no gate to judge. A lookup that FAILS
+        raises, and so does a row whose checkpoint names a gate for the call id that no pending entry with a spec
+        resolves: neither can be shown to be unrestricted, so nothing is published.
 
-        A reply that names a gate (``env.gate_id``, C-033) resolves the entry that carries it; one naming a gate that is no longer pending under the
-        call id raises :class:`StaleGateError` (nothing published or recorded). One naming none resolves the first match, as before, and is counted.
+        A reply naming a gate that is no longer pending raises :class:`StaleGateError`; one naming none takes the first
+        match and is counted.
         """
         if self._storage_provider is None:
             return None
@@ -254,7 +206,7 @@ class ChannelInbox:
         if gate is None and env.gate_id is not None and resolve_pending_gate(
             blob, tool_call_id=env.tool_call_id, kind="_approval",
         ) is not None:
-            # The call id is pending but not under the gate the button named: the button is from an earlier round (C-033). Nothing is decided.
+            # The button is from an earlier round of this call id: nothing is decided.
             count_gate_token(kind="approval", session_id=env.session_id, token=env.gate_id, stale=True)
             logger.warning(
                 "channel inbox: refused a stale %s reply for session=%s tool_call=%s: the gate it named has been replaced",
@@ -281,16 +233,12 @@ class ChannelInbox:
         }
 
     async def _fence_ask_user(self, env: ResponseEnvelope) -> "dict | None":
-        """Refuse an ask_user reply that names a prompt which is no longer the pending one (C-033), before anything is published; return the gate it answers.
+        """Refuse an ask_user reply that names a prompt which is no longer pending, before anything is published; return
+        the gate it answers, or ``None`` when there is nothing to resolve.
 
-        Only a reply that carries a token is judged. A reply that names none answers whatever is pending (a thread reply whose correlation row
-        predates gate ids has no token to bring back), so it is accepted, and :meth:`handle_response` counts it ``absent`` once the reply is
-        admitted (after the choices parse), so the flip to refusing tokenless replies can be scheduled from one number. A call id with no pending ask_user entry at all is left to the lookup
-        that follows and is not counted.
-
-        The returned entry is the SPECIFIC gate the reply resolved to (the one carrying the named token, else the first match by raw id), and its
-        own ``event_key`` is what the reply is published to: two fan-out siblings that share a raw tool_call_id wait on different keys, and the lookup
-        that used to follow matched by the raw id alone and took the first (C-033 round 2, PR 3). ``None`` when there is nothing to resolve.
+        Only a reply with a token is judged. One without answers whatever is pending, and :meth:`handle_response` counts
+        it ``absent`` once it is admitted. The reply is published to the returned entry's own ``event_key``: fan-out
+        siblings that share a raw tool_call_id wait on different keys.
         """
         if self._storage_provider is None:
             return None
@@ -330,12 +278,12 @@ class ChannelInbox:
         )
 
     def _enforce_approvers(self, env: ResponseEnvelope, gate: dict) -> None:
-        """Refuse a reply that the gate's stamped approver spec does not admit (ticket 01a11b64), BEFORE anything is published.
+        """Refuse a reply that the gate's stamped approver spec does not admit, BEFORE anything is published.
 
-        The envelope carries only a messaging-platform user id, which maps to no primer account, so the decider is UNIDENTIFIED and
-        :func:`primer.session.approvers.may_decide` admits it only on a gate with no restriction; a restricted gate (specific users,
-        a role, admins only, the duplicate-policy fallback) is decided in the console. The spec is read from the SPECIFIC gate the
-        reply names, exactly as the REST respond route does.
+        The envelope carries only a messaging-platform user id, which maps to no primer account, so the decider is
+        UNIDENTIFIED and :func:`primer.session.approvers.may_decide` admits it only on a gate with no restriction; a
+        restricted gate is decided in the console. The spec is read from the SPECIFIC gate the reply names, as the REST
+        respond route does.
         """
         from primer.session.approvers import ensure_may_decide
 
@@ -352,33 +300,12 @@ class ChannelInbox:
     async def _write_captured_record(
         self, env: ResponseEnvelope, captured: dict, *, event_key: str,
     ) -> None:
-        """Persist a durable ToolApprovalRecord for a channel-answered gate,
-        using data captured BEFORE the publish (see
-        :meth:`_resolve_approval_gate`).
+        """Persist the ToolApprovalRecord of a channel-answered gate, from data captured BEFORE the publish
+        (:meth:`_resolve_approval_gate`).
 
-        01a06b82: the REST respond route (tool_approval.py's
-        _publish_decision) has written this record at decision time since
-        01a068da; the channel surface never did, so a decision answered
-        through Slack/Discord/etc. had no durable record unless the
-        session later happened to resume (the resume-time fallback,
-        write_approval_record_for_graph / the agent-path equivalent).
-
-        This is advisory ONLY, unlike the REST route's write: that route
-        stamps parked_status durably (the guarded parked -> resumable
-        flip) BEFORE writing the record, so it always has a confirmed-real
-        park to describe. handle_response has no equivalent durable step
-        of its own -- it publishes straight onto the event bus, and the
-        durable flip happens elsewhere (the bus listener / durable event
-        dispatcher). So there is no natural place to hang a hard failure
-        off: ANY problem here is logged and swallowed. Called AFTER the
-        publish (R1): writing this BEFORE the publish used to mean a
-        publish that raised (or a listener that never actually advanced
-        the park) left a permanently wrong "decided" record on the books
-        with nothing to correct it. A missed record here is recoverable
-        (the resume-time write is still a backstop, now with its own
-        disagreement check for exactly this residual race - see
-        write_approval_record's warn_on_decision_mismatch); a missed or
-        delayed wake would not have been.
+        Called AFTER the publish, and advisory only: any problem is logged and swallowed. The resume-time write can
+        still add a missed record, but nothing recovers a missed wake. The REST route differs: it stamps parked_status
+        durably first.
         """
         try:
             from primer.agent.approval_record import (
@@ -417,17 +344,9 @@ class ChannelInbox:
     async def _resolve_event_key(self, env: ResponseEnvelope) -> str:
         """The event_key to publish for ``env``.
 
-        01a0518f: LOOKS UP the session's own stored pending-entry
-        event_key (see :func:`_matching_event_keys`) instead of
-        reconstructing ``f"{kind}:{session_id}:{tool_call_id}"`` - a
-        graph park's key is node-qualified now, which the bare
-        reconstruction can't reproduce. Falls back to the reconstructed
-        (pre-fix) shape whenever the lookup can't help: no
-        storage_provider wired, the lookup itself fails, ``env.session_id``
-        doesn't resolve to a WorkspaceSession row at all (e.g. a chat
-        surface response, which never uses a node-qualified key), or no
-        pending entry matches - every one of those is exactly today's
-        behaviour, so this is purely additive.
+        Looks up the key STORED on the session (:func:`_matching_event_keys`), because a graph park's is node-qualified.
+        Falls back to ``f"{kind}:{session_id}:{tool_call_id}"`` when there is no storage provider, the lookup fails, the
+        session row is gone or no pending entry matches.
         """
         fallback = f"{env.kind}:{env.session_id}:{env.tool_call_id}"
         if self._storage_provider is None:

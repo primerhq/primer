@@ -80,7 +80,7 @@ def _approval_info_blocks(envelope: PromptEnvelope) -> list[dict[str, Any]]:
 def build_tool_approval_message(
     *, channel_id: str, envelope: PromptEnvelope,
 ) -> dict[str, Any]:
-    # The gate id rides after the tool_call_id (C-033) so a click brings back which gate its button was drawn for; a button with no gate id is as before.
+    # The gate id rides after the tool_call_id, so a click brings back which gate its button was drawn for.
     suffix = f"{envelope.workspace_id}:{envelope.session_id}:{attach_gate_suffix(envelope.tool_call_id, envelope.gate_id)}"
     return {
         "channel": channel_id,

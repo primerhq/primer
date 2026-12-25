@@ -82,12 +82,9 @@ class _InMemoryRateLimiterLease(RateLimiterLease):
 class InMemoryRateLimiter(RateLimiter):
     """Count every holder of a key across per-caller limit changes.
 
-    Each admission uses its caller's limit, like the Postgres limiter. A
-    lower limit does not preempt holders; that caller waits for occupancy
-    to fall below its limit. Eligible waiters receive slots in arrival
-    order, skipping earlier waiters whose own limits prohibit admission.
-    This state is process-local and must stay on one event loop, like
-    asyncio synchronization primitives.
+    Each admission uses its caller's limit, like the Postgres limiter. A lower limit does not preempt holders; that
+    caller waits for occupancy to fall below its limit. Eligible waiters receive slots in arrival order, skipping
+    earlier waiters whose own limits prohibit admission. This state is process-local and must stay on one event loop.
     """
 
     def __init__(self) -> None:

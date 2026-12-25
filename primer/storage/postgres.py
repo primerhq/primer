@@ -1,44 +1,11 @@
 """Postgres-backed :class:`StorageProvider` and :class:`Storage[T]`.
 
-Generic-over-model implementation backed by JSONB tables. Every model
-class registered via :meth:`PostgresStorageProvider.get_storage` lives
-in its own table:
+One table per registered model: ``id`` (text primary key), ``data`` (jsonb, everything else), ``created_at`` and
+``updated_at``. There is no whole-document GIN on purpose: the predicates use ``data->>'field' = $1``, which it cannot
+serve. Fields queried on hot paths get their own expression index (``_HOT_FIELD_INDEXES``).
 
-.. code-block:: sql
-
-    CREATE TABLE IF NOT EXISTS <schema>.<table> (
-        id          text PRIMARY KEY,
-        data        jsonb NOT NULL,
-        created_at  timestamptz NOT NULL DEFAULT now(),
-        updated_at  timestamptz NOT NULL DEFAULT now()
-    );
-
-The ``id`` column is hoisted out of the JSON document so it can be
-the table's primary key with the obvious B-tree index. Everything
-else lives under ``data`` (Pydantic's ``model_dump(mode="json")``
-output minus ``id``). There is deliberately no whole-document GIN: the
-``WHERE`` fragments produced by :mod:`primer.storage._predicate` use
-``data->>'field' = $1`` and ``data->'field' ? $1``, which a
-``jsonb_path_ops`` GIN cannot serve, so it only taxed every write (finding
-3.7; a table an older release created keeps its copy, see storage.md).
-A small set of fields queried on hot paths therefore gets a
-dedicated B-tree expression index on the extracted scalar (see
-``_HOT_FIELD_INDEXES``): ``apitoken.token_hash`` (bearer auth, every
-request), ``sessions.status`` (recovery + live-session sweeps), and
-``channel.(provider_id, external_id)`` (inbound routing), plus
-``artifactlocation.provider_id`` (artifact ownership counts). They are
-created with ``CREATE INDEX IF NOT EXISTS``: in the transactional
-table-create path when the table is new; when it already exists, UNIQUE ones
-inline and non-unique ones by a bounded background task (see
-``_ensure_table`` and ``_HOT_FIELD_INDEXES``).
-
-Pagination supports both styles required by :class:`primer.int.Storage`:
-
-* :class:`primer.model.storage.OffsetPage` -> SQL ``LIMIT/OFFSET`` plus
-  a separate ``COUNT(*)`` for the response's ``total``.
-* :class:`primer.model.storage.CursorPage` -> keyset seek using the
-  ``ORDER BY`` keys + the primary key as the tiebreaker. Cursors are
-  opaque base64 JSON; their structure is internal to this module.
+Offset pages run ``LIMIT/OFFSET`` plus a ``COUNT(*)``; cursor pages seek on the ``ORDER BY`` keys plus the primary key,
+with opaque base64 JSON cursors.
 """
 
 from __future__ import annotations
@@ -149,18 +116,9 @@ def _sanitize_identifier(name: str, *, kind: str) -> str:
 def _table_name_for(model_class: type[BaseModel]) -> str:
     """Derive a table name from a model class.
 
-    Convention: class name lowercased. ``Document`` -> ``"document"``,
-    ``LLMProvider`` -> ``"llmprovider"``. Applications that want
-    a different mapping (pluralisation, namespacing) can wrap
-    ``get_storage`` in their own factory; this convention is
-    deterministic and obvious.
-
-    One historic exception: the ``Session`` model is stored in a
-    ``sessions`` (plural) table. The scheduler layer
-    (``primer.scheduler.postgres``) hard-codes ``sessions`` in its
-    JOINs and FK constraints, and the scheduler unit tests assume the
-    same name. Mapping ``Session`` -> ``sessions`` here keeps both
-    sides in sync without rewriting every SQL string in the scheduler.
+    Convention: class name lowercased (``Document`` -> ``"document"``). One historic exception: the ``Session`` model is
+    stored in a ``sessions`` (plural) table. The scheduler layer (``primer.scheduler.postgres``) hard-codes ``sessions``
+    in its JOINs and FK constraints, so mapping ``Session`` -> ``sessions`` here keeps both sides in sync.
     """
     name = model_class.__name__.lower()
     if name in ("session", "workspacesession"):
@@ -169,12 +127,8 @@ def _table_name_for(model_class: type[BaseModel]) -> str:
 
 
 def _escape_like(value: str) -> str:
-    """Escape SQL ``LIKE`` metacharacters in a value bound as a literal prefix.
-
-    Escapes the escape char first, then ``%`` and ``_``, so the value matches
-    LITERALLY under a ``LIKE $N ESCAPE '\\'`` clause. Used by the content
-    store's prefix listing so a path prefix containing ``%`` or ``_`` does not
-    over-match.
+    """Escape ``LIKE`` metacharacters (the escape character first), so a path prefix with ``%`` or ``_`` matches
+    literally under ``LIKE $N ESCAPE '\\'``.
     """
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -185,13 +139,10 @@ def _escape_like(value: str) -> str:
 
 
 class PostgresStorageProvider(StorageProvider):
-    """Storage provider backed by a single Postgres database.
+    """Storage provider on one Postgres database.
 
-    Owns the asyncpg connection pool. Multiple :class:`PostgresStorage`
-    handles created via :meth:`get_storage` share the same pool. The
-    provider does NOT eagerly create tables -- table DDL runs on
-    first use of each model's handle so unused models don't pollute
-    the schema.
+    Owns the asyncpg pool every handle of :meth:`get_storage` shares. A model's table is created on the first use of its
+    handle, so unused models leave no table.
     """
 
     def __init__(self, config: PostgresConfig) -> None:
@@ -278,15 +229,9 @@ class PostgresStorageProvider(StorageProvider):
                 cause=exc,
             ) from exc
 
-        # Make sure the target schema exists. This is the only DDL the
-        # provider runs eagerly; per-model tables are deferred to first
-        # use of the handle.
-        # All CREATE statements below run as autocommit (no enclosing
-        # transaction) and tolerate the cold-start race -- when several
-        # processes boot against a fresh schema at once they contend on the
-        # system catalogs even with IF NOT EXISTS (see primer.storage._ddl).
-        # Each statement is attempted independently so a race on one does
-        # not skip the rest.
+        # Create the schema: the only DDL that runs eagerly. The statements run as autocommit and each on its own,
+        # because processes booting together on a fresh schema race on the system catalogs even with IF NOT EXISTS
+        # (primer.storage._ddl), and a race on one must not skip the rest.
         async with self._pool.acquire() as conn:
             await execute_create_idempotent(
                 conn, f'CREATE SCHEMA IF NOT EXISTS "{self._schema}"'
@@ -357,12 +302,9 @@ class PostgresStorageProvider(StorageProvider):
                 f'ON "{self._schema}"."leases" (kind, expires_at) '
                 f'WHERE claimed_by IS NOT NULL',
             )
-            # The priority-ordered claim reads work_priority first, so both branches carry a
-            # priority-prefixed index, created by the same boot ensure (fresh and upgraded
-            # databases alike). The old indexes stay: leases_expiry_by_kind still serves the
-            # expired branch's expires_at filter, and leases_unclaimed_by_kind is the rollback
-            # path. The legacy (priority_score, next_attempt_at) index with no kind prefix
-            # (leases_claim_order) is dropped, as before.
+            # The priority-ordered claim reads work_priority first, so both branches have a priority-prefixed index.
+            # leases_expiry_by_kind still serves the expired branch's expires_at filter, and leases_unclaimed_by_kind
+            # stays for a rollback; leases_claim_order (no kind prefix) is dropped.
             await execute_create_idempotent(
                 conn,
                 f'CREATE INDEX IF NOT EXISTS leases_work_priority_unclaimed_v1 '
@@ -503,11 +445,8 @@ class PostgresStorageProvider(StorageProvider):
     async def migration_lock(self):
         """A session advisory lock on one pooled connection, held for the whole chain.
 
-        ``pg_try_advisory_lock`` is polled rather than ``pg_advisory_lock``
-        awaited, because a wait longer than the pool's ``command_timeout``
-        would fail the boot. A connection that dies holding the lock ends
-        its session, which releases it, and the pool's reset on release
-        runs ``pg_advisory_unlock_all``.
+        Polled with ``pg_try_advisory_lock``: waiting in ``pg_advisory_lock`` past the pool's ``command_timeout`` would
+        fail the boot. A connection that dies holding the lock ends its session, which releases it.
         """
         async with self.pool.acquire() as conn:
             while not await conn.fetchval("SELECT pg_try_advisory_lock($1, hashtext($2))", _MIGRATION_LOCK_KEY, self._schema):
@@ -583,12 +522,8 @@ class PostgresStorageProvider(StorageProvider):
         return PostgresEventStore(self.pool, self._schema)
 
     async def _ensure_events_schema(self) -> None:
-        """Lazily create the event-log tables once per provider.
-
-        The storage write path appends CRUD events for registered
-        kinds; tests construct providers without running the
-        lifespan's explicit ``ensure_schema``, so the seam ensures it
-        on first need and caches the fact.
+        """Create the event-log tables once per provider, on first need: the write path appends events for registered
+        kinds, and a provider built without the lifespan has not run ``ensure_schema``.
         """
         if getattr(self, "_events_schema_ready", False):
             return
@@ -597,15 +532,10 @@ class PostgresStorageProvider(StorageProvider):
 
     @asynccontextmanager
     async def transaction(self):
-        """Acquire a pooled connection and open a transaction on it.
+        """Open a transaction on a pooled connection and yield the connection.
 
-        Yields the connection so the caller threads it as the ``conn`` kwarg
-        to :class:`Storage` and :class:`DocumentContentStore` writes; every
-        write then runs inside this single ``asyncpg`` transaction, which
-        commits on clean exit and rolls back on any exception. This is the
-        backend-agnostic atomic-write entry point used by ``DocumentService``;
-        the SQLite provider offers a matching ``transaction()`` over its
-        single shared connection.
+        Callers pass it as ``conn`` to :class:`Storage` and :class:`DocumentContentStore` writes, which then commit
+        together on a clean exit and roll back on any exception. The SQLite provider has the same method.
         """
         if current_transaction() is not None:
             raise ConfigError("cannot mix transaction and locking_transaction")
@@ -674,54 +604,15 @@ class PostgresStorageProvider(StorageProvider):
 # ===========================================================================
 
 
-# ---------------------------------------------------------------------------
-# Hot-field expression indexes
-# ---------------------------------------------------------------------------
+# Hot-field expression indexes, by table name: ``(index_suffix, unique, expr)``, named ``<table>_<suffix>``.
 #
-# Entity tables carry no whole-document GIN (``data jsonb_path_ops`` served only
-# ``@>`` / ``@?`` / ``@@``, which no entity query uses, and cost a GIN entry per
-# JSON leaf on every write; one an older release already created is left in
-# place, because rolling back to that release would rebuild it in the request
-# path under the 30 s command timeout). The ``_PredicateTranslator`` emits scalar
-# ``data->>'field' = $1`` equality fragments, which are served by a dedicated
-# B-tree expression index on the extracted scalar. A handful of fields are
-# queried on hot paths and get one:
+# A new table is created with its indexes in one transaction, so plain CREATE INDEX (CONCURRENTLY cannot run in one). On
+# a table that already exists a missing UNIQUE index is built inline before the table counts as ensured, or a write
+# could insert the duplicates it exists to stop; a missing or INVALID other index is built in the background
+# (``_maintain_indexes``). Pre-create a missing UNIQUE index out-of-band before upgrading a very large table.
 #
-#   * ``apitoken.token_hash``        -- looked up on EVERY bearer-authenticated
-#                                       request (auth middleware ``_find_by_hash``).
-#   * ``sessions.status``            -- scanned by startup recovery + the
-#                                       parked/live-session sweeps.
-#   * ``channel.provider_id`` +
-#     ``channel.external_id``        -- channel binding / inbound-routing lookup
-#                                       keyed by ``(provider_id, external_id)``.
-#   * ``artifactlocation.provider_id`` -- ownership counts used before a
-#                                         provider is moved or deleted.
-#
-# These mirror the JSONB expression-index style already used for the
-# ``channelcorrelation`` UNIQUE index in ``primer.channel.correlation`` --
-# ``((data->>'field'))`` -- and are created with plain
-# ``CREATE INDEX IF NOT EXISTS`` (NOT ``CONCURRENTLY``).
-#
-# Where they are created: ``CREATE INDEX CONCURRENTLY`` cannot run inside a
-# transaction block, and creating a NEW table is deliberately transactional
-# (table + indexes commit atomically, which the cold-start race handling in
-# ``primer.storage._ddl`` relies on). On a new, empty table the build is
-# instant, so it runs there. On a table that ALREADY exists:
-#   * a missing UNIQUE index is built inline, before the table counts as
-#     ensured (a write that lands first could insert the duplicates it exists
-#     to stop), under ``_INDEX_BUILD_TIMEOUT`` and one first-use pass per handle;
-#   * a missing or INVALID non-unique index is built by
-#     ``PostgresStorage._maintain_indexes`` in the background with CREATE INDEX
-#     CONCURRENTLY (an INVALID index is dropped and rebuilt, never counted as
-#     present), outside any transaction, retried with backoff, at most
-#     ``_INDEX_BUILD_SLOTS`` at once per provider, cancelled by ``aclose``.
-# For a very large production table with a missing UNIQUE index, pre-create it
-# out-of-band with ``CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS`` (same
-# name + expression) before the upgrade. See ``docs/dev/architecture/storage.md``.
-#
-# Keyed by table name (post ``_table_name_for`` mapping, so the session model
-# lands under ``sessions``). Each entry is ``(index_suffix, unique, expr)``
-# where the final index name is ``<table>_<suffix>``.
+# The whole-document GIN of an older release is left in place: rolling back to that release would rebuild it in the
+# request path under the 30 s command timeout.
 _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "agent": [
         # Access-control list queries filter on the derived membership tokens
@@ -738,8 +629,7 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "sessioncreationintent": [("state", False, "((data->>'state'), id)")],
     "sessions": [
         ("status", False, "((data->>'status'))"),
-        # Cross-workspace list filters push `workspace_id IN <readable>`
-        # into the query (access-control P2 Task 5); index-backed.
+        # Cross-workspace list filters push `workspace_id IN <readable>` into the query; index-backed.
         ("workspace_id", False, "((data->>'workspace_id'))"),
         # M2: the lookups the sweeps, the routers and the claim path run by these fields were sequential scans of the sessions table.
         ("parent_session_id", False, "((data->>'parent_session_id'))"),
@@ -840,18 +730,11 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ),
     ],
     "toolapprovalrecord": [
-        # 01a068da: makes a decision queryable by the gate that produced
-        # it, and -- the reason this is UNIQUE, not a plain lookup index --
-        # is the mechanism that lets the respond-time write and the
-        # resume-time fallback write both target the same gate without
-        # ever landing two rows for it: whichever insert loses the race
-        # hits this constraint and is treated as an expected no-op (see
-        # ToolApprovalRecord's own docstring). Postgres treats NULL as
-        # distinct from every other NULL under a unique index, so the
-        # many pre-migration records with no gate_event_key at all do not
-        # collide with each other or with anything else.
+        # One record per gate: the respond-time write and the resume-time fallback both target the gate, and the one
+        # that loses the race hits this constraint, an expected no-op. NULLs never collide, so records without a
+        # gate_event_key are fine.
         ("gate_event_key_uniq", True, "((data->>'gate_event_key'))"),
-        # The records list filters `workspace_id IN <readable>` for non-admins (access-control P2 Task 5).
+        # The records list filters `workspace_id IN <readable>` for non-admins.
         ("workspace_id", False, "((data->>'workspace_id'))"),
     ],
     "toolcalltask": [
@@ -859,7 +742,7 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("gate_route", False, "((data->>'state'), (data->>'session_id'))"),
     ],
     "externaltoolcall": [
-        # Same filter on the global external tool call list (access-control P2 Task 5).
+        # Same filter on the global external tool call list.
         ("workspace_id", False, "((data->>'workspace_id'))"),
     ],
     "toolset": [
@@ -871,14 +754,9 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
 }
 
 
-# The hot-field index created over possibly-dirty rows (GS-20): a pre-fix
-# database can already hold duplicate usernames -- the race the index exists
-# to stop -- and CREATE UNIQUE INDEX over them would fail inside _ensure_table
-# and break every later read and write of the table. Its creation runs under
-# a savepoint that tolerates the unique violation (log and continue without
-# the index, for an admin to resolve); every other hot-field index keeps raising.
-# A hot index missing from a table that already exists is built off the request path (finding 3.4) with its own long timeout,
-# not the pool's 30 s command timeout, and a failed build is retried after these delays.
+# A missing hot index of an existing table is built off the request path under this timeout, not the pool's 30 s, and a
+# failed build is retried after these delays. The user-name index alone tolerates duplicates an older database may hold:
+# it runs under a savepoint and is skipped with a warning; every other one raises.
 _INDEX_BUILD_TIMEOUT = 3600.0
 _INDEX_BUILD_SLOTS = 2
 _INDEX_RETRY_BACKOFF = (30.0, 120.0, 600.0, 1800.0)
@@ -932,9 +810,8 @@ async def _append_crud_event(
 ) -> None:
     """Append one CRUD event on ``conn`` inside the caller's transaction.
 
-    The payload is the row's own JSON dump, so the event carries
-    exactly what was stored. The actor is the acting person
-    (``user:<id>``), else ``system`` (access-control P5 Task 1).
+    The payload is the row's own JSON dump, so the event carries exactly what was stored. The actor is the acting person
+    (``user:<id>``), else ``system``.
     """
     await conn.execute(
         f'INSERT INTO "{schema}".events '
@@ -957,13 +834,8 @@ class PostgresStorage(Storage[ModelT]):
         self._table = _table_name_for(model_class)
         # Quoted, schema-qualified table reference for inline SQL.
         self._qualified = f'"{provider.schema}"."{self._table}"'
-        # Per-handle "table DDL has run" flag, mirroring the SQLite handle.
-        # Deliberately NOT module-level state keyed by id(provider): id() is
-        # a recycled memory address, so a dead provider's "ensured" entry
-        # survives into a fresh provider allocated at the same address, the
-        # DDL is skipped for its (new) schema, and the first query hits a
-        # missing table. The provider's handle cache keeps one handle per
-        # model, so the flag is shared exactly as broadly as before.
+        # Whether this handle's table DDL has run. Per handle, never module state keyed by id(provider): an id is
+        # reused, so a new provider at a dead one's address would skip its DDL and hit a missing table.
         self._table_ensured = False
         # One first-use DDL pass at a time per handle (concurrent first requests share it), and at most one background index task.
         self._ensure_lock = asyncio.Lock()
@@ -987,15 +859,12 @@ class PostgresStorage(Storage[ModelT]):
             'updated_at timestamptz NOT NULL DEFAULT now()'
             ')'
         )
-        # B-tree expression indexes on the hot fields of this table, if any.
-        # On a table this call creates they run in the same transaction (the
-        # table is empty: the build is instant and the table + indexes commit
-        # atomically, which the cold-start race handling relies on). On a
-        # table that ALREADY exists, a missing UNIQUE index is built inline
-        # before the table counts as ensured (a write that lands first could
-        # insert the duplicates it exists to stop), under its own long
-        # timeout; a missing or INVALID non-unique index is built off the
-        # request path by ``_maintain_indexes`` (finding 3.4).
+        # B-tree expression indexes on the hot fields of this table, if any. On a table this call creates they run in
+        # the same transaction (the table is empty: the build is instant and the table + indexes commit atomically,
+        # which the cold-start race handling relies on). On a table that ALREADY exists, a missing UNIQUE index is built
+        # inline before the table counts as ensured (a write that lands first could insert the duplicates it exists to
+        # stop), under its own long timeout; a missing or INVALID non-unique index is built off the request path by
+        # ``_maintain_indexes``.
         specs = _hot_index_specs(self._table, self._qualified)
         present: dict[str, bool] = {}
         existed = False
@@ -1096,14 +965,10 @@ class PostgresStorage(Storage[ModelT]):
                     await self._create_unique_index(conn, name, ddl)
 
         try:
-            # A peer's background CREATE INDEX CONCURRENTLY on the same table
-            # (the builder skips unique indexes, so both passes run in the
-            # upgrade window) can deadlock this plain build: re-run the whole
-            # idempotent unit in a fresh connection and transaction (see
-            # primer.storage._ddl). The UniqueViolation duplicate-data outcome
-            # of _create_unique_index is NOT retried: only a
-            # DeadlockDetectedError is, so round 1's re-check semantics are
-            # unchanged.
+            # A peer's background CREATE INDEX CONCURRENTLY on the same table (the builder skips unique indexes, so both
+            # passes run in the upgrade window) can deadlock this plain build: re-run the whole idempotent unit in a
+            # fresh connection and transaction (see primer.storage._ddl). The UniqueViolation duplicate-data outcome of
+            # _create_unique_index is NOT retried: only a DeadlockDetectedError is.
             await execute_idempotent_ddl(_unit)
         except TimeoutError as exc:
             raise ProviderError(
@@ -1186,14 +1051,10 @@ class PostgresStorage(Storage[ModelT]):
             logger.warning("could not create the trigram indexes of %s", self._qualified, exc_info=True)
 
     async def _create_dup_tolerant_index(self, conn: Any, ddl: str) -> None:
-        """Create a duplicate-tolerant unique index (user) over possibly-dirty rows.
+        """Create the unique index on user names, tolerating duplicates an older database may already hold.
 
-        Pre-fix databases hold duplicate usernames -- the race the index
-        exists to stop (GS-20) -- and CREATE UNIQUE INDEX over them fails.
-        A failed statement aborts the whole Postgres transaction, so the
-        index runs under a SAVEPOINT: on a unique violation roll back to it,
-        warn once, and continue without the index (the enclosing commit
-        releases the savepoint).
+        A failed statement aborts the whole Postgres transaction, so the index runs under a SAVEPOINT: on a unique
+        violation it rolls back to it, warns once and goes on without the index.
         """
         await conn.execute("SAVEPOINT tolerant_unique_index")
         try:
@@ -1234,13 +1095,11 @@ class PostgresStorage(Storage[ModelT]):
         return self._model.model_validate(data, context=stored_row_context())
 
     def _decode_row(self, row: asyncpg.Record) -> ModelT:
-        """``_from_row`` under the read-path contract: a row the model no longer decodes (drifted
-        shape, hand edit, non-object or invalid JSON) is a condition of the stored data, not of the
-        caller's request or of the backend, so it is classified as a
-        :class:`primer.model.except_.RowDecodeError` whose message names the model and the row id,
-        never the stored values (pydantic's own text carries the input, and the input is the stored
-        document). ``patch_if`` decodes through ``_from_row`` directly: there the
-        unreadable document is the caller's own patch, reported as itself.
+        """``_from_row`` under the read-path contract: a row the model no longer decodes is a condition of the stored
+        data, not of the caller's request or of the backend, so it is classified as a
+        :class:`primer.model.except_.RowDecodeError` whose message names the model and the row id, never the stored
+        values (pydantic's own text carries the input, and the input is the stored document). ``patch_if`` decodes
+        through ``_from_row`` directly: there the unreadable document is the caller's own patch, reported as itself.
         """
         try:
             return self._from_row(row)
@@ -1870,12 +1729,8 @@ class PostgresStorage(Storage[ModelT]):
         return "(" + " OR ".join(clauses) + ")"
 
     def _cursor_key_exprs(self, k: dict[str, Any]) -> tuple[str, str]:
-        """Return ``(null_flag_expr, typed_value_expr)`` for a cursor key.
-
-        The null-flag expression yields ``true``/``false``; the value
-        expression is the typed field expression (so non-text seek keys
-        cast the left side to match the bound Python value -- asyncpg
-        rejects a bool/int bind against a bare text ``data->>'k'``).
+        """Return ``(null_flag_expr, typed_value_expr)`` for a cursor key. The value side is cast to the field's type,
+        because asyncpg refuses a bool or int bound against the bare text ``data->>'k'``.
         """
         from primer.storage._predicate import (  # local import to avoid cycle
             _render_field_expr,
@@ -1905,11 +1760,8 @@ class PostgresStorage(Storage[ModelT]):
     ) -> str:
         """Strict "past this key" in the key's own direction, NULL-safe.
 
-        Ordering tuple is ``(field IS NULL ASC, value <dir>)`` (NULLS
-        LAST), so a non-null cursor key is passed by a NULL row OR a
-        same-flag row strictly past it; a null cursor key sorts last and
-        can only be passed via the id tiebreaker, contributing no value
-        comparison here.
+        NULLs sort last, so a non-null key is passed by a NULL row or by a same-flag row strictly past it; a null key is
+        passed only by the id tiebreaker and adds no comparison here.
         """
         null_expr, val_expr = self._cursor_key_exprs(k)
         if k.get("is_null"):
@@ -1954,38 +1806,22 @@ def _wrap_content_error(exc: Exception, *, op: str) -> Exception:
     )
 
 
-# Deferred X2.5: the full-text search ranks only this many index matches.
-# The match itself is index-backed (the GIN index on
-# ``to_tsvector('english', content)``), but ranking a body means parsing it
-# (ts_rank re-parses the text it scores). Ranking EVERY matching row would
-# re-parse every matching body, so the query first selects up to this many
-# matching document ids through the index and ranks only those. A query that
-# matches more documents than the cap is therefore ranked over up to
-# _FULLTEXT_CANDIDATE_CAP matching documents picked by the index scan (not a
-# stable prefix - the candidate select has no ORDER BY); the ranking orders
-# within that set, and the page (limit <= 50 at the tool rung) still comes
-# from it, best-first.
+# The full-text search ranks only this many index matches. The match itself is index-backed (the GIN index on
+# ``to_tsvector('english', content)``), but ranking a body means parsing it (ts_rank re-parses the text it scores).
+# Ranking EVERY matching row would re-parse every matching body, so the query first selects up to this many matching
+# document ids through the index and ranks only those. A query that matches more documents than the cap is ranked over
+# up to _FULLTEXT_CANDIDATE_CAP matching documents picked by the index scan (not a stable prefix); the ranking orders
+# within that set, and the page still comes from it, best-first.
 _FULLTEXT_CANDIDATE_CAP = 1000
 
 
 def _most_words_query(query: str) -> str:
-    """The most-words form of a websearch query.
+    """The most-words form of a websearch query: a page holding any word matches, and ts_rank puts the page holding more
+    first.
 
-    websearch_to_tsquery ANDs every word, so a natural-language question is a
-    total miss unless one page holds ALL of its words. The OR of the query's
-    atoms matches every page holding any of them, and the ts_rank over the
-    same query still orders the page matching more of them first (each
-    matched lexeme adds to the score). A quoted phrase stays a phrase. An
-    exclusion (-term) applies to every positive atom: websearch binds the
-    dash only to the atom it follows and AND binds tighter than OR, so one
-    trailing -term would exclude only from the last atom. Operator words
-    (AND/OR/NOT, any case) are dropped: websearch drops a bare NOT, AND and
-    OR are its default conjunctions, and all three are english stopwords, so
-    a search for them never matched today either. A bare dash is the same
-    noise websearch already ignores. With no positive atom there is nothing
-    to OR: the original text is what websearch already answers for it (a
-    dash-only query keeps its exclusions, a stopword-only query still
-    matches nothing).
+    An exclusion (-term) is applied to every positive atom, because AND binds tighter than OR and a trailing one would
+    exclude only from the last. Operator words are dropped (all are English stopwords). With no positive atom the
+    original text is used as it is.
     """
     positives = []
     exclusions = []
@@ -2005,17 +1841,10 @@ def _most_words_query(query: str) -> str:
 
 
 class PostgresDocumentContentStore(DocumentContentStore):
-    """Postgres-backed document body store keyed by stable document id.
+    """Document bodies keyed by stable document id, in ``<schema>.document_content``.
 
-    Holds bodies in a ``<schema>.document_content`` table with a
-    ``UNIQUE(collection_id, path)`` index, making it authoritative for
-    path<->id resolution and path uniqueness. Shares the provider's
-    asyncpg pool.
-
-    The ``conn`` kwarg threads a caller-supplied connection so a write can
-    join an open transaction; when omitted a connection is acquired from
-    the pool for the duration of the call (same idiom as
-    :class:`PostgresStorage`).
+    ``UNIQUE(collection_id, path)`` makes it the authority for path to id and for path uniqueness. ``conn`` joins a
+    write to the caller's transaction; without it a connection is taken from the pool.
     """
 
     def __init__(self, pool: asyncpg.Pool, schema: str) -> None:
@@ -2071,14 +1900,8 @@ class PostgresDocumentContentStore(DocumentContentStore):
             asyncpg.DuplicateObjectError,
             asyncpg.UniqueViolationError,
         ) as exc:
-            # IF NOT EXISTS is not race-safe in Postgres: it checks the
-            # catalog, so two processes can both pass the check and then
-            # collide creating the table's implicit row type in pg_type.
-            # Every pod runs this on boot and a rollout starts them
-            # together, so the loser used to take an unhandled error
-            # straight out of the lifespan and exit before serving.
-            # Losing means the schema is there, which is all the caller
-            # asked for.
+            # IF NOT EXISTS is not race-safe in Postgres: processes booting together can collide creating the table's
+            # row type in pg_type. Losing means the schema is there, so the loser goes on.
             logger.debug(
                 "document_content schema created concurrently by another "
                 "process; continuing (%s)", type(exc).__name__,
@@ -2103,12 +1926,10 @@ class PostgresDocumentContentStore(DocumentContentStore):
         # of its words. The match, the headline and the rank all score over
         # the same query, so the page matching more words still ranks first.
         query = _most_words_query(query)
-        # Deferred X2.5: the inner select is the match - the GIN index
-        # answers it, and the cap bounds the work of the outer pass, which
-        # parses a body only to rank it. A query that matches more documents
-        # than the cap is ranked over up to _FULLTEXT_CANDIDATE_CAP matching
-        # documents picked by the index scan (not a stable prefix); the
-        # ranking orders within that set (see the constant's comment above).
+        # The inner select is the match - the GIN index answers it, and the cap bounds the work of the outer pass, which
+        # parses a body only to rank it. A query that matches more documents than the cap is ranked over up to
+        # _FULLTEXT_CANDIDATE_CAP matching documents picked by the index scan (not a stable prefix); the ranking orders
+        # within that set.
         sql = (
             "SELECT d.path, "
             "ts_headline('english', d.content, "
@@ -2293,14 +2114,9 @@ class PostgresDocumentContentStore(DocumentContentStore):
 
 
 class PostgresEventStore(EventStore):
-    """Postgres-backed platform event log.
+    """The platform event log: the append-only ``<schema>.events`` table and the consumers' ``<schema>.event_cursors``.
 
-    A ``<schema>.events`` BIGSERIAL append-only table plus the
-    ``<schema>.event_cursors`` consumption state, sharing the
-    provider's asyncpg pool. The ``conn`` kwarg on :meth:`append`
-    threads a caller-supplied connection so the event commits
-    atomically with the write it describes (same idiom as
-    :class:`PostgresDocumentContentStore`).
+    ``conn`` on :meth:`append` commits the event with the write it describes.
     """
 
     def __init__(self, pool: asyncpg.Pool, schema: str) -> None:
@@ -2344,14 +2160,14 @@ class PostgresEventStore(EventStore):
             'CREATE INDEX IF NOT EXISTS events_occurred '
             f'ON {self._qualified} (occurred_at)'
         )
-        # Event reads and waits are scoped to the caller's readable
-        # workspaces (access-control P2 Task 7); index-backed.
+        # Event reads and waits are scoped to the caller's readable workspaces; index-backed.
         ddl_workspace = (
             'CREATE INDEX IF NOT EXISTS events_workspace '
             f'ON {self._qualified} (workspace_id)'
         )
-        # M2: reads of one session's events and of one workspace's events page by id; the type index takes `LIKE 'prefix%'` filters
-        # (text_pattern_ops matters under a non-C collation; under C it is the same as the default and costs a second index).
+        # Reads of one session's events and of one workspace's events page by id; the type index takes `LIKE 'prefix%'`
+        # filters (text_pattern_ops matters under a non-C collation; under C it is the same as the default and costs a
+        # second index).
         ddl_session = (
             'CREATE INDEX IF NOT EXISTS events_session_id '
             f'ON {self._qualified} (session_id, id)'
