@@ -34,7 +34,7 @@ def _single_park_tool_call_id(blob: dict[str, Any], yielded: dict[str, Any]) -> 
     """Where a single (non-graph) park's tool_call_id lives.
 
     Mirrors ``primer.api.routers.yields._tool_call_id_for``: the worker
-    writes it at the top level of ``parked_state`` (M3+); older parks may
+    writes it at the top level of ``parked_state``; older parks may
     have only had it inside ``yielded.resume_metadata``.
     """
     tcid = blob.get("tool_call_id")

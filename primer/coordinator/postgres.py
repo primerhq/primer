@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 _LEASE_TTL_SECONDS = 60
 _HEARTBEAT_INTERVAL_SECONDS = 20
-# A waiter at the limit sleeps until a release of its key is announced on the bus; the poll is only the fallback for a lost announcement (M10).
+# A waiter at the limit sleeps until a release of its key is announced on the bus; the poll is only the fallback for a lost announcement.
 _RELEASE_EVENT_PREFIX = "rate_limit_released:"
 _WAIT_FALLBACK_SECONDS = 1.0
 # With no bus to announce on, the old fixed poll.

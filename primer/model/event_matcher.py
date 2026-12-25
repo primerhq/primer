@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 _TEXT_PATTERN_TIMEOUT_SECONDS = 0.01
 # The total for every search and compile of one event, split equally between the subscriptions' owners.
 _EVENT_TEXT_BUDGET_SECONDS = 0.1
-# The longest text_pattern a subscription may store (G6-5).
+# The longest text_pattern a subscription may store.
 TEXT_PATTERN_MAX_LENGTH = MAX_PATTERN_LENGTH
 
 

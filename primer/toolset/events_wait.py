@@ -188,7 +188,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
             return _err(str(exc), error_type="validation-error")
         for matcher in args.fields or []:
             if matcher.op == "regex":
-                # The engine that matches it, at most 1000 characters (G6-11).
+                # The engine that matches it, at most 1000 characters.
                 try:
                     check_field_regex(matcher.value)
                 except UserRegexError as exc:

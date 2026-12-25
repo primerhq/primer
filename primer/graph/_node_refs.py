@@ -685,7 +685,7 @@ class _GraphErrorEvent:
 
     def __post_init__(self) -> None:
         # The message is a node's raw failure text (an exception's, a schema error quoting the value, a routing error quoting its input) and becomes the
-        # session's ERROR record. Masked where it is built, so every site that yields one is covered, and so is a ChildGraphFailed's message (#678).
+        # session's ERROR record. Masked where it is built, so every site that yields one is covered, and so is a ChildGraphFailed's message.
         object.__setattr__(self, "message", redact_credentials(self.message))
 
 
@@ -883,7 +883,7 @@ class _PendingToolWait:
     notifying_results: list[tuple[str, dict[str, Any]]]
     llm_messages: list[dict[str, Any]]
     iteration: int
-    # scoped call id -> the provider's raw id for every call of this node's batch (S1b); see ``ToolWaitPark.call_ids``.
+    # scoped call id -> the provider's raw id for every call of this node's batch; see ``ToolWaitPark.call_ids``.
     call_ids: dict[str, str] = field(default_factory=dict)
     # scoped call id -> the scoped ids its job waits for, and the scoped ids that may run again after a crash
     # (``ToolWaitPark.after`` / ``.repeatable``).

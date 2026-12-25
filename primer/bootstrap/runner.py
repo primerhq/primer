@@ -153,7 +153,7 @@ class BootstrapRunner:
             raw_spec = RESERVED_WORKSPACE_PROVIDERS[reserved_id]
             spec = self._resolve_wp_paths(copy.deepcopy(raw_spec))
             entity = WorkspaceProvider(**spec)
-            entity.access = Access(public=True)  # platform-written infrastructure is public (access-control P4)
+            entity.access = Access(public=True)  # platform-written infrastructure is public
             await self._wp_storage.create(entity)
             result.created.append(reserved_id)
             logger.debug("bootstrap: created workspace provider %r", reserved_id)
@@ -222,7 +222,7 @@ class BootstrapRunner:
 
             spec = copy.deepcopy(RESERVED_EMBEDDERS[reserved_id])
             entity = EmbeddingProvider(**spec)
-            entity.access = Access(public=True)  # platform-written infrastructure is public (access-control P4)
+            entity.access = Access(public=True)  # platform-written infrastructure is public
             await self._embedder_storage.create(entity)
             result.created.append(reserved_id)
             logger.debug("bootstrap: created embedder %r", reserved_id)
@@ -309,7 +309,7 @@ class BootstrapRunner:
                     provider="pgvector",
                     config=cfg,
                 )
-                entity.access = Access(public=True)  # platform-written infrastructure is public (access-control P4)
+                entity.access = Access(public=True)  # platform-written infrastructure is public
                 await self._ssp_storage.create(entity)
                 result.created.append(reserved_id)
                 logger.debug("bootstrap: created SSP %r", reserved_id)
@@ -417,7 +417,7 @@ class BootstrapRunner:
             raw_spec = RESERVED_SSPS[reserved_id]
             spec = self._resolve_ssp_paths(copy.deepcopy(raw_spec))
             entity = SemanticSearchProvider(**spec)
-            entity.access = Access(public=True)  # platform-written infrastructure is public (access-control P4)
+            entity.access = Access(public=True)  # platform-written infrastructure is public
             await self._ssp_storage.create(entity)
             result.created.append(reserved_id)
             logger.debug("bootstrap: created SSP %r", reserved_id)
@@ -458,7 +458,7 @@ class BootstrapRunner:
 
             spec = copy.deepcopy(RESERVED_CROSS_ENCODERS[reserved_id])
             entity = CrossEncoderProvider(**spec)
-            entity.access = Access(public=True)  # platform-written infrastructure is public (access-control P4)
+            entity.access = Access(public=True)  # platform-written infrastructure is public
             await self._cross_encoder_storage.create(entity)
             result.created.append(reserved_id)
             logger.debug("bootstrap: created cross-encoder %r", reserved_id)

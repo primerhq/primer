@@ -263,7 +263,7 @@ class ChannelEventRouter:
         if anchor and channel_id is not None:
             record = await self._correlation.lookup(channel_id, anchor)
             if record is not None and record.session_id is None:
-                # A claim: another process is starting this conversation's session (W6). Wait for it, then route again.
+                # A claim: another process is starting this conversation's session. Wait for it, then route again.
                 if claim:
                     await self._await_claim(channel_id, anchor)
                     return await self._route(event=event, channel=channel, media_parts=media_parts, claim=False)
@@ -618,7 +618,7 @@ class ChannelEventRouter:
         whose ``channel_id`` is unset (provider-wide) or equal to *channel_id*."""
         storage = self._sp.get_storage(Trigger)
         # The provider is filtered in the query: decoding every channel trigger of every provider per inbound message
-        # was the cost (W56i).
+        # was the cost.
         q = Q(Trigger).where_op("config.kind", Op.EQ, "channel").where_op("config.provider_id", Op.EQ, provider_id)
         matched: list[Trigger] = []
         offset = 0

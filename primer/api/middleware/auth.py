@@ -344,7 +344,7 @@ class AuthMiddleware:
         if user is not None and payload.epoch != user.session_epoch:
             return None, None, None
 
-        # An SSO cookie lives only as long as the provider that minted it: a disabled or deleted provider ends its sessions (GS-37).
+        # An SSO cookie lives only as long as the provider that minted it: a disabled or deleted provider ends its sessions.
         if user is not None and payload.src != "local":
             try:
                 from primer.model.oidc import OidcProvider

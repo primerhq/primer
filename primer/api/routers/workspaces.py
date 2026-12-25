@@ -509,7 +509,7 @@ async def _invalidate_workspace_backend(
     await registry.invalidate(entity_id)
     # A remote provider's machine row (key, token, live connection) is separate from the provider row, so the
     # provider form can never wipe it -- and deleting the provider must remove it too, with the connection dropped
-    # (4410), or the machine stays joined to a provider that no longer exists (spec 5.1).
+    # (4410), or the machine stays joined to a provider that no longer exists.
     # This hook runs AFTER the provider row is gone, so remoteness is read from the machine row's existence: only a
     # remote provider ever has one.
     machine_storage = get_storage_provider(request).get_storage(RunnerMachine)
@@ -539,8 +539,8 @@ async def _reject_reserved_workspace_provider_create(
             },
         )
     # A credential field (a Kubernetes service-account token, a container mTLS client key) may only
-    # name a secret the writer can use (spec 5.2), on the same door the curated create tool hits,
-    # and the referrer stamp (spec 5.4) records the writer when a reference enters the row.
+    # name a secret the writer can use, on the same door the curated create tool hits,
+    # and the referrer stamp records the writer when a reference enters the row.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, None, request)
 
@@ -588,9 +588,9 @@ async def _reject_reserved_workspace_provider_update(
         )
     # 01a05198: see primer.model.common.preserve_masked_secrets.
     preserve_masked_secrets(entity, existing)
-    # On the restored value (spec 5.2): a credential field may only name a secret the writer can
+    # On the restored value: a credential field may only name a secret the writer can
     # use, and the check judges the value that will actually be stored, a carried-back mask included;
-    # the referrer stamp (spec 5.4) diffs that restored value against the stored row.
+    # the referrer stamp diffs that restored value against the stored row.
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
 
@@ -795,7 +795,7 @@ async def _workspace_template_pre_delete(existing, request: Request) -> None:
 
 
 async def _check_template_provider_use(entity, existing, request: Request) -> None:
-    """The saver may name only a workspace provider they may use; an unchanged provider is not re-checked (access-control P4 Task 5)."""
+    """The saver may name only a workspace provider they may use; an unchanged provider is not re-checked."""
     from primer.workspace.provider_use import provider_unusable, provider_unusable_message
 
     if existing is not None and existing.provider_id == entity.provider_id:
@@ -834,7 +834,7 @@ async def _workspace_template_pre_update(entity, existing, request: Request) -> 
 
 async def _workspace_template_on_pre_create(entity, request: Request) -> None:
     """The template's create door, then the spec 5.2 door on the same row: an env value may only
-    name a secret the writer can use, and the referrer stamp (spec 5.4) records the writer when a
+    name a secret the writer can use, and the referrer stamp records the writer when a
     reference enters the row."""
     await _workspace_template_pre_create(entity, request)
     await check_secret_references_on_write(entity, request)
@@ -843,7 +843,7 @@ async def _workspace_template_on_pre_create(entity, request: Request) -> None:
 
 async def _workspace_template_on_pre_update(entity, existing, request: Request) -> None:
     """The template's update door (restore last), then the spec 5.2 door on the restored value, and
-    the referrer stamp (spec 5.4) diffing that restored value against the stored row."""
+    the referrer stamp diffing that restored value against the stored row."""
     await _workspace_template_pre_update(entity, existing, request)
     await check_secret_references_on_write(entity, request)
     stamp_secret_referrer_on_write(entity, existing, request)
@@ -894,7 +894,7 @@ template_router = make_crud_router(
 
 workspace_router = APIRouter(tags=["workspaces"])
 
-# The sharing sub-resource (spec 6.2): mounted BEFORE the workspace routes,
+# The sharing sub-resource: mounted BEFORE the workspace routes,
 # the same prefix and tier (the include in primer/api/_app_routes.py keeps
 # the order; the router needs no gate of its own, the service decides).
 workspace_access_router = make_access_router(
@@ -992,7 +992,7 @@ async def _enrich_with_session_counts(
     machines = await _machines_for_remote_rows(list(resp.items), storage_provider)
     # ``dict(item)``, not ``item.model_dump()``: the field values as the storage read them, so nothing is validated again. A dump
     # re-validates the stored template snapshot with no stored-row context, and a snapshot written before a newer rule (a pvc_size
-    # that is not a quantity, a CPU of zero) would answer 500 for the whole list (the review of #869, F1).
+    # that is not a quantity, a CPU of zero) would answer 500 for the whole list.
     enriched = [
         WorkspaceRowWithUsage(
             **dict(item),
@@ -1013,9 +1013,9 @@ async def _enrich_with_session_counts(
 async def _require_workspace(
     request: Request, workspace_id: str, need: AccessLevel,
 ) -> WorkspaceRow:
-    """The access gate of every workspace route (P2 Task 2), returning the row.
+    """The access gate of every workspace route, returning the row.
 
-    A stranger to the workspace answers its missing-row text (spec 9), a
+    A stranger to the workspace answers its missing-row text, a
     person who holds a lower level than ``need`` answers the Phase 1
     ``AccessDeniedError`` (403); admins and the system principal clear
     every gate. The returned row is the one the gate read, so a route
@@ -1030,10 +1030,10 @@ async def _require_workspace(
 
 
 async def _require_session(request: Request, session_id: str, need: AccessLevel) -> WorkspaceSession:
-    """The access gate of every route that acts on a session (P2 Task 3).
+    """The access gate of every route that acts on a session.
 
     A session inherits the access of the workspace it lives in: a stranger
-    answers the session's missing-row text (spec 9), a person who holds a
+    answers the session's missing-row text, a person who holds a
     lower level than ``need`` answers the Phase 1 ``AccessDeniedError``
     (403); admins and the system principal clear every gate. There is no
     own-session admission any more: a creator whose grant is revoked loses
@@ -1077,7 +1077,7 @@ async def list_workspaces(
 ) -> _PageResp:
     refuse_secret_fields(WorkspaceRow, order_by=order_by)
     search = workspace_search_predicate(retention, q)
-    # The readable set (P2 Task 2): admins get no filter (``None``); everyone else only the workspaces they read, in the query.
+    # The readable set: admins get no filter (``None``); everyone else only the workspaces they read, in the query.
     nothing, scoped = await scope_to_readable_workspaces(
         get_storage_provider(request), person_from_request(request), search, field="id",
     )
@@ -1119,7 +1119,7 @@ _MACHINE_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
 def _workspace_exec_isolation(
     row: WorkspaceRow, machine: RunnerMachine | None = None,
 ) -> ExecIsolation | None:
-    """The sandbox level a command in this workspace achieves (spec 5.4).
+    """The sandbox level a command in this workspace achieves.
 
     Read from the workspace's stored template snapshot: a privileged
     template runs unwrapped; any other local template reports the level
@@ -1220,7 +1220,7 @@ async def set_workspace_events(
     switches it off.
     """
     row = await _require_workspace(request, workspace_id, AccessLevel.FULL)
-    # The field only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since.
+    # The field only: a whole-row write of the row as read put back a phase another writer had moved since.
     return await write_workspace_fields(storage, row, {"events": body.config})
 
 
@@ -1237,7 +1237,7 @@ class WorkspaceEventsBody(BaseModel):
     responses=common_responses(403, 404, 500),
     # Owner or admin (P2 Task 2; used to be admin-only): the terminal is
     # admin-only unless this flag is on, so only someone who may act on the
-    # workspace may flip it (INJ-01): the router is on the user tier, and
+    # workspace may flip it: the router is on the user tier, and
     # without a gate a role=user caller granted themselves a shell.
 )
 @route_tool(scoped_id="workspaces_api__set_workspace_terminal_access")
@@ -1255,7 +1255,7 @@ async def set_workspace_terminal_access(
     get a shell regardless of this toggle).
     """
     row = await _require_workspace(request, workspace_id, AccessLevel.OWNER)
-    # The field only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since.
+    # The field only: a whole-row write of the row as read put back a phase another writer had moved since.
     return await write_workspace_fields(storage, row, {"terminal_user_access": body.enabled})
 
 
@@ -1302,19 +1302,19 @@ async def create_workspace(
             )
 
     # The overrides are kept on the workspace row and served masked (overrides.env): a body that sends a served mask back (the copy-a-workspace move) is a 422 before anything is materialised,
-    # because the workspace would start with the mask as the variable's value (01a1212a, round 3 of #711).
+    # because the workspace would start with the mask as the variable's value.
     refuse_served_masks(body.overrides or WorkspaceTemplateOverrides())
-    # An overrides env value may only name a secret the writer can use (spec 5.2), walked on the whole
+    # An overrides env value may only name a secret the writer can use, walked on the whole
     # body so the refusal names the path as written (overrides.env.<key>): before anything is
     # materialised. The create_workspace tool runs the same check on its own args (primer/toolset/workspaces.py);
     # this route does not dispatch it.
     await check_secret_references_on_write(body, request)
-    # The one create path of this route and the create_workspace tool (ticket 01a16d72): the live instance, pinned to the caller-supplied id
+    # The one create path of this route and the create_workspace tool: the live instance, pinned to the caller-supplied id
     # (the id the row is keyed by, so re-attach after cache eviction resolves the SAME backend object), then the row, written last with the
     # first phase every create door writes (pending until the probe's first good ping), and the live instance torn back down if the row
     # write fails or is cancelled. A provider that does not exist is materialise's 404; a Kubernetes provider with variant=agent_sandbox is
     # its refusal, answered 501 here in the words the tool answers too (ruling 1: the check used to live in this route alone).
-    # The caller is the owner (spec 6.1): an id-less principal (the
+    # The caller is the owner: an id-less principal (the
     # auth-disabled system) creates an unowned row, and an ``access`` block
     # in the body is ignored (sharing happens on PUT /{id}/access).
     person = person_from_request(request)
@@ -1469,7 +1469,7 @@ async def update_workspace(
         changes["retention"] = body.retention
     if not changes:
         return row
-    # Only the named fields (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since, so an
+    # Only the named fields: a whole-row write of the row as read put back a phase another writer had moved since, so an
     # update that read the row while a delete had it terminating left it terminating for ever after the delete failed.
     return await write_workspace_fields(storage, row, changes)
 
@@ -1538,7 +1538,7 @@ async def set_workspace_reply_binding(
         anchor = body.anchor
     else:
         anchor = row.reply_binding.anchor if row.reply_binding is not None else None
-    # The binding only, and only while the workspace is not terminating (round 2 of #917): the check above read the row, and a delete
+    # The binding only, and only while the workspace is not terminating: the check above read the row, and a delete
     # may have marked it since, so the write itself is fenced on the phase.
     updated = await write_workspace_fields(
         workspace_storage, row, {"reply_binding": WorkspaceChannelLink(channel_id=body.channel_id, anchor=anchor)},
@@ -1577,7 +1577,7 @@ async def clear_workspace_reply_binding(
     already cleared.
     """
     row = await _require_workspace(request, workspace_id, AccessLevel.FULL)
-    # The binding only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since.
+    # The binding only: a whole-row write of the row as read put back a phase another writer had moved since.
     await write_workspace_fields(workspace_storage, row, {"reply_binding": None})
 
 
@@ -2097,7 +2097,7 @@ async def compact_session_endpoint(
             model_name=llm_model.model_name or llm_model.profile_id,
             context_length=llm_model.context_length,
             fixed_overhead=fixed_overhead,
-            # The profile's reasoning level and extended reach the summariser, as on an in-turn compaction (audit G2-05).
+            # The profile's reasoning level and extended reach the summariser, as on an in-turn compaction.
             config=llm_model.config,
         )
 
@@ -2108,7 +2108,7 @@ async def compact_session_endpoint(
     # session behind it.
     result = await summarise_session_history(history=history, run_compaction=_run)
     # Phase 2, under the lock: re-read the row and RESERVE the marker's seq instead of seeding it
-    # from a read (S2a PR-5b). A steer that ran a turn and parked while the summariser worked moved
+    # from a read. A steer that ran a turn and parked while the summariser worked moved
     # last_seq and set the park columns, so the reservation's fence (the route's own idle-unparked
     # guard plus last_seq == the row just re-read) rejects it and NOTHING is written; the answer is
     # 409 and a retry re-summarises. The reservation is the row's last_seq write, so no whole-row
@@ -2216,9 +2216,9 @@ async def switch_session_binding(
     row = await sessions.get(session_id)
     if row is None or row.workspace_id != workspace_id:
         raise NotFoundError(f"Session {session_id!r} does not exist")
-    # Access (P2 Task 3): a switch re-points what the session's next turn runs, so the
-    # caller drives the creator's automation: full on the session's workspace (G3-01 /
-    # ticket 01a16a35-a788), before anything is written.
+    # Access: a switch re-points what the session's next turn runs, so the
+    # caller drives the creator's automation: full on the session's workspace
+    # , before anything is written.
     await _require_session(request, session_id, AccessLevel.FULL)
     if row.status is SessionStatus.ENDED:
         raise ConflictError(
@@ -2506,7 +2506,7 @@ async def rewind_session(
     row = await sessions.get(session_id)
     if row is None or row.workspace_id != workspace_id:
         raise NotFoundError(f"Session {session_id!r} does not exist")
-    # Access (P2 Task 3): a rewind rewrites the run's visible history: full
+    # Access: a rewind rewrites the run's visible history: full
     # on the session's workspace (it inherits its access).
     await _require_session(request, session_id, AccessLevel.FULL)
     if row.turn_status != "idle" or row.parked_status is not None:
@@ -2535,7 +2535,7 @@ async def rewind_session(
 
     io_shim = _WorkspaceIOShim(workspace_registry=registry)
     io_shim.register_session(session_id, workspace_id)
-    # The marker's seq is RESERVED, not seeded from row.last_seq read before the log read (S2a PR-5b):
+    # The marker's seq is RESERVED, not seeded from row.last_seq read before the log read:
     # a steer that ran a turn and parked during that read moved last_seq and set the park columns, so
     # the reservation's fence (the route's own idle-unparked guard plus last_seq == the row just
     # re-read) rejects it and NOTHING is written; the answer is 409 and a retry re-reads the log. The
@@ -2637,9 +2637,9 @@ async def steer_session(
     sessions = storage_provider.get_storage(WorkspaceSession)
     call_storage = storage_provider.get_storage(ExternalToolCall)
     # Before anything is routed, written or announced: a results-only body resumes the run too.
-    # Access (P2 Task 3): full on the session's workspace (it inherits its access).
+    # Access: full on the session's workspace (it inherits its access).
     await _require_session(request, session_id, AccessLevel.FULL)
-    # The person whose input this is (spec §13 Q1): the request's resolved actor (absent only when auth is off). The turn this steer starts
+    # The person whose input this is: the request's resolved actor (absent only when auth is off). The turn this steer starts
     # runs as them, now or when the queue realizes it.
     by = PrincipalRef.from_principal(request.state.actor) if getattr(request.state, "actor", None) is not None else None
     row = await sessions.get(session_id)
@@ -2710,7 +2710,7 @@ async def steer_session(
                 if tcid not in pending_rows:
                     continue
                 # Each cancel is its own leaf of a multi-event park and the flip writes only that leaf, so the leaves
-                # other wakes wrote stay whatever this request read (ticket 01a122cc-effa). A further wake still starts
+                # other wakes wrote stay whatever this request read. A further wake still starts
                 # from a fresh read of the row (#707 review N2) ...
                 woken = row if woken is None else (await sessions.get(session_id) or woken)
                 # ... and wakes only while the re-read park still waits on this call, under the same key and row: a park
@@ -2760,7 +2760,7 @@ async def steer_session(
             from primer.session.response_format import EPHEMERAL_KEY
 
             # One metadata leaf, never the whole row read earlier: a wake on another process may have reserved a seq or armed a turn since
-            # (audit G7-03, review M5).
+            # .
             stamped = await sessions.patch_if(
                 session_id, None,
                 set_paths={("metadata", EPHEMERAL_KEY): body.response_format},
@@ -2940,7 +2940,7 @@ async def restart_session_route(
             workspace_registry=registry,
             event_bus=event_bus,
         ),
-        # The person whose input starts the reopened turn (spec §13 Q1): the request's resolved actor.
+        # The person whose input starts the reopened turn: the request's resolved actor.
         by=PrincipalRef.from_principal(request.state.actor) if getattr(request.state, "actor", None) is not None else None,
     )
 
@@ -3105,7 +3105,7 @@ async def dismiss_pending_message(
     """
     from primer.model.workspace_session import PendingSessionMessage
 
-    # Access (P2 Task 3): a dismiss drops a queued steer the session's next
+    # Access: a dismiss drops a queued steer the session's next
     # turn would run: full on the session's workspace (it inherits its access).
     # The gate decides first, so a hidden session reads like an unknown one (final access review F12).
     row = await _require_session(request, session_id, AccessLevel.FULL)
@@ -3147,11 +3147,11 @@ def _is_admin(user: Any) -> bool:
 
 async def _refuse_reserved_read(ws: Any, path: str, user: Any) -> None:
     """403 ``forbidden_role`` when a non-admin names a path in the runtime's
-    ``.state`` / ``.tmp`` trees (A-22). Admins may read them, for debugging.
+    ``.state`` / ``.tmp`` trees. Admins may read them, for debugging.
     The path is classified the way the backend resolves it."""
     if _is_admin(user):
         return
-    # Resolved as the backend does, links included: ``ln -s .state x`` must not make ``x/...`` readable (W55d).
+    # Resolved as the backend does, links included: ``ln -s .state x`` must not make ``x/...`` readable.
     tree = await reserved_tree_for_resolved(ws, path)
     if tree is not None:
         raise HTTPException(
@@ -3278,13 +3278,13 @@ async def list_files(
     max_entries = (
         min(offset + limit, _MAX_RECURSIVE_WALK_ENTRIES) + 1 if recursive else None
     )
-    # A non-admin's recursive walk never enters the reserved trees (W55c): they would fill the capped walk with entries the page drops.
+    # A non-admin's recursive walk never enters the reserved trees: they would fill the capped walk with entries the page drops.
     entries = await ws.list_files(
         path, recursive=recursive, max_entries=max_entries, **({} if _is_admin(user) else {"skip_reserved": True}),
     )
     entries = [e for e in entries if not _is_runtime_marker(e.path)]
     # A recursive walk from the root descends into .state / .tmp: a
-    # non-admin's page drops those entries (A-22), so it can come back
+    # non-admin's page drops those entries, so it can come back
     # shorter than `limit` when they fill part of the capped walk.
     entries = _visible_entries(ws, entries, user)
     sliced = entries[offset : offset + limit]
@@ -3317,7 +3317,7 @@ async def file_info(
     return await ws.file_info(path)
 
 
-#: Serialises a file write's precondition check and the write itself, per (workspace, path) (W55b).
+#: Serialises a file write's precondition check and the write itself, per (workspace, path).
 _FILE_WRITE_LOCKS = KeyedLock()
 
 
@@ -3546,7 +3546,7 @@ async def write_file(
     if_unmodified_since_hdr = request.headers.get("if-unmodified-since")
     # Writes into the reserved trees are refused for everyone (the backend's
     # _refuse_reserved). Refuse BEFORE the precondition stat below, or
-    # 404-vs-412 tells a caller whether a .state / .tmp file exists (A-22).
+    # 404-vs-412 tells a caller whether a .state / .tmp file exists.
     reserved = await reserved_tree_for_resolved(ws, path)
     if reserved is not None:
         raise BadRequestError(
@@ -3739,7 +3739,7 @@ def _pending_item(sess: Any, gate: dict) -> dict:
         "kind": _extract_yield_kind(gate["kind"]),
         "prompt": _extract_yield_prompt(gate["kind"], metadata),
         "tool_call_id": gate["tool_call_id"],
-        # The id of THIS gate, sent back with the decision (C-033); None for a park from before gates had ids.
+        # The id of THIS gate, sent back with the decision; None for a park from before gates had ids.
         "gate_id": gate_id_of(metadata),
         # The wake key this gate waits on; None when the park recorded none.
         "event_key": gate.get("event_key"),
@@ -4505,7 +4505,7 @@ async def list_pending_attention(
                 ),
                 "created_at": created_at.isoformat(),
                 "tool_call_id": gate["tool_call_id"],
-                # The id of THIS gate, sent back with the decision (C-033).
+                # The id of THIS gate, sent back with the decision.
                 "gate_id": gate_id_of(metadata),
             }
             if kind == "approval":

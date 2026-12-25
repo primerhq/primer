@@ -45,8 +45,8 @@ _DEFAULT_ADDRESS_SPACE_BYTES = 512 * 1024 * 1024
 _NO_SANDBOX = object()
 
 # The per-workspace sandbox-runner cache is a small LRU: a long-lived process
-# must not keep one dead handle per distinct workspace id,
-# M1), so the least-recently-used entry is evicted once the cache is full.
+# must not keep one dead handle per distinct workspace id, so the
+# least-recently-used entry is evicted once the cache is full.
 _SANDBOX_RUNNER_CACHE_MAX = 64
 
 

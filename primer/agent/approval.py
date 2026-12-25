@@ -438,7 +438,7 @@ async def _dispatch_llm_judge(
         "properties": {
             "required": {"type": "boolean"},
             "reason": {"type": "string"},
-            # Optional per-call routing (P6): who may decide this call.
+            # Optional per-call routing: who may decide this call.
             "approvers": {
                 "type": "object",
                 "properties": {

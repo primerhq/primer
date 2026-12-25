@@ -158,7 +158,7 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("user_id", False, "(json_extract(data,'$.user_id'))"),
     ],
     "user": [
-        # Mirrors the postgres entry (GS-20); created only when no duplicate username exists.
+        # Mirrors the postgres entry; created only when no duplicate username exists.
         ("username_uniq", True, "(json_extract(data,'$.username'))"),
     ],
     "toolapprovalrecord": [

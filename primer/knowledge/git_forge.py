@@ -64,7 +64,7 @@ async def open_github_pr(
         )
         if resp.status_code >= 300:
             # No body: a rejected request need not echo anything, and echoing it would risk a
-            # log line carrying the payload (spec 3.3).
+            # log line carrying the payload.
             raise ProviderError(f"the forge refused the pull request: HTTP {resp.status_code}")
         data = resp.json()
         return {"number": data["number"], "url": data["html_url"]}

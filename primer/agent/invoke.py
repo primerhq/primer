@@ -202,7 +202,7 @@ async def _build_subagent_prompt(*, agent: Any, context: Any, storage_provider: 
         workspace_id=workspace_id,
         session_id=getattr(context, "session_id", None),
         identity=getattr(context, "initiated_by", None),
-        # The subagent runs in the caller's workspace like any agent there (spec 5):
+        # The subagent runs in the caller's workspace like any agent there:
         # the manager part renders when that workspace is the install's default.
         workspace_is_prime=await _workspace_is_prime(storage_provider, workspace_id),
     )

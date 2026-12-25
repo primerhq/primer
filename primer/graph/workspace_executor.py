@@ -131,7 +131,7 @@ provider_registry: Any | None = None,
         # The workspace's agents.md as read for this run; subgraph children are
         # built from it again (see ``_build_sub_executor``).
         self._workspace_instructions = workspace_instructions
-        # The session's launch-time base prompt (Wiki First W4); subgraph children
+        # The session's launch-time base prompt; subgraph children
         # re-wrap the RAW resolver, so it is handed to them again the same way.
         self._session_base_prompt = session_base_prompt
         self._identity = identity
@@ -168,7 +168,7 @@ provider_registry: Any | None = None,
         # Approval resolver so a gated tool_call node fires the approval gate
         # (parks for human approval). None -> tool_call nodes run ungated.
         self._approval_resolver = approval_resolver
-        # The provider registry a tool_call node's manager and its inner dispatch read toolset access through (access-control P4 Task 2). None:
+        # The provider registry a tool_call node's manager and its inner dispatch read toolset access through. None:
         # no access check (tests only).
         self._provider_registry = provider_registry
 
@@ -804,7 +804,7 @@ provider_registry: Any | None = None,
             workspace_session=self._workspace_session,
             # The child re-wraps the RAW resolver, so it has to be handed the file
             # too, or every agent below the first level would run without it. The
-            # session's launch-time base prompt (Wiki First W4) rides along the
+            # session's launch-time base prompt rides along the
             # same way: it governs EVERY node agent of the session's graph run,
             # including subgraph levels.
             workspace_instructions=self._workspace_instructions,

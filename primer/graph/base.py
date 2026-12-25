@@ -593,7 +593,7 @@ class _BaseGraphExecutor(
             # The approved dispatch runs under a FRESH call id, not the parked one (the id of the call row is carried in
             # ``entry.row_call_id``): a gate raised inside it builds its event key from the id it is called with, and a
             # reply that names an id selects the gate by it, so a second gate under the first gate's id would answer to
-            # the first gate's reply (C-033).
+            # the first gate's reply.
             call_token = set_current_toolcall(entry.node_id, str(uuid.uuid4()))
             # A park raised from INSIDE the node's dispatch (a tool that runs a gated tool through the manager,
             # call_tool's gate on its inner tool) gates the INNER call, and approving it runs that call, as the agent

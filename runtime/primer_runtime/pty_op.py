@@ -4,7 +4,7 @@ Spawns a login shell (or an arbitrary command) attached to a
 pseudo-terminal, streams the master-side output to the caller as
 :class:`~protocol.Event` frames, and accepts stdin / window-size changes
 via single-shot control requests.  This is the runtime half of the Studio
-integrated terminal (spec §6.5).
+integrated terminal.
 
 Protocol
 --------
@@ -353,7 +353,7 @@ async def _run_pty(
     try:
         cols = int(args.get("cols") or 80)
         rows = int(args.get("rows") or 24)
-    except (TypeError, ValueError):  # a bad size from a client frame answers an error, never a silent dead task (GI-14)
+    except (TypeError, ValueError):  # a bad size from a client frame answers an error, never a silent dead task
         await send(serialize(Response(
             req_id=req_id, ok=False,
             error={"code": ErrorCode.EPROTOCOL, "message": "pty_open: 'cols' and 'rows' must be integers"},
@@ -475,7 +475,7 @@ async def _run_pty(
 
     # Start draining the master fd, then announce readiness. Output waits in the queue until the announcement is out,
     # and an announcement that cannot be sent (the client left) runs the teardown below instead of leaking the child
-    # and the master fd (GI-14).
+    # and the master fd.
     loop.add_reader(master_fd, _on_readable)
 
     try:

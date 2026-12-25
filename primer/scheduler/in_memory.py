@@ -62,7 +62,7 @@ class InMemoryScheduler(Scheduler):
         self._draining_here: set[str] = set()
         self.lease_ttl_seconds: int = 30  # mutable; WorkerPool sets at start
         self._storage = storage_provider
-        # ---- metrics (spec §14) ----
+        # ---- metrics ----
         self._notify_received_total: int = 0
         self._lease_expirations_total: int = 0
 

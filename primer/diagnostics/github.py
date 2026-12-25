@@ -1,4 +1,4 @@
-"""GitHub helpers for the self-repair loop (spec 5.5). ``github_status`` reports whether ``gh`` is installed and logged
+"""GitHub helpers for the self-repair loop. ``github_status`` reports whether ``gh`` is installed and logged
 in and whether git has a stored credential for github.com. ``open_pull_request`` forks the upstream repository, applies
 the verified diff on a shallow clone and opens a pull request. The push always happens from a temporary clone on the
 server.

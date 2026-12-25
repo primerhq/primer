@@ -62,7 +62,7 @@ def _mount_metrics(app: FastAPI, config: AppConfig) -> None:
     from primer.observability.metrics import registry as _metrics_registry
 
     metrics_app = _make_metrics_asgi(registry=_metrics_registry)
-    # Behind the same authentication as /v1 and the admin role, unless the deployment says it is public (A-11).
+    # Behind the same authentication as /v1 and the admin role, unless the deployment says it is public.
     app.mount("/metrics", MetricsGate(metrics_app, public=config.observability.metrics_public))
 
 

@@ -623,7 +623,7 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("token_hash_uniq", True, "((data->>'token_hash'))"),
     ],
     "user": [
-        # Two concurrent creates of one name (GS-20); created only when no duplicates exist (see _DUP_TOLERANT_UNIQUE_INDEX_NAMES).
+        # Two concurrent creates of one name; created only when no duplicates exist (see _DUP_TOLERANT_UNIQUE_INDEX_NAMES).
         ("username_uniq", True, "((data->>'username'))"),
     ],
     "sessioncreationintent": [("state", False, "((data->>'state'), id)")],
@@ -666,7 +666,7 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "document": [
         # Every collection read filters documents by collection_id, and the
         # flat /v1/documents lists push `collection_id IN <readable>` into the
-        # query (access-control P3); index-backed.
+        # query; index-backed.
         ("collection_id", False, "((data->>'collection_id'))"),
         # M1: the batched tree walk lists a collection's children with
         # `parent_id IN (...)`; the composite index covers that lookup.
@@ -709,11 +709,11 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     ],
     "useridentity": [
         ("provider_subject_uniq", True, "((data->>'provider_id'), (data->>'subject'))"),
-        # Listing a person's linked identities, and deleting a user's (M2).
+        # Listing a person's linked identities, and deleting a user's.
         ("user_id", False, "((data->>'user_id'))"),
     ],
     "subscription": [
-        # A trigger's subscriptions are listed and deleted by trigger_id (M2).
+        # A trigger's subscriptions are listed and deleted by trigger_id.
         ("trigger_id", False, "((data->>'trigger_id'))"),
     ],
     "webhookdelivery": [
@@ -2315,7 +2315,7 @@ class PostgresEventStore(EventStore):
         return int(value) if value is not None else 0
 
     async def prune(self, *, older_than: datetime, keep_after_id: int, batch_size: int = 10_000) -> int:
-        """Delete in batches, each its own short statement, so a long backlog never holds one big lock or one huge transaction (M10)."""
+        """Delete in batches, each its own short statement, so a long backlog never holds one big lock or one huge transaction."""
         removed = 0
         while True:
             async with self._pool.acquire() as conn:

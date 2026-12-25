@@ -17,7 +17,7 @@ from primer.knowledge.wiki.anchors import page_anchors
 
 WIKI_DIR_ENV = "PRIMER_WIKI_DIR"
 
-# The repository the hand-written wiki lives in (spec 4.1) and the branch the build follows. ``$PRIMER_WIKI_REPO_URL``
+# The repository the hand-written wiki lives in and the branch the build follows. ``$PRIMER_WIKI_REPO_URL``
 # points the system collection's git source at a mirror or a local repository; the boot records it and never fetches it
 # - the bundled copy seeds the documents.
 WIKI_REPO_URL_ENV = "PRIMER_WIKI_REPO_URL"

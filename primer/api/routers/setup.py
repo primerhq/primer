@@ -133,7 +133,7 @@ async def reset_agents(request: Request) -> dict:
 
 
 async def _patch_reset_fields(agents, existing: Agent, default_row: Agent) -> None:
-    """Write the reset fields, fenced on ``access.rev`` so a share landing since the read is not overwritten (GS-22).
+    """Write the reset fields, fenced on ``access.rev`` so a share landing since the read is not overwritten.
 
     The three definition fields always ride; the soft compaction setting
     rides too, but gated: it is written when
@@ -278,7 +278,7 @@ async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple
     next candidate is tried.
     """
     providers = storage_provider.get_storage(LLMProvider)
-    # The provider the default profile names is read by id: whichever page of the listing it would sit on, it costs one get (GS-25).
+    # The provider the default profile names is read by id: whichever page of the listing it would sit on, it costs one get.
     candidates: list[LLMProvider] = []
     profile_named = False
     default_id = await default_profile_id(storage_provider)

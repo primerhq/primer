@@ -63,7 +63,7 @@ class InMemoryEventStore(EventStore):
     ) -> list[Event]:
         out: list[Event] = []
         if limit <= 0:
-            return out  # SQL's LIMIT 0: nothing (CV-11)
+            return out  # SQL's LIMIT 0: nothing
         for e in self._events:
             if e.id <= after_id:
                 continue

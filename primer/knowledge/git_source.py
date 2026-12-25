@@ -432,7 +432,7 @@ class GitCollectionSyncer:
 
         secrets: list[str] = []
         await self._set_state(collection_id, status="syncing", error=None)
-        flag = sync_writes_flag()  # the apply below is the remote's writes, not local edits (spec 3.4)
+        flag = sync_writes_flag()  # the apply below is the remote's writes, not local edits
         try:
             await self._refuse_stored_source_that_fails_the_write_rules(collection_id, source)
             if source.layout == "wiki" and collection_id != SYSTEM_COLLECTION_ID:
@@ -508,7 +508,7 @@ class GitCollectionSyncer:
             shutil.rmtree(dest, ignore_errors=True)
         return SyncReport(commit=commit)
 
-    # ---- push (spec 3.4) -------------------------------------------------
+    # ---- push -------------------------------------------------
 
     async def push(self, collection_id: str, message: str | None = None) -> PushReport:
         """Commit the pending documents of a writable collection and push them.
@@ -649,7 +649,7 @@ class GitCollectionSyncer:
         plan: dict[str, str | None] = {}
         for doc in docs.values():
             if _is_reserved(source, doc.path):
-                continue  # the platform's own document (spec 4.2): a push never sends it
+                continue  # the platform's own document: a push never sends it
             body = await self._content.get(doc.id) or ""
             if self._is_directory_node(doc, parent_ids, body):
                 continue
@@ -668,7 +668,7 @@ class GitCollectionSyncer:
             doc_path = _document_path(rel[len(prefix):])
             if doc_path is not None and doc_path not in docs:
                 if _is_reserved(source, doc_path):
-                    continue  # never delete a repository file under a reserved prefix (spec 4.2)
+                    continue  # never delete a repository file under a reserved prefix
                 # a delete target is a walked repository file (safe by construction); the same
                 # whole-plan validation runs on it, so the loop below only writes.
                 _unsafe_repo_path(repo_dir, rel, f"the repository file {rel!r}")
@@ -991,7 +991,7 @@ class GitCollectionSyncer:
 
         for path in sorted(set(current) - set(new_docs), key=lambda p: p.count("/"), reverse=True):
             if _is_reserved(source, path):
-                continue  # the platform's own document: the repository's tree does not own it (spec 4.2)
+                continue  # the platform's own document: the repository's tree does not own it
             await self._tree.delete(collection_id=collection_id, path=path)
             report.deleted.append(path)
         return report

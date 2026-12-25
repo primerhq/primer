@@ -251,7 +251,7 @@ async def _create_user_default(
     template = await storage_provider.get_storage(WorkspaceTemplate).get(wanted)
     if template is None:
         raise NotFoundError(f"WorkspaceTemplate {wanted!r} does not exist")
-    # As the user the workspace is made for: the template's provider must be usable by them and a document mount is read as them (access-control P4).
+    # As the user the workspace is made for: the template's provider must be usable by them and a document mount is read as them.
     live = await workspace_registry.materialise(
         template=template, workspace_id=workspace_id, person=Person(user.id, user.role),
     )

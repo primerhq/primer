@@ -29,12 +29,12 @@ TURN_TOOLSET_LIST_TIMEOUT_S: float = 60.0
 #: The first line of the notice the model reads.
 NOTICE_HEADER = "Toolsets unavailable this turn, so their tools are not offered:"
 
-#: What the notice says of a toolset left out of the turn: one of these words, never text from the server (audit G4-14).
+#: What the notice says of a toolset left out of the turn: one of these words, never text from the server.
 NEEDS_SIGN_IN = "needs sign-in"
 UNREACHABLE = "unreachable"
 TIMED_OUT = "timed out"
 FAILED = "failed"
-#: A toolset the person may use no tool of / only some tools of (access-control P4 Task 2): it is never listed, so no connection and no sign-in prompt.
+#: A toolset the person may use no tool of / only some tools of: it is never listed, so no connection and no sign-in prompt.
 NO_ACCESS = "not available to you"
 SOME_TOOLS = "some tools not available to you"
 NOTICE_STATES = frozenset({NEEDS_SIGN_IN, UNREACHABLE, TIMED_OUT, FAILED, NO_ACCESS, SOME_TOOLS})

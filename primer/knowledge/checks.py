@@ -116,7 +116,7 @@ def check_wiki_layout_reserved(entity: Collection) -> None:
 #: A whole-row update that changes ``search`` (403 / ``forbidden``).
 COLLECTION_SEARCH_PROTECTED = "collection_search_protected"
 
-#: The read-only refusal of a git-backed collection (spec 3.2), by the code the
+#: The read-only refusal of a git-backed collection, by the code the
 #: document doors answer with (403 / ``forbidden``) and the exact spec message.
 GIT_COLLECTION_READ_ONLY = "git_collection_read_only"
 
@@ -134,7 +134,7 @@ def is_git_read_only(coll: Collection) -> bool:
     return source is not None and not source.writable
 
 
-#: ``next_fire_at`` is the COLLECTION_SYNC claim lease's schedule (spec 3.2): the platform
+#: ``next_fire_at`` is the COLLECTION_SYNC claim lease's schedule: the platform
 #: arms and re-arms it, never the client.
 NEXT_FIRE_AT_PROTECTED = "next_fire_at_protected"
 

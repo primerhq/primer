@@ -401,7 +401,7 @@ def scoped_event_key(prefix: str, ctx: "ToolContext", node_id: str | None = None
     """``{prefix}:{session_id}:{node}:{tool_call_id}`` (the node only inside a graph), the key a ``watch`` or ``evwait`` park waits on.
 
     A provider repeats ``call_0`` in every conversation and two fan-out siblings of one superstep can share one, so the graph node is folded in as
-    ``timer_event_key`` and ``ask_user`` do (GS-33). Outside a graph (``node_id`` None) the key is ``{prefix}:{session_id}:{tool_call_id}``, as it
+    ``timer_event_key`` and ``ask_user`` do. Outside a graph (``node_id`` None) the key is ``{prefix}:{session_id}:{tool_call_id}``, as it
     always was; a park written before this keeps the key it has (the waker reads the stored key).
     """
     return wait_key(prefix, ctx.session_id, node_id, ctx.tool_call_id)

@@ -293,7 +293,7 @@ async def create_admin_user(
         # A password set at provisioning was picked by the operator: force a change at first login.
         must_change_password=bool(pw_plain),
     )
-    # The hash took tens of ms: look again right before the write; the unique index on usernames is the backstop (GS-20).
+    # The hash took tens of ms: look again right before the write; the unique index on usernames is the backstop.
     if await _find_user_by_username(storage, username) is not None:
         _raise_duplicate_username(username)
     try:
@@ -396,7 +396,7 @@ async def update_admin_user(
     if "role" in fields or "disabled" in fields:
         await _invalidate_referrer_builds(user_id, request)
     if _is_protected_admin(existing) and not _is_protected_admin(saved) and await _count_protected_admins(storage) == 0:
-        # A concurrent change took the other admin while this one was written (GS-19): put this edit back.
+        # A concurrent change took the other admin while this one was written: put this edit back.
         await write_user_fields(storage, user_id, {name: getattr(existing, name) for name in fields}, bump_epoch=False)
         _raise_last_admin()
     logger.info("admin_users.update id=%s", saved.id)
@@ -437,7 +437,7 @@ async def delete_admin_user(
         # serving.
         await _invalidate_referrer_builds(user_id, request)
         if _is_protected_admin(existing) and await _count_protected_admins(storage) == 0:
-            # A concurrent change took the other admin while this one was disabled (GS-19): enable it again.
+            # A concurrent change took the other admin while this one was disabled: enable it again.
             await write_user_fields(storage, user_id, {"disabled": False}, bump_epoch=False)
             _raise_last_admin()
     heir = await heir_for(sp, person_from_request(request))
@@ -451,7 +451,7 @@ async def delete_admin_user(
 
 
 async def _forget_identities(sp, user_id: str) -> None:
-    """Delete the user's SSO identities so the person can sign in through the provider again (GS-16)."""
+    """Delete the user's SSO identities so the person can sign in through the provider again."""
     from primer.model.except_ import NotFoundError
     from primer.model.oidc import UserIdentity
     from primer.storage.q import Q

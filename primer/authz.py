@@ -75,7 +75,7 @@ RUN_REFUSED_MESSAGE = "this session's creator can no longer run it"
 RUN_REFUSED_CODE = "run_refused"
 
 
-#: What a run refused because its person lost full access to the session's workspace records (access-control P2): fixed, so it names nobody.
+#: What a run refused because its person lost full access to the session's workspace records: fixed, so it names nobody.
 WORKSPACE_ACCESS_REVOKED_MESSAGE = "the person this turn runs as no longer has full access to this workspace"
 WORKSPACE_ACCESS_REVOKED_CODE = "workspace_access_revoked"
 

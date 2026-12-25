@@ -383,7 +383,7 @@ async def read_session_since(
         for record in records
     ]
     # One batch: a selector with a LIKE is matched off the event loop under
-    # one time budget (G6-4); TapSelectorTimeout propagates to the caller.
+    # one time budget; TapSelectorTimeout propagates to the caller.
     keep = await match_events(selector, candidates)
     events = [ev for ev, ok in zip(candidates, keep) if ok]
 

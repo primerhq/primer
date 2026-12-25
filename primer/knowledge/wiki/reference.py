@@ -282,7 +282,7 @@ def _tool_page(entry: ToolEntryView, linked_from: Sequence[str]) -> WikiPage:
         "",
         _prose(tool),
     ]
-    # The structured metadata the generated tools carry (M3); a curated tool keeps every
+    # The structured metadata the generated tools carry; a curated tool keeps every
     # field None and renders exactly the six sections it always had.
     metadata_lines: list[str] = []
     if tool.purpose is not None:

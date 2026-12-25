@@ -212,7 +212,7 @@ async def _owner_key(storage_provider, sub: Subscription, tokens: dict[str, str 
 def _warn_text_budget_spent(
     budget: EventTextBudget, *, trigger_id: str, sub_id: str, event: ChannelEvent | None,
 ) -> None:
-    """One WARNING per channel event whose text_pattern budget (or one owner's share of it) ran out (G6-5)."""
+    """One WARNING per channel event whose text_pattern budget (or one owner's share of it) ran out."""
     if budget.warned:
         return
     budget.warned = True
@@ -444,7 +444,7 @@ async def _fire_trigger_once(
     last_fire_error = json.dumps({
         "code": first_err.get("error_code"),
         "subscription_id": first_err.get("subscription_id"),
-        # Scrubbed as on the subscription row: this one is served to every READ grantee of the trigger (W44).
+        # Scrubbed as on the subscription row: this one is served to every READ grantee of the trigger.
         "message": _safe_error_message(first_err.get("error_message")),
     }) if first_err else None
     # The fire's own fields only (P3 Decision 8): an edit or a sharing change saved while the fire ran survives it.

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 _HANDLERS_INSTALLED: set[str] = set()
-# A closed connection takes its handlers with it, so the next connection of the provider gets them again (W8).
+# A closed connection takes its handlers with it, so the next connection of the provider gets them again.
 SLACK_CONNECTIONS.on_close = lambda provider_id: _HANDLERS_INSTALLED.discard(provider_id)
 
 
@@ -195,7 +195,7 @@ def _install_handlers(provider_id: str, app: Any) -> None:
                 orig_blocks = (hist.get("messages") or [{}])[0].get("blocks")
                 if orig_blocks is None:
                     # A reply in a thread (where approvals are posted) is not in the channel history; conversations.replies
-                    # returns it, after the thread's parent (W56d).
+                    # returns it, after the thread's parent.
                     thread = await client.conversations_replies(
                         channel=channel_id, ts=message_ts, latest=message_ts, oldest=message_ts, inclusive=True,
                     )

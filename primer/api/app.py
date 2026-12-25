@@ -108,7 +108,7 @@ def create_app(config: AppConfig) -> FastAPI:
     )
     # Gzip bodies of 1 KB and up; binary downloads pass through intact and WebSockets are untouched.
     app.add_middleware(_GZipExceptMcp, minimum_size=1024)
-    # Inside the security-header and request-id middleware, so a 413 for an oversized body (FS-05)
+    # Inside the security-header and request-id middleware, so a 413 for an oversized body
     # still carries both; outside the routes, so it runs before FastAPI buffers the body.
     app.add_middleware(BodySizeLimitMiddleware, **body_limit_options(config.limits))
     _install_security_headers(app)

@@ -6,7 +6,7 @@ Task 5).
 Each doc is written from the routes in ``primer/api/routers/waits.py``
 and what they call: a success is the route's JSON response body, and a
 failure is the route's problem answer, named by the slug of its error
-type. Both apply the yields cancel access rule (P2 Task 3): full on the
+type. Both apply the yields cancel access rule: full on the
 workspace the session lives in; a stranger answers the session's
 missing-row text.
 """

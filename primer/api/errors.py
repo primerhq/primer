@@ -82,7 +82,7 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
     # A prompt that cannot be made to fit the context window is not the service being unavailable:
     # it says what is too large, and retrying the same turn cannot help. Before its base, ConfigError.
     (ContextOverflowUnrecoverable, 413, "/errors/context-overflow-unrecoverable", "Context Overflow Unrecoverable"),
-    # A request body, an uploaded archive or what it inflates to over a cap (FS-04/FS-05). After the
+    # A request body, an uploaded archive or what it inflates to over a cap. After the
     # row above so the shared 413 OpenAPI description stays the one the compact route documents.
     (PayloadTooLargeError, 413, "/errors/payload-too-large", "Payload Too Large"),
     (ConfigError, 503, "/errors/service-unavailable", "Service Unavailable"),

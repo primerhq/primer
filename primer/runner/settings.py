@@ -19,7 +19,7 @@ _SETTINGS_FILE = "runner.yaml"
 
 
 class LocalPolicy(BaseModel):
-    """What primer may do with LOCAL workspaces on this machine (spec 5.7, 5.8).
+    """What primer may do with LOCAL workspaces on this machine.
 
     ``allow_privileged`` unlocks the unwrapped (``privileged``) templates, which need a sandbox the machine may not
     have; it stays off unless the owner turns it on.
@@ -31,7 +31,7 @@ class LocalPolicy(BaseModel):
 
 
 class ContainerPolicy(BaseModel):
-    """What primer may do with DOCKER workspaces on this machine (spec 5.8).
+    """What primer may do with DOCKER workspaces on this machine.
 
     ``allowed_mounts`` are the only host folders a template may mount (resolved, containment, see
     :mod:`primer.runner.policy`); an empty list allows no mount at all. ``allowed_images`` is ``None`` for any
@@ -51,7 +51,7 @@ class ContainerPolicy(BaseModel):
 class KubernetesPolicy(BaseModel):
     """What primer may do with KUBERNETES workspaces on this machine.
 
-    Off by default: turning it on lends primer the machine user's cluster credentials (spec 5.8). ``kubeconfig`` is the
+    Off by default: turning it on lends primer the machine user's cluster credentials. ``kubeconfig`` is the
     only file the runner reads (never the default one or ``KUBECONFIG``); leave it out only when the runner runs inside
     the cluster. ``namespace`` is required when enabled. ``allowed_images`` is as for Docker (``None`` for any image,
     an empty list for none), and the CPU, memory and disk caps apply to each workspace. ``allow_cluster_options``

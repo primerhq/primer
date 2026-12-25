@@ -26,7 +26,7 @@ MAX_INSTANCE_BYTES = 1024 * 1024
 MAX_INSTANCE_DEPTH = 64
 
 _BUDGET: ContextVar[MatchBudget | None] = ContextVar("primer_jsonschema_regex_budget", default=None)
-# perf_counter() past which a validation stops (GS-17): uniqueItems compares objects pairwise, and a schema that branches at
+# perf_counter() past which a validation stops: uniqueItems compares objects pairwise, and a schema that branches at
 # every level is exponential in the depth, so a regex budget alone left both unbounded.
 _DEADLINE: ContextVar[float | None] = ContextVar("primer_jsonschema_deadline", default=None)
 

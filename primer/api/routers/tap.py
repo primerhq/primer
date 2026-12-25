@@ -70,7 +70,7 @@ _ID_FIELD = "id"
 
 
 def _decode_selector(raw: str | None) -> TapSelector:
-    """Decode the ``?selector=`` parameter and check its LIKE patterns (G6-4); either failure is a 400."""
+    """Decode the ``?selector=`` parameter and check its LIKE patterns; either failure is a 400."""
     selector = _parse_selector(raw)
     try:
         check_selector(selector)
@@ -344,7 +344,7 @@ async def _stream_tap(
             cursor.known_as_of = horizon[0]
             horizon[0] = None
 
-    # Subscribe BEFORE the rows are read: a tick landing while they load waits in the inbox instead of vanishing (W27).
+    # Subscribe BEFORE the rows are read: a tick landing while they load waits in the inbox instead of vanishing.
     tick_sub = router.subscribe(workspace_id)
     delta_sub = router.subscribe_delta(workspace_id)
     inbox = _TapInbox()
@@ -422,7 +422,7 @@ async def _stream_tap(
                 continue
 
             if tag == "delta":
-                # A stream scoped by a sessions predicate shows only the deltas of the sessions it resolved (W57b).
+                # A stream scoped by a sessions predicate shows only the deltas of the sessions it resolved.
                 if selector.sessions is not None and item.get("session_id") not in in_scope:
                     continue
                 if watch is not None and loop.time() - checked_at >= 1.0:
@@ -439,7 +439,7 @@ async def _stream_tap(
             if entry is None:
                 if pinned is not None and sid not in pinned:
                     _caught_up(sid)
-                    continue  # the predicate pins other ids: no query can put this session in scope (W30)
+                    continue  # the predicate pins other ids: no query can put this session in scope
                 row = await _resolve_single_in_scope(
                     sessions_storage,
                     workspace_id=workspace_id,
@@ -468,7 +468,7 @@ async def _stream_tap(
                 )
             except TapSelectorTimeout as exc:
                 # The selector's LIKE patterns ran out of one read's time
-                # budget (G6-4): say so in a named error frame and end the
+                # budget: say so in a named error frame and end the
                 # stream, rather than dropping events silently or crashing.
                 yield _error_frame("/errors/selector-timeout", str(exc))
                 return
@@ -483,7 +483,7 @@ async def _stream_tap(
             rebound: tuple[str | None, str | None] | None = None
             for ev in events:
                 if ev.class_ is TapEventClass.AGENT_MARKER:
-                    # A binding switch: the row held since connect names the old agent, so frames from here on carry the fresh one (W57e).
+                    # A binding switch: the row held since connect names the old agent, so frames from here on carry the fresh one.
                     try:
                         fresh = await sessions_storage.get(sid)
                     except Exception:  # noqa: BLE001 - a frame with the old binding beats a dead stream
@@ -592,7 +592,7 @@ async def workspace_tap(
         )
 
     app_state = request.app.state
-    # Access (P2 Task 2): the tap streams live workspace activity, so it
+    # Access: the tap streams live workspace activity, so it
     # needs READ on the workspace. A stranger answers the missing-workspace
     # 404 before anything about the stream is confirmed.
     person = person_from_request(request)
@@ -634,7 +634,7 @@ async def workspace_tap(
     had_cursor = bool(tap_cursor.seqs) or _aware(tap_cursor.known_as_of) > _aware(_EPOCH)
 
     # The sessions predicate is resolved BEFORE the response starts: a predicate the store refuses is a 400 the client can read, not a stream that
-    # dies after its 200 and is reopened every few seconds (W26).
+    # dies after its 200 and is reopened every few seconds.
     try:
         initial = await _resolve_in_scope(sessions_storage, workspace_id=workspace_id, selector=parsed_selector)
     except BadRequestError as exc:

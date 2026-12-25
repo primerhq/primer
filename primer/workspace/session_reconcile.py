@@ -41,7 +41,7 @@ _NOT_ENDED = Predicate(left=FieldRef(name="status"), op=Op.NE, right=Value(value
 async def open_sessions_on(sp: "StorageProvider", workspace_id: str) -> AsyncIterator[WorkspaceSession]:
     """Every session on ``workspace_id`` that has not ENDED, paged by cursor (pages of ``_LIST_PAGE_SIZE``) over "this workspace AND not ended".
 
-    The read the rank rule of a workspace delete makes (review of #870, F3): deleting a workspace ends every open session in it, so each of them
+    The read the rank rule of a workspace delete makes: deleting a workspace ends every open session in it, so each of them
     is a session the caller acts on. Unlike :func:`reconcile_sessions_to_workspace_lost` it does not swallow a failed read: a check that cannot
     see every session must not let the delete through. So a backend that hands back a cursor it has already given (which would loop forever)
     raises :class:`~primer.model.except_.PrimerError` instead of ending the scan as if it were complete (review of #874, E1).
@@ -107,7 +107,7 @@ async def reconcile_sessions_to_workspace_lost(
     be updated. Returns the number of sessions reconciled.
 
     Each session is ended by ONE field-scoped, fenced write (``patch_if`` of the eight fields below, ``where status`` is not ended), never a whole-document
-    write of the snapshot read at the start (ticket 01a11d29). A session another path ended since the read (a turn's own end, a force delete's closure, the
+    write of the snapshot read at the start. A session another path ended since the read (a turn's own end, a force delete's closure, the
     preempt convergence) keeps that path's reason and is not counted; a field another writer committed since (a steer's ``last_seq``) is not put back; a
     session deleted since is skipped with a warning.
 

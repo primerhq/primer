@@ -380,7 +380,7 @@ def make_crud_router(
                 )
             if on_pre_delete is not None:
                 await on_pre_delete(existing, request)
-            # The row goes first, then the hook: a cache the hook drops is not refilled from the row before it is gone (GS-23).
+            # The row goes first, then the hook: a cache the hook drops is not refilled from the row before it is gone.
             await storage.delete(entity_id)
             if on_delete is not None:
                 await on_delete(entity_id, request)
@@ -603,7 +603,7 @@ def make_crud_router(
                 await row_guard(existing, request, True)
             if on_pre_delete is not None:
                 await on_pre_delete(existing, request)
-            # The row goes first, then the hook: a cache the hook drops is not refilled from the row before it is gone (GS-23).
+            # The row goes first, then the hook: a cache the hook drops is not refilled from the row before it is gone.
             await storage.delete(entity_id)
             if on_delete is not None:
                 await on_delete(entity_id, request)

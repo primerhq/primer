@@ -75,7 +75,7 @@ class TelegramChannelAdapter(ChannelAdapter):
     async def initialize(self) -> None:
         if self.owns_inbound:
             self._app = await TELEGRAM_CONNECTIONS.acquire(self._provider)
-        else:  # posting only (W7)
+        else:  # posting only
             self._app = await TELEGRAM_CONNECTIONS.acquire(self._provider, inbound=False)
         entry = TELEGRAM_CONNECTIONS.entry(self._provider.id)
         if entry is not None:

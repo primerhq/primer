@@ -457,7 +457,7 @@ def _make_lifespan(config: AppConfig):
         app.state.storage_provider = storage_provider
         app.state.secret_provider = secret_provider
         # The secrets write surfaces (the /v1/secrets pre-write hooks) seal with
-        # this box, the same one the store backend and the MCP OAuth store use (GS-14).
+        # this box, the same one the store backend and the MCP OAuth store use.
         app.state.secret_box = secret_box
         app.state.provider_registry = provider_registry
         app.state.mcp_oauth = mcp_oauth
@@ -594,7 +594,7 @@ def _make_lifespan(config: AppConfig):
                 semantic_search_registry, web_search_registry, web_fetch_registry, stt_registry, tts_registry, workspace_registry,
             ):
                 await _registry.bind_invalidation_bus(coordinator.invalidation_bus)
-            # The approval gate caches its policy lookups per process: an edit in any process must reach every gate (GS-28).
+            # The approval gate caches its policy lookups per process: an edit in any process must reach every gate.
             await approval_resolver.bind_invalidation_bus(coordinator.invalidation_bus)
             await provider_registry.bind_rate_limiter(coordinator.rate_limiter)
             stt_registry.bind_rate_limiter(coordinator.rate_limiter)
@@ -676,7 +676,7 @@ def _make_lifespan(config: AppConfig):
             )
             webhook_delivery_retention_pruner.start(coordinator.leader_elector)
 
-            # Runs maintain_indexes on each semantic-search provider's reindex_cron (Lance: nightly), on the leader only (GI-28).
+            # Runs maintain_indexes on each semantic-search provider's reindex_cron (Lance: nightly), on the leader only.
             from primer.model.providers.vector import SemanticSearchProvider as _SemanticSearchProvider
             from primer.vector.maintenance import VectorMaintenance
             vector_maintenance = VectorMaintenance(

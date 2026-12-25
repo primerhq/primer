@@ -243,10 +243,10 @@ async def start_workspace_session(
     workspace = await workspaces.get(workspace_id)
     if workspace is None:
         raise NotFoundError(f"Workspace {workspace_id!r} does not exist")
-    # A workspace being destroyed takes no new session (review of #874, D1): its delete has ranked the open sessions it will end, and a
+    # A workspace being destroyed takes no new session: its delete has ranked the open sessions it will end, and a
     # session started after that scan would be ended unranked. Answered as a workspace that no longer exists, which it is about to be.
     # ``is_being_destroyed`` sees a destroy in this process from its first step; the row's ``terminating`` phase, which the destroy writes once
-    # its rank scan has passed, sees one in any process (round 2 of #917, item 10). A start already past this check when the mark lands can
+    # its rank scan has passed, sees one in any process. A start already past this check when the mark lands can
     # publish only if its final locked check still admits it.
     being_destroyed = getattr(deps.workspace_registry, "is_being_destroyed", None)
     if workspace.phase == "terminating" or (callable(being_destroyed) and being_destroyed(workspace_id)):
@@ -423,7 +423,7 @@ async def start_workspace_session(
                 target_session_id=report_target,
             )
         except Exception:
-            # All-or-nothing from the caller's view (review F2): a subscription write that fails after the row commits would
+            # All-or-nothing from the caller's view: a subscription write that fails after the row commits would
             # leave a session that exists and never reports, and a retry would duplicate it. Delete the just-written row
             # (its slot, ledger and claim) and return the error: the caller sees either a session that reports, or nothing.
             from primer.session.purge import delete_session_rows
@@ -639,7 +639,7 @@ async def create_session(
     its own setup (e.g., on-disk slot allocation) before the row lands
     in storage. When ``None``, a fresh ``sess-<hex>`` id is generated.
 
-    ``initial_last_seq`` (01a04dde-b331): when the caller already wrote
+    ``initial_last_seq``: when the caller already wrote
     a modern USER_INPUT record for ``initial_instructions`` before this
     call (``start_workspace_session`` does, immediately after on-disk
     slot allocation), the row must be PERSISTED with ``last_seq`` set to
@@ -653,7 +653,7 @@ async def create_session(
     (trigger subscribers, the workspaces MCP tool) that doesn't
     pre-write anything.
 
-    ``base_prompt`` (Wiki First W4): the launch-time base prompt, written
+    ``base_prompt``: the launch-time base prompt, written
     to the row exactly once, here, and never again - every other session
     writer is field-scoped or a read, so the create is the only write and
     the field is immutable by construction.
@@ -836,7 +836,7 @@ async def cancel_session(
     # concurrent resume/pause on the same session. Without this, a resume
     # racing this cancel can clobber the ENDED write back to RUNNING while
     # this branch drops the lease, leaving a RUNNING row no worker can
-    # claim (T0432). See primer.session.mutation_lock.
+    # claim. See primer.session.mutation_lock.
     async with session_lifecycle_lock().acquire(session_id):
         # Each write is ONE field-scoped patch_if fenced on the status it was decided from, never the whole row read here: the lock is this
         # process's alone, and a wake on another process may have reserved a seq or armed a turn since the read (its last_seq and turn
@@ -1025,7 +1025,7 @@ async def interrupt_session(
     (milliseconds); the flag is the durable one, which the worker re-reads every couple of
     seconds while the turn runs (``primer.session.dispatch._INTERRUPT_POLL_S``). So a publish
     that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
-    Non-running: 200 no-op. ENDED: 409 (studio-agents-interact §4.4). PARKED (waiting on an
+    Non-running: 200 no-op. ENDED: 409. PARKED (waiting on an
     approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
@@ -1036,7 +1036,7 @@ async def interrupt_session(
     resumable is refused as resuming, and a graph that waits at a step of its own while jobs run is refused as waiting.
 
     Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard``
-    (:data:`SessionGuard`) is the caller's rank rule (ticket 01a16d3c-a8bc), run on the row read under
+    (:data:`SessionGuard`) is the caller's rank rule, run on the row read under
     the lock before anything is recorded or published.
 
     Shared with ``POST .../sessions/{sid}/interrupt``
@@ -1156,7 +1156,7 @@ async def pause_session(
     # transition. See primer.session.mutation_lock / T0432.
     async with session_lifecycle_lock().acquire(session_id):
         # ONE field-scoped write fenced on the status it decided from, never a whole row read earlier: the lock is this process's alone, and a
-        # wake on another process may have reserved a seq or armed a turn since the read (audit G7-03, review M5). A refused fence is decided
+        # wake on another process may have reserved a seq or armed a turn since the read. A refused fence is decided
         # again on a fresh read.
         for _attempt in range(2):
             s = await sessions.get(session_id)
@@ -1193,7 +1193,7 @@ async def resume_session(
       rested failure), the pause flag and a workspace refusal are cleared, and the session is enqueued and its claim lease upserted.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
 
-    ``by`` (access-control spec §13 Q1) retains the legacy-row behaviour: an
+    ``by`` retains the legacy-row behaviour: an
     all-null responder ledger may still name the first resumer as
     ``turn_person``. An active ledger is preserved by a no-instruction resume;
     it gains no inferred reservation, projection or person. A parked turn keeps
@@ -1210,7 +1210,7 @@ async def resume_session(
     # Serialize against a concurrent cancel/pause on the same session: the
     # status read-modify-write and the lease upsert must not interleave with
     # a cancel's ENDED write + delete_lease, or the row can land RUNNING with
-    # no lease - a stuck session no worker can claim (T0432). See
+    # no lease - a stuck session no worker can claim. See
     # primer.session.mutation_lock.
     async with session_lifecycle_lock().acquire(session_id):
         s = await sessions.get(session_id)
@@ -1230,13 +1230,13 @@ async def resume_session(
                 raise ConflictError(
                     f"Session {session_id!r} cannot resume from status {s.status.value}"
                 )
-            # workspace_refusal: a session paused because its workspace was refused (ticket 01a1072f) shows why
+            # workspace_refusal: a session paused because its workspace was refused shows why
             # until it is resumed; the retry is a fresh attempt, so the reason goes now and not at the next turn.
             patch: dict[str, Any] = {
                 "status": SessionStatus.RUNNING, "pause_requested": False, "workspace_refusal": None,
             }
             if s.started_at is None or s.last_turn_error is not None:
-                # a rested failure (C-024) restarts the clock the stuck-session sweeper's age check reads: it is RUNNING with no lease row until
+                # a rested failure restarts the clock the stuck-session sweeper's age check reads: it is RUNNING with no lease row until
                 # the claim below is armed, and the sweeper may be on another pod (see ``wake_session``)
                 patch["started_at"] = datetime.now(timezone.utc)
             if by is not None and s.turn_person is None and s.responder_epoch is None:

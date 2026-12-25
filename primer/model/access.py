@@ -77,7 +77,7 @@ class Access(BaseModel):
 
 
 class Grantable(BaseModel):
-    """Mixin for grantable infrastructure: model profiles and the providers a user-owned entity references (spec 6.1, 6.2).
+    """Mixin for grantable infrastructure: model profiles and the providers a user-owned entity references.
 
     The block is an :class:`Access` with ``owners = []``, every grant ``read`` (meaning *use*) and ``public``; admins hold ``owner`` by role,
     so only they edit it. It says who may USE the row (reference it from their own entities, and run through it); creating, editing and
