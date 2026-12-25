@@ -1,18 +1,11 @@
 """Checkpoint serialisation mixin for the graph executor.
 
-`_CheckpointMixin` owns the park/resume snapshot surface that
-:class:`primer.graph.base._BaseGraphExecutor` mixes in:
-``_build_pending_park_yield`` (build the outer approval yield for the
-current pending set), ``snapshot_state`` (serialise mid-flight executor
-state to a JSON-able dict), and ``restore_state`` (the inverse).
+`_CheckpointMixin` owns the park/resume snapshot surface that :class:`primer.graph.base._BaseGraphExecutor` mixes in:
+``_build_pending_park_yield`` (build the outer approval yield for the current pending set), ``snapshot_state``
+(serialise mid-flight executor state to a JSON-able dict), and ``restore_state`` (the inverse).
 
-It is a mixin, not a standalone class: the methods read and write the
-executor's mid-flight attributes (``_context``, ``_ready_set``,
-``_node_states``, ``_fanout_instances``, ``_fanout_target_expected_count``,
-``_instance_to_spec``, ``_fanout_drain_state``, ``_max_iter_routed``, ``_pending_toolcalls``,
-``_pending_agent_yields``, ``_admitted``, ``_graph``), all of which are
-initialised by ``_BaseGraphExecutor.__init__``. Keeping them here keeps
-base.py focused on the superstep control flow.
+It is a mixin, not a standalone class: the methods read and write the executor's mid-flight attributes, all of which are
+initialised by ``_BaseGraphExecutor.__init__``.
 """
 
 from __future__ import annotations
@@ -44,11 +37,15 @@ _PROJECTED_GATE_KEYS = ("policy_id", "approval_type", "gate_reason", "approvers"
 
 
 def _project_gated_call(p: "_PendingToolCall", node_tool_id: str | None) -> dict[str, Any]:
-    """The ``resume_metadata`` a pending ToolCall node's park is SHOWN with: the call the gate gates, with its own stamps (security review of #724, B2).
+    """The ``resume_metadata`` a pending ToolCall node's park is SHOWN with: the call the gate gates, with its own
+    stamps.
 
-    The gate's ``original_call`` is the call approving it RUNS: the node's own call for the node's own gate, the INNER call for a gate raised inside the node's dispatch (a tool that runs a gated tool,
-    ``call_tool`` gating the tool it was asked to run). The projection used to be rebuilt from the node alone, so the card said 'Approve _y__outer(...)?' for the run of ``_y__inner(...)``. A pending
-    call that carries no ``original_call`` (a park from before it was recorded) falls back to the node's tool and arguments, as before; ``None`` for the tool when even the node is unknown.
+    The gate's ``original_call`` is the call approving it RUNS: the node's own call for the node's own gate, the INNER
+    call for a gate raised inside the node's dispatch (a tool that runs a gated tool, ``call_tool`` gating the tool it
+    was asked to run). The projection used to be rebuilt from the node alone, so the card said 'Approve _y__outer(...)?'
+    for the run of ``_y__inner(...)``. A pending call that carries no ``original_call`` (a park from before it was
+    recorded) falls back to the node's tool and arguments, as before; ``None`` for the tool when even the node is
+    unknown.
     """
     meta = p.resume_metadata or {}
     projected: dict[str, Any] = {}
@@ -57,7 +54,8 @@ def _project_gated_call(p: "_PendingToolCall", node_tool_id: str | None) -> dict
         projected["original_call"] = {"id": p.tool_call_id, "name": original["name"], "arguments": dict(original.get("arguments") or {})}
     elif node_tool_id is not None:
         projected["original_call"] = {"id": p.tool_call_id, "name": node_tool_id, "arguments": dict(p.arguments)}
-    # The Inbox card's allowlist the gate stamped (design 01a11cd3-66b0): passed on, or the card of a graph approval would fall back to the default rule.
+    # The Inbox card's allowlist the gate stamped: passed on, or the card of a graph approval would fall back to the
+    # default rule.
     if "preview" in meta:
         projected["preview"] = meta["preview"]
     for key in _PROJECTED_GATE_KEYS:
@@ -70,12 +68,12 @@ def _project_gated_call(p: "_PendingToolCall", node_tool_id: str | None) -> dict
 
 
 def _list_or_empty(value: Any) -> list[Any]:
-    """A copy of a stored list field of a pending entry; empty when absent or not a list (ticket 01a15327)."""
+    """A copy of a stored list field of a pending entry; empty when absent or not a list."""
     return list(value) if isinstance(value, list) else []
 
 
 def _dict_or_empty(value: Any) -> dict[str, Any]:
-    """A copy of a stored mapping field of a pending entry; empty when absent or not a dict (ticket 01a15327)."""
+    """A copy of a stored mapping field of a pending entry; empty when absent or not a dict."""
     return dict(value) if isinstance(value, dict) else {}
 
 
@@ -142,20 +140,18 @@ class _CheckpointMixin:
             first = self._pending_toolcalls[0]
             primary_event_key = first.parked_event_key
             primary_tcid = first.tool_call_id
-            # _resolve_node_def (mixed in from _NodeDispatchMixin) resolves
-            # a fan-out instance id (e.g. "worker[2]") to its TARGET node's
-            # definition via _fanout_instances -- a bare `n.id == node_id`
-            # scan over the graph definition never matches an instance id,
-            # which silently dropped tool_id (and therefore the whole
-            # original_call block) for every fan-out TOOL_CALL approval
-            # (01a05935 item 2). KeyError -> None mirrors this file's other
+            # _resolve_node_def (mixed in from _NodeDispatchMixin) resolves a fan-out instance id (e.g. "worker[2]") to
+            # its TARGET node's definition via _fanout_instances - a bare `n.id == node_id` scan over the graph
+            # definition never matches an instance id, which silently dropped tool_id (and therefore the whole
+            # original_call block) for every fan-out TOOL_CALL approval. KeyError -> None mirrors this file's other
             # "topology drifted between checkpoint and resume" fallbacks.
             try:
                 node_def = self._resolve_node_def(first.node_id)
             except KeyError:
                 node_def = None
-            # What the Inbox row (which reads only this top-level yield) shows: the call the primary gate gates (the inner call for a gate raised inside the node's dispatch) with its stamps and its id.
-            # The card's allowlist (design 01a11cd3-66b0) is one of them: passed on, or the card of a graph approval would fall back to the default rule.
+            # What the Inbox row (which reads only this top-level yield) shows: the call the primary gate gates (the
+            # inner call for a gate raised inside the node's dispatch) with its stamps and its id. The card's allowlist
+            # is one of them: passed on, or the card of a graph approval would fall back to the default rule.
             resume_meta: dict[str, Any] = _project_gated_call(first, getattr(node_def, "tool_id", None))
         else:
             first_ay = self._pending_agent_yields[0]
@@ -190,26 +186,16 @@ class _CheckpointMixin:
         return max(0.0, (earliest - now).total_seconds())
 
     def _build_pending_tool_wait_park(self) -> "ToolWaitPark":
-        """Build the flattened ``ToolWaitPark`` for the current pending
-        set (01a0518b boundary d) - used ONLY when ``_pending_tool_waits``
-        is non-empty and BOTH ``_pending_toolcalls``/``_pending_agent_
-        yields`` are empty. A co-pending human gate always takes the
-        classic ``_build_pending_park_yield`` path instead (see
-        ``_run_superstep_loop``'s own park-choice) - that path's
-        ``snapshot_state()`` call already carries this SAME
-        ``pending_tool_waits`` list along for the mixed case, so nothing
-        here needs to special-case it.
+        """Build the flattened ``ToolWaitPark`` for the current pending set - used ONLY when ``_pending_tool_waits`` is
+        non-empty and BOTH ``_pending_toolcalls``/``_pending_agent_yields`` are empty. A co-pending human gate always
+        takes the classic ``_build_pending_park_yield`` path instead - that path's ``snapshot_state()`` call already
+        carries this SAME ``pending_tool_waits`` list along for the mixed case.
 
         Flattened across every pending node - no structural change to
-        ``ToolWaitPark.outstanding_task_ids``/``notifying_results``
-        needed: each scoped id already self-describes its own node via
-        the ``node_id:tool:turn_no:seq`` format, so per-node grouping
-        isn't lost by combining them into one batch. ``llm_messages``
-        stays empty here (unlike the agent-only surface's own use of
-        this field) - a graph resume rebuilds each node's own
-        continuation from ITS OWN entry's ``llm_messages`` inside
-        ``graph_checkpoint['pending_tool_waits']``, not from a single
-        flat session-level list.
+        ``ToolWaitPark.outstanding_task_ids``/``notifying_results`` needed: each scoped id already self-describes its
+        own node via the ``node_id:tool:turn_no:seq`` format, so per-node grouping isn't lost by combining them into one
+        batch. ``llm_messages`` stays empty here - a graph resume rebuilds each node's own continuation from ITS OWN
+        entry's ``llm_messages`` inside ``graph_checkpoint['pending_tool_waits']``.
         """
         outstanding: list[str] = []
         notifying: list[tuple[str, ToolResultPart]] = []
@@ -237,57 +223,43 @@ class _CheckpointMixin:
         return park
 
     def _build_pending_park_exception(self) -> "YieldToWorker | ToolWaitPark":
-        """Choose which outer exception to raise for the current pending
-        mix (01a0518b boundary d, mixed-superstep ruling): a co-pending
-        human gate (tool-call approval OR agent-node yield) always wins -
-        the classic ``YieldToWorker`` path, whose own ``snapshot_state()``
-        call already carries ``pending_tool_waits`` along, so the mixed
-        case is never lost - just deferred to the resume drain-tail's own
-        handling once the gate resolves (see ``resume_from_checkpoint``).
-        Only when NEITHER kind of human gate is pending does a
-        tool_wait-only batch raise ``ToolWaitPark`` directly. Both
-        callers of this method already guard on "at least one of the
-        three pending lists is non-empty" before calling it.
+        """Choose which outer exception to raise for the current pending mix: a co-pending human gate (tool-call
+        approval OR agent-node yield) always wins - the classic ``YieldToWorker`` path, whose own ``snapshot_state()``
+        call already carries ``pending_tool_waits`` along, so the mixed case is never lost - just deferred to the resume
+        drain-tail's own handling once the gate resolves (see ``resume_from_checkpoint``). Only when NEITHER kind of
+        human gate is pending does a tool_wait-only batch raise ``ToolWaitPark`` directly. The caller has checked that
+        at least one of the three pending lists is non-empty.
         """
         if self._pending_toolcalls or self._pending_agent_yields:
             return self._build_pending_park_yield()
         return self._build_pending_tool_wait_park()
 
-    # ---- Checkpoint payload (Phase 6 / Spec B §2.3 step 3) --------------
+    # ---- Checkpoint payload --------------
 
     def snapshot_state(self) -> dict[str, Any]:
         """Serialise the executor's mid-flight state into a JSON-compatible dict.
 
-        Used by :meth:`invoke` when a ToolCall node yields for approval —
-        the worker persists this payload onto the session's parked state,
-        and a fresh executor calls :meth:`restore_state` on the resume
-        path to reconstruct the world before draining the pending
-        ToolCalls.
+        Used by :meth:`invoke` when a ToolCall node yields for approval - the worker persists this payload onto the
+        session's parked state, and a fresh executor calls :meth:`restore_state` on the resume path to reconstruct the
+        world before draining the pending ToolCalls.
 
         Fields:
 
-        * ``context`` — :class:`GraphContext` via ``model_dump(mode="json")``.
-        * ``ready_set`` — the sorted list of node ids the outer loop was
-          about to run when the yield fired (so resume can re-enter the
-          superstep loop at the same point).
-        * ``node_states`` — per-node :class:`NodeRuntimeState`, json-dumped.
-        * ``fanout_instances`` — synthesized_id → instance dict.
-        * ``fanout_target_expected_count`` — target_id → expected count.
-        * ``instance_to_spec`` — synthesized_id →
-          ``{"fanout_node_id": ..., "spec": <FanOutSpec.model_dump>}``.
-        * ``fanout_drain_state`` — drain_key → drain_state dict.
-        * ``pending_toolcalls`` — list of pending ToolCall dicts.
+        * ``context`` - :class:`GraphContext` via ``model_dump(mode="json")``.
+        * ``ready_set`` - the sorted list of node ids the outer loop was about to run when the yield fired (so resume
+          can re-enter the superstep loop at the same point).
+        * ``node_states`` - per-node :class:`NodeRuntimeState`, json-dumped.
+        * ``fanout_instances`` - synthesized_id to instance dict.
+        * ``fanout_target_expected_count`` - target_id to expected count.
+        * ``instance_to_spec`` - synthesized_id to ``{"fanout_node_id": ..., "spec": <FanOutSpec.model_dump>}``.
+        * ``fanout_drain_state`` - drain_key to drain_state dict.
+        * ``pending_toolcalls`` - list of pending ToolCall dicts.
         * ``max_iter_routed`` - the ``on_max_iterations`` reroute already fired.
-        * ``pending_ended_reason`` / ``pending_ended_detail`` (01a0812c) —
-          a sticky, un-suppressed node failure discovered before a park,
-          so the eventual terminal outcome doesn't silently downgrade to
-          "completed" once the park resolves. ``None`` when no failure
-          has been discovered yet.
-        * ``run_id`` (X3.8): the executor's run identity at the park, so
-          the park-resume rebuild binds the ORIGINAL child's identity: the
-          resumed run's state saves stay keyed to the run that parked, and
-          a later ``invoke()`` of the same child recognises them as its
-          own run instead of starting fresh.
+        * ``pending_ended_reason`` / ``pending_ended_detail`` - a sticky, un-suppressed node failure discovered before a
+          park, so the eventual terminal outcome doesn't silently downgrade to "completed" once the park resolves.
+          ``None`` when no failure has been discovered yet.
+        * ``run_id`` - the executor's run identity at the park. The resumed run binds it, so its state saves stay keyed
+          to the run that parked and a later ``invoke()`` of the same child does not start fresh.
         """
         self._order_pending()
         ctx_payload: dict[str, Any] | None = None
@@ -299,7 +271,8 @@ class _CheckpointMixin:
             "run_id": self._run_id,
             "pending_ended_reason": self._pending_ended_reason,
             "pending_ended_detail": self._pending_ended_detail,
-            # The one-shot on_max_iterations reroute already happened: without it a landing node that parks re-trips the cap on resume (AG-H3).
+            # The one-shot on_max_iterations reroute already happened: without it a landing node that parks re-trips the
+            # cap on resume.
             "max_iter_routed": self._max_iter_routed,
             "node_states": {
                 nid: ns.model_dump(mode="json")
@@ -319,10 +292,9 @@ class _CheckpointMixin:
                     # reply (resume hook on the operator payload).
                     "tool_name": p.tool_name,
                     "resume_metadata": dict(p.resume_metadata or {}),
-                    # 01a0690a: the scoped id the paired durable TOOL_CALL
-                    # record carries -- see _PendingToolCall's docstring.
+                    # The scoped id the paired durable TOOL_CALL record carries -- see _PendingToolCall's docstring.
                     "scoped_tool_call_id": p.scoped_tool_call_id,
-                    # 01a11faa: the id of the call row the node wrote -- see _PendingToolCall's docstring.
+                    # The id of the call row the node wrote -- see _PendingToolCall's docstring.
                     "row_call_id": p.row_call_id,
                     # GR-4: when this wait ends (see _PendingToolCall).
                     "deadline": p.deadline,
@@ -350,13 +322,11 @@ class _CheckpointMixin:
                 }
                 for p in self._pending_tool_waits
             ],
-            # Denormalised per-node dispatch info for tool-call nodes ONLY:
-            # each bakes the graph node's tool_id into ``original_call``,
-            # which the channel layer can't recompute without the graph.
-            # Agent-yield dispatch entries are NOT stored here -- they are
-            # derived from ``pending_agent_yields`` at send time (see
-            # ``primer.worker.yield_runtime.merge_pending_dispatch``) so their
-            # resume_metadata lives in the blob once, not twice.
+            # Denormalised per-node dispatch info for tool-call nodes ONLY: each bakes the graph node's tool_id into
+            # ``original_call``, which the channel layer can't recompute without the graph. Agent-yield dispatch entries
+            # are NOT stored here - they are derived from ``pending_agent_yields`` at send time (see
+            # ``primer.worker.yield_runtime.merge_pending_dispatch``) so their resume_metadata lives in the blob once,
+            # not twice.
             "pending_dispatch": [
                 self._toolcall_dispatch_entry(p)
                 for p in self._pending_toolcalls
@@ -364,7 +334,7 @@ class _CheckpointMixin:
         }
 
     def _fanout_bookkeeping(self) -> dict[str, Any]:
-        """The fan-out bookkeeping as JSON: the park checkpoint carries it, and so does every ``state.json`` commit (lane K2 round 1)."""
+        """The fan-out bookkeeping as JSON: the park checkpoint carries it, and so does every ``state.json`` commit."""
         return {
             "fanout_instances": {
                 sid: {
@@ -448,12 +418,10 @@ class _CheckpointMixin:
     def _toolcall_dispatch_entry(self, p) -> dict[str, Any]:
         """Build the channel/REST dispatch entry for a pending tool-call node.
 
-        A **value-yielding** tool_call (e.g. ``system__ask_user``) carries the
-        tool's own ``tool_name`` + ``resume_metadata`` so the channel sends a
-        real ask_user prompt (not an "Approve ask_user(...)" gate) and the REST
-        ask_user endpoints can recognise + answer it. Anything else (an
-        approval gate, or a legacy park with no ``tool_name``) keeps the
-        ``_approval`` shape with the denormalised ``original_call``.
+        A **value-yielding** tool_call (e.g. ``system__ask_user``) carries the tool's own ``tool_name`` +
+        ``resume_metadata`` so the channel sends a real ask_user prompt (not an "Approve ask_user(...)" gate) and the
+        REST ask_user endpoints can recognise + answer it. Anything else keeps the ``_approval`` shape with the
+        denormalised ``original_call``.
         """
         from primer.graph._node_refs import _is_value_yield_toolcall
 
@@ -464,8 +432,7 @@ class _CheckpointMixin:
                 "tool_call_id": p.tool_call_id,
                 "resume_metadata": dict(p.resume_metadata or {}),
             }
-        # Same fan-out-instance resolution as _build_pending_park_yield
-        # above (01a05935 item 2) -- p.node_id may be "worker[2]", which a
+        # Same fan-out-instance resolution as _build_pending_park_yield above -- p.node_id may be "worker[2]", which a
         # bare graph-definition scan never matches.
         try:
             node_def = self._resolve_node_def(p.node_id)
@@ -480,13 +447,10 @@ class _CheckpointMixin:
         }
 
     def restore_state(self, payload: dict[str, Any]) -> None:
-        """Inverse of :meth:`snapshot_state` — repopulate executor attrs.
+        """Inverse of :meth:`snapshot_state` - repopulate executor attrs.
 
-        The graph topology + resolvers stay as-passed at construction
-        time; only the dynamic execution state is reconstructed. Callers
-        that mutated the topology between checkpoint + resume are on
-        their own (Spec B does not yet support graph hot-edits across
-        a pause).
+        The graph topology + resolvers stay as-passed at construction time; only the dynamic execution state is
+        reconstructed. Callers that mutated the topology between checkpoint + resume are on their own.
         """
         ctx_raw = payload.get("context")
         if ctx_raw is None:
@@ -500,13 +464,10 @@ class _CheckpointMixin:
         run_id = payload.get("run_id")
         if run_id is not None:
             self.bind_run_id(run_id)
-        # 01a0812c: absent -> None (no failure discovered yet), same
-        # degrade-gracefully policy as every other new-field-on-old-
-        # checkpoint case in this codebase - a checkpoint written before
-        # this field existed simply resumes as if nothing had failed,
-        # which is the correct behaviour for a checkpoint that predates
-        # this field's existence (it could not have discovered a failure
-        # this field didn't exist yet to record).
+        # absent -> None (no failure discovered yet), same degrade-gracefully policy as every other
+        # new-field-on-old-checkpoint case in this codebase - a checkpoint written before this field existed simply
+        # resumes as if nothing had failed, which is the correct behaviour for a checkpoint that predates this field's
+        # existence.
         self._pending_ended_reason = payload.get("pending_ended_reason")
         self._pending_ended_detail = payload.get("pending_ended_detail")
         # Absent in a checkpoint written before it was carried: not rerouted, as such a resume always read it.
@@ -534,10 +495,9 @@ class _CheckpointMixin:
                 # ``{}`` keep the approval-gate (bypass re-dispatch) path.
                 tool_name=raw.get("tool_name"),
                 resume_metadata=dict(raw.get("resume_metadata") or {}),
-                # 01a0690a: None for a checkpoint written before this field
-                # existed -- the resume write falls back to the raw id.
+                # None for a checkpoint written before this field existed -- the resume write falls back to the raw id.
                 scoped_tool_call_id=raw.get("scoped_tool_call_id"),
-                # 01a11faa: None for a checkpoint written before nodes wrote a call row -- no row to answer.
+                # None for a checkpoint written before nodes wrote a call row -- no row to answer.
                 row_call_id=raw.get("row_call_id"),
                 # GR-4: None for a checkpoint written before entries carried one (the next park stamps the cap).
                 deadline=raw.get("deadline"),
@@ -556,8 +516,9 @@ class _CheckpointMixin:
                 frames=list(raw.get("frames") or []),
                 leaf=dict(raw["leaf"]) if raw.get("leaf") is not None else None,
                 scoped_tool_call_id=raw.get("scoped_tool_call_id"),
-                # Ticket 01a15327: absent in a checkpoint written before the round was carried, or of the wrong type (a damaged checkpoint): an
-                # empty round, the parked call alone is answered. The elements are judged on resume (``ParkedRound.from_record``).
+                # Absent in a checkpoint written before the round was carried, or of the wrong type (a damaged
+                # checkpoint): an empty round, the parked call alone is answered. The elements are judged on resume
+                # (``ParkedRound.from_record``).
                 completed_results=_list_or_empty(raw.get("completed_results")),
                 remaining_calls=_list_or_empty(raw.get("remaining_calls")),
                 remaining_scoped_call_ids=_dict_or_empty(raw.get("remaining_scoped_call_ids")),
