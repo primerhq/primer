@@ -1,16 +1,11 @@
-"""H-2 deferred: a lease cut by a drain timeout or the staleness self-cancel is handed back
+"""A lease cut by a drain timeout or the staleness self-cancel is handed back
 claimable for EVERY kind, not just sessions.
 
-The pool records the cut keys in ``_hand_back_keys`` (the drain timeout, ``_cancel_stale_scopes``),
-and the session path already releases them with the hand-back outcome (``entity_noop``: the lease
-stays claimable, the entity untouched, the next claim re-runs the work as a crash leaves it). The
-other kinds released a cut with the default delete-the-lease failure: a trigger fire advanced its schedule and dropped the lease.
-Now every non-session handler takes the hand-back outcome for a
-cut it made itself, and the lease watchdog's per-check call cannot kill the watchdog.
+The pool records the cut keys in ``_hand_back_keys``, and the session path already releases them with
+the hand-back outcome. The other kinds released a cut with the default delete-the-lease failure.
+Now every non-session handler takes the hand-back outcome for a cut it made itself.
 
-Driven through the real handler, the real pool ``_release_lease`` and the real
-``InMemoryClaimEngine`` (+ the ``TriggerClaimAdapter`` for the trigger leg), with the
-kind's work seam monkeypatched to raise the cut (``CancelledError``).
+Driven through the real handler and the real pool ``_release_lease``.
 """
 
 from __future__ import annotations

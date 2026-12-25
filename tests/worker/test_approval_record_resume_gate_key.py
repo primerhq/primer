@@ -1,13 +1,11 @@
 """The resume-time audit record is keyed by the GATE that was decided, through the worker paths.
 
-The unit tests of the key (``tests/agent/test_approval_record_key.py``) and the respond route (``tests/api/test_approval_record_key.py``) pass the gate id in
-by hand; the worker tests that already existed park WITHOUT one, so they only ever saw the bare event key. These park WITH a gate id, as every park does
-since C-033 PR 1, and drive the two resume-time writers:
+These park WITH a gate id, as every park does, and drive the two resume-time writers:
 
-* the session resume (the real ``WorkerPool`` engine branch): the record carries ``<event key>@<gate id>``, and a second round of the same session that
-  repeats the provider's ``tool_call_id`` under a new gate writes its OWN row instead of colliding with the first;
-* the graph resume fallback (``write_approval_record_for_graph``): two fan-out siblings that share one raw id each get the record of the gate that was
-  decided, selected by the event key the decision fired, not the first entry with that raw id.
+* the session resume (the real ``WorkerPool`` engine branch): the record carries ``<event key>@<gate id>``,
+  and a second round that repeats the provider's ``tool_call_id`` under a new gate writes its OWN row;
+* the graph resume fallback (``write_approval_record_for_graph``): two fan-out siblings that share one raw
+  id each get the record of the gate that was decided.
 """
 
 from __future__ import annotations

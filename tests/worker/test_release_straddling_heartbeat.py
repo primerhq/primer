@@ -2,16 +2,10 @@
 
 ``_heartbeat_loop`` decides "lost" from what it SENT, then cancels the captured scope of every key the
 engine did not confirm. If the execution releases its lease while that heartbeat's round trip is
-outstanding, the engine answers "not mine" (the lease is gone, which is exactly what a release does) and
-the loop cancelled the task of an execution that had nothing left to preempt except its own TAIL:
-``_run_engine_session`` re-arms a queued wake/steer after the release (``_maybe_rearm_session``), and a
-cancel landing there leaves the steer with no lease. The window opens whenever the engine answers a
-heartbeat AFTER the release committed (on Postgres the heartbeat's UPDATE waits on the release
-transaction's row lock and returns no row at commit), and a drain, which now keeps the heartbeat running
-through the whole shutdown, makes every such turn eligible, not just one rollout's.
+outstanding, the loop cancelled the task of an execution that had nothing left to preempt.
 
 The verdict must still reach an execution that genuinely lost its lease (the second session in each
-test), and a user cancel is not part of this change.
+test).
 """
 
 from __future__ import annotations
@@ -276,18 +270,10 @@ async def test_the_handler_marks_its_scope_before_it_releases():
 def _engine_release_calls(source: str, rel: str) -> set[tuple[str, str]]:
     """``(file, enclosing function)`` of every ``.release(`` call on a claim engine in ``source``.
 
-    Syntactic, so docstrings and comments cannot trip it. The receiver counts as an engine when it is a name or
-    an attribute chain whose LAST identifier ends with ``engine`` in any case (``engine``, ``self._engine``,
-    ``claim_engine``, ``deps.claim_engine``), or a local alias assigned from one (``eng = pool._engine``, an alias
-    of an alias, a walrus, a tuple unpacked pairwise) anywhere in the same function or an enclosing one, or at
-    module level. Alias tracking ignores control flow: a name assigned an engine anywhere in the function counts
-    as one throughout it. NOT seen: an engine reached through a function call (``get_engine().release(...)``), a
-    container (``engines[kind].release(...)``), or an attribute or alias whose name does not end in ``engine``
-    (``self.eng = self._engine`` then ``self.eng.release(...)``); ``getattr(engine, "release")(...)``; a bound-method
-    alias (``rel = engine.release``); ``functools.partial(engine.release, ...)``; ``type(e).release(e, ...)``; a
-    ``for`` or ``with`` target; a comprehension or lambda parameter; a function parameter whose name does not end in
-    ``engine``; a conditional receiver (``(a if c else b).release(...)``). It can flag a receiver that only LOOKS like
-    an engine (``speech_engine.release()``; none exists today): add its ``(file, function)`` to the allow-list."""
+    Syntactic, so docstrings and comments cannot trip it. The receiver counts as an engine when it is a
+    name or attribute chain whose LAST identifier ends with ``engine``, or a local alias assigned from
+    one. It can flag a receiver that only LOOKS like an engine: add its ``(file, function)`` to the
+    allow-list."""
     import ast
 
     scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)

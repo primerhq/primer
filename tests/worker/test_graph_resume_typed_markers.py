@@ -1,22 +1,14 @@
-"""The multi-event graph drain (``resume_graph_engine``'s ``payloads_map`` branch) hands a node typed markers, once.
+"""The multi-event graph drain hands a node typed markers, once.
 
-A graph park waits on several keys, so every reply is accumulated into ``resume_event_payloads`` and the resume
-drains each entry. The timeout sweeper and the yields-cancel route publish MARKER dicts (``__yield_timeout__`` /
-``__yield_cancelled__``); the single-event path converts its one payload into :class:`YieldTimeout` /
-:class:`YieldCancelled` before any resume hook sees it, and the multi-event path has to do the same. ask_user's hook
-recognises a timeout or a cancel only by ``isinstance``, so a raw marker dict was answered as an operator reply with
-no response.
+A graph park waits on several keys, so every reply is accumulated into ``resume_event_payloads`` and
+the resume drains each entry. The timeout sweeper and the yields-cancel route publish MARKER dicts;
+the multi-event path converts them to typed markers before any resume hook sees them.
 
-Each entry also carries its own ``event_key``. A park written by an older build holds a leaf under the RAW dispatch
-key; after the leaf-key encoding (``leaf_key_for``) a resend or an echo of the same reply lands a second entry under
-the ENCODED key. The drain keeps ONE entry per ``event_key``, the one stored under the raw spelling (only older code
-writes that spelling, so it is the older entry), so the tool call is not delivered twice.
+Each entry also carries its own ``event_key``. The drain keeps ONE entry per ``event_key``, the one
+stored under the raw spelling, so the tool call is not delivered twice.
 
-Driven through the REAL ``resume_graph_engine``, the real continuation walk (``resume_graph_continuation``), the
-real re-park builder, the real agent-node hook seam and the real ``ask_user`` resume hook, over a real graph executor
-and checkpoint. The session row is written by the real claim adapter and flipped by the real durable flip. Faked:
-the agent turns (``run_agent_turn``), a tool_call node's dispatcher, the subagent's tool manager and the subagent
-turn's resume.
+Driven through the REAL ``resume_graph_engine`` and the real continuation walk, over a real graph
+executor and checkpoint.
 """
 
 from __future__ import annotations
@@ -476,7 +468,7 @@ async def test_a_value_yield_tool_call_node_gets_the_typed_marker(marker, expect
 
 _QUOTED = 'a"b'                  # a provider tool_call_id with a double quote in it
 _RAW_KEY = _QUOTED               # the dispatch key older code stored the leaf under: the event_key's tail
-_ENCODED_KEY = "a%22b"           # the same leaf under the percent-encoded key the durable flip writes (leaf_key_for, ticket 01a122cc-effa)
+_ENCODED_KEY = "a%22b"           # the same leaf under the percent-encoded key the durable flip writes (leaf_key_for)
 
 
 async def _raw_and_encoded_leaves(monkeypatch, *, raw_payload: dict, encoded_payload: dict, encoded_first: bool):

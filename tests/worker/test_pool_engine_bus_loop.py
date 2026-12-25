@@ -1,21 +1,14 @@
 """WorkerPool._engine_bus_loop: how it reacts when the claim watcher fails.
 
-The loop is only a wake hint for the claim loop (which also polls), but it is
-the one place that notices the watcher died, so it is where a dropped LISTEN
-connection must become (a) a re-subscribe and (b) an operator-visible line.
+The loop is only a wake hint for the claim loop, but it is the one place that
+notices the watcher died.
 
-* A lost LISTEN connection is EXPECTED (a Postgres restart, a failover): one
-  WARNING line naming the channel and the cause, no ERROR, no traceback.
+* A lost LISTEN connection is EXPECTED: one WARNING line, no ERROR, no traceback.
 * Anything else the watcher raises is unexpected: ERROR with the traceback.
-* The restart wait doubles while the watcher keeps failing, but a watcher that
-  stayed up is healthy again, so the NEXT drop starts from the short wait.
-  Before this was reachable by a real drop the wait only ever reset on a clean
-  generator exit, which a watcher never makes, so N spaced drops ratcheted
-  every later restart to the 30s cap.
+* The restart wait doubles while the watcher keeps failing, then resets.
 
 No database needed. ``primer.worker.pool``'s own ``asyncio.sleep`` and
-``time.monotonic`` are swapped for recorders (the module attributes only, never
-the global event loop clock).
+``time.monotonic`` are swapped for recorders.
 """
 
 from __future__ import annotations

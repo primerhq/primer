@@ -1,11 +1,11 @@
-"""A ToolCall node that parked and is resumed answers the call row it wrote (ticket 01a11faa, the resume half).
+"""A ToolCall node that parked and is resumed answers the call row it wrote.
 
-The node writes its call as a ``tool_call`` row before the tool runs (``tests/graph/test_tool_call_node_call_row.py``). When the tool parks (an approval gate, or a value-yielding tool such as ``ask_user``) the
-row stays open until the operator answers, and the resume drain must close it with a ``tool_result`` row under the SAME scoped id, whichever way the node ends: the approved tool's answer, a rejection, or the
-operator's reply for a value-yielding tool. Before this the resumed node wrote no row at all, so the call row (and, before the call row existed, a result written for nothing) never paired.
+The node writes its call as a ``tool_call`` row before the tool runs. When the tool parks the row stays
+open until the operator answers, and the resume drain must close it with a ``tool_result`` row under the
+SAME scoped id.
 
-These cases drive the real ``resume_graph_from_checkpoint`` (the worker adapter both resume coordinators call) with the drain tap writing to a recording workspace, after a live first run whose records go through the
-real ``translate_stream_event`` and whose park is stashed with ``stash_graph_scoped_ids`` the way ``dispatch.py`` does it.
+These cases drive the real ``resume_graph_from_checkpoint`` with the drain tap writing to a recording
+workspace.
 """
 
 from __future__ import annotations

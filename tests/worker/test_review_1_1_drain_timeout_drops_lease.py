@@ -1,30 +1,9 @@
-"""Review 2026-11-23 finding 1.1: a turn cut by the drain timeout DELETEs its lease.
+"""A turn cut by the drain timeout must not DELETE its lease.
 
-When ``drain_and_stop`` reaches its ``drain_timeout`` with a turn still running, it cancels the
-turn's cancel scope with ``"worker_drain_timeout"``. For a SESSION turn the CancelledError arm in
-``_run_engine_session`` (primer/worker/pool.py) re-raises WITHOUT touching the ``outcome`` variable,
-so the handler's ``finally`` releases the lease with the DEFAULT
-``ReleaseOutcome(success=False, drop_lease=True)``. The in-memory (or Postgres) engine then deletes
-the lease and the session adapter's non-park branch clears the park columns, leaving the row
-RUNNING with no lease and no park: no worker can ever claim it, and nothing re-arms it. The pool's
-own comment on the resume-failure exit names the same end state as a bug ("leaves the row RUNNING
-with no lease, forever"); the drain-timeout path reaches it for every session turn outlived by the
-drain.
-
-This test builds the real pool shape the unit tests use (``_FakeStorageProvider`` + a RUNNING
-``WorkspaceSession`` row + ``InMemoryClaimEngine`` with the real ``SessionClaimAdapter``), claims
-the session, runs its normal turn with ``run_one_session_turn`` patched to block, and calls
-``drain_and_stop`` with a tiny timeout. After the drain and the turn's unwind, the session must
-still be re-runnable: still RUNNING with a live lease a peer worker can re-claim. It must not be
-RUNNING with no lease and no park.
-
-Fixed (review 2026-11-23, 1.1; round 1): the pool's CancelledError arm recognises a cut the
-drain made from the key ``drain_and_stop`` recorded (``_hand_back_keys``), not from the message of
-whichever cancel arrives (the drain follows its cut with a plain cancel, see
-``test_review_h2_round1.py``), and hands the lease back with
-``ReleaseOutcome(success=False, entity_noop=True)`` - claimable again, row untouched - instead of
-the default ``drop_lease=True`` release that ran the session adapter's non-park branch (park
-cleared, terminal error record, RUNNING row with no lease and nothing to re-arm it).
+The CancelledError arm in ``_run_engine_session`` re-raises WITHOUT touching the ``outcome``
+variable, so the handler's ``finally`` released the lease with the default ``drop_lease=True``,
+leaving the row RUNNING with no lease. After the drain the session must still be RUNNING with a
+live lease a peer worker can re-claim.
 """
 
 from __future__ import annotations
@@ -145,7 +124,7 @@ async def test_a_resume_cut_by_the_drain_timeout_keeps_the_answer(monkeypatch):
     it was - so the next claim takes the same resumable row and resumes with the
     answer. Before the fix the default release ran the session adapter's
     non-park branch, which clears the park columns: the answer was erased before
-    any worker could resume with it (review 2026-11-23, 1.1).
+    any worker could resume with it.
     """
     sid = "sess-drain-cut-resume"
     storage = _FakeStorageProvider()
@@ -251,7 +230,7 @@ async def test_a_turn_that_finishes_during_the_drain_releases_as_before(monkeypa
     Its release takes the ordinary path - the successful outcome runs the
     adapter (turn_no bump) and the lease drops - exactly as before the fix.
     The drain-cut outcome (entity_noop, lease handed back claimable) must apply
-    only to turns the drain actually cancels (review 2026-11-23, 1.1).
+    only to turns the drain actually cancels.
     """
     sid = "sess-drain-finished"
     storage = _FakeStorageProvider()

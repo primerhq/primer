@@ -1,22 +1,9 @@
-"""Task 6, end-to-end: attribution survives the worker resume boundary.
+"""Attribution survives the worker resume boundary.
 
-Spec §8.2: a session's ``initiated_by`` is persisted at creation time and
-re-hydrated into ``ctx.identity`` whenever the worker (re-)builds the
-executor for that session -- including on resume, when the row is
-re-``get``-fetched from storage rather than reusing the in-memory object
-the create call handed back. A trigger-fired (or created-without-invoke)
-session must stay attributed to the ORIGINATING principal -- never
-silently promoted to a live/stale identity -- and a historical row with no
-``initiated_by`` fails closed to ``PrincipalRef.unattributed()`` (an
-ordinary ``user`` rank), never the system principal that clears every
-role floor (security review A-20).
-
-Mirrors the fixtures in
-``tests/workspace/test_session_factory_initiated_by.py`` (persist via the
-real ``create_session`` factory) and
-``tests/worker/test_pool.py::test_build_agent_executor_returns_turn_driver``
-(drive the worker's executor-build path with fake provider/workspace
-stubs).
+A session's ``initiated_by`` is persisted at creation time and re-hydrated into ``ctx.identity``
+whenever the worker rebuilds the executor for that session, including on resume. A trigger-fired
+session must stay attributed to the ORIGINATING principal, and a historical row with no
+``initiated_by`` fails closed to ``PrincipalRef.unattributed()``, never the system principal.
 """
 
 from __future__ import annotations

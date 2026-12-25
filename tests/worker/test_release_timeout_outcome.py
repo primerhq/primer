@@ -1,11 +1,8 @@
 """A release that times out has an UNKNOWN outcome, and one bounded probe decides it.
 
-``WorkerPool._release_lease`` bounds ``engine.release``, and the bound also covers what follows the commit (the
-post-release hook, the COMMIT's own reply). A timeout used to be treated as a failed release, so the session
-handler skipped ``_maybe_rearm_session``; when the release had in fact committed, its lease was already gone and a
-steer that landed during the turn (``turn_status == "claimable"``) was stranded with no lease. Now one
-``has_lease`` probe decides: row gone, the release committed and the handler carries on as after any release (the
-steer is re-armed); row still there, or the probe cannot tell, the lease is left to expire for a peer, as before.
+``WorkerPool._release_lease`` bounds ``engine.release``. A timeout used to be treated as a failed release, so a
+steer that landed during the turn was stranded with no lease. Now one ``has_lease`` probe decides: row gone,
+the release committed and the handler carries on; row still there, the lease is left to expire for a peer.
 
 Every test runs two sessions: ``hung`` (whose release times out) and ``steady`` (an unrelated release that returns).
 """

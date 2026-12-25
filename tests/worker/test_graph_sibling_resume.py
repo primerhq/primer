@@ -1,11 +1,9 @@
-"""A decision resumes the sibling it answers, not every sibling that shares its raw tool_call_id (console review C-033 round 2, ticket 01a11fc6-0cce).
+"""A decision resumes the sibling it answers, not every sibling that shares its raw tool_call_id.
 
-The provider's ``tool_call_id`` is not unique: two fan-out siblings of one graph superstep can both park on ``call_0``. The API edge already tells them
-apart by ``gate_id`` and publishes to the answered gate's own event key, but the worker then cut the FIRED key down to its last segment (the raw id) and
-the engine selected every pending entry that carried it: B's approval also resumed A, with B's decision. The fired event key is now threaded down
-(``replies`` -> ``resume_graph_from_checkpoint(resumed_event_key=)`` -> ``resume_from_checkpoint``), the entries are selected by it (the raw id only for
-a key-less drain, or when the fired key names no pending entry), an ``ask_user`` inside a graph node is scoped by the node as an approval is, and the
-resume-time audit record resolves the gate by the fired key.
+The provider's ``tool_call_id`` is not unique: two fan-out siblings of one graph superstep can both park on
+``call_0``. The worker cut the FIRED key down to its last segment and the engine selected every pending
+entry that carried it: B's approval also resumed A. The fired event key is now threaded down and the
+entries are selected by it.
 """
 
 from __future__ import annotations

@@ -1,14 +1,10 @@
 """A value-yielding ``tool_call`` node INSIDE an invoked child graph resumes with the operator's answer.
 
-An agent calls ``system__invoke_graph``; the child graph parks on a value-yielding ``tool_call`` node (``ask_user``, or a
-python-toolset tool). The worker resumes it through the continuation walk: ``GraphFrame.resume_leaf`` ->
-``resume_invoke_graph`` -> the child executor's ``resume_from_checkpoint``, which runs the tool's resume hook. The hook must
-get what the top-level graph resume gives it: the operator's reply (``toolcall_payload``) and the ``ResumeContext`` the
-agent-session and agent-node resumes build (the session being resumed, the provider registry's toolset resolver).
+An agent calls ``system__invoke_graph``; the child graph parks on a value-yielding ``tool_call`` node.
+The worker resumes it through the continuation walk. The hook must get the operator's reply and the
+``ResumeContext`` the agent-session and agent-node resumes build.
 
-Nothing here mocks the helper under test. ``run_invoke_graph`` parks the child and pushes the ``GraphFrame``;
-``build_invocation_services`` (the production bundle for the walk) binds the session and registry;
-``resume_continuation`` walks the frames; the child is a real ``GraphExecutor`` with only its dispatcher stubbed.
+Nothing here mocks the helper under test.
 """
 
 from __future__ import annotations

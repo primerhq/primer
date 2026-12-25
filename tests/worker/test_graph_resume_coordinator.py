@@ -1,4 +1,4 @@
-"""01a0690a piece 2 — persist_resume_tool_result_record_for_graph.
+"""persist_resume_tool_result_record_for_graph.
 
 A resumed graph yield's ``agent_tool_result`` (ask_user answer / unwound
 nested continuation) is a pure in-memory Message built purely for LLM
@@ -196,21 +196,10 @@ async def test_publishes_tick():
 
 @pytest.mark.asyncio
 async def test_seeds_writer_from_fresh_row_and_writes_last_seq_field_scoped():
-    """7a gate review (verdict R2-3) + GR-5: the other tests above pass
-    ``fresh_row=None``, so they exercise ONLY the legitimate no-fresh-row
-    fallback - reverting the writer seeding (``start_seq=session.last_seq``)
-    leaves them green too, since with ``fresh=None`` the fixed and unfixed
-    paths are byte-identical.
-
-    A FRESH row with an ADVANCED ``last_seq`` (mirroring a
-    ``_ResumeDrainTap`` that already wrote during the SAME resume chain
-    - the exact hazard the seeding fix addresses) plus a DIFFERING secondary
-    field (``status``) makes the effect observable: the written record's own
-    seq must continue from the fresh last_seq (51), not the stale
-    ``session`` parameter's (6). The row write is ONE field-scoped
-    ``advance_last_seq`` (GR-5): only ``last_seq`` moves, so the fresh row's
-    other fields (status WAITING) are never rewritten by a whole-row write
-    from the pre-append read.
+    """A FRESH row with an ADVANCED ``last_seq`` makes the effect observable:
+    the written record's own seq must continue from the fresh last_seq, not the
+    stale ``session`` parameter's. The row write is ONE field-scoped
+    ``advance_last_seq``: only ``last_seq`` moves.
     """
     ws = _FakeWorkspaceIO()
     stale_session = _make_graph_session(last_seq=5)

@@ -39,7 +39,7 @@ from tests._support.clock import utc_now as _now
 
 
 # A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing what they test rather than ownership.
+# access-control), so these tests keep testing what they test rather than ownership.
 _PLATFORM = PrincipalRef.system()
 
 
@@ -190,7 +190,7 @@ async def test_run_engine_trigger_catchup_all_replays_missed_ticks(
     We bypass the engine claim loop and drive ``_run_engine_trigger``
     directly with a synthetic lease, then assert ``fire_trigger`` was
     invoked one time per missed cron occurrence plus once for the due
-    tick, each with its own ``scheduled_for`` (ticket 01a16ddb, rulings 3
+    tick, each with its own ``scheduled_for`` (the due tick used to be replayed AND fired again,
     and 4: the due tick used to be replayed AND fired again as "now",
     with ``scheduled_for=None``). The worker's clock is pinned
     (``engine_handlers._now``) so a minute boundary cannot move the due
@@ -277,23 +277,13 @@ async def test_run_engine_trigger_catchup_all_replays_missed_ticks(
 async def test_run_engine_trigger_catchup_failed_deliveries_are_recorded_and_reported(
     fake_storage_provider, fake_provider_registry, monkeypatch,
 ):
-    """01a08bfb item 2, end to end through the real fire_trigger.
+    """A catchup='all' run replays several missed ticks and then fires the
+    current one. Every delivery fails. The handler must record the failures.
 
-    A catchup='all' run replays several missed ticks and then fires the
-    current one. Every delivery fails. Before this, fire_trigger returned
-    the failures (it never raises for them), the handler never read them,
-    ``success`` was set the moment the last call returned, and each fire
-    overwrote the trigger's last_fire_error - so nothing survived.
-
-    What is asserted, and why these are the load-bearing pieces:
-    * one trigger.delivery_failed event per failed delivery (the HISTORY
-      that answers "did that tick ever arrive");
-    * the subscription row carries latest-state last_fired_at /
-      last_fire_error (what triggers.jsx renders);
-    * the lease is released success=False with a summary. That flag alone
-      would be cosmetic - TriggerClaimAdapter advances next_fire_at
-      whatever the outcome - so it is asserted only as honest bookkeeping,
-      alongside the records that are the actual fix.
+    What is asserted:
+    * one trigger.delivery_failed event per failed delivery;
+    * the subscription row carries latest-state last_fired_at / last_fire_error;
+    * the lease is released success=False with a summary.
     """
     import primer.trigger.dispatch as _dispatch_mod
     from primer.model.trigger import SessionAppendSubConfig, Subscription

@@ -1,4 +1,4 @@
-"""A subagent continuation whose LLM stream failed reports the failure to the parent without the credential it carried (#676 review round 1, B3).
+"""A subagent continuation whose LLM stream failed reports the failure to the parent without the credential it carried.
 
 ``AgentFrame.resume`` turns a ``TurnStreamFailure`` into an error tool result for the parent turn (``primer/worker/frames.py``). The stream's message is a
 provider's own text and can quote the Authorization header it received.

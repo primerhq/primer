@@ -1,27 +1,10 @@
-"""The closing proof for 7a gate verdict item 3:
-a resumed node's OWN continuation dispatches a SECOND
-claims batch through the REAL gate - no hand-raised ToolWaitPark, no
-monkeypatched run_agent_turn.
+"""A resumed node's OWN continuation dispatches a SECOND claims batch through the REAL gate.
 
-Before item 3's fix, this was structurally impossible: no resume
-coordinator ever bound coalesce_state onto the freshly-built resume
-executor, so resolve_scoped_call was always None inside
-_resume_agent_node, and run_agent_turn's own routing gate
-(tool_calls_as_claims_enabled AND resolve_scoped_call is not None) was
-always False on resume regardless of the flag. The tw_pending/ay_pending
-except-ToolWaitPark arms in resume_from_checkpoint existed only to be
-exercised by tests that hand-bind coalesce_state or monkeypatch
-run_agent_turn directly - never by production code.
-
-This test drives a REAL two-round FakeLLM script through a REAL
-WorkspaceGraphExecutor + a REAL ToolExecutionManager (an empty toolset
-provider, so every call is claimable): round 1 parks via a genuine
-_dispatch_as_claims call (live dispatch, already working before this
-arc); round 2 - triggered by resume_graph_tool_wait resuming the SAME
-node's continuation after round 1's task goes terminal - must ALSO
-route through _dispatch_as_claims for real, re-parking with a NEW
-ToolCallTask row for the second batch, not silently falling through to
-the classic in-process path or failing the node.
+Before the fix, no resume coordinator bound coalesce_state onto the
+freshly-built resume executor, so the routing gate was always False on
+resume. This test drives a REAL two-round FakeLLM script through a REAL
+WorkspaceGraphExecutor: round 1 parks via a genuine dispatch; round 2
+must ALSO route through the real dispatch, re-parking with a NEW row.
 """
 
 from __future__ import annotations
@@ -163,15 +146,9 @@ async def test_resumed_node_dispatches_second_claims_batch_through_the_real_gate
         return ex
 
     ex = await _mk_executor()
-    # Mirrors dispatch.py's own live-turn wiring (run_one_session_turn):
-    # a fresh _CoalesceState bound post-construction (the executor exists
-    # before the coalesce_state does in production too), and every
-    # streamed event fed through translate_stream_event + the SAME
-    # shared stash+flush helper item 3 extracted - resolve_scoped_call
-    # needs BOTH scoped_call_ids (from translate_stream_event) AND
-    # tool_call_record_seq (from the stash) populated before
-    # _dispatch_as_claims ever calls it, exactly as the live turn loop
-    # guarantees via its own per-event processing.
+    # Mirrors dispatch.py's own live-turn wiring: a fresh _CoalesceState
+    # bound post-construction, and every streamed event fed through
+    # translate_stream_event + the SAME shared stash+flush helper.
     live_coalesce_state = _CoalesceState()
     ex.bind_coalesce_state(live_coalesce_state)
     live_writer = WorkspaceMessageWriter(

@@ -82,7 +82,7 @@ def _mixed_agent_yields_checkpoint(session_id: str) -> dict:
     an AGENT node's ask_user yield, BOTH in ``pending_agent_yields``,
     nothing in ``pending_toolcalls``.
 
-    01a06b82 gate-review R2: the ``pending_agent_yields`` arm of
+    The ``pending_agent_yields`` arm of
     ``enumerate_pending_gates`` (which maps its own ``event_key`` field)
     had zero test coverage -- every fixture elsewhere in this branch put
     its approval gate in ``pending_toolcalls`` instead. An agent node's
@@ -143,7 +143,7 @@ async def _records_for(storage_provider) -> list:
 
 @pytest.mark.asyncio
 async def test_resume_record_resolves_an_approval_gate_from_pending_agent_yields():
-    """01a06b82 gate-review R2: an approval gate living in
+    """An approval gate living in
     pending_agent_yields (not pending_toolcalls) must resolve correctly,
     with its own event_key and full policy metadata."""
     storage_provider = _FakeStorageProvider()
@@ -271,7 +271,7 @@ async def test_resume_record_skipped_when_tcid_is_none():
 async def test_resume_record_dedupes_against_a_respond_time_write_for_the_same_gate(
     tmp_path,
 ):
-    """01a068da's idempotency guarantee extended to the graph path: if
+    """The idempotency guarantee extended to the graph path: if
     the respond route already wrote call-1's record (the normal case --
     this resume-time write is a fallback), the resume must not add a
     second row. Uses a REAL SqliteStorageProvider: the shared
@@ -321,18 +321,11 @@ async def test_resume_record_dedupes_against_a_respond_time_write_for_the_same_g
 async def test_resume_record_warns_on_a_real_vs_real_decision_disagreement(
     tmp_path, caplog,
 ):
-    """01a07be5 gate-review-2 finding 2: warn_on_decision_mismatch is now
-    unconditional, not just for a synthesised timeout/cancel. The
-    flip-winner (whichever publish actually resumed this park) and the
-    record-winner (whichever write_approval_record call wins the
-    gate_event_key race) are independent races even for two REAL operator
-    decisions -- a respond-time writer can lose the flip but still win
-    the record race with a DIFFERENT decision than the one that actually
-    resumed the park. This resume-time write knows the TRUE resumed
-    decision (the payload it was actually called with), so a losing
-    ConflictError against a DISAGREEING real decision must be loud now,
-    not silently swallowed at DEBUG the way it would have been when the
-    check only fired for terminal synthesis.
+    """warn_on_decision_mismatch is unconditional, not just for a synthesised
+    timeout/cancel. A respond-time writer can lose the flip but still win the
+    record race with a DIFFERENT decision than the one that actually resumed
+    the park. A losing ConflictError against a DISAGREEING real decision must
+    be loud now.
     """
     import logging
 
@@ -393,7 +386,7 @@ async def test_resume_record_warns_on_a_real_vs_real_decision_disagreement(
 
 @pytest.mark.asyncio
 async def test_resume_record_resolves_a_nested_approval_leaf_with_frames_populated():
-    """01a07be5 gate-review-2 finding 1: the pending_agent_yields arm's
+    """The pending_agent_yields arm's
     resolution must be identical whether or not the entry carries a
     nested continuation frames/leaf stack -- resolve_pending_gate never
     inspects those fields, only the entry's own top-level tool_name/

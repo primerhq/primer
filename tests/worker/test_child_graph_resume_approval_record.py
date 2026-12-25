@@ -1,18 +1,11 @@
 """An agent session parked on a CHILD graph's value-yield leaf writes no approval record when it is answered.
 
-An agent calls ``system__invoke_graph``; the child graph parks on a ``tool_call`` node that yields ``ask_user`` (or on
-an agent node that yields it). The agent session's own park is labelled ``_approval``: that is the label every GRAPH park
-carries (``primer/graph/_checkpoint.py``), whatever its leaf is. ``resume_engine_session`` took the label for a real
-approval gate and wrote a ``ToolApprovalRecord`` for the reply; ``classify_approval_payload({"response": "blue"})`` is
-not "approved", so an audit record of a REJECTED approval was written for what was an operator's ``ask_user`` answer.
+The agent session's own park is labelled ``_approval``: that is the label every GRAPH park carries.
+``resume_engine_session`` took the label for a real approval gate and wrote a ``ToolApprovalRecord``
+for the reply. The decision belongs to the INNERMOST frame: when it is a ``GraphFrame``, the child
+checkpoint's entry for the node that yielded says what the leaf is.
 
-The decision belongs to the INNERMOST frame: when it is a ``GraphFrame``, the child checkpoint's entry for the node that
-yielded (``node_tcid``) says what the leaf is. A real approval gate there, a gate in a nested agent chain, and a flat
-session park still write their record exactly once.
-
-Driven through the REAL ``resume_engine_session`` and the real ``ParkedState`` round trip; the pool is a thin fake that
-records what it is asked to write, and the continuation walk itself is replaced by a delivery (its own behaviour is
-pinned in ``test_child_graph_value_yield_resume.py``).
+Driven through the REAL ``resume_engine_session`` and the real ``ParkedState`` round trip.
 """
 
 from __future__ import annotations

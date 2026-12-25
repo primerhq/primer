@@ -73,7 +73,7 @@ async def test_expired_attachment_does_not_count() -> None:
 
 
 async def test_client_tools_ignore_allow_external_tools() -> None:
-    """Spec section 3's gating split, from the client-tools side.
+    """The gating split, from the client-tools side.
 
     ``allow_external_tools`` gates ONLY API-caller externals; notifying
     client tools are gated by attachment alone. So the helper never reads

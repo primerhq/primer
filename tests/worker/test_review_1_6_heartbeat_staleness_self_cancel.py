@@ -1,24 +1,14 @@
-"""Review 2026-11-23 finding 1.6: a worker whose heartbeats keep failing stops its own turns.
+"""A worker whose heartbeats keep failing stops its own turns.
 
-``_heartbeat_loop`` used to swallow an engine-heartbeat failure with a log line
-(``heartbeat_loop iteration failed``): the in-flight leases' TTL kept running with
-nothing confirming them, and after a database outage longer than the lease TTL a
-peer reclaimed a lease and ran its turn while this worker still ran it - a duplicate
-execution the worker never learned of (it could not ask the database which leases it
-still held).
+``_heartbeat_loop`` used to swallow an engine-heartbeat failure: the in-flight leases' TTL kept
+running with nothing confirming them, and after a database outage longer than the lease TTL a peer
+reclaimed a lease and ran its turn while this worker still ran it.
 
-The fix tracks the monotonic time each in-flight lease was last CONFIRMED (stamped at
-claim, refreshed by every successful engine heartbeat) and, once a failing round trip
-leaves a key unconfirmed for ``lease_ttl - heartbeat_interval / 8`` (the arithmetic is in
-``WorkerPool.__init__``; round 1 of the fix moved the bound from ``ttl - heartbeat``),
-cancels that key's scope with the lost-lease reason. The local turn stops, and whatever the database does afterwards, the release's
-fence on claimed_by refuses a write over a lease the new owner holds: the worker never
-writes over the peer.
+The fix tracks when each in-flight lease was last CONFIRMED and, once unconfirmed long enough,
+cancels that key's scope. The local turn stops, and the release's fence refuses a write over a lease
+the new owner holds.
 
-Driven with the real pool, the real ``InMemoryClaimEngine`` (whose ``heartbeat`` is
-scripted to fail) and the real ``SessionClaimAdapter``: a resumable row carries the
-person's answer on its park, so a release that ran the adapter's non-park branch would
-erase it - the observable "wrote nothing over the new owner" assertion.
+Driven with the real pool and the real ``InMemoryClaimEngine``.
 """
 
 from __future__ import annotations
@@ -186,7 +176,7 @@ async def test_the_staleness_check_cancels_only_scopes_older_than_the_bound():
     """``_cancel_stale_scopes`` is the failure path's only act: a fresh stamp is left
     alone, a scope that already returned its lease or was cancelled is not pushed
     again, and only a stamp older than ``lease_ttl - heartbeat_interval / 8`` fires
-    (review 2026-11-23, 1.6)."""
+    """
     pool = WorkerPool(
         config=WorkerConfig(**_CONFIG),
         scheduler=InMemoryScheduler(),

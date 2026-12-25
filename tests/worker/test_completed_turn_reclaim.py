@@ -1,17 +1,11 @@
 """A session turn that COMPLETED is not run again when its release never committed.
 
-Everything a completed turn does is committed piecemeal BEFORE its release (records, status, ``last_seq``, the drain
-cursor); only ``turn_no`` and ``last_turn_at`` are written inside the release transaction
-(``SessionClaimAdapter.on_release``). When that release is abandoned at the pool's bound (or raises) it rolls back, the
-lease is left claimed until it expires, and the next claim reaches ``run_one_session_turn`` again. That re-claim must
-not call the model a second time for a turn that already answered.
+Everything a completed turn does is committed BEFORE its release; only ``turn_no`` and ``last_turn_at``
+are written inside the release transaction. When that release rolls back, the next claim must not
+call the model a second time.
 
-The worlds here run the REAL ``WorkerPool`` handler and the REAL ``run_one_session_turn`` over the in-memory claim
-engine, with a scripted executor whose every ``invoke()`` is one model call. "Rolled back" is modelled the way
-``tests/worker/test_release_timeout_outcome.py`` models a release that hung before committing: the wrapped
-``engine.release`` awaits forever WITHOUT calling the real one. The in-memory release has no transaction (it runs
-``on_release`` and then drops the lease, ``primer/claim/in_memory.py``), so never calling it is exactly the state a
-Postgres rollback leaves: the lease still claimed by the old worker and the row's ``turn_no`` not bumped.
+The worlds run the REAL ``WorkerPool`` handler and the REAL ``run_one_session_turn`` over the
+in-memory claim engine.
 """
 
 from __future__ import annotations
@@ -357,7 +351,7 @@ async def test_a_turn_that_crashed_mid_turn_is_run_again_exactly_once(world):
 
 
 # ---------------------------------------------------------------------------
-# The guard's companions (the lead's rulings, note 01a10b05 section 12)
+# The guard's companions
 # ---------------------------------------------------------------------------
 
 
@@ -877,16 +871,9 @@ _PARK = {"parked_status": "parked", "parked_event_key": "evt-approval", "parked_
 async def test_an_arming_patch_refused_on_a_row_another_process_paused_or_ended_runs_no_turn(
     world, status, turn_status,
 ):
-    """Another process pauses or ends the row just BEFORE the arming patch runs (the pause route on a WAITING row, a
-    cancel). The patch's ``status`` fence refuses it, so the row keeps the status that write gave it and is NOT left
-    ``claimable`` (without that clause the patch would arm a PAUSED or ENDED row). The claim then re-reads the row under
-    the same lock and does not run the turn, which would undo the pause or answer on an ended session: PAUSED takes
-    the no-op with the pause exit's park-preserving release, so the input waits for /resume; ENDED drops the lease as
-    the ENDED exit does, park cleared. Both heal a stale ``running`` as those exits do, both releases apply the lost
-    bump once, and both count as a no-op (the guard found the completed turn and released it without the model).
-
-    The park arrives with the competing write, not before the claim: a parked row's lease is not claimable (on either
-    engine since ticket 01a16e79), so the claim is made on the unparked row and the write it races carries the park."""
+    """Another process pauses or ends the row just BEFORE the arming patch runs. The patch's ``status`` fence refuses
+    it, so the row keeps the status that write gave it. The claim then re-reads the row under the same lock and does
+    not run the turn: PAUSED takes the no-op, ENDED drops the lease."""
     await _open_input_over_a_stale_revert(world)
     competing: dict = {"status": status, "turn_status": turn_status, **_PARK}
     if status == SessionStatus.ENDED:
@@ -964,7 +951,7 @@ async def test_the_ended_cancel_and_pause_exits_win_over_the_noop(world, flag, e
 
 
 # ---------------------------------------------------------------------------
-# The guard's first read and a gone row (the lead's ruling, task 01a11045)
+# The guard's first read and a gone row
 # ---------------------------------------------------------------------------
 
 
@@ -1027,16 +1014,8 @@ def _delete_at_the_arming_patch(world: _World, *, after_a_refusal: bool) -> list
 @pytest.mark.parametrize("turn_status", ["claimable", "idle", "running"])
 @pytest.mark.parametrize("status", [SessionStatus.PAUSED, SessionStatus.ENDED])
 async def test_a_row_paused_or_ended_at_the_guards_first_read_runs_no_turn(world, status, turn_status):
-    """Another process pauses or ends the row between the turn's top read and the guard's first fresh read. The
-    ENDED and pause exits decided from the top read, and nothing re-checks the status after the guard, so the turn used
-    to run on that row (its running flip a whole-document update over the stale snapshot) for a queued steer
-    (``claimable``: the claimable branch) or an open input (``idle``, or a stale ``running``: the has_open_turn branch).
-    The guard applies the rule of a refused arming patch: PAUSED takes the no-op with the pause exit's park-preserving
-    release (the input waits for /resume), ENDED drops the lease as the ENDED exit does (park cleared). Both heal a
-    stale ``running``, both releases apply the lost bump once, and both count as a no-op.
-
-    The park arrives with the competing write, not before the claim: a parked row's lease is not claimable (on either
-    engine since ticket 01a16e79), so the claim is made on the unparked row and the write it races carries the park."""
+    """Another process pauses or ends the row between the turn's top read and the guard's first fresh read. The guard
+    applies the rule of a refused arming patch: PAUSED takes the no-op, ENDED drops the lease."""
     await _open_input_over_a_stale_revert(world)
     competing: dict = {"status": status, "turn_status": turn_status, **_PARK}
     if status == SessionStatus.ENDED:

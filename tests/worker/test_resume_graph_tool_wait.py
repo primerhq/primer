@@ -1,18 +1,14 @@
 """``resume_graph_tool_wait`` and ``resume_graph_engine``'s per-drain
-tool_wait readiness re-check (Phase 3 stage 7a, 01a0518b boundary d) -
-direct/coordinator-level tests. The graph order tests
-(``tests/graph/test_tool_wait_graph_park.py``) exercise the EXECUTOR's
-own pending-list bookkeeping directly; these tests exercise the
-WORKER-LAYER coordinators built on top of it, which had no direct
-coverage of their own:
+tool_wait readiness re-check - direct/coordinator-level tests. The graph
+order tests exercise the EXECUTOR's own pending-list bookkeeping directly;
+these tests exercise the WORKER-LAYER coordinators built on top of it:
 
-* ``resume_graph_tool_wait`` - the pure-path coordinator (no co-pending
-  human gate): drains to completion, partially wakes on a two-batch
-  fan-out, and fails closed when nothing is actually ready.
-* ``resume_graph_engine``'s readiness re-check - the routing-gap fix:
-  a co-pending tool_wait batch that is ALREADY terminal at the moment a
-  human gate's reply is being drained must resolve in that SAME cycle,
-  not wait for an unrelated later reply.
+* ``resume_graph_tool_wait`` - the pure-path coordinator: drains to
+  completion, partially wakes on a two-batch fan-out, and fails closed when
+  nothing is actually ready.
+* ``resume_graph_engine``'s readiness re-check: a co-pending tool_wait batch
+  that is ALREADY terminal at the moment a human gate's reply is being
+  drained must resolve in that SAME cycle.
 """
 
 from __future__ import annotations
@@ -382,13 +378,9 @@ async def test_resume_graph_engine_gives_each_reply_to_the_one_that_asked(monkey
 
 
 # ===========================================================================
-# 7a gate verdict item 4: a tool_wait wake's own event_key riding in the
-# SAME resume_event_payloads accumulation dict as a human gate's real
-# reply must never reach the approval-decision machinery - it fails
-# closed to "rejected" on the malformed {"tool_wait_ready": True}
-# payload and installs a rejecting bypass override on the SHARED
-# executor, silently rejecting a genuinely approved co-pending gate
-# processed on a later loop iteration.
+# A tool_wait wake's own event_key riding in the SAME
+# resume_event_payloads accumulation dict as a human gate's real reply
+# must never reach the approval-decision machinery.
 # ===========================================================================
 
 
@@ -517,22 +509,15 @@ async def test_resume_graph_engine_tool_wait_only_wake_runs_readiness_recheck(
     remaining_ay = repark.graph_checkpoint["pending_agent_yields"]
     assert [ay["node_id"] for ay in remaining_ay] == ["B"]
     assert repark.graph_checkpoint.get("pending_tool_waits") in (None, [])
-    # `replies` was emptied by the tool_wait filter, so the engine ran its "no human reply yet" path (`wake_only`): nothing a
-    # human decided arrived, so NO reply machinery runs (no agent answer is computed, no approval record is written) and no
-    # human-gate entry is selected. Without the filter the tool_wait wake itself (a reply for the node id "A") would reach the
-    # node loop instead and the wake-only path would never run. (It used to deliver a sentinel tool_call_id that matched no
-    # pending gate; an id is not a safe way to say "no entry", see test_graph_toolcall_inner_gate_round3.py.)
+    # `replies` was emptied by the tool_wait filter, so the engine ran its "no human reply yet" path (`wake_only`):
+    # NO reply machinery runs and no human-gate entry is selected.
     assert pool.agent_tool_result_tcids == []
     assert pool.approval_record_event_keys == []
 
 
 # ===========================================================================
-# 7a gate verdict item C: persist_resume_tool_result_records must seed its
-# writer from a FRESH storage read of last_seq, not the (possibly stale)
-# session parameter threaded down the call chain - a prior resume-drain
-# tap (_ResumeDrainTap, graph_resume.py) may already have advanced
-# last_seq in storage by the time this runs, for both resume_graph_
-# tool_wait and resume_graph_engine's own readiness re-check integration.
+# persist_resume_tool_result_records must seed its writer from a FRESH
+# storage read of last_seq, not the (possibly stale) session parameter.
 # ===========================================================================
 
 

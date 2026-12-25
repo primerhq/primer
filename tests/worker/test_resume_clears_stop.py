@@ -1,14 +1,10 @@
 """A Stop does not outlive the park it was pressed against.
 
-A reviewer reproduced the harm: Stop while parked on an approval, approve hours later, the approved
-tool RUNS, then the continuation is killed before its first token (the leftover flag is honoured by the
-first poll of the turn that runs after the resume). A later explicit human action wins over an earlier
-Stop, so resuming a park clears ``interrupt_requested``.
+A later explicit human action wins over an earlier Stop, so resuming a park clears ``interrupt_requested``.
 
 The clear sits at the single place the pool turns a resumable park into a resume, BEFORE a handler is
-selected, so it covers an approval or an answer on an agent or a graph session. The /interrupt route refuses
-such a Stop, so the flag can only be on the row through a race with the park itself. A round of tool jobs is
-the exception: a Stop is taken there, the flag stays, and the round is ended instead of resumed.
+selected. A round of tool jobs is the exception: a Stop is taken there, the flag stays, and the round is
+ended instead of resumed.
 """
 
 from __future__ import annotations

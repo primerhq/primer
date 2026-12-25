@@ -1,29 +1,13 @@
-"""Reproductions of two release-rollback bugs (tickets 01a10b54-3212 and 01a10b54-425b). Both are fixed.
+"""Reproductions of two release-rollback bugs, both fixed.
 
-A claim release runs in ONE transaction (``SessionClaimAdapter.on_release``); when it is abandoned at the pool's bound (or
-raises) it rolls back, the lease stays claimed until it expires, and the next claim reaches the pool again. The existing
-pin for a COMPLETED turn is ``test_completed_turn_reclaim.py`` (a marker written before the release). Two other release
-shapes had no such guard, and each is reproduced here as it happened before its fix:
-
-* a PARK release (3212, FIXED): the park's records are durable but the park COLUMNS exist only inside the release
-  transaction, so the re-claim ran a fresh turn over a log that ends in a dangling ``yielded`` record: the model was
-  called again at the same ``turn_no`` and the question the operator was asked was never waited for. Flag ON, a
-  ``tool_wait`` park was worse: the park arm had already advanced ``last_seq`` before returning its outcome, so the re-run
-  computed different record seqs and the strict ``ToolCallTask`` create raised ``TurnInvariantError``: the session ended
-  FAILED. The park arms now stash the park on the row (``pending_park``) before the release and a claim that finds a
-  stash for its own turn applies it instead of running the turn; ``test_park_stash.py`` pins the rest of the contract.
-* a RESUME release (425b, FIXED): the resume handlers do their effects (inject the reply, append records, run an approved
-  tool) and clear the park in the release, so a rollback left ``parked_status="resumable"`` and the re-claim took the resume
-  branch again: the handler ran twice. The continue path now records the park it applied (``resumed_park_at``) and the
-  pool's resume branch skips the handler for a row whose marker names its park; the behaviour test below is a plain test
-  and ``test_resume_applied_marker.py`` pins the rest of the contract.
-
-Each reproduction has two tests. The SCENARIO test is a plain test: it pins that the release really was abandoned and what
-the world looks like before the re-claim, so a broken harness cannot hide behind an expected failure. The BEHAVIOUR test
-asserts what SHOULD happen and, while a bug is open, is a strict xfail restricted to ``AssertionError``: it fails today (that is
-the bug), and the fix that makes it pass must delete the marker (strict means an unexpected pass is an error). Both bugs are
-fixed, so both behaviour tests are plain tests now; the file stays as the scenario record. Design direction accepted by the lead
-on 2026-10-06.
+A claim release runs in ONE transaction; when abandoned at the pool's bound it rolls back, the lease
+stays claimed until it expires, and the next claim reaches the pool again. Two release shapes had no
+guard: a PARK release (the park COLUMNS exist only inside the release transaction, so a re-claim ran a
+fresh turn over a dangling ``yielded`` record) and a RESUME release (the handler's effects committed
+but the park-clear rolled back, so the re-claim took the resume branch again and the handler ran
+twice). Each reproduction pins the scenario (the release really was abandoned) and the behaviour
+(what SHOULD happen after the re-claim). Both behaviour tests are now plain tests; the file stays as
+the scenario record.
 """
 
 from __future__ import annotations

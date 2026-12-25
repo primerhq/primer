@@ -1,5 +1,4 @@
-"""``resolve_ready_graph_tool_waits`` (Phase 3 stage 7a, 01a0518b boundary
-d) - the shared per-node readiness check that closes a real routing gap:
+"""``resolve_ready_graph_tool_waits`` - the shared per-node readiness check that closes a real routing gap:
 ``resume_graph_engine`` (the classic human-gate graph resume) previously
 never checked tool_wait readiness at all, so a co-pending batch that went
 terminal WHILE a human gate was still unanswered would sit silently

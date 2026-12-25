@@ -1,5 +1,4 @@
-"""``_ResumeDrainTap`` direct unit tests (Phase 3 stage 7a, 01a0518b,
-7a gate verdict item 3, condition c - the blast-radius guard).
+"""``_ResumeDrainTap`` direct unit tests - the blast-radius guard.
 
 ``_ResumeDrainTap`` is SHARED infrastructure: it backs the classic
 ToolCall-approval graph resume (``resume_graph_engine``), not just the

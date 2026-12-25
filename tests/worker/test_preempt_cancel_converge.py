@@ -1,33 +1,15 @@
 """Preempt-cancel convergence on the normal-turn engine path.
 
-When a REST cancel races an in-flight NORMAL agent turn, two outcomes
-race in the worker:
+When a REST cancel races an in-flight turn, the heartbeat loop may
+HARD-cancel the turn task with ``CancelledError``. That used to propagate
+straight out of ``_run_engine_session``, leaving the session row stuck
+RUNNING forever.
 
-  (a) GOOD: the running turn's stream observes the cancel event between
-      LLM calls and ends gracefully (dispatch.py). A fast LLM wins this.
-  (b) BAD: the heartbeat loop sees the lease lost and calls
-      ``scope.cancel("preempted")`` (pool._heartbeat_loop), HARD-cancelling
-      the turn task with ``asyncio.CancelledError``. A slow LLM (turn
-      blocked in a long completion) hits this first.
+``_run_engine_session`` now catches the CancelledError, re-reads the row,
+and ONLY when ``cancel_requested`` is True converges the session to
+ENDED/cancelled. A genuine lease STEAL is left untouched.
 
-On the BAD path the CancelledError used to propagate straight out of
-``_run_engine_session`` (it is a BaseException, not caught by
-``except Exception``), through ``_run_engine`` which only logged
-"cancelled (preempted)" -- the session row was never transitioned to a
-terminal state and stayed stuck RUNNING forever.
-
-``_run_engine_session`` now catches the CancelledError on the normal-turn
-path, re-reads the fresh row, and -- ONLY when ``cancel_requested`` is
-True -- converges the session to ENDED/cancelled (then re-raises). A
-genuine lease STEAL (``cancel_requested`` False) is left untouched so the
-owning worker drives it to terminal; ending it here would corrupt the
-multi-worker handoff.
-
-These two tests pin both halves deterministically WITHOUT a real LLM: a
-patched ``run_one_session_turn`` blocks on an event that never fires, the
-turn task is cancelled the same way the heartbeat preempt does, and we
-assert convergence (cancel_requested=True) vs no-op (cancel_requested
-=False).
+These two tests pin both halves without a real LLM.
 """
 
 from __future__ import annotations

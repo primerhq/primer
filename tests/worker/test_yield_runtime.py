@@ -319,27 +319,15 @@ class TestPublisherHelpers:
 
 
 class TestClassifyApprovalPayload:
-    """01a07be5 gate-review-2 finding 3: classify_approval_payload must
-    recognise the RAW __yield_timeout__/__yield_cancelled__ marker dict
-    shape, not just the already-classified YieldTimeout/YieldCancelled
-    instances classify_resume_payload builds for the single-event resume
-    path. The multi-event graph drain (resume_graph_engine's
-    payloads_map branch) replays resume_event_payloads entries as plain
-    JSON dicts, never converting them to typed instances first -- before
-    this fix, a genuine multi-event timeout/cancel classified here as
-    "malformed approval payload (missing decision)", landing the wrong
-    reason in the durable audit record.
+    """classify_approval_payload must recognise the RAW marker dict shape.
 
-    01a08be8: added a third field, `kind`, alongside the existing
-    (decision, reason) pair - additive by construction (a NamedTuple, so
-    ``result == (decision, reason, kind)`` still reads naturally) rather
-    than changing what `decision`/`reason` mean for any input. `kind`
-    distinguishes WHY a rejection happened (an explicit human "no", an
-    approval timeout, or a cancellation) - the exact distinction this
-    function already computed internally and discarded before this
-    change, folding all three into `decision="rejected"` with only the
-    free-text `reason` string (a different spelling each time: "timed-
-    out", "cancelled", or the caller-supplied text) to tell them apart.
+    The multi-event graph drain replays entries as plain JSON dicts, never
+    converting them to typed instances first. Before this fix, a genuine
+    multi-event timeout/cancel was classified as "malformed approval
+    payload", landing the wrong reason in the durable audit record.
+
+    A third field, `kind`, distinguishes WHY a rejection happened (an
+    explicit human "no", an approval timeout, or a cancellation).
     """
 
     def test_typed_yield_timeout_instance(self):

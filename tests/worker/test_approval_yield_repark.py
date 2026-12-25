@@ -1,26 +1,14 @@
 """Two-phase park: an approval gate on a *yielding* agent-session tool.
 
-When an approval gate sits on a yielding tool the park is two-phase:
+Phase 1: the session parks for the approval decision. Phase 2: once
+APPROVED, ``_resume_tool_approval`` re-dispatches the real tool; a yielding
+tool raises :class:`YieldToWorker` a second time, and the resume must RE-PARK
+on the tool's real event key, not synthesise an error tool_result.
 
-* Phase 1 - the session parks for the operator's approval decision
-  (``tool_name='_approval'``).
-* Phase 2 - once APPROVED, ``_resume_tool_approval`` re-dispatches the
-  real tool with ``bypass_approval=True``; if that tool is a yielding
-  tool it raises :class:`YieldToWorker` a second time. The resume path
-  must RE-PARK on the tool's real event key (not synthesise a fail-closed
-  error tool_result), and resume to completion when the real event fires.
-
-A REJECT still short-circuits to a clean error tool_result (the tool
-never runs) - the existing fail-closed behaviour.
-
-The same two phases hold when the gate was raised by ``system__call_tool`` on
-the tool it was asked to run: the approved re-run runs that tool as
-the resumed run, and a tool that pauses (``ask_user``) re-parks the session
-under the ``call_tool`` call's id, so the answer lands on that call.
+A REJECT still short-circuits to a clean error tool_result.
 
 Driven end-to-end through ``WorkerPool._run_engine_session`` with a real
-InMemoryClaimEngine + SessionClaimAdapter so the on_release park-column
-book-keeping is exercised, mirroring tests/worker/test_engine_session_resume.py.
+InMemoryClaimEngine + SessionClaimAdapter.
 """
 
 from __future__ import annotations
@@ -264,7 +252,7 @@ async def test_approved_yielding_tool_reparks_then_resumes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_repark_carries_scoped_tool_call_id_through_phase_2(monkeypatch):
-    """Phase 2 re-dispatches the SAME tool call directly
+    """The second phase re-dispatches the SAME tool call directly
     (bypass_approval=True), outside the LLM-streaming pipeline that
     mints scoped ids at ToolCallStart - there is no new one to look up
     for the fresh yield, so repark_resumed_yield_outcome must carry the
@@ -335,7 +323,7 @@ async def test_repark_carries_scoped_tool_call_id_through_phase_2(monkeypatch):
     # not None and not something re-derived.
     assert row.parked_state["scoped_tool_call_id"] == scoped_id
 
-    # ---- Phase 2 resume: the real (timer) event fires -> resume to done. ----
+    # ---- The second phase: the real (timer) event fires -> resume to done. ----
     # Re-stamp the row as resumable carrying the real event payload, mirroring
     # what the listener leaves behind when the timer wakes the park.
     new_blob = dict(row.parked_state)
@@ -432,8 +420,8 @@ async def test_rejected_yielding_tool_short_circuits_clean_error(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_on_the_call_tool_call(monkeypatch):
-    """The whole round trip, through the real pieces: a USER-role run asks ``system__call_tool`` for the gated ``ask_user``; the gate parks (phase 1, written by the real handler); the
-    approval runs the inner tool as the resumed run, which pauses the turn for the user's answer, and the session re-parks on that question (phase 2, under the ``call_tool`` call's
+    """The whole round trip, through the real pieces: a USER-role run asks ``system__call_tool`` for the gated ``ask_user``; the gate parks (the first phase, written by the real handler); the
+    approval runs the inner tool as the resumed run, which pauses the turn for the user's answer, and the session re-parks on that question (the second phase, under the ``call_tool`` call's
     id, naming ``ask_user``); the answer is then delivered to the ``call_tool`` call. Before pivot P1 the approved re-run had no context, so ``ask_user`` could not even start."""
     sid = "sess-call-tool-ask"
     tool_call_id = "tc-call-tool"              # the id of the model's system__call_tool call

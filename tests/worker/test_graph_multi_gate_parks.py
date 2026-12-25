@@ -1,13 +1,11 @@
-"""A graph parked on several approval gates, answered in every order, through the real worker (GR-3, Task 103).
+"""A graph parked on several approval gates, answered in every order, through the real worker.
 
-The graph is ``begin -> a -> enda`` and ``begin -> b -> endb``: two ToolCall nodes whose first dispatch parks at an approval gate and whose
-approved re-dispatch runs the tool. The session row lives in storage, the replies land through the real durable flip, and each resume runs
-through ``WorkerPool._run_engine_session`` with the real session claim adapter on an in-memory claim engine.
+The graph is ``begin -> a -> enda`` and ``begin -> b -> endb``: two ToolCall nodes whose first dispatch
+parks at an approval gate. The session row lives in storage, the replies land through the real durable
+flip, and each resume runs through ``WorkerPool._run_engine_session``.
 
-Characterization (passes on the code before Task 103 and after it): answers given in order, out of order, or both before the worker claims the
-row; a re-park with no reply during the resume writes the park columns it always wrote and leaves no lease.
-
-GR-3: an approval accepted while the worker is still resuming an earlier one must survive the re-park and run on the next claim.
+An approval accepted while the worker is still resuming an earlier one must survive the re-park and run
+on the next claim.
 """
 
 from __future__ import annotations

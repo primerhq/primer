@@ -1,5 +1,4 @@
-"""``repark_graph_outcome`` / ``_repark_graph_tool_wait_outcome`` (Phase 3
-stage 7a, 01a0518b boundary d) - direct unit tests for the ToolWaitPark-
+"""``repark_graph_outcome`` / ``_repark_graph_tool_wait_outcome`` - direct unit tests for the ToolWaitPark-
 shaped repark builder. Exercised end-to-end by the graph order tests,
 but its own output shape (per-node wake keys, node_tool_call_seq
 threading, notifying-result inclusion) had no direct test pinning it.

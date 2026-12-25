@@ -1,4 +1,4 @@
-"""Focused coverage for the built TOOL_CALL claim executor (BPF wave 1).
+"""Focused coverage for the built TOOL_CALL claim executor.
 
 These tests prove the standalone non-gated agent path: the pool claims a task,
 runs it through the owning session's tool surface, records its terminal state,

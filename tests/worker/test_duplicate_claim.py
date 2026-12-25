@@ -1,17 +1,11 @@
 """A same-worker duplicate claim of an in-flight lease dispatches nothing.
 
-``claim_due`` re-claims any lease whose ``expires_at`` has passed, INCLUDING this worker's
-own claim. When a worker's heartbeat stalls past the lease TTL while a turn is still running,
-its own claim loop therefore claims the SAME ``(kind, id)`` again. ``worker_id`` is minted per
-pool start, so the duplicate can only ever land inside the pool that is still running the
-first execution (the handler releases before ``_run_engine``'s ``finally`` discards the key).
+``claim_due`` re-claims any lease whose ``expires_at`` has passed, INCLUDING this worker's own
+claim. When a worker's heartbeat stalls past the lease TTL while a turn is still running, its own
+claim loop claims the SAME ``(kind, id)`` again.
 
-The pool must leave that duplicate alone while the executor owns the slot: no second executor,
-no replaced cancel scope, no release, no requeue. The re-claim already re-stamped the very row
-the in-flight execution's heartbeat keeps alive, so the first execution carries on, is confirmed
-by its next heartbeat, and its own release (which carries the OLD ``claimed_at``) reaches
-``on_release``. A SESSION duplicate is handed back only after that slot closes; for the expired
-old lease exercised here, the handler has already deleted the row and the hand-back is a no-op.
+The pool must leave that duplicate alone while the executor owns the slot: no second executor, no
+replaced cancel scope, no release, no requeue.
 
 Every test uses two keys: one duplicate-claimed, one untouched and asserted unaffected.
 """

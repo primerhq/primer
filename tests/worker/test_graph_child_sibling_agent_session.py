@@ -1,14 +1,11 @@
-"""An AGENT session parked on a child graph with two sibling gates resumes the sibling that was ANSWERED, not the child's primary (console review C-033, #683 review round 2, B1; ticket 01a11fc6-0cce).
+"""An AGENT session parked on a child graph with two sibling gates resumes the sibling that was ANSWERED, not the child's primary.
 
-An agent session that invoked a child graph (``system__invoke_graph``) parks on the child's PRIMARY projection (``parked_state['yielded']`` is the child's first
-pending entry), with a ``GraphFrame`` on the frame stack and every pending key in ``parked_event_keys``. The pending list, the respond routes and the channel
-prompts offer EVERY sibling, so a reply naming B's gate flips the row on B's own key and stamps ``resume_event_key`` / ``resume_event_payload`` with B's. The
-resume used to key the child's resume on the leaf, A, so B's approval ran A's gated call (A's approvers were never asked), B's ask_user answer reached A, and
-the resume-time audit record named A. The FIRED key from the row now rides ``resume_continuation(fired_key=)`` -> ``GraphFrame.resume_leaf(fired_key=)`` and
-selects the entry that was answered: its tool_call_id, the approval-gate check and the record all come from that entry.
+An agent session that invoked a child graph parks on the child's PRIMARY projection. The resume used
+to key the child's resume on the leaf, A, so B's approval ran A's gated call. The FIRED key from the
+row now selects the entry that was answered.
 
-The shape is the one production parks: the REAL ``run_invoke_graph`` produces the park, the REAL ``resume_engine_session`` and continuation walk resume it,
-over a real child executor.
+The shape is the one production parks: the REAL ``run_invoke_graph`` produces the park, the REAL
+``resume_engine_session`` and continuation walk resume it.
 """
 
 from __future__ import annotations

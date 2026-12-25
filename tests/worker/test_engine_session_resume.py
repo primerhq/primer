@@ -1,25 +1,13 @@
-"""Task 4.1 - resume parked sessions on the engine dispatch path.
+"""Resume parked sessions on the engine dispatch path.
 
 ``WorkerPool._run_engine_session`` loads the session row before
 dispatching and, when ``parked_status == 'resumable'``, runs the
-engine-native resume branch instead of a normal turn. This branch
-(``_resume_engine_session`` / ``_resume_graph_engine`` / ``_end_session``)
-returns a :class:`ReleaseOutcome` rather than touching the scheduler:
+engine-native resume branch instead of a normal turn. This branch returns a
+:class:`ReleaseOutcome`: agent success keeps the lease so the continuation
+turn runs on the next claim; fail-closed writes ENDED and drops the lease.
 
-  * agent success  -> ReleaseOutcome(success=True, drop_lease=False):
-    the SessionClaimAdapter.on_release clears the park columns + bumps
-    turn_no, and the lease is kept so the continuation LLM turn runs on
-    the next claim.
-  * fail-closed     -> ENDED status written directly to the row +
-    ReleaseOutcome(success=True, drop_lease=True): the lease is dropped
-    so the ended session is not re-claimed.
-
-These tests drive ``_run_engine_session`` through a real
-InMemoryClaimEngine wired with the real SessionClaimAdapter (so the
-on_release park-clear / turn-bump book-keeping is exercised), the real
-fake storage provider, and a recording fake agent executor. The real
-``ask_user`` resume hook is used (imported below for its
-register_resume_hook side-effect).
+These tests drive ``_run_engine_session`` through a real InMemoryClaimEngine
+wired with the real SessionClaimAdapter and a recording fake agent executor.
 """
 
 from __future__ import annotations
@@ -343,7 +331,7 @@ async def test_resume_agent_persists_modern_tool_result_record(monkeypatch):
     # The modern TOOL_RESULT record was ALSO appended, shaped to match
     # what primer.session.timeline actually keys its TOOL_CALL pairing
     # off of (call_id - abandon_session_gate was fixed to the same
-    # shape in 01a05350).
+    # shape).
     assert len(fake_ws.lines) == 1
     written_sid, blob = fake_ws.lines[0]
     assert written_sid == sid
@@ -434,7 +422,7 @@ async def test_resume_agent_modern_tool_result_uses_scoped_id_when_present(
 
 @pytest.mark.asyncio
 async def test_resume_agent_modern_tool_result_publishes_tick(monkeypatch):
-    """01a068ea-dc95 (sibling finding): a durable-but-unticked write is
+    """A durable-but-unticked write is
     invisible to a live client until its next poll. The resume branch's
     modern-record append must publish session:{sid}:tick, same as every
     other durable append in this codebase."""

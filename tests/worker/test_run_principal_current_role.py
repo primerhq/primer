@@ -1,13 +1,12 @@
-"""A run of a session is ranked by its creator's CURRENT role, capped by the recorded one (lead ruling 2 of the G7 fixes, audit G7-06 and G6-6).
+"""A run of a session is ranked by its creator's CURRENT role, capped by the recorded one.
 
-Every turn and every resume used to rank by ``WorkspaceSession.initiated_by`` as it was recorded when the session was created. Nothing refreshed it, so a
-demoted admin's session kept running admin tools, an admin-tool call parked on an approval re-ran as admin when it was approved after the demotion, and
-a disabled user's or a revoked token's session ran on. ``resolve_run_principal`` (``primer/worker/executor_builders.py``) is now the single place a
-run's rank is computed: the creator's role today, never above the recorded one (a promotion does not raise an old session), and a run whose creator
-is deleted, disabled or revoked is refused outright, not run at a lower rank.
+Every turn and every resume used to rank by ``WorkspaceSession.initiated_by`` as it was recorded when
+the session was created. Nothing refreshed it, so a demoted admin's session kept running admin tools.
 
-The resume tests drive the real ``WorkerPool`` resume branch with the real ``build_agent_executor`` and the real ``ToolExecutionManager``; only the
-model, the workspace and the injection of the resumed reply are stand-ins.
+``resolve_run_principal`` (``primer/worker/executor_builders.py``) is now the single place a run's rank
+is computed: the creator's role today, never above the recorded one.
+
+The resume tests drive the real ``WorkerPool`` resume branch with the real ``build_agent_executor``.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
-"""``EngineFakePool._graph_agent_tool_result`` answers the way the real lookup does (ticket 01a125a1, follow-up of #701 round 4, N4).
+"""``EngineFakePool._graph_agent_tool_result`` answers the way the real lookup does.
 
-The shared fake answered EVERY tool_call_id with an ask_user answer, so an approval-gated ToolCall node (which the real pool answers with ``None``, because its decision is applied by the
-coordinator's bypass dispatch) was resumed with a reply it never gets in production, and one test (``_ApprovalPool``) had to override the fake to get the real shape back. The fake now mirrors
-``graph_resume_coordinator.graph_agent_tool_result``: ``None`` when the checkpoint has no pending agent yield for the fired tool_call_id / event key, or when it is an approval; an answer only for a
-hook-backed yield. Each case is checked against the real function too, so the two cannot drift apart again.
+The shared fake answered EVERY tool_call_id with an ask_user answer, so an approval-gated ToolCall node was
+resumed with a reply it never gets in production. The fake now mirrors
+``graph_resume_coordinator.graph_agent_tool_result``: ``None`` when the checkpoint has no pending agent yield
+for the fired tool_call_id / event key, or when it is an approval; an answer only for a hook-backed yield.
 """
 
 from __future__ import annotations
