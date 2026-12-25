@@ -23,9 +23,9 @@ from tests._support.session_rows import (
 )
 from tests._support.workspace_rows import created
 
-# The sessions of the first workspace, in the order they are made.
-FIRST = ("a1", "cancelled", "b1", "child", "grandchild", "g1", "h1")
-OTHER = ("far_cancelled", "far_b", "far_g")
+# The sessions of the first workspace, in the order they are made. The server makes the ``main`` one with the workspace.
+FIRST = ("main", "a1", "cancelled", "b1", "child", "grandchild", "g1", "h1")
+OTHER = ("far_main", "far_cancelled", "far_b", "far_g")
 CANCELLED = ("cancelled", "far_cancelled")
 
 
@@ -73,6 +73,7 @@ def _seed(client: httpx.Client, ids: dict[str, str]) -> str:
 def _expected_rows(ids: dict[str, str]) -> dict[str, tuple]:
     """What :func:`_seen` must report for each key."""
     targets = {key: ("agent", ids["a"]) for key in (*FIRST, *OTHER)}
+    targets |= {key: ("agent", "primer") for key in ("main", "far_main")}
     targets |= {key: ("agent", ids["b"]) for key in ("b1", "far_b")}
     targets |= {key: ("graph", ids["g"]) for key in ("g1", "far_g")}
     targets |= {"h1": ("graph", ids["h"])}
@@ -97,6 +98,9 @@ def world(shared_client: httpx.Client, tmp_path_factory: pytest.TempPathFactory)
                 body = {"template_id": env.template_id}
                 ids[key] = created(client.post("/v1/workspaces", json=body))["id"]
                 workspaces.append(ids[key])
+            for key, workspace in (("main", "ws"), ("far_main", "other")):
+                (row,) = client.get("/v1/sessions", params={"workspace_id": ids[workspace]}).json()["items"]
+                ids[key] = row["id"]
             a1_created_at = _seed(client, ids)
             assert client.delete(f"/v1/workspaces/{ids['gone']}").status_code == 204
             yield World(MappingProxyType(ids), MappingProxyType(_expected_rows(ids)), a1_created_at)
@@ -161,7 +165,8 @@ def _first(*extra: tuple[str, str, Any]) -> Predicate:
 @pytest.mark.parametrize("predicate, expected", [
     pytest.param(_first(), FIRST, id="one-workspace"),
     pytest.param(
-        _first(("=", "binding.kind", "agent")), ("a1", "cancelled", "b1", "child", "grandchild"), id="agent-bound",
+        _first(("=", "binding.kind", "agent")), ("main", "a1", "cancelled", "b1", "child", "grandchild"),
+        id="agent-bound",
     ),
     pytest.param(_first(("=", "binding.kind", "graph")), ("g1", "h1"), id="graph-bound"),
     pytest.param(
@@ -177,8 +182,8 @@ def _first(*extra: tuple[str, str, Any]) -> Predicate:
     pytest.param(_first(("=", "turn_no", 0)), FIRST, id="turn-zero"),
     pytest.param(lambda w: eq("turn_no", 9223372036854775807), (), id="turn-int64-max"),
     pytest.param(_first(("=", "cancel_requested", False)), FIRST, id="cancel-not-requested"),
-    pytest.param(lambda w: _first((">", "created_at", w.a1_created_at))(w), FIRST[1:], id="created-after-the-first"),
-    pytest.param(lambda w: _first((">=", "created_at", w.a1_created_at))(w), FIRST, id="created-from-the-first"),
+    pytest.param(lambda w: _first((">", "created_at", w.a1_created_at))(w), FIRST[2:], id="created-after-a1"),
+    pytest.param(lambda w: _first((">=", "created_at", w.a1_created_at))(w), FIRST[1:], id="created-from-a1-on"),
     pytest.param(lambda w: eq("workspace_id", w.names["gone"]), (), id="a-deleted-workspace"),
 ])
 async def test_find_returns_the_matching_sessions(
@@ -256,11 +261,12 @@ async def test_order_by_a_number_keeps_every_session(client: httpx.AsyncClient, 
     pytest.param(_first(), None, FIRST, id="one-workspace"),
     pytest.param(
         lambda w: all_of(eq("status", "created"), compare("in", "workspace_id", [w.names["ws"], w.names["other"]])),
-        None, ("a1", "b1", "child", "grandchild", "g1", "h1", "far_b", "far_g"), id="status-in-two-workspaces",
+        None, ("main", "a1", "b1", "child", "grandchild", "g1", "h1", "far_main", "far_b", "far_g"),
+        id="status-in-two-workspaces",
     ),
     pytest.param(
         _first(("=", "binding.kind", "agent")), [{"field": "created_at", "direction": "desc"}],
-        ("grandchild", "child", "b1", "cancelled", "a1"), id="newest-first",
+        ("grandchild", "child", "b1", "cancelled", "a1", "main"), id="newest-first",
     ),
 ])
 async def test_a_cursor_walk_returns_each_session_once(
