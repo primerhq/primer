@@ -30,6 +30,7 @@ from primer.model.workspace import (
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
 )
+from tests.conftest import _eval_predicate
 
 
 # ===========================================================================
@@ -91,7 +92,9 @@ class _Storage:
         )
 
     async def find(self, predicate, page, *, order_by=None):
-        return await self.list(page, order_by=order_by)
+        matching = _Storage()
+        matching._data = {k: e for k, e in self._data.items() if _eval_predicate(e, predicate)}
+        return await matching.list(page, order_by=order_by)
 
 
 class _SP:
