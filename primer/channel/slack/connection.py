@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class _Conn:
-    """The AsyncApp (``app``: its handlers and its web client) and its Socket Mode handler, None when posting only (W7)."""
+    """The AsyncApp (``app``: its handlers and its web client) and its Socket Mode handler, None when posting only."""
 
     def __init__(self, app: Any, handler: Any) -> None:
         self.app = app
@@ -69,7 +69,7 @@ def _build_app_and_handler(cfg: SlackChannelProviderConfig) -> Any:
 
 
 def _build_outbound_app(cfg: SlackChannelProviderConfig) -> Any:
-    """The AsyncApp alone, for posting: no Socket Mode handler, so this process receives no events (W7)."""
+    """The AsyncApp alone, for posting: no Socket Mode handler, so this process receives no events."""
     return _Conn(_build_app(cfg), None)
 
 
@@ -88,7 +88,7 @@ class _SlackConnectionRegistry:
         self._entries: dict[str, _Entry] = {}
         self._lock = asyncio.Lock()
         #: Called with the provider id once its connection is closed: the factory then forgets it installed handlers on it, so a
-        #: reopened connection gets them again (W8).
+        #: reopened connection gets them again.
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:

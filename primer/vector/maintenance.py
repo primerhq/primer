@@ -1,4 +1,4 @@
-"""The leader-run task that drives ``VectorStoreProvider.maintain_indexes`` (GI-28). A pgvector provider's
+"""The leader-run task that drives ``VectorStoreProvider.maintain_indexes``. A pgvector provider's
 ``reindex_cron`` says when its HNSW indexes are vacuumed, analyzed and reindexed; a Lance provider has no such setting
 but ``optimize()`` runs only inside ``maintain_indexes``, so it is maintained nightly by default. Only the leader runs
 it. No schedule of its own on disk: a provider's next fire is computed from the moment the task first sees it, so a

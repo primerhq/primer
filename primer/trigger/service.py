@@ -82,7 +82,7 @@ class SubscriptionTargetNotFound(Exception):
 
 
 class ReplyTargetChannelNotFound(Exception):
-    """An explicit reply_target ``{channel_id, anchor}`` names a channel that does not exist (round 2 of #932, item 3): refused the same way
+    """An explicit reply_target ``{channel_id, anchor}`` names a channel that does not exist: refused the same way
     ``set_reply_binding`` refuses an unknown channel, nothing is stored."""
 
 
@@ -137,7 +137,7 @@ class ServiceDeps:
 
 
 # A fire's bookkeeping (``fire_trigger`` writes them field by field): an update or a rotate read before the fire landed must not put the old
-# values back (W49), or a redelivery of the fire's claim would fire again the ticks ``_not_fired_yet`` skips.
+# values back, or a redelivery of the fire's claim would fire again the ticks ``_not_fired_yet`` skips.
 _FIRE_FIELDS = ("last_fired_at", "last_fired_id", "last_fire_error")
 
 
@@ -376,7 +376,7 @@ async def update_trigger(
         ):
             config = config.model_copy(update={"token": trigger.config.token})
         elif config.kind == "webhook":
-            # A token nobody but the caller knows must still be unguessable and unique-looking: only the shape the server mints is kept (GI-24).
+            # A token nobody but the caller knows must still be unguessable and unique-looking: only the shape the server mints is kept.
             if not _WEBHOOK_TOKEN_SHAPE.fullmatch(config.token):
                 raise WebhookTokenInvalid(
                     "a webhook token is 32 lowercase hex characters; leave it empty to keep the stored one, or rotate it for a new one"
@@ -536,7 +536,7 @@ async def create_subscription(
     if person is not None:
         # A channel trigger's events ARE channel content: binding onto it needs READ on its channel (access-control P3 SEC, finding 6).
         await _require_channel_read(deps.storage_provider, trigger.config, person, as_target=True)
-    # The owner of the subscription must hold full on its target workspace (access-control P2 T6): a target they hold no full on is
+    # The owner of the subscription must hold full on its target workspace: a target they hold no full on is
     # answered exactly as one that does not exist, and nothing is stored.
     refusal = await refuse_target_out_of_access(deps.storage_provider, owner, config)
     if refusal is not None:
@@ -598,7 +598,7 @@ async def update_subscription(
     subs_storage = deps.storage_provider.get_storage(Subscription)
     sub = await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
     sub.owner = owner
-    # The new owner must hold full on the target (access-control P2 T6): an update whose owner does not is
+    # The new owner must hold full on the target: an update whose owner does not is
     # refused with the save's own answer, before anything is written.
     refusal = await refuse_target_out_of_access(deps.storage_provider, sub.owner, sub.config)
     if refusal is not None:

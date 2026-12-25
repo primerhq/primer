@@ -513,7 +513,7 @@ class PgVectorStoreProvider(VectorStoreProvider):
         async with self._pool.acquire() as conn:
             # The pool's command_timeout is the 30 s ``acquire_timeout``; a VACUUM or REINDEX of a large table takes far
             # longer, and a reindex cancelled part way leaves an INVALID ``_ccnew`` index that slows every write
-            # (GI-28). These statements get their own, generous, limit.
+            # . These statements get their own, generous, limit.
             timeout = _MAINTENANCE_TIMEOUT_SECONDS
             if action == "analyze":
                 await conn.execute(f"ANALYZE {qualified_table}", timeout=timeout)
@@ -568,7 +568,7 @@ def _collection_ids(args: tuple[Any, ...], kwargs: dict[str, Any]) -> set[str]:
 
 def _recreated_elsewhere(method: Any) -> Any:
     """Run a store call; if it fails because this process's cached catalogue entry is stale, evict it and run the call
-    once more (KN-18). Another process may drop and re-create a collection under the same name, perhaps at another
+    once more. Another process may drop and re-create a collection under the same name, perhaps at another
     width.
     """
 
@@ -714,7 +714,7 @@ class PgVectorStore(VectorStore):
                         )
                 except (asyncpg.UniqueViolationError, asyncpg.DuplicateTableError):
                     # A peer creating the same new collection committed first: read its row and use it. Only a row of
-                    # ANOTHER shape is a conflict; with no row behind the violation it is a real failure (GI-27).
+                    # ANOTHER shape is a conflict; with no row behind the violation it is a real failure.
                     peer = await conn.fetchrow(
                         f'SELECT table_name, index_name, dimensions, distance, vector_type FROM '
                         f'"{self._schema}".primer_collections WHERE collection_id = $1',
@@ -980,7 +980,7 @@ class PgVectorStore(VectorStore):
                 if guc is None:
                     rows = await conn.fetch(sql, qvector, k)
                 else:
-                    # HNSW returns at most hnsw.ef_search rows: a search for more raises it for this transaction only (GI-29).
+                    # HNSW returns at most hnsw.ef_search rows: a search for more raises it for this transaction only.
                     async with conn.transaction():
                         await conn.execute(guc)
                         rows = await conn.fetch(sql, qvector, k)

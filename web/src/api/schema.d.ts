@@ -7361,7 +7361,7 @@ export interface components {
         };
         /**
          * ChunkingConfig
-         * @description Chunk sizing for the markdown heading-aware splitter (section 6).
+         * @description Chunk sizing for the markdown heading-aware splitter.
          */
         ChunkingConfig: {
             /**

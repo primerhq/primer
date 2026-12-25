@@ -479,7 +479,7 @@ async def read_file(
     Only a regular file is read. The ``stat`` of the path is checked first, and then the file is opened with ``O_NONBLOCK`` and the
     DESCRIPTOR is checked with ``fstat``, so the check and the read are about the same file: a process in the workspace that swaps a
     FIFO in after the ``stat`` would otherwise pin this thread in ``open()`` (a FIFO with no writer blocks there) or in ``read()``, and
-    the platform's 5 s timeout only abandons such a thread, so enough of them exhaust the pool (the G5 audit, G5-09). ``O_NONBLOCK``
+    the platform's 5 s timeout only abandons such a thread, so enough of them exhaust the pool. ``O_NONBLOCK``
     changes nothing for a regular file. ``O_NOFOLLOW`` refuses a symbolic link swapped in after the path was resolved (``EACCES``).
     """
     raw_path: str = args.get("path", "")
@@ -503,7 +503,7 @@ async def read_file(
         _refuse_unless_regular(st.st_mode, raw_path)
         try:
             # O_NOFOLLOW: the path is already resolved, so a symbolic link here was swapped in after the containment check, and
-            # following it could leave the workspace root (the review of #869, F7).
+            # following it could leave the workspace root.
             fd = _open_for_read(resolved, _O_NONBLOCK)
         except OSError as exc:
             if exc.errno == errno.ELOOP:
@@ -662,7 +662,7 @@ async def delete(args: dict, workspace_root: str, locks: WorkspaceLockTable) -> 
 
     def _delete() -> None:
         try:
-            st = os.lstat(resolved)  # a symlink is deleted as the link it is: its target is never touched (W15)
+            st = os.lstat(resolved)  # a symlink is deleted as the link it is: its target is never touched
         except OSError as exc:
             raise _os_err_to_op_error(exc, raw_path)
         if _stat_mod.S_ISDIR(st.st_mode):
@@ -1392,7 +1392,7 @@ async def state_read(
                 result[rel_path] = None
         return result
 
-    return {"files": await asyncio.to_thread(_read)}  # off the loop (GI-10)
+    return {"files": await asyncio.to_thread(_read)}  # off the loop
 
 
 async def state_history(

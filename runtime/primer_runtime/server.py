@@ -76,7 +76,7 @@ _PROTOCOL_MAJOR: int = int(PROTOCOL_VERSION.split(".")[0])
 # more, so a too-big request fails alone; this covers its 128 MiB workspace-file PUT (a ~96 MiB file, base64).
 _MAX_MSG_SIZE: int = 256 * 1024 * 1024
 
-# Server-side ping (GI-11): a peer that stops answering (a lost node) is dropped after this plus half again, and the
+# Server-side ping: a peer that stops answering (a lost node) is dropped after this plus half again, and the
 # teardown frees its terminals and watches. Any received frame counts as life, and the platform's own HEALTH heartbeat
 # (every 15 s) keeps a healthy connection from ever being pinged.
 _HEARTBEAT_S: float = 30.0
@@ -391,7 +391,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
 
                 # Every single-shot op runs as a tracked task (mirrors EXEC/PTY_OPEN): a writer parked on a busy lock,
                 # a long git state op or a big read never blocks this loop, so HEALTH and every other frame on this
-                # connection are answered meanwhile (GI-10). The task owns its own single Response, keyed by
+                # connection are answered meanwhile. The task owns its own single Response, keyed by
                 # frame_req_id, so multiplexing is unchanged.
                 start_mutating_op(
                     handler,  # type: ignore[arg-type]

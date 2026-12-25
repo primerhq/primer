@@ -16,7 +16,7 @@ def _mentions_bot(entities, text, *, bot_id, bot_username) -> bool:
     if not text:
         return False
     target = f"@{bot_username}".lower() if bot_username else None
-    units = text.encode("utf-16-le")  # Telegram counts entity offsets in UTF-16 code units (W56a)
+    units = text.encode("utf-16-le")  # Telegram counts entity offsets in UTF-16 code units
     for e in entities or []:
         etype = e.get("type")
         if etype == "mention" and target:

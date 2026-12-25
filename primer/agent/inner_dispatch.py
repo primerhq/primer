@@ -68,7 +68,7 @@ def inner_role_refusal(
 async def inner_access_refusal(
     storage_provider: Any, *, toolset_id: str, tool_name: str, ctx: ToolContext | None,
 ) -> ToolCallResult | None:
-    """``None`` when the run's person may use ``tool_name`` of the toolset, else the ``not-found`` refusal (access-control P4 Task 2).
+    """``None`` when the run's person may use ``tool_name`` of the toolset, else the ``not-found`` refusal.
 
     The person is :func:`primer.access.person.person_for_tool` (the run's initiator, or the MCP request's actor with no context). A toolset row
     the person holds no level on answers exactly as a missing toolset does, except for the tools the row marks public: those, and only those, run.

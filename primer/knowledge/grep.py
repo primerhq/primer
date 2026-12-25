@@ -1,6 +1,6 @@
 """Always-available literal/regex search across a collection's bodies.
 
-Linear scan by design (spec section 10): list the collection's content
+Linear scan by design: list the collection's content
 entries (never loads bodies), then fetch each body by document id and
 match line by line. Revisit only if profiling says so.
 """
@@ -23,7 +23,7 @@ from primer.model.except_ import BadRequestError
 _MAX_RESULTS_CAP = 500
 _EXCERPT_CHARS = 200
 # The total time the regex engine may spend on one grep call, over every
-# document it reads (G6-4). The pattern is the caller's: a user over
+# document it reads. The pattern is the caller's: a user over
 # ``GET /v1/collections/{id}/grep`` or an agent through the search tool.
 GREP_MATCH_SECONDS = 10.0
 # The longest one line search may run (a whole-document scan is bounded by the total).

@@ -29,7 +29,7 @@ BODY_CAP_MESSAGE = "document body exceeds the 1 MiB cap"
 
 
 def check_body_size(body: str) -> None:
-    """Refuse a body over :data:`DOCUMENT_BODY_CAP` at a user door (KN-12); the services themselves stay uncapped for internal writers."""
+    """Refuse a body over :data:`DOCUMENT_BODY_CAP` at a user door; the services themselves stay uncapped for internal writers."""
     if len(body.encode("utf-8")) > DOCUMENT_BODY_CAP:
         raise PayloadTooLargeError(BODY_CAP_MESSAGE, limit_bytes=DOCUMENT_BODY_CAP)
 
@@ -75,7 +75,7 @@ class DocumentTreeService:
         self._path_rewriter = path_rewriter
 
     async def _bump_pending(self, collection_id: str, delta: int) -> None:
-        """One user edit to a writable git collection is one local change not yet pushed (spec 3.4).
+        """One user edit to a writable git collection is one local change not yet pushed.
 
         The helper is a no-op for a collection without a writable git source, and inside a git sync
         (whose tree writes mirror the remote rather than edit it).
@@ -220,7 +220,7 @@ class DocumentTreeService:
             try:
                 async with self._sp.transaction() as conn:
                     # Content first, the order move() takes its rows in; the guarded patch then writes only these fields, and only while
-                    # the row still sits at the path read, so a move that committed meanwhile is never reverted (KN-19f).
+                    # the row still sits at the path read, so a move that committed meanwhile is never reverted.
                     if body is not None:
                         await self._content.upsert(
                             document_id=doc.id, collection_id=collection_id,
@@ -271,7 +271,7 @@ class DocumentTreeService:
         })
         patch = moved.model_dump(mode="json", include={"parent_id", "slug", "path", "updated_at"})
         async with self._sp.transaction() as conn:
-            # Field-level, guarded on the place the row was read (KN-19f): a whole-row write from the pre-read snapshot
+            # Field-level, guarded on the place the row was read: a whole-row write from the pre-read snapshot
             # would write a concurrent update() away.
             if await self._docs.patch_if(doc.id, patch, where={"path": [doc.path]}, conn=conn) is None:
                 raise ConflictError(f"{doc.path!r} moved while it was being moved; retry the move")
@@ -291,7 +291,7 @@ class DocumentTreeService:
                     raise ConflictError(
                         f"{doc.path!r}'s subtree changed while it was being moved; retry the move"
                     )
-            # read-write-read diff against the READ COMMITTED sub-statement window (M1): a peer can commit a child of
+            # read-write-read diff against the READ COMMITTED sub-statement window: a peer can commit a child of
             # the walked set between the walk's last statement and this check; a changed child set is a conflict
             # (rollback, retry the move). The re-read runs on the transaction's own connection: a fresh pooled one would
             # see the pre-write committed state instead.

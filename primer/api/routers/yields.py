@@ -1,4 +1,4 @@
-"""REST surface for yielding-tool interactions (M3+).
+"""REST surface for yielding-tool interactions.
 
 Three endpoints, all rooted at ``/v1/sessions/{session_id}``:
 
@@ -116,7 +116,7 @@ def _parked_blob(sess: WorkspaceSession) -> dict[str, Any] | None:
 def _tool_call_id_for(blob: dict[str, Any]) -> str | None:
     """Where to find ``tool_call_id`` inside the parked_state blob.
 
-    Worker writes it at the top level (M3+); older parks may have
+    Worker writes it at the top level; older parks may have
     only had it inside ``yielded.resume_metadata``. Falling back keeps
     the lookup robust if a deployment carries old parks across the
     boundary.
@@ -183,7 +183,7 @@ def _graph_ask_user_dispatch(
 def _pick_ask_user_gate(
     candidates: list[dict[str, Any]], *, token: str | None, session_id: str,
 ) -> dict[str, Any] | None:
-    """The pending entry an ask_user respond answers, judged by the gate id it named (C-033).
+    """The pending entry an ask_user respond answers, judged by the gate id it named.
 
     ``candidates`` are the entries that already match by ``tool_call_id``. No token: the first one, as before (counted ``absent``). A token:
     the candidate that carries it; when candidates exist but none does, the card is stale (409 ``approval_stale``, nothing moves).
@@ -216,7 +216,7 @@ def _fence_cancel(
     current_gate_id: str | None,
     queued: bool = False,
 ) -> None:
-    """Refuse a cancel drawn for a yield or gate that is not the pending one (C-033), before anything is published.
+    """Refuse a cancel drawn for a yield or gate that is not the pending one, before anything is published.
 
     Two checks, both 409 ``approval_stale``. ``expected_tool_name`` is the kind of yield the card was drawn for: a yield that is not a human gate
     has no gate id, so this is all that stops a Skip left open for a sleep from cancelling an ask_user that reused the raw id. ``gate_id`` is the
@@ -271,7 +271,7 @@ async def _durable_wake(
     re-armed, and a retry of the SAME reply after a half-applied flip (row
     stamped, lease lost) is answered as landed with its lease re-armed,
     instead of handing back a 202 for a session the claim loop can never pick
-    up. A prompt takes ONE answer (ticket 01a12606): when the flip did not
+    up. A prompt takes ONE answer: when the flip did not
     land (it already holds another answer, or the park moved on) nothing is
     published and the route answers 409 ``already_decided``; with
     ``accept_decided`` (the cancel route's contract) it returns False instead,
@@ -387,7 +387,7 @@ async def get_ask_user_pending(
     session_id: str = Path(...),
     session_storage=Depends(get_session_storage),
 ) -> AskUserPendingResponse:
-    # Access (P2 Task 3): reading a session's prompt needs read on the
+    # Access: reading a session's prompt needs read on the
     # workspace it lives in; a stranger answers the session's missing-row text.
     storage_provider = get_storage_provider(request)
     sess = await require_session(
@@ -416,7 +416,7 @@ async def get_ask_user_pending(
             raise NotFoundError(f"Session {session_id!r} has no pending ask_user prompt")
     yielded = blob.get("yielded") or {}
     # A prompt whose answer is already stamped on the row (a respond landed, no worker has claimed the row yet) is not pending: it can only answer
-    # 409 already_decided, then 404 gate_not_pending once claimed, so a poller that saw it would answer it twice (ticket 01a16ca6). It answers as
+    # 409 already_decided, then 404 gate_not_pending once claimed, so a poller that saw it would answer it twice. It answers as
     # "nothing pending" does; a graph park's unanswered sibling is still served.
     decided = [gate for gate in enumerate_pending_gates(blob) if gate_is_decided(sess, gate)]
     if yielded.get("tool_name") != "ask_user":
@@ -505,7 +505,7 @@ async def _validate_response_against_schema(
 ) -> None:
     if schema is None:
         return
-    # The schema is the agent's (a prompt-injected admin run can park one), so it is validated bounded and off the loop (GS-29).
+    # The schema is the agent's (a prompt-injected admin run can park one), so it is validated bounded and off the loop.
     from jsonschema import exceptions as jse
     from referencing.exceptions import Unresolvable
 
@@ -589,7 +589,7 @@ async def post_ask_user_respond(
     # error. A missing session and a park that cannot be read (no state, no tool, no call id, no event key) stay a plain 404.
     storage_provider = get_storage_provider(request)
     # An answer is a person's input into the session's run: full on the workspace the
-    # session lives in (P2 Task 3), before the park is read and before anything moves.
+    # session lives in, before the park is read and before anything moves.
     sess = await require_session(
         storage_provider, person_from_request(request), session_id,
         AccessLevel.FULL,
@@ -638,7 +638,7 @@ async def post_ask_user_respond(
             await _durable_wake(
                 session=sess,
                 event_key=ay_event_key,
-                # The wake names the gate it answers (C-033 round 2, PR 4): a redelivery after the session re-parked under the same key cannot answer a later one.
+                # The wake names the gate it answers: a redelivery after the session re-parked under the same key cannot answer a later one.
                 payload=with_wake_gate({"response": body.response}, gate_id_of(ay_meta)),
                 session_storage=session_storage,
                 engine=engine,
@@ -819,7 +819,7 @@ async def post_cancel_yielded_tool(
     """
     sess = await _load_session_or_404(session_storage, session_id)
     # Every cancel puts the person's input into the run (the tool's result carries their reason, and the turn goes on; a cancelled ask_user is
-    # its answer, a cancelled approval its rejection): full on the workspace the session lives in (P2 Task 3), before the park is read.
+    # its answer, a cancelled approval its rejection): full on the workspace the session lives in, before the park is read.
     await require_session(get_storage_provider(request), person_from_request(request), session_id, AccessLevel.FULL)
     blob = _parked_blob(sess)
     if blob is None:
@@ -886,7 +886,7 @@ async def post_cancel_yielded_tool(
         # A non-gate yield (sleep, watch, external, trigger, wait_for_event) has no gate id to name: the cancel names the PARK it read instead, so a copy
         # delivered after the session re-parked under the same key cannot cancel the new yield (ticket 01a1208d, #702 review B2).
         # ... and, where the yield has one, the identity of the entry it cancels (a trigger or wait_for_event subscription, an external call row): it
-        # survives a graph park's re-park where the stamp does not (ticket 01a1223f). Read from the entry resolved above when there is one, as the gate id
+        # survives a graph park's re-park where the stamp does not. Read from the entry resolved above when there is one, as the gate id
         # is: for a graph park whose primary is a ToolCall node's yield, the top-level projection carries ``original_call`` only (#707 review N1).
         payload = with_wake_entry(
             with_wake_park(payload, sess.parked_at), entry_id_of(gate["resume_metadata"] if gate is not None else yielded.get("resume_metadata")),

@@ -203,7 +203,7 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
                 volume_name=volume,
                 volume_target=spec.workdir,
                 # The template's ContainerMount (host/container/readonly) is not the adapter's VolumeMount
-                # (source/target/read_only); passing it through crashed provisioning on any mount (INJ-05).
+                # (source/target/read_only); passing it through crashed provisioning on any mount.
                 extra_mounts=[
                     VolumeMount(source=m.host, target=m.container, read_only=m.readonly)
                     for m in spec.extra_mounts

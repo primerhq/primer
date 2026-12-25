@@ -65,7 +65,7 @@ async def _start_client_as_task(
 
 
 async def _login_client(client: Any, token: str, *, retire_start=None) -> None:
-    """Log in for REST calls only (W7): no gateway, so this process receives no events. A failed login closes the client."""
+    """Log in for REST calls only: no gateway, so this process receives no events. A failed login closes the client."""
     try:
         await client.login(token)
     except BaseException:
@@ -103,7 +103,7 @@ class _DiscordConnectionRegistry:
         self._entries: dict[str, _Entry] = {}
         self._lock = asyncio.Lock()
         #: Called with the provider id once its connection is closed: the factory then forgets it installed handlers on it, so a
-        #: reopened connection gets them again (W8).
+        #: reopened connection gets them again.
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:

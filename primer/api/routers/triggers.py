@@ -465,7 +465,7 @@ async def list_subscriptions_endpoint(
     except TriggerNotFound as exc:
         _raise_code(404, "trigger_not_found", str(exc))
     items = await list_subscriptions(trigger_id=trigger_id, person=person_from_request(request), reach=_reach(request), deps=deps)
-    # A non-manager sees only the owner's display and role (A-20).
+    # A non-manager sees only the owner's display and role.
     caller = _owner(request)
     return {
         "items": [await view_for(s, caller, sp) for s in items],

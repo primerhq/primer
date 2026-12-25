@@ -434,7 +434,7 @@ async def ensure_system_event_subscriptions(storage_provider) -> list[str]:
                 event_types=[
                     "agent.*", "graph.*", "collection.*",
                     "workspace.created", "workspace.updated", "workspace.deleted",
-                    # The provider pages and the agent pages that name a profile (GI-16).
+                    # The provider pages and the agent pages that name a profile.
                     "llm_provider.*", "model_profile.*", "embedding_provider.*", "semantic_search_provider.*",
                 ],
             ),

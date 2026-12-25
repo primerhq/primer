@@ -370,7 +370,7 @@ tool_wait_reconcile_outcomes_total = Counter(
 # Cardinality guard
 
 ALLOWED_LABEL_NAMES = frozenset({
-    # S7 taxonomy (12-s7-design.md section 4).
+    # S7 taxonomy.
     "worker",
     "kind",
     "status",
@@ -795,7 +795,7 @@ __all__ = [
     "channel_events_dispatched_total",
     "channel_events_skipped_total",
     "reply_binding_resolutions_total",
-    # Worker / turn / session (S7)
+    # Worker / turn / session
     "worker_tasks_total",
     "worker_task_duration_seconds",
     "turns_total",

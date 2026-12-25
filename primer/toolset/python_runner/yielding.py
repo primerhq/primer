@@ -78,7 +78,7 @@ def to_yielded(
         "workspace_id": ctx.workspace_id,
     }
     if kind == WATCH:
-        # The watcher and the write wake read the park's paths from the TOP of resume_metadata, where the built-in watch_files puts them (GS-12).
+        # The watcher and the write wake read the park's paths from the TOP of resume_metadata, where the built-in watch_files puts them.
         resume_metadata.update(_watch_metadata(params, ctx))
     return Yielded(tool_name=tool_name, event_key=event_key, timeout=timeout, resume_metadata=resume_metadata)
 

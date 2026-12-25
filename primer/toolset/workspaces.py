@@ -241,10 +241,10 @@ async def _refuse_reserved_read(
     ws: Any, path: str, ctx: ToolContext | None,
 ) -> ToolCallResult | None:
     """A ``forbidden`` error when a non-admin names a path in the runtime's
-    ``.state`` / ``.tmp`` trees (A-22), else ``None``."""
+    ``.state`` / ``.tmp`` trees, else ``None``."""
     if _caller_is_admin(ctx):
         return None
-    tree = await reserved_tree_for_resolved(ws, path)  # resolved as the backend does, links included (W55d)
+    tree = await reserved_tree_for_resolved(ws, path)  # resolved as the backend does, links included
     if tree is None:
         return None
     return _err(
@@ -1102,7 +1102,7 @@ async def _watch_files_handler(
                 error_type="bad-request",
             )
 
-    # Lazy: primer.graph imports the toolsets at package init. The node is folded into the key as ask_user's and the timer's are (GS-33).
+    # Lazy: primer.graph imports the toolsets at package init. The node is folded into the key as ask_user's and the timer's are.
     from primer.graph._node_identity import current_graph_node_id
 
     return Yielded(
@@ -1576,7 +1576,7 @@ def build_workspaces_toolset(
         return _with_is_default(row, await _default_workspace_id(ctx), machines.get(row.provider_id))
 
     async def _access_guard(ctx: ToolContext | None, workspace_id: str, need: AccessLevel) -> ToolCallResult | None:
-        """What the caller's person holds on ``workspace_id`` (access-control P2 T6), asked at the point a tool would look the workspace up.
+        """What the caller's person holds on ``workspace_id``, asked at the point a tool would look the workspace up.
 
         The run acts as its turn's person (:func:`primer.access.person.person_for_tool`), never as the calling session's reach: a workspace the
         person holds no level on answers exactly as one that does not exist (the registry's own words, so an id seen in a file or a log is never
@@ -1745,7 +1745,7 @@ def build_workspaces_toolset(
             return _err_from_primer(exc, error_type="not-found")
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="backend-error")
-        # The creator is stamped owner of what they just built (access-control P2 T6): the row every create door writes has
+        # The creator is stamped owner of what they just built: the row every create door writes has
         # no owner, and the creator is the one person who starts with full control of the workspace. A field-scoped guarded
         # write (the probe races the row's phase), and a no-owner create (a run naming no user) keeps the row as written.
         person = person_for_tool(ctx)
@@ -1776,7 +1776,7 @@ def build_workspaces_toolset(
             args = _DeleteWorkspaceArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs owner on the workspace (access-control P2 T6), asked before anything is torn down: a workspace they hold no
+        # The run's person needs owner on the workspace, asked before anything is torn down: a workspace they hold no
         # level on is answered exactly as one that does not exist, and a level below owner answers forbidden (the default-workspace refusal of
         # destroy() still stands for a person who may reach it).
         refusal = await _access_guard(ctx, args.id, AccessLevel.OWNER)
@@ -1820,7 +1820,7 @@ def build_workspaces_toolset(
             args = _CreateSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs full on the workspace (access-control P2 T6): a session it made there would run at its rank, and a workspace
+        # The run's person needs full on the workspace: a session it made there would run at its rank, and a workspace
         # the person holds no level on is answered exactly as one that does not exist.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -1883,7 +1883,7 @@ def build_workspaces_toolset(
                 report_back=args.report_back,
                 # No ctx (the MCP endpoint hands handlers none) means no
                 # known caller: fail closed to an ordinary user, never the
-                # system principal that clears every role floor (A-20).
+                # system principal that clears every role floor.
                 initiated_by=(
                     getattr(ctx, "initiated_by", None)
                     or _mcp_caller_ref()
@@ -1927,7 +1927,7 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs full on the workspace (access-control P2 T6): the old reach and rank rules are subsumed by the level held,
+        # The run's person needs full on the workspace: the old reach and rank rules are subsumed by the level held,
         # and a workspace the person holds no level on is answered exactly as an unknown session (cancel_session's own words).
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -1973,7 +1973,7 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs full on the workspace (access-control P2 T6); the rank rule the Stop once asked is subsumed by the level.
+        # The run's person needs full on the workspace; the rank rule the Stop once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
@@ -2013,7 +2013,7 @@ def build_workspaces_toolset(
             args = _WorkspaceListSessionsArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # A read is enough to list the workspace's sessions (access-control P2 T6): out of access is answered exactly as a workspace
+        # A read is enough to list the workspace's sessions: out of access is answered exactly as a workspace
         # that does not exist (the registry's own words), so a workspace id seen in a file or a log is never confirmed.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
         if refusal is not None:
@@ -2050,7 +2050,7 @@ def build_workspaces_toolset(
             return _err_from_validation(exc)
         filters: list[Predicate] = []
         person = person_for_tool(ctx)
-        # The run's person finds the sessions of the workspaces it can read (access-control P2 T6): a named workspace it holds no level on
+        # The run's person finds the sessions of the workspaces it can read: a named workspace it holds no level on
         # answers exactly as one that does not exist; otherwise the search is confined to the workspaces at read level and above.
         if args.workspace_id is not None:
             refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
@@ -2133,7 +2133,7 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # A read is enough to inspect one session on the workspace (access-control P2 T6): out of access is answered exactly as a workspace
+        # A read is enough to inspect one session on the workspace: out of access is answered exactly as a workspace
         # that does not exist (the registry's own words).
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
         if refusal is not None:
@@ -2167,7 +2167,7 @@ def build_workspaces_toolset(
     registry[name] = entry
 
     async def _session_messages(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
-        # The supported transcript reader (A-22): the raw .state path is
+        # The supported transcript reader: the raw .state path is
         # refused to non-admins, so this is the same rule and the same
         # reader as GET /v1/sessions/{sid}/messages.
         from primer.api.routers.sessions import _read_workspace_turn_log
@@ -2177,7 +2177,7 @@ def build_workspaces_toolset(
             args = _SessionMessagesArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # Out of the caller's person's read (access-control P2 T6) answers exactly as a workspace that does not exist, asked before the row
+        # Out of the caller's person's read answers exactly as a workspace that does not exist, asked before the row
         # lookup (as ``get_workspace_session`` asks it): a no-read caller cannot probe for a session's existence.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
         if refusal is not None:
@@ -2230,7 +2230,7 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs full on the workspace (access-control P2 T6); the rank rule the pause once asked is subsumed by the level.
+        # The run's person needs full on the workspace; the rank rule the pause once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
@@ -2258,7 +2258,7 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The run's person needs full on the workspace (access-control P2 T6); the rank rule the resume once asked is subsumed by the level.
+        # The run's person needs full on the workspace; the rank rule the resume once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
@@ -2268,7 +2268,7 @@ def build_workspaces_toolset(
             session = await resume_session(
                 workspace_id=args.workspace_id, session_id=args.session_id, sessions=_session_row_storage(), scheduler=scheduler,
                 claim_engine=claim_engine,
-                # Starting a never-started session's first turn names its person (spec §13 Q1); a parked turn keeps its own.
+                # Starting a never-started session's first turn names its person; a parked turn keeps its own.
                 by=person_ref(run_principal(ctx)),
             )
         except NotFoundError as exc:
@@ -2329,7 +2329,7 @@ def build_workspaces_toolset(
         from primer.events.recorder import recorder_for
         from primer.session.steer_delivery import DELIVERED_MISSING, DELIVERED_QUEUED, deliver_steer
 
-        # The run's person needs full on the named workspace (access-control P2 T6), asked BEFORE the row lookup, as every other tool asks it:
+        # The run's person needs full on the named workspace, asked BEFORE the row lookup, as every other tool asks it:
         # a no-full caller cannot tell a session that exists there from one that does not (the workspace's own not-found words answer both).
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -2377,7 +2377,7 @@ def build_workspaces_toolset(
             claim_engine=claim_engine,
             workspace_registry=workspace_registry,
             event_bus=event_bus,
-            # The steer's turn runs as the calling run's person (spec §13 Q1); a run with none keeps the target's.
+            # The steer's turn runs as the calling run's person; a run with none keeps the target's.
             by=(trusted_responder_input.person if trusted_responder_input is not None else person_ref(run_principal(ctx))),
             trusted_responder_input=trusted_responder_input,
         )
@@ -2454,7 +2454,7 @@ def build_workspaces_toolset(
             after = await sessions.get(args.session_id) or row
             return _ok(after.model_dump(mode="json"))
 
-        # A person or an API client restarting: their person needs full on the workspace (access-control P2 T6); the rank rule they once had to
+        # A person or an API client restarting: their person needs full on the workspace; the rank rule they once had to
         # satisfy is subsumed by the level held. A missing session is the not-found restart_session raises, in its own words.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -2467,7 +2467,7 @@ def build_workspaces_toolset(
                 # No person stands behind a tool call (an MCP client, or a context with no session), so it does not clear a pause
                 # and does not reopen a session an operator cancelled (only the REST Restart does).
                 human_intent=False,
-                # The reopened turn runs as the calling run's person (spec §13 Q1); a run with none keeps the session's own.
+                # The reopened turn runs as the calling run's person; a run with none keeps the session's own.
                 by=person_ref(run_principal(ctx)),
                 reset_deps=SessionResetDeps(
                     storage_provider=storage_provider,
@@ -2498,7 +2498,7 @@ def build_workspaces_toolset(
     )
     registry[name] = entry
 
-    # ------------------- Messaging between sessions (pivot P3) ---------
+    # ------------------- Messaging between sessions ---------
     async def _list_my_sessions(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
         # WHICH workspace is the caller's, from its tool context and nowhere else: the tool has no workspace argument.
         if ctx is None or not ctx.session_id or not ctx.workspace_id:
@@ -2587,7 +2587,7 @@ def build_workspaces_toolset(
             entries = await ws.list_files(
                 args.path, recursive=args.recursive,
                 max_entries=(walk_cap + 1) if walk_cap is not None else None,
-                # A non-admin's walk never enters the reserved trees (W55c): they would fill the capped walk.
+                # A non-admin's walk never enters the reserved trees: they would fill the capped walk.
                 **({} if _caller_is_admin(ctx) else {"skip_reserved": True}),
             )
         except NotFoundError as exc:
@@ -2846,7 +2846,7 @@ def build_workspaces_toolset(
                 "invalid selector: " + json.dumps(without_input(exc.errors()), default=str),
                 error_type="bad-request",
             )
-        # A LIKE pattern over the cap (G6-4) is refused before anything is read.
+        # A LIKE pattern over the cap is refused before anything is read.
         try:
             check_selector(selector)
         except TapSelectorError as exc:
@@ -2899,7 +2899,7 @@ def build_workspaces_toolset(
                 events = await _drain()
             except TapSelectorTimeout as exc:
                 # The selector's LIKE patterns ran out of the read's time budget
-                # (G6-4): a clear error result; the cursor is not advanced.
+                # : a clear error result; the cursor is not advanced.
                 return _err(str(exc), error_type="bad-request")
             if not events and sub is not None:
                 try:

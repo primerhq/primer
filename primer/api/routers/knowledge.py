@@ -648,7 +648,7 @@ async def put_collection_document(
     stored document metadata.
     """
     await _require_collection(request, collections, collection_id, AccessLevel.FULL)
-    check_body_size(body.content)  # 413, the cap POST/PATCH /docs answer 422 for (KN-12, D5)
+    check_body_size(body.content)  # 413, the cap POST/PATCH /docs answer 422 for
 
     doc = await service.upsert(
         collection_id=collection_id,

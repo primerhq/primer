@@ -48,7 +48,7 @@ async def check_toolset_id(
     """
     resolved = canonical_toolset_id(entity.toolset_id)
     if resolved == _EXTERNAL_TOOLSET_ID:
-        # A reserved scope, but one the gate never consults (``ToolExecutionManager``): a policy on it would be stored and gate nothing (audit G6-10).
+        # A reserved scope, but one the gate never consults (``ToolExecutionManager``): a policy on it would be stored and gate nothing.
         raise EntityCheckError(
             "validation",
             f"toolset_id {entity.toolset_id!r} names the tools a caller supplies with an invocation: the caller answers them itself, so they are "

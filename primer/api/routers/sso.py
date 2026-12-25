@@ -178,7 +178,7 @@ async def _derive_unique_username(
 
 
 async def _find_live_identity(identity_storage, user_storage, provider_id: str, subject: str) -> UserIdentity | None:
-    """The identity for ``(provider_id, subject)``, or ``None``. A row whose user is gone is deleted and counts as absent (GS-16)."""
+    """The identity for ``(provider_id, subject)``, or ``None``. A row whose user is gone is deleted and counts as absent."""
     identity = await _find_identity(identity_storage, provider_id, subject)
     if identity is not None and await user_storage.get(identity.user_id) is None:
         with contextlib.suppress(NotFoundError):
@@ -712,7 +712,7 @@ async def unlink_sso_identity(
         await identity_storage.delete(identity_id)
     except NotFoundError:
         pass  # already gone -- unlink is idempotent from the caller's view
-    # Every session this identity opened ends (GS-41); the caller keeps theirs unless it came through this very provider.
+    # Every session this identity opened ends; the caller keeps theirs unless it came through this very provider.
     saved = await write_user_fields(get_storage_provider(request).get_storage(User), user.id, {}, bump_epoch=True)
     response = Response(status_code=204)
     actor = getattr(request.state, "actor", None)

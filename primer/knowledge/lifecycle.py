@@ -175,7 +175,7 @@ async def _backfill(storage_provider, provider_registry, ssr,
         if not interrupted:
             logger.exception("backfill failed for collection %s", collection_id)
         message = INTERRUPTED_MESSAGE if interrupted else str(exc)
-        # Shielded: the write must land even though this task was cancelled, or the collection reads "indexing" for ever (KN-13).
+        # Shielded: the write must land even though this task was cancelled, or the collection reads "indexing" for ever.
         write = asyncio.shield(_write_search(
             storage_provider, collection, cfg.model_copy(update={"state": "error", "error": message}),
         ))

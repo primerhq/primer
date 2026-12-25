@@ -86,7 +86,7 @@ class CollectionEmbedder(BaseModel):
 
 
 class ChunkingConfig(BaseModel):
-    """Chunk sizing for the markdown heading-aware splitter (section 6)."""
+    """Chunk sizing for the markdown heading-aware splitter."""
 
     max_chars: int = Field(
         default=1500, ge=200, le=20000,

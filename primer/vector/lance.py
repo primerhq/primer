@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 def _similarity(distance_metric: str, raw_distance: float) -> float:
     """Map LanceDB's ``_distance`` to a similarity (higher = more similar), for a query made WITH the collection's own
-    distance type (KN-11, D4). The raw value is that metric's distance whatever the vectors' norm and whether or not the
+    distance type. The raw value is that metric's distance whatever the vectors' norm and whether or not the
     index exists.
     """
     if distance_metric == "cosine":
@@ -435,7 +435,7 @@ class LanceVectorStore(VectorStore):
             schema = _record_schema(dimensions)
             try:
                 # No catalogue row says this collection does not exist, so a table of that name is an orphan of a crash
-                # between the create and the catalogue insert: replace it (KN-14) instead of failing.
+                # between the create and the catalogue insert: replace it instead of failing.
                 await self._provider.db.create_table(table_name, schema=schema, mode="overwrite")
             except Exception as exc:
                 raise ProviderError(
@@ -497,7 +497,7 @@ class LanceVectorStore(VectorStore):
                 )
 
     async def put_many(self, records: list[EmbeddingRecord]) -> None:
-        """One ``merge_insert`` per collection: one table version for the whole batch, not one per chunk (KN-15)."""
+        """One ``merge_insert`` per collection: one table version for the whole batch, not one per chunk."""
         by_collection: dict[str, list[EmbeddingRecord]] = {}
         for record in records:
             by_collection.setdefault(record.collection_id, []).append(record)
@@ -675,7 +675,7 @@ class LanceVectorStore(VectorStore):
             # builder directly. Use vector_search() to avoid two awaits.
             rows = await (
                 table.vector_search([float(x) for x in vector])
-                .distance_type(cat["distance"])      # the collection's metric, not Lance's default L2 (KN-11)
+                .distance_type(cat["distance"])      # the collection's metric, not Lance's default L2
                 .limit(int(k))
                 .ef(int(self._provider.config.hnsw_ef_search))
                 .to_list()

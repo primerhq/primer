@@ -44,7 +44,7 @@ async def resolve_session_secret(
     if state.session_secret:
         return state.session_secret
     await storage.set_session_secret(_generate_secret())
-    # A process booting alongside may have stored its secret first; the stored one is the only one every process agrees on (GS-14).
+    # A process booting alongside may have stored its secret first; the stored one is the only one every process agrees on.
     return (await storage.get_system_state()).session_secret
 
 

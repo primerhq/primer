@@ -51,7 +51,7 @@ async def land_media_in_workspace(
             )
             continue
         name = _safe_name(getattr(part, "filename", None), index)
-        if name in names:  # two attachments named alike (every phone photo is image.png) must not overwrite (W56b)
+        if name in names:  # two attachments named alike (every phone photo is image.png) must not overwrite
             name = f"{index}-{name}"
         names.add(name)
         path = f"{MEDIA_INBOX_ROOT}/{fire_id}/{name}"

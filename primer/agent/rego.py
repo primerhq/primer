@@ -28,7 +28,7 @@ class RegoVerdict:
 
     required: bool
     reason: str | None = None
-    # Optional per-call approver routing (P6): the raw 'approvers'
+    # Optional per-call approver routing: the raw 'approvers'
     # object from the result document, validated by the approval layer.
     approvers: Any | None = None
 

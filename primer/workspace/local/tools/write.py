@@ -162,7 +162,7 @@ class Write(WorkspaceTool):
         # the read-before-write rule.
         ctx.session.mark_read(args.path)
         size = len(content_bytes)
-        # Off the loop: SequenceMatcher(autojunk=False) is quadratic on repeated lines (W4).
+        # Off the loop: SequenceMatcher(autojunk=False) is quadratic on repeated lines.
         metadata = await asyncio.to_thread(_diff_stat, old_lines, args.content.splitlines())
         return ToolResult(
             output=f"wrote {size} bytes to {args.path}", metadata=metadata

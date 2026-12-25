@@ -14,7 +14,7 @@ cancelled on connection close). A subscriber names the kinds it wants:
 
 The broadcaster never raises out of :meth:`EventBroadcaster.broadcast`,
 and never waits on a subscriber's socket: each subscriber has a bounded
-queue drained by its own task (GI-12). A subscriber whose queue is full
+queue drained by its own task. A subscriber whose queue is full
 loses that event (counted and logged); one whose send fails (connection
 gone) is dropped.
 """
@@ -86,7 +86,7 @@ class EventBroadcaster:
             self._subs.pop(handle, None)
 
     async def broadcast(self, kind: str, data: dict[str, Any]) -> None:
-        """Queue one lifecycle event for every matching subscriber; never waits on a socket (GI-12)."""
+        """Queue one lifecycle event for every matching subscriber; never waits on a socket."""
         for sub in list(self._subs.values()):
             if kind not in sub.kinds:
                 continue

@@ -104,7 +104,7 @@ class DeltaFrame(BaseModel):
 
 
 class PhaseFrame(BaseModel):
-    """One ephemeral agent_phase transition frame (01a04d91-a7a0).
+    """One ephemeral agent_phase transition frame.
 
     Rides the same ``session:{sid}:delta`` channel as :class:`DeltaFrame`
     (an old client keying off ``class`` ignores an unrecognised value

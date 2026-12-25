@@ -133,7 +133,7 @@ async def workspace_terminal_ws(
     cols: int = Query(80, ge=1, le=1000),
     rows: int = Query(24, ge=1, le=1000),
 ) -> None:
-    """Bidirectional terminal stream for a workspace (spec §6.5)."""
+    """Bidirectional terminal stream for a workspace."""
     # Auth: middleware populates websocket.state.user from the session
     # cookie. Close 4401 (mirrors the chat WS) when absent.
     if require_auth_ws(websocket) is None:

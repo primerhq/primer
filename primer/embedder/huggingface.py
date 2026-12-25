@@ -191,7 +191,7 @@ def _classify_hf_exception(exc: Exception) -> PrimerError:
 
 
 # Process-wide model cache: provider rows are per-connection objects, but the loaded model is per (model name, token): a
-# per-row cache re-paid the ~90MB load on every bootstrap (PR #835). _cache_lock guards only the synchronous dict ops,
+# per-row cache re-paid the ~90MB load on every bootstrap. _cache_lock guards only the synchronous dict ops,
 # never across an await. Concurrent loads dedup through _pending_loads.
 
 

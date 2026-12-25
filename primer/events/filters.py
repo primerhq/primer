@@ -190,7 +190,7 @@ def _field_holds(doc: dict[str, Any], matcher: FieldMatcher) -> bool:
     try:
         return timed_search(pattern, text, timeout=_FIELD_REGEX_TIMEOUT_SECONDS) is not None
     except UserRegexTimeout:
-        # A timeout is "no match", not a stalled dispatcher (G6-11).
+        # A timeout is "no match", not a stalled dispatcher.
         return False
 
 

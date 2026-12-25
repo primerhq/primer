@@ -1,4 +1,4 @@
-"""Graceful self restart for the self-repair loop (spec 5.4). ``request_restart`` returns a ticket before any signal is
+"""Graceful self restart for the self-repair loop. ``request_restart`` returns a ticket before any signal is
 sent, then the process sends itself SIGTERM; the installed handler re-executes the restart with ``os.execv``, so the PID
 and the container stay.
 """

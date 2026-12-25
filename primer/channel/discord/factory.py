@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 _HANDLERS_INSTALLED: set[str] = set()
-# A closed connection takes its handlers with it, so the next connection of the provider gets them again (W8).
+# A closed connection takes its handlers with it, so the next connection of the provider gets them again.
 DISCORD_CONNECTIONS.on_close = lambda provider_id: _HANDLERS_INSTALLED.discard(provider_id)
 
 
@@ -354,7 +354,7 @@ async def _discord_factory(
     adapter.owns_inbound = owns_inbound
     await adapter.initialize()
     conn = DISCORD_CONNECTIONS.entry(provider.id)
-    if conn is not None and owns_inbound:  # none on a posting-only connection (W7)
+    if conn is not None and owns_inbound:  # none on a posting-only connection
         try:
             _install_handlers(provider.id, conn.client, channel)
         except BaseException:

@@ -451,7 +451,7 @@ class LocalWorkspace(Workspace):
         # A symlink is deleted as a link, its target untouched; containment is judged on where the entry lives.
         target = self._resolve_entry(path)
         # Refuse a reserved path BEFORE the existence check: 404-vs-400
-        # would tell a caller whether a .state / .tmp file exists (A-22).
+        # would tell a caller whether a .state / .tmp file exists.
         self._refuse_reserved(target, path)
         self._refuse_holding_reserved(target, path)
         if target == self._real_root:

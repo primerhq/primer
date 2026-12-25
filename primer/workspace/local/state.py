@@ -711,7 +711,7 @@ class LocalStateRepo:
                 timeout=self._subprocess_timeout_seconds,
             )
         except TimeoutError as exc:
-            # SIGTERM first: git removes its lockfiles on it. SIGKILL leaves ``.git/index.lock`` behind and wedges every later commit (W14).
+            # SIGTERM first: git removes its lockfiles on it. SIGKILL leaves ``.git/index.lock`` behind and wedges every later commit.
             try:
                 proc.terminate()
             except ProcessLookupError:

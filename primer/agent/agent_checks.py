@@ -116,7 +116,7 @@ def check_agent_fields(entity: Agent, *, existing: Agent | None = None) -> None:
 async def _profile_missing_for(storage_provider: "StorageProvider", person: Person | None, profile_id: str) -> bool:
     """True when ``profile_id`` names no profile, or one the ``person`` saving may not use (the profile and the LLM providers behind it).
 
-    An unusable profile reads exactly like a missing one (spec 9). ``person`` ``None`` checks existence only (internal callers, tests).
+    An unusable profile reads exactly like a missing one. ``person`` ``None`` checks existence only (internal callers, tests).
     """
     from primer.authz import ProfileUnusable
     from primer.model_profile.resolver import require_profile_use
@@ -134,7 +134,7 @@ async def _profile_missing_for(storage_provider: "StorageProvider", person: Pers
 
 
 async def check_profile_exists(entity: Agent, *, storage_provider: "StorageProvider", person: Person | None = None) -> None:
-    """``model.profile_id`` must name a stored ModelProfile the saving ``person`` may use (access-control P4 Task 4)."""
+    """``model.profile_id`` must name a stored ModelProfile the saving ``person`` may use."""
     profile_id = entity.model.profile_id
     if await _profile_missing_for(storage_provider, person, profile_id):
         raise _refuse(

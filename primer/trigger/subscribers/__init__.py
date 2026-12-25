@@ -139,7 +139,7 @@ async def check_subscription_busy(
     if fire_context is not None and fire_context.get("event") is not None:
         return None
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
-    # Only the live candidates, all of them (W3): an ended run never holds the gate, and a subscription's ended runs pile up past any one
+    # Only the live candidates, all of them: an ended run never holds the gate, and a subscription's ended runs pile up past any one
     # page, with its live run's random id sorting anywhere among them.
     predicate = (
         Q(WorkspaceSession)

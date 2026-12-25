@@ -65,7 +65,7 @@ _INSPECT_TO_STATUS: dict[str, str] = {
 }
 
 
-# How long a listing reuses the last session-id list, and how long an id without a slot is left alone (W42).
+# How long a listing reuses the last session-id list, and how long an id without a slot is left alone.
 _SESSION_IDS_TTL_SECONDS = 5.0
 _SLOTLESS_TTL_SECONDS = 300.0
 
@@ -467,7 +467,7 @@ class SandboxWorkspace(Workspace):
                 return
             name = fs.path.rsplit("/", 1)[-1]
             child = f"{dir_abs}/{name}"
-            if child in skip:  # a reserved tree (W55c): neither listed nor descended into
+            if child in skip:  # a reserved tree: neither listed nor descended into
                 continue
             out.append(self._file_entry_from_stat(fs, child))
             if fs.kind == "dir":

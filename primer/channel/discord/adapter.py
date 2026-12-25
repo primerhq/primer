@@ -67,7 +67,7 @@ class DiscordChannelAdapter(ChannelAdapter):
     async def initialize(self) -> None:
         if self.owns_inbound:
             self._client = await DISCORD_CONNECTIONS.acquire(self._provider)
-        else:  # posting only (W7)
+        else:  # posting only
             self._client = await DISCORD_CONNECTIONS.acquire(self._provider, inbound=False)
         entry = DISCORD_CONNECTIONS.entry(self._provider.id)
         if entry is not None:

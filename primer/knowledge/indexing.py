@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 _EMBED_BATCH_SIZE = 32
 
 # The width of an embedder's vectors, per (collection, embedder, model): every write used to spend an embedder call
-# asking. The ttl bounds a provider whose width was edited in place (M5).
+# asking. The ttl bounds a provider whose width was edited in place.
 _DIMENSIONS_TTL_SECONDS = 600.0
 _dimensions: dict[tuple[str, str, str], tuple[float, int]] = {}
 

@@ -65,7 +65,7 @@ class OpenAITTS(TTS):
             self._client = AsyncOpenAI(
                 base_url=str(self._config.url),
                 api_key=key,
-                max_retries=0,  # the row's max_retries is the only policy (W50)
+                max_retries=0,  # the row's max_retries is the only policy
             )
         return self._client
 

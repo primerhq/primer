@@ -78,7 +78,7 @@ class SlackChannelAdapter(ChannelAdapter):
     async def initialize(self) -> None:
         if self.owns_inbound:
             self._conn = await SLACK_CONNECTIONS.acquire(self._provider)
-        else:  # posting only (W7)
+        else:  # posting only
             self._conn = await SLACK_CONNECTIONS.acquire(self._provider, inbound=False)
         # Register this adapter on the shared connection so inbound
         # handlers can dispatch by channel_id.

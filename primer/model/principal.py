@@ -21,7 +21,7 @@ class Principal(BaseModel):
     is the user acting behind the actor: the user themselves on the
     cookie path, and the token's owner on the bearer path (access is
     decided by the owner, never by the token); ``None`` for the system
-    principal (access-control spec 5.1).
+    principal.
     """
 
     type: Literal["user", "trigger", "api_token", "system"] = Field(
@@ -114,7 +114,7 @@ class PrincipalRef(BaseModel):
 
 
 class ActorRef(BaseModel):
-    """The entity acting in a run (access-control spec 6.3): the innermost agent or graph, the user calling directly, or the system.
+    """The entity acting in a run: the innermost agent or graph, the user calling directly, or the system.
 
     It never adds access: every decision is the run's person's. It is carried beside the person so approval rules see who acts for them.
     """

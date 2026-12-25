@@ -1020,8 +1020,8 @@ class WorkerPool:
         # this turn's scope: a stray task that outlives the turn fires it with a scope the pool no longer credits
         # (see _note_rate_wait), so a wait from a finished turn can never be credited to the next turn on the key.
         wait_hook_token = rate_limit_wait_hook.set(lambda waiting: self._note_rate_wait(key, scope, waiting))
-        # Lease acquire -> release IS the task boundary (12-s7-design.md
-        # section 4): this wrapper brackets every lane's handler.
+        # Lease acquire -> release IS the task boundary
+        # : this wrapper brackets every lane's handler.
         task_t0 = time.monotonic()
         task_status = "ok"
         try:

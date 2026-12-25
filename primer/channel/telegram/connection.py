@@ -17,7 +17,7 @@ from primer.model.channel import (
 
 logger = logging.getLogger(__name__)
 
-#: The longest a Telegram request answered 429 (``RetryAfter``) waits before its one retry (W38).
+#: The longest a Telegram request answered 429 (``RetryAfter``) waits before its one retry.
 _RETRY_AFTER_CAP_S = 30.0
 
 
@@ -134,7 +134,7 @@ class _TelegramConnectionRegistry:
         self._entries: dict[str, _Entry] = {}
         self._lock = asyncio.Lock()
         #: Called with the provider id once its connection is closed: the factory then forgets it installed handlers on it, so a
-        #: reopened connection gets them again (W8).
+        #: reopened connection gets them again.
         self.on_close: Callable[[str], None] | None = None
 
     async def acquire(self, provider: ChannelProvider, *, inbound: bool = True) -> Any:

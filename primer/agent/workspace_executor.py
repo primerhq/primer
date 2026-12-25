@@ -275,7 +275,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         """
         view = await self._log_view()
         # A live turn reads the floor off its guard (set by the rebase); a resumed park has
-        # no guard, so the floor travels in the park state (review G1).
+        # no guard, so the floor travels in the park state.
         rebase = soft.guard.rebase_point if soft.guard is not None else soft.rebase_point
         if rebase is not None:
             # The rebase's floor is where the fold continues past the marker's kept tail; only the lines the fold wrote

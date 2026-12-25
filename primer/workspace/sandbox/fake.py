@@ -640,7 +640,7 @@ class FakeSandbox(Sandbox):
         if not await asyncio.to_thread(host.exists):
             return None
         info = self._stat_from_path(host, self._root)
-        # The runtime's ``stat`` answers the RESOLVED path (it follows symlinks): the platform classifies reserved trees on it (W55d).
+        # The runtime's ``stat`` answers the RESOLVED path (it follows symlinks): the platform classifies reserved trees on it.
         try:
             resolved = host.resolve().relative_to(self._root.resolve()).as_posix() or "."
         except ValueError:

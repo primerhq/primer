@@ -27,7 +27,7 @@ async def write_collection_fields(storage: Any, row: Collection, changes: dict[s
     return written
 
 
-#: The git sync engine is applying a remote tree to a collection (spec 3.2): its document writes are not local edits,
+#: The git sync engine is applying a remote tree to a collection: its document writes are not local edits,
 #: so they must not mark a writable collection's ``pending_changes``. A ContextVar (the delegation.py pattern) because
 #: the sync engine and the user doors share the same tree/document service instances.
 _SYNC_WRITES: contextvars.ContextVar[bool] = contextvars.ContextVar("primer_git_sync_writes", default=False)

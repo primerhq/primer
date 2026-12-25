@@ -70,7 +70,7 @@ _TAG = "tool_approval_policies"
 
 
 async def _invalidate_policies(_entity_id: str, request: Request) -> None:
-    """A policy row changed: the gate's cached verdicts are stale in every process (GS-28)."""
+    """A policy row changed: the gate's cached verdicts are stale in every process."""
     resolver = getattr(request.app.state, "approval_resolver", None)
     if resolver is not None:
         await resolver.invalidate_everywhere()
@@ -157,7 +157,7 @@ def _validation_error(*, field_path: str, message: str) -> RequestValidationErro
 
 
 # ===========================================================================
-# Tool-approval pending/respond models (§2 Task 8)
+# Tool-approval pending/respond models
 # ===========================================================================
 
 
@@ -327,7 +327,7 @@ async def _publish_decision(
     row is repaired rather than a decision accepted that the claim loop can
     never act on.
 
-    A gate takes ONE decision (ticket 01a12606): when the flip did not land
+    A gate takes ONE decision: when the flip did not land
     (the gate already holds another decision, or the park moved on) this one
     was not applied, so it is not recorded or published, and the route
     answers 409 ``already_decided`` instead of 202. Returns True when the row
@@ -336,7 +336,7 @@ async def _publish_decision(
     event_key: str | None = gate.get("event_key")
     if not event_key:
         raise NotFoundError(f"{id_str!r} park is missing event_key")
-    # The wake names the gate it decides (C-033 round 2, PR 4), whether or not the request named it, so a redelivery cannot decide a later gate that
+    # The wake names the gate it decides, whether or not the request named it, so a redelivery cannot decide a later gate that
     # re-parked under the same key.
     payload = with_wake_gate(
         {"decision": body.decision, "reason": body.reason, "decided_by": decided_by},
@@ -364,7 +364,7 @@ async def _publish_decision(
     )
     if not did:
         # The gate already holds a decision (or the park moved on): this one was not applied, so nothing is recorded or published. Recording it
-        # used to leave the audit naming one decision while the worker ran another (ticket 01a12606).
+        # used to leave the audit naming one decision while the worker ran another.
         # X3.8: when the park moved on because the session was CANCELLED
         # (the cancel flips the park to resumable and the claim ends the
         # session), "already decided" would mislead -- no other decision
@@ -517,7 +517,7 @@ def make_tool_approval_ops_router() -> APIRouter:
     router = APIRouter(tags=[_TAG])
 
     # -----------------------------------------------------------------------
-    # Tool-approval pending/respond for sessions (§2 Task 8)
+    # Tool-approval pending/respond for sessions
     # -----------------------------------------------------------------------
 
     @router.get(
@@ -531,13 +531,13 @@ def make_tool_approval_ops_router() -> APIRouter:
         request: Request,
         session_storage=Depends(get_session_storage),
     ) -> ToolApprovalPendingResponse:
-        # Access (P2 Task 3): reading a session's gate needs read on the
+        # Access: reading a session's gate needs read on the
         # workspace it lives in; a stranger answers the session's missing-row text.
         await require_session(get_storage_provider(request), person_from_request(request), session_id, AccessLevel.READ)
         sess = await session_storage.get(session_id)
         blob = _approval_blob_or_404(sess, session_id)
         # A gate whose decision is already stamped on the row (a respond landed, no worker has claimed the row yet) is not pending: it can only
-        # answer 409 already_decided, then 404 gate_not_pending once claimed, so a poller that saw it would answer it twice (ticket 01a16ca6). It
+        # answer 409 already_decided, then 404 gate_not_pending once claimed, so a poller that saw it would answer it twice. It
         # answers as "nothing pending" does; a graph park's undecided sibling is still served.
         gate = next((g for g in undecided_pending_gates(sess) if g["kind"] == "_approval"), None)
         if gate is None:
@@ -559,7 +559,7 @@ def make_tool_approval_ops_router() -> APIRouter:
         engine: ClaimEngine | None = Depends(get_claim_engine),
         user=Depends(require_user),
     ) -> dict[str, str]:
-        # The access gate (P2 Task 3): a decision is a person's input into the session's run, so the decider must hold full on the
+        # The access gate: a decision is a person's input into the session's run, so the decider must hold full on the
         # workspace the session lives in (it inherits its access), whatever the gate's approver spec admits, before the park is read
         # and before anything moves. The spec is checked below as well. Admins clear the gate. A missing id answers the gate's
         # missing-row text too, so a hidden session reads exactly like an unknown one (final access review F12).
@@ -588,7 +588,7 @@ def make_tool_approval_ops_router() -> APIRouter:
                 f"No pending tool_approval with tool_call_id "
                 f"{body.tool_call_id!r} on {session_id!r}"
             )
-        # Approver routing (P6): 403 approver_mismatch before any state
+        # Approver routing: 403 approver_mismatch before any state
         # moves; decided_by rides the wake payload into the durable
         # record the resume coordinator writes.
         enforce_approvers(gate.get("resume_metadata") or {}, user)
@@ -689,7 +689,7 @@ def make_tool_approval_ops_router() -> APIRouter:
         storage = sp.get_storage(ToolApprovalRecord)
         page = OffsetPage(offset=offset, length=length)
         order = [OrderBy(field="decided_at", direction="desc")]
-        # Access (P2 Task 5): a non-admin lists only the records of workspaces they read, in the query (a chat gate, which has no workspace, is an admin's).
+        # Access: a non-admin lists only the records of workspaces they read, in the query (a chat gate, which has no workspace, is an admin's).
         nothing, scoped = await scope_to_readable_workspaces(sp, person_from_request(request))
         if nothing:
             return OffsetPageResponse(offset=offset, length=0, total=0, items=[])

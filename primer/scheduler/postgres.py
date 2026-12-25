@@ -77,7 +77,7 @@ class PostgresScheduler(Scheduler):
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._storage = storage_provider
-        # The sessions-by-status counts are a table scan; a scrape reads them from here for 10 s (M2).
+        # The sessions-by-status counts are a table scan; a scrape reads them from here for 10 s.
         self._clock = clock
         self._status_counts: tuple[float, dict[str, int]] | None = None
         # Schema-qualified table names (CORE-8): an unqualified `workers`
@@ -99,7 +99,7 @@ class PostgresScheduler(Scheduler):
         # Workers this process has put into its drain (drain_worker): their rows come back
         # DRAINING from a dead mark, not active (H-3 r1 minor 3).
         self._draining_here: set[str] = set()
-        # ---- metrics (spec §14) ----
+        # ---- metrics ----
         self._notify_received_total: int = 0
         self._listen_reconnects_total: int = 0
 
@@ -389,7 +389,7 @@ class PostgresScheduler(Scheduler):
 
         Production wires this through the WorkerPool's cancel loop, which
         fans cancel notifications out to the local ``_active_scopes``
-        registry (see spec §7).
+        registry.
         """
         return self._watch_channel("session_cancel")
 

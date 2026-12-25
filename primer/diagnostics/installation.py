@@ -1,4 +1,4 @@
-"""Installation facts, the data directory rule, and the installed-code copy (spec 5.1). ``installation_facts`` describes
+"""Installation facts, the data directory rule, and the installed-code copy. ``installation_facts`` describes
 the install with no secrets; ``data_dir`` is the one rule every self-repair file uses for its on-disk home;
 ``copy_installation`` puts the installed code into a sandbox clone.
 """
@@ -140,7 +140,7 @@ def _clone_ref(version: str, git_commit: str | None) -> str | None:
 
 
 def installation_facts(config: AppConfig) -> InstallationFacts:
-    """Describe this install without secrets (spec 5.1)."""
+    """Describe this install without secrets."""
     package_root = Path(os.path.dirname(primer.__file__))
     version = installed_version()
     git_commit, git_dirty = _git_facts(package_root)

@@ -17,7 +17,7 @@ from primer.model.payload_too_large import PayloadTooLargeError
 _STRIP_EXT = re.compile(r"\.(md|markdown|txt|text)$", re.IGNORECASE)
 _NON_SLUG = re.compile(r"[^a-z0-9-]+")
 
-# Zip-bomb caps (FS-04). Read at call time, so a test can lower them.
+# Zip-bomb caps. Read at call time, so a test can lower them.
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 """Largest uploaded archive the import route accepts (enforced while the upload is read)."""
 MAX_ENTRIES = 10_000

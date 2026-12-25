@@ -251,6 +251,7 @@ def _crud_tools_for(
 
     ``guards`` are the entity's REST guards. ``pre_create`` / ``pre_update`` are its REST pre-write validators: they run
     after the guards, and a refusal (:class:`EntityCheckError`) is a typed error with nothing stored.
+    ``pre_delete`` runs after the guards and BEFORE the row is deleted; a delete with one is NOT interruptible.
 
     With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost one.
 
@@ -704,7 +705,7 @@ def _fetch_models_tool(
 # ===========================================================================
 
 
-# Neither tool takes a ``principal`` argument (pivot P1). An MCP toolset's
+# Neither tool takes a ``principal`` argument. An MCP toolset's
 # OAuth sign-in is shared by every caller, and the provider is handed only the
 # principal the dispatch layer put on the run's context
 # (``ToolContext.principal``). An extra model-supplied ``principal`` key is
@@ -1015,7 +1016,7 @@ def _call_tool_tool(
             return listed
         tool_name = listed.id
 
-        # The INNER tool's role, against the run's principal (pivot P1). This tool is role user, and the tool manager's RBAC floor only
+        # The INNER tool's role, against the run's principal. This tool is role user, and the tool manager's RBAC floor only
         # ever sees it, never the tool it runs: without this check a user-role run reaches every admin tool through it. It runs BEFORE
         # the approval gate, so a call the run may not make never draws an approval card an admin could approve on its behalf. A call
         # with no context (or a context that names no initiator) ranks as an ordinary user (``run_principal``).
@@ -1064,7 +1065,7 @@ def _call_tool_tool(
                     toolset_id=toolset_id,
                     arguments=args.arguments or {},
                     # The run's agent, as the direct gate reads it off the bound session (the manager put it on the context): a Rego or
-                    # LLM-judge policy keyed on ``input.agent_id`` decides the call through the door as it decides the direct one (G6-7).
+                    # LLM-judge policy keyed on ``input.agent_id`` decides the call through the door as it decides the direct one.
                     agent_id=ctx.agent_id,
                     session_id=ctx.session_id,
                     chat_id=ctx.chat_id,

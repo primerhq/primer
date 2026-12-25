@@ -1,4 +1,4 @@
-"""The docs for the ``misc`` toolset: the pilot that proves the layout (Task 0).
+"""The docs for the ``misc`` toolset: the pilot that proves the layout.
 
 All five misc tools are documented here (``calculate``, ``get_datetime``,
 ``hash``, ``inform_user``, ``uuid_v4``); ``sleep`` is a ``workspace_ext``

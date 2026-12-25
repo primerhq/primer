@@ -105,7 +105,7 @@ UVICORN_WS_PING_TIMEOUT_SECONDS = 120
 
 
 class RequestLimitsConfig(BaseModel):
-    """Request-body size caps enforced app-wide by ``BodySizeLimitMiddleware`` (FS-05).
+    """Request-body size caps enforced app-wide by ``BodySizeLimitMiddleware``.
 
     A body over its route's cap answers 413 problem+json, whether the client declares the size
     (Content-Length) or streams it chunked: the bytes actually received are counted. Two routes take
@@ -143,7 +143,7 @@ class RequestLimitsConfig(BaseModel):
 
 
 class LocalWorkspacesConfig(BaseModel):
-    """Where a workspace on a local provider may be used (ticket 01a1072f).
+    """Where a workspace on a local provider may be used.
 
     A local workspace's write lock exists only inside one process, so a deployment whose API and worker are
     separate processes, or whose scheduler is Postgres (so any process may claim), must use docker or

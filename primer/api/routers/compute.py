@@ -889,7 +889,7 @@ async def _query_storage_turn_log(
             ),
         )
     page = OffsetPage(offset=offset, length=limit)
-    # By seq, so seq 2 comes before seq 10 whatever order the rows were stored in (GS-30).
+    # By seq, so seq 2 comes before seq 10 whatever order the rows were stored in.
     response = await storage.find(predicate, page, order_by=[OrderBy(field="seq", direction="asc")])
     items = [_record_to_event_dict(r) for r in response.items]
     return {

@@ -174,7 +174,7 @@ async def _ensure_collection(storage_provider) -> Collection:
         existing = await _make_public(colls, existing)
     if existing.source is None:
         # An install from before the wiki moved to its own repository: add the
-        # same source the fresh install gets, once (spec 4.2). The boot never
+        # same source the fresh install gets, once. The boot never
         # syncs it - the bundled copy seeds the documents, and the state stays
         # "never synced" until the first real sync.
         existing = await write_collection_fields(colls, existing, {"source": _wiki_git_source()})
@@ -218,7 +218,7 @@ def _quote_user_text(text: str | None) -> str:
 
 
 def _agent_body(a, public_profiles: frozenset[str] | set[str] = frozenset()) -> str:
-    # The map is public: a private profile's id stays out of it (review finding 5).
+    # The map is public: a private profile's id stays out of it.
     profile = getattr(a.model, "profile_id", "")
     return (
         f"# {a.id}\n\n{_quote_user_text(a.description)}\n\n"
@@ -363,7 +363,7 @@ async def _providers_map(storage_provider, *, root: str = "") -> dict[str, str]:
 
     prefix = f"{root}/" if root else ""
     out: dict[str, str] = {}
-    # The live map is public: a grantable row (a provider, a profile) that is not public stays out of it (access-control P5 Task 5).
+    # The live map is public: a grantable row (a provider, a profile) that is not public stays out of it.
     llms = [r for r in await _all_rows(storage_provider, LLMProvider) if _listed(r)]
     for row in llms:
         keys = sorted(row.config.model_dump(mode="json").keys())
@@ -380,8 +380,8 @@ async def _providers_map(storage_provider, *, root: str = "") -> dict[str, str]:
 
     def _profile_label(p) -> str:
         # aggregated profiles have no model_name/provider_id/context_length of their own -- the single-profile label
-        # would render "None on None". A private provider's or member profile's id stays out of the public map (review
-        # finding 5).
+        # would render "None on None". A private provider's or member profile's id stays out of the public map
+        # .
         if p.kind == "aggregated":
             return f"aggregated pool of {len(p.members or [])}: " + ", ".join(
                 m if m in public_profiles else "a private profile" for m in p.members or []
@@ -556,7 +556,7 @@ async def _write_tree_page(
                 )
                 if orphan_id is not None:
                     await tree._content.delete(orphan_id)
-                    # Its vectors are orphans too: nothing else will ever remove them (KN-19e).
+                    # Its vectors are orphans too: nothing else will ever remove them.
                     if tree._unindexer is not None:
                         await tree._unindexer(document_id=orphan_id, collection_id=SYSTEM_COLLECTION_ID)
                 created = await tree.create(
