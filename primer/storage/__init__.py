@@ -1,20 +1,4 @@
-"""Concrete Storage implementations.
-
-Each implementation subclasses :class:`primer.int.StorageProvider` and
-exposes model-bound :class:`primer.int.Storage` handles via
-``get_storage(model_class)``. Use the factory to obtain a provider:
-
-.. code-block:: python
-
-    from primer.storage import StorageProviderFactory
-    from primer.model.provider import StorageProviderConfig
-
-    provider = StorageProviderFactory.create(config)
-    await provider.initialize()
-    documents = provider.get_storage(Document)
-    # ...
-    await provider.aclose()
-"""
+"""Concrete :class:`primer.int.StorageProvider` implementations; build one with :class:`StorageProviderFactory`."""
 
 from primer.storage._patch import PatchSpecError, PatchValueError, raw_generation
 from primer.storage.factory import StorageProviderFactory

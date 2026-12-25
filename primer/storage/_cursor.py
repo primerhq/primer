@@ -1,10 +1,4 @@
-"""Opaque-cursor encode/decode shared by every Storage backend.
-
-The cursor payload (an ordered list of seek keys plus the implicit
-``id`` tiebreaker) is provider-agnostic. The per-backend keyset-seek
-``WHERE`` clause that consumes the decoded keys is built by the
-backend's own predicate translator.
-"""
+"""Opaque cursor encode and decode for every backend; each backend builds its own keyset-seek ``WHERE``."""
 
 from __future__ import annotations
 
@@ -28,18 +22,10 @@ def _encode_cursor_for(
     entity: Identifiable,
     order_by: list[OrderBy] | None,
 ) -> str:
-    """Build the cursor that seeks past ``entity``.
+    """The cursor that seeks past ``entity``: every ``order_by`` value plus the id, as opaque base64 JSON.
 
-    Encodes the values of every ``order_by`` key + the entity's id
-    (the implicit ASC tiebreaker). The result is opaque
-    base64-urlsafe JSON.
-
-    The values are the SERVED (JSON-mode) ones, never the storage form: a
-    client can decode the cursor. The backend compares them with the stored
-    document, which is the same value for every key a request may sort by:
-    a field whose served form differs (a secret the read masks) is refused
-    as an ``order_by`` key (:mod:`primer.storage.secret_fields`), so it never
-    reaches a cursor.
+    Only SERVED (JSON-mode) values go in, since a client can decode it. A field whose served form differs from the
+    stored one (a secret) is refused as a sort key, so it never reaches a cursor.
     """
     keys: list[dict[str, Any]] = []
     dumped = entity.model_dump(mode="json")
@@ -53,10 +39,8 @@ def _encode_cursor_for(
                 "field": ob.field,
                 "value": value,
                 "direction": ob.direction,
-                # NULL-flag for null-safe keyset seeks. Both backends
-                # order by ``(field IS NULL, field, id)`` with NULLs
-                # sorted LAST, so the seek predicate must compare this
-                # flag lexicographically ahead of the value.
+                # Both backends order by ``(field IS NULL, field, id)``, so the seek compares this flag ahead of the
+                # value.
                 "is_null": value is None,
             }
         )
@@ -90,22 +74,10 @@ def _is_seek_value(value: Any, is_null: Any) -> bool:
 
 
 def _value_matches_field(model: type[BaseModel], field: str, value: Any) -> bool:
-    """Whether ``value`` has the Python type the backend will bind for ``field``.
+    """Whether ``value`` has the type the backend binds for ``field``; asyncpg answers a mismatch with a server error.
 
-    A seek value crosses the wire as a bound parameter against the field's
-    typed column expression (``(data->>'x')::bigint = $1`` on Postgres), and
-    asyncpg rejects a mismatched Python type with a server error rather than
-    returning no rows. A cursor that carries a string (or a NaN) for a bool or
-    int field is therefore refused here as a bad cursor, so the two backends
-    agree (SQLite would otherwise just return no rows) and neither answers 5xx.
-
-    Every ``id`` key (the tiebreaker, and an explicit ``id`` sort key) is
-    checked by the caller: it must be a string. Only a type
-    the field actually declares is enforced: a declared string type (``str``,
-    a ``str`` enum, a date or time, all dumped as JSON strings) takes a
-    string; a key with no declared scalar type (a dotted path resolves to
-    ``Any``, as do unions and the like) accepts any JSON scalar, as the
-    server's own cursor for it may carry a number.
+    A declared string type takes a string; a key with no declared scalar type (a dotted path, a union) takes any JSON
+    scalar. ``id`` keys are checked by the caller.
     """
     if value is None:
         return True   # a NULL seek key (NULLS LAST); no typed bind
@@ -124,20 +96,11 @@ def _value_matches_field(model: type[BaseModel], field: str, value: Any) -> bool
 def _decode_cursor_for(
     cursor: str, order_by: list[OrderBy] | None, model: type[BaseModel],
 ) -> dict[str, Any]:
-    """Decode ``cursor`` and check that THIS request could have issued it.
+    """Decode ``cursor`` and accept it only if THIS request could have issued it.
 
-    The seek compares the cursor's keys with the STORED document, so a key a
-    client chose itself would be a search on any field of it, a secret
-    included (a forged ``{"field": "git_token", "value": "g"}`` on a list
-    route that sorts by nothing at all was a binary search on the token).
-    A cursor is accepted only when it carries exactly the keys
-    :func:`_encode_cursor_for` emits for this ``order_by``: its fields, in its
-    order and directions, then the ``id`` tiebreaker, each with a JSON
-    scalar whose Python type matches the field's declared type (a string
-    for every ``id`` key). Anything else is a :class:`BadRequestError`, as a
-    malformed cursor is: a value of the wrong type for an allowed key would
-    otherwise bind against a typed column expression and answer a backend
-    server error on Postgres (and silently no rows on SQLite).
+    Its keys must be exactly those :func:`_encode_cursor_for` emits for this ``order_by`` (fields, order, directions,
+    then ``id``), each a JSON scalar of the field's type, a string for ``id``; else :class:`BadRequestError`. The keys
+    are compared with the STORED document, so a key the client chose would search fields it may not read.
     """
     state = _decode_cursor(cursor)
     expected = [(ob.field, ob.direction) for ob in order_by or []] + [("id", "asc")]

@@ -1,12 +1,5 @@
-"""Predicate-tree -> SQLite SQL translator.
-
-Sibling of :mod:`primer.storage._predicate` (the Postgres translator).
-Emits ``json_extract(data, '$.path')`` for field references,
-``CAST(... AS INTEGER|REAL)`` for numeric comparisons, ``?`` as the
-positional placeholder, and ``IN (?, ?, ...)`` expanded inline for
-:class:`Op.IN`.
-
-Module-private; consumed only by :mod:`primer.storage.sqlite`.
+"""Predicate tree to SQLite SQL, the sibling of :mod:`primer.storage._predicate`: ``json_extract`` for fields, ``CAST``
+for numbers, ``?`` binds and ``IN (?, ...)`` expanded inline.
 """
 
 from __future__ import annotations
@@ -44,10 +37,7 @@ def _sqlite_cast_for(field_type: Any) -> str | None:
     """Map a Python annotation to a SQLite CAST target, or None for TEXT."""
     field_type = _strip_optional(field_type)
     if field_type is bool:
-        # SQLite stores Python bools as 1 / 0 in the JSON blob; for
-        # equality comparisons against a Python bool the placeholder
-        # arrives as int (sqlite3 adapter), and json_extract returns
-        # int. No cast needed.
+        # SQLite stores bools as 1 and 0 and ``json_extract`` returns int, so no cast is needed.
         return None
     if field_type is int:
         return "INTEGER"
@@ -68,16 +58,11 @@ def _render_field_expr(model_class: type[BaseModel], path: str) -> str:
         raise BadRequestError(
             f"field {path!r} is not declared on model {model_class.__name__!r}"
         )
-    # The one storage backstop: a secret-bearing field is compared against the
-    # STORED (clear) document, never the masked read, so it cannot be a
-    # predicate / order_by / cursor key (ticket 01a1212a). The REST and tool
-    # layers refuse it first; this catches every internal caller too.
+    # The storage backstop for secrets: a predicate, order_by or cursor key is compared with the STORED (clear)
+    # document, so a field that holds a secret is refused here for internal callers too.
     _refuse_secret_path(model_class, path)
     json_path = "$." + ".".join(parts)
-    # SQLite JSON path keys use $.a.b notation. Field names are valid
-    # Python identifiers, so they're safe to inline; we still escape
-    # single quotes defensively in case a future model uses a name
-    # with one.
+    # Field names are identifiers, safe to inline; a quote is still escaped.
     json_path = json_path.replace("'", "''")
     return f"json_extract(data, '{json_path}')"
 
@@ -144,15 +129,8 @@ class _SqlitePredicateTranslator:
         raise BadRequestError(f"unsupported operator {p.op.value!r}")
 
     def _render_ilike(self, p: Predicate) -> str:
-        """Render case-insensitive matching for SQLite.
-
-        SQLite has no ``ILIKE`` keyword, and its ``LIKE`` is pinned
-        case-SENSITIVE (``PRAGMA case_sensitive_like = ON``), so emulate ASCII
-        case-insensitivity by lower-casing both operands:
-        ``LOWER(<field>) LIKE LOWER(<pattern>) ESCAPE '\\'``. ``LOWER`` leaves
-        the ``%`` / ``_`` / ``\\`` metacharacters untouched, so the wildcard +
-        escape semantics match the ``LIKE`` path (and Postgres ``ILIKE`` for
-        ASCII).
+        """``LIKE`` is case-sensitive here (``PRAGMA case_sensitive_like = ON``), so lower-case both sides to get
+        ``ILIKE`` for ASCII; ``LOWER`` leaves the ``%``, ``_`` and ``\\`` metacharacters alone.
         """
         if isinstance(p.left, FieldRef):
             left_sql = _render_field_expr(self._model, p.left.name)
@@ -169,11 +147,7 @@ class _SqlitePredicateTranslator:
         return f"(LOWER({left_sql}) LIKE LOWER({right_sql}) ESCAPE '\\')"
 
     def _render_null_check(self, p: Predicate) -> str:
-        # Shared boilerplate (see _predicate_common.render_null_check). Note:
-        # ``json_extract(data, '$.x')`` returns SQL NULL both when the JSON
-        # value is `null` AND when the path is missing — which matches intent
-        # (a never-set Optional field serialises as missing-from-blob, treated
-        # as NULL). The only dialect input is this backend's field renderer.
+        # ``json_extract`` yields NULL for a JSON null and for a missing path alike, as intended for an unset Optional.
         return _render_null_check_common(p, self._model, _render_field_expr)
 
     def _render_in(self, p: Predicate) -> str:
@@ -196,10 +170,8 @@ class _SqlitePredicateTranslator:
         return f"({left_sql} IN ({placeholders}))"
 
     def _render_in_subquery(self, field: str, ids: IdsOf) -> str:
-        """``field IN (SELECT id FROM <ids.model's table> WHERE <ids.where>)``: a semi-join, so no id is bound (no bound-variable limit).
-
-        The subquery's own ``id`` and ``data`` resolve to its table (the innermost scope); its ``?`` binds land in text order in this
-        translator's list.
+        """``field IN (SELECT id FROM <model table> WHERE ...)``: no id is bound, so no bound-variable limit; its ``?``
+        binds land in text order.
         """
         if self._tables is None:
             raise BadRequestError("an IN subquery needs the storage's table names")
@@ -210,11 +182,8 @@ class _SqlitePredicateTranslator:
         return f"({_render_field_expr(self._model, field)} IN (SELECT id FROM {self._tables(ids.model)} WHERE {where_sql}))"
 
     def _render_contains(self, p: Predicate) -> str:
-        """Render JSON-array membership via ``json_each``.
-
-        SQLite has no jsonb existence operator, so iterate the array at
-        the field's path and match any element equal to the scalar. A
-        missing path yields no ``json_each`` rows, so it never matches.
+        """Array membership via ``json_each`` (SQLite has no jsonb existence operator); a missing path matches
+        nothing.
         """
         if not isinstance(p.left, FieldRef):
             raise BadRequestError("CONTAINS requires a FieldRef on the left")
@@ -266,26 +235,15 @@ def render_order_by_sqlite(
     model_class: type[BaseModel],
     order_by: list[OrderBy] | None,
 ) -> str:
-    """Compile :class:`OrderBy` keys into a SQLite ``ORDER BY`` clause.
-
-    Always appends an implicit ``id ASC`` tiebreaker so cursor
-    pagination has a deterministic seek key.
-
-    Each non-id key is prefixed with a ``(<field> IS NULL)`` sort term
-    so NULLs always sort LAST, deterministically and identically to the
-    Postgres backend (which uses ``NULLS LAST``). This keeps keyset
-    pagination null-safe across a NULL boundary.
+    """The ``ORDER BY`` clause. ``id`` is always appended so cursor seeks are deterministic, and NULLs sort LAST as on
+    Postgres, so keyset pagination holds across NULLs.
     """
     return _render_order_by_common(model_class, order_by, _order_key_terms)
 
 
 def _order_key_terms(model_class: type[BaseModel], ob: OrderBy) -> list[str]:
-    """SQLite sort term(s) for one ORDER BY key.
-
-    Numeric fields ``CAST`` (so they sort numerically). Non-id keys emit a
-    leading ``(<field> IS NULL) ASC`` term so NULLs sort last: a row with NULL
-    gets flag 1 and sorts after flag 0 in ASC; for DESC the value sorts
-    descending but NULLs must still come last, so the flag stays ASC.
+    """Sort terms for one key: numbers are cast, and non-id keys lead with ``(<field> IS NULL) ASC`` so NULLs come last
+    in both directions.
     """
     annotation = _field_annotation(model_class, ob.field)
     cast = _sqlite_cast_for(annotation)

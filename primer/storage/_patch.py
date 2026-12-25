@@ -1,49 +1,8 @@
-"""The backend-independent half of :meth:`primer.int.Storage.patch_if`.
+"""The backend-independent half of :meth:`primer.int.Storage.patch_if`: spec validation, :func:`raw_generation`, the
+canonical rewrite and the two SQL compilers (pure: text and parameters, no connection).
 
-``patch_if`` is a field-scoped compare-and-set: ONE statement, evaluated by the database against the
-row's CURRENT document, that merges a shallow ``patch`` and sets nested ``set_paths`` leaves iff every
-``where`` clause matches. This module holds what both backends share:
-
-* argument validation (so a malformed spec fails identically on SQLite and Postgres, before any SQL),
-* :func:`raw_generation`, the canonical value a caller puts in ``where`` to say "the row I read",
-* the two SQL compilers, kept pure (they return text and parameters, they never touch a connection)
-  so the exact statements are unit-testable without a database.
-
-Why it exists: a whole-document ``update`` writes a snapshot over everything, so a writer that read the
-row a moment ago silently erases a concurrent writer's fields (a cancel flag, a human reply). ``patch_if``
-writes only the fields the caller owns, and only if the generation it read is still current.
-
-Semantics of the nested part (identical on both backends)
----------------------------------------------------------
-``set_paths`` maps tuple paths to JSON values, e.g. ``("parked_state", "resume_event_payloads", key)``.
-
-1. All parent-ensures run BEFORE any leaf is set, shallowest first. Ensuring a shared parent can then never
-   reset a leaf that an earlier path just wrote.
-2. A parent is ENSURED when it is an object. A parent that is absent, JSON null or a non-object scalar is
-   REPLACED by ``{}``: ``jsonb_set`` / ``json_set`` silently leave the document unchanged when an
-   intermediate value is not a container, and a JSON null is not SQL NULL, so ``COALESCE`` alone is wrong.
-3. Path elements are bound, never spliced into SQL text (Postgres: a ``text[]`` parameter; SQLite: a
-   quoted key inside a ``$`` path, which is why quotes, backslashes and control characters are rejected).
-
-A ``where`` key is a top-level field or, like a ``set_paths`` key, a tuple path to a nested leaf, e.g.
-``("parked_state", "resume_event_payloads", key): [None]`` (the leaf is absent). A path is read one object key at a time (Postgres
-``data -> 'a' -> 'b'``, SQLite ``$."a"."b"``), so an absent or non-object parent makes the leaf absent and a path never indexes into an
-array; the leaf is then compared by the same typed rule as a field. A one-element path is the field itself.
-
-Canonical storage (identical on every backend)
-----------------------------------------------
-A patch value is JSON the CALLER wrote (``"5"`` for an int field, a ``+00:00`` timestamp, a mixed-case value
-a validator lower-cases). The database stores what it is given, while a read re-dumps the validated model,
-so without more a guard built from a read (:func:`raw_generation`) could never match what a patch wrote.
-:func:`canonical_fixup` closes that: after the write the document is validated, and every top-level field the
-patch touched is rewritten, in the same transaction and under the same row lock, to the model's own canonical
-dump. Stored therefore equals canonical for every field a patch wrote. A canonical value that strict JSON cannot
-hold (the string ``"nan"`` into a float field, which the model reads as NaN) is refused there as a
-:class:`PatchSpecError` and the write rolls back.
-
-The other half is a document that lacks a field the model now defaults (a row older than the field):
-:func:`normalise_where` lets a guard that names the default also match the absent field, which is how the
-model reads it.
+``patch_if`` writes only the caller's fields, in one statement, and only if ``where`` still matches. The full semantics
+(nested paths, canonical storage, refusals) are in ``docs/dev/architecture/storage.md``.
 """
 
 from __future__ import annotations
@@ -65,9 +24,8 @@ MAX_PATH_DEPTH = 4
 
 _FORBIDDEN_IN_KEY = ('"', "\\")
 
-#: Each distinct parent path is repeated three times in the compiled expression (the ensure is a CASE over
-#: the accumulator), so statement size and, on SQLite, bind-parameter count grow as 3^parents. Real callers
-#: touch two parents; the cap keeps a malformed spec from building a megabyte statement.
+#: Each distinct parent is repeated three times in the compiled expression (statement size, and SQLite's bind count,
+#: grow as 3^parents), so the caps keep a bad spec from building a huge statement.
 MAX_DISTINCT_PARENTS = 4
 MAX_PATCH_KEYS = 32
 MAX_LEAVES = 16
@@ -81,19 +39,11 @@ _WHERE_SCALARS = (str, int, float, bool, type(None))
 
 
 def raw_generation(entity: Any, field: str) -> Any:
-    """The CANONICAL stored value of ``field`` on ``entity``, for use in a ``where`` clause.
+    """The CANONICAL stored value of ``field`` (the ``dump_for_storage`` form), to use in a ``where``.
 
-    This is exactly what the storage layer wrote for that field (``dump_for_storage``, the same dump
-    ``Storage._to_row`` serialises), not a re-formatted Python value: a ``datetime`` comes back as the
-    ISO string the backend holds, so ``read -> raw_generation -> patch_if(where=that)`` is a no-op round
-    trip that matches. A caller must never build the comparison value itself (``dt.isoformat()`` differs
-    from pydantic's ``Z`` form and would make the compare-and-set reject forever).
-
-    That holds for every field a patch or a whole-document write put there (the patch path canonicalises, see
-    the module docstring) and for a field the document lacks that the model defaults (``normalise_where``). The
-    one thing it cannot know is a document that WAS written in a non-canonical form by something other than this
-    layer (direct SQL, an older build that dumped a timestamp as ``+00:00``): such a guard is refused for ever,
-    which :func:`primer.storage.cas.patch_if_checked` turns into an ERROR and a counter.
+    Never build the value yourself: ``dt.isoformat()`` differs from pydantic's ``Z`` form and would be refused for ever.
+    So is a document written non-canonically by something else, which :func:`primer.storage.cas.patch_if_checked`
+    reports.
     """
     dumped = dump_for_storage(entity)
     if field not in dumped:
@@ -105,24 +55,14 @@ _MISSING = object()
 
 
 class PatchSpecError(ValueError):
-    """The ``patch_if`` call is itself wrong: a malformed spec, a field the model does not have, a leaf the model would drop.
-
-    The caller's mistake, so the backends re-raise it (and a pydantic ``ValidationError``, for a patch that leaves the row
-    unreadable) as themselves. It is a ``ValueError`` so existing handlers keep working, but it is a DISTINCT type so that
-    every OTHER ``ValueError`` raised under a write (a corrupt stored document, a driver quirk) is wrapped as the backend
-    failure it is instead of being reported as the caller's mistake.
+    """The ``patch_if`` call itself is wrong. Backends re-raise it (and a pydantic ``ValidationError``) as themselves;
+    any other ``ValueError`` raised under a write is a backend failure.
     """
 
 
 class PatchValueError(PatchSpecError):
-    """A ``PatchSpecError`` about a VALUE the call supplies, not the shape of the spec: one strict JSON cannot hold (a
-    non-finite float, a value or key type JSON cannot encode), a string or key that is not valid Unicode (a surrogate
-    code point), or a canonical value the model made of a patched field that is one of those.
-
-    Raised only by the value checks (``_check_json``, ``_check_encodable`` and :func:`check_canonical_json`). A caller
-    that writes values it was handed (a claim adapter writing what a handler released) can tell "that value cannot be
-    stored" from "my own spec is malformed" by this subclass; everything else stays a plain ``PatchSpecError``. Still a
-    ``PatchSpecError`` and a ``ValueError``, so existing handlers keep catching it.
+    """A ``PatchSpecError`` about a supplied VALUE (one strict JSON cannot hold, or invalid Unicode), so a caller
+    writing values it was handed can tell it from a malformed spec of its own.
     """
 
 
@@ -153,10 +93,8 @@ def json_identical(a: Any, b: Any) -> bool:
 
 
 def _accepts_none(annotation: Any) -> bool:
-    """Whether a field annotation MAY hold ``None``. Conservative: only a form positively known not to is False.
-
-    Wrong in the "not nullable" direction is the unsafe one (a stale guard on the default would then match a newer
-    stored null), so anything unrecognised (a PEP 695 alias, a TypeVar, ``object``) counts as nullable.
+    """Whether an annotation MAY hold ``None``. Unrecognised forms count as nullable: the unsafe error is a stale guard
+    on the default matching a newer stored null.
     """
     if annotation is None or annotation is Any or annotation is type(None) or annotation is object:
         return True
@@ -176,10 +114,8 @@ def _default_as_stored(model_cls: Any, field: str) -> Any:
     """The JSON form of ``field``'s default on ``model_cls``, or ``_MISSING`` (required, unknown, or a factory
     that needs validated data)."""
     info = getattr(model_cls, "model_fields", {}).get(field)
-    # A nullable field is left alone: there ``None`` already means a stored JSON null, and adding it to a guard that
-    # names the default would let a stale read (30) be applied over a newer null. Only a field that cannot hold null
-    # reads an absent key as its default. A factory default is never called (a stateful one would make a guard
-    # non-deterministic) and a secret default is never serialised (it would be masked, not what is stored).
+    # A nullable field is left alone: there ``None`` already means a stored null, and a stale default could overwrite a
+    # newer one. A factory default is never called and a secret default is never serialised.
     if info is None or info.is_required() or info.default_factory is not None or _accepts_none(info.annotation):
         return _MISSING
     default = info.default
@@ -189,13 +125,9 @@ def _default_as_stored(model_cls: Any, field: str) -> Any:
 
 
 def normalise_where(model_cls: Any, where: Mapping[WhereKey, Sequence[Any]]) -> dict[WhereKey, list[Any]]:
-    """``where`` with each guard that names a field's DEFAULT also matching the field being absent.
-
-    A document written before the model gained a defaulted field has no such key; the model reads it as the
-    default, and a guard built from that read (``raw_generation`` returns the default) must match it. The
-    database compares the stored document, where the key is absent, so ``None`` is added to the allowed values
-    (``None`` matches absent or null). Fields without a default, unknown fields, paths (a nested leaf has no model
-    default) and guards that already allow ``None`` are left alone.
+    """``where`` with each guard that names a field's DEFAULT also matching the absent key, which is how the model reads
+    a row older than the field. Paths, unknown fields, fields without a default and guards allowing ``None`` are left
+    alone.
     """
     out: dict[WhereKey, list[Any]] = {}
     for field, allowed in where.items():
@@ -214,9 +146,8 @@ def normalise_where(model_cls: Any, where: Mapping[WhereKey, Sequence[Any]]) -> 
 def check_known_fields(
     model_cls: Any, patch: Mapping[str, Any], set_paths: Mapping[tuple[str, ...], Any],
 ) -> None:
-    """Reject a patch or path root that is not a field of the model (unless the model allows extras).
-
-    A typo would otherwise write a key nothing reads and report success.
+    """Reject a patch or path root that is not a model field (unless extras are allowed): a typo would otherwise write a
+    key nothing reads and report success.
     """
     config = getattr(model_cls, "model_config", {})
     if config.get("extra") == "allow":
@@ -230,19 +161,15 @@ def check_known_fields(
 def canonical_fixup(
     entity: Any, stored: Mapping[str, Any], patch: Mapping[str, Any], set_paths: Mapping[tuple[str, ...], Any],
 ) -> dict[str, Any]:
-    """The top-level fields a patch wrote whose stored form differs from the model's canonical dump.
+    """The patched top-level fields whose stored form differs from the model's canonical dump, to write back in the same
+    transaction (empty when already canonical).
 
-    ``stored`` is the document the write produced and ``entity`` the model validated from it. The result maps
-    each such field to its canonical value, to be written back in the same transaction (empty when the patch
-    was already canonical, the common case).
-
-    Raises :class:`PatchSpecError`, to roll the write back, when a ``set_paths`` leaf is not part of the validated
-    model, or when a canonical value cannot be stored as strict JSON (a ``"nan"`` the model coerced into a float).
+    Raises :class:`PatchSpecError`, rolling the write back, for a leaf the model does not carry or a canonical value
+    strict JSON cannot hold.
     """
     canonical = dump_for_storage(entity)
     for path in set_paths:
-        # A leaf the validated model does not carry (a typo under a typed sub-model, a key it ignores) would be
-        # reported as written and silently dropped by the rewrite below: refuse it, so the write rolls back.
+        # A leaf the model does not carry would be reported written and then dropped by the rewrite: refuse it.
         node: Any = canonical
         for part in path:
             if not isinstance(node, dict) or part not in node:
@@ -263,13 +190,8 @@ def canonical_fixup(
 
 
 def check_canonical_json(model_name: str, key: str, value: Any) -> None:
-    """Refuse a canonical value (what the model made of a patched field) that strict JSON cannot hold.
-
-    ``validate_patch`` only saw the caller's raw JSON. The canonical dump is what the model made of it, and that need not
-    be storable: "nan" is a fine string for a float field and a NaN once validated, which no strict-JSON statement can
-    carry. Refuse it like any other bad spec value (so the write rolls back) rather than let the rewrite fail in the driver
-    as a backend error. Shared by :func:`canonical_fixup` and the test fake's reference. The message names the field and
-    every cause the check refuses (``json.dumps(allow_nan=False)``, then a UTF-8 encode), and never echoes the value.
+    """Refuse a canonical value strict JSON cannot hold (``"nan"`` in a float field is a NaN once validated), so the
+    write rolls back. Shared with the test fake. The message names the field, never the value.
     """
     try:
         _check_json(value, key)
@@ -293,9 +215,9 @@ def _check_key(key: Any, what: str) -> None:
 
 
 def _check_encodable(text: str, what: str) -> None:
-    """Reject a string that cannot be UTF-8 encoded (a surrogate code point, alone or half of a split pair). ``json.dumps``
-    escapes one, so it passes the JSON check and then fails as a backend error (differently per
-    backend) or is silently stored. Names the field, never echoes the value."""
+    """Reject a string that cannot be UTF-8 encoded (a surrogate): ``json.dumps`` escapes it and the backend then fails
+    or stores it. The error names the field, never the value.
+    """
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -332,10 +254,7 @@ def _where_key(key: Any) -> WhereKey:
 
 
 def validate_where(where: Mapping[WhereKey, Sequence[Any]]) -> dict[WhereKey, list[Any]]:
-    """Validate/copy scalar guards without inventing a patch or touching storage.
-
-    The same typed/path rules as patch_if; validation still precedes SQL.
-    """
+    """Validate and copy ``where`` guards alone, by the rules of ``patch_if``, before any SQL."""
     if not where:
         raise PatchSpecError("a guarded mutation needs a non-empty where")
     where_d: dict[WhereKey, list[Any]] = {}
@@ -367,26 +286,12 @@ def validate_patch(
     set_paths: Mapping[tuple[str, ...], Any] | None,
     where: Mapping[WhereKey, Sequence[Any]],
 ) -> tuple[dict[str, Any], dict[tuple[str, ...], Any], dict[WhereKey, list[Any]]]:
-    """Validate a ``patch_if`` spec, before any I/O, and return normalised copies ``(patch, set_paths, where)``.
+    """Validate a spec's SHAPE before any I/O, so every backend and the test fake refuse the same calls; returns copies.
 
-    Pure and backend-independent, so SQLite, Postgres and the test fake refuse the same spec the same way, before a
-    connection is touched or the row is looked up. It checks the SHAPE of the spec, not the model:
-
-    * there is a non-empty ``patch`` or ``set_paths`` and a non-empty ``where``, within the key and leaf caps;
-    * every key (a patch key, a path element, a ``where`` field) is a non-empty string free of quotes, backslashes,
-      control characters and surrogate code points, and no patch key, path root or ``where`` field is the ``id``;
-    * a path is a non-empty tuple at most ``MAX_PATH_DEPTH`` deep, its root is not also a patch key, no path is a prefix
-      of another, and at most ``MAX_DISTINCT_PARENTS`` parent objects are involved;
-    * every patch and path value is strict JSON (no NaN or infinity, encodable text), checked with ``json.dumps``: a nested
-      dict key that is an int, float, bool or None is accepted (``json.dumps`` writes it as a string), any other non-string
-      key (a tuple, say) is refused;
-    * each ``where`` key is a field name or a path held to the rules of a ``set_paths`` path (a one-element path becomes the
-      field name), and each entry is a non-empty list of JSON scalars.
-
-    Whether the fields exist on the model is :func:`check_known_fields`; whether the values survive the model is
-    :func:`canonical_fixup`, after the write.
-
-    Raises :class:`PatchSpecError` (a ``ValueError`` subclass).
+    It needs a ``patch`` or ``set_paths`` and a ``where``, within the caps. Keys are non-empty strings without quotes,
+    backslashes, control characters or surrogates, and never ``id``; paths are bounded, and none is a prefix of another
+    or rooted at a patch key; values are strict JSON. Model fields are :func:`check_known_fields`' job, and survival
+    through the model is :func:`canonical_fixup`'s. Raises :class:`PatchSpecError`.
     """
     patch_d = dict(patch or {})
     paths_d = dict(set_paths or {})
@@ -451,10 +356,8 @@ def _value_at(doc: Mapping[str, Any], key: WhereKey) -> Any:
 
 
 def document_matches(doc: Mapping[str, Any], where: Mapping[WhereKey, Sequence[Any]]) -> bool:
-    """Whether a stored document (``dump_for_storage`` form) satisfies a ``where``, in Python.
-
-    Used only to cross-check the database's verdict (the drift tripwire); the database remains the
-    authority on whether a write applies.
+    """Whether a stored document satisfies a ``where``, in Python: only a cross-check of the database's verdict, which
+    stays the authority on whether a write applies.
     """
     return all(
         any(json_equal(_value_at(doc, field), v) for v in allowed)
@@ -471,11 +374,6 @@ def parent_paths(set_paths: Mapping[tuple[str, ...], Any]) -> list[tuple[str, ..
     return sorted(parents, key=lambda p: (len(p), p))
 
 
-# ---------------------------------------------------------------------------------------------
-# Postgres
-# ---------------------------------------------------------------------------------------------
-
-
 def compile_postgres(
     patch: Mapping[str, Any],
     set_paths: Mapping[tuple[str, ...], Any],
@@ -483,11 +381,8 @@ def compile_postgres(
     *,
     first_param: int,
 ) -> tuple[str, str, list[Any]]:
-    """Return ``(set_expression, where_sql, params)`` for a Postgres ``UPDATE``.
-
-    Placeholders are numbered from ``$first_param`` (the caller owns ``$1``, the id). The new document
-    is built as ONE expression over the row's own ``data`` column, so it is evaluated against the row's
-    current version in the same statement as the write: no read-modify-write.
+    """Return ``(set_expression, where_sql, params)``, placeholders from ``$first_param`` (``$1`` is the id). The new
+    document is one expression over the row's own ``data``, so there is no read-modify-write.
     """
     params: list[Any] = []
 
@@ -518,20 +413,14 @@ def compile_postgres(
         non_null = [v for v in allowed if v is not None]
         if non_null:
             arr = ph(json.dumps(non_null, allow_nan=False), "jsonb")
-            # A filter on the row, never ``IN (SELECT ...)``: the planner turns an IN sub-select into a semi-join, and when
-            # this UPDATE waits on a concurrent writer's row lock, the READ COMMITTED re-check (EvalPlanQual) compares the
-            # committed row with only the list element the first pass matched, refusing a row moved to ANOTHER allowed
-            # value. ``ARRAY(...)`` is computed once per statement, and ``= ANY`` is the same jsonb equality as ``IN``.
+            # A filter on the row, never ``IN (SELECT ...)``: the planner makes that a semi-join, and the re-check after
+            # a row lock then refuses a row another writer moved to ANOTHER allowed value. ``= ANY(ARRAY(...))``
+            # re-checks the whole list.
             parts.append(f"{target} = ANY(ARRAY(SELECT jsonb_array_elements({arr})))")
         if any(v is None for v in allowed):
             parts.append(f"({target} IS NULL OR {target} = 'null'::jsonb)")
         clauses.append("(" + " OR ".join(parts) + ")")
     return acc, " AND ".join(clauses), params
-
-
-# ---------------------------------------------------------------------------------------------
-# SQLite
-# ---------------------------------------------------------------------------------------------
 
 
 def _sqlite_path(path: Sequence[str]) -> str:
@@ -543,14 +432,9 @@ def compile_sqlite(
     set_paths: Mapping[tuple[str, ...], Any],
     where: Mapping[WhereKey, Sequence[Any]],
 ) -> tuple[str, list[Any], str, list[Any]]:
-    """Return ``(set_expression, set_params, where_sql, where_params)`` for a SQLite ``UPDATE``.
-
-    SQLite placeholders are positional, so the parameter list must follow the SQL TEXT order, and the
-    caller assembles ``set_params + [id] + where_params``. The ensure step is
-    ``CASE WHEN json_type(ACC, ?) = 'object' THEN ACC ELSE json_set(ACC, ?, json('{}')) END`` where ACC
-    is the accumulator built so far; ACC (and every ``?`` inside it) therefore appears three times and
-    its parameters are repeated to match. The count stays small because ``validate_patch`` caps the number
-    of distinct parent paths (``MAX_DISTINCT_PARENTS``), patch keys and leaves.
+    """Return ``(set_expression, set_params, where_sql, where_params)``; the caller binds ``set_params + [id] +
+    where_params``, in SQL text order. An ensure step repeats the accumulator, and its parameters, three times, hence
+    the parent cap in ``validate_patch``.
     """
     acc = "data"
     acc_params: list[Any] = []

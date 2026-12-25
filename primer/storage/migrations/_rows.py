@@ -1,9 +1,4 @@
-"""Shared row iteration for the data migrations (M8).
-
-A migration reads a table through ``Storage.list``. Offset paging re-scans the skipped rows for every page and asks for a ``COUNT(*)`` nobody reads,
-so a table of N rows costs O(N^2 / page) row reads and N / page counts. Keyset paging (``CursorPage``, ordered by id) reads each row once, and an
-update of a row (its id never changes) cannot make a later page skip or repeat one.
-"""
+"""Row iteration for data migrations, by keyset paging: offset paging is quadratic and counts on every page."""
 
 from __future__ import annotations
 
@@ -16,9 +11,9 @@ PAGE = 200
 
 
 async def iter_rows(storage: Any, *, predicate: Predicate | None = None, page_size: int = PAGE) -> AsyncIterator[Any]:
-    """Every row of one table (or only those matching ``predicate``), a page at a time (never the whole table at once).
-
-    A step may write the row it was handed: the next page seeks past its id, so the write cannot make a row skip or repeat."""
+    """Every row of a table (or those matching ``predicate``), a page at a time. A step may write the row it was
+    handed.
+    """
     cursor: str | None = None
     while True:
         page = await storage.find(predicate, CursorPage(cursor=cursor, length=page_size))

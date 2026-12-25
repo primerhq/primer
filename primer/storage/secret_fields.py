@@ -1,22 +1,9 @@
-"""Which fields of a stored model hold a secret, so that no query may use them (ticket 01a1212a).
+"""Which fields of a stored model hold a secret, so that no query may use them.
 
-A row is stored in its STORAGE form (:func:`primer.model.common.dump_for_storage`) and served in its JSON form. The two differ for exactly two
-kinds of value:
-
-* a pydantic secret (``SecretStr``, ``SecretBytes``, ``Secret[...]``): the read serves it masked and the storage dump puts the plaintext back;
-* a value whose serializer reads the dump's context (the masked URLs: the storage dump passes
-  :data:`~primer.model.common.STORAGE_DUMP_CONTEXT` and gets the real URL back, the read gets the password masked). A serializer that cannot
-  see the context (it takes no ``info`` argument, like the base64 one of a ``bytes`` field) dumps the same JSON for both, so its value is
-  served exactly as it is stored.
-
-A predicate, a sort key and a cursor's seek key are compared with the STORED document, so on such a field they answer questions about the value
-the read masks: ``LIKE 'sk-a%'`` is a prefix oracle, a sort or a ``>=`` a binary search. A field "holds a secret" when such a value is anywhere in
-its type (a list of models whose url is masked, a ``dict[str, SecretStr]``, a config union one member of which has an api key): the whole field
-is compared as JSON text, the secret included. Every other path is served exactly as it is stored, so a query on it reveals nothing a reader
-cannot read, which is also why a cursor may carry the served value of every key it is allowed to have (``_encode_cursor_for``).
-
-:func:`refuse_secret_fields` is the one check: the REST list/find routes and the list/find tools call it before they query, and both storage
-backends call :func:`refuse_secret_path` from the renderer that turns a field path into SQL, so nothing reaches the stored document past it.
+A row is stored with its secrets in clear and served masked (pydantic secrets, and values whose serializer reads the
+dump context, such as masked URLs). Predicates, sort keys and cursor keys are compared with the STORED document, so a
+field with such a value anywhere in its type is refused. REST and the tools call :func:`refuse_secret_fields` before a
+query; both backends call :func:`refuse_secret_path` when they render a field.
 """
 
 from __future__ import annotations
@@ -43,10 +30,8 @@ _FIELD_SERIALIZER = object()
 
 
 def _takes_info(func: Any, value_args: int) -> bool:
-    """Whether pydantic passes ``func`` the :class:`~pydantic.SerializationInfo` (and so the dump's context).
-
-    The rule pydantic applies to an annotated serializer: count the positional parameters that have no default (the first, the value, may have
-    one); one more than the value arguments (1 for a plain serializer, 2 for a wrap serializer, which also takes the handler) is the info.
+    """Whether pydantic passes ``func`` the ``SerializationInfo`` (and so the dump context): it has one more positional
+    parameter without a default than ``value_args`` (1 for a plain serializer, 2 for a wrap serializer).
     """
     try:
         params = list(inspect.signature(func).parameters.values())
@@ -160,13 +145,11 @@ def _children(tp: Any, meta: tuple[Any, ...], part: str) -> list[tuple[Any, tupl
 
 @functools.lru_cache(maxsize=4096)
 def holds_secret(model_cls: type[BaseModel], path: str) -> bool:
-    """Whether the (possibly dotted) field ``path`` of ``model_cls`` holds a value the read masks: the value at that path, anything inside it, or
-    anything the path passes through.
+    """Whether the (possibly dotted) ``path`` of ``model_cls`` holds a value the read masks: at it, inside it or above
+    it.
 
-    A segment the type does not declare (a key no member of a union has, a list index, JSON-path syntax) stops the walk, and the path is judged by
-    everything below the node it reached: the backend would read SOMETHING inside that node (SQLite's ``$.a.b[0]`` indexes an array), so a
-    node that holds a secret anywhere refuses every path into it that its type cannot follow. A ``path`` whose first segment is not a field of
-    the model is left to the renderer, which refuses it as undeclared.
+    A segment the type does not declare stops the walk and the whole node reached is judged, since the backend would
+    read something inside it. An undeclared first segment is left to the renderer, which refuses it.
     """
     parts = path.split(".")
     if parts[0] not in model_cls.model_fields:
@@ -209,9 +192,9 @@ def refuse_secret_fields(
     predicate: Predicate | None = None,
     order_by: list[OrderBy] | None = None,
 ) -> None:
-    """Refuse a query that would compare a secret (:func:`holds_secret`): a field of ``predicate`` (either side of any node) or an ``order_by``
-    key. Raises :class:`~primer.model.except_.ValidationError`, which the REST error map answers 422 ``validation-error`` and the tools report as
-    ``type=validation-error``; the message names the field, never a value."""
+    """Raise ``ValidationError`` (422) for a query that would compare a secret, in ``predicate`` (either side) or in
+    ``order_by``. The message names the field, never a value.
+    """
     paths = list(_field_names(predicate)) if predicate is not None else []
     paths += [ob.field for ob in order_by or []]
     for path in paths:
