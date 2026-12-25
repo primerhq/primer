@@ -150,7 +150,8 @@ class WorkerConfig(BaseModel):
         description=(
             "Worker slots for jobs (see tool_calls_as_claims_enabled), on top of concurrency: sessions, triggers "
             "and the rest keep all of concurrency, and neither side can take the other's slots. Unset, it is "
-            "max(1, concurrency // 2). Only used while that switch is on."
+            "max(1, concurrency // 2). Only used while that switch is on. Jobs use database pool connections too: a "
+            "Postgres pool sized for concurrency should grow by this number."
         ),
     )
 

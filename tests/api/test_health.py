@@ -201,9 +201,9 @@ async def test_health_surfaces_worker_pool_metrics_when_attached(
         response = await client.get("/v1/health")
         body = response.json()
         assert body["worker_pool"]["in_flight"] == 0
-        assert body["worker_pool"]["capacity"] == 5
+        assert body["worker_pool"]["capacity"] == 7  # 5 for turns and triggers, 2 for jobs
         metrics = body["worker_pool"]["metrics"]
-        assert metrics["primer_worker_capacity"] == 5
+        assert metrics["primer_worker_capacity"] == 7
         assert "primer_session_turns_total" in metrics
         assert "primer_session_turn_duration_seconds" in metrics
         # Cancels that reached a running turn through the session row because their
