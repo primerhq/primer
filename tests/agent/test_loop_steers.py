@@ -1,14 +1,9 @@
-"""The turn loop takes queued messages before each model call (mid-turn steering, plan Task 2).
+"""The turn loop takes queued messages before each model call (mid-turn steering).
 
-Spec docs/superpowers/specs/2026-12-09-mid-turn-steering-design.md sections
-5.1 and 5.6. ``take_steers`` defaults to None, and with no source bound every
-code path is byte-identical to today (``test_off_mode_golden.py`` pins that).
-When bound, the loop takes the session's queued messages after the Stop and
-wall-clock checks and before hydration and the budget guard, on every round
-including the first, and appends them to the prompt and to ``messages_out``.
-Stop wins over a queued steer (the take never runs), and a turn that ends on
-the tool-turn cap right after a delivery keeps the delivered message with the
-turn.
+``take_steers`` defaults to None and then nothing changes. When bound, the loop takes the session's queued messages
+after the Stop and wall-clock checks and before hydration and the budget guard, on every round including the first, and
+appends them to the prompt and to ``messages_out``. Stop wins over a queued steer (the take never runs), and a turn that
+ends on the tool-turn cap right after a delivery keeps the delivered message with the turn.
 """
 
 from __future__ import annotations

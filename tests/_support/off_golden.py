@@ -1,35 +1,8 @@
-"""A deterministic scripted session that pins today's compaction behaviour ("mode off") byte for byte.
+"""A deterministic scripted session on the real ``WorkspaceAgentExecutor`` over a real local workspace session.
 
-The prompt-budget work replaces the character-heuristic trigger with measured token counts, mode by
-mode, and its kill switch (``off``) must stay identical to the code that existed before any of it.
-This module runs ONE scripted session on the real ``WorkspaceAgentExecutor`` over a real local
-workspace session, crossing every path the budget work touches, and records what a refactor could
-change without failing a unit test:
-
-* turn 1, TIER 2 AFTER THE RECENT WINDOW: four tool results over the per-output threshold and over the
-  total threshold push the history past the trigger; all four sit inside the tier-1 recency window
-  (the eight newest tool outputs are never elided), so tier 1 prunes nothing and tier 2 summarises
-  the head and writes a marker;
-* turn 2, TIER 2: user turns that pruning cannot shrink force a full compaction (a summary and a
-  marker);
-* turn 3, OVERFLOW REPLAY: the model rejects the turn with a context-overflow error, the executor
-  force-compacts and re-runs the loop. The session was compacted before (a marker and its kept tail
-  are seeded), so this compaction runs over a reconstructed ``[summary, *tail, ...]`` and the new
-  summary folds the old one: the chain every long session lives in;
-* turn 4, DEFERRED STEER: two steers arrive while the compaction summary call is in flight, are held
-  back and land after the marker, in submission order;
-* turns 5 and 6, THE BOUNDARY: two small sessions whose history estimate PLUS the fixed overhead (system
-  prompt and tool schemas, which count against the trigger) is exactly one token under the trigger and
-  exactly at it, so the end-to-end golden pins whether the trigger fires at ``<`` or ``<=``
-  (at it, the tier-1 recency window keeps the three seeded results -- fewer than eight tool outputs --
-  and tier 2 summarises and writes a marker; under it, nothing happens and the prompt carries the
-  raw results).
-
-For every turn it records the prompt of every LLM call, the markers, and the persisted
-``messages.jsonl`` line by line and as a whole (timestamps and the session id are normalised: they
-are the only bytes that differ between runs). ``tests/agent/test_off_mode_golden.py`` compares a
-fresh run with the committed fixture; ``scripts/capture_off_golden.py`` regenerates the fixture and
-must be run from a clean checkout of the commit whose behaviour is being pinned.
+:func:`run_scenario` runs six turns, one for each path of compaction, each on its own session, and records every
+prompt sent to the model, the markers and the persisted log. ``tests/agent/test_compaction_scripted_session.py``
+says what each turn must show; many other tests use the parts (``open_session``, ``ScriptedLLM``, ``run_turn``).
 """
 
 from __future__ import annotations
@@ -102,11 +75,6 @@ def part_fingerprint(part: Any, session_id: str) -> list[Any]:
     return [getattr(part, "type", type(part).__name__), len(body), _digest(body)]
 
 
-def tool_fingerprint(tool: Any, session_id: str) -> list[Any]:
-    body = normalise(json.dumps(tool.model_dump(mode="json"), sort_keys=True), session_id)
-    return [tool.id, len(body), _digest(body)]
-
-
 def message_fingerprint(message: Message, session_id: str) -> dict[str, Any]:
     return {"role": message.role, "parts": [part_fingerprint(p, session_id) for p in message.parts]}
 
@@ -116,7 +84,7 @@ class ScriptedLLM:
 
     A step is ``Events``, ``Raise`` or ``Gate``. Calling it with no step left is a failure, and so
     is leaving steps unused at the end of a turn: either means the session ran a different number of
-    LLM calls than the scenario expects, which is exactly what the golden must catch.
+    LLM calls than the scenario expects.
     """
 
     def __init__(self) -> None:
@@ -141,9 +109,6 @@ class ScriptedLLM:
             "model": model,
             "messages": [message_fingerprint(m, self.session_id) for m in messages],
             "tool_ids": sorted(t.id for t in tools),
-            # each tool as [id, length, digest] of its whole normalised dump, so a changed description or
-            # argument schema is a change, not just a changed id
-            "tools": sorted(tool_fingerprint(t, self.session_id) for t in tools),
             # the call's other keyword arguments BY VALUE (temperature, max_output_tokens, tool_choice...);
             # response_format can be a model class or a schema, so it is digested
             "kwargs": {k: repr(v) for k, v in sorted(kwargs.items()) if k not in ("tools", "response_format")},
@@ -473,9 +438,7 @@ async def recorded_turn(
 ) -> dict[str, Any]:
     """One turn on ITS OWN fresh session: seed it, script the model, run the turn, record what happened.
 
-    Every turn owns its session so that a turn's record depends only on its own seed and on the code, never on
-    what an earlier turn left behind: a change to one turn's behaviour cannot cascade into the next, which is
-    what lets a re-capture declare exactly the turns that may change (``scripts/capture_off_golden.py``).
+    Every turn owns its session, so its record depends on its own seed and never on what an earlier turn left behind.
     ``during`` replaces the plain run for a turn that needs something to happen while it is in flight.
     """
     backend, workspace, session = await open_session(root)
@@ -500,7 +463,7 @@ async def recorded_turn(
 
 
 async def run_scenario() -> dict[str, Any]:
-    """Run the six turns, each on its own session, and return everything the golden pins."""
+    """Run the six turns, each on its own session, and return their records and every model call."""
     with tempfile.TemporaryDirectory(prefix="primer-off-golden-") as tmp:
         root = Path(tmp)
         llm = ScriptedLLM()

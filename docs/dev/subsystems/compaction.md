@@ -116,7 +116,7 @@ With `soft_compaction` set, `invoke` builds one `SoftCompactionGuard` per turn a
 
 ## 10. Testing patterns
 
-`tests/agent/test_compaction.py`, `test_compaction_mixin.py`, `test_split_for_compaction.py`, `test_tier2_keeps_the_turn.py`, `test_fixed_overhead_compaction.py`, `test_summariser_overflow_recovery.py`, `test_overflow_recovery.py`, `test_overflow_replay_characterisation.py`; `tests/common/test_context_overflow.py`. `test_off_mode_golden.py` pins today's behaviour byte for byte with a fixture captured by `scripts/capture_off_golden.py`; a change that moves it must declare which turns changed and why.
+`tests/agent/test_compaction.py`, `test_compaction_mixin.py`, `test_split_for_compaction.py`, `test_tier2_keeps_the_turn.py`, `test_fixed_overhead_compaction.py`, `test_summariser_overflow_recovery.py`, `test_overflow_recovery.py`, `test_overflow_replay_characterisation.py`; `tests/common/test_context_overflow.py`. `test_compaction_scripted_session.py` runs one session through every path and checks what each turn sent and wrote.
 
 ## 11. Historical decisions
 
