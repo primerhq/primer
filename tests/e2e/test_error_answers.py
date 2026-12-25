@@ -49,6 +49,16 @@ _ROWS = [
     _row("no-redoc-at-the-root", "GET", "/redoc", _NOT_FOUND),
     _row("agents-find-is-an-id-on-get", "GET", "/v1/agents/find", _NOT_FOUND),
     _row("models-of-unknown-embedder", "GET", "/v1/embedding_providers/no-such-provider/models", _NOT_FOUND),
+    _row("models-of-unknown-llm", "GET", "/v1/llm_providers/no-such-provider/models", _NOT_FOUND),
+    _row("tools-of-unknown-toolset", "GET", "/v1/toolsets/no-such-toolset/tools", _NOT_FOUND),
+    _row(
+        "workspace-provider-config-without-kind",
+        "PUT",
+        "/v1/workspace_providers/no-such-provider",
+        _INVALID,
+        "kind",
+        json={"id": "no-such-provider", "provider": "local", "config": {"root": "/tmp/whatever"}},
+    ),
     _row("empty-provider-body", "POST", "/v1/llm_providers", _INVALID, json={}),
     _row("ollama-without-url", "POST", "/v1/llm_providers", _INVALID, "url", json=_provider("ollama", {})),
     _row(
@@ -136,12 +146,31 @@ _NO_MODELS = {"provider": "huggingface", "models": [], "limits": {"max_concurren
     + [
         pytest.param("embedding_providers", {**_NO_MODELS, "config": {"token": "hf-x"}}, "models", id="embedder"),
         pytest.param("cross_encoder_providers", {**_NO_MODELS, "config": {"token": None}}, "models", id="reranker"),
+        pytest.param(
+            "toolsets",
+            {"provider": "mcp", "config": {"transport": "stdio", "config": {"url": "https://example.invalid/mcp"}}},
+            "config",
+            id="stdio-toolset-with-an-http-config",
+        ),
+        pytest.param(
+            "toolsets",
+            {"id": 42, "provider": "mcp", "config": {"transport": "stdio", "config": {"command": ["echo"]}}},
+            "'id'",
+            id="integer-id",
+        ),
+        pytest.param(
+            "workspace_templates",
+            {"provider_id": "no-such-provider", "backend": {"kind": "local"}},
+            "description",
+            id="template-without-description",
+        ),
     ],
 )
-async def test_a_refused_provider_leaves_no_row(
+async def test_a_refused_row_is_not_stored(
     client: httpx.AsyncClient, plural: str, body: dict, word: str,
 ) -> None:
-    body = {**body, "id": f"refused-{_tag()}"}
+    if not isinstance(body.get("id"), int):  # an integer id is what its row is refused for
+        body = {**body, "id": f"refused-{_tag()}"}
     envelope = problem(await client.post(f"/v1/{plural}", json=body), *_INVALID)
     assert word in str(envelope["extensions"]), envelope
     problem(await client.get(f"/v1/{plural}/{body['id']}"), *_NOT_FOUND)
@@ -214,9 +243,10 @@ async def test_a_put_with_another_id_is_409_and_a_second_delete_is_404(client: h
 
 
 @pytest.mark.asyncio
-async def test_invalidating_an_unknown_embedding_provider_is_still_204(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/v1/embedding_providers/no-such-provider/invalidate")
-    assert resp.status_code == 204, resp.text
+@pytest.mark.parametrize("plural", ["llm_providers", "embedding_providers"])
+async def test_invalidating_an_unknown_provider_is_still_204(client: httpx.AsyncClient, plural: str) -> None:
+    resp = await client.post(f"/v1/{plural}/no-such-provider/invalidate")
+    assert resp.status_code == 204 and resp.content == b"", resp.text
 
 
 @pytest.mark.asyncio
