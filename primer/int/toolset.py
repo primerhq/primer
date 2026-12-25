@@ -7,13 +7,11 @@ configured provider at construction time and expose two operations: :meth:`Tools
 
 The optional ``principal`` parameter on both methods is the identity in the dispatch or run context; the model cannot
 choose it. ``None`` means the dispatch has no principal context. It never selects an MCP OAuth token: a browser
-sign-in's token follows the acting person (:func:`primer.access.person.person_for_tool`), and a client-credentials token
-is shared by every caller.
+sign-in's token follows the acting person, and a client-credentials token is shared by every caller.
 
 An MCP adapter with no usable sign-in for the call raises :class:`primer.model.mcp_oauth.McpSignInRequiredError`. Agent
-dispatch turns that into a tool error, while remote listing omits the toolset and adds a notice to the turn.
-
-The sign-ins (the service, the routes, the refresh lease and the status) are described in
+dispatch turns that into a tool error, while remote listing omits the toolset and adds a notice to the turn. The
+sign-ins (the service, the routes, the refresh lease and the status) are described in
 ``docs/dev/subsystems/mcp-oauth.md``.
 """
 
