@@ -52,11 +52,11 @@ async def _until(predicate, message: str, timeout: float = 5.0) -> None:
 # ---- config pins ----------------------------------------------------------------------------------
 
 
-def test_the_flag_and_the_reserve_default_to_off_and_unset():
+def test_tool_jobs_are_on_by_default_with_their_slots_on_top():
     cfg = WorkerConfig()
-    assert cfg.tool_calls_as_claims_enabled is False
+    assert cfg.tool_calls_as_claims_enabled is True
     assert cfg.task_gate_human_decisions_enabled is False
-    assert cfg.tool_call_reserved_concurrency is None
+    assert (cfg.concurrency, cfg.tool_call_reserved_concurrency, cfg.capacity) == (8, 4, 12)
 
 
 def test_the_task_gate_switch_is_accepted_and_only_warns(caplog):
@@ -66,30 +66,20 @@ def test_the_task_gate_switch_is_accepted_and_only_warns(caplog):
     assert "task_gate_human_decisions_enabled does nothing" in caplog.text
 
 
-@pytest.mark.parametrize(
-    "concurrency,expected",
-    [(1, None), (2, 1), (3, 1), (4, 2), (8, 4), (64, 32)],
-)
-def test_the_reserve_is_derived_when_the_flag_is_on(concurrency, expected):
-    cfg = WorkerConfig(concurrency=concurrency, tool_calls_as_claims_enabled=True)
+@pytest.mark.parametrize("concurrency,expected", [(1, 1), (2, 1), (3, 1), (4, 2), (8, 4), (64, 32)])
+def test_the_job_slots_are_derived_from_the_concurrency(concurrency, expected):
+    cfg = WorkerConfig(concurrency=concurrency)
     assert cfg.tool_call_reserved_concurrency == expected
-    if expected is not None:
-        assert cfg.concurrency - expected >= 1, "at least one general slot must remain"
+    assert cfg.capacity == concurrency + expected
 
 
-def test_an_explicit_reserve_is_kept_and_the_flag_off_derives_nothing():
-    assert WorkerConfig(
-        concurrency=8, tool_calls_as_claims_enabled=True, tool_call_reserved_concurrency=5,
-    ).tool_call_reserved_concurrency == 5
-    assert WorkerConfig(concurrency=8).tool_call_reserved_concurrency is None
-    assert WorkerConfig(
-        concurrency=8, tool_call_reserved_concurrency=3,
-    ).tool_call_reserved_concurrency == 3, "the flag off must not rewrite an explicit value"
-
-
-def test_a_reserve_that_leaves_no_general_slot_is_still_rejected():
-    with pytest.raises(ValueError):
-        WorkerConfig(concurrency=4, tool_calls_as_claims_enabled=True, tool_call_reserved_concurrency=4)
+def test_an_explicit_number_of_job_slots_is_kept_and_the_switch_off_adds_none():
+    cfg = WorkerConfig(concurrency=4, tool_call_reserved_concurrency=9)
+    assert (cfg.tool_call_reserved_concurrency, cfg.capacity) == (9, 13)
+    off = WorkerConfig(concurrency=8, tool_calls_as_claims_enabled=False)
+    assert (off.tool_call_reserved_concurrency, off.capacity) == (None, 8)
+    off = WorkerConfig(concurrency=8, tool_calls_as_claims_enabled=False, tool_call_reserved_concurrency=3)
+    assert (off.tool_call_reserved_concurrency, off.capacity) == (3, 8)
 
 
 def test_the_flag_description_no_longer_points_at_a_flock_that_was_dropped():
@@ -226,8 +216,8 @@ async def test_a_failing_scheduler_heartbeat_does_not_skip_the_engine_heartbeat(
 
 @pytest.mark.asyncio
 async def test_the_reserved_loop_caps_tool_calls_and_never_starves_the_general_slice():
-    """Flag on (reserve derived: concurrency 4 -> 2): a burst of TOOL_CALL leases runs at most 2 at a
-    time, a TRIGGER lease still runs while they hold the reserve, and the rest of the burst follows."""
+    """Flag on (job slots derived: concurrency 4 -> 2): a burst of TOOL_CALL leases runs at most 2 at a
+    time, a TRIGGER lease still runs while they hold them, and the rest of the burst follows."""
     engine = InMemoryClaimEngine(adapters={
         ClaimKind.TRIGGER: _SpyAdapter(ClaimKind.TRIGGER),
         ClaimKind.TOOL_CALL: _SpyAdapter(ClaimKind.TOOL_CALL),
@@ -335,7 +325,7 @@ async def test_a_skipped_tool_slice_is_not_counted_as_an_empty_poll():
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     config = WorkerConfig(
-        concurrency=2, heartbeat_interval_seconds=1, lease_ttl_seconds=5,
+        concurrency=1, heartbeat_interval_seconds=1, lease_ttl_seconds=5,
         poll_interval_seconds=0.1, drain_timeout_seconds=3, tool_calls_as_claims_enabled=True,
     )
     assert config.tool_call_reserved_concurrency == 1

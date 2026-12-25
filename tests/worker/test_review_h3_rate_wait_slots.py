@@ -65,13 +65,12 @@ class _QueueEngine:
 class _World:
     """A pool with one slow provider ("slow", ``max_concurrency`` 1) and kinds that never touch it."""
 
-    def __init__(self, concurrency: int = CONCURRENCY, reserved: bool = False) -> None:
+    def __init__(self, reserved: bool = False) -> None:
         self.engine = _QueueEngine()
         self.limiter = InMemoryRateLimiter()
         self.scheduler = InMemoryScheduler()
         self.started: list[str] = []
         self.gates: dict[str, asyncio.Event] = {}
-        self.concurrency = concurrency
         self.reserved = reserved
         self.peak_in_flight = 0
 
@@ -79,7 +78,7 @@ class _World:
         await self.scheduler.initialize()
         self.pool = WorkerPool(
             config=WorkerConfig(
-                concurrency=self.concurrency, poll_interval_seconds=0.1,
+                concurrency=CONCURRENCY, poll_interval_seconds=0.1,
                 tool_calls_as_claims_enabled=self.reserved,
                 tool_call_reserved_concurrency=1 if self.reserved else None,
             ),
@@ -143,8 +142,7 @@ class _World:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reserved", [False, True], ids=["unified_loop", "reserved_loop"])
 async def test_two_turns_waiting_on_a_saturated_limiter_leave_room_for_other_work(reserved):
-    async with _World(concurrency=CONCURRENCY + 1 if reserved else CONCURRENCY, reserved=reserved) as w:
-        # Reserved loop: the general slice is concurrency - 1 = CONCURRENCY, like the unified loop's whole budget.
+    async with _World(reserved=reserved) as w:
         hold = await w.limiter.acquire("slow", max_concurrency=1)  # the provider is saturated by someone else
         w.engine.enqueue(ClaimKind.SESSION, "s1")
         w.engine.enqueue(ClaimKind.SESSION, "s2")

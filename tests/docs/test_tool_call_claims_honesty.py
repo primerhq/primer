@@ -1,4 +1,4 @@
-"""Static pins for the default-off tool-call claim capability contract."""
+"""Static pins for the tool-call claim capability contract."""
 
 from __future__ import annotations
 
@@ -50,18 +50,14 @@ def test_flag_default_and_schema_description_keep_the_capability_guardrails() ->
     schema = WorkerConfig.model_json_schema()["properties"]["tool_calls_as_claims_enabled"]
     description = field.description or ""
 
-    assert field.default is False
-    assert schema["default"] is False
+    assert field.default is True
+    assert schema["default"] is True
     assert schema["description"] == description
     for marker in (
-        "Rounds of agent sessions and of a graph's agent nodes can run as jobs",
-        "a batch with at least one claimable call takes the claims path only when",
-        "born-terminal row for each notifying sibling",
-        "all-notifying batch stays in-process and creates no ToolCallTask rows",
-        "Default OFF",
-        "The rounds of a subagent or of a child graph run inside the turn",
-        "Exact boot and leader-periodic reconciliation repairs marked terminal-batch wake loss",
-        "pre-marker rows retain the 3600-second park-timeout compatibility boundary",
+        "can run as jobs",
+        "two of its calls may overlap and they are not both read-only",
+        "none of them is run by the client",
+        "ON by default",
     ):
         assert marker in description
 

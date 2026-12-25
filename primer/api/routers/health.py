@@ -86,11 +86,11 @@ class WorkerPoolHealth(BaseModel):
     capacity: int | None = Field(
         default=None,
         description=(
-            "This process's own worker-pool concurrency, or (when this "
-            "process has no local pool attached) the durable scheduler "
-            "registry's summed capacity across live workers. Null only "
-            "when neither source is available (no local pool and no "
-            "scheduler)."
+            "This process's own worker-pool slots (concurrency, plus the job "
+            "slots), or (when this process has no local pool attached) the "
+            "durable scheduler registry's summed capacity across live "
+            "workers. Null only when neither source is available (no local "
+            "pool and no scheduler)."
         ),
     )
     metrics: dict[str, Any] = Field(

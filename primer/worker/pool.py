@@ -343,13 +343,13 @@ class WorkerPool:
             self._engine.lease_ttl_seconds = self.config.lease_ttl_seconds  # type: ignore[attr-defined]
         except AttributeError:
             pass
-        # ``capacity`` is the claim budget (``concurrency``); with turns waiting on a provider the worker can carry up to
-        # ``_OVERCOMMIT_FACTOR`` x that in flight (see there), so a load above the capacity is normal, not a fault.
+        # ``capacity`` is the claim budget (``concurrency``, plus the job slots); with turns waiting on a provider the
+        # worker can carry more in flight (see ``_OVERCOMMIT_FACTOR``), so a load above it is normal, not a fault.
         await self._scheduler.register_worker(
             worker_id=self._worker_id,
             host=socket.gethostname(),
             pid=os.getpid(),
-            capacity=self.config.concurrency,
+            capacity=self.config.capacity,
         )
         try:
             await self._scheduler.report_worker_label(self._worker_id, label=self._worker_label)
@@ -580,7 +580,7 @@ class WorkerPool:
         return {
             "primer_worker_id": self._worker_id,
             "primer_worker_in_flight": len(self._in_flight),
-            "primer_worker_capacity": self.config.concurrency,
+            "primer_worker_capacity": self.config.capacity,
             "primer_worker_claims_total": self._claims_total,
             "primer_worker_claims_empty_total": self._claims_empty_total,
             "primer_worker_cancels_reconciled_total": self._cancels_reconciled_total,
@@ -803,25 +803,10 @@ class WorkerPool:
     # ---- engine-driven loops (Task 13: one loop, one bus loop) -----------
 
     def _select_claim_loop(self) -> Callable[[], Coroutine]:
-        """Which claim-loop coroutine function start() should schedule.
+        """Which claim loop start() schedules, decided once.
 
-        Phase 3 stage 7a (01a0518b) pool-class separation: a reserved TOOL_CALL slice routes to a
-        dedicated loop with its own claim_due split (ruling C, leader-approved). Decided once, at
-        start - NOT per-iteration - so the unreserved (default) path stays exactly the loop it
-        always was, with zero risk of the split logic touching it.
-
-        The condition is literally ``tool_calls_as_claims_enabled and tool_call_reserved_concurrency
-        is not None``. ``WorkerConfig`` derives the reserve whenever the flag is on, so "flag and
-        reserve" is the whole test. It is deliberately NOT keyed on whether TOOL_CALL is in
-        ``_dispatch``: since the executor slice (BPF wave 1) the handler is registered
-        unconditionally by the ``_dispatch`` build, so a membership key here would be a constant
-        and would have hidden the loop selection from the flag. The reserved slice keeps its
-        ``TOOL_CALL in self._dispatch`` check as a defensive guard for tests and custom pools.
-        A reserve set with the flag off selects the unreserved loop (pinned in
-        tests/worker/test_pool.py).
-
-        Extracted to its own method (rather than inlined in start()) so this decision is testable
-        without fighting start()'s own _dispatch construction.
+        With the switch on, jobs have their own slots and the loop that counts them apart. A reserve set with the
+        switch off is ignored, although the TOOL_CALL handler is always registered.
         """
         if (
             self.config.tool_calls_as_claims_enabled
@@ -1045,23 +1030,14 @@ class WorkerPool:
             )
 
     async def _engine_claim_loop_reserved(self) -> None:
-        """Claim loop variant used when config.tool_call_reserved_concurrency
-        is set (Phase 3 stage 7a, 01a0518b, ruling C).
+        """The claim loop with jobs: TOOL_CALL leases have their own slots, on top of ``concurrency``.
 
-        Splits ``concurrency`` into two independently-tracked slices:
-        a TOOL_CALL-only reserve, and everything else. Each slice has
-        its own free-capacity accounting (based on in_flight entries
-        of the matching kind) and its own claim_due call, so a burst
-        of tool-call tasks cannot starve session/trigger
-        claiming - or vice versa, a general-kind burst starving
-        tool-call claiming - the way one shared free count would allow.
-        Otherwise mirrors _engine_claim_loop exactly (same batch-size
-        cap, same empty-poll backoff, same wake-on-work).
+        Each side counts its own free slots and makes its own ``claim_due`` call, so a burst of jobs cannot
+        starve sessions and triggers, nor the reverse. Otherwise it is ``_engine_claim_loop``.
         """
         assert self._engine is not None
         reserve = self.config.tool_call_reserved_concurrency
         assert reserve is not None  # only routed here when set
-        general_capacity = self.config.concurrency - reserve
         try:
             while not self._stopping.is_set():
                 tool_call_in_flight = sum(
@@ -1069,7 +1045,7 @@ class WorkerPool:
                 )
                 general_in_flight = len(self._in_flight) - tool_call_in_flight
                 general_waiting = sum(1 for kind, _ in self._rate_waiting if kind != ClaimKind.TOOL_CALL)
-                general_free = self._free_slots(general_capacity, general_in_flight, general_waiting)
+                general_free = self._free_slots(self.config.concurrency, general_in_flight, general_waiting)
                 tool_call_free = reserve - tool_call_in_flight
 
                 claimed_any = False
