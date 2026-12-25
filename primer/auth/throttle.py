@@ -3,8 +3,8 @@
 After ``free_attempts`` (5) attempts the next must wait 2, 4, 8 ... seconds (at most 15 min); a refused attempt is not
 examined and does not extend the wait; a success or an idle hour forgets the key. An attempt counts when it STARTS, so
 parallel guesses cannot all pass, and the key is the submitted string, so a 429 reveals no account. State is per process
-and unpersisted; behind a proxy, set ``FORWARDED_ALLOW_IPS``. The other limits, and the route's second budget per address,
-are in ``docs/dev/architecture/rest-api.md``.
+and unpersisted; behind a proxy, set ``FORWARDED_ALLOW_IPS``. The other limits, and the route's second budget per
+address, are in ``docs/dev/architecture/rest-api.md``.
 """
 
 from __future__ import annotations
