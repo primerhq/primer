@@ -58,39 +58,15 @@ async def deliver_steer(
     trusted_responder_input: TrustedResponderInput | None = None,
     may_answer_ask_user: bool = True,
 ) -> SteerDelivery:
-    """Steer ``session_id`` with ``text``, honouring the parallelism mode. ``parallelism="skip"`` drops the steer when
-    the target already has a non-terminal turn; ``"queue"`` stores it as a pending row the drain checkpoint realizes. An
-    idle target is woken immediately.
+    """Steer ``session_id`` with ``text``: an idle target is woken; with a turn open, ``parallelism="skip"`` drops it
+    and ``"queue"`` stores it for the drain checkpoint. ``by``, ``peer`` (kept on a queued row), ``may_answer_ask_user``
+    and the required ``human_intent`` go on to :func:`wake_session`: a channel reply is a person, a trigger fire is not
+    and must not clear an operator's pause.
 
-    ``peer`` says the text was sent by another session (``message_session``). It goes to :func:`wake_session` when the
-    target is woken, and into the pending row's ``attribution`` when the message is queued, so the sender and the hop
-    count reach the USER_INPUT record whichever way the message is delivered. ``by`` names the person whose input this
-    steer is: the wake that lands runs the turn as them.
-
-    The outcome is ``DELIVERED_QUEUED`` when the message was accepted through the queue route: the target had a turn
-    open, or :func:`wake_session` held the message because the session is paused. A wake that lands arms the turn
-    (``claimable``) and reports ``DELIVERED_WOKEN``.
-
-    An ENDED target is never queued, whatever its park columns say (:func:`~primer.session.steer_routing.route_steer`):
-    it is woken, which reopens it, or it cannot be reopened and the outcome is ``DELIVERED_MISSING`` with nothing
-    stored.
-
-    ``human_intent`` (required, no default) is forwarded verbatim to :func:`wake_session`. Both callers "mean the same
-    thing" for ROUTING, but they are not the same thing for a PAUSED target: a channel reply is a person; a trigger fire
-    is not, and must not silently clear an operator's pause.
-
-    ``may_answer_ask_user`` (default True): forwarded verbatim to :func:`wake_session`. The channel router passes False
-    -- a channel's own answer routing (a reply to the current question's message) is the only thing that resolves an
-    ask_user park there.
-
-    A row that is absent OR cannot take a message (a non-restartable ENDED session, or a CANCELLED one when no person
-    stands behind the message, ``human_intent=False``: an operator's Cancel sticks) reports ``DELIVERED_MISSING``, so
-    the channel router remaps the thread to a fresh session instead of dropping the message.
-
-    A peer message (``peer`` given) to a session whose queue already holds the cap's worth of messages reports
-    ``DELIVERED_QUEUE_FULL`` with nothing stored: it never takes room from a person (see
-    :func:`~primer.session.pending_messages.store_pending_steer`). Only a peer message can get this outcome; every other
-    caller takes the room.
+    ``DELIVERED_QUEUED`` covers an open turn and a paused session. An ENDED target is never queued: it is woken, which
+    reopens it. A row absent or unable to take one (non-restartable ENDED, or CANCELLED with no person behind the
+    message) is ``DELIVERED_MISSING``, so the channel router remaps the thread instead of dropping it. A peer message to
+    a full queue is ``DELIVERED_QUEUE_FULL``: it never takes room from a person.
     """
     sessions = storage_provider.get_storage(WorkspaceSession)
     row = await sessions.get(session_id)

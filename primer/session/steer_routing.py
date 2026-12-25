@@ -16,26 +16,16 @@ ROUTE_WAKE = "wake"
 def route_steer(
     row: WorkspaceSession, *, raw_lines: list[str] | None = None, queued: bool = False,
 ) -> str:
-    """Return ROUTE_PENDING when a turn is open or older messages wait, else ROUTE_WAKE.
+    """Return ROUTE_PENDING when a turn is open or older messages wait (``queued``, from
+    :func:`primer.session.pending_messages.has_queued_messages`), else ROUTE_WAKE. A parked session is busy too: it
+    waits on a human.
 
-    A parked session counts as busy too, since it waits on a human rather than being finished.
-
-    Session status is deliberately NOT consulted to find a turn that is open: a RUNNING session commonly sits idle
-    between turns. The one status that matters is ENDED, and it decides the other way: an ended session has no turn to
-    wait behind, whatever its park columns say and whatever its turn_status reads, so it is always woken, which reopens
-    it or refuses it with a conflict. Two real writers end a session and leave the park set (the Cancel of a paused or
-    waiting row, which deletes the lease so no release ever clears it, and the workspace_lost reconcile, which does not
-    touch the park), and a steer queued behind that park would never be delivered.
-
-    ``raw_lines`` is an optional slow path for callers that already hold the log, such as the drain: it closes the small
-    window where turn_status has gone idle but the terminal record has not landed. Omitting it only forgoes that extra
-    check.
-
-    ``queued`` says the session's pending queue already holds a message
-    (:func:`primer.session.pending_messages.has_queued_messages`). A session with older messages waiting is busy too, so
-    a new message goes behind them and never overtakes one. Two states keep waking whatever waits: an ENDED session and
-    a PAUSED one, where a person's message resumes the session as it always did (a message no person wrote is held by
-    ``wake_session``'s pause hold, which queues it anyway).
+    The status does not tell whether a turn is open (RUNNING often sits idle between turns). ENDED is always woken,
+    whatever the park columns and turn_status read (the wake reopens it or refuses with a conflict): the Cancel of a
+    paused or waiting row and the workspace_lost reconcile leave the park set, so a steer queued behind it would never
+    be delivered. Older messages never make an ENDED or PAUSED session pending. A person resumes a PAUSED one;
+    ``wake_session``'s pause hold queues others. ``raw_lines`` (optional) closes the window where turn_status is idle
+    before the terminal record lands.
     """
     if row.status == SessionStatus.ENDED:
         return ROUTE_WAKE

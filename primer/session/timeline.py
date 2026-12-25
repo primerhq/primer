@@ -79,18 +79,14 @@ def _window(
 
 
 def turn_windows(message_lines: list[str]) -> list[dict[str, Any]]:
-    """Split the log into one window per turn, in order. Each window is ``{"turn_no", "terminal_seq", "records"}``; a
-    trailing run with no terminal is returned as the last (open) window.
+    """Split the log into one window per turn, in order: ``{"turn_no", "terminal_seq", "records"}``; a trailing run with
+    no terminal is the last (open) window.
 
-    A window ends at the record :class:`primer.session.terminals.TurnWindowScanner` says ends it: a FAILED turn is one
-    window, ended by the first error of the failure. The rest of the failure is a copy: it ends nothing and is filed
-    with the window it copies.
-
-    Turns are COUNTED over every parsed record, never over the visible ones:
-    :func:`primer.session.replay.visible_records` replaces the whole visible set with a compaction marker and drops
-    rewound rows, so the visible window count shrinks while turns.jsonl stays unfolded, and the ordinal join in
-    :func:`envelopes_for_window` would then serve one turn's tree from another turn's envelope. Window CONTENTS are
-    filtered to the visible set instead, so a fully folded turn keeps its ordinal and renders empty.
+    A window ends where :class:`primer.session.terminals.TurnWindowScanner` says: a FAILED turn is one window, ended by
+    the first error, its copies filed with it. Turns are COUNTED over every parsed record, never the visible ones:
+    :func:`primer.session.replay.visible_records` shrinks them (compaction, rewind) while turns.jsonl stays unfolded, so
+    the ordinal join in :func:`envelopes_for_window` would serve one turn's tree from another's envelope. Only window
+    CONTENTS are filtered: a folded turn keeps its ordinal and renders empty.
     """
     visible_seqs = {
         rec["seq"]
@@ -348,7 +344,9 @@ def _register_call(
     calls_by_raw_id: dict[str, dict[str, Any]],
     calls_by_run: dict[tuple[str | None, str | None, str], dict[str, Any]],
 ) -> None:
-    """Make a placed tool call findable: by its scoped id (for its result), by its raw id, and by the run and node that made it (for the records it delegates)."""
+    """Make a placed tool call findable: by its scoped id (for its result), by its raw id, and by the run and node that
+    made it (for the records it delegates).
+    """
     calls[(_call_scope(payload), rec.get("node_id"), payload["id"])] = entry
     # A record predating the raw_id field has no separate raw id at all - payload["id"] WAS the raw id at write time, so
     # falling back to it here is correct, not just defensive.
@@ -475,8 +473,9 @@ def _tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             continue
         _attach(entry, rec, payload, roots, nodes, calls_by_raw_id, calls_by_run)
-        # A call is registered AFTER it has been placed: a delegated call from before run ids has the raw id of the call that delegated to it (providers that
-        # number per stream write call_0 at every level), and registering it first made the lookup find the call itself, which then vanished with its subtree.
+        # A call is registered AFTER it has been placed: a delegated call from before run ids has the raw id of the call
+        # that delegated to it (providers that number per stream write call_0 at every level), and registering it first
+        # made the lookup find the call itself, which then vanished with its subtree.
         if kind == _TOOL_CALL and payload.get("id"):
             _register_call(entry, rec, payload, calls, calls_by_raw_id, calls_by_run)
     return roots

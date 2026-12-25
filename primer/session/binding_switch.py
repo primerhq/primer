@@ -1,11 +1,7 @@
-"""Applying a binding switch that was requested while a turn was running. A running turn owns its binding, so a switch
-cannot take effect the moment it is asked for: it is queued on the row and applied at the next drain checkpoint, before
-any queued steer is realized, so a follow-up that was waiting behind the turn runs under the INCOMING binding. Every
-caller funnels through :func:`apply_binding_switch`, so the epoch bump, the re-snapshot and the attribution marker are
-written in exactly one place. The switch is one protocol for every caller, under ``session_lifecycle_lock`` (held by the
-CALLER: this module never takes the non-reentrant lock): RESERVE the marker's seq with a guarded ``patch_if``, append
-the marker with the reserved seq, then ONE fenced ``patch_if`` of the binding fields. A rejected reservation writes
-nothing; the old whole-row write from a stale read repeated a seq a steer had just taken.
+"""Apply a binding switch queued while a turn ran (a running turn owns its binding), at the next drain checkpoint and
+before any queued steer, so a follow-up runs under the INCOMING binding. Every caller goes through
+:func:`apply_binding_switch`, under ``session_lifecycle_lock`` held by the CALLER (not reentrant, never taken here):
+reserve the marker seq with a guarded ``patch_if``, append the marker, then ONE fenced ``patch_if``.
 """
 
 from __future__ import annotations
@@ -148,26 +144,16 @@ async def apply_binding_switch(
     resolve_snapshot: Any,
     guard: Mapping[str, Sequence[Any]],
 ) -> WorkspaceSession | None:
-    """Apply a queued switch: re-snapshot, reserve the seq, mark, then ONE fenced write. ``resolve_snapshot`` is
-    injected so this module never imports the agent or graph storage, and so a deleted target degrades to a
-    snapshot-less binding the executor builder resolves live rather than failing the switch.
+    """Apply a queued switch: re-snapshot, reserve the seq, mark, then ONE fenced write. ``guard`` (never on
+    ``last_seq``) is checked atomically with both writes; callers hold ``session_lifecycle_lock``. Returns the row
+    written, or None: a rejected reservation writes nothing; a rejected closing write (the row changed, an advisory seq
+    reservation included) leaves the marker in the log unapplied.
 
-    ``guard`` is the CALLER's precondition on the row, checked atomically with the reservation (together with the
-    generation the caller read) AND again with the closing write (together with ``last_seq == the reserved seq``). It
-    must not name ``last_seq``. Callers hold ``session_lifecycle_lock``; this function never takes it.
+    ``resolve_snapshot`` is injected, so this module imports no agent or graph storage and a deleted target gives a
+    snapshot-less binding, resolved live later, instead of failing the switch.
 
-    Returns the row as written, or ``None`` when the switch was NOT applied: the reservation was rejected (the row
-    changed since it was read; NOTHING was written) or the closing write was (the row changed after the reservation, and
-    the marker stays in the log unapplied). A park committed by another process does that. The in-process whole-row
-    write that also used to do it is fixed: it is now a field-scoped ``patch_if`` of ``pending_binding_switch`` alone
-    under the lifecycle lock, so it can no longer put ``last_seq`` back below the marker.
-
-    An ADVISORY record that reserves its seq between this reservation and the closing write moves ``last_seq`` past the
-    reserved seq, so the closing write's ``last_seq == the reserved seq`` term rejects: a new cause of the same "marker
-    stays in the log unapplied" outcome.
-
-    Declared, pre-existing: the closing write sets ``next_unprocessed_seq`` to ``seq + 1`` unconditionally, so when a
-    steer's USER_INPUT at ``seq - 1`` is still unprocessed the drain cursor passes it.
+    Known limit: the closing write sets ``next_unprocessed_seq`` to ``seq + 1``, so an unprocessed steer's USER_INPUT at
+    ``seq - 1`` is passed.
     """
     if not request:
         return row

@@ -1,22 +1,11 @@
-"""The durable row is the one truth about how a session ended; the runtime slot is derived from it.
+"""The session ROW is the one truth about how a session ended; the runtime SLOT (``session.json``) is derived and can
+disagree.
 
-A session has two records: the :class:`~primer.model.workspace_session.WorkspaceSession` ROW (what the scheduler, the
-claim machinery and ``GET /v1/sessions/{sid}`` use) and the SLOT (``.state/sessions/<sid>/session.json`` in the
-workspace). They are written by different code on different processes, and the slot is demonstrably wrong in three ways:
-it says ``completed`` for a row that ended some other way (a closed workspace handle used to end every cached slot as
-``completed`` whatever the row says); it still says ``running`` or ``waiting`` for a row that was ended by a path that
-never touches the slot; and it says ``ended`` for a row that is alive.
-
-Every reader that serves the slot to a person or a tool therefore passes it through :func:`overlay_row_on_info` (one
-session) or :func:`overlay_rows_on_infos` (a page) first, so two routes can never tell two stories. The overlay owns the
-LIFECYCLE fields (``status``, ``ended_reason``, ``ended_detail``, ``ended_at``), ``last_turn_error`` and the current
-binding summary; everything else in the slot is served as it is. It corrects exactly four disagreements: a row that is
-ENDED, a slot that says ENDED under a row that is not, a slot still RUNNING under a WAITING row, and a slot RUNNING or
-WAITING under a PAUSED row (a pause is written on the row alone). Every OTHER disagreement between two live states is
-left alone on purpose: those are in-turn states the executor writes to the slot first. A slot with no row, or whose row
-belongs to another workspace, is served unchanged.
-
-This does not rewrite ``session.json``. Readers that DECIDE something from the slot still read it directly.
+Every reader that serves a slot passes it through :func:`overlay_row_on_info` / :func:`overlay_rows_on_infos`. The
+overlay owns ``status``, ``ended_reason``, ``ended_detail``, ``ended_at``, ``last_turn_error`` and the binding summary,
+and corrects four cases only: a row ENDED; a slot ENDED on a live row; a RUNNING slot on a WAITING row; a RUNNING or
+WAITING slot on a PAUSED one. Other live-state differences are in-turn writes. It never rewrites ``session.json``, and
+readers that DECIDE from the slot read it directly.
 """
 
 from __future__ import annotations
@@ -83,7 +72,9 @@ def overlay_row_on_info(
 async def overlay_row_on_slot_info(
     info: SessionInfo, session_storage: Any, *, workspace_id: str | None = None,
 ) -> SessionInfo:
-    """:func:`overlay_row_on_info` for one session, reading its row. A storage failure serves the slot as it is (and says so)."""
+    """:func:`overlay_row_on_info` for one session, reading its row. A storage failure serves the slot as it is (and
+    says so).
+    """
     try:
         row = await session_storage.get(info.session_id)
     except Exception:  # noqa: BLE001 -- advisory: the slot is still an answer

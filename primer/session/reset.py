@@ -53,7 +53,9 @@ class OnlyAPersonReopens(ConflictError):
 
 
 def _refuse_a_cancelled_reopen(row: WorkspaceSession, *, session_id: str, by_a_person: bool) -> None:
-    """Raise :class:`OnlyAPersonReopens` when ``row`` ended as ``cancelled`` and no person wrote the message that would reopen it."""
+    """Raise :class:`OnlyAPersonReopens` when ``row`` ended as ``cancelled`` and no person wrote the message that would
+    reopen it.
+    """
     if row.ended_reason == "cancelled" and not by_a_person:
         raise OnlyAPersonReopens(
             f"Session {session_id!r} was cancelled, and only a person's message or Restart reopens it"
@@ -65,7 +67,8 @@ class SessionResetDeps:
     storage_provider: Any
     workspace_registry: Any
     event_bus: Any | None = None
-    # Tells a stale ``running`` flag on an ENDED row from a turn still finishing (see ``no_turn_holds``). Without it such a row is not reopened.
+    # Tells a stale ``running`` flag on an ENDED row from a turn still finishing (see ``no_turn_holds``). Without it
+    # such a row is not reopened.
     claim_engine: Any | None = None
 
 
@@ -91,9 +94,11 @@ async def no_turn_holds(claim_engine: Any | None, session_id: str) -> bool:
 async def refuse_a_reopen_it_may_not_make(
     row: WorkspaceSession, *, workspace_id: str, session_id: str, workspace_registry: Any, by_a_person: bool,
 ) -> None:
-    """Raise when ``row`` (ENDED) may not be reopened by this message, before anything is written: :class:`OnlyAPersonReopens` for a
-    ``cancelled`` session and a message no person wrote, ConflictError for an ``ended_reason`` that is not restartable (a ``workspace_lost``
-    session is, once its workspace reads running again: see :func:`_reopen_ended_locked`)."""
+    """Raise when ``row`` (ENDED) may not be reopened by this message, before anything is written:
+    :class:`OnlyAPersonReopens` for a ``cancelled`` session and a message no person wrote, ConflictError for an
+    ``ended_reason`` that is not restartable (a ``workspace_lost`` session is, once its workspace reads running again:
+    see :func:`_reopen_ended_locked`).
+    """
     _refuse_a_cancelled_reopen(row, session_id=session_id, by_a_person=by_a_person)
     if row.ended_reason not in _RESTARTABLE:
         recoverable = False
@@ -122,34 +127,18 @@ async def _reopen_ended_locked(
     keep_arming: bool = False,
     allow_running: bool = False,
 ) -> tuple[WorkspaceSession, int] | None:
-    """Reopen an ENDED session row IN PLACE: lock-free reopen body, fenced in the data. Both callers already hold
-    ``session_lifecycle_lock().acquire(session_id)`` (a non-reentrant lock), so this helper must NOT re-acquire it; and
-    that lock is this process's alone, so every decision here is ALSO a conditional write: two reopens on two processes
-    cannot both land, and a reopen never repeats a seq.
+    """Reopen an ENDED row IN PLACE under the caller's ``session_lifecycle_lock`` (not reentrant, so never re-acquire
+    it; per process, so each step is a conditional write). Refuses a ``cancelled`` row no person's message reopens, then
+    ``_RESTARTABLE`` (``workspace_lost`` only if the workspace reads ``running`` again; ``force_deleted`` never).
 
-    Assumes the caller verified ``row.status == SessionStatus.ENDED``. Refuses first a ``cancelled`` row when no person
-    wrote the message that reopens it, then enforces the ``_RESTARTABLE`` guard. Then, in order:
+    1. A ``patch_if`` reserves the divider seq and sets ``arming``, fenced on ENDED, ``last_seq`` and a turn not
+       ``running`` or ``arming``, so two reopens cannot both land; refused, returns None.
+    2. Reopen the slot, append ``INVOCATION_DIVIDER`` at that seq before any USER_INPUT; a failure gives the turn back
+       and raises.
+    3. A ``patch_if`` fenced on ENDED and ``arming`` sets CREATED and clears terminal, park, phase and ``ended_detail``.
 
-    1. DECIDE: ONE ``patch_if`` that reserves the divider's seq (``last_seq + 1``) and sets ``turn_status`` to
-       ``arming``, fenced on the row as read: still ENDED, the same ``last_seq``, and a turn that is not ``running`` nor
-       ``arming``. A refused fence returns ``None`` and has written nothing: the caller reads the row again and decides
-       again.
-    2. Reopen the on-disk slot and append the ``INVOCATION_DIVIDER`` AT the reserved seq. A failure gives the turn
-       status back, leaves the row ENDED and raises (the reserved seq stays a gap, which readers tolerate).
-    3. ONE closing ``patch_if`` of the reopen's own fields (ENDED -> CREATED, the terminal, park and phase bookkeeping
-       cleared, ``ended_detail`` too: a stale detail must not label the NEXT end), fenced on the row still being ENDED
-       and ``arming`` (this reopen's own).
-
-    Returns ``(reopened_row, invocation_number)``, or ``None``; does NOT publish events. The divider is written BEFORE
-    the caller appends any USER_INPUT so the invocation divider precedes the message.
-
-    Recovery-aware ``workspace_lost``: when ``ended_reason == "workspace_lost"``, re-check the CURRENT workspace row: if
-    it exists and reads ``phase == "running"``, the loss was transient and this reopen is allowed; if the workspace is
-    missing or still not running, the 409 stands. ``force_deleted`` stays permanent unconditionally.
-
-    ``workspace_write`` (optional) wraps the writes INTO the workspace and nothing else: the slot reopen and the
-    invocation divider. The calls this function makes to the database stay OUTSIDE it. Without the argument nothing
-    wraps anything.
+    Returns ``(row, invocation_number)`` or None; publishes no events. ``workspace_write`` wraps only writes INTO the
+    workspace.
     """
     await refuse_a_reopen_it_may_not_make(
         row, workspace_id=workspace_id, session_id=session_id, workspace_registry=workspace_registry, by_a_person=by_a_person,
@@ -189,7 +178,8 @@ async def _reopen_ended_locked(
             ))
             await writer.flush()
     except BaseException:
-        # Nothing was reopened: the session stays ENDED, with the turn status it had (a failure must leave the session ended).
+        # Nothing was reopened: the session stays ENDED, with the turn status it had (a failure must leave the session
+        # ended).
         try:
             await sessions.patch_if(
                 session_id, {"turn_status": row.turn_status, "armed_at": None},
@@ -288,8 +278,8 @@ async def reset_session(
             allow_running=row.turn_status == "running" and await no_turn_holds(deps.claim_engine, session_id),
         )
         if done is None:
-            # The fence of the reopen was refused: another process changed the row since it was read (a wake reopened it, a turn is still
-            # finishing on it). Nothing was written.
+            # The fence of the reopen was refused: another process changed the row since it was read (a wake reopened
+            # it, a turn is still finishing on it). Nothing was written.
             raise ConflictError(f"Session {session_id!r} changed while it was being reopened; nothing was written, retry")
         reopened, invocation = done
 
@@ -316,17 +306,9 @@ async def restart_session(
     peer: PeerAttribution | None = None,
     by: PrincipalRef | None = None,
 ) -> WorkspaceSession:
-    """Reset an ENDED session then invoke it. A non-ENDED (active) session is rejected by ``reset_session`` with a
-    ConflictError. ``reset_session`` moves the row ENDED->CREATED first, so the subsequent ``wake_session`` sees CREATED
-    and merely invokes; its ENDED reopen branch never fires here, so there is exactly one invocation divider (no
-    double-reopen).
-
-    ``human_intent`` says whether a person stands behind the restart. ``reset_session`` refuses a ``cancelled`` session
-    for a restart no person makes (:class:`OnlyAPersonReopens`: an operator's Cancel sticks).
-
-    ``peer`` says the restart was sent by another session: it is forwarded to ``wake_session``, so the USER_INPUT record
-    names the sender and the reopened turn's ``peer_hops`` is the message's hop count. ``by`` names the person whose
-    input this restart is: forwarded to ``wake_session``, so the reopened turn runs as them.
+    """Reset an ENDED session, then invoke it (a non-ENDED one raises ConflictError); the row is CREATED when
+    ``wake_session`` runs, so there is one divider. ``human_intent`` False is refused on a ``cancelled`` session
+    (:class:`OnlyAPersonReopens`). ``peer`` and ``by`` go on to ``wake_session``.
     """
     from primer.session.enqueue import wake_session
 

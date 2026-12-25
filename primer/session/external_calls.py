@@ -26,17 +26,14 @@ async def resolve_external_row(
     is_error: bool,
     replace_timed_out: bool = False,
 ) -> ExternalToolCall | None:
-    """Move one ``pending`` row to ``status`` with ONE guarded write. ``replace_timed_out`` is for a writer whose park
-    step WON: it also replaces a ``timed_out`` the lazy sweep wrote after the park moved on, so the row follows the
-    park's decision.
+    """Move one ``pending`` row to ``status`` with ONE ``patch_if`` applied only while it is still ``pending``, so two
+    writers racing on a call cannot overwrite each other; it writes only ``status``, ``result``, ``is_error`` and
+    ``resolved_at``.
 
-    ``patch_if(row_id, {status, result, is_error, resolved_at}, where={"status": ["pending"]})``: the database applies
-    it only while the row is still ``pending``, so two writers racing on one call cannot overwrite each other. It writes
-    only the four fields it owns. Returns the updated row, or ``None`` when the guard rejected the write: the row had
-    already left ``pending``, its terminal status was written by whoever moved it, and it stands. Raises on a storage
-    error, including ``NotFoundError`` for a row that does not exist. The patch is encoded to JSON first
-    (``to_jsonable_python``) the way a whole-row write dumps the model: NaN and the infinities become ``null``. A
-    ``result`` no JSON can hold raises here and writes nothing.
+    ``replace_timed_out``, for a writer whose park step won, also replaces a ``timed_out`` the lazy sweep wrote after
+    the park moved on. Returns the row, or ``None`` when the guard rejected (whoever moved it wrote its terminal status,
+    which stands). Raises on a storage error (``NotFoundError`` for a missing row). The patch is JSON-encoded as a
+    whole-row write is (NaN and infinities become ``null``); a ``result`` JSON cannot hold raises and writes nothing.
     """
     patch = to_jsonable_python(
         {

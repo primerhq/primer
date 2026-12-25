@@ -24,7 +24,9 @@ CANCEL_REASON_SUPERSEDED = "superseded by new user message"
 
 
 class AlreadyDecidedError(ConflictError):
-    """409 ``already_decided``: the park no longer waits for this result (a cancel, or another result, decided it first)."""
+    """409 ``already_decided``: the park no longer waits for this result (a cancel, or another result, decided it
+    first).
+    """
 
     problem_extensions = {"code": "already_decided"}
 
@@ -91,7 +93,8 @@ async def _rows_by_tcid(
     session_id: str | None = None,
     chat_id: str | None = None,
 ) -> tuple[dict[str, ExternalToolCall], set[str]]:
-    """The owner's pending rows by tool_call_id (the last of several that share one wins), and the ids of ALL of them."""
+    """The owner's pending rows by tool_call_id (the last of several that share one wins), and the ids of ALL of them.
+    """
     q = Q(ExternalToolCall).where("status", "pending")
     if session_id is not None:
         q = q.where("session_id", session_id)
@@ -101,7 +104,7 @@ async def _rows_by_tcid(
     rows: dict[str, ExternalToolCall] = {}
     for r in page.items:
         if r.tool_call_id in rows:
-            # 01a0518f: same wire-contract limit as _pending_targets above.
+            # same wire-contract limit as _pending_targets above.
             logger.warning(
                 "_rows_by_tcid: tool_call_id=%r already resolved to row "
                 "%r; row %r overwrites it",
@@ -138,8 +141,8 @@ async def apply_tool_results(
         for r in results
         if r.tool_call_id not in targets
         or r.tool_call_id not in rows
-        # The row the pending entry names must itself be pending: a stale pending row under the same raw id does not stand in for it (#707 review
-        # round 2, N2).
+        # The row the pending entry names must itself be pending: a stale pending row under the same raw id does not
+        # stand in for it.
         or (targets[r.tool_call_id][1] or rows[r.tool_call_id].id) not in pending_ids
     ]
     if bad:
@@ -151,22 +154,24 @@ async def apply_tool_results(
     refused: list[str] = []
     for r in results:
         event_key, entry_row_id = targets[r.tool_call_id]
-        # The call row the pending ENTRY names: several pending rows can share a raw id (a stale one whose park hit the yield cap with no timeout), and
-        # naming another than the entry's would have the entry fence refuse this result and complete the wrong row (#707 review N7).
+        # The call row the pending ENTRY names: several pending rows can share a raw id (a stale one whose park hit the
+        # yield cap with no timeout), and naming another than the entry's would have the entry fence refuse this result
+        # and complete the wrong row.
         row_id = entry_row_id or rows[r.tool_call_id].id
-        # The wake names the park this producer read (security ticket 01a1208d): delivered by key alone and at least once, a copy redelivered after the
-        # session re-parked under the same key must not decide the new park.
-        # ... and the call row it answers, which survives a graph park's re-park where the stamp does not.
+        # The wake names the park this producer read: delivered by key alone and at least once, a copy redelivered after
+        # the session re-parked under the same key must not decide the new park. ... and the call row it answers, which
+        # survives a graph park's re-park where the stamp does not.
         payload = with_wake_entry(
             with_wake_park({"result": r.result, "is_error": bool(r.is_error)}, session.parked_at), row_id,
         )
-        # Each result is its own leaf of a multi-event park and the flip writes only that leaf, so the leaves other wakes wrote stay whatever this request
-        # read (ticket 01a122cc-effa). A further wake still starts from a fresh read of the row (#707 review N2) ...
+        # Each result is its own leaf of a multi-event park and the flip writes only that leaf, so the leaves other
+        # wakes wrote stay whatever this request read. A further wake still starts from a fresh read of the row ...
         woken = session if woken is None else (await session_storage.get(session.id) or woken)
-        # ... because the re-read park must still wait on this call, under the same key and row. Between two wakes it can have moved on (the call resolved
-        # elsewhere and the graph parked on another entry under the same raw id): the wake would land there all the same (no entry waits on its key, so
-        # the entry fence admits it) and the resume would answer that entry by the raw id. Then neither the wake nor its publish happens; the row is
-        # still written (#707 review round 2, N1).
+        # ... because the re-read park must still wait on this call, under the same key and row. Between two wakes it
+        # can have moved on (the call resolved elsewhere and the graph parked on another entry under the same raw id):
+        # the wake would land there all the same (no entry waits on its key, so the entry fence admits it) and the
+        # resume would answer that entry by the raw id. Then neither the wake nor its publish happens; the row is still
+        # written.
         won = False
         if woken is session or _pending_targets(woken).get(r.tool_call_id) == (event_key, entry_row_id):
             if not await durably_wake_session(

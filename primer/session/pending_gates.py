@@ -1,25 +1,10 @@
-"""Enumerate + resolve pending human-decision gates on a parked session.
+"""Enumerate and resolve the pending human-decision gates of a parked session: the ONE implementation for listing and
+for finding by tool_call_id, so the yields lister and the approval routes cannot drift.
 
-A parked ``WorkspaceSession`` carries exactly one pending item in the common (non-graph) case:
-``parked_state['yielded']``. A graph park is different - a single superstep can suspend on SEVERAL nodes at once (a
-fan-out with concurrent approval gates, or a mix of tool-call approvals and agent-node ``ask_user`` yields), and only
-the FIRST of those is projected onto the top-level ``yielded`` blob. The rest live only in
-``parked_state['graph_checkpoint']``'s ``pending_toolcalls`` / ``pending_agent_yields`` lists.
-
-:func:`enumerate_pending_gates` and :func:`resolve_pending_gate` are the ONE shared implementation for both directions
-(list everything pending / find one by tool_call_id), used by ``workspaces.py``'s session yields lister and both
-``tool_approval.py`` pending/respond routes, so the three call sites can't drift.
-
-Deliberately reads the checkpoint's raw ``pending_toolcalls`` / ``pending_agent_yields`` -- NOT
-:func:`primer.worker.yield_runtime.merge_pending_dispatch`'s ``pending_dispatch``-based view: that view denormalises
-tool-call approval entries down to ``{"original_call": ...}``, dropping ``policy_id`` / ``approval_type`` /
-``gate_reason`` / ``approvers`` and the entry's own ``parked_event_key`` entirely. REST needs the real stored event_key
-(a graph fan-out gate's key may be node-scoped) plus the full metadata for approver enforcement and the audit record, so
-this module goes straight to the source fields instead.
-
-A round of tool jobs is the third shape: its blob has no ``yielded``, and the gates its jobs wait on are listed at
-``parked_state[PENDING_TASK_GATES]``, already in this module's entry shape, plus ``task_id`` and ``deadline``
-(:func:`primer.session.task_gates.project_task_gates`).
+Only the primary gate is on ``yielded``; a graph park holds the rest in ``graph_checkpoint``'s ``pending_toolcalls`` /
+``pending_agent_yields``, read raw, as ``merge_pending_dispatch`` drops ``approvers``, the policy fields and the gate's
+event_key that REST enforces and audits. A round of tool jobs lists its gates at ``parked_state[PENDING_TASK_GATES]``. A
+checkpoint from an older build may lack ``original_call`` in an entry's ``resume_metadata``; it is not rebuilt here.
 """
 
 from __future__ import annotations
@@ -42,26 +27,9 @@ PENDING_TASK_GATES = "pending_task_gates"
 
 
 def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every pending human-decision entry on a parked_state blob.
-
-    Each entry is normalised to::
-
-        {
-            "kind": str,               # tool_name: "_approval", "ask_user", ...
-            "node_id": str | None,     # graph node/instance id; None for a non-graph park
-            "tool_call_id": str | None,
-            "event_key": str | None,
-            "resume_metadata": dict,     # carries the gate's ``gate_id`` when it has one
-        }
-
-    A non-graph park yields at most one entry, built from ``blob['yielded']``. A graph park yields one entry per pending
-    tool-call approval (``graph_checkpoint['pending_toolcalls']``) followed by one per pending agent yield
-    (``graph_checkpoint['pending_agent_yields']``) -- toolcalls first, matching
-    :meth:`_CheckpointMixin._build_pending_park_yield`'s own primary-pick order, so callers that only look at ``[0]``
-    see the same "primary" entry.
-
-    A round of tool jobs adds one entry per gate its jobs wait on (see :data:`PENDING_TASK_GATES`), after the above.
-    Returns ``[]`` for an unparked/empty blob.
+    """Every pending human-decision entry of a parked_state blob, as ``{kind, node_id, tool_call_id, event_key,
+    resume_metadata}``: tool-call approvals first, then agent yields (the order of ``_build_pending_park_yield``, so
+    ``[0]`` is the same primary), then tool-job gates. ``[]`` for an unparked blob.
     """
     return [*park_gates(blob), *(dict(entry) for entry in blob.get(PENDING_TASK_GATES) or [])]
 
@@ -133,7 +101,7 @@ def as_single_park(
 
 
 def pending_key_deadlines(session: Any) -> dict[str, datetime]:
-    """When each key of a parked session's park is due (GR-4), for the timer and timeout sweeps.
+    """When each key of a parked session's park is due, for the timer and timeout sweeps.
 
     A graph park's entry and a job's gate carry their own ``deadline``; any other park's primary key is due at
     ``parked_until``. A round of tool jobs' own key is never due (its ``parked_until`` is the earliest gate deadline),
@@ -160,20 +128,12 @@ def pending_key_deadlines(session: Any) -> dict[str, datetime]:
 
 
 def gate_is_decided(session: Any, gate: dict[str, Any]) -> bool:
-    """Whether ``gate`` (an entry of :func:`enumerate_pending_gates` over ``session.parked_state``) already holds a
-    decision stamped on the row.
+    """Whether ``gate`` already holds a decision on the row, so a pending read does not offer one whose respond can only
+    answer 409 or 404.
 
-    A respond stamps its decision before any worker runs it: ``parked_status='resumable'`` and the wake under the gate's
-    own event key, whose payload names the gate it decides (:func:`~primer.model.yield_.with_wake_gate`). The gate stays
-    in ``parked_state`` until a worker claims the row, so a pending read that does not ask this offers a gate whose
-    respond can only answer 409 ``already_decided`` (or 404 ``gate_not_pending`` once the row is claimed).
-
-    * A row that is not ``resumable`` holds no decision.
-    * A single-event park takes ONE wake (the flip advances it from ``parked`` only), so once it is ``resumable`` its
-      gate is decided, timed out or cancelled: nothing more can be decided on it.
-    * On a multi-event park (a graph park with several gates) a gate is decided when a wake held under its event key
-      names it, or names no gate (a timeout marker, a decision from before gates had ids); a gate with no id is judged
-      by the key alone. A held wake that names ANOTHER gate is not this one's decision.
+    Only a ``resumable`` row holds one. A single-event park takes ONE wake, so its gate is then decided. On a
+    multi-event park a wake held under the gate's event key decides it if it names this gate or none, not if it names
+    another (a gate with no id is judged by the key).
     """
     if getattr(session, "parked_status", None) != "resumable":
         return False
@@ -200,10 +160,11 @@ def gate_is_decided(session: Any, gate: dict[str, Any]) -> bool:
 
 
 def undecided_pending_gates(session: Any) -> list[dict[str, Any]]:
-    """The pending entries of ``session``'s park that a person can still decide: :func:`enumerate_pending_gates` less every
-    :func:`gate_is_decided` one. What every pending read offers.
+    """The pending entries of ``session``'s park that a person can still decide: :func:`enumerate_pending_gates` less
+    every :func:`gate_is_decided` one. What every pending read offers.
 
-    An ended session offers none: an end without a worker keeps the park on the row."""
+    An ended session offers none: an end without a worker keeps the park on the row.
+    """
     if getattr(session, "status", None) == SessionStatus.ENDED:
         return []
     return [gate for gate in enumerate_pending_gates(getattr(session, "parked_state", None) or {}) if not gate_is_decided(session, gate)]
@@ -258,9 +219,12 @@ def matching_pending_gates(
     gate_id: str | None = None,
     event_key: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Every pending entry a reply answers: :func:`resolve_pending_gate` takes the first, and a caller that must not guess between several (the audit record of a decision that named no gate) counts them."""
+    """Every pending entry a reply answers: :func:`resolve_pending_gate` takes the first, and a caller that must not
+    guess between several (the audit record of a decision that named no gate) counts them.
+    """
     entries = enumerate_pending_gates(blob)
-    # The event key a reply fired names its gate exactly (see :func:`pending_entries`); the raw id decides only when the key names none.
+    # The event key a reply fired names its gate exactly (see :func:`pending_entries`); the raw id decides only when the
+    # key names none.
     by_key = bool(event_key) and any(entry.get("event_key") == event_key for entry in entries)
     return [
         entry for entry in entries

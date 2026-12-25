@@ -62,7 +62,8 @@ logger = logging.getLogger(__name__)
 # drains a stale backlog one turn at a time before their own message gets a turn," which is worse.
 _MAX_PENDING_PER_SESSION = 50
 
-# Why a message was dropped, as the PAUSE_SUPERSEDED record says it (the console shows "queued message dropped (<reason>): <text>").
+# Why a message was dropped, as the PAUSE_SUPERSEDED record says it (the console shows "queued message dropped
+# (<reason>): <text>").
 _REASON_CAP = f"pending queue exceeded {_MAX_PENDING_PER_SESSION}"
 _REASON_CANCELLED = "the session was cancelled, and a message no person wrote does not reopen it"
 _REASON_CANVAS_ENDED = "the session has ended, and a canvas click does not reopen it"
@@ -93,7 +94,9 @@ def _carries_peer(attribution: dict | None) -> bool:
 
 def _written_by_a_person(attribution: dict | None) -> bool:
     """Whether a queued message was written by a person: it carries neither a peer's attribution nor the machine marker
-    (:func:`primer.session.enqueue.queued_attribution`). A row queued before the marker existed carries neither and is a person's, as it was read then."""
+    (:func:`primer.session.enqueue.queued_attribution`). A row queued before the marker existed carries neither and is a
+    person's, as it was read then.
+    """
     if not isinstance(attribution, dict):
         return True
     return PEER_PAYLOAD_KEY not in attribution and MACHINE_ATTRIBUTION_KEY not in attribution
@@ -152,10 +155,12 @@ def text_of_pending(row: PendingSessionMessage) -> str:
 
 
 async def has_queued_messages(storage_provider: Any, session_id: str) -> bool:
-    """Whether ``session_id`` has a message waiting in its pending queue: a new message then goes behind it (``route_steer``'s ``queued``).
+    """Whether ``session_id`` has a message waiting in its pending queue: a new message then goes behind it
+    (``route_steer``'s ``queued``).
 
-    One read of at most one row. A storage that cannot be read answers False (logged): the conditional arm in ``wake_session`` still keeps two
-    wakes from arming one turn, so the worst a failed read costs is the order of two messages, never a second USER_INPUT for a turn.
+    One read of at most one row. A storage that cannot be read answers False (logged): the conditional arm in
+    ``wake_session`` still keeps two wakes from arming one turn, so the worst a failed read costs is the order of two
+    messages, never a second USER_INPUT for a turn.
     """
     try:
         page = await storage_provider.get_storage(PendingSessionMessage).find(
@@ -168,7 +173,9 @@ async def has_queued_messages(storage_provider: Any, session_id: str) -> bool:
 
 
 async def _queue_is_full(storage: Any, session_id: str) -> bool:
-    """Whether ``session_id`` already has ``_MAX_PENDING_PER_SESSION`` messages waiting: the row at that position exists."""
+    """Whether ``session_id`` already has ``_MAX_PENDING_PER_SESSION`` messages waiting: the row at that position
+    exists.
+    """
     page = await storage.find(
         _queued_for(session_id), OffsetPage(offset=_MAX_PENDING_PER_SESSION - 1, length=1), order_by=_OLDEST_FIRST,
     )
@@ -283,7 +290,8 @@ async def _enforce_pending_cap(
         return
     victims = [row for row in rows if _carries_peer(row.attribution)][:excess]
     if len(victims) < excess:
-        # Fewer messages from other sessions than rows over the cap: they all go, and the oldest of the rest make up the difference.
+        # Fewer messages from other sessions than rows over the cap: they all go, and the oldest of the rest make up the
+        # difference.
         gone = {row.id for row in victims}
         victims += [row for row in rows if row.id not in gone][: excess - len(victims)]
     for row in victims:
@@ -366,31 +374,14 @@ async def realize_next_pending(
     session_id: str,
     wake_deps: Any,
 ) -> bool:
-    """Realize the oldest queued steer into a real turn. Returns True when a row was realized and the session woken.
+    """Realize the oldest queued steer into a turn; True when a row was realized and the session woken. It wakes through
+    ``wake_session`` with ``queued_message_id``, so a busy or paused session keeps the row at the head (False, nothing
+    written).
 
-    The realize takes the conditional path of every routed wake: ``wake_session`` is handed the row's id
-    (``queued_message_id``) and a receipt, and arms the turn with ONE conditional write of the session row (idle ->
-    claimable) before it writes the USER_INPUT. A session that is busy again, paused, or whose message another drain
-    already delivered, keeps the row at the head of the queue, and this returns False: nothing is written and the next
-    turn boundary (or the queue sweep) realizes it.
-
-    The row is deleted only AFTER its wake landed: a crash between the read and the wake leaves the message queued
-    instead of losing it; the cost is that a crash after the USER_INPUT is written and before the delete delivers the
-    message a second time, at the next realize.
-
-    A message that came from another session carries its sender and hop count in ``attribution``; they go back into the
-    wake, so the USER_INPUT record names the sender and the session's ``peer_hops`` becomes the message's hop count.
-    Dropping them here would restart every reply chain at hop 1 whenever a reply was queued behind a turn. A malformed
-    attribution is logged and the message is realized as a plain one.
-
-    A canvas click that was queued carries its event the same way (``attribution["canvas_event"]``); it goes back into
-    the wake as ``extra_payload``.
-
-    A message the session refuses is dropped, on the record, and the drain goes on to the next row: only a person's
-    message reopens a cancelled session (:class:`~primer.session.reset.OnlyAPersonReopens`), and a person's steer is
-    woken as written by a person (``by_a_person``), so it reopens one. The drop does not use up the checkpoint: the
-    person's steer queued behind it is still realized now, because no later checkpoint will come for a session that
-    stays ended.
+    The row is deleted only AFTER its wake landed: a crash between delivers it twice rather than losing it.
+    ``attribution`` (sender, hop count, canvas click) goes back into the wake, or reply chains would restart at hop 1. A
+    message the session refuses (only a person reopens a cancelled one) is dropped on the record and the next row is
+    realized now, as no later checkpoint comes for an ended session.
     """
     while True:
         realized = await _realize_oldest(
@@ -407,8 +398,9 @@ async def _realize_oldest(
     session_id: str,
     wake_deps: Any,
 ) -> bool | None:
-    """One pass of :func:`realize_next_pending`: the oldest row, woken, left or dropped. ``None`` is a row the session refused and this dropped:
-    look at the next."""
+    """One pass of :func:`realize_next_pending`: the oldest row, woken, left or dropped. ``None`` is a row the session
+    refused and this dropped: look at the next.
+    """
     storage = storage_provider.get_storage(PendingSessionMessage)
     page = await storage.find(_queued_for(session_id), OffsetPage(offset=0, length=1), order_by=_OLDEST_FIRST)
     rows = list(page.items)
@@ -487,11 +479,12 @@ async def _realize_oldest(
             # drain checkpoint -- not fresh intent at this moment. If the session has since been paused, this wake must
             # queue behind that pause like any other non-human wake, not resume it.
             human_intent=False,
-            # Who WROTE it, which the queue kept: a person's steer still reopens a session cancelled since; a peer's or a machine's does not.
+            # Who WROTE it, which the queue kept: a person's steer still reopens a session cancelled since; a peer's or
+            # a machine's does not.
             by_a_person=_written_by_a_person(row.attribution),
             peer=peer,
             by=by,
-            # A queued canvas click (pivot P5) names its event on the record, and is marked read by this wake.
+            # A queued canvas click names its event on the record, and is marked read by this wake.
             extra_payload=_canvas_payload(row.attribution),
             deps=wake_deps,
             queued_message_id=row.id,
@@ -516,10 +509,11 @@ async def _realize_oldest(
         )
         return None
     if receipt.outcome != "woken":
-        # Busy again, paused, or already delivered by another drain: the message stays where it is (see realize_next_pending).
+        # Busy again, paused, or already delivered by another drain: the message stays where it is (see
+        # realize_next_pending).
         logger.info("realize: left the queued message %s of session %s in place (%s)", row.id, session_id, receipt.outcome)
         return False
-    # Only now that the wake landed (its USER_INPUT is written and the turn armed) does the message leave the queue (audit G7-14).
+    # Only now that the wake landed (its USER_INPUT is written and the turn armed) does the message leave the queue.
     await _delete_queued(storage, row.id)
     return True
 
@@ -670,7 +664,9 @@ async def drop_queue_of_missing_session(storage_provider: Any, session_id: str) 
 
 
 async def _delete_queued(storage: Any, pending_id: str) -> None:
-    """Delete one queued row; one that is already gone (another drain delivered it, a session delete took it) is not an error."""
+    """Delete one queued row; one that is already gone (another drain delivered it, a session delete took it) is not an
+    error.
+    """
     try:
         await storage.delete(pending_id)
     except NotFoundError:

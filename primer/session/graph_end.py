@@ -1,12 +1,10 @@
-"""The record that ends a graph run. A graph executor's stream ends with the End node's output: no ``done``, no
-``error``. Every node-level terminal carries a ``node_id`` and sits INSIDE the window (:mod:`primer.session.terminals`),
-so the graph's turn needs a terminal of its own, and the executor does not write one. The WRITERS do: session dispatch
-on a graph run's clean completion (:func:`graph_end_for`) and the graph resume coordinators before they end a resumed
-graph (:func:`graph_end_record`). Not every path that ends a graph session writes it: an ``invocation_divider`` closes
-the window of a graph run it finds still open, see :mod:`primer.session.terminals`. It is a node-less ``done`` with
-``payload.graph_end`` set (:func:`primer.session.terminals.is_graph_end`): ``stop_reason`` ``stop`` when the graph ended
-``completed`` and ``error`` when it did not. It carries no usage and is not a model call
-(:func:`primer.session.usage.session_usage` leaves it out of ``model_calls``).
+"""The record that ends a graph run. An executor's stream ends with the End node's output, with no ``done`` or
+``error``, and node terminals sit inside the window, so the WRITERS add one.
+
+Session dispatch writes it on a clean completion (:func:`graph_end_for`), the resume coordinators before ending a
+resumed graph (:func:`graph_end_record`). Not every path does; an ``invocation_divider`` closes a window still open
+(:mod:`primer.session.terminals`). It is a node-less ``done`` with ``payload.graph_end``, ``stop_reason`` ``stop`` when
+the graph ended ``completed`` and ``error`` when not, with no usage and not a model call.
 """
 
 from __future__ import annotations
@@ -21,7 +19,9 @@ GRAPH_FAILED = "graph_failed"
 
 
 def graph_end_record(*, failed: bool, ended_reason: str | None = None) -> SessionMessageRecord:
-    """The node-less ``done`` that ends a graph run; ``failed`` says whether the graph ended anything but ``completed``, ``ended_reason`` how (the executor's, or the row's)."""
+    """The node-less ``done`` that ends a graph run; ``failed`` says whether the graph ended anything but ``completed``,
+    ``ended_reason`` how (the executor's, or the row's).
+    """
     payload: dict[str, Any] = {
         "stop_reason": "error" if failed else "stop",
         "raw_reason": GRAPH_FAILED if failed else GRAPH_ENDED,
@@ -35,8 +35,10 @@ def graph_end_record(*, failed: bool, ended_reason: str | None = None) -> Sessio
 def graph_end_for(last_done_reason: str | None, executor: Any) -> SessionMessageRecord | None:
     """The end record of a graph run whose stream ended cleanly, or ``None`` for any other turn.
 
-    ``last_done_reason`` is what the executor reports (:attr:`primer.graph.base.GraphExecutor.last_done_reason`): ``"graph_ended"`` or ``"graph_failed"`` for a graph, something else (or nothing)
-    for an agent. The executor's own ended reason (``completed``, ``failed``, ``max_iterations``...) rides along when it can be read off the executor or the turn driver that wraps it.
+    ``last_done_reason`` is what the executor reports (:attr:`primer.graph.base.GraphExecutor.last_done_reason`):
+    ``"graph_ended"`` or ``"graph_failed"`` for a graph, something else (or nothing) for an agent. The executor's own
+    ended reason (``completed``, ``failed``, ``max_iterations``...) rides along when it can be read off the executor or
+    the turn driver that wraps it.
     """
     if last_done_reason not in (GRAPH_ENDED, GRAPH_FAILED):
         return None

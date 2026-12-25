@@ -1,17 +1,11 @@
-"""What ends a SESSION turn: one predicate for every reader of ``messages.jsonl``, shared with the console's mirror.
+"""What ends a SESSION turn: one predicate for every reader of ``messages.jsonl``, shared with the console's mirror
+(``docs/dev/subsystems/sessions.md``, "Turn windows").
 
-A subagent's records are written inline into the parent session's log and carry ``payload.delegated``; each delegated
-run ends with its own terminal record, which is the end of the SUBAGENT'S turn, never of the session's. A NON-fatal
-``error`` (an explicit ``payload.fatal`` of ``false``) is neither a terminal nor a turn end. Only an explicit false
-counts; no flag, ``true`` and ``null`` are terminals.
-
-A graph run is one window too: every node's record carries a ``node_id`` and ends nothing; the graph's own END is the
-node-less ``done`` (``payload.graph_end``). NOT EVERY PATH THAT ENDS A GRAPH SESSION WRITES IT; an
-``invocation_divider``, written ONLY to an ENDED session, closes a graph run still open. The last invocation of a
-session that ended with no end record stays one open window until a reopen (``usage.turns`` one short, ``terminal_seq``
-None).
-
-All folding is computed on read, so old logs renumber the same way.
+A subagent's records (``payload.delegated``) end only the subagent's turn. Only an explicit ``payload.fatal`` of
+``false`` makes an ``error`` no terminal. A graph run is one window: node records end nothing and the graph's own END
+(node-less ``done``, ``payload.graph_end``) closes it. Not every path writes that; an ``invocation_divider``, written
+only to an ENDED session, closes a run still open. A last run with no end record stays open until a reopen
+(``usage.turns`` one short, ``terminal_seq`` None). Folding is computed on read, so old logs renumber the same way.
 """
 
 from __future__ import annotations
@@ -43,7 +37,9 @@ def is_delegated(rec: dict[str, Any]) -> bool:
 
 
 def is_non_fatal_error(rec: dict[str, Any]) -> bool:
-    """True for an ``error`` record that says, with an explicit ``payload.fatal`` of ``false``, that the stream went on from it."""
+    """True for an ``error`` record that says, with an explicit ``payload.fatal`` of ``false``, that the stream went on
+    from it.
+    """
     return rec.get("kind") == _ERROR and payload_of(rec).get("fatal") is False
 
 
@@ -71,7 +67,9 @@ def closes_turn(rec: dict[str, Any]) -> bool:
 
 
 def is_bare_marker(rec: dict[str, Any]) -> bool:
-    """True for the claim adapter's release marker: an ``error`` that is ``terminal`` and says nothing (no message, code or title)."""
+    """True for the claim adapter's release marker: an ``error`` that is ``terminal`` and says nothing (no message, code
+    or title).
+    """
     payload = payload_of(rec)
     return rec.get("kind") == _ERROR and payload.get("terminal") is True and not payload.get("message") and not payload.get("code") and not payload.get("title")
 
@@ -103,26 +101,15 @@ INSIDE = "inside"        # an ordinary record of the open window
 
 
 class TurnWindowScanner:
-    """Feed the records of a log in order; it says which ones end a window (CLOSES), which are copies of a failure that
-    did (COPY), and which are neither (INSIDE). A delegated record and a graph NODE's record (carries ``node_id``) are
-    always INSIDE; ``user_input`` / ``yielded`` end nothing.
+    """Feed a log's records in order: each CLOSES a window, is a COPY (of a failure that did) or is INSIDE (delegated
+    and graph-node records always).
 
-    * ``user_input`` starts a new turn: nothing before it can be copied from.
-    * ``done`` / ``cancelled`` ends a window; one with ``stop_reason: "error"`` is a FAILURE end and what follows can
-      copy it.
-    * an ``error`` saying ``fatal: false`` is a notice: ends nothing, its words remembered, because for OpenResponses
-      the cause arrives AFTER the ``done(error)`` it belongs to.
-    * a bare release marker and dispatch's own failure ERROR are ``COPY`` once the turn has failed; the marker ends the
-      window, when nothing has.
-    * a graph's own end is a ``COPY`` once the turn has failed, and an ordinary terminal otherwise.
-    * an ``invocation_divider`` is written only to an ENDED session: it CLOSES a graph run still open, else it is the
-      first record of the next window. Either way it starts a new turn: nothing before a reopen is a copy of anything
-      after it.
-    * any other ``error`` ends a window, unless the turn has already failed and an earlier error has the same non-empty
-      message.
-
-    A notice alone does not make a turn failed: the dispatch error that follows it ends the window instead of being
-    filed as a copy of a notice.
+    ``user_input`` / ``yielded`` end nothing; ``user_input`` starts a new turn. ``done`` / ``cancelled`` close (a
+    ``done`` with ``stop_reason: "error"`` is a failure end). A ``fatal: false`` error is a notice: it ends nothing, its
+    words are kept (OpenResponses sends the cause after the ``done(error)``) and alone it does not fail a turn. Any
+    other ``error`` closes, unless the turn already failed with the same non-empty message. Once it failed, bare release
+    markers, dispatch's failure ERROR and a graph's end are COPY. An ``invocation_divider`` closes an open graph run and
+    starts a new turn.
     """
 
     def __init__(self) -> None:

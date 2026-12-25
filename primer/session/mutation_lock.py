@@ -1,12 +1,9 @@
-"""Per-session serialization of lifecycle transitions. ``resume`` / ``pause`` / ``cancel`` each do a non-atomic
-read-modify-write of the session row *and* an independent claim-lease mutation. Run concurrently against the same
-session they lost-update each other: e.g. a ``resume`` racing a ``cancel`` can land the row on ``RUNNING`` (resume's
-write wins) while the lease is dropped (cancel's ``delete_lease`` wins). The in-memory claim engine only ever claims
-rows that have a lease, so a ``RUNNING`` row with no lease is invisible to every worker forever - it never converges to
-a terminal state. The fix is mutual exclusion: serialize the conflicting transitions per session so whichever lands
-first is fully observed by the next. The API, the in-memory claim engine, and the worker pool all run inside one process
-(see :mod:`primer.api._app_lifespan`), so a process-local ``asyncio`` lock is a sufficient and complete serialization
-point for this race.
+"""Per-session serialisation of lifecycle transitions.
+
+``resume`` / ``pause`` / ``cancel`` each make a non-atomic read-modify-write of the row and a separate lease change, and
+concurrent ones lose updates: a ``resume`` racing a ``cancel`` can leave a RUNNING row with no lease, which no worker
+ever claims. The API, in-memory claim engine and worker pool run in one process (:mod:`primer.api._app_lifespan`), so a
+process-local ``asyncio`` lock suffices.
 """
 
 from __future__ import annotations
@@ -50,17 +47,14 @@ class KeyedLock:
                 self._locks.pop(key, None)
 
 
-#: How long workspace I/O may take while a writer holds a session's lifecycle lock. ONE deadline for every in-lock
-#: writer that appends to a session's log: a workspace whose runtime connection dropped blocks a write until it
-#: reconnects, which may be never, and every Cancel, Stop, steer, pause, resume and switch of the session queues behind
-#: the lock. Long enough for a slow healthy write, short enough that the session is not wedged. Read as
-#: ``mutation_lock.IN_LOCK_IO_TIMEOUT_S`` at the call (not imported by name) so a test can shorten it.
+#: How long workspace I/O may take under a session's lifecycle lock, for every writer that appends to its log: a dropped
+#: connection blocks a write until it reconnects, maybe never, with every Cancel, Stop, steer, pause, resume and switch
+#: queued behind. Read as ``mutation_lock.IN_LOCK_IO_TIMEOUT_S`` at the call, so a test can shorten it.
 IN_LOCK_IO_TIMEOUT_S: float = 10.0
 
-# Process-wide lock guarding session lifecycle transitions. resume / pause /
-# cancel acquire it on the session id before reading-and-writing the row +
-# its claim lease, so two concurrent control-plane calls cannot interleave
-# into a stuck RUNNING-without-lease orphan. See T0432 / the module docstring.
+# Process-wide lock guarding session lifecycle transitions. resume / pause / cancel acquire it on the session id before
+# reading-and-writing the row + its claim lease, so two concurrent control-plane calls cannot interleave into a stuck
+# RUNNING-without-lease orphan. See the module docstring.
 _SESSION_LIFECYCLE_LOCK = KeyedLock()
 
 

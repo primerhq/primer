@@ -1,16 +1,11 @@
-"""Rewind as an append-only marker, plus the guards that keep it legal. Rewind never deletes a line: it appends a
-rewind_marker naming the seq to keep, and the read-time replay walk drops the rows past it. The audit trail survives and
-the append-only invariant holds, which is why rewind is auditable but not undoable in v1.
+"""Rewind as an append-only marker, plus its guards: no line is deleted, the marker names the seq to keep and the replay
+walk drops the rows past it (auditable, not undoable in v1).
 
-The guards matter more than the write. A rewind into a compacted span would leave the next turn rebuilding from an EMPTY
-prompt, because the folded rows are already gone from the visible set and the summary that replaced them sits past the
-target and drops too. That is rejected here, before anything is appended, rather than special-cased in the walk.
-
-The marker's seq is RESERVED, not seeded from a read: the log read takes time and a steer can land in that window, run a
-turn and park. The caller re-reads the row under the session's lifecycle lock and the marker's seq is reserved with a
-guarded ``patch_if`` (the route's own idle-unparked guard plus ``last_seq == the row just re-read``); a rejection means
-the row moved, so NOTHING is written and the caller answers 409 (a retry re-reads the log). The reservation is the row's
-``last_seq`` write, so there is no later whole-row write.
+A rewind into a compacted span is rejected before anything is appended: the next turn would rebuild from an EMPTY prompt
+(the folded rows are gone from view and the summary past the target drops too). The marker's seq is RESERVED, not seeded
+from a read, as a steer can land, run a turn and park in between: the caller re-reads the row under the session's
+lifecycle lock and reserves with a guarded ``patch_if`` (idle, unparked, ``last_seq`` as just read). A rejection writes
+NOTHING and the caller answers 409. The reservation is the ``last_seq`` write, so no later whole-row write.
 """
 
 from __future__ import annotations
