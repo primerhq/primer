@@ -1,14 +1,7 @@
-"""Store-backed :class:`SecretProvider`: the Secret table first, then the process env (design 2026-12-03, section 2.3).
+"""Store-backed :class:`SecretProvider`: the Secret table first, then the ``PRIMER_SECRET_`` environment.
 
-A name resolves to the ``Secret`` row whose ``name`` matches (the install holds at most one row per
-name; the write surfaces enforce it). The row's sealed value is opened with the app's
-:class:`~primer.common.secret_box.SecretBox` and returned only when ``identity`` holds at least
-``read`` on the row (:func:`~primer.access.policy.level_of`) or, with no identity at all, the row is
-public. A row that exists but the identity may not use answers ``None`` and does NOT fall through to
-the env: an env var of the same name must not paper over a store refusal. Only when the store holds
-no row for the name does the process env under the default ``PRIMER_SECRET_`` prefix resolve it, so
-operator-set variables keep working. Each successful store resolution moves the row's
-``last_used_at``.
+A row is returned only to an identity with ``read`` on it (with no identity, only a public row), and a refused row does
+NOT fall through to the environment, which is used only when no row has the name. A store read moves ``last_used_at``.
 """
 
 from __future__ import annotations
@@ -70,9 +63,7 @@ class StoreSecretProvider(SecretProvider):
         return level_of(identity, row.access) is not None
 
     async def _stamp_last_used(self, row: Secret) -> None:
-        # Compare-and-set on the name (immutable in practice, and patch_if
-        # requires a guard): a row rewritten in the same instant keeps its
-        # own last_used rather than losing it under the stamp.
+        # A guarded write, so a row rewritten in the same instant keeps its own ``last_used_at``.
         await self._secrets.patch_if(
             row.id,
             {"last_used_at": datetime.now(timezone.utc).isoformat()},

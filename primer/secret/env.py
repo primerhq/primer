@@ -1,9 +1,5 @@
-"""Environment-variable-backed :class:`SecretProvider`.
-
-Resolves a secret ``name`` to the env var ``<prefix><NAME>`` where
-``<NAME>`` is the name upper-cased. With the default prefix
-``PRIMER_SECRET_``, the secret ``deploy_key`` reads
-``PRIMER_SECRET_DEPLOY_KEY``.
+"""Environment-backed :class:`SecretProvider`: ``name`` reads ``<prefix><NAME>`` (``deploy_key`` reads
+``PRIMER_SECRET_DEPLOY_KEY``).
 """
 
 from __future__ import annotations

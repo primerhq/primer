@@ -23,13 +23,8 @@ class SecretProviderFactory:
         storage_provider: "StorageProvider | None" = None,
         secret_box: "SecretBox | None" = None,
     ) -> SecretProvider:
-        """Return an un-initialised provider matching ``config.provider``.
-
-        The ``store`` backend also needs the ``storage_provider`` (the
-        ``Secret`` table) and the ``secret_box`` (it opens the sealed
-        values); the ``env`` backend ignores both. Caller is responsible
-        for ``await provider.initialize()`` before use and
-        ``await provider.aclose()`` at shutdown.
+        """Return an un-initialised provider; ``store`` also needs ``storage_provider`` and ``secret_box``. The caller
+        initializes and closes it.
         """
         if config.provider == SecretProviderType.ENV:
             from primer.secret.env import EnvSecretProvider
