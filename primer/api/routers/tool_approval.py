@@ -305,32 +305,20 @@ async def _publish_decision(
 ) -> bool:
     """Durably flip the row on ``gate``'s own event_key, then wake the bus.
 
-    ``gate`` is the SPECIFIC pending entry ``body.tool_call_id`` resolved
-    to (see :func:`~primer.session.pending_gates.resolve_pending_gate`),
-    not necessarily the session's primary one -- a graph park can have
-    several pending approval gates open at once, each waking on its own
-    event_key, so publishing the top-level/primary key here would answer
-    the wrong gate (or 404) for every non-primary one.
+    ``gate`` is the SPECIFIC pending entry ``body.tool_call_id`` resolved to, not necessarily the session's primary one
+    -- a graph park can have several pending approval gates open at once, each waking on its own event_key, so
+    publishing the top-level/primary key here would answer the wrong gate for every non-primary one.
 
-    D-C2 fix: the operator decision is stamped onto the session row
-    (``resume_event_payload`` + ``parked_status='resumable'`` + the claim
-    lease re-armed) BEFORE the bus publish, so a decision is never lost when
-    the bus listener is down/reconnecting - LISTEN/NOTIFY is not durable but
-    the row is, and the claim loop admits ``resumable`` rows without any bus.
-    The publish that follows is a best-effort immediate wake only.
+    D-C2 fix: the operator decision is stamped onto the session row (``resume_event_payload`` +
+    ``parked_status='resumable'`` + the claim lease re-armed) BEFORE the bus publish, so a decision is never lost when
+    the bus listener is down. The publish that follows is a best-effort immediate wake only.
 
-    Uses :func:`wake_with_answer`, which acts on the flip helper's bool:
-    a guard-rejected row that is already ``resumable`` gets its claim lease
-    re-armed, and a retry of the SAME decision after a half-applied flip (row
-    stamped, lease lost) is answered as landed with its lease re-armed, so the
-    row is repaired rather than a decision accepted that the claim loop can
-    never act on.
+    Uses :func:`wake_with_answer`, which acts on the flip helper's bool: a guard-rejected row that is already
+    ``resumable`` gets its claim lease re-armed, and a retry of the SAME decision after a half-applied flip is answered
+    as landed with its lease re-armed.
 
-    A gate takes ONE decision: when the flip did not land
-    (the gate already holds another decision, or the park moved on) this one
-    was not applied, so it is not recorded or published, and the route
-    answers 409 ``already_decided`` instead of 202. Returns True when the row
-    holds this decision.
+    A gate takes ONE decision: when the flip did not land this one was not applied, so it is not recorded or published,
+    and the route answers 409 ``already_decided`` instead of 202. Returns True when the row holds this decision.
     """
     event_key: str | None = gate.get("event_key")
     if not event_key:
@@ -351,13 +339,11 @@ async def _publish_decision(
         person=decided_person,
     )
     if not did:
-        # The gate already holds a decision (or the park moved on): this one was not applied, so nothing is recorded or published. Recording it
-        # used to leave the audit naming one decision while the worker ran another.
-        # X3.8: when the park moved on because the session was CANCELLED
-        # (the cancel flips the park to resumable and the claim ends the
-        # session), "already decided" would mislead -- no other decision
-        # won. Re-read the row (the flip raced the route's own read) and
-        # say what actually happened.
+        # The gate already holds a decision (or the park moved on): this one was
+        # not applied, so nothing is recorded or published. When the park moved
+        # on because the session was CANCELLED, "already decided" would mislead
+        # -- no other decision won. Re-read the row and say what actually
+        # happened.
         fresh = await session_storage.get(id_str)
         if fresh is not None and getattr(fresh, "cancel_requested", False):
             raise HTTPException(
@@ -372,21 +358,15 @@ async def _publish_decision(
             )
         raise decided_gate_error("approval")
     if storage_provider is not None:
-        # 01a068da: write the durable ToolApprovalRecord HERE, at the
-        # moment the decision actually arrives, rather than waiting for
-        # the resume coordinator to get around to it (session_resume_
-        # coordinator.py's write_approval_record_for_session, which used
-        # to be the ONLY write site - a crash between this respond and
-        # that eventual resume lost the audit record entirely). Written
-        # only for a decision the row holds (``did``): one that landed now,
-        # or a retry of it, whose earlier attempt may have half-applied
-        # (row already resumable, but that call's record write never ran
-        # or failed), so the retry still gets a fresh try, and
-        # gate_event_key's unique index makes a genuine duplicate attempt a
-        # safe no-op (see write_approval_record's own docstring). classify_approval_
-        # payload is the SAME classifier the resume path uses on this
-        # SAME payload shape, so the record's verdict cannot drift from
-        # whatever the eventual resume computes.
+        # Write the durable ToolApprovalRecord HERE, at the moment the decision
+        # actually arrives, rather than waiting for the resume coordinator (which
+        # used to be the ONLY write site - a crash between this respond and that
+        # eventual resume lost the audit record entirely). Written only for a
+        # decision the row holds (``did``): one that landed now, or a retry of it,
+        # whose earlier attempt may have half-applied, and gate_event_key's
+        # unique index makes a genuine duplicate attempt a safe no-op.
+        # classify_approval_payload is the SAME classifier the resume path uses
+        # on this SAME payload shape, so the record's verdict cannot drift.
         from primer.agent.approval_record import (
             record_from_parked_blob,
             write_approval_record,
@@ -491,16 +471,12 @@ def make_tool_approval_router() -> APIRouter:
 
 
 def make_tool_approval_ops_router() -> APIRouter:
-    """Pending/respond/records: the OPERATOR surface (P6 gating split).
+    """Pending/respond/records: the OPERATOR surface.
 
-    Deciding a gated call is ordinary operator work, so this router
-    mounts at the user tier; who may decide a SPECIFIC call is the
-    approver spec's business, enforced per park by
-    :func:`~primer.api.approver_guard.enforce_approvers`, over a floor: the
-    decider must hold full on the workspace the session lives in (the
-    access gate of P2 Task 3, :func:`primer.access.workspaces.require_session`),
-    whatever the spec admits. Policy CRUD (the factory above) stays
-    admin - configuring the gates is system policy.
+    Deciding a gated call is ordinary operator work, so this router mounts at the user tier; who may decide a SPECIFIC
+    call is the approver spec's business, enforced per park by :func:`~primer.api.approver_guard.enforce_approvers`,
+    over a floor: the decider must hold full on the workspace the session lives in, whatever the spec admits. Policy
+    CRUD stays admin - configuring the gates is system policy.
     """
     router = APIRouter(tags=[_TAG])
 
@@ -563,7 +539,7 @@ def make_tool_approval_ops_router() -> APIRouter:
             blob, tool_call_id=body.tool_call_id, kind="_approval", gate_id=body.gate_id,
         )
         if gate is None:
-            # C-033: the call id is pending but not under the gate the card named => the card is stale (the gate it showed was replaced by
+            # The call id is pending but not under the gate the card named => the card is stale (the gate it showed was replaced by
             # a later one under the same provider id). Refused before anything moves.
             if body.gate_id is not None and resolve_pending_gate(
                 blob, tool_call_id=body.tool_call_id, kind="_approval",

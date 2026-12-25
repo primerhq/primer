@@ -148,8 +148,7 @@ def make_crud_router(
 
     ``on_create/on_update/on_delete`` run after the write (a create hook may return a refreshed row). ``on_pre_*`` run
     before it and abort by raising; ``on_pre_delete_id`` runs before the lookup, so reserved ids are refused even with
-    no row. ``row_guard`` and ``list_filter`` give a kind access inherited from a parent row. ``extra_*_responses`` only
-    document.
+    no row. ``row_guard`` and ``list_filter`` give a kind access inherited from a parent row.
 
     ``scope_field`` / ``parent_path_segment`` set together nest routes under ``/{parent_path_segment}/{parent_id}`` with
     the row matching. ``managed_by_field``: CREATE rejects a non-null value (422); UPDATE and DELETE of a managed row
@@ -158,10 +157,7 @@ def make_crud_router(
 
     ``owned``: unscoped routes enforce :mod:`primer.access`: the creator is owner and the body's ``access`` ignored; GET
     needs read (none is a 404), PUT full, DELETE owner; LIST and FIND filter in the query. ``grantable``: infrastructure
-    behind an admin router: create stamps a private ``access``, update keeps the stored one. ``base_predicate`` /
-    ``access_of``: a predicate ANDed into every LIST and FIND; and the access an ``owned`` check runs against.
-    ``enrich_list`` / ``search_fields``: a per-page hook (keep it N+1-free), and the fields ``?q=`` matches
-    case-insensitively.
+    behind an admin router: create stamps a private ``access``, update keeps the stored one.
     """
 
     # Validate scope params: both must be set together or not at all.

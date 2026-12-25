@@ -271,11 +271,10 @@ _LIVE_CHECK_FALLBACK_SECONDS = 30.0
 async def _live_llm_provider_check(storage_provider, provider_registry) -> tuple[bool, str | None]:
     """Probe the provider the DEFAULT profile names for a live response.
 
-    Reuses ``discover_saved_llm_models`` rather than duplicating per-provider-type network dispatch here. The default
-    profile is what the seeded agents bind to, so a multi-provider install is judged by the provider it runs under: a
-    dead first row must not hold the gate out while the deployment's default answers. With no profile yet every row is
-    probed, capped, until one answers. A row whose secret references fail closed reads the same as a dead upstream: the
-    next candidate is tried.
+    Reuses ``discover_saved_llm_models``. The default profile is what the seeded agents bind to, so a multi-provider
+    install is judged by the provider it runs under: a dead first row must not hold the gate out while the deployment's
+    default answers. With no profile yet every row is probed, capped, until one answers. A row whose secret references
+    fail closed reads the same as a dead upstream: the next candidate is tried.
     """
     providers = storage_provider.get_storage(LLMProvider)
     # The provider the default profile names is read by id: whichever page of the listing it would sit on, it costs one get.

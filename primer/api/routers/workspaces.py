@@ -586,7 +586,7 @@ async def _reject_reserved_workspace_provider_update(
                 ),
             },
         )
-    # 01a05198: see primer.model.common.preserve_masked_secrets.
+    # See primer.model.common.preserve_masked_secrets.
     preserve_masked_secrets(entity, existing)
     # On the restored value: a credential field may only name a secret the writer can
     # use, and the check judges the value that will actually be stored, a carried-back mask included;
@@ -644,7 +644,7 @@ provider_router = make_crud_router(
 )
 
 
-# The provider list a non-admin may see (platform revamp 2026-10, plan 08 task 7). ``provider_router`` is admin-only because a provider row
+# The provider list a non-admin may see. ``provider_router`` is admin-only because a provider row
 # carries its connection, but a template names its provider and the template form lists them, so every signed-in user gets the id, kind and
 # label of each provider and nothing else. This router is included BEFORE ``provider_router`` (``_app_routes.py``): its literal
 # ``/workspace_providers/_choices`` would otherwise be read by ``GET /workspace_providers/{id}`` as a provider id.
@@ -767,7 +767,7 @@ def _refuse_non_admin(request: Request, fields: list[str]) -> None:
 def _check_template_privilege(entity: WorkspaceTemplate, existing: WorkspaceTemplate | None, request: Request) -> None:
     """Admin-only fields first (403), then the Kubernetes overlay allowlist, which binds admins too (422).
 
-    A stored template that HOLDS an admin-only value is not user-editable at all (lead review of #473): keeping the
+    A stored template that HOLDS an admin-only value is not user-editable at all: keeping the
     admin's mount or secret while swapping the image, entrypoint, user or init_commands runs the user's code with it.
     """
     held = admin_only_settings_held(existing)
@@ -785,7 +785,7 @@ def _check_template_privilege(entity: WorkspaceTemplate, existing: WorkspaceTemp
 
 
 async def _workspace_template_pre_delete(existing, request: Request) -> None:
-    """Deleting a template that holds admin-only settings is admin-only too (lead re-review of #473)."""
+    """Deleting a template that holds admin-only settings is admin-only too."""
     held = admin_only_settings_held(existing)
     if held and not _caller_is_admin(request):
         raise HTTPException(
@@ -826,14 +826,14 @@ async def _workspace_template_pre_update(entity, existing, request: Request) -> 
     _check_template_privilege(entity, existing, request)
     await _check_template_provider_use(entity, existing, request)
     await _refuse_unreadable_document_mounts(entity, request)
-    # 01a11d32: the password of a url file source and the env values are served masked, and PUT is a full replace, so a client that sends the served body back keeps the stored ones: an
+    # The password of a url file source and the env values are served masked, and PUT is a full replace, so a client that sends the served body back keeps the stored ones: an
     # admin's password for the same scheme, host, port and user, a user's only for the whole unchanged URL (any other change that carries the mask is a 422 and nothing is stored). After the
     # 403s: a caller who may not write the template never learns what a mask could be restored to.
     restore_template_secrets(entity, existing, admin=_caller_is_admin(request))
 
 
 async def _workspace_template_on_pre_create(entity, request: Request) -> None:
-    """The template's create door, then the spec 5.2 door on the same row: an env value may only
+    """The template's create door, then the secret-referrer door on the same row: an env value may only
     name a secret the writer can use, and the referrer stamp records the writer when a
     reference enters the row."""
     await _workspace_template_pre_create(entity, request)
@@ -842,7 +842,7 @@ async def _workspace_template_on_pre_create(entity, request: Request) -> None:
 
 
 async def _workspace_template_on_pre_update(entity, existing, request: Request) -> None:
-    """The template's update door (restore last), then the spec 5.2 door on the restored value, and
+    """The template's update door (restore last), then the secret-referrer door on the restored value, and
     the referrer stamp diffing that restored value against the stored row."""
     await _workspace_template_pre_update(entity, existing, request)
     await check_secret_references_on_write(entity, request)
@@ -983,7 +983,7 @@ async def _enrich_with_session_counts(
     storage_provider = get_storage_provider(request)
     session_storage = storage_provider.get_storage(WorkspaceSession)
 
-    # Only the page's workspaces, in ONE grouped count (P2 Task 2 scoped it by where_in; M1 drops the walk over every session row).
+    # Only the page's workspaces, in ONE grouped count, scoped by where_in so no walk over every session row is needed.
     counts = await session_storage.count_by("workspace_id", [item.id for item in resp.items])
 
     default_id = await resolve_default_workspace_id(storage_provider, person_from_request(request))
@@ -1016,7 +1016,7 @@ async def _require_workspace(
     """The access gate of every workspace route, returning the row.
 
     A stranger to the workspace answers its missing-row text, a
-    person who holds a lower level than ``need`` answers the Phase 1
+    person who holds a lower level than ``need`` answers
     ``AccessDeniedError`` (403); admins and the system principal clear
     every gate. The returned row is the one the gate read, so a route
     needs no second fetch to find the same row again.
@@ -1033,9 +1033,9 @@ async def _require_session(request: Request, session_id: str, need: AccessLevel)
     """The access gate of every route that acts on a session.
 
     A session inherits the access of the workspace it lives in: a stranger
-    answers the session's missing-row text, a person who holds a
-    lower level than ``need`` answers the Phase 1 ``AccessDeniedError``
-    (403); admins and the system principal clear every gate. There is no
+    answers the session's missing-row text, a person who holds a lower
+    level than ``need`` answers ``AccessDeniedError`` (403); admins and
+    the system principal clear every gate. There is no
     own-session admission any more: a creator whose grant is revoked loses
     access. Returns the session row.
     """
@@ -1111,8 +1111,8 @@ async def find_workspaces(
 
 
 #: The sandbox levels a machine's report may name (the machine runs the same
-#: confine the local backend does: spec 2026-12-22-remote-workspace-provider-design,
-#: 5.3). A report naming anything else is unknown, and the row answers ``None``.
+#: confine the local backend does). A report naming anything else is unknown, and
+#: the row answers ``None``.
 _MACHINE_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
 
 
@@ -1121,19 +1121,13 @@ def _workspace_exec_isolation(
 ) -> ExecIsolation | None:
     """The sandbox level a command in this workspace achieves.
 
-    Read from the workspace's stored template snapshot: a privileged
-    template runs unwrapped; any other local template reports the level
-    the host achieves. ``None`` when the platform sandbox does not apply
-    (a container or k8s workspace -- the container is the boundary -- or
-    a legacy row with no snapshot), and when this process has no policy
-    installed.
+    Read from the workspace's stored template snapshot: a privileged template runs unwrapped; any other local template
+    reports the level the host achieves. ``None`` when the platform sandbox does not apply (a container or k8s
+    workspace, where the container is the boundary, or a legacy row with no snapshot), and when this process has no
+    policy installed.
 
-    ``machine`` is the workspace's ``RunnerMachine`` row when the workspace
-    lives on a remote machine (a ``remote://`` runtime URL): the level its
-    commands achieve is the level that MACHINE's runner reported
-    (``report.sandbox``), never this host's. Unknown or absent (a machine
-    that never reported, a report with no sandbox field, a row that is
-    gone) answers ``None``.
+    ``machine`` is the workspace's ``RunnerMachine`` row when the workspace lives on a remote machine: the level its
+    commands achieve is the level that MACHINE's runner reported, never this host's. Unknown or absent answers ``None``.
     """
     template = row.template_snapshot
     if template is None or not isinstance(template.backend, LocalTemplateConfig):
@@ -1235,7 +1229,7 @@ class WorkspaceEventsBody(BaseModel):
     response_model=WorkspaceRow,
     summary="Grant or revoke non-admin access to the workspace's integrated terminal",
     responses=common_responses(403, 404, 500),
-    # Owner or admin (P2 Task 2; used to be admin-only): the terminal is
+    # Owner or admin (used to be admin-only): the terminal is
     # admin-only unless this flag is on, so only someone who may act on the
     # workspace may flip it: the router is on the user tier, and
     # without a gate a role=user caller granted themselves a shell.
@@ -1309,14 +1303,14 @@ async def create_workspace(
     # materialised. The create_workspace tool runs the same check on its own args (primer/toolset/workspaces.py);
     # this route does not dispatch it.
     await check_secret_references_on_write(body, request)
-    # The one create path of this route and the create_workspace tool: the live instance, pinned to the caller-supplied id
-    # (the id the row is keyed by, so re-attach after cache eviction resolves the SAME backend object), then the row, written last with the
-    # first phase every create door writes (pending until the probe's first good ping), and the live instance torn back down if the row
-    # write fails or is cancelled. A provider that does not exist is materialise's 404; a Kubernetes provider with variant=agent_sandbox is
-    # its refusal, answered 501 here in the words the tool answers too (ruling 1: the check used to live in this route alone).
-    # The caller is the owner: an id-less principal (the
-    # auth-disabled system) creates an unowned row, and an ``access`` block
-    # in the body is ignored (sharing happens on PUT /{id}/access).
+    # The one create path of this route and the create_workspace tool: the live
+    # instance, pinned to the caller-supplied id, then the row, written last with
+    # the first phase every create door writes, and the live instance torn back
+    # down if the row write fails or is cancelled. A provider that does not exist
+    # is materialise's 404; a Kubernetes provider with variant=agent_sandbox is
+    # its refusal, answered 501 here. The caller is the owner: an id-less
+    # principal creates an unowned row, and an ``access`` block in the body is
+    # ignored.
     person = person_from_request(request)
     access = Access.owned_by(person.user_id) if person.user_id else Access()
     if body.reply_binding is not None and await channel_for_binding(storage_provider, person, body.reply_binding.channel_id) is None:
@@ -1522,7 +1516,7 @@ async def set_workspace_reply_binding(
             },
         )
     # The binding reads the channel it names and uses its provider: a channel the caller holds no level on, or on a provider they may not
-    # use, answers exactly like a missing one, in this route's own channel_not_found words (access spec 9; P4 Task 6).
+    # use, answers exactly like a missing one, in this route's own channel_not_found words.
     if await channel_for_binding(sp, person_from_request(request), body.channel_id) is None:
         raise HTTPException(
             status_code=422,
@@ -1532,8 +1526,8 @@ async def set_workspace_reply_binding(
                 "message": f"Channel {body.channel_id!r} does not exist.",
             },
         )
-    # An anchor a tool set is kept when the body omits it: the console's re-save sends the channel only (round 2 of #932, item 8, it used
-    # to drop the stored anchor here and the workspace answered in the room again). An explicit null clears it.
+    # An anchor a tool set is kept when the body omits it: the console's re-save sends the channel only, so it
+    # used to drop the stored anchor here and the workspace answered in the room again. An explicit null clears it.
     if "anchor" in body.model_fields_set:
         anchor = body.anchor
     else:
@@ -2093,7 +2087,7 @@ async def compact_session_endpoint(
             # model_name is typed str and gets stored on a result shim
             # for display, so fall back to the profile id rather than
             # leak a raw None -- the same "no fabricated label, show the
-            # profile's own id" fallback ruling (5) prescribes elsewhere.
+            # profile's own id" fallback the access rules prescribe elsewhere.
             model_name=llm_model.model_name or llm_model.profile_id,
             context_length=llm_model.context_length,
             fixed_overhead=fixed_overhead,
@@ -2103,11 +2097,11 @@ async def compact_session_endpoint(
 
     io_shim = _WorkspaceIOShim(workspace_registry=registry)
     io_shim.register_session(session_id, workspace_id)
-    # Phase 1, OUTSIDE the session's lifecycle lock: the summarising call takes seconds, and
+    # Outside the session's lifecycle lock: the summarising call takes seconds, and
     # holding the lock that long would queue every Cancel, Stop, steer, pause and switch of the
     # session behind it.
     result = await summarise_session_history(history=history, run_compaction=_run)
-    # Phase 2, under the lock: re-read the row and RESERVE the marker's seq instead of seeding it
+    # Then, under the lock: re-read the row and RESERVE the marker's seq instead of seeding it
     # from a read. A steer that ran a turn and parked while the summariser worked moved
     # last_seq and set the park columns, so the reservation's fence (the route's own idle-unparked
     # guard plus last_seq == the row just re-read) rejects it and NOTHING is written; the answer is
@@ -2237,9 +2231,9 @@ async def switch_session_binding(
         target = await storage_provider.get_storage(Agent).get(body.agent_id)
         if target is None or level_of(switcher, target.access) is None:
             raise NotFoundError(f"Agent {body.agent_id!r} does not exist")
-    # The model override names a profile the switcher may use (session
-    # model override plan, Task 1): unknown and unreadable answer the
-    # same missing-row 404 as the target check, before anything is written.
+    # The model override names a profile the switcher may use: unknown
+    # and unreadable answer the same missing-row 404 as the target check,
+    # before anything is written.
     if body.profile_id is not None:
         await require_named_profile(storage_provider, switcher, body.profile_id)
 
@@ -2702,7 +2696,7 @@ async def steer_session(
         won: dict[str, str] = {}  # tool_call_id -> the call row the park entry names
         if row is not None:
             # The cancel names the park whose calls it read (``row``, refreshed above): delivered by key alone and at least once, a copy that arrives after
-            # the session re-parked under the same key must not cancel the new call (ticket 01a1208d, #702 review B2).
+            # the session re-parked under the same key must not cancel the new call.
             payload = with_wake_park(make_cancelled_payload(reason=CANCEL_REASON_SUPERSEDED), row.parked_at)
             woken = None
             for tcid, (key, entry_row_id) in _pending_targets(row).items():
@@ -2711,11 +2705,11 @@ async def steer_session(
                     continue
                 # Each cancel is its own leaf of a multi-event park and the flip writes only that leaf, so the leaves
                 # other wakes wrote stay whatever this request read. A further wake still starts
-                # from a fresh read of the row (#707 review N2) ...
+                # from a fresh read of the row ...
                 woken = row if woken is None else (await sessions.get(session_id) or woken)
                 # ... and wakes only while the re-read park still waits on this call, under the same key and row: a park
                 # that moved on between two wakes (the graph parked on another entry under the same raw id) would
-                # take the cancel all the same and answer that entry with it (#707 review round 2, N1).
+                # take the cancel all the same and answer that entry with it.
                 if woken is not row and _pending_targets(woken).get(tcid) != (key, entry_row_id):
                     logger.info(
                         "external tool cancel of %r on session %s: the park moved on between two wakes and no "
@@ -2826,7 +2820,7 @@ async def steer_session(
             workspace_id=workspace_id,
             session_id=session_id,
             instruction=body.instruction,
-            # 01a08c08: this endpoint is the console/API "send a message"
+            # This endpoint is the console/API "send a message"
             # action -- a live human (or a script acting on their behalf)
             # is the one re-engaging.
             human_intent=True,
@@ -2926,7 +2920,7 @@ async def restart_session_route(
         workspace_id=workspace_id,
         session_id=session_id,
         instruction=body.input,
-        human_intent=True,  # 01a08c08: console/API restart action
+        human_intent=True,  # console/API restart action
         reset_deps=SessionResetDeps(
             storage_provider=storage_provider,
             workspace_registry=registry,
@@ -3252,29 +3246,17 @@ async def list_files(
     await _require_workspace(request, workspace_id, AccessLevel.READ)
     ws = await registry.get_workspace(workspace_id)
     await _refuse_reserved_read(ws, path, user)
-    # No origin decoration: with collection mounting retired, every
-    # entry is workspace-native and nothing is collection-backed.
-    #
-    # 01a0644b: recursive=True used to walk the ENTIRE subtree before
-    # this route got a chance to slice it - expensive on a large
-    # workspace (e.g. a vendored node_modules) regardless of how small
-    # a page the caller actually asked for. max_entries bounds the walk
-    # itself to just enough to satisfy this page (capped so a huge
-    # offset can't still trigger an unbounded walk). This makes the
-    # already-supported recursive=True finally safe to use for what it
-    # was added for (e.g. the palette's cross-directory recent-files
-    # group), no new endpoint or query param needed.
-    #
-    # Trade-off: when a tree has more entries than the walk cap, the
-    # page is a bounded sample in filesystem traversal order (then
-    # sorted among itself), not a mathematically exact slice of the
-    # tree's true global alphabetical ordering - unavoidable without
-    # walking (and therefore paying for) the whole tree regardless of
-    # page size. Fine for "browse/recent", not a fit for bulk export
-    # (download_archive already exists for that).
-    #
-    # One extra entry is walked on top of the page: the runtime's ready marker is dropped after the walk (it is plumbing, see
-    # ``_is_runtime_marker``), and a walk capped at exactly offset+limit that met it would otherwise leave the page one entry short.
+    # recursive=True used to walk the ENTIRE subtree before this route got a
+    # chance to slice it. max_entries bounds the walk itself to just enough to
+    # satisfy this page (capped so a huge offset can't still trigger an
+    # unbounded walk). Trade-off: when a tree has more entries than the walk
+    # cap, the page is a bounded sample in filesystem traversal order, not a
+    # mathematically exact slice of the tree's true global alphabetical ordering
+    # - unavoidable without walking the whole tree regardless of page size.
+    # Fine for "browse/recent", not a fit for bulk export. One extra entry is
+    # walked on top of the page: the runtime's ready marker is dropped after the
+    # walk, and a walk capped at exactly offset+limit that met it would
+    # otherwise leave the page one entry short.
     max_entries = (
         min(offset + limit, _MAX_RECURSIVE_WALK_ENTRIES) + 1 if recursive else None
     )
@@ -3825,15 +3807,14 @@ async def list_pending_yields(
     return {"items": items}
 
 
-# The Inbox row says what it is waiting on (console review C-033). An approval carries the tool and a short preview of its decisive
-# arguments, so a card (above all the phone's inline Approve) never asks for a decision on a call it does not describe; the other kinds
-# carry the question or the wait. Previews are bounded: this route is polled by every open console.
-#
-# The preview is SHOULDER-SURFING protection, not access control: it keeps a credential from being drawn on a screen without anyone
-# asking (the phone card shows values to the person deciding, so they are scrubbed; the desktop rail, drawn in every open console, shows
-# only the tool and the argument NAMES: ``argument_keys``). It does not stop anyone who may read the call: "show all" and the session's
-# own pending-yields route return the whole of it. A scrubber is a heuristic, so it errs towards hiding: a false positive costs a "show
-# all", a false negative leaks a key.
+# The Inbox row says what it is waiting on. An approval carries the tool and a
+# short preview of its decisive arguments, so a card never asks for a decision
+# on a call it does not describe; the other kinds carry the question or the
+# wait. Previews are bounded: this route is polled by every open console. The
+# preview is SHOULDER-SURFING protection, not access control: it keeps a
+# credential from being drawn on a screen without anyone asking. A scrubber is
+# a heuristic, so it errs towards hiding: a false positive costs a "show all",
+# a false negative leaks a key.
 _ATTENTION_TEXT_CHARS = 240
 _ATTENTION_ARG_CHARS = 80
 _ATTENTION_KEY_COUNT = 12
@@ -3986,16 +3967,14 @@ def _blob_or_text(match: "re.Match[str]", mark: "str | None" = None) -> str:
 
 
 def _scrub_text(text: str, mark: "str | None" = None) -> str:
-    """``text`` with every secret-shaped piece replaced: a value after a secret-looking name or flag, a mysql ``-p`` password, a ``user:password``
-    after ``-u``/``--user``, a bearer or basic credential, URL userinfo, a well-known token prefix (sk-, ghp_, gho_, xox?-, AKIA, a JWT) and any
-    long base64 or hex run.
+    """``text`` with every secret-shaped piece replaced: a value after a secret-looking name or flag, a mysql ``-p``
+    password, a ``user:password`` after ``-u``/``--user``, a bearer or basic credential, URL userinfo, a well-known
+    token prefix and any long base64 or hex run.
 
-    With ``mark`` (one character) each piece is replaced by as many marks as it had instead of ``<redacted>``: the result has the length of ``text``, so
-    WHERE the marks fall says which characters a rule hid (``_redact_command_line`` reads them per word).
-
-    The marks are the plain scrub's replacements. A later rule sees a mark where the plain scrub shows ``<redacted>`` (which no rule matches), so the marking scrub may mark MORE
-    than the plain scrub hides: once ``token:value`` is hidden, ``-utoken:value`` is still a user part with a password to a rule that sees marks. A line the plain scrub
-    changes has at least one mark; the marks are not the plain scrub's replacements position for position (``tests/api/test_inbox_preview_argv_lists.py`` pins both)."""
+    With ``mark`` (one character) each piece is replaced by as many marks as it had instead of ``<redacted>``: the
+    result has the length of ``text``, so WHERE the marks fall says which characters a rule hid. The marks are the plain
+    scrub's replacements; a line the plain scrub changes has at least one mark.
+    """
     text = _SECRET_ASSIGNMENT.sub(lambda m: _hide_after_lead(m, mark), text)
     text = _SECRET_FLAG.sub(lambda m: _hide_after_lead(m, mark), text)
     text = _MYSQL_ATTACHED_PASSWORD.sub(lambda m: _hide_after_lead(m, mark), text)
@@ -4087,21 +4066,15 @@ def _adds_marks(found: str, alone: str) -> bool:
 def _redact_command_line(members: "list | tuple", depth: int, budget: "list[int]") -> tuple[Any, bool]:
     """A list of words scrubbed as the command line it is: ``["mysql", "-u", "root", "-phunter2"]``.
 
-    The flag rules (``-p<value>`` after mysql, ``-u user:password``, ``--pass value``, ``Bearer value``) read TEXT, so walking the members one by one showed each rule a single
-    word and none of them matched. Safe by construction: the result is always a LIST with one entry per word, and an entry is only ever
+    The flag rules read TEXT, so walking the members one by one showed each rule a single word and none of them matched.
+    Safe by construction: the result is always a LIST with one entry per word, and an entry is only ever the FLOOR (what
+    ``_redact`` gives the member on its own) or the literal ``<redacted>``. The second happens when the LINE finds
+    something in the word that the word alone does not: the ORIGINAL words are joined into one line and scrubbed ONCE
+    with a length-preserving mark, and a word with a mark on a character that its own text does not get alone is hidden
+    whole. Text derived from the line is never shown.
 
-    * the FLOOR: what ``_redact`` gives the member on its own, exactly as the member-by-member walk always did (a string by ``_scrub_text``, a JSON document or an object or
-      list by the walk, a number as it is), or
-    * the literal ``<redacted>``.
-
-    The second happens when the LINE finds something in the word that the word alone does not: the ORIGINAL words (not the floors: a half-hidden word would leave a residue
-    the rules cannot match) are joined into one line and scrubbed ONCE with a length-preserving mark, and a word with a mark on a character that its own text does not get
-    alone is hidden whole. Text derived from the line is never shown, so whatever the line pass does, the result hides at least what the floor hides. A word the line pass finds the
-    same things in as the word alone (``sh -c "export DB_PASSWORD=x; run"``) keeps its floor, with the secret replaced and the rest readable.
-
-    Bounded by construction, from constants: at most ``_REDACT_MAX_ITEMS`` words, and only as many as fit in ``_REDACT_MAX_TEXT`` characters of line (the rest are counted in a final
-    ``<N more>``: what is not looked at is not shown); every word's text is cut to ``_REDACT_MAX_TEXT`` first, and everything handed to the scrubber (the floor's text, the word
-    alone, the line) is charged to ``budget`` as a string's is. Nothing is expanded or re-serialised, so no input can make the work grow.
+    Bounded by construction, from constants: at most ``_REDACT_MAX_ITEMS`` words, and only as many as fit in
+    ``_REDACT_MAX_TEXT`` characters of line. Nothing is expanded or re-serialised, so no input can make the work grow.
     """
     shown: list[Any] = []                                    # per word taken: its floor
     words: list[tuple[int, int, bool, str]] = []             # per word taken: its span in the line, whether the line wrapped it in quotes, and what the scrub finds in it ALONE
@@ -4147,11 +4120,10 @@ def _redact_command_line(members: "list | tuple", depth: int, budget: "list[int]
 def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tuple[Any, bool]:
     """``value`` with every secret in it replaced, and whether anything was.
 
-    Secret-looking KEY names at any depth, a name/value pair (``{"name": "Authorization", "value": ...}``, ``["Authorization", ...]``)
-    whose name is secret, a JSON document inside a string at any depth, secret-shaped text in any string (see ``_scrub_text``), a list of
-    words scrubbed as the command line it is (see ``_redact_command_line``), and a credential used as a NAME. Bounded by constants: nothing past ``_REDACT_MAX_DEPTH`` levels, ``_REDACT_MAX_ITEMS`` members (a cut
-    container ends in a "<N more>" marker), ``_REDACT_MAX_TEXT`` characters of one string, or ``budget`` (a one-element list holding the
-    characters one walk may still look at; callers walking several values share one) is looked at, and what is not looked at is hidden.
+    Secret-looking KEY names at any depth, a name/value pair whose name is secret, a JSON document inside a string at
+    any depth, secret-shaped text in any string, a list of words scrubbed as the command line it is, and a credential
+    used as a NAME. Bounded by constants: nothing past ``_REDACT_MAX_DEPTH`` levels, ``_REDACT_MAX_ITEMS`` members,
+    ``_REDACT_MAX_TEXT`` characters of one string, or ``budget`` is looked at, and what is not looked at is hidden.
     """
     if budget is None:
         budget = [_REDACT_BUDGET]
@@ -4232,7 +4204,7 @@ def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tu
 _NO_ALLOWLIST = object()           # the scrubber alone: what the unit tests of the scrubber call; the API always passes a stamp or None
 
 
-# A lead value up to this many characters is drawn whole; a longer one as its head and its tail with its fingerprint (review of #860, R2-2).
+# A lead value up to this many characters is drawn whole; a longer one as its head and its tail with its fingerprint.
 _LEAD_WHOLE_CHARS = 1200
 _LEAD_END_CHARS = 400
 # What a lead value draws where the scrubber hid a part of it by its name or shape: the person must open the whole call to see it.
@@ -4240,14 +4212,14 @@ _LEAD_REDACTED = "redacted, see Show all"
 
 
 def _lead_parts(args: dict, preview: dict, budget: list[int]) -> tuple[list[str], bool]:
-    """The ``path=value`` parts an approval card draws FIRST, for the paths the tool leads with (``Tool.preview_lead``: the code a person
-    approves), and whether any of them is partial (review of #860, R860-4, R860-5, R2-1, R2-2).
+    """The ``path=value`` parts an approval card draws FIRST, for the paths the tool leads with (``Tool.preview_lead``:
+    the code a person approves), and whether any of them is partial.
 
-    ``args`` is the call's arguments AFTER the allowlist (withheld values are ``<hidden>``). A lead path the allowlist shows is drawn as its
-    scrubbed value, never cut by the card's line limits: whole up to ``_LEAD_WHOLE_CHARS``, else its head and tail; an object with its keys
-    sorted; a part the scrubber hid by its name or shape as ``redacted, see Show all``. It is followed by the fingerprint the park stamped
-    (text, lists and objects) and, on an update, whether it changes the stored row (``[unchanged]`` / ``[changed from ...]``). A withheld lead
-    path is drawn as that fingerprint alone, which the park computed, so the card never reads it. A path with nothing to draw is skipped.
+    ``args`` is the call's arguments AFTER the allowlist (withheld values are ``<hidden>``). A lead path the allowlist
+    shows is drawn as its scrubbed value, never cut by the card's line limits: whole up to ``_LEAD_WHOLE_CHARS``, else
+    its head and tail. It is followed by the fingerprint the park stamped and, on an update, whether it changes the
+    stored row. A withheld lead path is drawn as that fingerprint alone, which the park computed, so the card never
+    reads it. A path with nothing to draw is skipped.
     """
     digests = preview.get("digests") or {}
     changes = preview.get("changes") or {}
@@ -4282,26 +4254,23 @@ def _lead_parts(args: dict, preview: dict, budget: list[int]) -> tuple[list[str]
 
 
 def _approval_preview(original_call: Any, preview: Any = _NO_ALLOWLIST) -> dict[str, Any] | None:
-    """``{tool_name, arguments, truncated, argument_keys}`` for the call an ``_approval`` park is waiting on, or ``None`` when the
-    park does not say.
+    """``{tool_name, arguments, truncated, argument_keys}`` for the call an ``_approval`` park is waiting on, or
+    ``None`` when the park does not say.
 
-    ``arguments`` is a one-line ``key=value`` list: the keys that name a target lead (``path`` before ``command``...), the rest
-    follow alphabetically, payload keys (``content``, ``text``...) come last as ``<N chars>``, and every secret is scrubbed (see
-    ``_redact``). Line breaks collapse to a space, a value past 80 characters is cut and the whole line at 240. ``truncated`` is
-    true whenever anything was left out or hidden, which is what the card's "show all" keys on; the full call is one
-    ``GET .../yields/pending`` away. ``arguments`` sent as a JSON string is parsed first so the same rules apply.
+    ``arguments`` is a one-line ``key=value`` list: the keys that name a target lead, the rest follow alphabetically,
+    payload keys come last as ``<N chars>``, and every secret is scrubbed. ``truncated`` is true whenever anything was
+    left out or hidden, which is what the card's "show all" keys on; the full call is one ``GET .../yields/pending``
+    away.
 
-    ``argument_keys`` is the argument NAMES in the same order (at most 12, each cut to 40 characters): what the passive desktop rail
-    line shows instead of any value.
+    ``argument_keys`` is the argument NAMES in the same order: what the passive desktop rail line shows instead of any
+    value.
 
-    ``preview`` is the allowlist the park stamped (:func:`_preview_stamp`): a dict applies it (an argument not allowed is drawn as its name and
-    ``<hidden>``, never read), ``None`` is a row with no stamp and takes the default rule (:func:`_value_rule`, design ruling D5). Either way the
-    result also carries ``hidden_keys`` (what was withheld, as dotted paths, at most 12) and ``preview`` (who decided: ``policy``, ``tool``,
-    ``default``, or ``unstamped``), and ``truncated`` is true when anything was withheld. The default argument is the scrubber alone, for the tests of
-    the scrubber: the API never uses it (a static test checks every caller).
+    ``preview`` is the allowlist the park stamped: a dict applies it (an argument not allowed is drawn as its name and
+    ``<hidden>``, never read), ``None`` is a row with no stamp and takes the default rule. The result also carries
+    ``hidden_keys`` and ``preview`` (who decided), and ``truncated`` is true when anything was withheld.
 
-    A stamp with ``lead`` paths (``Tool.preview_lead``) draws them FIRST and whole (:func:`_lead_parts`), outside the line limit; a top-level lead
-    argument is not drawn a second time.
+    A stamp with ``lead`` paths draws them FIRST and whole, outside the line limit; a top-level lead argument is not
+    drawn a second time.
     """
     if not isinstance(original_call, dict) or not original_call.get("name"):
         return None
