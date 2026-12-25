@@ -335,6 +335,57 @@ async def test_resume_graph_engine_leaves_not_yet_ready_tool_wait_pending(
     assert [pw["node_id"] for pw in remaining] == ["A"]
 
 
+@pytest.mark.parametrize("gate_answered_too", [False, True])
+@pytest.mark.asyncio
+async def test_resume_graph_engine_gives_each_reply_to_the_one_that_asked(monkeypatch, gate_answered_too) -> None:
+    """A graph park with its own gate (B) that also waits for A's jobs: a reply for a job's gate goes to that job, and only a
+    reply for B's gate reaches the graph. With no such reply the park is written again as it was."""
+    ex = await _mk_parallel_executor()
+    _patch_run_agent_turn(monkeypatch, {
+        "agent-a": _tool_wait_park("A", "1"),
+        "agent-b": _ask_user_yield("B", "tc-b"),
+    })
+    with pytest.raises(YieldToWorker) as excinfo:
+        async for _ev in ex.invoke([]):
+            pass
+    first_park = excinfo.value
+
+    storage = _StorageProvider()
+    task_storage = storage.get_storage(ToolCallTask)
+    job_key = "tool_approval:gs-1:A:tool:0:1"
+    await task_storage.create(_make_parked_batch("A:tool:0:1", state=ToolCallTaskState.GATED, output="").model_copy(
+        update={"gate": {"yielded": {"tool_name": "_approval", "event_key": job_key}}},
+    ))
+    pool = _FakePool(storage=storage, workspace_io=_FakeWorkspaceIO(), executor_factory=_mk_parallel_executor)
+
+    replies = {"job": {"event_key": job_key, "payload": {"decision": "approved"}}}
+    if gate_answered_too:
+        replies["own"] = {"event_key": "ask_user:B:tc-b", "payload": {"decision": "approved"}}
+    session = _session()
+    session.parked_event_key = "ask_user:B:tc-b"
+    session.parked_event_keys = ["ask_user:B:tc-b", "tool_wait:gs-1:0:A", job_key]
+    session.parked_state = {
+        "graph_checkpoint": first_park.graph_checkpoint, "resume_event_payloads": replies, "resume_event_key": job_key,
+    }
+    parked = ParkedState(
+        yielded=first_park.yielded, llm_messages=[], turn_no=0, started_at=_now(), tool_call_id=first_park.tool_call_id,
+        resume_event_payload={"decision": "approved"}, graph_checkpoint=first_park.graph_checkpoint,
+    )
+
+    outcome = await graph_resume_coordinator.resume_graph_engine(pool, session, parked)
+
+    job = await task_storage.get("A:tool:0:1")
+    assert job.state is ToolCallTaskState.QUEUED
+    assert [wake["event_key"] for wake in job.wakes.values()] == [job_key]
+    if gate_answered_too:
+        assert outcome == "REPARKED", "A's job is still open"
+        assert pool.agent_tool_result_tcids == ["tc-b"]
+    else:
+        assert outcome.park.parked_event_keys == ["ask_user:B:tc-b", "tool_wait:gs-1:0:A"]
+        assert outcome.park.drained_reply_keys == {"job"}
+        assert pool.agent_tool_result_tcids == [] and pool.repark_calls == []
+
+
 # ===========================================================================
 # 7a gate verdict item 4: a tool_wait wake's own event_key riding in the
 # SAME resume_event_payloads accumulation dict as a human gate's real

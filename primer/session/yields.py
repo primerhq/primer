@@ -52,7 +52,7 @@ from primer.session.responder_attribution import (
     ReservationFences,
     ResponderDecision,
 )
-from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.tool_wait_batches import park_has_jobs
 from primer.storage import raw_generation
 from primer.storage._patch import json_equal
 from primer.storage.cas import patch_if_checked
@@ -102,14 +102,14 @@ def _reservation_matches_decision(
     )
 
 
-# While a round of jobs waits, its jobs move these two: a record one of them writes, a gate one of them opens.
+# While a park waits for jobs, they move these two: a record one of them writes, a gate one of them opens.
 _MOVED_BY_JOBS = ("last_seq", "parked_until")
 
 
 def park_fences(row: WorkspaceSession) -> dict[str, list[str | int | float | bool | None]]:
     """The fences of a write that answers ``row``'s park, without what the park's own jobs move."""
     where = ReservationFences.from_session(row).where()
-    if is_tool_wait_park(row.parked_state):
+    if park_has_jobs(row.parked_state):
         for field in _MOVED_BY_JOBS:
             where.pop(field)
     return where

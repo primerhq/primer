@@ -44,7 +44,7 @@ def _repark(answered: dict, checkpoint: dict, new_key: str):
     # stand-in carries the same three so the re-park's leaf call id reads work.
     outcome = SimpleNamespace(frames=[], leaf=new_leaf, tool_call_id=None)
     release = repark_graph_continuation(
-        None, SimpleNamespace(turn_no=1), SimpleNamespace(tool_call_id=RAW, node_tool_call_seq=None), checkpoint, answered, outcome,
+        None, SimpleNamespace(id="gs", turn_no=1), SimpleNamespace(tool_call_id=RAW, node_tool_call_seq=None), checkpoint, answered, outcome,
     )
     return {e["node_id"]: e for e in release.park.parked_state["graph_checkpoint"]["pending_agent_yields"]}
 

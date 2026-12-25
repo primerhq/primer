@@ -19,8 +19,8 @@ from primer.model.storage import OffsetPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import NON_ENDED_STATUSES, SessionStatus
 from primer.model.yield_ import parse_wait_deadline
-from primer.session.pending_gates import PENDING_TASK_GATES, enumerate_pending_gates
-from primer.session.tool_wait_batches import batches_referenced_by_park, is_tool_wait_park
+from primer.session.pending_gates import PENDING_TASK_GATES, enumerate_pending_gates, park_gates
+from primer.session.tool_wait_batches import batches_referenced_by_park, is_tool_wait_park, park_has_jobs
 from primer.session.yields import leaf_key_for
 from primer.storage.q import Q
 
@@ -105,6 +105,13 @@ async def _jobs_with_gates(
     return sorted(jobs, key=lambda task: (task.created_at, task.id))
 
 
+def _own_keys(session: "WorkspaceSession") -> list[str]:
+    """The keys ``session``'s park waits on by itself: a round's own, and a graph's own gates'."""
+    own = {gate["event_key"] for gate in park_gates(session.parked_state or {})}
+    stored = session.parked_event_keys or [session.parked_event_key]
+    return [key for key in stored if key and (key.startswith(_ROUND_KEY_PREFIX) or key in own)]
+
+
 async def project_task_gates(
     session_storage: "Storage[WorkspaceSession]",
     task_storage: "Storage[ToolCallTask]",
@@ -115,9 +122,9 @@ async def project_task_gates(
 ) -> None:
     """Rebuild ``session_id``'s list of job gates from its job rows.
 
-    Writes the list, the keys the session waits on (the round's own, then each gate's), ``parked_until`` (the earliest
-    gate deadline, or none) and the phase of a session holding no turn: ``executing`` while no job waits for an answer.
-    A session that is not parked on a round of jobs is left alone.
+    Writes the list, the keys the session waits on (the park's own, then each job gate's), ``parked_until`` (the
+    earliest deadline of any open gate, or none) and the phase of a session holding no turn: ``executing`` while nothing
+    waits for an answer. A session whose park waits for no job is left alone.
 
     ``only_if_changed`` skips the write when the row already says all of it: for the periodic check only. A writer inside
     a transaction must always write, or one that read before a later commit could leave the row out of date.
@@ -126,22 +133,23 @@ async def project_task_gates(
         session = await session_storage.get(session_id, conn=conn)
         if session is None or session.status is SessionStatus.ENDED:
             return
-        if session.parked_status not in ("parked", "resumable") or not is_tool_wait_park(session.parked_state):
+        if session.parked_status not in ("parked", "resumable") or not park_has_jobs(session.parked_state):
             return
         state = session.parked_state or {}
         jobs = await _jobs_with_gates(task_storage, session, conn)
         entries = [entry for task in jobs for entry in gate_entries(task)]
-        stored_keys = session.parked_event_keys or [session.parked_event_key]
-        round_keys = [key for key in stored_keys if key and key.startswith(_ROUND_KEY_PREFIX)]
+        park_keys = _own_keys(session)
         job_keys = [key for task in jobs for key in gate_event_keys(task.gate or {}) if not _holds_reply(task, key)]
         if job_keys:
-            event_keys = list(dict.fromkeys([*round_keys, *job_keys]))
+            event_keys = list(dict.fromkeys([*park_keys, *job_keys]))
         else:
             # A list once there was one: a wake that lands while the row is resumable is only taken from a list.
             listed = session.parked_event_keys is not None or state.get("graph_checkpoint")
-            event_keys = round_keys if listed else None
-        due = [when for when in (parse_wait_deadline(entry["deadline"]) for entry in entries) if when is not None]
-        until = min(due, default=None)
+            event_keys = park_keys if listed else None
+        checkpoint = state.get("graph_checkpoint") or {}
+        own = [*(checkpoint.get("pending_toolcalls") or []), *(checkpoint.get("pending_agent_yields") or [])]
+        due = [parse_wait_deadline(entry.get("deadline")) for entry in [*entries, *own]]
+        until = min((when for when in due if when is not None), default=None)
         if only_if_changed and (state.get(PENDING_TASK_GATES) or [], session.parked_event_keys, session.parked_until) == (
             to_jsonable_python(entries), event_keys, until,
         ):
@@ -149,7 +157,7 @@ async def project_task_gates(
         revision = state.get(_REVISION)
         # The console shows "Running tool" while the jobs run. A turn that holds the session owns its phase.
         phase = {} if session.turn_status != "idle" else {
-            "agent_phase": "waiting" if entries else "executing",
+            "agent_phase": "waiting" if entries or own else "executing",
             "agent_phase_turn_no": session.turn_no,
             "agent_phase_stamped_at": datetime.now(timezone.utc),
         }
@@ -178,9 +186,14 @@ async def forward_task_wakes(
     """Hand each reply ``session`` holds to the job that asked for it; returns every reply's leaf key looked at.
 
     A reply goes on the job row, and a gated job becomes queued, in one guarded write. A reply nobody asks for, or one
-    the job already holds, changes nothing and still counts as looked at, so it does not wake the session again.
+    the job already holds, changes nothing and still counts as looked at, so it does not wake the session again. A reply
+    to the park's own gate (a graph's) is not looked at: that park's resume answers it.
     """
-    stored = (session.parked_state or {}).get("resume_event_payloads") or {}
+    own = {gate["event_key"] for gate in park_gates(session.parked_state or {})}
+    stored = {
+        leaf: entry for leaf, entry in ((session.parked_state or {}).get("resume_event_payloads") or {}).items()
+        if not (isinstance(entry, dict) and entry.get("event_key") in own)
+    }
     replies = {
         entry["event_key"]: entry
         for entry in stored.values()
@@ -218,21 +231,21 @@ async def _hand_over(
     raise ConflictError(f"job {task_id!r}: its state moved under {_ATTEMPTS} attempts to hand it a reply")
 
 
-def park_round_again(session: "WorkspaceSession", *, handed: frozenset[str]) -> ReleaseOutcome:
+def park_again(session: "WorkspaceSession", *, handed: frozenset[str]) -> ReleaseOutcome:
     """The release of a resume that found jobs still open: the same park, without the replies it handed over.
 
     ``parked_at`` stays, so a wake that names this park is still taken. The keys stay a list, so one that lands while the
     row is resumable is stored and carried. The release's own transaction rebuilds the list of gates.
     """
-    keys = session.parked_event_keys or [session.parked_event_key]
+    state = session.parked_state or {}
     return ReleaseOutcome(
         success=True,
         drop_lease=True,
         park=ParkRequest(
-            parked_state={k: v for k, v in (session.parked_state or {}).items() if k not in _REPLY_FIELDS},
+            parked_state={k: v for k, v in state.items() if k not in _REPLY_FIELDS},
             parked_event_key=session.parked_event_key,
-            parked_event_keys=[key for key in keys if key and key.startswith(_ROUND_KEY_PREFIX)],
-            parked_until=None,
+            parked_event_keys=_own_keys(session),
+            parked_until=None if is_tool_wait_park(state) else session.parked_until,
             parked_at=session.parked_at,
             drained_reply_keys=handed,
         ),
@@ -240,5 +253,5 @@ def park_round_again(session: "WorkspaceSession", *, handed: frozenset[str]) -> 
 
 
 __all__ = [
-    "forward_task_wakes", "gate_entries", "gate_event_keys", "job_gate_blob", "park_round_again", "project_task_gates",
+    "forward_task_wakes", "gate_entries", "gate_event_keys", "job_gate_blob", "park_again", "project_task_gates",
 ]

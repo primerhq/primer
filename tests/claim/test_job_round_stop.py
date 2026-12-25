@@ -12,7 +12,7 @@ from primer.claim.tool_wait_reconcile import verify_and_mark_batch_resumable
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.tool_call_task import ToolCallTaskState
 from primer.model.workspace_session import SessionStatus
-from primer.session.task_gates import park_round_again
+from primer.session.task_gates import park_again
 from primer.storage import raw_generation
 from primer.workspace.session_factory import SessionInterruptDeps, interrupt_session, resume_session
 from tests.claim.test_job_gate_answers import NOW, _Engine, _Round, parked  # noqa: F401  (the fixture is used by name)
@@ -52,7 +52,7 @@ async def test_a_round_that_holds_a_stop_is_parked_resumable(parked: _Round, fir
             parked_state=read.parked_state, parked_event_key=read.parked_event_key, parked_until=None, parked_at=NOW,
         ))
     else:
-        outcome = park_round_again(read, handed=frozenset())
+        outcome = park_again(read, handed=frozenset())
     if stopped:
         await _set(parked, interrupt_requested=True)
 
