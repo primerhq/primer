@@ -51,34 +51,40 @@ def launches_a_command(entity: Toolset) -> bool:
     return entity.provider == ToolsetProviderType.MCP and getattr(config, "transport", None) == TransportType.STDIO
 
 
-def targets_an_internal_address(entity: Toolset) -> bool:
-    """True for an http / sse MCP toolset whose URL writes an internal address out (IP literal or ``localhost``), an
-    SSRF risk on create and listing. A name that RESOLVES internal is caught at connect time;
-    ``PRIMER_EGRESS_ALLOW`` opts in.
-    """
+def _called_urls(entity: Toolset) -> list[str]:
+    """The URLs an http / sse MCP toolset makes the server call: its own and a configured OAuth token endpoint."""
     config = entity.config
     if entity.provider != ToolsetProviderType.MCP or getattr(config, "transport", None) not in (TransportType.HTTP, TransportType.SSE):
-        return False
+        return []
     inner = getattr(config, "config", None)
-    return isinstance(inner, HttpConfig) and url_targets_internal_literal(str(inner.url))
+    if not isinstance(inner, HttpConfig):
+        return []
+    token_endpoint = inner.oauth.token_endpoint if inner.oauth is not None else None
+    return [str(inner.url), *([token_endpoint] if token_endpoint else [])]
+
+
+def targets_an_internal_address(entity: Toolset) -> bool:
+    """True for an http / sse MCP toolset with a URL that writes an internal address out (IP literal or ``localhost``),
+    an SSRF risk on create, listing and sign-in. A name that RESOLVES internal is caught at connect time;
+    ``PRIMER_EGRESS_ALLOW`` opts in.
+    """
+    return any(url_targets_internal_literal(url) for url in _called_urls(entity))
 
 
 async def check_mcp_url_resolves_public(entity: Toolset, person) -> None:
-    """Refuse a below-admin write that points an http / sse MCP toolset at a name resolving to an internal address.
+    """Refuse a below-admin write that points an http / sse MCP toolset, or its token endpoint, at a name resolving to
+    an internal address.
 
     :func:`targets_an_internal_address` cannot see a name, and an admin-authored toolset is trusted at connect
     time, so this resolves the host once (bounded, off the loop; a failed lookup refuses nothing; admins are
     never resolved). It is a save-time check only. ``person`` is anything with ``is_admin``. Raises
     ``EntityCheckError`` (``forbidden_role``).
     """
-    if person.is_admin or entity.provider != ToolsetProviderType.MCP:
+    if person.is_admin:
         return
-    config = entity.config
-    if getattr(config, "transport", None) not in (TransportType.HTTP, TransportType.SSE):
-        return
-    inner = getattr(config, "config", None)
-    if isinstance(inner, HttpConfig) and await url_resolves_internal(str(inner.url)):
-        raise EntityCheckError("forbidden", _INTERNAL_URL_REASON, code="forbidden_role")
+    for url in _called_urls(entity):
+        if await url_resolves_internal(url):
+            raise EntityCheckError("forbidden", _INTERNAL_URL_REASON, code="forbidden_role")
 
 
 def runs_python(entity: Toolset) -> bool:
@@ -150,9 +156,8 @@ _PYTHON_REASON = (
     "Creating or changing a python toolset requires the admin role: its source runs on the server host. Ask an admin."
 )
 _INTERNAL_URL_REASON = (
-    "Pointing an MCP toolset at an internal address (a loopback, link-local, private or cloud-metadata address, or localhost) requires the admin "
-    "role: the server would send requests there when the toolset is created and every time its tools are listed. Use the address of a public server, "
-    "or ask an admin."
+    "Pointing an MCP toolset or its OAuth token endpoint at an internal address (a loopback, link-local, private or cloud-metadata address, or "
+    "localhost) requires the admin role: the server would send requests there. Use the address of a public server, or ask an admin."
 )
 _REPOINT_REASON = (
     "Changing a toolset's URL or OAuth endpoints while keeping its stored secrets requires the admin role, and the stored secrets are kept only "

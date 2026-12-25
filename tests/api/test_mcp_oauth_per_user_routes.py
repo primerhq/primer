@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from primer.access.person import Person
+from primer.common import netguard
 from primer.model.access import Access
 from primer.model.mcp_oauth import McpOAuthPendingSignIn
 from primer.model.provider import Toolset
@@ -34,14 +35,19 @@ async def _as(raw_client, app, name: str, role: str = "user") -> None:
 
 @pytest.fixture
 def store_toolset(oauth_app, mock_oauth_mcp):  # noqa: F811
-    """Store the toolset ``kb`` on the mock server, owned by ``u-owner`` unless told otherwise."""
+    """Store the toolset ``kb`` on the mock server, owned by ``u-owner`` (no admin) unless told otherwise.
+
+    The mock is on loopback, which only an admin's toolset may call without the operator's allow list.
+    """
+    netguard.configure_egress_allow(["127.0.0.1"])
     async def store(*, oauth=None, access: Access | None = None) -> Toolset:
         toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={} if oauth is None else oauth)
         toolset.access = access or Access(owners=["u-owner"])
         await oauth_app.state.storage_provider.get_storage(Toolset).create(toolset)
         return toolset
 
-    return store
+    yield store
+    netguard.configure_egress_allow([])
 
 
 async def _row(app, user_id: str | None):

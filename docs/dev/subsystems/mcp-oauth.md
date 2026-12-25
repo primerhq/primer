@@ -311,11 +311,12 @@ Who may point an MCP toolset at an internal address. An http / sse MCP toolset i
 user-tier, and the server sends requests to its URL on create (the probe) and on
 every listing.
 
-- **On save.** A URL that writes an internal address out (a loopback, link-local,
-  private or cloud-metadata IP literal, or `localhost`) is admin-only:
+- **On save.** The checks look at the URL and at a configured token endpoint. One that
+  writes an internal address out (a loopback, link-local, private or cloud-metadata IP
+  literal, or `localhost`) is admin-only:
   `toolset_admin_reason` (`primer/toolset/toolset_checks.py`) returns the reason on
   the REST route and the system tools alike. A save by a caller below admin also
-  resolves the URL's host once (`check_mcp_url_resolves_public`, bounded at 2 s, off
+  resolves each host once (`check_mcp_url_resolves_public`, bounded at 2 s each, off
   the loop) and is refused with the same reason when any answer is internal; a failed
   lookup refuses nothing.
 - **On connect.** `McpToolsetProvider` connects through `primer/toolset/mcp_egress.py`
@@ -342,8 +343,10 @@ for deployments whose MCP servers use an authorization server on a private netwo
 it lets private and loopback addresses through and NEVER link-local or
 cloud-metadata ones.
 
-A refused endpoint is a 400 naming the URL (a refresh keeps its tokens and reports
-`error`). The address rule itself is `primer/common/addrules.py`, shared with
+A refused endpoint is a 400 naming the URL when a sign-in starts or connects. The
+browser callback ends with `exchange_failed`, a refresh keeps its tokens and reports
+`error`, and a disconnect removes the tokens without revoking them at the server. The
+address rule itself is `primer/common/addrules.py`, shared with
 `netguard` (every IPv6 form that carries an IPv4 address is judged by it: mapped,
 NAT64, 6to4, compatible, SIIT). The explicit transport means httpx does not apply
 `HTTP(S)_PROXY` to these calls.
