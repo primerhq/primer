@@ -15,6 +15,7 @@ import httpx
 import pytest
 from tests._support.clock import august_instant as _now
 from tests._support.fake_workspaces import AppendingFilesWorkspace as _FakeWorkspace
+from tests._support.log_rows import message_line
 
 
 def _rec(seq, kind, **payload):
@@ -52,6 +53,12 @@ async def _seed(fake_storage_provider, sid, **over):
     )
 
 
+async def _stored(fake_storage_provider, sid):
+    from primer.model.workspace_session import WorkspaceSession
+
+    return await fake_storage_provider.get_storage(WorkspaceSession).get(sid)
+
+
 def _wire(app, ws):
     async def _get(wid):
         return ws if wid == "ws-1" else None
@@ -77,8 +84,33 @@ async def test_rewind_appends_a_marker(
     assert body["marker_seq"] == 6
     # Appended, never rewritten: the original rows are all still there.
     written = ws.read(".state/sessions/s-1/messages.jsonl")
-    assert '"kind": "rewind_marker"' in written or "rewind_marker" in written
-    assert written.count("user_input") == 2
+    assert written.startswith(_LOG)
+    assert "rewind_marker" in written[len(_LOG):]
+    assert (await _stored(fake_storage_provider, "s-1")).last_seq == 6
+
+
+@pytest.mark.asyncio
+async def test_rewound_history_is_what_the_next_turn_would_rebuild(
+    client, app, fake_storage_provider,
+):
+    """The marker the route writes has to change the reconstructed prompt."""
+    from primer.workspace.session import reconstruct_compacted_history
+
+    await _seed(fake_storage_provider, "s-5", last_seq=4)
+    ws = _FakeWorkspace()
+    ws.write(".state/sessions/s-5/messages.jsonl", "\n".join([
+        _rec(1, "user_input", text="keep"), message_line("user", "keep"), _rec(2, "done"),
+        _rec(3, "user_input", text="drop"), message_line("user", "drop"), _rec(4, "done"),
+    ]) + "\n")
+    _wire(app, ws)
+
+    r = await client.post(
+        "/v1/workspaces/ws-1/sessions/s-5/rewind", json={"to_seq": 1},
+    )
+    assert r.status_code == 200, r.text
+
+    lines = ws.read(".state/sessions/s-5/messages.jsonl").splitlines()
+    assert [p.text for m in reconstruct_compacted_history(lines) for p in m.parts] == ["keep"]
 
 
 @pytest.mark.asyncio
@@ -98,11 +130,19 @@ async def test_rewind_into_a_compacted_span_is_409(
         + "\n",
     )
     _wire(app, ws)
+    before = ws.read(".state/sessions/s-2/messages.jsonl")
 
     r = await client.post(
         "/v1/workspaces/ws-1/sessions/s-2/rewind", json={"to_seq": 1},
     )
     assert r.status_code == 409, r.text
+    assert ws.read(".state/sessions/s-2/messages.jsonl") == before
+
+    # A target after the fold is still legal.
+    ok = await client.post(
+        "/v1/workspaces/ws-1/sessions/s-2/rewind", json={"to_seq": 7},
+    )
+    assert ok.status_code == 200, ok.text
 
 
 @pytest.mark.asyncio
@@ -130,6 +170,7 @@ async def test_busy_session_is_409(client, app, fake_storage_provider):
         "/v1/workspaces/ws-1/sessions/s-4/rewind", json={"to_seq": 1},
     )
     assert r.status_code == 409, r.text
+    assert ws.read(".state/sessions/s-4/messages.jsonl") == _LOG
 
 
 @pytest.mark.asyncio

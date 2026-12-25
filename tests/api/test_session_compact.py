@@ -1,9 +1,8 @@
 """REST tests for POST /v1/workspaces/{wid}/sessions/{sid}/compact.
 
-S1 P2 Task 12 wrote the guards. The journey (the summariser, the marker, what the next load rebuilds, a steer
-that lands during the call, the 422 for nothing to summarise) is covered here with a stub LLM wired into the
-in-process app: ``tests/e2e/test_session_compact_journey.py`` has the same journey, but the e2e lane is skipped
-unless ``PRIMER_RUN_E2E=1``, so these are the ones a plain unit run exercises.
+The guards, then compaction itself with a stub LLM wired into the in-process app: the summariser, the marker, what
+the next load rebuilds, a steer that lands during the call, the audit read afterwards, and the 422 for nothing to
+summarise.
 """
 
 from __future__ import annotations
@@ -235,6 +234,7 @@ async def test_compaction_folds_the_history_the_next_turn_rebuilds(client, app, 
     assert r.status_code == 200, r.text
     body = r.json()
     assert "the story so far" in body["summary"] and "earlier conversation compacted on" in body["summary"]
+    assert body["compaction_marker_seq"] == 4
     lines = ws._files[".state/sessions/j-1/messages.jsonl"].decode().splitlines()
     texts = [p.text for m in reconstruct_compacted_history(lines) for p in m.parts]
     assert len(texts) == 1 and "the story so far" in texts[0], "the fold collapses the head to one row"
@@ -262,7 +262,77 @@ async def test_a_steer_written_while_the_summariser_ran_survives_the_fold(client
     assert r.status_code == 200, r.text
     lines = ws._files[".state/sessions/j-1/messages.jsonl"].decode().splitlines()
     texts = [p.text for m in reconstruct_compacted_history(lines) for p in m.parts]
+    assert "the story so far" in texts[0]
     assert "A STEER THAT LANDED DURING THE SUMMARISER CALL" in texts, "the steer was folded into the summary"
+
+
+# A turn in which the session ran a tool, written the way the executor writes it: every record with its history line.
+_TOOL_TURN = [
+    _rec(1, "user_input", text="run the probe"),
+    _msg("user", "run the probe"),
+    _rec(2, "tool_call", id="call-audit-1", name="audit_probe", arguments={"target": "audit"}),
+    json.dumps({"role": "assistant", "parts": [
+        {"type": "tool_call", "id": "call-audit-1", "name": "audit_probe", "arguments": {"target": "audit"}},
+    ]}),
+    _rec(3, "tool_result", call_id="call-audit-1", output="ok", error=False),
+    json.dumps({"role": "tool", "parts": [{"type": "tool_result", "id": "call-audit-1", "output": "ok", "error": False}]}),
+    _rec(4, "assistant_token", text="the probe says ok"),
+    _msg("assistant", "the probe says ok"),
+    _rec(5, "done"),
+]
+
+
+@pytest.mark.asyncio
+async def test_a_compacted_and_switched_session_stays_raw_in_the_audit_read(
+    client, app, fake_storage_provider, monkeypatch,
+):
+    """The audit lists every record the session wrote: both markers, and the rows the compaction marker folds away."""
+    from primer.model.agent import Agent, AgentModel
+
+    ws, _llm = await _journey(
+        app, fake_storage_provider, monkeypatch, lines=_TOOL_TURN, llm=_StubLLM("the story so far"),
+    )
+    await fake_storage_provider.get_storage(Agent).create(Agent(
+        id="ag-journey-b", description="second agent", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[],
+    ))
+
+    r = await client.post("/v1/workspaces/ws-1/sessions/j-1/compact")
+    assert r.status_code == 200, r.text
+    marker_seq = r.json()["compaction_marker_seq"]
+    assert "the story so far" in r.json()["summary"]
+    r = await client.post(
+        "/v1/workspaces/ws-1/sessions/j-1/binding", json={"kind": "agent", "agent_id": "ag-journey-b"},
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.get("/v1/sessions/j-1/messages")
+    assert r.status_code == 200, r.text
+    raw = r.json()
+    # Nine seeded lines and two markers; the reader shows the dual-written opening user line once, so ten items.
+    assert raw["total"] == 10, raw
+    by_kind = {i["kind"]: i for i in raw["items"] if "kind" in i}
+    assert [i["kind"] for i in raw["items"] if "kind" in i] == [
+        "user_input", "tool_call", "tool_result", "assistant_token", "done", "compaction_marker", "agent_marker",
+    ]
+    assert [by_kind[k]["seq"] for k in ("user_input", "tool_call", "tool_result")] == [1, 2, 3]
+    assert by_kind["tool_call"]["payload"]["name"] == "audit_probe"
+    compacted, switched = by_kind["compaction_marker"], by_kind["agent_marker"]
+    assert compacted["seq"] == marker_seq
+    assert "the story so far" in compacted["payload"]["summary"]
+    assert compacted["payload"]["replaced_to_seq"] == 5
+    assert switched["seq"] == marker_seq + 1
+    assert switched["payload"]["from_binding"]["agent_id"] == AGENT_ID
+    assert switched["payload"]["to_binding"]["agent_id"] == "ag-journey-b"
+    assert switched["payload"]["binding_epoch"] == 1
+    # The history lines ride along too: the raw read serves the file.
+    assert sum(1 for i in raw["items"] if "role" in i) == 3
+    assert len(ws._files[".state/sessions/j-1/messages.jsonl"].decode().splitlines()) == 11
+
+    # The same log through the visible walk folds the span to its marker: a raw read that folded would not be an audit.
+    r = await client.get("/v1/sessions/j-1/messages", params={"visible": "true"})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 2, r.json()
+    assert [i["kind"] for i in r.json()["items"]] == ["compaction_marker", "agent_marker"]
 
 
 @pytest.mark.asyncio

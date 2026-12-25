@@ -11,6 +11,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
+from tests._support.log_rows import record_line
 
 
 def _now() -> datetime:
@@ -101,6 +102,33 @@ async def test_idle_session_switches_immediately(client, app):
     )
     assert marker["kind"] == "agent_marker"
     assert marker["payload"]["binding_epoch"] == 1
+
+
+@pytest.mark.asyncio
+async def test_each_switch_marks_the_transcript_after_the_turn_and_bumps_the_epoch(client, app):
+    """The transcript keeps the turn and records each hand-off; epochs count switches, not distinct agents."""
+    ws = await _seed(app, "b-turns")
+    for seq, kind in enumerate(("user_input", "assistant_token", "done"), start=1):
+        await ws.append_message_line("b-turns", (record_line(seq, kind) + "\n").encode())
+    url = "/v1/workspaces/ws-1/sessions/b-turns/binding"
+
+    r = await client.post(url, json={"kind": "agent", "agent_id": "agent-b"})
+    assert r.status_code == 200, r.text
+    fresh = await _row(app, "b-turns")
+    assert (fresh.binding.agent_id, fresh.binding_epoch, fresh.pending_binding_switch) == ("agent-b", 1, None)
+
+    r = await client.post(url, json={"kind": "agent", "agent_id": "agent-a"})
+    assert r.status_code == 200, r.text
+    fresh = await _row(app, "b-turns")
+    assert (fresh.binding.agent_id, fresh.binding_epoch) == ("agent-a", 2)
+
+    records = [json.loads(line) for line in ws.read(".state/sessions/b-turns/messages.jsonl").splitlines()]
+    assert [rec["kind"] for rec in records] == ["user_input", "assistant_token", "done", "agent_marker", "agent_marker"]
+    first, second = records[3], records[4]
+    assert first["seq"] == 4
+    assert first["payload"]["from_binding"]["agent_id"] == "agent-a"
+    assert first["payload"]["to_binding"]["agent_id"] == "agent-b"
+    assert [first["payload"]["binding_epoch"], second["payload"]["binding_epoch"]] == [1, 2]
 
 
 @pytest.mark.asyncio
