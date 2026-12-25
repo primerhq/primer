@@ -1,25 +1,13 @@
 """A polling file-change poller that never follows a link.
 
-``watchfiles``' own poller walks through symlinks, and one link to a folder it may not read ends the whole
-watch (the ignore setting does not help). This poller walks with :func:`os.scandir` instead: it never follows a
-link (a link is an entry like any other, recorded and left alone), skips a folder it may not read or that
-vanished mid-walk instead of ending the watch, and compares modification time in nanoseconds plus size, so a
-folder deleted and made again is seen.
+``watchfiles``' own poller walks through symlinks, and one link to a folder it may not read ends the whole watch. This
+poller walks with :func:`os.scandir` instead: it never follows a link, skips a folder it may not read or that vanished
+mid-walk instead of ending the watch, and compares modification time in nanoseconds plus size, so a folder deleted and
+made again is seen.
 
-The watcher object has the shape :func:`primer_runtime.watch._build_watcher` drives: ``watch(debounce_ms,
-step_ms, timeout_ms, stop_event)`` returns a set of ``(Change, path)`` pairs, ``"timeout"`` when nothing
-changed in time, ``"stop"`` when the stop event is set; ``with watcher:`` closes it. It is used when
-``WATCHFILES_FORCE_POLLING`` is set, which is for folders on file systems that give no change events. On Windows a
-folder lists a file's new size and time only once whoever writes it has closed it, so such a write is seen then.
-
-The pause after every walk, one that found changes too, is 0.3 s or five times that walk, whichever is longer, so
-a watch costs a bounded share of one core on a big tree however often its files change; the pause is slept in slices
-no longer than :data:`_STOP_POLL_S`, so a stop that is asked for lands within a fraction of a second.
-
-How this differs from ``watchfiles``' own poller, for those who set ``WATCHFILES_FORCE_POLLING``: links are not
-followed, so a change seen only through a link is not reported; ``WATCHFILES_POLL_DELAY_MS`` and
-``WATCHFILES_IGNORE_PERMISSION_DENIED`` are not read (the pause is as above, and a folder that may not be read is
-always skipped); and the debounce and step that ``watch`` is given are not used.
+The pause after every walk is 0.3 s or five times that walk, whichever is longer, so a watch costs a bounded share of
+one core on a big tree. It is slept in slices no longer than :data:`_STOP_POLL_S`, so a stop that is asked for lands
+within a fraction of a second.
 """
 
 from __future__ import annotations

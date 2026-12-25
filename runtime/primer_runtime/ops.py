@@ -290,7 +290,7 @@ async def _git_process(*args: str, env: dict[str, str] | None) -> AsyncIterator[
 
 async def _stop_git(proc: asyncio.subprocess.Process) -> None:
     """SIGTERM first: git removes its lockfiles on it. SIGKILL left ``.git/index.lock`` behind and wedged every later
-    commit (GI-6)."""
+    commit."""
     if WINDOWS:
         # There is no signal to ask with, and kill() would end only the git that started the real one.
         from primer_runtime import process_group
@@ -471,16 +471,13 @@ def _refuse_unless_regular(mode: int, raw_path: str) -> None:
 async def read_file(
     args: dict, workspace_root: str, locks: WorkspaceLockTable | None = None
 ) -> dict:
-    """``read_file`` op → ``{content_b64}``; read-only, takes no lock. ``offset`` (protocol 1.5, optional) starts the read at that byte,
-    and ``limit`` (protocol 1.8, optional) caps how many bytes are returned (offset + limit, so the platform can page any window of a
-    big file in bounded-size frames; a whole-file read would land in one frame and can drop the connection for very large files,
-    review 2026-11-23, 5.12).
+    """``read_file`` op → ``{content_b64}``; read-only, takes no lock. ``offset`` (protocol 1.5) starts the read at that
+    byte and ``limit`` (protocol 1.8) caps how many bytes are returned, so the platform can page any window of a big
+    file in bounded-size frames.
 
-    Only a regular file is read. The ``stat`` of the path is checked first, and then the file is opened with ``O_NONBLOCK`` and the
-    DESCRIPTOR is checked with ``fstat``, so the check and the read are about the same file: a process in the workspace that swaps a
-    FIFO in after the ``stat`` would otherwise pin this thread in ``open()`` (a FIFO with no writer blocks there) or in ``read()``, and
-    the platform's 5 s timeout only abandons such a thread, so enough of them exhaust the pool. ``O_NONBLOCK``
-    changes nothing for a regular file. ``O_NOFOLLOW`` refuses a symbolic link swapped in after the path was resolved (``EACCES``).
+    Only a regular file is read. The file is opened with ``O_NONBLOCK`` and the DESCRIPTOR checked with ``fstat``, so a
+    FIFO swapped in after the ``stat`` cannot pin this thread. ``O_NOFOLLOW`` refuses a symbolic link swapped in after
+    the path was resolved (``EACCES``).
     """
     raw_path: str = args.get("path", "")
     resolved = _resolve_safe(raw_path, workspace_root)
@@ -685,15 +682,9 @@ async def delete(args: dict, workspace_root: str, locks: WorkspaceLockTable) -> 
     return {"ok": True}
 
 
-# ---------------------------------------------------------------------------
-# walk / search / write_file_cas ops (protocol 1.8)
-# ---------------------------------------------------------------------------
-#
-# The sandbox ``glob`` and ``grep`` tools used to make one ``list_dir``
-# round-trip per directory (and one ``read_file`` round-trip per file) with
-# no caps, so a wide tree meant thousands of WebSocket frames in the API
-# process (review 2026-11-23, 5.11). Both now run in the runtime in ONE call,
-# under an entry/file cap and a wall-clock deadline.
+# The sandbox glob and grep tools run in the runtime in ONE call, under an
+# entry/file cap and a wall-clock deadline, instead of one round-trip per
+# directory and file with no caps.
 
 
 _WALK_MAX_ENTRIES_DEFAULT: int = 25000
@@ -753,26 +744,12 @@ def _walk_tree(
     skip_prefix: str = "",
     file_filter: Callable[[str], bool] | None = None,
 ) -> tuple[list[dict], bool, bool, bool]:
-    """One recursive walk of *root*, meant to run in a worker thread, breadth-first with each
-    directory's children name-sorted (so shallow directories are reached before deep ones and a big
-    early directory cannot use up the cap before its siblings are listed). Returns
-    ``(entries, entry_cap_hit, deadline_hit, pending_at_cap)``: one dict per entry (``path``
-    relative to *root*, ``is_dir``, ``size``, ``mtime``; directories always ``size`` 0), whether
-    the entry cap stopped the walk, whether the deadline did, and whether entries were left
-    UNVISITED when the cap stopped it (later children of the directory in hand, or directories
-    still queued) - i.e. whether the cap actually dropped something. A walk that fills the cap
-    on the tree's very last entry hit it but dropped nothing (exactly ``max_entries`` exist).
-    Either of the first two flags stops the WHOLE walk, not just the directory in hand.
+    """One recursive walk of *root*, meant to run in a worker thread, breadth-first with each directory's children
+    name-sorted. Returns ``(entries, entry_cap_hit, deadline_hit, pending_at_cap)``: one dict per entry, whether the
+    entry cap or the deadline stopped the walk, and whether entries were left UNVISITED when the cap stopped it.
 
-    Symlinks are reported (in the all-entries walk) but never FOLLOWED: a symlinked directory is a
-    non-directory entry, as ``list_dir``'s ``stat(follow_symlinks=False)`` does. The files-only walk
-    lists REGULAR files only (``lstat``): a symlink, FIFO, socket or device is skipped, because
-    opening a FIFO would block a worker thread until something writes to it. A *skip* name (the
-    reserved trees) is neither listed nor descended into; it is compared against the path relative
-    to the workspace root (*skip_prefix* is *root*'s own workspace-relative path), not against
-    *root*. *file_filter* (files-only walk) is applied to a file's path relative to *root* BEFORE it is
-    counted against *max_entries*, so a cap fills with files the caller wants (a ``*.py`` search is not
-    used up by ``node_modules`` data files that the glob would discard).
+    Symlinks are reported but never FOLLOWED. The files-only walk lists REGULAR files only (``lstat``), because opening
+    a FIFO would block a worker thread. A *skip* name is neither listed nor descended into.
     """
     entries: list[dict] = []
     cap_hit = False
@@ -895,42 +872,13 @@ def _read_capped(fd: int, limit: int) -> bytes | None:
 async def search(
     args: dict, workspace_root: str, locks: WorkspaceLockTable | None = None
 ) -> dict:
-    """``search`` op (protocol 1.8) → ``{lines, match_count, file_count, truncated, stop_reason, stop_reasons, skipped_large}``; read-only, takes no lock.
+    """``search`` op (protocol 1.8) → ``{lines, match_count, file_count, truncated, stop_reason, stop_reasons,
+    skipped_large}``; read-only, takes no lock.
 
-    One recursive regex search in the runtime instead of one walk plus one
-    ``read_file`` round-trip per file (review 2026-11-23, 5.11). The pattern
-    is matched with the ``regex`` library (the same engine the platform
-    validates it with), every match under a per-line ``timeout=`` and with
-    the GIL released (``concurrent=True``), so a catastrophic pattern ends
-    that search with ``stop_reason: regex_timeout`` and never freezes the
-    runtime's event loop; stdlib ``re`` holds the GIL for the whole of one
-    match. A pattern that does not compile is an EPROTOCOL refusal. Output
-    lines are shaped exactly like the platform's ``grep_text``, with paths
-    RELATIVE TO THE WORKSPACE ROOT (so the agent can pass one to ``read``):
-    ``files_with_matches`` is one path per file, ``count`` is ``path:hits``
-    (hits = matching LINES), ``content`` is ``path:lineno:line`` with
-    ``context`` merged, and multiline ``content`` is ``path::snippet``
-    (newlines escaped). ``match_count`` counts the same thing per file
-    (lines, or whole-file matches in multiline mode) and ``file_count`` the
-    files with at least one.
-
-    Caps. ``stop_reasons`` lists every one that fired (``stop_reason`` is
-    the first) and ``truncated`` is true when any did: ``size_cap`` (a file
-    bigger than ``max_file_bytes`` is skipped, counted in ``skipped_large``,
-    and the search continues), ``file_cap`` (at most ``max_files`` regular
-    files that PASS the ``glob`` filter are even listed: the filter runs inside
-    the walk, before the count; the walk is breadth-first in sorted order -
-    flagged only when the cap left files UNVISITED, i.e. a file was actually
-    dropped; a tree of exactly ``max_files`` fills the cap on its last entry
-    and is not flagged),
-    ``match_cap`` (at most ``max_matches`` matches are counted),
-    ``time_cap`` (a ``timeout_s`` deadline), ``regex_timeout`` (one line's
-    match ran past the per-line bound), and ``output_cap`` (the emitted
-    lines would exceed ``max_output_bytes``). ``head_limit`` cuts the lines
-    (``truncated`` only); both bound the response BEFORE it is sent, so a
-    content search over minified one-line files cannot exceed the transport
-    frame limit. Counting continues past a line cut, so ``match_count`` is
-    the same as the local backend reports.
+    The pattern is matched with the ``regex`` library, every match under a per-line ``timeout=`` and with the GIL
+    released (``concurrent=True``), so a catastrophic pattern ends the search with ``stop_reason: regex_timeout`` and
+    never freezes the event loop. Output lines are shaped exactly like the platform's ``grep_text``, with paths RELATIVE
+    TO THE WORKSPACE ROOT.
     """
     raw_path: str = args.get("path", "")
     resolved = _resolve_safe(raw_path, workspace_root)
@@ -1322,7 +1270,7 @@ async def state_commit(
         return staged
 
     async def _commit() -> dict:
-        # One commit at a time per repo across every connection (GI-5): the platform's commit lock is per process, and
+        # One commit at a time per repo across every connection: the platform's commit lock is per process, and
         # two commits interleaving here failed on git's locks or took in each other's files.
         async with (locks or _STATE_LOCKS).hold_scope(os.path.realpath(state_dir)):
             await _ensure_state_repo(state_dir)
@@ -1475,7 +1423,7 @@ class MutatingOpRegistry:
     task (mirrors :class:`~primer_runtime.exec.ExecRegistry`) so a parked
     writer never blocks the single runtime message loop. Every other
     single-shot op (reads, list, stat, the git state ops) runs the same way
-    since GI-10, so HEALTH never waits behind one. ``cancel_all`` is invoked on
+    so HEALTH never waits behind one. ``cancel_all`` is invoked on
     WS close to tear down any op still in flight (a ``state_commit`` finishes
     behind its shield).
     """

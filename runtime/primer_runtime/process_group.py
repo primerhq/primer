@@ -1,28 +1,10 @@
 """Stop a subprocess's whole PROCESS GROUP, not just the process asyncio holds.
 
-The runtime half of ``primer.common.process_group``. The runtime image is built from this directory alone, so it carries its
-own copy instead of importing ``primer``; keep the two in step. They share ``_group_has_a_live_member``,
-``_live_member_of`` and ``_close_the_pipes`` (identical bodies) and differ on purpose: this copy sends SIGTERM, waits
-``TERM_GRACE_S`` and then sends SIGKILL (a command may clean up on SIGTERM), while the local copy sends SIGKILL at once; this
-copy reaches the leader through the group once and signals it directly only when it leads no group, while the local copy
-also signals the leader directly (harmless for SIGKILL); and only the local copy has a Windows branch.
+The runtime half of ``primer.common.process_group``; keep the two in step. The command starts in its own session
+(:data:`NEW_SESSION`) and :func:`stop_process_group` stops that whole group: a process that left the group by starting a
+session of its own (``setsid``) was detached deliberately and survives.
 
-An ``exec`` runs ``/bin/sh -c ...``, which forks (dash does for ``sh -c "sleep 30"``), as does any pipeline or backgrounded
-job. Signalling only the shell left its children running, holding the stdout/stderr pipes and the Tier-B write lock for as
-long as they lived. The command now starts in its own session (:data:`NEW_SESSION`, which makes it the leader of a new
-group whose id is its pid) and :func:`stop_process_group` stops that whole group.
-
-The runtime's stop has always been SIGTERM, a grace period, then SIGKILL (a command may clean up on SIGTERM); that is kept,
-applied to the group. What it does NOT reach, on purpose: a process that left the group by starting a session of its own
-(``setsid``, or a daemon that double-forks and calls ``setsid``) was detached deliberately and survives; ``nohup`` alone does
-not detach. Nothing here runs when the command FINISHES: a job it left behind is left alone for as long as the runtime
-runs. A runtime with a parent pipe (see :mod:`primer_runtime.server`) ends those too as it stops
-(:func:`stop_command_groups`); in a container everything ends with the container.
-
-On Windows there are no process groups and no signals: a command runs in a job object (:mod:`primer_runtime.winjob`),
-and a stop ends the job at once, with the programs started in it. What Windows itself starts for a command (through
-WMI, the task scheduler or a service) is not in the job. What finished commands left running ends with
-the runtime, which is in a job of its own.
+On Windows a command runs in a job object (:mod:`primer_runtime.winjob`), and a stop ends the job at once.
 """
 
 from __future__ import annotations
@@ -193,27 +175,13 @@ async def _stop_job(proc: asyncio.subprocess.Process) -> None:
 async def stop_process_group(proc: asyncio.subprocess.Process, *, grace_s: float | None = None) -> None:
     """SIGTERM the group ``proc`` leads, give it ``grace_s`` to go, SIGKILL what is left, wait for it, close the pipes.
 
-    On Windows ``proc`` comes from :func:`start_group` and its job is ended instead (:func:`_stop_job`). Elsewhere
-    ``proc`` must have been started with :data:`NEW_SESSION`, so that its pid is its group id. The first signal is sent
-    synchronously, and the SIGKILL is sent in a ``finally``, so a caller that is cancelled again while this is waiting
-    still delivers it. The wait is on ``proc.returncode`` and the group, NOT ``proc.wait()``: ``wait()`` also waits for the
-    pipes to close, and a process that left the group (``setsid``) can hold them open for as long as it lives. The pipes
-    are closed here, in a ``finally``, so the caller never inherits them. Returns once the stop has TAKEN EFFECT (no live
-    member left; the caller releases a write lock after it) or the bounds have run out. A CANCEL that arrives while it is
-    waiting (a second cancel, or a first one after a timeout started the stop; in the grace or in the kill wait) does not
-    wait it out: the SIGKILL goes out in the ``finally`` if it has not yet, the pipes are closed, and the cancel
-    propagates. The caller's lock is then released once the SIGKILL has been SENT, not once the group is confirmed gone.
+    On Windows ``proc``'s job is ended instead. Elsewhere ``proc`` must have been started with :data:`NEW_SESSION`. The
+    wait is on ``proc.returncode`` and the group, NOT ``proc.wait()``: a process that left the group can hold the pipes
+    open for as long as it lives. A CANCEL that arrives while it is waiting does not wait it out: the SIGKILL goes out
+    in the ``finally`` and the cancel propagates.
 
-    "No member left" means no LIVE member: a ZOMBIE does not count. The runtime is PID 1 in its image (no init), so the
-    children a stop takes down are orphaned to a process that never reaps them, and ``killpg(pgid, 0)`` reports a zombie
-    present for ever; waiting on it would wait out the whole SIGTERM grace and then the SIGKILL wait on every stop.
-
-    The leader is reached through the group, once. It is signalled directly (``os.kill``, not ``proc.send_signal``, whose
-    poll would reap a leader the group signal had already taken down, so that asyncio reported exit code 255) only when
-    it leads no group, that is, when it was not started in its own session.
-
-    An accepted edge: once the leader is gone and its group empty, its id is no longer reserved, so a signal could in
-    theory reach an unrelated group if the pid was recycled in the meantime; it needs a pid wrap inside the exec's timeout.
+    "No member left" means no LIVE member: a ZOMBIE does not count, because the runtime is PID 1 and orphans are never
+    reaped.
     """
     if WINDOWS:
         await _stop_job(proc)
