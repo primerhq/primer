@@ -13,7 +13,9 @@ import httpx
 from tests._support.model_profiles import agent_model, seed_llm_provider_with
 
 
-def seed_scripted_agent(base_url: str, mock_base_url: str, suffix: str, tmp_path: Path, *, prefix: str = "sa") -> dict:
+def seed_scripted_agent(
+    base_url: str, mock_base_url: str, suffix: str, tmp_path: Path, *, prefix: str = "sa", tools: list[str] | None = None,
+) -> dict:
     ids = {"llm": f"{prefix}-llm-{suffix}", "wp": f"{prefix}-wp-{suffix}", "tpl": f"{prefix}-tpl-{suffix}", "agent": f"{prefix}-ag-{suffix}"}
     model_name = f"scripted:{prefix}-{suffix}"
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
@@ -37,7 +39,7 @@ def seed_scripted_agent(base_url: str, mock_base_url: str, suffix: str, tmp_path
         ids["workspace"] = r.json()["id"]
         r = c.post("/v1/agents", json={
             "id": ids["agent"], "description": "scripted session journey agent",
-            "model": agent_model(ids["llm"], model_name), "tools": [],
+            "model": agent_model(ids["llm"], model_name), "tools": list(tools or []),
         })
         assert r.status_code == 201, f"seed agent failed: {r.status_code} {r.text}"
     ids["model_name"] = model_name

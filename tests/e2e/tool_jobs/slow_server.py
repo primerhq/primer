@@ -27,9 +27,10 @@ def slow_read(marker: str, seconds: float) -> str:
 
 
 @mcp.tool()
-def slow_write(marker: str, seconds: float) -> str:
-    """Write down the start in the marker file, wait, and answer."""
-    return _run(marker, "write", seconds)
+def slow_write(marker: str, seconds: float, label: str = "") -> str:
+    """Write down the start in the marker file, wait, and answer, ending with ``label`` when the call gives one."""
+    answer = _run(marker, "write", seconds)
+    return f"{answer} {label}" if label else answer
 
 
 if __name__ == "__main__":

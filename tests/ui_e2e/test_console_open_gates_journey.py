@@ -23,10 +23,13 @@ a checkpoint that never ran. The session is therefore PAUSED right after the
 park injection: a claimed PAUSED row takes the worker's park-preserving
 pause exit and the park survives, so no worker can run (or end) the session
 before the journey's last check.
+
+The second journey is driven whole: three calls of one message wait as jobs for their own approvals.
 """
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 
@@ -34,6 +37,10 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests._support.mock_llm import Rule, ToolEmit
+from tests._support.model_profiles import profile_id_for
+from tests.e2e.tool_jobs.harness import SLOW_SERVER
+from tests.ui_e2e._scripted_session import seed_scripted_agent, start_session
 from tests.ui_e2e._session_seed import delete_paths, seed_session
 
 _TIMEOUT_MS = 30_000
@@ -229,3 +236,89 @@ def test_console_shows_every_open_approval(
     finally:
         left = delete_paths(base_url, seeded.delete_paths)
         assert not left, f"seeded rows that could not be deleted: {left}"
+
+
+def test_console_answers_three_approvals_of_one_round(
+    page: Page,
+    base_url: str,
+    console_root_url: str,
+    mock_llm_lan,
+    tmp_path,
+    unique_suffix: str,
+    console_messages: list[dict],
+    assert_no_console_errors_fn,
+) -> None:
+    """Each card answers its own call, and each call's card then shows its own result."""
+    console_messages.clear()
+    registry, mock_url = mock_llm_lan
+    # A toolset of its own per call: calls to one toolset run one after another, so only one of them would be open.
+    toolsets = {label: f"jc-{label}-{unique_suffix}" for label in ("alpha", "beta", "gamma")}
+    tools = [f"{toolset}__slow_write" for toolset in toolsets.values()]
+    done = f"all-answered-{unique_suffix}"
+    created: list[str] = []
+    try:
+        with httpx.Client(base_url=base_url, timeout=30.0) as c:
+            for toolset in toolsets.values():
+                r = c.post("/v1/toolsets", json={"id": toolset, "provider": "mcp", "config": {
+                    "transport": "stdio", "config": {"command": ["python", str(SLOW_SERVER)]},
+                }})
+                assert r.status_code == 201, r.text
+                created.append(f"/v1/toolsets/{toolset}")
+                r = c.post("/v1/tool_approval_policies", json={
+                    "id": f"pol-{toolset}", "toolset_id": toolset, "tool_name": "slow_write", "enabled": True,
+                    "approval": {"type": "required"},
+                })
+                assert r.status_code == 201, r.text
+                created.append(f"/v1/tool_approval_policies/pol-{toolset}")
+            assert c.post("/v1/tool_approval_policies/invalidate").status_code == 202
+
+        ids = seed_scripted_agent(base_url, mock_url, unique_suffix, tmp_path, prefix="jc", tools=tools)
+        created += [
+            f"/v1/llm_providers/{ids['llm']}",
+            f"/v1/model_profiles/{profile_id_for(ids['llm'], ids['model_name'])}",
+            f"/v1/workspace_providers/{ids['wp']}",
+            f"/v1/workspace_templates/{ids['tpl']}",
+            f"/v1/workspaces/{ids['workspace']}",
+            f"/v1/agents/{ids['agent']}",
+        ]
+        marker = str(tmp_path / "starts.txt")
+        registry.register(ids["model_name"], [
+            Rule(when_tool_result=True, emit_text=done),
+            Rule(emit_tools=[
+                ToolEmit(f"{toolset}__slow_write", {"marker": marker, "seconds": 0, "label": label}, f"call_{label}")
+                for label, toolset in toolsets.items()
+            ]),
+        ])
+        with httpx.Client(base_url=base_url, timeout=30.0) as c:
+            sid = start_session(c, ids, "Run the three writes.", auto_start=True)
+        created.append(f"/v1/workspaces/{ids['workspace']}/sessions/{sid}?force=true")
+
+        page.goto(f"{console_root_url}/studio/w/{ids['workspace']}/s/{sid}", wait_until="domcontentloaded")
+        page.get_by_test_id("session-header").wait_for(state="visible", timeout=_TIMEOUT_MS)
+        cards = page.get_by_test_id("gate-card")
+        expect(cards).to_have_count(3, timeout=_TIMEOUT_MS)
+
+        # Answered in the reverse order of the calls, the middle one refused.
+        for left, (label, button) in enumerate((("gamma", "Approve"), ("beta", "Reject"), ("alpha", "Approve"))):
+            card = cards.filter(has_text=f"{toolsets[label]}__slow_write")
+            expect(card).to_have_count(1, timeout=_TIMEOUT_MS)
+            card.get_by_role("button", name=button, exact=True).click()
+            expect(card).to_have_count(0, timeout=_TIMEOUT_MS)
+            expect(page.get_by_test_id("approve-button")).to_have_count(2 - left, timeout=_TIMEOUT_MS)
+
+        expect(page.get_by_text(done).first).to_be_visible(timeout=60_000)
+        for label, toolset in toolsets.items():
+            row = page.locator("button[aria-expanded]").filter(has_text=f"{toolset}__slow_write")
+            row.click()
+            result = row.locator("xpath=..")
+            if label == "beta":
+                expect(result).to_contain_text(re.compile("reject", re.IGNORECASE), timeout=_TIMEOUT_MS)
+                expect(result).not_to_contain_text("write finished")
+            else:
+                expect(result).to_contain_text(f"write finished {label}", timeout=_TIMEOUT_MS)
+            row.click()
+
+        assert_no_console_errors_fn(console_messages, ignore_patterns=[r"status of 404"])
+    finally:
+        left_over = delete_paths(base_url, created)
+        assert not left_over, f"seeded rows that could not be deleted: {left_over}"
