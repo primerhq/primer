@@ -16,7 +16,7 @@ from pydantic_core import to_jsonable_python
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import OffsetPage
-from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+from primer.model.tool_call_task import MalformedScopedIdError, ToolCallTask, ToolCallTaskState, parse_scoped_task_id
 from primer.model.workspace_session import NON_ENDED_STATUSES, SessionStatus
 from primer.model.yield_ import parse_wait_deadline
 from primer.session.pending_gates import PENDING_TASK_GATES, enumerate_pending_gates, park_gates
@@ -47,6 +47,15 @@ def _holds_reply(task: ToolCallTask, key: str) -> bool:
     return leaf_key_for(key) in task.wakes or key in ((task.gate or {}).get("answered_keys") or [])
 
 
+def _job_node(task: ToolCallTask) -> str | None:
+    """The graph node whose call ``task`` runs; None for an agent's or a chat's call, or an id that does not parse."""
+    try:
+        node = parse_scoped_task_id(task.id, task.session_id).node
+    except MalformedScopedIdError:
+        return None
+    return None if node == "x" else node
+
+
 def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
     """The open requests of one waiting job (a job that runs a graph can hold several), each with its job and times."""
     gate = task.gate or {}
@@ -60,6 +69,7 @@ def gate_entries(task: ToolCallTask) -> list[dict[str, Any]]:
     return [
         {
             **entry,
+            "node_id": _job_node(task) or entry.get("node_id"),
             "task_id": task.id,
             "parked_at": gate.get("parked_at"),
             "deadline": due.get(entry["event_key"]) or (gate.get("deadline") if entry["event_key"] == primary else None),
