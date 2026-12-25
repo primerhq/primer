@@ -1,16 +1,11 @@
-"""What ends a ``canvas_wait``, and what it leaves behind (pivot P5, Task 10; plan Decision 8).
+"""What ends a ``canvas_wait``, and what it leaves behind.
 
-An event ends the wait when its element is in ``ids`` (or ``ids`` is empty) and, when ``kinds`` is given, its kind is in ``kinds``;
-without ``kinds`` only an event that wakes the agent ends it. The rule exists twice, and a test pins that the two agree:
+An event ends it when its element is in ``ids`` (or ``ids`` is empty) and its kind is in ``kinds``; without ``kinds``
+only a waking event does. The rule exists twice, and a test holds the two together: :func:`canvas_wait_filter` for the
+one-shot subscription the tool parks on, :func:`canvas_wait_matches` for the events the canvas already holds and for
+delivery.
 
-* :func:`canvas_wait_filter` is the ``EventFilter`` of the one-shot subscription the tool parks on, so the dispatcher wakes the turn for
-  exactly the events that end the wait;
-* :func:`canvas_wait_matches` is the same rule as a predicate over an event payload, for the events the canvas already holds when the
-  tool is called (the ones that arrived since the agent last read it) and for the delivery code that has to say whether a parked wait
-  would take an event.
-
-An event that ends a wait is delivered ONCE. The click that ended it may also sit in the session's queue of steers (it arrived while
-the turn was running, before the wait began), so :func:`consume_events` drops those rows when it marks the events seen.
+An event that ends a wait is delivered ONCE: :func:`consume_events` also drops its row from the session's queue.
 """
 
 from __future__ import annotations
@@ -131,13 +126,13 @@ def canvas_wait_disabled_reason(element_id: str, elements: Mapping[str, Any]) ->
 
 
 def canvas_wait_blocker(ids: Sequence[str], kinds: Sequence[str], elements: Mapping[str, Any]) -> tuple[str, list[str]] | None:
-    """What, if anything, the canvas as written makes a wait for ``ids``/``kinds`` unable to answer (stop-waiting, Task 1).
+    """What, if anything, the canvas as written makes a wait for ``ids``/``kinds`` unable to answer.
 
-    ``None`` while some event can still end the wait, else ``(code, ids)``: ``element_removed`` when a waited element is gone (the canvas
-    became empty, or the id no longer names an element that sends an event the wait takes), ``element_disabled`` when every waited element
-    is disabled or sits in a disabled container. With no ``ids`` every element of the canvas is a candidate. Judged on ``elements`` alone:
-    the state a write left, not the way it got there. ``_never_ends`` refuses a wait with a blocker before it parks, so a wait on a disabled
-    element is told now, not left to its timeout.
+    ``None`` while some event can still end the wait, else ``(code, ids)``: ``element_removed`` when a waited element is
+    gone, ``element_disabled`` when every waited element is disabled or sits in a disabled container. With no ``ids``
+    every element of the canvas is a candidate. Judged on ``elements`` alone: the state a write left, not the way it got
+    there. ``_never_ends`` refuses a wait with a blocker before it parks, so a wait on a disabled element is told now,
+    not left to its timeout.
     """
     candidates = list(dict.fromkeys(ids)) if ids else [eid for eid in elements if eid != ROOT_ID]
     if not candidates:
@@ -178,8 +173,9 @@ async def _queued_steers(storage_provider: Any, session_id: str) -> list[Pending
 
 
 async def queued_steer_carries(storage_provider: Any, session_id: str, event_id: str) -> bool:
-    """Whether a queued steer of the session carries the canvas event ``event_id``: a click delivered as ``queued`` and not realized yet,
-    which a retried POST must not queue a second time (the events route, review of #908 round 2)."""
+    """Whether a queued steer of the session carries the canvas event ``event_id``: a click delivered as ``queued`` and
+    not realized yet, which a retried POST must not queue a second time.
+    """
     return any(_event_id_of(row.attribution) == event_id for row in await _queued_steers(storage_provider, session_id))
 
 
@@ -206,12 +202,13 @@ async def drop_queued_steers(storage_provider: Any, session_id: str, event_ids: 
 
 
 async def consume_events(service: Any, storage_provider: Any, session_id: str, events: Sequence[Mapping[str, Any]]) -> None:
-    """The agent is being handed ``events`` as a wait's result: drop their queued copies, then mark THEM seen, and no other: an earlier
-    unread event the wait did not match stays unread (audit G8-07).
+    """The agent is being handed ``events`` as a wait's result: drop their queued copies, then mark THEM seen, and no
+    other: an earlier unread event the wait did not match stays unread.
 
-    The order is the safe one for a crash in between: a steer dropped and the events not yet marked means the agent reads them again
-    in its next ``canvas_get`` or wait; marked first and the steer left would deliver the click twice. Best effort and never raises:
-    the tool's result is already decided, and a failed step costs at worst a repeated event.
+    The order is the safe one for a crash in between: a steer dropped and the events not yet marked means the agent
+    reads them again in its next ``canvas_get`` or wait; marked first and the steer left would deliver the click twice.
+    Best effort and never raises: the tool's result is already decided, and a failed step costs at worst a repeated
+    event.
     """
     ids = [event["id"] for event in events if isinstance(event.get("id"), str)]
     seqs = [event["seq"] for event in events if isinstance(event.get("seq"), int) and not isinstance(event.get("seq"), bool)]

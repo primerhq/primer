@@ -1,25 +1,12 @@
-"""Canvas Lang: the one-statement-per-line shorthand agents use to draw on a canvas.
+"""Canvas Lang: the one-statement-per-line shorthand agents draw a canvas with. Syntax only, no I/O.
 
-This module is syntax only. It turns program text into statements, and values back into canonical literals. It knows
-nothing about element types, properties or limits: ``primer.canvas.catalog`` and ``primer.canvas.state`` give a
-statement its meaning. No I/O.
+``id = Type(args)`` creates or replaces, ``id.prop = value`` sets one property (null removes it), ``id += [ids]``
+appends children, ``del id, id`` removes, ``clear`` leaves an empty root, ``# comment`` outside strings. Only a
+triple-quoted string may span lines.
 
-One statement per line (only a triple-quoted string may span lines)::
-
-    id = Type(args)        create or replace the element id
-    id.prop = value        set one property (null removes it)
-    id += [ids]            append children to a container
-    del id, id             remove elements and their subtrees
-    clear                  remove everything but an empty root
-    # comment              a comment, outside strings
-
-Values are double- or single-quoted strings with JSON escapes, triple-quoted strings taken verbatim, numbers, ``true``,
-``false``, ``null``, lists (``[a, b]``; a bare id inside a list is a :class:`Ref`) and, so that every value an Html
-element can report round-trips, JSON-style objects (``{"k": 1}``). ``...`` as a whole argument or property value is
-:data:`KEEP`: keep the current value.
-
-The parser is hand-written: a splitter that cuts the program into logical lines while respecting strings and comments,
-then a recursive-descent parser over one line. It never applies a regular expression to a whole statement.
+Values are strings with JSON escapes, triple-quoted strings taken verbatim, numbers, ``true``, ``false``, ``null``,
+lists (a bare id inside one is a :class:`Ref`) and JSON-style objects; ``...`` as a whole value is :data:`KEEP`. What a
+statement means is up to ``primer.canvas.catalog`` and ``primer.canvas.state``.
 """
 
 from __future__ import annotations

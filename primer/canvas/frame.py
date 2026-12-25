@@ -1,21 +1,14 @@
-"""The canvas frame shell and its headers.
+"""The canvas frame shell and its headers (docs/dev/subsystems/canvas.md).
 
 The console never puts canvas content into its own DOM: it mounts ``<iframe src="/canvas/frame?v=<version>"
-sandbox="allow-scripts allow-forms">``, a static page served outside ``/v1`` with its own policy. The page is
-``ui/canvas/frame.html`` with the frame's CSS and the trusted renderer inlined, and the Html bootstrap as a JavaScript
-string (``window.CV_BOOTSTRAP``, which the renderer writes into each Html element's srcdoc, never the shell), so the
-shell loads nothing from anywhere. Its version is the first 16 hex characters of the page's sha256: a console that names
-the current version gets a page cached for a year, any other ``v`` gets one that is never cached.
+sandbox="allow-scripts allow-forms">``, a static page with the CSS, the trusted renderer and the Html bootstrap inlined,
+so it loads nothing. The version is the start of the page's sha256: the current one is cached for a year, any other
+never.
 
-**The CSP header is the canvas's only script control.** The Html script check (``primer.canvas.html_check``) is an early
-warning for the agent, never a gate. The header sandboxes the frame without its origin (an opaque origin, no cookies, no
-storage of the console's), allows scripts only inline and from the four CDNs of
-:data:`~primer.canvas.html_check.SCRIPT_HOSTS`, and connects nowhere. Every Html element is a ``srcdoc`` frame of this
-page, and an ``about:srcdoc`` document inherits the policy container of the document that made it, so the header binds
-every Html frame too. Each Html frame may only add its own, stricter media policy: the renderer's ``CV.metaCsp`` names
-only ``img-src``, ``media-src`` and ``font-src``, each a subset of the header's, and a second policy is enforced
-alongside the first, never instead of it. The shell itself carries no second policy, nonce or hash, and no file of the
-frame makes a frame from a ``data:`` or ``blob:`` URL.
+**The CSP header is the canvas's only script control**; the check of ``primer.canvas.html_check`` is an early warning.
+The header gives an opaque origin, allows scripts only inline and from :data:`~primer.canvas.html_check.SCRIPT_HOSTS`,
+and connects nowhere. An ``about:srcdoc`` document inherits its parent's policy, so the header binds every Html frame
+too, and the media policy such a frame adds can only be stricter.
 """
 
 from __future__ import annotations
