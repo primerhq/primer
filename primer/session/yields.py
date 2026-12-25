@@ -1089,6 +1089,8 @@ async def flip_sessions_parked_on(
         ))
         page2 = await session_storage.find(member_pred, OffsetPage(length=200))
         for sess in page2.items:
+            if sess in page.items:
+                continue  # unchanged since the first query, whose flip was refused
             if await durably_mark_session_resumable(
                 sess, event_key=event_key, payload=payload,
                 session_storage=session_storage, engine=engine,
