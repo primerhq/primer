@@ -112,12 +112,10 @@ def model_operation(fn):
 
 
 async def drain_cleanup(awaitable, *, propagate_cancellation=False):
-    """Finish queued cleanup before releasing ownership, despite repeat cancellation.
+    """Finish queued cleanup before releasing ownership, despite repeat cancellation; never for model operations.
 
-    Cleanup runs as a child only because the cancelling task cannot safely await
-    SQLite's queued worker future directly. Never use this to run model operations.
-    Preserve an exception already unwinding. A clean exit instead asks to
-    propagate cancellation first received here, after cleanup finishes.
+    It runs as a child because the cancelling task cannot safely await SQLite's queued worker future. An exception
+    already unwinding is kept; with ``propagate_cancellation`` a cancel first received here is raised after the cleanup.
     """
     cancellation = None
     task = asyncio.ensure_future(awaitable)

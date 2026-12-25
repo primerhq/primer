@@ -1,17 +1,8 @@
-"""The one query behind a reference-integrity block, and the declaration of what references an agent and a graph.
+"""The one query behind a reference-integrity block, and what references an agent and a graph.
 
-A parent entity must not be deleted while a child row still references it. The REST routers
-(:mod:`primer.api.routers._references`) and the system CRUD tools (:mod:`primer.toolset._system_guards`) both ask the same
-question, "is there at least one row of the child kind that references the parent id", so the query lives here once and neither
-surface can drift from the other on how a reference is looked for.
-
-Most references are a field that equals, or contains, the parent id (:func:`first_referencing_row`). Two kinds are not, and have their
-own lookup (:data:`Lookup`): a SESSION references an agent or a graph only while it is not ended (an ended session is history), and a
-GRAPH references an agent or another graph through its ``nodes`` list, an array of objects the predicate language cannot index into.
-
-:data:`AGENT_REFERENCES` and :data:`GRAPH_REFERENCES` are the single declaration of what blocks an agent's and a graph's deletion. The
-REST router for each builds its ``ReferenceCheck`` list from them and the system tools build their ``ToolReference`` tuple from them,
-so the route and the tool cannot disagree about WHAT blocks, any more than about how it is looked for.
+A parent must not be deleted while a child row references it. The REST routes and the system tools share this query and
+the :data:`AGENT_REFERENCES` / :data:`GRAPH_REFERENCES` declarations, so they cannot disagree. Two kinds have their own
+:data:`Lookup`: a session references only while it is not ended, and a graph references through its ``nodes`` list.
 """
 
 from __future__ import annotations
@@ -40,8 +31,7 @@ Lookup = Callable[[Any, str], Awaitable[Any | None]]
 # The storage layer caps a page at this many rows; a walk over every row asks for full pages.
 _PAGE = 200
 
-# What a storage backend raises while building a page that holds a row which no longer decodes into the model: the JSON is not JSON, or
-# the model rejects its shape. These two can only come from decoding a row.
+# Errors that can only come from decoding a stored row: text that is not JSON, or a shape the model rejects.
 _DECODE_ERRORS = (ValidationError, json.JSONDecodeError)
 
 # The name of the method both backends decode a row in (``SqliteStorage._from_row`` and ``PostgresStorage._from_row``).
@@ -49,17 +39,11 @@ _ROW_DECODER = "_from_row"
 
 
 def _is_row_decode_failure(exc: BaseException) -> bool:
-    """Whether ``exc``, raised by ``storage.list``, means a stored row could not be decoded (as opposed to a bug or an outage).
+    """Whether ``exc`` from ``storage.list`` means a stored row could not be decoded, as opposed to a bug or an outage.
 
-    A ``RowDecodeError`` is the backends' own classification of exactly this (raised around the row decoder on the read paths): it
-    always counts. A raw ``ValidationError`` or ``JSONDecodeError`` can only come from the decode (a decode a caller performed itself,
-    or a row the backend has not yet classified). A ``TypeError`` is what the decode raises for JSON that
-    is not an object (it writes the row id into it, which fails for an array, a string or null), but it can also be a bug anywhere in
-    the storage call; it counts only when it was raised under the backend's row decoder, so a ``TypeError`` from the rest of the
-    storage call is not reported as a corrupt graph row. The test is the frame, not the cause: a ``TypeError`` raised under the decoder by
-    anything (a model validator that raises one, which pydantic does not wrap in a ``ValidationError``, as well as non-object JSON)
-    counts as an unreadable row, and that is the intent, since the row is one the decoder could not turn into a model. If a backend
-    renamed its decoder this would turn the non-object-JSON case back into an error, and the real-SQLite tests for it would fail.
+    ``RowDecodeError``, ``ValidationError`` and ``JSONDecodeError`` count. A ``TypeError`` (JSON that is not an object)
+    counts only when raised under the backend's row decoder, which is found by its method name; other ``TypeError``s do
+    not.
     """
     if isinstance(exc, RowDecodeError):
         return True
@@ -73,11 +57,8 @@ def _is_row_decode_failure(exc: BaseException) -> bool:
 async def first_referencing_row(
     storage: Any, *, field: str, op: Op, parent_id: str, also: Predicate | None = None,
 ) -> Any | None:
-    """Return one child row whose ``field`` matches ``parent_id`` under ``op``, or ``None`` when nothing references it.
-
-    ``op`` is :attr:`~primer.model.storage.Op.EQ` for a plain foreign-key field and ``Op.CONTAINS`` for a JSON array field
-    (an aggregate profile's ``members``). ``also`` is an extra condition the row must meet as well (AND-ed on). Only one row is
-    fetched: callers treat the answer as "at least one child exists".
+    """One child row whose ``field`` matches ``parent_id`` under ``op`` (``EQ``, or ``CONTAINS`` for an array field),
+    ANDed with ``also``, or ``None``. Only one row is fetched.
     """
     match: Predicate = Predicate(left=FieldRef(name=field), op=op, right=Value(value=parent_id))
     if also is not None:
@@ -86,8 +67,7 @@ async def first_referencing_row(
     return page.items[0] if page.items else None
 
 
-# A session counts as a reference while it is anything but ENDED. Spelled as "not ended", not "in this list of statuses", so a status
-# added later is live by default: the safe direction for a check whose job is to refuse a delete.
+# "Not ended" rather than a list of statuses, so a status added later blocks a delete by default.
 _NOT_ENDED = Predicate(left=FieldRef(name="status"), op=Op.NE, right=Value(value=SessionStatus.ENDED.value))
 
 
@@ -105,11 +85,8 @@ async def first_live_session_bound_to_graph(storage: Any, parent_id: str) -> Any
 
 @dataclass(frozen=True)
 class UnreadableRow:
-    """Stands in for a stored row the model cannot decode (a shape that drifted, a hand edit), where a referencing row is expected.
-
-    A storage backend decodes a page before it returns it, so a row that does not decode has no id the typed API can hand back.
-    Such a row is treated as a blocker, the safe direction for a delete guard (it may be the very row that names the parent), and is
-    named by its position: the last graph that did read, which it follows in the walk's order.
+    """Stands in for a row that does not decode, where a referencing row is expected. It blocks the delete, since that
+    row may name the parent, and is named by the last graph that did read.
     """
 
     id: str
@@ -118,16 +95,11 @@ class UnreadableRow:
 async def _first_graph_with_node(
     storage: Any, parent_id: str, *, node_kind: str, id_attr: str, skip_own_row: bool,
 ) -> Any | None:
-    """Walk EVERY graph and return the first whose ``nodes`` holds a node of ``node_kind`` whose ``id_attr`` is ``parent_id``.
+    """The first graph whose ``nodes`` hold a node of ``node_kind`` with ``id_attr == parent_id``, or ``None``.
 
-    ``nodes`` is a list of objects, which the predicate language cannot match into, so the graphs are read a page at a time, by cursor
-    (an offset walk skips a row when one before the page boundary is deleted mid-walk). The lookup is exact on the node's ``kind``: a
-    sub-graph node whose ``graph_id`` happens to equal an agent id is not a reference to that agent. ``skip_own_row`` leaves out the
-    parent's own row: a graph that names itself must stay deletable.
-
-    A page that holds a row the model cannot decode raises as a whole. Instead of letting that fail every agent and graph delete, the
-    walk goes on from the same cursor one row at a time: the readable rows are still checked, and the first unreadable one is
-    returned as an :class:`UnreadableRow` (logged, and named by the graph before it) so the delete is refused rather than risked.
+    Walks every graph by cursor (an offset walk skips rows deleted mid-walk). The match is exact on the node's ``kind``;
+    ``skip_own_row`` keeps a graph that names itself deletable. A page that fails to decode is re-walked one row at a
+    time, and the first unreadable row refuses the delete.
     """
 
     def names_parent(graph: Any) -> bool:
@@ -179,10 +151,8 @@ async def first_graph_with_profile_override(storage: Any, parent_id: str) -> Any
 
 @dataclass(frozen=True)
 class ReferenceSpec:
-    """One child kind that blocks a parent's deletion, declared once for the REST route and the system tool.
-
-    ``child_field`` is the field the REST ``ReferenceCheck`` and the tool's ``ToolReference`` query when ``lookup`` is ``None``; with a
-    ``lookup`` it only documents where the reference lives (``nodes[].agent_id`` is not a path the storage layer can follow).
+    """One child kind that blocks a parent's deletion, declared once for the route and the tool. With a ``lookup``,
+    ``child_field`` only documents where the reference lives.
     """
 
     child_kind: str
@@ -211,8 +181,9 @@ GRAPH_REFERENCES: tuple[ReferenceSpec, ...] = (
 
 
 async def _readable(storage_provider: Any, person: Any, child: Any) -> bool:
-    """Whether ``person`` may read the referencing row: a session through its workspace, a subscription through its trigger and reach,
-    any other row through its own ``access`` (a row with none is admin-only)."""
+    """Whether ``person`` may read the referencing row: a session through its workspace, a subscription through its
+    trigger and reach, any other row through its own ``access`` (a row with none is admin-only).
+    """
     from primer.access.policy import level_of
     from primer.access.workspaces import workspace_level
     from primer.model.trigger import Trigger
@@ -235,24 +206,20 @@ async def _readable(storage_provider: Any, person: Any, child: Any) -> bool:
 async def referenced_by_text(
     storage_provider: Any, person: Any, *, error_code: str, child_kind: str, parent_id: str, child: Any,
 ) -> str:
-    """The 409 text of a delete ``child`` blocks, shared by REST and the tools: it names the row and its kind only when ``person`` can
-    read it, so a delete never reveals a row in a workspace (or a private entity) the caller cannot see (final access review F10)."""
+    """The 409 text of a delete ``child`` blocks. It names the row only when ``person`` can read it, so a delete never
+    reveals a row the caller cannot see.
+    """
     if await _readable(storage_provider, person, child):
         return f"{error_code}: 1 {child_kind}(s) reference {parent_id!r} (first: {child.id!r})"
     return f"{error_code}: 1 other entity references {parent_id!r}"
 
 
 async def default_agent_refusal(storage_provider: Any, agent_id: str, *, exempt: str) -> str | None:
-    """The sentence refusing the delete of ``agent_id`` when it is the system default agent, or ``None`` when it may go.
+    """Why ``agent_id`` may not be deleted when it is the system default agent, or ``None`` when it may.
 
-    ``SystemState.default_agent_id`` is the agent a session created WITHOUT a binding runs. It is a column of the ``system_state`` table,
-    read through the provider's ``get_system_state``, not a ``Storage`` entity, so it cannot be one of :data:`AGENT_REFERENCES`; the REST
-    route and the system tool both call this after those blocks. ``exempt`` is the seeded primer: it is the default on every install and
-    stays deletable (setup reopens without it and the seed re-creates it), so refusing it would make the install undeletable.
-
-    The sentence names the one remedy that exists. No route or tool sets the default, so "point it at another agent" is not a step the
-    caller can take; the seed pass (``POST /v1/setup/seed``, or the next server start) stamps ``default_agent_id`` back to ``exempt``,
-    after which the delete goes through.
+    The default lives in ``system_state``, so it cannot be one of :data:`AGENT_REFERENCES`; route and tool call this
+    after those blocks. ``exempt`` (the seeded primer) stays deletable, or an install could not be. The sentence names
+    the only remedy: the seed pass makes ``exempt`` the default again.
     """
     if agent_id == exempt:
         return None

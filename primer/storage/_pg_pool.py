@@ -1,30 +1,8 @@
-"""Tuning shared by every asyncpg pool built from :class:`PoolConfig`.
+"""Tuning for every asyncpg pool built from :class:`PoolConfig`.
 
-TCP keepalive
--------------
-A pooled connection that sits idle sends no packets. A LISTEN connection is
-idle almost all of its life (a worker holds several, for as long as it runs),
-so if its peer vanishes without a FIN or RST (a conntrack or NAT idle timeout,
-a network partition) the socket never errors, asyncpg's termination listener
-never fires, and the watcher stays parked on a dead connection for good. Worse,
-the connection that dies is the one a NOTIFY was in flight on, which can be a
-user's cancel.
-
-Kernel keepalive turns that into an ordinary connection loss within
-``idle + interval * count`` seconds (90 with the defaults), and the probes also
-keep a conntrack or NAT entry alive (kube-proxy expires idle ones after 24
-hours), which prevents the likeliest trigger in the first place.
-
-asyncpg has no keepalive option (the only socket option it sets is
-TCP_NODELAY), so :func:`keepalive_init_hook` returns a pool ``init`` hook that
-reaches the socket through ``Connection._transport``. That is a private
-attribute, so tests pin it. Two run in CI without a database: one asserts that
-asyncpg's ``Connection`` still has the ``_transport`` slot, the other runs the
-hook against a real asyncio TCP socket and reads the options back. A third, in
-``tests/storage/test_postgres_tcp_keepalive_live.py``, reads them back from a
-connection out of a real pool, but only runs where a Postgres gate is set. Whatever
-goes wrong here, the hook never raises: an exception from ``init`` would fail pool
-creation, and a missing keepalive is only worth one warning per pool.
+An idle LISTEN connection whose peer vanishes without a FIN or RST (NAT timeout, partition) never errors, so kernel TCP
+keepalive (90 s with the defaults) is set by a pool ``init`` hook. asyncpg has no option for it, so the hook reaches the
+private ``Connection._transport``, which tests pin. The hook never raises: an ``init`` error would fail pool creation.
 """
 
 from __future__ import annotations
@@ -42,20 +20,8 @@ InitHook = Callable[[Any], Awaitable[None]]
 
 
 class BoundedPool:
-    """Pool wrapper that bounds every acquire() without an explicit timeout.
-
-    ``asyncpg.Pool.acquire()`` waits forever when no timeout is passed: a
-    saturated pool (all ``max_size`` connections checked out) then parks the
-    caller for good. Every primer ``pool.acquire(`` site that can wait for a
-    connection is meant to be bounded by the configured
-    ``PoolConfig.acquire_timeout``, so the bound is applied here - at the two
-    places primer builds a pool (the storage and the pgvector providers) -
-    rather than at each call site. An acquire that passes its own timeout
-    keeps it; a wait that outlasts the bound raises ``TimeoutError`` (a
-    saturated pool then surfaces instead of hanging).
-
-    Everything else is delegated to the wrapped pool, so callers see the
-    usual pool surface (``close``, ``expire_connections``, ...).
+    """Bounds every ``acquire()`` that has no timeout of its own (asyncpg would wait for ever on a saturated pool) by
+    ``PoolConfig.acquire_timeout``, raising ``TimeoutError``. Everything else goes to the wrapped pool.
     """
 
     def __init__(self, pool: Any, timeout: float) -> None:
@@ -70,15 +36,7 @@ class BoundedPool:
 
 
 def warn_unenforced_pool_options(pool_cfg: PoolConfig, *, pool_name: str) -> None:
-    """Warn once, at pool creation, about a PoolConfig option that does nothing.
-
-    ``max_lifetime`` was documented as recycling connections after an age
-    (defending against leaks) and nothing ever read it: asyncpg has no maximum
-    connection age, and an age limit could not reach the LISTEN connections a
-    worker holds checked out for its whole life anyway. The field is kept so a
-    saved config that sets it still validates; a non-default value, which means
-    somebody is relying on it, gets this warning.
-    """
+    """Warn once about ``max_lifetime``, which nothing reads; the field stays so that a saved config still validates."""
     default = PoolConfig.model_fields["max_lifetime"].default
     if pool_cfg.max_lifetime != default:
         logger.warning(
@@ -95,11 +53,8 @@ def keepalive_init_hook(
     pool_name: str,
     socket_module: Any = socket,
 ) -> InitHook | None:
-    """The asyncpg pool ``init`` hook that turns TCP keepalive on, or ``None``.
-
-    ``None`` when ``tcp_keepalive_idle_seconds`` is 0 (switched off), or when
-    this platform's socket module lacks an option we need (one warning, naming
-    it). ``socket_module`` is only a seam for tests.
+    """The pool ``init`` hook that turns TCP keepalive on, or ``None`` when it is off or this platform lacks an option
+    (one warning). ``socket_module`` is a test seam.
     """
     idle = pool_cfg.tcp_keepalive_idle_seconds
     if idle == 0:
@@ -131,10 +86,8 @@ def keepalive_init_hook(
         family for family in (getattr(sm, "AF_INET", None), getattr(sm, "AF_INET6", None))
         if family is not None
     )
-    # SO_KEEPALIVE goes LAST. Switching it on first and then failing on a timing
-    # would leave keepalive on with the kernel's default timings (2 hours idle),
-    # while the warning below says it is not enabled. This order makes that
-    # statement true: keepalive is only switched on once its timings are in place.
+    # SO_KEEPALIVE goes LAST: turned on before a timing that then fails, it would stay on with the kernel's 2 hour
+    # default while the warning says it is off.
     options = (
         ("TCP_KEEPIDLE", sm.IPPROTO_TCP, idle_opt, idle),
         ("TCP_KEEPINTVL", sm.IPPROTO_TCP, sm.TCP_KEEPINTVL, interval),

@@ -1,31 +1,9 @@
-"""Type-safe predicate builder for the Primer storage layer.
+"""``Q[ModelT]``, a predicate builder that checks every field name against the model.
 
-``Q[ModelT]`` validates every field name against ``model_cls.model_fields``
-at call time, making SQL-injection-via-field-name structurally impossible for
-callers that use ``Q`` (field names in the predicate ADT are interpolated
-directly into SQL; values go through asyncpg / aiosqlite parameter binding
-and are already safe).
+Field names are interpolated into SQL (values are bound), so a caller of ``Q`` cannot inject one. A dotted JSONB path
+needs a model field first and plain identifiers after it.
 
-Usage::
-
-    from primer.storage.q import Q
-    from primer.model.workspace_session import WorkspaceSession
-
-    predicate = (
-        Q(WorkspaceSession)
-        .where("workspace_id", wid)
-        .where("status", "active")
-        .build()
-    )
-
-Unknown fields raise ``KeyError`` immediately:
-
-    Q(WorkspaceSession).where("typo_field", wid)
-    # → KeyError: "unknown field 'typo_field' on WorkspaceSession; known: [...]"
-
-Dotted JSONB paths (e.g. ``"meta.author"``) are also validated: the top-level
-segment must be in ``model_fields``, and every subsequent segment must match
-the safe identifier pattern ``^[A-Za-z_][A-Za-z0-9_]*$``.
+Usage: ``Q(WorkspaceSession).where("workspace_id", wid).where("status", "active").build()``.
 """
 
 from __future__ import annotations
@@ -43,49 +21,16 @@ _SAFE_SEGMENT: re.Pattern[str] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class Q[ModelT: BaseModel]:
-    """Type-safe predicate builder.
-
-    Field names are validated against ``model_cls.model_fields`` so they
-    cannot be passed in dynamically from user input — a misspelled or
-    attacker-supplied field name fails at ``Q.where()`` call time, not
-    at SQL-execution time.  Values are passed via the existing
-    ``Value(value=...)`` wrapper which goes through asyncpg / aiosqlite
-    parameter binding (already safe).
-
-    ``or_`` is a classmethod that composes multiple ``Q`` instances with
-    logical OR.  All supplied ``Q`` instances must share the same
-    ``model_cls``; a mismatch raises ``TypeError``.
-
-    Parameters
-    ----------
-    model_cls:
-        The Pydantic model class whose ``model_fields`` defines the
-        allowed field names.
-    """
+    """Type-safe predicate builder: an unknown field fails at ``where`` time, not at SQL time, and values are bound."""
 
     def __init__(self, model_cls: type[ModelT]) -> None:
         self._model_cls = model_cls
         self._fields: frozenset[str] = frozenset(model_cls.model_fields)
         self._predicates: list[Predicate] = []
 
-    # ------------------------------------------------------------------
-    # Validation
-    # ------------------------------------------------------------------
-
     def _check_field(self, field: str) -> None:
-        """Validate *field* against the model's declared fields.
-
-        Accepts dotted paths such as ``"data.parked_status"``: the
-        top-level segment must exist in ``model_fields``; each subsequent
-        segment must match ``^[A-Za-z_][A-Za-z0-9_]*$``.
-
-        Raises
-        ------
-        KeyError
-            When the top-level field is not declared on the model.
-        ValueError
-            When a dotted path segment contains characters outside the
-            safe identifier alphabet.
+        """Check a field or dotted path: ``KeyError`` for an unknown top field, ``ValueError`` for an unsafe later
+        segment.
         """
         parts = field.split(".")
         top = parts[0]
@@ -102,22 +47,8 @@ class Q[ModelT: BaseModel]:
                     "this is rejected to prevent JSONB-key injection"
                 )
 
-    # ------------------------------------------------------------------
-    # Builder methods — all return self for chaining
-    # ------------------------------------------------------------------
-
     def where(self, field: str, value: Any, op: Op = Op.EQ) -> "Q[ModelT]":
-        """Add a comparison predicate.
-
-        Parameters
-        ----------
-        field:
-            Model field name (validated).
-        value:
-            Literal value to compare against.
-        op:
-            Comparison operator; defaults to ``Op.EQ``.
-        """
+        """Add ``field <op> value``; the field is checked and ``op`` defaults to ``EQ``."""
         self._check_field(field)
         self._predicates.append(
             Predicate(left=FieldRef(name=field), op=op, right=Value(value=value))
@@ -137,13 +68,7 @@ class Q[ModelT: BaseModel]:
         return self
 
     def where_null(self, field: str) -> "Q[ModelT]":
-        """Add an ``IS NULL`` predicate (field is ``None``).
-
-        Emits :attr:`Op.IS_NULL`, not ``= NULL`` -- SQL ``= NULL`` is
-        always UNKNOWN and never matches, so the equality form was a
-        no-op bug. The right operand is the canonical ``Value(None)``
-        placeholder the unary-op shape requires (it is ignored).
-        """
+        """Add ``IS NULL``: ``= NULL`` is always UNKNOWN in SQL. The ``Value(None)`` right operand is a placeholder."""
         self._check_field(field)
         self._predicates.append(
             Predicate(left=FieldRef(name=field), op=Op.IS_NULL, right=Value(value=None))
@@ -151,13 +76,7 @@ class Q[ModelT: BaseModel]:
         return self
 
     def where_not_null(self, field: str) -> "Q[ModelT]":
-        """Add an ``IS NOT NULL`` predicate (field is not ``None``).
-
-        Emits :attr:`Op.IS_NOT_NULL`, not ``!= NULL`` -- SQL ``!= NULL``
-        is always UNKNOWN and never matches, so the inequality form was
-        a no-op bug. The right operand is the canonical ``Value(None)``
-        placeholder the unary-op shape requires (it is ignored).
-        """
+        """Add ``IS NOT NULL``: ``!= NULL`` is always UNKNOWN in SQL."""
         self._check_field(field)
         self._predicates.append(
             Predicate(
@@ -167,35 +86,16 @@ class Q[ModelT: BaseModel]:
         return self
 
     def where_op(self, field: str, op: Op, value: Any) -> "Q[ModelT]":
-        """Add a predicate with an explicit operator.
-
-        Escape hatch for non-equality ops (``LT``, ``GT``, ``LIKE``, …).
-        Field validation is identical to :meth:`where`.
-        """
+        """Add a predicate with an explicit operator (``LT``, ``LIKE``, ...), checked like :meth:`where`."""
         self._check_field(field)
         self._predicates.append(
             Predicate(left=FieldRef(name=field), op=op, right=Value(value=value))
         )
         return self
 
-    # ------------------------------------------------------------------
-    # Combinators
-    # ------------------------------------------------------------------
-
     @classmethod
     def or_(cls, *qs: "Q[ModelT]") -> "Q[ModelT]":
-        """Combine multiple ``Q`` instances with logical OR.
-
-        All supplied ``Q`` instances must share the same ``model_cls``;
-        a mismatch raises ``TypeError``.  At least two ``Q`` instances
-        must be supplied.
-
-        The combined predicates are assembled left-to-right into a
-        binary OR tree::
-
-            Q.or_(q1, q2, q3)
-            # → OR(OR(build(q1), build(q2)), build(q3))
-        """
+        """OR two or more ``Q``s of the same ``model_cls`` into a left-leaning tree; a mismatch raises ``TypeError``."""
         if len(qs) < 2:
             raise ValueError("Q.or_() requires at least two Q instances")
         model_cls = qs[0]._model_cls
@@ -216,24 +116,8 @@ class Q[ModelT: BaseModel]:
         combined._predicates = [result]
         return combined
 
-    # ------------------------------------------------------------------
-    # Terminal
-    # ------------------------------------------------------------------
-
     def build(self) -> Predicate:
-        """Compile accumulated predicates into a single :class:`Predicate`.
-
-        Returns
-        -------
-        Predicate
-            A single predicate (if only one ``where`` call) or a
-            left-leaning AND tree (for multiple ``where`` calls).
-
-        Raises
-        ------
-        ValueError
-            When no ``where`` calls have been made.
-        """
+        """The one predicate, or a left-leaning AND tree of them; ``ValueError`` when there is no ``where``."""
         if not self._predicates:
             raise ValueError(
                 "Q.build() called on an empty Q; "

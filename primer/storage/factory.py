@@ -8,22 +8,13 @@ from primer.model.provider import StorageProviderConfig, StorageProviderType
 
 
 class StorageProviderFactory:
-    """Construct a :class:`StorageProvider` from a discriminated config.
-
-    Two backends are supported:
-
-    * ``POSTGRES`` -- production-grade JSONB+GIN tables in Postgres.
-    * ``SQLITE`` -- embedded single-file backend for zero-config local
-      use. Pairs only with the ``in_memory`` scheduler (single-process).
+    """Build a :class:`StorageProvider` from a config: Postgres, or embedded SQLite (only with the ``in_memory``
+    scheduler, in one process).
     """
 
     @staticmethod
     def create(config: StorageProviderConfig) -> StorageProvider:
-        """Return an un-initialised provider matching ``config.provider``.
-
-        Caller is responsible for ``await provider.initialize()`` before
-        using it and ``await provider.aclose()`` at shutdown.
-        """
+        """Return an un-initialised provider; the caller runs ``initialize()`` and ``aclose()``."""
         if config.provider == StorageProviderType.POSTGRES:
             from primer.storage.postgres import PostgresStorageProvider
 
