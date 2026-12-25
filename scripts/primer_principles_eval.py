@@ -1,28 +1,15 @@
 """Primer working-principles evaluation: does the prompt change behaviour?
 
-The working-principles change to the Primer prompt carries a lead-run eval on a real model, shaped like the
-Canvas Lang eval. For each of the 28 scripted cases the live run creates a fresh workspace, seeds the
-case's files over REST, starts a Primer session on the given model profile (and, for the
-background-status cases, a child session with a long task first), sends the case's pre-seeded messages
-and then its prompt, waits for the turn to end, reads the session's message log and scores it. The seven
-case classes are forced, open, missing_fact, grounding, whose_word_counts, ask_first and
-background_status, four cases each. Scoring is deterministic (no LLM judge): required and forbidden tool
-calls (a system__call_tool dispatch counts for the tool it names in its arguments) and required and
-forbidden reply patterns on the turn's ending words. The report saves every transcript so a failure can
-be read by the lead.
+For each of the 28 scripted cases the live run creates a fresh workspace, seeds the case's files over REST, starts a
+Primer session on the given model profile, sends the case's pre-seeded messages and then its prompt, waits for the turn
+to end, reads the session's message log and scores it. Scoring is deterministic (no LLM judge): required and forbidden
+tool calls and required and forbidden reply patterns on the turn's ending words. The report saves every transcript so a
+failure can be read by the lead.
 
-The pure core (the part tests/tooling/test_primer_principles_eval.py pins) is load_cases, final_reply,
-score_case, summarize and render_markdown; the turn-end wait (_wait_turn_done, _turn_ended) is pinned too,
-against a fake client, since a done record lands after every model round including one that ends in a
-tool call. _run_cases (which main calls once the client is open) is pinned too: one case's session or
-workspace disappearing mid-run, or its turn never finishing, scores that case FAILED and moves on, rather
-than losing every case after it and writing no report at all; a 404 before the case's own turn starts
-(creating the workspace, seeding a file, creating the main or child session) names the request that
-failed instead, since nothing has run yet for the model to have deleted; and a transcript that fails to
-save is logged and skipped rather than ending the run. main itself (argument parsing, the token
-file, opening the client) is not covered by the unit tests. summarize takes one or more labelled runs;
-with exactly two it reports the paired flips per case (the first labelled run is the baseline), so the
-lead pairs a baseline run's and a treatment run's results.json through the same two functions.
+The pure core (the part tests/tooling/test_primer_principles_eval.py pins) is load_cases, final_reply, score_case,
+summarize and render_markdown; the turn-end wait (_wait_turn_done, _turn_ended) is pinned too, against a fake client.
+_run_cases scores one case FAILED and moves on when its session or workspace disappears mid-run or its turn never
+finishes, rather than losing every case after it.
 """
 
 from __future__ import annotations
@@ -428,13 +415,10 @@ def _turn_ended(row: dict) -> bool:
 def _wait_turn_done(client: httpx.Client, session_id: str, *, after_seq: int, timeout_s: float) -> None:
     """Poll until the turn the steer at after_seq started has genuinely ended.
 
-    A record landing after the steer is not itself the end: Primer writes a done record after
-    every model round, including one that ends in a tool call (payload stop_reason "tool_use"),
-    and may continue past an end_turn round too (soft compaction, a continuation step). The
-    session row is the only authority: the wait ends once a new record exists and the row shows
-    a park or a terminal status (_turn_ended), or shows turn_status idle on two readings about a
-    second apart (the window between the steer landing and the worker arming the turn can read
-    idle too, and must not pass as the turn being over).
+    A record landing after the steer is not itself the end: Primer writes a done record after every model round,
+    including one that ends in a tool call. The session row is the only authority: the wait ends once a new record
+    exists and the row shows a park or a terminal status (_turn_ended), or shows turn_status idle on two readings about
+    a second apart.
     """
     deadline = time.time() + timeout_s
     while time.time() < deadline:

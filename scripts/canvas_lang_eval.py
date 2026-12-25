@@ -1,13 +1,8 @@
 """Canvas Lang evaluation: measure validity and repair rate on 20 scripted canvases.
 
-The pivot-05 P5 report needs numbers for Canvas Lang: the share of first applies that a frontier model gets valid on the
-first try, the share of invalid ones the model repairs within the turn, the pass rate of the per-case structure checks, and the
-token cost, all per band (simple / medium / complex). The live run is lead-run: it creates a temporary agent on a given profile
-that holds the canvas tools, runs each of the 20 scripted cases in its own session (the update prompt as a second message),
-reads the session's message log and the canvas, and writes the report.
-
-The pure core (the part tests/tooling/test_canvas_lang_eval.py pins) is load_cases, score_case, summarize and
-render_markdown. The live run (main) drives the REST API; it is not covered by the unit tests.
+The live run creates a temporary agent on a given profile that holds the canvas tools, runs each of the 20 scripted
+cases in its own session, reads the session's message log and the canvas, and writes the report. The pure core (the part
+tests/tooling/test_canvas_lang_eval.py pins) is load_cases, score_case, summarize and render_markdown.
 """
 
 from __future__ import annotations

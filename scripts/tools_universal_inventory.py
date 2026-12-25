@@ -24,31 +24,6 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-# The M5 frozen surface plus W3's two authenticated welcome writes and the
-# system__search_tools route (GET /v1/tools/search), the eight console-only
-# workspace skips, the workspace-services removal (eleven routes, seven
-# paths), the agent-memory removal (nine routes, seven paths) and the
-# harnesses removal (fifteen routes, eleven paths) after rebasing onto the
-# console-skips surface, plus the two git-collection routes
-# (POST /v1/collections/{collection_id}/sync and .../push) and the eight
-# secrets routes (four paths) and the five self-repair routes
-# (preference GET/PUT, patches GET, patches/{patch_id}/revert POST, status GET),
-# whose three agent-reachable operations were curated onto the diagnostics
-# toolset and whose patches list and status became console-only skips
-# (plan Task 7), plus the per-secret references read
-# (GET /v1/secrets/{secret_id}/references), a console-only skip
-# (secret references, Task 5), plus the graph node thread read
-# (GET /v1/graphs/{graph_id}/runs/{run_id}/nodes/{node_id}/messages, a
-# generated route tool; session audit view, Task 1), plus the two egress
-# policy routes (GET /v1/egress_policy, PUT /v1/egress_policy), a stored
-# setting with an admin-only read and write (egress allowlist setting,
-# Task 1), plus PATCH /v1/workspaces/{workspace_id} becoming curated onto
-# the new workspaces__update_workspace tool (workspaces-as-pets design,
-# Task 1): one fewer generated, one more curated. Plus the three remote-machine admin routes
-# (POST .../join_token a console-only skip, GET .../machine curated onto the new
-# workspaces__get_remote_machine tool, DELETE .../machine a console-only skip; remote
-# workspace provider, task 9): three more operations, two more paths, one more tool. Plus
-# DELETE .../machine/leftovers/{workspace_id}, a console-only skip: one more operation and path.
 EXPECTED_OPERATION_COUNT = 400
 EXPECTED_PATH_COUNT = 272
 EXPECTED_TOOL_COUNT = 478
@@ -87,12 +62,12 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),
         ("GET", "/v1/self_repair/patches"),
         ("GET", "/v1/self_repair/status"),
-        # The Secrets page's per-secret "rows that reference it" list (secret references,
-        # Task 5): a browser read with no agent surface, so it is skipped.
+        # The Secrets page's per-secret "rows that reference it" list: a browser
+        # read with no agent surface, so it is skipped.
         ("GET", "/v1/secrets/{secret_id}/references"),
-        # The remote-machine admin routes (remote workspace provider, Task 9): a join
-        # token must never enter a conversation, and the machine disconnect is a console
-        # action, so both are skipped.
+        # The remote-machine admin routes (remote workspace provider): a join
+        # token must never enter a conversation, and the machine disconnect is
+        # a console action, so both are skipped.
         ("POST", "/v1/workspace_providers/{provider_id}/join_token"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),

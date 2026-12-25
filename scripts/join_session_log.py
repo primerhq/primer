@@ -1,14 +1,10 @@
 """Join a session's log segments back into ``messages.jsonl`` (the rollback path of the segmented session log).
 
-A session whose log has rotated holds ``messages.jsonl`` (segment 0) and ``messages.0001.jsonl``, ``messages.0002.jsonl`` ... A build that predates segmentation reads only
-``messages.jsonl``, so rolling back needs the single file again. This script concatenates the segments, in order, into ``messages.jsonl`` and removes the others.
-
-Safety: it refuses a session whose ``session.json`` says it is running (a turn may be writing), and a log whose segment numbers have a gap (the bytes of the missing
-file cannot be invented). The joined file is written to a temporary file and moved over ``messages.jsonl`` atomically, and a marker naming the segments is written before
-that move, so a run that dies half way is completed by the next run instead of joining the same bytes twice. Nothing is staged in git: the operator commits.
-
-    uv run python scripts/join_session_log.py --state <workspace>/.state --session <id> [--dry-run]
-    uv run python scripts/join_session_log.py --state <workspace>/.state --all [--dry-run]
+A build that predates segmentation reads only ``messages.jsonl``, so rolling back needs the single file again. This
+script concatenates the segments, in order, into ``messages.jsonl`` and removes the others. It refuses a session whose
+``session.json`` says it is running, and a log whose segment numbers have a gap. The joined file is written to a
+temporary file and moved atomically, and a marker naming the segments is written before that move, so a run that dies
+half way is completed by the next run. Nothing is staged in git: the operator commits.
 """
 
 from __future__ import annotations
