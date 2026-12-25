@@ -1,26 +1,7 @@
 """Registry mapping yielding tool names to their resume hooks.
 
-A yielding tool's tool-call lifecycle is split across two functions:
-
-* The handler that returns :class:`Yielded` (called when the agent
-  invokes the tool).
-* The ``resume`` hook that converts the eventual event payload into
-  the tool result the LLM sees (called when the parked session
-  becomes resumable).
-
-The two functions live next to each other in the tool's module
-(``primer.toolset.misc.sleep_resume`` for the prototype). The
-worker's resume path needs to find the right hook by tool name —
-this module owns that lookup table.
-
-Resume hooks are registered eagerly at import time. The tool's
-module imports this registry and calls :func:`register_resume_hook`
-at module load. The registry is a module-global dict (fine — there's
-exactly one in-process worker pool per server) and is read-only from
-the worker pool's perspective.
-
-Future yielding tools (ask_user, watch_files, MCP Tasks) register
-the same way. Tools that don't yield don't appear here.
+A tool registers its hook at import time with :func:`register_resume_hook`; the worker's resume path looks it up by tool
+name. Tools that don't yield don't appear here.
 """
 
 from __future__ import annotations
@@ -36,22 +17,15 @@ from primer.model.except_ import ConfigError
 from primer.model.yield_ import YieldCancelled, YieldTimeout
 
 
-# Signature of a tool's resume hook.
-# Receives:
-#   * yield_metadata — the dict the tool stamped into Yielded.resume_metadata
-#     at park time, augmented by the worker with parked_at_iso (so the
-#     hook can compute elapsed_seconds).
-#   * event_payload  — either a real event dict, or a YieldTimeout, or a
-#     YieldCancelled instance.
-# Returns the ToolCallResult the LLM will see as the tool's response.
+# Signature of a tool's resume hook. It receives yield_metadata (what the tool stamped into Yielded.resume_metadata,
+# augmented by the worker with parked_at_iso so it can compute elapsed_seconds) and event_payload (a real event dict, a
+# YieldTimeout or a YieldCancelled), and returns the ToolCallResult the LLM will see.
 @dataclass(frozen=True)
 class ResumeContext:
     """What a resume hook needs to know about the park it is answering.
 
-    Hooks for tools that park under one fixed name (sleep, ask_user) never
-    needed this. A python toolset's tool names are operator-chosen and its
-    source lives in a record, so its hook cannot know whose code to run from
-    ``yield_metadata`` alone - it needs a way back to the provider.
+    A python toolset's tool names are operator-chosen and its source lives in a record, so its hook cannot know whose
+    code to run from ``yield_metadata`` alone and needs a way back to the provider.
     """
 
     tool_name: str
@@ -80,10 +54,7 @@ _registry: dict[str, ResumeHook] = {}
 def register_resume_hook(tool_name: str, hook: ResumeHook) -> None:
     """Register the resume hook for a yielding tool.
 
-    Idempotent on the (tool_name, hook) pair — re-registering the
-    same hook is fine. Re-registering a different hook for the same
-    tool name raises :class:`ConfigError` (the second registration
-    means a bug, not a deliberate override).
+    Re-registering the same hook is fine; a different hook for the same tool name raises :class:`ConfigError`.
     """
     # A hook written against the old two-argument contract would raise at
     # RESUME time - on a session that has already been parked for however long
@@ -109,11 +80,8 @@ def register_resume_hook(tool_name: str, hook: ResumeHook) -> None:
 def get_resume_hook(tool_name: str) -> ResumeHook:
     """Look up the resume hook for a yielding tool.
 
-    Raises :class:`ConfigError` if no hook is registered — that
-    indicates the parked-state blob references a tool whose
-    registration was lost (e.g. tool removed from the codebase
-    between park and resume). The worker should treat this as a
-    fatal resume failure.
+    Raises :class:`ConfigError` if none is registered: the parked-state blob names a tool whose registration was lost,
+    which the worker should treat as a fatal resume failure.
     """
     hook = _registry.get(tool_name)
     if hook is None:

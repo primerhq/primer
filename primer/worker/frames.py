@@ -1,31 +1,8 @@
 """Continuation-stack frame model for the unified nested-yield resume flow.
 
-When a yield (an approval gate or a yielding tool) is raised inside a
-*nested* invocation - a subagent invoked via ``system__invoke_agent`` or
-a child graph invoked via ``system__invoke_graph`` - the worker must be
-able to park the whole chain of in-flight callers and later resume it
-from the leaf back up to the root. This module owns the **data model**
-for that chain: an ordered stack of frames, one per nested invocation,
-plus the small outcome objects a resume walk produces.
-
-The stack is ordered root-first (index 0 is the outermost caller, the
-last element is the innermost / closest to the leaf yield). Each frame
-captures exactly what a single layer needs to be rehydrated:
-
-* :class:`AgentFrame` - a subagent turn-in-progress: its agent id, the
-  mid-flight LLM message history, the tool_call_id that invoked it from
-  its parent, and an :class:`AgentResumeContext` carrying the ambient
-  ids/principal/tool surface needed to rebuild the agent.
-* :class:`GraphFrame` - a child-graph invocation: the graph id, the
-  child graph-session id (``gsid``), and the graph executor checkpoint.
-
-The resume walk is implemented in this module: each frame kind provides
-``resume_leaf`` / ``resume`` (the agent frame rehydrates the subagent
-turn, the graph frame the child graph executor checkpoint) and the
-stack is walked leaf-first up to the root.
-
-Style mirrors :mod:`primer.worker.yield_runtime`: plain dataclasses with
-``to_jsonable`` / ``from_jsonable`` round-tripping, I/O kept at the edges.
+A yield raised inside a nested invocation (subagent or child graph) parks the whole chain as a stack of frames, root
+first: :class:`AgentFrame` and :class:`GraphFrame`, each holding what one layer needs to be rehydrated, walked leaf
+first on resume. Plain dataclasses with ``to_jsonable`` / ``from_jsonable``, I/O kept at the edges.
 """
 
 from __future__ import annotations
@@ -54,69 +31,14 @@ from primer.worker.yield_runtime import classify_approval_payload, resume_call_t
 
 @dataclass
 class AgentResumeContext:
-    """Ambient ids + tool surface needed to rebuild a parked subagent turn.
+    """Ambient ids and tool surface needed to rebuild a parked subagent turn, with NO identity read from it on resume.
 
-    Carried inside an :class:`AgentFrame` so that, on resume, the worker can
-    reconstruct the agent runtime as it stood when the nested yield was raised
-    - same session/workspace/chat binding, same registered tools - but NOT with
-    an identity read from it: see ``principal`` and ``initiated_by``.
-
-    Attributes
-    ----------
-    session_id
-        The session the (sub)agent turn runs under.
-    workspace_id
-        The workspace the agent is bound to.
-    chat_id
-        The chat the turn belongs to, or ``None`` for a pure session turn.
-    principal
-        The principal STRING the run was started with (``run_subagent``'s
-        ``principal``; ``invoke_agent`` hands none, so ``None``). It is never read
-        on a resume: the worker hands the resumed subagent a context with it
-        cleared (``build_invocation_services``). It is what every tool call of a
-        run is handed as ``provider.call(principal=...)`` and ``ctx.principal``
-        (an MCP toolset picks a user's OAuth credentials by it), and a park can
-        store any string.
-    tools
-        The agent's registered tool ids (e.g. ``"system__ask_user"``).
-    initiated_by
-        The invoker of the run that started this subagent (:class:`PrincipalRef`),
-        stamped by ``run_subagent`` from the calling run's context; the subagent's
-        first run is ranked by it. A RESUME does not rank by it: the worker hands
-        the resumed subagent the principal its parent session runs as
-        (``build_invocation_services``), so a stale or missing value in a park
-        cannot change who the run is. ``None`` on frames parked before this field
-        existed; a context that names no initiator is an unattributed user, never
-        the system principal.
-    turn_no
-        The enclosing session turn's own turn number (01a0518b), threaded
-        so a resumed subagent turn's tool dispatch stamps the SAME turn_no
-        it started with, not a freshly-minted one - a nested call belongs
-        to the OUTER turn. ``None`` on frames parked before this field
-        existed, or when the enclosing dispatch never resolved one.
-    delegate_run_id
-        The id minted when this delegated run started (``run_subagent``), so the records a resumed run writes carry the
-        SAME ``payload["delegate_run_id"]`` as the ones it wrote before it parked. ``None`` on frames parked before this
-        field existed: the resume mints a fresh one.
-    delegate_parent_run_id
-        The run id of the run whose tool call delegated to this one (``None`` when the parent turn itself did), the
-        timeline's nesting anchor.
-    delegate_node_id
-        The graph node (fan-out-instance-qualified, ``worker[0]``) whose agent made the delegating call, so a resumed run's records
-        keep the ``payload["delegate_node_id"]`` that tells fan-out siblings sharing a raw call id apart (ticket 01a11cca). ``None``
-        outside a graph, and on frames parked before this field existed.
-    prompt
-        The task the parent gave this subagent. A resumed model request starts
-        with the same user message as the first request. ``None`` only on
-        frames parked before this field existed.
-    workspace_instructions
-        The workspace's agents.md text captured when the subagent started, so
-        every resumed request rebuilds the same workspace instruction section.
-    context_edits
-        The run's recorded soft-compaction history edits (compaction controls),
-        as HistoryEdit dicts (op, anchors, text, summary_anchor,
-        after_messages), saved beside the frame's ``llm_messages``. ``None``
-        means none (and frames parked before this field existed).
+    A resume hands the subagent a context with ``principal`` cleared and ranks it as its parent session, not by
+    ``initiated_by``, so a stale or missing value in a park cannot change who the run is; a context naming no initiator
+    is an unattributed user, never system. ``principal`` is what tool calls are handed (an MCP toolset picks OAuth
+    credentials by it). ``turn_no`` is the outer turn's. ``delegate_*`` keep the run's records on one run id and tell
+    fan-out siblings apart; ``prompt``, ``workspace_instructions`` and ``context_edits`` rebuild the same request. Old
+    frames have ``None``.
     """
 
     session_id: str
@@ -188,27 +110,8 @@ class AgentResumeContext:
 class AgentFrame:
     """One nested subagent turn-in-progress on the continuation stack.
 
-    The five data fields are positional in order
-    ``(agent_id, llm_messages, tool_call_id, depth, context)`` so callers
-    can construct positionally; ``kind`` is a non-positional discriminator
-    defaulting to ``"agent"`` (it never needs to be passed in).
-
-    Attributes
-    ----------
-    agent_id
-        The subagent's id.
-    llm_messages
-        Mid-flight LLM message history up to and including the assistant
-        message that raised the nested yield. Canonical Primer dict format.
-    tool_call_id
-        The tool_call_id by which this agent was invoked from its parent
-        frame (the ``system__invoke_agent`` call), used to thread the
-        child's result back up on resume.
-    depth
-        Nesting depth (root invocation = 0, deeper = larger). Carried for
-        loop-guarding and diagnostics.
-    context
-        The :class:`AgentResumeContext` for rebuilding this agent.
+    The five data fields are positional, ``(agent_id, llm_messages, tool_call_id, depth, context)``; ``kind`` is not.
+    ``tool_call_id`` is the parent's ``system__invoke_agent`` call, ``depth`` is 0 at the root.
     """
 
     agent_id: str
@@ -248,25 +151,11 @@ class AgentFrame:
         gate_id: str | None = None,
         leaf_tool_call_id: str | None = None,
     ) -> "FrameOutcome":
-        """Resolve this frame's OWN leaf when it is the innermost frame.
+        """Resolve this frame's OWN leaf when it is the innermost frame (``fired_key`` and ``gate_id`` are unused).
 
-        ``fired_key`` and ``gate_id`` are not used: an agent frame's leaf is exact.
-
-        The leaf belongs to this subagent's own tool call (an approval gate or
-        a yielding tool it raised), so it is resolved via :func:`apply_leaf`
-        against this frame's tool context.
-
-        If that re-dispatch itself re-parks (an approved gated tool raised a
-        fresh yield), THIS subagent's turn has NOT advanced: the same tool_use
-        is now awaiting the tool's own event instead of approval, so this
-        ``AgentFrame`` must be RETAINED. The re-dispatched tool yields a BARE
-        :class:`~primer.model.yield_.YieldToWorker` (its ``.frames`` is empty),
-        so we PREPEND ``self`` (unchanged) onto the re-yield's frames before
-        propagating the :class:`Reparked`; otherwise the in-flight subagent
-        frame would be dropped by the continuation walk. Otherwise
-        ``apply_leaf`` returned the resolved
-        :class:`~primer.model.chat.ToolResultPart` for the leaf, which is
-        threaded straight into :meth:`resume` to continue the subagent turn.
+        If the re-dispatch re-parks, this turn has NOT advanced, so ``self`` is PREPENDED onto the re-yield's frames:
+        the bare :class:`~primer.model.yield_.YieldToWorker` has none, and the continuation walk would drop the
+        in-flight subagent frame.
         """
         leaf_result = await apply_leaf(
             self,
@@ -286,20 +175,10 @@ class AgentFrame:
         return await self.resume(leaf_result, services)
 
     async def resume(self, child_result: Any, services: Any) -> "FrameOutcome":
-        """Resume this agent turn with a completed child's result.
+        """Resume this agent turn with a completed child's result, through ``services.resume_subagent``.
 
-        Delegates to ``services.resume_subagent`` - which rehydrates the
-        subagent's mid-flight ``llm_messages``, appends ``child_result`` as the
-        resolved tool result for this frame's pending ``tool_call_id``, and
-        re-runs the turn. On a clean finish it returns the subagent's final
-        assistant text; if the turn raises a fresh nested yield it re-raises
-        :class:`~primer.model.yield_.YieldToWorker` (with a new ``AgentFrame``
-        already prepended).
-
-        Returns a :class:`Reparked` if the subagent re-yielded, else a
-        :class:`Completed` carrying a :class:`ToolResultPart` (keyed by this
-        frame's ``tool_call_id``) whose JSON ``output`` wraps the final text
-        under an ``"output"`` key.
+        Returns :class:`Reparked` if the subagent re-yielded, else :class:`Completed` with a :class:`ToolResultPart`
+        keyed by this frame's ``tool_call_id`` whose JSON ``output`` wraps the final text under ``"output"``.
         """
         try:
             text = await services.resume_subagent(
@@ -313,8 +192,8 @@ class AgentFrame:
         except YieldToWorker as yld:
             return Reparked(new_yield=yld)
         except ToolTurnCapReached as exc:
-            # 01a1095e: the resumed subagent stopped at its own max_tool_turns; the parent is told, with the text so far
-            # (the same body the live path's invoke_agent handler sends).
+            # The resumed subagent stopped at its own max_tool_turns; the parent is told, with the text so far (the body
+            # the live path's invoke_agent handler sends).
             return Completed(
                 value=ToolResultPart(id=self.tool_call_id, output=json.dumps(exc.result_body()), error=True)
             )
@@ -324,12 +203,9 @@ class AgentFrame:
                 value=ToolResultPart(id=self.tool_call_id, output=json.dumps(exc.result_body()), error=True)
             )
         except TurnStreamFailure as exc:
-            # 01a070d6: same reasoning as run_subagent's own first-dispatch
-            # caller (primer.toolset.system._invoke_agent_handler) - without
-            # this, a subagent continuation whose LLM connection failed
-            # resolves this frame as a SUCCESSFUL empty-string tool result,
-            # with nothing telling the parent turn the subagent's own LLM
-            # call actually failed.
+            # As run_subagent's first-dispatch caller does (primer.toolset.system._invoke_agent_handler): without this,
+            # a continuation whose LLM connection failed resolves as a SUCCESSFUL empty tool result, with nothing
+            # telling the parent the subagent's LLM call failed.
             return Completed(
                 value=ToolResultPart(
                     id=self.tool_call_id,
@@ -352,27 +228,9 @@ class AgentFrame:
 class GraphFrame:
     """One nested child-graph invocation on the continuation stack.
 
-    Attributes
-    ----------
-    graph_id
-        The invoked graph's id.
-    gsid
-        The child graph-session id.
-    checkpoint
-        The graph executor checkpoint (JSON-able), produced by the graph's
-        snapshot so the mid-flight executor can be rehydrated on resume.
-    tool_call_id
-        The AGENT's ``system__invoke_graph`` call id - the id this graph was
-        invoked under from its parent frame. Used as the result
-        :class:`~primer.model.chat.ToolResultPart`'s id (so the resumed graph
-        output pairs with the agent's tool_use) and as the frame's identity
-        for result pairing.
-    node_tcid
-        The CHILD graph's parked-node tcid - the tool_call_id of the node
-        INSIDE the child graph that raised the leaf yield. Passed as
-        ``resumed_tcid`` to :func:`resume_invoke_graph` so the child executor
-        delivers the resume to the right parked node. Distinct from
-        ``tool_call_id`` (the caller-result id).
+    ``tool_call_id`` is the AGENT's ``system__invoke_graph`` call: the result part's id and the frame's identity for
+    pairing. ``node_tcid`` is the CHILD graph's parked-node call, passed as ``resumed_tcid`` so the resume reaches the
+    right node.
     """
 
     graph_id: str
@@ -411,10 +269,8 @@ class GraphFrame:
     ) -> tuple[str | None, str | None]:
         """``(tool_call_id, event_key)`` of the child's pending entry a reply answered.
 
-        The leaf is the child's PRIMARY projection (its first pending entry), but the child may have several gates pending and every one of them is offered to
-        the operator: the pending list, the respond routes and the channel prompts name any sibling. The key the reply FIRED (``fired_key``, the parked row's
-        ``resume_event_key``) names the entry that was answered, and its own ``tool_call_id`` is the one to resume; when it names none of the child's pending
-        entries (a row flipped before the key was stamped, a key that belongs to an outer frame) the leaf decides, as it always did.
+        The leaf is the child's PRIMARY projection, but any pending gate is offered to the operator, so ``fired_key``
+        (the key the reply fired) names the entry that was answered; when it names none of them, the leaf decides.
         """
         if fired_key or gate_id:
             from primer.session.pending_gates import resolve_pending_gate
@@ -475,35 +331,17 @@ class GraphFrame:
     ) -> "FrameOutcome":
         """Resolve this graph's OWN leaf when it is the innermost frame.
 
-        The entry that was ANSWERED is selected by ``fired_key`` (see :meth:`answered_entry`), else by the leaf. ``gate_id`` is the gate the decision named, read from the RAW wake by the walk (``payload`` is the
-        classified one, which no longer carries it) and handed to the child's resume: sibling gates can share the key, and a gated inner call runs with the approval bypassed (security review of #724, round 3).
-
-        The leaf belongs to a node INSIDE this child graph, so only the graph's
-        own resume can resolve it. Rehydrate the child executor
-        (``services.resolve_graph`` + ``services.build_child_graph_executor``).
-        When the selected pending agent entry carries its own ``frames`` and
-        ``leaf``, run that nested continuation first and deliver only its
-        completed ``invoke_agent`` result into the graph node; a re-yield
-        advances that entry's checkpoint without resuming the node. Otherwise
-        compute the node's ``agent_tool_result`` from the raw ``payload`` via
-        ``services.graph_agent_tool_result`` (None for approval/verdict leaves).
-        Then hand BOTH the raw ``payload`` and completed
-        ``agent_tool_result`` to :func:`resume_invoke_graph`, with the session
-        and toolset resolver the ``services`` bundle carries (the
-        ``ResumeContext`` of a value-yielding ``tool_call`` node inside the
-        child).
-
-        Returns a :class:`Reparked` if the child graph raised a fresh yield,
-        else a :class:`Completed` carrying a :class:`ToolResultPart` (keyed by
-        this frame's ``tool_call_id``) whose JSON ``output`` wraps the graph's
-        final text under an ``"output"`` key. A child that ends ``failed``
-        completes with an ERROR result instead (:meth:`_failed_result`).
+        The answered entry is picked by ``fired_key`` (:meth:`answered_entry`), else the leaf; ``gate_id``, from the RAW
+        wake, goes to the child's resume because sibling gates can share the key and a gated inner call runs with
+        approval bypassed. An agent entry with its own ``frames`` runs that continuation first. A child that ends
+        ``failed`` completes with an ERROR result (:meth:`_failed_result`).
         """
         del leaf_tool_call_id
         graph = await services.resolve_graph(self.graph_id)
         child = await services.build_child_graph_executor(graph, self.gsid)
-        # WHICH gate of the child this reply answers: two siblings of the child's superstep can share ``node_tcid``, and a raw id alone resumed every one of
-        # them (C-033 round 2); the leaf is the child's primary, so a reply for another sibling needs the key it fired (round 3, ticket 01a11fc6-0cce).
+        # WHICH gate of the child this reply answers: two siblings of the child's superstep can share ``node_tcid``, and
+        # a raw id alone resumed every one of them. The leaf is the child's primary, so a reply for another sibling
+        # needs the key it fired.
         node_tcid, answered_key = self.answered_entry(leaf, fired_key, gate_id)
         nested_entry = self._nested_answered_entry(
             node_tcid=node_tcid,
@@ -582,15 +420,9 @@ class GraphFrame:
     def _repark_with_advanced_frame(self, repark: Any) -> "Reparked":
         """Re-park the child graph on its NEXT gate, retaining this frame.
 
-        When ``resume_invoke_graph`` returns a re-yield (the child graph hit
-        ANOTHER gate), that re-yield carries the child executor's NEW
-        ``graph_checkpoint`` and its new gate node id (``tool_call_id``) but its
-        ``.frames`` is empty - it does NOT carry THIS ``invoke_graph`` frame. The
-        ``GraphFrame`` (the caller's invoke_graph call) must persist across the
-        child's gates with its checkpoint ADVANCED, else the continuation walk
-        would drop the in-flight child graph. Build an UPDATED ``GraphFrame``
-        (advanced checkpoint + new gate node id; same caller-result
-        ``tool_call_id``) and PREPEND it onto the re-yield's frames.
+        The child's re-yield carries its new checkpoint and gate node id but no ``.frames``, so an updated frame
+        (advanced checkpoint and node id, same ``tool_call_id``) is PREPENDED, or the walk would drop the in-flight
+        child graph.
         """
         advanced = GraphFrame(
             graph_id=self.graph_id,
@@ -603,24 +435,18 @@ class GraphFrame:
         return Reparked(new_yield=repark)
 
     async def resume(self, child_result: Any, services: Any) -> "FrameOutcome":
-        """Resume this child graph with a completed child's result.
+        """Resume this child graph with a completed child's result, through
+        :func:`~primer.graph.invoke_graph.resume_invoke_graph`.
 
-        Rehydrates the child graph executor (``services.resolve_graph`` +
-        ``services.build_child_graph_executor``), wraps ``child_result`` as a
-        tool-role :class:`~primer.model.chat.Message`, and delegates to
-        :func:`~primer.graph.invoke_graph.resume_invoke_graph` to deliver it to
-        the parked node and drive the graph forward.
-
-        Returns a :class:`Reparked` if the graph raised a fresh yield, else a
-        :class:`Completed` carrying a :class:`ToolResultPart` (keyed by this
-        frame's ``tool_call_id``) whose JSON ``output`` wraps the graph's final
-        text under an ``"output"`` key.
+        Returns :class:`Reparked` on a fresh yield, else :class:`Completed` with a :class:`ToolResultPart` keyed by this
+        frame's ``tool_call_id`` whose JSON ``output`` wraps the final text under ``"output"``.
         """
         from primer.model.chat import Message
 
-        # This path carries no fired key and no leaf (a finished deeper frame's result is all it has), so when the child has several pending entries that
-        # share ``node_tcid`` it cannot say which one the result belongs to: it fails closed (the raise ends the walk: the agent path's `resume_engine_session` answers with a `continuation resume failed` tool result, the graph path fails the turn; no live path reaches it today)
-        # instead of resuming whichever sibling the raw id met first (C-033 round 3, ticket 01a11fc6-0cce).
+        # This path carries no fired key and no leaf, so when several pending entries share ``node_tcid`` it cannot say
+        # which one the result belongs to: it fails closed (the raise ends the walk; the agent path answers a
+        # `continuation resume failed` tool result, the graph path fails the turn; no live path reaches it today)
+        # instead of resuming whichever sibling the raw id met first.
         from primer.session.pending_gates import enumerate_pending_gates
 
         sharing = [e for e in enumerate_pending_gates({"graph_checkpoint": self.checkpoint}) if e.get("tool_call_id") == self.node_tcid]
@@ -632,15 +458,10 @@ class GraphFrame:
         graph = await services.resolve_graph(self.graph_id)
         child = await services.build_child_graph_executor(graph, self.gsid)
         agent_tool_result = Message(role="tool", parts=[child_result])
-        # No session or resolver, because nothing reaches this today. A child
-        # graph parks through ``_build_pending_park_exception``, which builds a
-        # FRESH YieldToWorker (``frames == []``), so the GraphFrame that
-        # ``run_invoke_graph`` pushes is always the INNERMOST frame, and
-        # ``resume_continuation`` calls ``resume_leaf`` on the innermost frame
-        # and ``resume`` only on the frames outside it. Only a GraphFrame with a
-        # deeper frame under it would get here, and then it would deliver that
-        # frame's finished result as ``agent_tool_result``: no value-yielding
-        # tool_call hook runs, so there is no ResumeContext to fill.
+        # No session or resolver, because nothing reaches this today: a child graph parks through
+        # ``_build_pending_park_exception`` with ``frames == []``, so its GraphFrame is always the INNERMOST frame and
+        # ``resume`` is called only on frames outside it. Reaching here would deliver a finished result as
+        # ``agent_tool_result``.
         try:
             out, repark = await resume_invoke_graph(
                 child=child,
@@ -746,40 +567,10 @@ async def apply_leaf(
 ) -> "FrameOutcome":
     """Apply a resume ``payload`` to the leaf yield inside ``inner_frame``.
 
-    Resolves the leaf - the innermost yielding tool or approval gate - with
-    ``payload`` and returns either:
-
-    * a :class:`ToolResultPart` carrying the resolved tool result (which the
-      resume walk threads back into ``inner_frame`` as the result for its
-      pending tool call), or
-    * a :class:`Reparked` when an *approved* tool re-dispatch itself raises a
-      fresh :class:`YieldToWorker` (the leaf becomes a new park to resolve).
-
-    Two leaf shapes are handled, mirroring the flat-session resume paths in
-    :mod:`primer.worker.yield_runtime` (``_resume_tool_approval``) and
-    :mod:`primer.worker.pool` (the yielding-tool hook dispatch):
-
-    ``_approval`` leaf
-        Classify ``payload`` via :func:`classify_approval_payload`. On
-        ``approved`` rebuild the original :class:`ToolCallPart` from
-        ``leaf.resume_metadata["original_call"]`` and re-dispatch it through
-        the innermost host's tool manager with ``bypass_approval=True``. A
-        park ``system__call_tool`` wrote (``via_call_tool``) names the INNER
-        tool instead, which that manager cannot route: it re-runs through
-        :func:`~primer.worker.yield_runtime.resume_call_tool_dispatch`, the
-        session path's re-run, with that manager's context (the subagent's
-        session and turn, ranked as its parent session), the inner role
-        checked again. If either raises :class:`YieldToWorker` return a
-        :class:`Reparked`. On any non-approved decision synthesise the
-        fail-closed error result.
-
-    yielding-tool leaf (``ask_user`` / ``sleep`` / ``watch_files`` /
-    ``subscribe_to_trigger``)
-        Look up the tool's resume hook by name, run it (awaiting if it returns
-        a coroutine), and wrap its output in a :class:`ToolResultPart` keyed by
-        the leaf tool's own pending ``tool_call_id``. The frame's
-        ``tool_call_id`` belongs to its parent's ``invoke_agent`` call and is
-        only used when the completed subagent result unwinds outward.
+    Returns a :class:`ToolResultPart`, or :class:`Reparked` when an approved tool's re-dispatch raises a fresh yield. An
+    ``_approval`` leaf is re-run with ``bypass_approval=True`` only on ``approved``, otherwise a fail-closed error
+    result; a ``via_call_tool`` park re-runs the INNER tool with its role checked again. Any other leaf runs the tool's
+    resume hook, keyed by the leaf's own ``tool_call_id``, not the frame's.
     """
     if leaf.tool_name == "_approval":
         metadata = leaf.resume_metadata or {}
@@ -794,13 +585,10 @@ async def apply_leaf(
             tool_manager = await services.build_subagent_toolmanager(
                 inner_frame.context, agent_id=inner_frame.agent_id,
             )
-            # A gate ``system__call_tool`` raised parks the INNER tool's bare
-            # name, which the subagent's manager cannot route (its tools need
-            # not list it): the inner tool re-runs through the re-run the
-            # session path uses, as this subagent (the context of its resumed
-            # manager, the inner role checked again, nothing stored with the
-            # park read). Any pause, nested or not, parks the chain again: this
-            # walk's re-park keeps every frame.
+            # A gate ``system__call_tool`` raised parks the INNER tool's bare name, which the subagent's manager cannot
+            # route, so it re-runs through the session path's re-run, as this subagent with its inner role checked again
+            # and nothing read from the stored park. Any pause parks the chain again, and this walk's re-park keeps
+            # every frame.
             via = metadata.get("via_call_tool")
             try:
                 if via is not None:

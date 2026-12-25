@@ -1,14 +1,8 @@
 """Stable, bounded worker identity for metric labels.
 
-``WorkerPool._worker_id`` is a per-start uuid (primer/worker/pool.py) and
-MUST stay unique per process: it is the lease-ownership key the claim
-engine and the scheduler registry write into rows, so two live pools on
-one host sharing an id would let each heartbeat the other's leases.
-
-A metric label needs the opposite property: stability across restarts and
-bounded cardinality. This module derives that second identity from the
-host name plus a configured index, so a restarted worker keeps its series
-instead of orphaning one per process start (12-s7-design.md section 9).
+``WorkerPool._worker_id`` is a per-start uuid and MUST stay unique per process (it is the lease-ownership key); a metric
+label needs stability across restarts and bounded cardinality, so it is derived from the host name plus a configured
+index.
 """
 
 from __future__ import annotations

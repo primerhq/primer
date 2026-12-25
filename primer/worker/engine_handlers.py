@@ -1,21 +1,8 @@
-"""Per-kind engine claim handlers for the worker pool.
+"""Per-kind engine claim handlers for the worker pool, one function per non-session claim kind.
 
-Extracted verbatim from :mod:`primer.worker.pool` (no behaviour change). One
-function per non-session claim kind (trigger, tool_call); each takes the
-:class:`~primer.worker.pool.WorkerPool` instance as ``pool`` and reads the same
-bound deps the original methods did (``pool._storage`` / ``pool._engine`` /
-``pool._event_bus`` / ...). The pool keeps thin delegating methods
-(``WorkerPool._run_engine_trigger`` etc.) so the ``start()`` dispatch table
-(``self._run_engine_trigger``) and any test monkeypatches still resolve through
-the instance.
-
-The SESSION handler (``_run_engine_session``) intentionally stays in
-``pool.py``: it is the ``run_one_session_turn`` monkeypatch seam
-(``patch("primer.worker.pool.run_one_session_turn")``).
-
-Per-kind dispatch imports stay lazy inside each function so importing this
-module (and ``pool``) doesn't pull a kind's dependency
-trees at startup — mirroring the original methods.
+``WorkerPool`` keeps thin delegating methods, so the ``start()`` dispatch table and test monkeypatches resolve through
+the instance. The SESSION handler stays in ``pool.py``: it is the ``run_one_session_turn`` monkeypatch seam. Per-kind
+imports stay lazy so importing ``pool`` does not pull a kind's dependency trees at startup.
 """
 
 from __future__ import annotations
@@ -42,16 +29,12 @@ def _now() -> datetime:
 
 
 def _clock_ticks(trigger, *, now: datetime) -> list[datetime | None]:
-    """What one claim of ``trigger`` fires, in order: the ``scheduled_for`` of each fire; the last is the due tick (ticket 01a16ddb, rulings 3, 4).
+    """The ``scheduled_for`` of each fire one claim of ``trigger`` makes, in order; the last is the due tick.
 
-    * ``scheduled``: the missed ticks its ``catchup`` keeps, then the due tick, each once
-      (:func:`primer.trigger.cron.scheduled_ticks_to_fire`). A row whose cron or timezone cannot be read (both are validated when saved) fires
-      once, for its ``next_fire_at``: a malformed row never blocks the fire.
-    * ``delayed``: its ``fire_at``.
-    * a row that is gone or disabled (``fire_trigger`` answers it skipped), or any other kind: one fire with no tick.
-
-    ``[]`` when the claim is early: its tick (a ``scheduled`` trigger's ``next_fire_at``, a ``delayed`` one's ``fire_at``) is more than
-    :data:`~primer.trigger.cron.CLOCK_SKEW` ahead of ``now``. A future tick is never fired early.
+    ``scheduled``: the missed ticks its ``catchup`` keeps, then the due tick (an unreadable cron or timezone fires once,
+    so a malformed row never blocks the fire). ``delayed``: its ``fire_at``. A gone or disabled row, or any other kind:
+    one fire with no tick. ``[]`` when the claim is early (its tick more than :data:`~primer.trigger.cron.CLOCK_SKEW`
+    ahead of ``now``): a future tick is never fired early.
     """
     from primer.trigger.cron import CLOCK_SKEW, scheduled_ticks_to_fire
 
@@ -80,12 +63,11 @@ def _clock_ticks(trigger, *, now: datetime) -> list[datetime | None]:
 
 
 def _not_fired_yet(trigger, ticks: list[datetime | None]) -> list[datetime | None]:
-    """``ticks`` without the ones a delivery of this claim already fired (ticket 01a16ddb, review of #915).
+    """``ticks`` without the ones a delivery of this claim already fired.
 
-    A claim whose release was lost (a worker that died after its fires) is delivered again with ``next_fire_at`` unchanged, so it plans the
-    same ticks. ``fire_trigger`` records the ``fire_id`` of the last tick it fired (``last_fired_id``), and the ticks are fired oldest first:
-    when that id is one of these ticks', the tick and every tick before it already fired, and only the ticks after it are left. Read once,
-    from the row the claim read.
+    A claim whose release was lost is delivered again with ``next_fire_at`` unchanged, so it plans the same ticks. Ticks
+    fire oldest first and ``fire_trigger`` records the last one (``last_fired_id``), so it and every tick before it are
+    skipped.
     """
     from primer.trigger.fire_id import make_fire_id
 
@@ -101,17 +83,13 @@ def _not_fired_yet(trigger, ticks: list[datetime | None]) -> list[datetime | Non
 async def _lease_after_the_fire(
     pool: "WorkerPool", engine_lease: "ClaimLease", *, fired_tick: datetime | None, success: bool,
 ) -> tuple[bool, timedelta | None]:
-    """How a claim that fired gives its lease back: ``(drop_lease, requeue_after)`` (ticket 01a16ddb, review of #915).
+    """How a claim that fired gives its lease back: ``(drop_lease, requeue_after)``.
 
-    The lease is requeued to the trigger's next tick, the one the release records (``TriggerClaimAdapter.on_release``: the next cron tick
-    after ``fired_tick``, the claim's due tick, for a ``scheduled`` trigger; after now without one), so it is not claimable again before it, and
-    is claimable at once when that tick passed during the fire (W47). Without the requeue the in-memory claim engine, which did
-    not evaluate the adapter's eligibility then, re-claimed a released trigger at once, and every scheduled trigger re-fired in a loop on a
-    SQLite deployment; it now applies the trigger's eligibility too (ticket 01a16e79), and the requeue keeps the lease out of each claim's
-    entity reads until its tick. A ``delayed`` trigger whose fire raised before it finished stays armed (the release leaves it), so its lease is
-    requeued with the worker's retry backoff (W48). A trigger with no next tick (a ``delayed`` trigger that fired, a disabled or deleted one, an unreadable cron) drops the
-    lease: the save that lets it fire again upserts a new one (``primer.trigger.service._upsert_claim_if_eligible``). A row that cannot be
-    read leaves the lease as the engine would.
+    The lease is requeued to the trigger's next tick, so it is not claimable before it, and at once when that tick
+    passed during the fire. A ``delayed`` trigger whose fire raised before it finished stays armed and is requeued with
+    the retry backoff. A trigger with no next tick (fired ``delayed``, disabled, deleted, unreadable cron) drops the
+    lease: the save that lets it fire again upserts a new one. A row that cannot be read leaves the lease as the engine
+    would.
     """
     from primer.claim.adapters.triggers import delayed_fire_finished
     from primer.model.trigger import Trigger
@@ -138,22 +116,12 @@ async def _lease_after_the_fire(
 
 
 async def run_engine_trigger(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
-    """Handle a TRIGGER claim from the engine.
+    """Handle a TRIGGER claim: fire it through :func:`primer.trigger.dispatch.fire_trigger`.
 
-    Routes the lease to :func:`primer.trigger.dispatch.fire_trigger`,
-    which fans out to each enabled subscription's dispatcher. The
-    ``TriggerClaimAdapter.on_release`` hook advances ``next_fire_at``
-    (cron tick for ``scheduled``, null/disabled for ``delayed``), and the
-    lease is requeued to that next tick (:func:`_lease_after_the_fire`).
-
-    Every fire carries the tick it is for as ``scheduled_for`` (:func:`_clock_ticks`). A ``scheduled`` trigger fires the missed ticks its
-    ``catchup`` keeps (``none`` none, ``one`` the most recent, ``all`` each, at most 64, the oldest first), then the due tick once; a missed tick
-    is one from the trigger's ``next_fire_at`` up to the due tick (ticket 01a16ddb, rulings 3 and 4). A claim delivered again after a lost
-    release skips the ticks it already fired (:func:`_not_fired_yet`). A catch-up fire that raises is logged and the next one runs; the due
-    tick's own errors reach the outer except.
-
-    An early claim (its tick more than ``CLOCK_SKEW`` ahead of the worker's clock) fires nothing and hands the lease back untouched
-    (``entity_noop``: the release must not advance or disable a trigger that did not fire), requeued to its tick.
+    Every fire carries its tick as ``scheduled_for`` (:func:`_clock_ticks`); a claim delivered again after a lost
+    release skips the ticks already fired. A catch-up fire that raises is logged and the next runs; the due tick's
+    errors reach the outer except. An early claim fires nothing and hands the lease back untouched (``entity_noop``: the
+    release must not advance or disable a trigger that did not fire), requeued to its tick.
     """
     from primer.int.claim import ReleaseOutcome
     from primer.model.trigger import Trigger
@@ -194,7 +162,7 @@ async def run_engine_trigger(pool: "WorkerPool", engine_lease: "ClaimLease") -> 
                 engine_lease.entity_id, early_until.isoformat(),
             )
             return
-        # The release advances from it, even when an earlier delivery of this claim already fired it (W47).
+        # The release advances from it, even when an earlier delivery of this claim already fired it.
         due_tick = ticks[-1]
         ticks = _not_fired_yet(trigger, ticks)
         for position, tick in enumerate(ticks):
@@ -221,13 +189,9 @@ async def run_engine_trigger(pool: "WorkerPool", engine_lease: "ClaimLease") -> 
             )
             failed_deliveries += _failed_deliveries(current)
         if failed_deliveries or replay_errors:
-            # Honest claim-row bookkeeping only: TriggerClaimAdapter
-            # advances next_fire_at whatever the outcome, so this does
-            # not retry anything. The findable record of each failed
-            # delivery is the trigger.delivery_failed event plus the
-            # subscription's own last_fire_error (primer/trigger/
-            # dispatch.py); this just stops the release reporting a
-            # clean run over them.
+            # Claim-row bookkeeping only: TriggerClaimAdapter advances next_fire_at whatever the outcome, so this
+            # retries nothing. The record of a failed delivery is the trigger.delivery_failed event and the
+            # subscription's last_fire_error; this stops the release reporting a clean run over them.
             last_error = (
                 f"{failed_deliveries} subscription delivery(ies) failed, "
                 f"{replay_errors} catchup fire(s) raised"
@@ -256,23 +220,20 @@ async def run_engine_trigger(pool: "WorkerPool", engine_lease: "ClaimLease") -> 
             if not outcome.success:
                 hand_back = pool._hand_back_outcome(engine_lease)
                 if hand_back is not None:
-                    # This worker cut the fire itself (the drain timeout, or the staleness self-cancel):
-                    # the due tick did not complete. The failure release would advance the schedule and
-                    # drop the lease; the hand-back leaves the row untouched and the lease claimable, and
-                    # the next claim re-fires the unfired ticks (the fired ones are skipped by
-                    # _not_fired_yet), exactly as a crash leaves it (the H-2 hand-back kinds).
+                    # This worker cut the fire itself (drain timeout or staleness self-cancel), so the due tick did not
+                    # complete. The failure release would advance the schedule and drop the lease; the hand-back leaves
+                    # the row and lease claimable, and the next claim re-fires the unfired ticks (_not_fired_yet skips
+                    # the fired ones), as a crash leaves it.
                     outcome = hand_back
         await pool._release_lease(engine_lease, outcome)
 
 
 async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
-    """Handle a COLLECTION_SYNC claim: one scheduled sync of a git-backed collection (spec 3.2).
+    """Handle a COLLECTION_SYNC claim: one scheduled sync of a git-backed collection.
 
-    The claim is the single flight (the adapter's eligibility + the lease), so one worker runs each due sync. The sync
-    engine applies the repository tree to the collection's document tree. A sync that raises leaves the previous
-    documents in place (spec 3.2) and is released as a failure: the adapter's ``on_release`` re-arms ``next_fire_at``
-    one refresh period either way, so a broken collection is retried on its next tick, not looped. A claim that lands
-    on a deleted or source-less row drops its lease: there is nothing left to re-arm.
+    The claim is the single flight, so one worker runs each due sync. A sync that raises leaves the previous documents
+    in place and is released as a failure; ``on_release`` re-arms ``next_fire_at`` one period either way, so a broken
+    collection is retried on its next tick, not looped. A deleted or source-less row drops its lease.
     """
     from primer.bootstrap.seed import builtin_toolset_providers
     from primer.int.claim import ReleaseOutcome
@@ -299,9 +260,8 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
         pool._storage, tree,
         cache_root=default_cache_root(),
         secret_provider=pool._secret_provider,
-        # A wiki-layout source rebuilds the system collection the way the boot does
-        # (task 3.2 step B): the same callable the lifespan wires, from the pool's
-        # own registries.
+        # A wiki-layout source rebuilds the system collection the way the boot does: the callable the lifespan wires,
+        # from the pool's own registries.
         system_collection_rebuilder=make_wiki_rebuilder(
             pool._storage,
             await builtin_toolset_providers(pool._provider_registry)
@@ -312,8 +272,8 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
     )
     success = False
     try:
-        # Share the collection's in-process sync lock with the manual POST /sync door (brief ruling 2): a
-        # manual sync running in this process is not run over by the scheduled one (and vice versa).
+        # Share the collection's in-process sync lock with the manual POST /sync door, so a manual sync in this process
+        # and the scheduled one never run over each other.
         async with get_sync_lock(engine_lease.entity_id):
             await syncer.sync(engine_lease.entity_id)
         success = True
@@ -322,7 +282,7 @@ async def run_engine_collection_sync(pool: "WorkerPool", engine_lease: "ClaimLea
     await pool._release_lease(engine_lease, ReleaseOutcome(success=success, drop_lease=False))
 
 
-# ---- the TOOL_CALL executor (BPF wave 1; spec: A2 analysis section 6(a)) ---------
+# ---- the TOOL_CALL executor ---------
 
 # A bounded retry for the step-2 fenced patch: the only writer that can move the
 # row between the step-1 read and the patch is a STALE release from the previous
@@ -361,10 +321,9 @@ class _WorkspaceReadFileIO:
 
 
 def _tool_call_backoff_seconds(config, failures: int) -> float:
-    """The requeue delay after the failures-th failed attempt: base * 2 ** (n-1),
-    capped. The first failure waits one base interval; the cap is the config's
-    own max_backoff_seconds (D-A2-03's retry cap consumes the fields the config
-    already documented)."""
+    """The requeue delay after the failures-th failed attempt: base * 2 ** (n-1), capped at the config's
+    max_backoff_seconds; the first failure waits one base interval.
+    """
     delay = config.base_backoff_seconds * (2 ** (max(1, failures) - 1))
     return min(delay, config.max_backoff_seconds)
 
@@ -469,64 +428,12 @@ async def _logged_result(pool, workspace_id: str, task):
 
 
 async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -> None:
-    """Execute one claimed TOOL_CALL task: the claim-based tool-call executor.
+    """Execute one claimed TOOL_CALL task through the session's own tool surface, releasing via ``_release_lease``.
 
-    The C4 executor (A2 spec section 6(a), steps 1-8). The session's turn parked
-    on this batch (``tool_calls_as_claims_enabled``); this handler claims the
-    task, runs its one tool call through the session's own tool surface, and
-    releases the lease through :meth:`WorkerPool._release_lease` (never
-    ``engine.release`` directly, so the release is bounded and lease-return
-    marked like every other kind).
-
-    Steps, in order:
-
-    1. LIVENESS (before any execution): a missing row releases the lease only
-       (no entity write possible); an owning session that is gone, ENDED or
-       cancel-requested, or a live park that no longer references the task's id
-       (the orphan, D-A2-06) is a VOID: the row is failed terminally WITHOUT
-       running the tool (the lease drops, it is never QUEUED again). A GATED
-       row is left alone (entity-only hand-back; it waits for its reply).
-    2. MINT THE TOKEN AND CLAIM THE ROW: one fenced ``patch_if`` writes
-       ``state=running`` and the fresh claim token (the takeover overwrites the
-       dead previous holder's token by design and counts the unclean execution
-       on the row's ``attempts``); a refused patch (the row moved) re-reads and
-       branches on what it became.
-       A CALL ALREADY MADE: ``started_at`` is written only directly before the
-       tool is called, so a row claimed with it set lost its worker inside the
-       call or after it. If the log holds the call's TOOL_RESULT, the call
-       finished: the row ends with that result and nothing runs. Otherwise a
-       ``repeatable`` (read-only) one runs again; any other is answered as
-       unclear and never called again.
-    3. THE RETRY CAP (D-A2-03): a lease that has already failed
-       ``max_attempts`` times does not run the tool again: it goes terminal
-       FAILED carrying a SYNTHESIZED error result_state, so the resume
-       coordinator hands the model a tool_result for its tool_use instead of
-       the turn wedging on an unbounded requeue.
-    4. A JOB THAT WAITED: a row that still carries a gate goes to the resume of
-       that gate (:func:`primer.worker.job_gates.resume_job`); its call was
-       made, so it is never made again.
-    5. REHYDRATE THE CALL: the task row is ref-only; the durable
-       TOOL_CALL record the ``record_seq`` points at carries the name and
-       arguments (``read_tool_call_record`` fails loudly on any invariant
-       break, which terminates the task instead of requeueing a known-bad
-       row).
-    6. EXECUTE the call through the session's own executor build (the same
-       ``build_agent_executor`` the turn path uses, so the tool surface and the
-       approval gate are the turn's own), as the person the job was made for
-       (``run_as``). ``started_at`` is written first, fenced on the claim token;
-       a refused write means the call is not made. Success and a raised tool
-       both end DONE with a result (the error one is what a turn would show); a
-       gate (the approval/yield YieldToWorker) parks the TASK, not the session.
-       Only a failure BEFORE the call is requeued with the config's backoff.
-    7. Heartbeat and cancel ride the pool's generic loops (the pool's
-       ``_release_lease`` marks the scope lease-returned; a lost lease preempts
-       the execution). A cancelled execution re-raises: the row stays RUNNING
-       with its token and ``started_at``, and the next claim applies the rule of
-       step 2.
-    8. TRANSCRIPT: what an agent does inside the call is recorded as it is
-       inside a turn, and the TOOL_RESULT of a call that was made is written
-       before the release, while the row still holds the claim token. The resume
-       writes a record only for a call that has none, so each call has one.
+    ``started_at`` is written, fenced on the claim token, only directly before the tool is called. A row claimed with it
+    set lost its worker inside or after the call: a TOOL_RESULT in the log ends it with that result, a ``repeatable``
+    call runs again, any other is answered as unclear and never called again. The TOOL_RESULT is written before the
+    release, while the row still holds the token; the resume writes one only for a call that has none.
     """
     from primer.agent.loop import _PARK_STOPPED_REFUSAL
     from primer.claim.tool_call_lookup import (
@@ -625,13 +532,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
             await _fail_claimed_tool_call_task(pool, engine_lease, token, claimed_row, _INTERRUPTED_CALL_TEXT)
             return
 
-    # ---- 3. the retry cap (D-A2-03) ---------------------------------------------
-    # The cap counts UNCLEAN executions across holders: the lease's
-    # attempt_count (bumped by every release of it) and the row's attempts
-    # (bumped by every takeover of a crashed holder's RUNNING row - a crash
-    # the lease never sees, because reclaiming an expired lease starts at 0).
-    # GR-7: read the two together, so a tool whose execution kills its worker
-    # is failed at the cap instead of taken over and re-run for ever.
+    # ---- 3. the retry cap -------------------------------------------------------
+    # The cap counts UNCLEAN executions across holders: the lease's attempt_count plus the row's attempts (bumped by
+    # every takeover of a crashed holder's RUNNING row, which the lease never sees), so a tool whose execution kills its
+    # worker is failed at the cap instead of re-run for ever.
     if max(engine_lease.attempt_count, claimed_row.attempts) >= pool.config.max_attempts:
         # The cap: the tool has already failed max_attempts times; it does not
         # run again. Terminal FAILED WITH a synthesized result_state, so the
@@ -810,13 +714,9 @@ async def _void_tool_call_task(
 ) -> None:
     """The step-1 void: terminal FAILED WITHOUT running the tool, lease dropped.
 
-    The adapter's terminal branch fences on the claim token, so the void still
-    goes through the step-2 claim (mint + fenced RUNNING patch) first: the token
-    must be on the row before the terminal write can match its fence. A refused
-    claim (the row moved) branches on what it became instead of forcing a write.
-    No result_state is written: the owning session is gone, ended or parked
-    elsewhere, so the resume coordinator never reads this row; last_error is the
-    queryable summary (and what a stale reader is shown).
+    The adapter's terminal branch fences on the claim token, so the void first claims the row; a refused claim branches
+    on what the row became instead of forcing a write. No result_state is written: the resume coordinator never reads
+    this row.
     """
     from primer.int.claim import ReleaseOutcome
     from primer.model.tool_call_task import ToolCallTaskState
@@ -853,17 +753,10 @@ async def _claim_tool_call_row(
 ) -> "tuple[str | None, Any]":
     """Step 2: one fenced patch claiming the row under a freshly minted token.
 
-    Returns ``(token, the row as the patch wrote it)``; ``(None, None)`` when
-    the row moved under every attempt (a terminal or gated row the caller must
-    re-read and branch on).
-
-    The fence names the state band [queued, running] AND the read ``attempts``
-    value, so a concurrent increment (a stale failed release from the previous
-    holder landing between the read and the write) refuses the patch instead of
-    being lost - the read-then-write the row's own contract demands. The
-    takeover (the row was RUNNING: the previous holder died mid-run) counts the
-    unclean execution here, on the way into RUNNING, so every branch that
-    follows sees the advanced count.
+    Returns ``(token, the row as written)``, or ``(None, None)`` when the row moved under every attempt (the caller
+    re-reads and branches). The fence names the states [queued, running] AND the read ``attempts``, so a concurrent
+    increment refuses the patch instead of being lost. A takeover (the row was RUNNING) counts the unclean execution
+    here.
     """
     from pydantic_core import to_jsonable_python
     from primer.model.tool_call_task import ToolCallTaskState

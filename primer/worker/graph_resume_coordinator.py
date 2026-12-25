@@ -1,21 +1,8 @@
-"""Graph-session resume / repark coordinator for the worker pool.
+"""Graph-session resume / repark coordinator for the worker pool: drives a graph session parked at a human-interaction
+node to completion, or re-parks it on the remaining keys.
 
-Extracted verbatim from :mod:`primer.worker.pool` (no behaviour change). The
-graph-resume cluster drives a graph-bound session parked at a human-interaction
-node (ToolCall approval / ask_user / nested invoke_agent yield) back to
-completion or re-parks it on the remaining keys.
-
-Each function takes the :class:`~primer.worker.pool.WorkerPool` instance as
-``pool`` and reads / calls the same bound deps and sibling methods the original
-``WorkerPool`` methods did (``pool._storage``, ``pool._end_session``,
-``pool._build_graph_executor``, ``pool._build_invocation_services``, ...). The
-pool keeps thin delegating methods so call sites and test monkeypatches still
-resolve through the instance: when one routine calls another (e.g.
-``pool._graph_agent_tool_result``) it dispatches through the patchable instance
-method.
-
-Lazy imports inside each function preserve the original module's tiny import
-surface (the worker pool imported these dependencies inside the methods).
+The pool keeps thin delegating methods, and a routine that calls another goes through the patchable instance method.
+Imports stay lazy inside each function.
 """
 
 from __future__ import annotations
@@ -46,51 +33,12 @@ logger = logging.getLogger(__name__)
 async def write_approval_record_for_graph(
     pool: "WorkerPool", *, session, checkpoint: dict, tcid, payload, event_key: str | None = None, gate_id: str | None = None,
 ) -> None:
-    """Persist the resolved approval decision for a graph tool-call gate.
+    """Persist the resolved approval decision for a graph tool-call gate, through the shared ``resolve_pending_gate``.
 
-    Resolves the SPECIFIC pending entry ``tcid`` names via
-    :func:`primer.session.pending_gates.resolve_pending_gate` -- the same
-    shared helper the REST respond-time write (``tool_approval.py``'s
-    ``_publish_decision``) uses -- so the resume-time and respond-time
-    writes for the same gate can never disagree about which entry's
-    metadata a decision describes, and both now carry the gate's real
-    ``event_key`` into ``gate_event_key`` for idempotent dedup (01a068da).
-
-    This also picks up a real bugfix: an approval gate raised by a
-    ToolCall NODE (as opposed to an agent-node's own tool call) used to
-    resolve through ``pending_dispatch``, a denormalised channel-prompt
-    view that only ever carried ``original_call`` -- ``policy_id`` /
-    ``approval_type`` / ``gate_reason`` / ``approvers`` were silently
-    dropped from every such record. Resolving via ``pending_toolcalls``
-    (the raw checkpoint field the shared helper reads) carries the full
-    metadata tool_manager.py originally stamped.
-
-    ``event_key`` is the key the decision fired (C-033 round 2): two fan-out
-    siblings can share the raw ``tcid``, and the gate that was decided is the
-    one that waits on that key. It selects the gate when it names one; the raw
-    id decides only for a key-less drain or a key that names none.
-
-    ``gate_id`` is the gate the decision named (read from the RAW wake; security review of #724, round 3, B1-r2b). Two siblings can share the key, and without it the FIRST of them is the one
-    resolved: the record of a decision on the second sibling was written onto the first, which is still pending, and the first's own later decision then lost the ``gate_event_key`` unique-index race.
-    A decision that names NO gate and selects several gates on the key writes no record (round 4): it is not about the first of them.
-
-    A tcid that resolves to nothing (not an approval gate, or the legacy
-    single-event drain-all with no tcid) is skipped. Best-effort: a
-    missing entry or write failure is logged + swallowed
-    (``write_approval_record``'s own contract).
-
-    01a07be5 gate-review-2 finding 2: always passes
-    ``warn_on_decision_mismatch=True``, not just for a synthesised
-    timeout/cancel. The flip-winner (whichever publish actually advanced
-    this park) and the record-winner (whichever write_approval_record
-    call wins the gate_event_key race) are INDEPENDENT races -- a
-    respond-time writer can lose the flip but still win the record race
-    with a DIFFERENT decision than the one that actually resumed the
-    park. This resume-time write is the one place that knows the TRUE
-    resumed decision (``payload``, whatever actually flipped the row),
-    so it is always worth checking a losing ConflictError against: an
-    agreeing race (the overwhelming common case, one operator, one
-    decision) stays quiet at DEBUG either way.
+    ``event_key`` (the key the decision fired) and ``gate_id`` (from the RAW wake) pick the gate among fan-out siblings
+    sharing a raw ``tcid`` or a key; a decision naming no gate and matching several writes no record. A tcid resolving
+    to nothing is skipped; best effort. A decision that disagrees with the recorded one is always warned about, because
+    the flip race and the record race are independent and only this write knows what resumed.
     """
     from primer.agent.approval_record import (
         record_from_parked_blob,
@@ -105,8 +53,9 @@ async def write_approval_record_for_graph(
         {"graph_checkpoint": checkpoint}, tool_call_id=tcid, kind="_approval", event_key=event_key, gate_id=gate_id,
     )
     if gate_id is None and len(matches) > 1:
-        # A decision that named no gate (a timeout, a cancel, a rejection, a wake from before gates had ids) selected several gates on one key: any one record would be written onto a sibling the decision
-        # cannot be shown to be about, and that sibling's own later decision would lose the ``gate_event_key`` unique-index race to it (security review of #724, round 4, R3-B2 and R3-N1).
+        # A decision that named no gate (a timeout, cancel, rejection, or a wake from before gates had ids) selected
+        # several gates on one key: any one record would be written onto a sibling it cannot be shown to be about, and
+        # that sibling's own decision would lose the ``gate_event_key`` unique-index race to it.
         logger.warning(
             "write_approval_record_for_graph: a decision that names no gate selected %d pending gates on %r; no record is written onto one of them",
             len(matches), event_key or tcid,
@@ -128,8 +77,7 @@ async def write_approval_record_for_graph(
         session_id=session.id,
         workspace_id=session.workspace_id,
         requested_at=session.parked_at,
-        # Stamped by the respond route (P6); synthesized verdicts
-        # (timeout/cancel) carry none.
+        # Stamped by the respond route; synthesized verdicts (timeout/cancel) carry none.
         decided_by=(
             payload.get("decided_by") if isinstance(payload, dict) else None
         ),
@@ -146,13 +94,11 @@ async def write_approval_record_for_graph(
 
 
 async def _write_graph_end(pool: "WorkerPool", session, *, reason: str, executor=None) -> None:
-    """Append the graph's own end record (:mod:`primer.session.graph_end`) to the session's log, so the turn this resume finishes is a CLOSED window.
+    """Append the graph's own end record to the session's log, so the turn this resume finishes is a CLOSED window:
+    nothing else writes it for a run that parked.
 
-    A graph's stream ends with no terminal of its own and this path ends the session through the pool, which writes no record either; dispatch's clean completion writes the end of a run that
-    never parked, and a run that did park and is resumed here ends nowhere else. ``reason`` is the one the session is about to be ended with (``completed`` or ``failed``), and the record says
-    the same, unless ``executor`` is given and reports how the graph really ended (``last_done_reason``): then the record is the executor's truth (the row's reason for a drained resume is a
-    known, separate ticket: it ends ``completed`` whatever the graph's own ended reason was). Seeded from a FRESH row, like the sibling record writers above and below it (``fresh_session_row_and_last_seq``). Best-effort: a write that fails is logged and the session still
-    ends, as a lost record has never been allowed to keep one alive.
+    The record says ``reason`` (the one the session ends with) unless ``executor`` reports how the graph really ended.
+    Seeded from a FRESH row; best effort, a failed write is logged and the session still ends.
     """
     try:
         if getattr(pool, "_storage", None) is None:
@@ -195,25 +141,10 @@ def _wake_gate_id(raw_payload) -> str | None:
 
 
 async def resume_graph_engine(pool: "WorkerPool", session, parked):
-    """Resume a graph-bound session parked at a ToolCall approval.
+    """Resume a graph-bound session parked at a ToolCall approval; the outcome drops the lease with ENDED on the row.
 
-    Adapted from the (dead) _handle_graph_resume: always terminal (graph
-    sessions run to completion in one resume), so this returns a drop-lease
-    outcome with ENDED status written to the row.
-
-    01a0518b boundary d (graph third-list): a tool_wait batch can be
-    co-pending alongside the human gate this function exists to resume -
-    its own reply carries NO information about tool_wait readiness (an
-    approval/ask_user reply's tcid never matches a tool_wait batch's own
-    node-qualified wake key), so this independently re-checks EVERY
-    co-pending batch via :func:`resolve_ready_graph_tool_waits` on each
-    drain cycle rather than assuming none are ready. Covers "tools finish
-    before the gate is answered": the human gate is still what routes the
-    resume here (a tool_wait-only wake for a PURE park routes through
-    :func:`primer.worker.tool_wait_resume_coordinator.resume_graph_tool_wait`
-    instead - see that module's own kind-based dispatch), but a co-pending
-    batch that ALSO went terminal in the meantime must not be left
-    stranded until some LATER unrelated reply happens to drain it.
+    A co-pending tool_wait batch is re-checked on every drain cycle (:func:`resolve_ready_graph_tool_waits`): a human
+    reply says nothing about it, and a batch that finished meanwhile must not be stranded until a later reply.
     """
     from primer.model.tool_call_task import ToolCallTask
     from primer.session.pending_gates import park_gates
@@ -239,8 +170,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
         )
         return await end_graph(pool, session, reason="failed")
 
-    # A park that also waits for jobs: their replies go to them first. ``own`` is then the only keys the graph itself may
-    # be answered on, and with nothing for it and no finished batch the park is written again without running it.
+    # A park that also waits for jobs: their replies go to them first. ``own`` is then the only keys the graph itself
+    # may be answered on, and with nothing for it and no finished batch the park is written again without running it.
     raw_state = session.parked_state or {}
     own: set[str] | None = None
     if task_storage is not None and park_has_jobs(raw_state):
@@ -260,8 +191,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
     try:
         executor_or_driver = await pool._build_graph_executor(session, workspace)
     except RunRefused as refused:
-        # The creator can no longer run it (G6-6): a warning, not a fault, and the transcript and the row say why in fixed words before the
-        # graph ends failed (review of #853, N5).
+        # The creator can no longer run it: a warning, not a fault, and the transcript and row say why in fixed words
+        # before the graph ends failed.
         logger.warning("resume: graph session %s does not run: %s; ending failed", sid, refused)
         await _record_refused_run(pool, session, refused)
         return await end_graph(pool, session, reason="failed")
@@ -273,51 +204,20 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
         return await end_graph(pool, session, reason="failed")
     executor = getattr(executor_or_driver, "_executor", executor_or_driver)
 
-    # Replies to drain this cycle. A multi-event park accumulates every
-    # reply that arrived into ``resume_event_payloads`` (dispatch_key ->
-    # reply, see primer.session.yields._dispatch_key_for - 01a0518f: the
-    # dict key is node-qualified for a graph park so two fan-out siblings
-    # sharing a raw tool_call_id don't overwrite each other's reply); we
-    # drain them ALL so a concurrent second reply isn't lost. Every entry
-    # still carries its own full ``event_key`` verbatim regardless of the
-    # dict key's shape, so the bare tool_call_id downstream matching
-    # (graph_value_yield_toolcall etc., which key checkpoint entries by
-    # tool_call_id, not the compound dispatch key) is recovered from
-    # THAT, the same rsplit-last-segment extraction used everywhere else
-    # on this path - never from the dict key itself. Both paths hand a
-    # node the CLASSIFIED payload (a timeout or cancel marker becomes
-    # YieldTimeout / YieldCancelled). A single-event park uses the singular
-    # path (resumed_tcid from the fired key, or None for the legacy
-    # drain-all).
+    # Replies to drain this cycle: every entry of ``resume_event_payloads``, so a concurrent second reply isn't lost.
+    # The bare tool_call_id comes from each entry's own ``event_key``, never the dict key, which is node-qualified for a
+    # graph park. Both paths hand a node the CLASSIFIED payload; a single-event park uses the singular path.
     payloads_map = raw_state.get("resume_event_payloads")
     ck = parked.graph_checkpoint
     wake_only = False           # True when nothing a human decided arrived (only a tool_wait batch's wake): see below
     if payloads_map:
-        # 7a gate review (verdict item 4): a co-pending tool_wait batch's
-        # OWN wake rides in this SAME accumulation dict (multi-event
-        # parks don't distinguish "human reply" from "tool_wait wake" at
-        # the session-row level - durably_mark_session_resumable
-        # accumulates whichever key fired). Feeding a tool_wait entry's
-        # {"tool_wait_ready": True} payload through classify_approval_
-        # payload fails closed to "rejected" (no "decision" key), which
-        # installs _rejecting_dispatch on the SHARED executor for the
-        # REST of this loop - silently rejecting a genuinely approved
-        # co-pending gate processed on a LATER iteration. tool_wait
-        # batches are handled ENTIRELY by the readiness re-check inside
-        # the loop below (independent of which reply fired); they must
-        # never reach the approval-decision machinery at all. Recognized
-        # by the shared tool_wait_event_key helper's own shape - the
-        # "tool_wait:" prefix is reserved to it, never produced by any
-        # human-gate event_key.
+        # A tool_wait wake rides in the same dict as human replies. It must never reach the approval machinery: with no
+        # "decision" key it fails closed to "rejected", which would reject an approved co-pending gate on a later
+        # iteration. The readiness re-check below handles those batches; the "tool_wait:" prefix is reserved to their
+        # keys.
         #
-        # S2a: ONE reply per event_key. A park written by an older build
-        # holds a leaf under the RAW dispatch key; the durable flip now
-        # writes leaves under an encoded key (leaf_key_for, ticket
-        # 01a122cc-effa), so a resend or an echo of the same reply lands a second
-        # entry under the encoded spelling. Keep the entry whose dict key IS the raw spelling (only
-        # older code writes it, so it is the older entry). jsonb does not
-        # keep key insertion order, so the order of .values() says nothing
-        # about which entry is older.
+        # ONE reply per event_key: an older build's RAW dispatch key and today's encoded one (``leaf_key_for``) can both
+        # hold the same reply, so keep the raw spelling, which is the older entry (jsonb does not keep key order).
         from primer.session.yields import _dispatch_key_for
 
         kept: dict[str, dict] = {}
@@ -330,20 +230,17 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
                 event_key, session_id=sid,
             ):
                 kept[event_key] = entry
-        # Each kept payload is classified as the singular path classifies
-        # its one payload: a __yield_timeout__ / __yield_cancelled__ marker
-        # becomes YieldTimeout / YieldCancelled (elapsed from the park's
-        # parked_at), a real reply loses the internal control keys.
-        # ask_user's and the external tool's resume hooks recognise a marker
-        # only by isinstance: a raw marker dict would reach them as an
-        # operator reply with no response.
+        # Classify each kept payload as the singular path does: a marker becomes YieldTimeout / YieldCancelled, a real
+        # reply loses the internal control keys. Resume hooks recognise a marker only by ``isinstance``, so a raw dict
+        # would read as an operator reply.
         replies = [
             (
                 event_key.rsplit(":", 1)[-1] or None,
                 classify_marker_payload(
                     entry.get("payload") or {}, parked_at=session.parked_at,
                 ).payload,
-                # The FIRED key rides with the reply (C-033 round 2): the raw tool_call_id alone cannot say which of two fan-out siblings it answers.
+                # The FIRED key rides with the reply: the raw tool_call_id alone cannot say which of two fan-out
+                # siblings it answers.
                 event_key or None,
                 # ... and so does the GATE the decision named, read from the raw wake because classifying strips it: two siblings can share the key, and the approval of one is not the approval of the other.
                 _wake_gate_id(entry.get("payload")),
@@ -351,22 +248,10 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
             for event_key, entry in kept.items()
         ]
         if not replies:
-            # Every accumulated reply this cycle was a tool_wait wake -
-            # no human gate has been answered yet, but the co-pending
-            # tool_wait readiness re-check below still needs to run
-            # exactly once. ``wake_only`` makes this a genuine no-op on
-            # the human-gate side: no ToolCall or agent-yield entry is
-            # selected (a tcid None would legacy-drain-all and spuriously
-            # answer the STILL-unanswered gate, and a sentinel tcid is an
-            # id like any other: a pending gate whose raw id a provider
-            # chose to be the sentinel was selected by it and its inner
-            # call ran with no human decision, security review of #724,
-            # round 3, N5), and no reply machinery runs for it (no agent
-            # answer, no approval record). "approved" avoids
-            # classify_approval_payload's fail-closed-to-rejected default
-            # installing the rejecting override for no reason - mirrors
-            # resume_graph_tool_wait's own identical convention for its
-            # no-real-approval-here case.
+            # Every reply this cycle was a tool_wait wake, so no human gate is answered; the readiness re-check still
+            # runs once. ``wake_only`` selects no ToolCall or agent-yield entry: a tcid of None drains all, and a
+            # sentinel tcid can be a gate's own raw id, either of which would run a gated call with no decision.
+            # "approved" avoids the rejecting override.
             wake_only = True
             replies = [(None, {"decision": "approved"}, None, None)]
     else:
@@ -377,47 +262,29 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
         replies = [(resumed_tcid, resume_payload.payload, resume_event_key or None, _wake_gate_id(parked.resume_event_payload))]
 
     repark = None
-    # 01a0690a piece 3: per-node mint-seq high-water mark, seeded from the
-    # original park and advanced after each drain below -- threaded into
-    # any repark this loop produces so a chain of resumes never re-mints a
-    # colliding scoped id.
+    # Per-node mint-seq high-water mark, seeded from the original park and advanced after each drain below, threaded
+    # into any repark this loop produces so a chain of resumes never re-mints a scoped id.
     node_tool_call_seq = dict(getattr(parked, "node_tool_call_seq", None) or {})
     for tcid, payload, fired_key, gate_id in replies:
         # The gate the decision named rides to every consumer of this reply: the nested walk (a child graph's siblings), the approval record and the executor's own selection. It is passed on only
         # when there is one (a wake from before gates had ids names none), the way the fired key is.
         gate_kw = {"gate_id": gate_id} if gate_id is not None else {}
         if wake_only:
-            # nothing was decided: no nested walk, no agent answer, no approval record (N5)
+            # nothing was decided: no nested walk, no agent answer, no approval record
             nested = None
             agent_tool_result = None
         else:
-            # Unified nested-yield: when the parked agent-node yielded from
-            # INSIDE a nested invoke_agent invocation, its pending entry carries
-            # a continuation ``frames`` stack. Run the continuation walk to
-            # unwind the subagent chain into a single tool_result FIRST; deliver
-            # that as the node's agent_tool_result (Deliver), or re-park the
-            # graph session on the deeper new leaf if a frame re-yielded
-            # (Repark). The no-nested-frames path below is UNCHANGED.
+            # When the parked agent node yielded from INSIDE a nested invoke_agent, its entry carries ``frames``: unwind
+            # the subagent chain into one tool_result FIRST (Deliver), or re-park the graph on the deeper new leaf
+            # (Repark).
             nested = pool._graph_nested_agent_yield(ck, tcid, event_key=fired_key)
             if nested is not None:
                 cont = await pool._resume_graph_continuation(
                     session, parked, ck, nested, payload, workspace, executor, **gate_kw,
                 )
-                # 01a07be5 gate-review-2 finding 1: the leaf this nested
-                # entry unwinds can itself be an approval gate. write_
-                # approval_record_for_graph already resolves via checkpoint
-                # + tcid regardless of nesting -- pending_agent_yields'
-                # top-level tool_name/event_key/resume_metadata are always
-                # the LEAF's own values (frames/leaf are additive bookkeeping
-                # for the continuation walk, not a different identity), and
-                # the function no-ops internally for a non-"_approval" kind
-                # -- so this call is safe unconditionally. Before this fix,
-                # taking this branch skipped the write entirely: real
-                # decisions AND terminal synthesis for a nested approval gate
-                # left no audit record at all, silently. Written BEFORE the
-                # repark_outcome check: tcid's own decision is settled by
-                # payload regardless of whether the chain reparks deeper
-                # afterward on a DIFFERENT, unrelated gate.
+                # The nested leaf can itself be an approval gate, so write the record unconditionally (it no-ops for
+                # another kind), BEFORE the repark check: this ``tcid``'s decision is settled even if the chain reparks
+                # on a different gate.
                 await pool._write_approval_record_for_graph(
                     session=session, checkpoint=ck, tcid=tcid, payload=payload, event_key=fired_key, **gate_kw,
                 )
@@ -440,10 +307,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
                     await pool._write_approval_record_for_graph(
                         session=session, checkpoint=ck, tcid=tcid, payload=payload, event_key=fired_key, **gate_kw,
                     )
-            # 01a0690a piece 2: agent_tool_result is a synthesized delivery
-            # (ask_user answer / unwound nested continuation) with no
-            # StreamEvent of its own -- the only way it gets a durable display
-            # record is an explicit write here.
+            # agent_tool_result is a synthesized delivery (ask_user answer or unwound nested continuation) with no
+            # StreamEvent of its own: an explicit write here is its only durable display record.
             if agent_tool_result is not None:
                 await pool._persist_resume_tool_result_record_for_graph(
                     session=session, checkpoint=ck, tcid=tcid,
@@ -467,10 +332,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
                 agent_tool_result=agent_tool_result,
                 pool=pool,
                 session=session,
-                # 01a0690a piece 3: seed from wherever the LAST drain left
-                # off, not the original park -- a multi-event park's later
-                # replies resume through this same loop, and each drain's
-                # own mints must not collide with the ones before it.
+                # Seed from wherever the LAST drain left off, not the original park: later replies of a multi-event park
+                # resume through this loop, and each drain's mints must not collide with earlier ones.
                 node_tool_call_seq=node_tool_call_seq,
                 resolved_tool_wait=resolved_tool_wait,
             )
@@ -517,19 +380,15 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
 
 
 def graph_value_yield_toolcall(pool: "WorkerPool", checkpoint, tcid, event_key: str | None = None) -> bool:
-    """True when ``tcid`` is a pending tool_call node that suspended on a
-    value-yielding tool (e.g. ``ask_user``) rather than an approval gate.
-
-    Such a node's result is the operator's reply (fed back by the executor
-    via the tool's resume hook), so the worker must NOT write an approval
-    record for it nor classify the reply as an approve/reject decision.
+    """True when ``tcid`` is a pending tool_call node on a value-yielding tool (e.g. ``ask_user``): its result is the
+    operator's reply, so no approval record and no approve/reject classification.
     """
     from primer.graph._node_refs import _PendingToolCall, _is_value_yield_toolcall
     from primer.session.pending_gates import pending_entries
 
     matches = pending_entries(checkpoint, "pending_toolcalls", tool_call_id=tcid, event_key=event_key)
     if len(matches) > 1:
-        # 01a0518f: see write_approval_record_for_graph's comment above.
+        # See write_approval_record_for_graph's comment above.
         logger.warning(
             "graph_value_yield_toolcall: %d pending_toolcalls share "
             "tool_call_id=%r; resolving the first",
@@ -550,19 +409,12 @@ def graph_value_yield_toolcall(pool: "WorkerPool", checkpoint, tcid, event_key: 
 
 
 def graph_nested_agent_yield(pool: "WorkerPool", checkpoint, tcid, event_key: str | None = None):
-    """Return the parked agent-node entry for ``tcid`` IFF it carries a
-    nested continuation ``frames`` stack, else ``None``.
-
-    A non-empty ``frames`` marks a node that yielded from inside a nested
-    ``system__invoke_agent`` invocation; those resume through the
-    continuation walk (:meth:`_resume_graph_continuation`) rather than the
-    flat ask_user / approval path.
-    """
+    """Return the parked agent-node entry for ``tcid`` IFF it carries continuation ``frames``, else ``None``."""
     from primer.session.pending_gates import pending_entries
 
     matches = pending_entries(checkpoint, "pending_agent_yields", tool_call_id=tcid, event_key=event_key)
     if len(matches) > 1:
-        # 01a0518f: see write_approval_record_for_graph's comment above.
+        # See write_approval_record_for_graph's comment above.
         logger.warning(
             "graph_nested_agent_yield: %d pending_agent_yields share "
             "tool_call_id=%r; resolving the first",
@@ -577,22 +429,11 @@ def graph_nested_agent_yield(pool: "WorkerPool", checkpoint, tcid, event_key: st
 async def resume_graph_continuation(
     pool: "WorkerPool", session, parked, checkpoint, ay, payload, workspace, executor, gate_id: str | None = None,
 ):
-    """Run the continuation walk for a graph-node's nested invoke_agent yield.
+    """Run the continuation walk for a graph node's nested invoke_agent yield (``ay`` is its ``pending_agent_yields``
+    entry).
 
-    ``ay`` is the checkpoint's pending_agent_yield entry (with ``frames`` +
-    ``leaf``). Builds :class:`InvocationServices`, drives
-    :func:`resume_continuation` over the subagent chain, and returns a tiny
-    result carrying EITHER:
-
-    * ``agent_tool_result`` - a ``role="tool"`` Message wrapping the unwound
-      subagent result (keyed by the node's invoke_agent call id), to deliver
-      into the parked graph node as its ``agent_tool_result`` (Deliver), or
-    * ``repark_outcome`` - a ReleaseOutcome re-parking the GRAPH SESSION on
-      the deeper new leaf when a frame re-yielded (Repark). The graph itself
-      did NOT advance; only the nested subagent state changed.
-
-    ``gate_id`` is the gate the decision named, read from the RAW wake (``payload`` is the classified one): the chain can end in a child graph whose sibling
-    ToolCall gates share a key, and the child resumes only the entry of that gate (security review of #724, round 3, B1-r2a).
+    Returns either ``agent_tool_result`` (Deliver) or ``repark_outcome`` (Repark: the graph did NOT advance).
+    ``gate_id``, from the RAW wake, lets a child graph whose sibling gates share a key resume only that gate's entry.
     """
     from dataclasses import dataclass
     from primer.model.chat import Message
@@ -631,7 +472,9 @@ async def resume_graph_continuation(
 
 
 def _drained_reply_keys(session) -> frozenset[str]:
-    """The ``resume_event_payloads`` keys of the resume's claim-time row (``session``): read and drained, so never carried onto its re-park (GR-3)."""
+    """The ``resume_event_payloads`` keys of the resume's claim-time row (``session``): read and drained, so never
+    carried onto its re-park.
+    """
     return frozenset((getattr(session, "parked_state", None) or {}).get("resume_event_payloads") or {})
 
 
@@ -653,7 +496,8 @@ def _batch_wake_keys(session_id: str, graph_checkpoint: dict | None) -> list[str
 def _gate_park_keys(session_id: str, graph_checkpoint: dict | None, yielded_keys: list[str]) -> list[str]:
     """Every key a graph's gate re-park waits on: the yield's own, each gate of the checkpoint, each running tool batch.
 
-    A key the park does not list is refused, so whatever it names could never wake the graph again."""
+    A key the park does not list is refused, so whatever it names could never wake the graph again.
+    """
     from primer.session.pending_gates import park_gates
 
     gates = [gate["event_key"] for gate in park_gates({"graph_checkpoint": graph_checkpoint})]
@@ -662,13 +506,8 @@ def _gate_park_keys(session_id: str, graph_checkpoint: dict | None, yielded_keys
 
 
 def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, ay, outcome):
-    """Re-park a GRAPH SESSION whose node's nested subagent re-yielded.
-
-    The graph did not advance: only the nested subagent chain changed.
-    Persist the SAME ``graph_checkpoint`` with this node's pending entry's
-    ``frames`` / ``leaf`` replaced by the reconstructed stack + new deeper
-    leaf, and park on the new leaf's event key. Mirrors
-    :meth:`_repark_graph_outcome` for the ParkRequest / timeout shape.
+    """Re-park a GRAPH SESSION whose node's nested subagent re-yielded: the SAME ``graph_checkpoint`` with this entry's
+    ``frames`` and ``leaf`` replaced, parked on the new leaf's event key.
     """
     from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
@@ -689,13 +528,11 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
         started_at=now,
         tool_call_id=outcome.tool_call_id or parked.tool_call_id,
         graph_checkpoint=new_ck,
-        # 01a0690a: the continuation walk mints no new tool-call events
-        # (it operates purely on the frames/leaf stack) -- nothing to
-        # seed with, so carry the original park's snapshot forward
-        # unchanged, same doctrine as 0b4e8bfc's repark_continuation.
+        # The continuation walk mints no new tool-call events (it works only on the frames and leaf stack), so carry the
+        # original park's snapshot forward unchanged, as repark_continuation does.
         node_tool_call_seq=getattr(parked, "node_tool_call_seq", None),
-        # A graph park carries none (its continuation runs through the graph executor, not a workspace
-        # soft turn), but the re-park mirrors the original blob's field (review P1).
+        # A graph park carries none (its continuation runs through the graph executor, not a workspace soft turn), but
+        # the re-park mirrors the original blob's field.
         soft_state=getattr(parked, "soft_state", None),
     )
     return ReleaseOutcome(
@@ -715,28 +552,19 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
 async def graph_agent_tool_result(
     pool: "WorkerPool", checkpoint, tcid, payload, *, session_id: str, event_key: str | None = None,
 ):
-    """Build the tool_result Message an agent-node yield continues from
-    (e.g. the ask_user answer). Returns None for tool_call approvals /
-    agent-node approvals or when the fired tcid is not a hook-backed agent
-    yield. A tool_call node's approval takes the bypass/verdict path; an agent
-    node's own approval gate is answered by the executor itself
-    (``_resume_agent_node``, from the decision it is handed): the approved call
-    must run with the resumed node's manager, which only the executor builds.
+    """Build the tool_result Message an agent-node yield continues from (e.g. an ask_user answer), ``None`` for
+    approvals or a tcid that is no hook-backed agent yield.
 
-    The hook gets the same :class:`ResumeContext` the agent-session path
-    builds (session_resume_coordinator.py): every registered hook takes
-    three arguments, and a two-argument call raised a TypeError that the
-    handler below turned into a "resume failed" result, losing every
-    plain agent-node ask_user answer and external-tool reply.
-    ``session_id`` is always the session being resumed: the engine resume
-    passes ``session.id`` and the GraphFrame leaf path reaches here through
-    the closure ``build_invocation_services`` binds to its session."""
+    An agent node's approval is answered by the executor, because the call must run with the node's manager. The hook
+    gets the same :class:`ResumeContext` as the agent-session path (every hook takes three arguments), with the session
+    being resumed.
+    """
     from primer.model.chat import Message, ToolResultPart
     from primer.session.pending_gates import pending_entries
 
     matches = pending_entries(checkpoint, "pending_agent_yields", tool_call_id=tcid, event_key=event_key)
     if len(matches) > 1:
-        # 01a0518f: see write_approval_record_for_graph's comment above.
+        # See write_approval_record_for_graph's comment above.
         logger.warning(
             "graph_agent_tool_result: %d pending_agent_yields share "
             "tool_call_id=%r; resolving the first",
@@ -773,44 +601,13 @@ async def graph_agent_tool_result(
 async def persist_resume_tool_result_record_for_graph(
     pool: "WorkerPool", *, session, checkpoint, tcid, agent_tool_result, event_key: str | None = None,
 ) -> None:
-    """Write the modern TOOL_RESULT counterpart for a resumed graph yield.
+    """Write the TOOL_RESULT record for a resumed graph agent yield: the Message fed into the node's history has no
+    StreamEvent, so the drain tap never sees it. Node-tagged, with the entry's ``scoped_tool_call_id`` (else the raw
+    tcid).
 
-    01a0690a piece 2/3. ``agent_tool_result`` (built by
-    :func:`graph_agent_tool_result` or the nested-continuation walk) is a
-    pure in-memory ``Message`` fed into the resumed node's LLM history for
-    continuation -- it has no corresponding StreamEvent, so no amount of
-    tapping the resume drain (piece 3) ever catches it. Mirrors
-    ``session_resume_coordinator._persist_resume_tool_result_record``
-    (0b4e8bfc / 01a068ea-dc95) for the agent path, node-tagged since graph
-    records carry a ``node_id`` the agent path has none of. ``call_id`` uses
-    the matched pending entry's ``scoped_tool_call_id`` (piece 1's stash),
-    falling back to the raw ``tcid`` for a checkpoint written before that
-    field existed.
-
-    A tool_call NODE's resume (approval, or ask_user answered via a
-    _PendingToolCall, not a _PendingAgentYield) has no gap this function
-    fills: the drain's own events carry its answer. The node wrote its
-    ToolCallStart/End before it parked (live, through the dispatch tap), and
-    the resume drain yields the _ExecutorToolResult for that row
-    (primer.graph.base's resume loop, under the entry's row_call_id), which
-    the resume-drain tap translates with the scoped id seeded from the
-    checkpoint (primer.worker.graph_resume) -- that's why this only searches
-    pending_agent_yields.
-
-    Best-effort, same doctrine as the agent-path sibling: a write failure
-    here must not fail an otherwise-successful resume.
-
-    7a gate review (verdict R2-3): seeds the writer from a FRESH storage
-    read of ``last_seq`` via the shared ``fresh_session_row_and_last_seq``
-    helper, never the ``session`` object threaded down the call chain -
-    this function runs in the SAME resume chain as ``resume_graph_from_
-    checkpoint``'s own resume-drain tap (``_ResumeDrainTap``), which may
-    already have advanced ``last_seq`` in storage by the time this runs.
-    A stale seed produces a seq collision or gap; a stale ``model_copy``
-    base would additionally roll back whatever OTHER fields the drain
-    already wrote. This is the exact hazard item C fixed one call site
-    over (``persist_resume_tool_result_records``) - this sibling missed
-    it originally, which is why the helper is now shared.
+    A tool_call NODE's resume needs none: the drain's own events carry its answer. Best effort. Seeded from a FRESH row
+    (``fresh_session_row_and_last_seq``), or the seqs collide with the drain tap's and a stale base rolls its writes
+    back.
     """
     if pool._storage is None or agent_tool_result is None:
         return
@@ -859,9 +656,9 @@ async def persist_resume_tool_result_record_for_graph(
             created_at=datetime.now(timezone.utc),
         ))
         await writer.flush()
-        # ONE field-scoped write: advance last_seq only (GR-5). The whole-row update from the
-        # pre-append read wrote back whatever a concurrent writer committed during the append
-        # (a Cancel, a steer) to its old value, and regressed last_seq below the steer's seq.
+        # ONE field-scoped write: advance last_seq only. A whole-row update from the pre-append read wrote back whatever
+        # a concurrent writer committed during the append (a Cancel, a steer) and regressed last_seq below the steer's
+        # seq.
         await advance_last_seq(pool._storage.get_storage(WorkspaceSession), session.id, new_seq)
         if pool._event_bus is not None:
             try:
@@ -884,17 +681,8 @@ async def persist_resume_tool_result_record_for_graph(
 def repark_graph_outcome(
     pool: "WorkerPool", session, repark, *, node_tool_call_seq=None,
 ):
-    """Build a ReleaseOutcome that re-parks a graph session on the
-    remaining pending set after one reply / tool_wait batch was resumed.
-
-    ``repark`` is whatever :func:`primer.worker.graph_resume.
-    resume_graph_from_checkpoint` caught: a ``YieldToWorker`` (a
-    co-pending human gate remains - the classic shape) or a
-    ``ToolWaitPark`` (01a0518b boundary d - only tool_wait batches remain,
-    no human gate). Dispatches on type since the two exceptions carry
-    unrelated field shapes (``.yielded``/``.tool_call_id`` vs
-    ``.outstanding_task_ids``/``.notifying_results``) - see each helper's
-    own docstring.
+    """Re-park a graph session on what remains after a reply or batch was resumed, by the type of ``repark``:
+    YieldToWorker (a human gate remains) or ToolWaitPark (only tool_wait batches remain).
     """
     from primer.model.yield_ import ToolWaitPark
 
@@ -908,13 +696,8 @@ def repark_graph_outcome(
 
 
 def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
-    """Build a ReleaseOutcome that re-parks a graph session on the
-    remaining human-interaction keys after one reply was resumed.
-
-    ``node_tool_call_seq`` (01a0690a piece 3): the resume drain's own
-    per-node mint-seq snapshot -- carried into the new park so a further
-    resume of THIS repark seeds past whatever THIS drain just minted,
-    instead of the stale pre-park snapshot the checkpoint started with.
+    """Re-park a graph session on the remaining human-interaction keys; ``node_tool_call_seq`` (the drain's mint-seq
+    snapshot) goes into the new park, so a further resume seeds past what this drain minted.
     """
     from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
@@ -931,7 +714,7 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
         tool_call_id=repark.tool_call_id,
         graph_checkpoint=repark.graph_checkpoint,
         node_tool_call_seq=node_tool_call_seq or None,
-        # A graph park carries none (review P1): the re-park mirrors the original blob's field.
+        # A graph park carries none: the re-park mirrors the original blob's field.
         soft_state=getattr(repark, "soft_state", None),
     )
     return ReleaseOutcome(
@@ -949,28 +732,11 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
 
 
 def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None):
-    """Build a ReleaseOutcome that re-parks a graph session on the
-    remaining tool_wait batch(es) after a co-pending human gate resumed
-    and left ``_pending_tool_waits`` non-empty (01a0518b boundary d).
+    """Re-park a graph session on the remaining tool_wait batches after a co-pending human gate resumed.
 
-    Itself a pure re-write, no row creation: any batch NEW to this
-    repark (a resumed node's own continuation dispatching a further
-    claims round - 7a gate review verdict R2-1) already had its
-    ``ToolCallTask`` rows + claim-engine upserts materialized upstream,
-    inside :func:`primer.worker.graph_resume.resume_graph_from_checkpoint`
-    (the SAME shared ``materialize_pending_tool_wait_rows`` helper
-    dispatch.py's own park catches use), before this function ever
-    runs. A batch already carried over from an EARLIER park was
-    materialized then, by dispatch.py's classic ``except YieldToWorker``
-    branch. This just recomputes each
-    batch's wake key (a pure function of the batch's ids - see
-    ``tool_wait_event_key``) and writes a fresh ``ParkRequest`` pointing
-    at the same already-claimable rows. Raises ``TurnInvariantError`` when
-    there are pending batches and none of them has a parseable id (the
-    resume coordinators end the session failed). ``node_tool_call_seq`` is threaded through unchanged for the
-    same reason ``_repark_graph_yield_outcome`` does - a FURTHER resume
-    of this repark (a node's own next dispatch round) must not re-mint a
-    colliding scoped id.
+    A pure re-write: new batches got their rows and leases in ``resume_graph_from_checkpoint``, older ones at their own
+    park. Raises ``TurnInvariantError`` when batches are pending and none has a parseable id. ``node_tool_call_seq`` is
+    carried so a further resume mints no colliding id.
     """
     from primer.int.claim import ParkRequest, ReleaseOutcome
     from primer.model.tool_call_task import tool_call_task_id
@@ -1006,8 +772,8 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
         started_at=now,
         graph_checkpoint=graph_checkpoint,
         node_tool_call_seq=node_tool_call_seq or None,
-        # No soft_state: a graph node's own queued edits ride its pending_tool_waits entry, and a graph
-        # executor has no session-level ones to carry.
+        # No soft_state: a graph node's own queued edits ride its pending_tool_waits entry, and a graph executor has no
+        # session-level ones to carry.
     )
     return ReleaseOutcome(
         success=True,

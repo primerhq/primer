@@ -1,16 +1,7 @@
-"""Executor / invocation-services builders for the worker pool.
+"""Executor and invocation-services builders for the worker pool.
 
-Extracted verbatim from :mod:`primer.worker.pool` (no behaviour change). Each
-function takes the :class:`~primer.worker.pool.WorkerPool` instance as ``pool``
-and reads the same bound deps (``pool._storage`` / ``pool._provider_registry``
-/ ``pool._approval_resolver`` / ...) the original methods did. The pool keeps
-thin delegating methods (``WorkerPool._build_executor`` etc.) so call sites and
-test monkeypatches continue to resolve through the instance - when one builder
-calls another it goes through ``pool._build_X`` so patching ``pool._build_X``
-still takes effect.
-
-The per-kind executor / LLM / toolset imports stay lazy inside each function so
-importing this module (and ``pool``) does not pull the executor + LLM
+The pool keeps thin delegating methods, and a builder that calls another goes through ``pool._build_X``, so test
+monkeypatches still take effect. Per-kind imports stay lazy so importing ``pool`` does not pull the executor and LLM
 dependency tree at startup.
 """
 
@@ -50,12 +41,11 @@ def _pool_event_recorder(pool):
 
 
 def session_run_principal(session) -> PrincipalRef:
-    """The principal a turn of ``session`` runs as: its ``turn_person`` (the person whose input started the turn, access-control spec §13
-    Q1), else its ``initiated_by``, else an unattributed (ordinary) user.
+    """The principal a turn of ``session`` runs as: its ``turn_person`` (whose input started the turn), else its
+    ``initiated_by``, else an unattributed (ordinary) user.
 
-    Never the system principal, which clears every role floor (security review A-20): a row saved before attribution landed names no
-    initiator, and a user can reach it. A run is NOT ranked by this alone:
-    :func:`resolve_run_principal` re-reads the person's role now (lead ruling 2 of the G7 fixes, G6-6).
+    Never the system principal, which clears every role floor: a row saved before attribution names no initiator and a
+    user can reach it. The person's role is re-read by :func:`resolve_run_principal`.
     """
     return getattr(session, "turn_person", None) or getattr(session, "initiated_by", None) or PrincipalRef.unattributed()
 
@@ -66,18 +56,12 @@ def _is_unattributed(ref: PrincipalRef) -> bool:
 
 
 async def resolve_run_principal(storage_provider, session) -> PrincipalRef:
-    """The principal a run of ``session`` executes as NOW: the recorded one, with the role its creator holds today, capped by the recorded role.
+    """The principal a run of ``session`` executes as NOW: the recorded one, with the role its creator holds today,
+    capped by the recorded role. The single place a run's rank is computed, once per build, so a demotion applies from
+    the next turn or resume and a promotion never raises an older session.
 
-    The single place a run's rank is computed (lead ruling 2 of the G7 fixes, G6-6): every turn (``build_agent_executor``,
-    ``build_graph_executor``) and every resume (they build their executor here too, and ``build_invocation_services`` ranks a resumed subagent
-    through this function) asks it, once per build. A demoted admin's session therefore runs at ``user`` from its next turn, an approval granted
-    after the demotion re-runs the tool at ``user``, and a later promotion never raises a session created before it (the cap). The rule is the
-    trigger owners' (:func:`primer.trigger.owner.resolve_current_role`): a ``user`` creator by its user row, an ``api_token`` one through its token.
-
-    A creator that cannot be resolved (a deleted or disabled user, a revoked or expired token) raises :class:`RunRefused`: the run does not run.
-    Kept as recorded: the ``system`` principal, a legacy ``trigger``-typed principal (rows saved before owners were recorded; it already ranks
-    ``user``), the unattributed stand-in (it names nobody, and ranks ``user``), and every principal when there is no storage to ask (a pool built
-    without one, in tests).
+    A creator that cannot be resolved (deleted, disabled, revoked or expired) raises :class:`RunRefused`. Kept as
+    recorded: ``system``, ``trigger``, the unattributed stand-in, and every principal when there is no storage to ask.
     """
     ref = session_run_principal(session)
     if storage_provider is None or ref.type in ("system", "trigger") or _is_unattributed(ref):
@@ -98,11 +82,12 @@ async def resolve_run_principal(storage_provider, session) -> PrincipalRef:
 
 
 async def refuse_run_without_workspace_access(storage_provider, session, principal: PrincipalRef) -> None:
-    """Raise :class:`WorkspaceAccessRevoked` unless ``principal`` (the turn's person) still holds full on the session's workspace.
+    """Raise :class:`WorkspaceAccessRevoked` unless ``principal`` (the turn's person) still holds full on the session's
+    workspace.
 
-    Access-control P2: a revoked grant stops the next turn and every resume, wherever it was queued or parked. Asked once per build, beside
-    the bound agent's or graph's read check and with its fallbacks: a pool with no storage (tests only) asks nothing, admins and the system
-    principal pass, and a workspace row that is gone asks nothing (no row, nothing to protect: the registry serves no such workspace).
+    A revoked grant stops the next turn and every resume, wherever it was queued or parked. Asked once per build, with
+    the read check's fallbacks: a pool with no storage (tests only) asks nothing, admins and the system principal pass,
+    and a workspace row that is gone asks nothing (the registry serves no such workspace).
     """
     if storage_provider is None:
         return
@@ -128,13 +113,8 @@ if TYPE_CHECKING:
 
 
 def _external_defs_for(session_row, agent) -> "list | None":
-    """Parse the row's stored external tool defs, gated by the agent flag.
-
-    ``agent`` is the snapshot-first resolved Agent the builder already
-    holds, so the gate matches the API-side registration gate. Returning
-    None when the flag is off is defense in depth: the API already
-    rejected registration, so a populated row with the flag off can only
-    mean the agent definition changed mid-session.
+    """Parse the row's stored external tool defs, ``None`` when the agent flag is off: the API already rejected
+    registration, so a populated row with the flag off can only mean the agent definition changed mid-session.
     """
     raw = getattr(session_row, "external_tools", None)
     if not raw:
@@ -147,12 +127,10 @@ def _external_defs_for(session_row, agent) -> "list | None":
 
 
 async def client_tools_attached(pool: "WorkerPool", session_row) -> bool:
-    """Does THIS turn carry the client toolset (S3 spec section 4)?
+    """Does THIS turn carry the client toolset?
 
-    Decided ONCE per turn. A parked row already carries the decision its
-    turn started with, so a resume reuses it verbatim: without that, a
-    park outliving the 30s attachment TTL would silently drop the toolset
-    mid-turn and the resumed prompt would disagree with the parked one.
+    Decided ONCE per turn. A parked row already carries its turn's decision, which a resume reuses: otherwise a park
+    outliving the 30s attachment TTL would drop the toolset mid-turn and the resumed prompt would disagree.
     """
     blob = session_row.parked_state or {}
     if "client_tools_attached" in blob:
@@ -178,13 +156,8 @@ async def client_toolset_for(pool: "WorkerPool", session_row) -> dict:
 
 
 async def _resolve_default_artifact_storage(pool: "WorkerPool"):
-    """The deployment's default ArtifactStorage, or ``None``.
-
-    ``pool._artifact_storage_registry`` is optional (unset in some
-    pool test configurations, same tolerance as ``pool._storage`` /
-    ``pool._channel_dispatcher`` elsewhere in this module) -- None
-    here means the turn's prompt is built without hydration, an
-    explicit no-op (see ``hydrate_prompt_parts``), not a hard failure.
+    """The deployment's default ArtifactStorage, or ``None``: the registry is optional, and ``None`` builds the turn's
+    prompt without hydration, not a failure.
     """
     if pool._artifact_storage_registry is None:
         return None
@@ -201,10 +174,9 @@ async def _resolve_default_artifact_storage(pool: "WorkerPool"):
 async def _workspace_is_prime(storage: Any, workspace_id: str | None) -> bool:
     """Whether the given workspace is the install's default, from ``SystemState.default_workspace_id``.
 
-    Feeds ``ExecutionContext.workspace_is_prime``: the Primer agent's manager prompt part
-    (spec 5) renders only on runs in the prime workspace. Takes the storage provider directly
-    (the worker sites pass ``pool._storage``; the subagent builder passes its provider), so
-    every build site computes the flag through this one helper."""
+    Feeds ``ExecutionContext.workspace_is_prime``: the Primer agent's manager prompt part renders only on runs in the
+    prime workspace. Takes the storage provider directly, so every build site computes the flag through this one helper.
+    """
     if storage is None or not workspace_id:
         return False
     state = await storage.get_system_state()
@@ -212,18 +184,7 @@ async def _workspace_is_prime(storage: Any, workspace_id: str | None) -> bool:
 
 
 async def build_executor(pool: "WorkerPool", session: WorkspaceSession, workspace):
-    """Construct an executor for ``session`` against ``workspace``.
-
-    Dispatches on ``session.binding.kind``:
-
-    * ``'agent'``  -> :class:`WorkspaceAgentExecutor` driving the
-      on-disk :class:`AgentSession` allocated at create time.
-    * ``'graph'``  -> :class:`WorkspaceGraphExecutor` (deferred -
-      see :meth:`_build_graph_executor`).
-
-    Imports happen lazily inside the per-kind branch so this module
-    doesn't pull executor + LLM dependencies at startup.
-    """
+    """Construct an executor for ``session`` against ``workspace``, dispatching on ``session.binding.kind``."""
     if session.binding.kind == "agent":
         return await pool._build_agent_executor(session, workspace)
     if session.binding.kind == "graph":
@@ -236,13 +197,8 @@ async def build_executor(pool: "WorkerPool", session: WorkspaceSession, workspac
 async def build_session_executor(pool: "WorkerPool", session: WorkspaceSession):
     """Callable passed as ``SessionDispatchDeps.build_executor``.
 
-    Resolves the workspace for ``session.workspace_id`` then delegates
-    to :meth:`_build_executor`. The dispatch path consumes the
-    executor's streaming ``invoke()`` via ``async for``, so we
-    unwrap the legacy ``_TurnDriver``/``_GraphTurnDriver`` shim
-    (which exposes ``invoke`` as a non-iterable coroutine for the
-    old ``_run_one_turn`` path) and return the underlying streaming
-    executor.
+    The dispatch path iterates ``invoke()`` with ``async for``, so the turn-driver shim is unwrapped and the streaming
+    executor is returned.
     """
     workspace = await pool._load_workspace_for_persist(session.workspace_id)
     wrapped = await pool._build_executor(session, workspace)
@@ -258,16 +214,12 @@ def build_graph_invocation_services(
     graph_session_id: str,
     initiated_by: "PrincipalRef | None" = None,
 ):
-    """Build the GraphInvocationServices bundle for invoke_graph, or None
-    when this workspace can't host a child graph executor (no state_repo /
-    no holder session). Mirrors the per-node resolvers in
-    _build_graph_executor so an invoked graph nests under the session's
-    state with full parity (routers, approvals, subgraphs).
+    """Build the GraphInvocationServices bundle for invoke_graph, or ``None`` when this workspace can't host a child
+    graph executor (no state_repo or holder session).
 
-    ``initiated_by`` is the enclosing (durable) session's attribution —
-    threaded onto the child graph's ``ToolExecutionManager`` so a nested
-    ``create_workspace_session`` call inherits the run's identity rather
-    than falling back to the system principal."""
+    ``initiated_by`` is the durable session's attribution, threaded onto the child graph so a nested
+    ``create_workspace_session`` inherits the run's identity instead of the system principal.
+    """
     from primer.agent.tool_manager import ToolExecutionManager
     from primer.graph.invoke_graph import GraphInvocationServices
     from primer.graph.workspace_executor import WorkspaceGraphExecutor
@@ -385,11 +337,7 @@ async def _prepare_agent_tool_manager_context(
     *,
     agent,
 ) -> _AgentToolManagerContext:
-    """Resolve the authorized context without constructing a manager.
-
-    It resolves the current acting principal, workspace and bound-agent access,
-    the agent's tool providers and its workspace slot. Manager construction stays
-    separate so the executor preserves its historical LLM and
+    """Resolve the authorized context without constructing a manager, so the executor keeps its LLM and
     graph-materialisation order.
     """
     from primer.model.agent import Agent
@@ -484,16 +432,8 @@ def _construct_agent_tool_manager(
 async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, workspace):
     """Build a turn-driver around :class:`WorkspaceAgentExecutor`.
 
-    Resolves the agent definition (snapshot first, falls back to
-    storage), the LLM via the provider registry, every toolset the
-    agent registered, and the on-disk :class:`AgentSession` slot
-    the API allocated at create time (id = ``session.id``).
-
-    Returns a small adapter (not the executor itself) that exposes
-    an awaitable ``invoke(messages)`` and a ``last_done_reason``
-    attribute. The adapter consumes the executor's async-generator
-    ``invoke`` to completion so the worker can await it as a single
-    coroutine rather than iterating the stream directly.
+    The agent definition is the snapshot first, then storage; the :class:`AgentSession` slot has id ``session.id``. The
+    adapter drains ``invoke`` so the worker can await it as one coroutine, and exposes ``last_done_reason``.
     """
     from primer.agent.workspace_executor import WorkspaceAgentExecutor
     from primer.session.autonomy import session_is_autonomous
@@ -518,8 +458,8 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     )
     initiated_by = manager_context.initiated_by
     agent_session = manager_context.agent_session
-    # The profile the turn runs on (the session's override, else the agent's), used as the turn's person: it and the LLM providers behind it
-    # must be usable by them, else the turn is refused (ProfileUnusable, access-control P4 Task 4).
+    # The profile the turn runs on (the session's override, else the agent's) is used as the turn's person: it and the
+    # LLM providers behind it must be usable by them, else the turn is refused (ProfileUnusable).
     llm, llm_model = await resolve_llm_and_model(
         pool, agent, getattr(binding, "profile_id", None), person=person_from_ref(initiated_by),
     )
@@ -559,7 +499,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # The row's interactive-vs-autonomous signal for this turn: the loop's
         # turn-continuation gate applies to self-driving turns only.
         autonomous=session_is_autonomous(session),
-        # The prime-workspace flag the Primer agent's manager prompt part renders on (spec 5).
+        # The prime-workspace flag the Primer agent's manager prompt part renders on.
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )
     return _TurnDriver(executor)
@@ -570,7 +510,8 @@ async def build_job_executor(
 ) -> "tuple[Any, str | None]":
     """What ``task``'s call runs with (an object holding ``_tool_manager``) and, for a graph node's job, that node's id.
 
-    The node is the one the job's id names; its manager, person and access checks are those of the node's own run."""
+    The node is the one the job's id names; its manager, person and access checks are those of the node's own run.
+    """
     if not isinstance(session.binding, GraphSessionBinding):
         executor = await pool._build_agent_executor(session, workspace)
         return getattr(executor, "_executor", executor), None
@@ -582,30 +523,9 @@ async def build_job_executor(
 async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, workspace):
     """Build a turn-driver around :class:`WorkspaceGraphExecutor`.
 
-    Resolves the graph (snapshot first, falls back to storage),
-    the per-node agent + LLM + toolset resolvers (which mirror the
-    agent path), the workspace's git-backed state repo (required -
-    only :class:`primer.workspace.local.LocalWorkspace` exposes
-    one today; sandbox/container/k8s backends will need StateRepo
-    parity before they can host graph dispatch), and an optional
-    :class:`RouterRegistry` stashed on app.state at startup.
-
-    Unlike the agent path, the graph executor runs the WHOLE
-    graph in one ``invoke()`` call. The returned :class:`_GraphTurnDriver`
-    always reports ``last_done_reason = "graph_ended"`` so the
-    post-turn status mapper transitions the session straight to
-    ``ENDED`` - no re-enqueue.
-
-    Phase 2 scope:
-        - graph_resolver wired - subgraph nodes resolve from storage
-        - router_registry wired from app.state (None if no
-          callable routers registered -> callable-router edges raise)
-        - workspace_session wired from the graph-holder slot
-          allocated by POST /workspaces/{id}/sessions; agents in
-          the graph receive composite system prompt augmentation
-          + workspace tools per-node. Falls back to None for
-          legacy graph-bound sessions created before the holder
-          allocation landed.
+    The graph is the snapshot first, then storage. The workspace's git-backed state repo is required (only the local
+    workspace has one). The whole graph runs in one ``invoke()``, so the session goes straight to ``ENDED``. A
+    graph-bound session made before the holder slot existed has no ``workspace_session``.
     """
     from primer.agent.tool_manager import ToolExecutionManager
     from primer.graph.workspace_executor import WorkspaceGraphExecutor
@@ -649,7 +569,7 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     async def agent_resolver(agent_id: str):
         agent_storage = pool._storage.get_storage(Agent)
         row = await agent_storage.get(agent_id)
-        # A node's agent is run by the run's person: unreadable answers like missing (spec 6.3).
+        # A node's agent is run by the run's person: unreadable answers like missing.
         if row is None or level_of(person_from_ref(initiated_by), row.access) is None:
             raise NotFoundError(
                 f"Agent {agent_id!r} referenced by graph "
@@ -657,19 +577,18 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
             )
         return row
 
-    # The binding's profile_id is this run's model profile for every agent node that names none; a node's own profile_id still wins (the node
-    # passes it as ``profile_id``). A ``graph`` node's child shares this resolver (``_build_sub_executor``), so its nodes take it too. The agent
-    # rows are unchanged and other sessions are unaffected (lead ruling 2 of ticket 01a16d48).
+    # The binding's profile_id is this run's model profile for every agent node that names none; a node's own profile_id
+    # still wins (the node passes it as ``profile_id``). A ``graph`` node's child shares this resolver
+    # (``_build_sub_executor``), so its nodes take it too. The agent rows are unchanged and other sessions are
+    # unaffected.
     run_profile_id = binding.profile_id
 
     async def llm_resolver(agent, profile_id: str | None = None):
         return await resolve_llm_and_model(pool, agent, profile_id or run_profile_id, person=person_from_ref(initiated_by))
 
-    # (4) Holder AgentSession allocated by POST /workspaces/{id}/sessions
-    # (Phase 2). Optional - fall back to None for legacy graph-
-    # bound sessions that were created before holder allocation
-    # landed. With the holder, agents in the graph get composite
-    # system prompt augmentation + workspace tools per-node.
+    # (4) Holder AgentSession allocated by POST /workspaces/{id}/sessions. Optional: None for graph sessions created
+    # before holder allocation. With it, the graph's agents get composite system prompt augmentation and workspace tools
+    # per node.
     workspace_session = await workspace.get_session(session.id)
 
     # This graph session's own attribution, propagated onto every
@@ -727,9 +646,9 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
                 turn_no=session.turn_no,
                 actor=ActorRef(kind="agent", id=agent.id),
             )
-        # No holder slot (a graph session created before holder allocation landed): the manager still runs for THIS session, so every
-        # context it builds names the row's session and workspace. Without them a node's tools saw no calling session at all, which the reach
-        # rule reads as a person's call: every workspace (review of #870, F6).
+        # No holder slot (a graph session created before holder allocation): the manager still runs for THIS session, so
+        # every context it builds names the row's session and workspace. Without them a node's tools saw no calling
+        # session, which the reach rule reads as a person's call: every workspace.
         return ToolExecutionManager(
             toolset_providers=toolset_providers,
             approval_resolver=pool._approval_resolver,
@@ -761,13 +680,8 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     # executor only needs it for _CallableRouter edges.
     router_registry = getattr(pool, "_router_registry", None)
 
-    # Structured graph input is persisted on the session row by the
-    # session-create handler as ``session.metadata['graph_input']``.
-    # Relay it into the executor so Begin materialises its NodeOutput
-    # from it and per-node templates (e.g. ``{{ initial_input.task }}``)
-    # render against the structured value. Without this the executor
-    # falls back to the (empty) messages list and any node reading a
-    # field of ``initial_input`` fails to render.
+    # Relay ``session.metadata['graph_input']`` into the executor: Begin materialises its NodeOutput from it, and
+    # without it any node reading a field of ``initial_input`` fails to render.
     graph_input = (session.metadata or {}).get("graph_input")
 
     # Resolve a toolset_id -> provider so tool_call nodes can invoke
@@ -805,14 +719,12 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # The row's launch-time base prompt (Wiki First W4), for every node
         # agent of this run; read on every build, so resume carries it too.
         session_base_prompt=session.base_prompt,
-        # The prime-workspace flag the Primer agent's manager prompt part renders on (spec 5).
+        # The prime-workspace flag the Primer agent's manager prompt part renders on.
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )
-    # Lane K2 round 1b: the run's identity, from the session row. A reclaim of
-    # the same turn keeps it (turn_no only bumps on a successful release); a
-    # new turn, a reopen or a restart changes it - reset_session bumps the
-    # invocation, not turn_no, so turn_no alone would resume a reopened
-    # session's stale state.
+    # The run's identity, from the session row. A reclaim of the same turn keeps it (turn_no only bumps on a successful
+    # release); a new turn, a reopen or a restart changes it. reset_session bumps the invocation, not turn_no, so
+    # turn_no alone would resume a reopened session's stale state.
     executor.bind_run_id(
         f"{int((session.metadata or {}).get('invocation', 1))}.{session.turn_no}"
     )
@@ -822,16 +734,9 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
 async def resolve_llm_and_model(
     pool: "WorkerPool", agent, override_profile_id: str | None = None, person: Person | None = None,
 ):
-    """Resolve both the adapter and the model facts for one turn.
-
-    Every build path needs the pair. Delegates to
-    :func:`primer.model_profile.resolve_llm`, which knows how to build
-    an :class:`~primer.llm.aggregated.AggregatedLLM` when the resolved
-    profile is ``kind="aggregated"`` -- the naive ``resolve_model`` then
-    ``get_llm(resolved.provider_id)`` two-step this replaced would call
-    ``get_llm(None)`` for an aggregated profile (see ResolvedModel's
-    docstring on why that field is null), which is exactly the loud
-    failure that told us this seam needed migrating.
+    """Resolve both the adapter and the model facts for one turn, through :func:`primer.model_profile.resolve_llm`,
+    which builds an :class:`~primer.llm.aggregated.AggregatedLLM` for an aggregated profile (its ``provider_id`` is
+    null).
     """
     # ``person`` makes this a USE of the profile: asked first, so an unusable profile is refused before any adapter is built. The member
     # recursion below the resolver carries no person (an aggregate's grant covers its members; their providers are checked here too).
@@ -853,25 +758,8 @@ def infer_post_turn_status(
 ) -> SessionStatus:
     """Map the executor's last ``Done.stop_reason`` to a SessionStatus.
 
-    :class:`WorkspaceAgentExecutor` exposes the trailing stop reason
-    via :attr:`last_done_reason` (set after each ``invoke`` call).
-    The mapping mirrors what the executor itself decides for the
-    cases it handles:
-
-    * ``'end_turn'`` / ``'stop'`` / ``'stop_sequence'`` -> RUNNING
-      (more user-driven turns may follow).
-    * ``'tool_use'`` -> RUNNING (next turn dispatches tools).
-    * ``'max_tokens'`` / ``'error'`` / ``'content_filter'`` ->
-      WAITING (operator inspection needed).
-    * ``None`` (e.g. fake test executors that never iterate) ->
-      RUNNING (default; preserves the legacy behaviour).
-
-    Workspace-side WAITING transitions for explicit waits
-    (user-input prompt heuristic, tool-approval hand-off) are set
-    INSIDE :meth:`WorkspaceAgentExecutor.invoke` via
-    :meth:`AgentSession.set_status`. The post-turn re-read here
-    only handles cases where the executor exited cleanly without
-    having taken a wait.
+    The executor itself sets WAITING for explicit waits (user-input prompt, tool approval) inside ``invoke``; this only
+    covers an exit without a wait.
     """
     last_reason = getattr(executor, "last_done_reason", None)
     # Graph dispatch sets a sentinel - the graph executor runs the

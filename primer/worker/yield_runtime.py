@@ -1,30 +1,7 @@
 """Worker-side helpers for the yielding-tool park / resume flow.
 
-Spec: ``docs/superpowers/specs/2026-05-22-yielding-tools-design.md``
-§5 (DB shape), §7 (worker semantics).
-
-This module is the bridge between the pure-protocol primitives in
-:mod:`primer.model.yield_` and the worker pool's turn-execution loop.
-It owns three responsibilities:
-
-* **Park-state serialisation** — package a turn's mid-flight LLM
-  message history + the Yielded sentinel + turn metadata into the
-  JSONB blob the sessions row stores under ``parked_state``.
-* **Resume-state rehydration** — rebuild the turn-in-progress from
-  a serialised blob, decide what resume payload to feed to the
-  tool's :meth:`resume` hook (real event payload vs ``YieldTimeout``
-  vs ``YieldCancelled``), and return a structured object the worker
-  can act on.
-* **Resume-payload classification** — the bus delivers a generic
-  ``dict`` payload alongside two sentinel markers
-  (``__yield_timeout__``, ``__yield_cancelled__``); this module
-  detects the markers and synthesises the right Python-side
-  :class:`YieldTimeout` / :class:`YieldCancelled` instances.
-
-None of this module touches the DB directly — callers (the worker
-pool and the session API endpoints) thread the parked Session row
-through. Keeping I/O at the edges makes the helpers fast to unit
-test and easy to reason about.
+Park-state serialisation into the session row's ``parked_state`` blob, resume-state rehydration, and classification of
+the bus's two sentinel markers. No DB access here: callers thread the parked Session row through.
 """
 
 from __future__ import annotations
@@ -73,33 +50,9 @@ _YIELD_CANCELLED_KEY = "__yield_cancelled__"
 class ParkedState:
     """Structured view of the JSONB blob stored under sessions.parked_state.
 
-    Constructed at park time from the Yielded sentinel + the
-    in-progress turn's message history. Round-trips losslessly
-    through JSON via :meth:`to_jsonable` / :meth:`from_jsonable`.
-
-    Attributes
-    ----------
-    yielded
-        The :class:`Yielded` instance the tool returned.
-    llm_messages
-        LLM message history up to and including the assistant
-        message that emitted the yielding tool call. Canonical
-        Primer message-dict format (per-LLM-family translation
-        happens on rehydration).
-    turn_no
-        Turn number this park was made in. The same turn-no is
-        used on resume (the resumed turn is a continuation of the
-        parked one, not a new turn).
-    started_at
-        Timestamp the original turn began. Carried through so
-        post-resume reporting (e.g. session.last_turn_at) reflects
-        the true latency.
-    resume_event_payload
-        Set by the publisher of the resume event (the event bus
-        listener or the cancel-yielded-tool API). ``None`` until
-        the park has been flipped to resumable. Marker keys inside
-        this dict trigger the synthetic-payload paths (see
-        :func:`classify_resume_payload`).
+    ``llm_messages`` runs up to and including the assistant message with the yielding call. ``turn_no`` is reused on
+    resume (the resumed turn continues the parked one). ``resume_event_payload`` is ``None`` until the park is flipped
+    to resumable; its marker keys trigger the synthetic paths (:func:`classify_resume_payload`).
     """
 
     yielded: Yielded
@@ -108,73 +61,35 @@ class ParkedState:
     started_at: datetime
     tool_call_id: str | None = None
     resume_event_payload: dict[str, Any] | None = None
-    # Spec B Phase 6/11 — set when a graph-bound session parks at a
-    # ToolCall approval gate. Carries the JSON-able payload produced by
-    # :meth:`Graph.snapshot_state` so any worker can rehydrate the
-    # mid-flight graph executor on resume. ``None`` for agent-bound
+    # Set when a graph-bound session parks at a ToolCall approval gate: the JSON-able payload of
+    # :meth:`Graph.snapshot_state`, so any worker can rehydrate the graph executor on resume. ``None`` for agent-bound
     # parks (their continuation runs through the LLM history alone).
     graph_checkpoint: dict[str, Any] | None = None
-    # Unified nested-yield continuation stack: an ordered (root-first) list
-    # of AgentFrame/GraphFrame instances capturing every in-flight caller
-    # above the leaf yield. Empty for a flat (single-frame) park written by
-    # an older runtime; ``from_jsonable`` synthesises a one-frame stack in
-    # that case so downstream resume code always sees at least one frame.
-    # The session's binding_epoch AT PARK TIME. A switch applied while
-    # the session was parked bumps the row's epoch, so the resume can
-    # compare and void itself rather than running a continuation under a
-    # binding nobody is on any more. Optional so pre-S1 blobs still load
-    # without a schema-version bump.
-    # S3: did the turn that parked carry the client toolset? Frozen here so
-    # a fenced resume rebuilds the SAME toolset even after the attachment
-    # TTL expired. Absent in pre-S3 blobs, hence the tolerant read.
+    # ``frames``: the continuation stack, root first; ``from_jsonable`` synthesises a one-frame stack for a flat park of
+    # an older runtime. ``binding_epoch``: the session's AT PARK TIME, so a resume voids itself if a switch applied
+    # meanwhile. ``client_tools_attached``: frozen so a fenced resume rebuilds the SAME toolset after the attachment TTL
+    # expired. All three are read tolerantly, for blobs written before them.
     client_tools_attached: bool = False
     binding_epoch: int | None = None
     frames: list = field(default_factory=list)
-    # 01a0690a: per-node monotonic tool-call-seq high-water mark, snapshotted
-    # from dispatch.py's coalesce_state.tool_call_seq at park time -- ONLY
-    # meaningful for a graph park (None for an agent-bound park, which has
-    # no node_id keying to begin with). A resumed graph drain that mints
-    # MORE scoped ids (Gap 2: tool calls after the resumed node continues)
-    # must seed its own fresh _CoalesceState.tool_call_seq from this instead
-    # of restarting every node's counter at 0 -- a fresh counter would
-    # re-mint node:tool:turn_no:1.. and collide with ids this SAME turn_no
-    # already minted before the park (turn_no does not bump until
-    # on_release, so the resume drain observes the identical turn_no).
-    # None for a checkpoint written before this field existed.
+    # Graph parks only: the per-node tool-call-seq high-water mark. A resumed drain that mints more scoped ids must seed
+    # from it, or it re-mints ids this SAME turn_no already used (turn_no does not bump until release). ``None`` on
+    # older blobs.
     node_tool_call_seq: dict[str, int] | None = None
     schema_version: int = PARKED_STATE_SCHEMA_VERSION
-    # 01a068ea-dc95: the DURABLE TOOL_CALL SessionMessageRecord this park
-    # answers was minted with the SCOPED id (primer.session.persistence's
-    # ToolCallStart handler, node:tool:turn_no:seq) -- not this ParkedState's
-    # own tool_call_id, which is the raw provider id (correct for LLM-
-    # context reconstruction, but never the id the display-record pairing
-    # keys off). Stashed at park time, when the minting _CoalesceState is
-    # still in scope (primer.session.dispatch's except YieldToWorker
-    # handler); every repark path carries it forward unchanged, since a
-    # phase-2 re-dispatch (post-approval bypass) re-enters the SAME tool
-    # call outside the LLM-streaming pipeline and mints no new id. ``None``
-    # for a park written before this field existed, or if the scoped-id
-    # lookup somehow missed (defensive) -- the resume write falls back to
-    # the raw id in that case, exactly today's behaviour. Optional so
-    # pre-existing blobs load without a schema-version bump.
+    # The scoped id (``node:tool:turn_no:seq``) of the durable TOOL_CALL record this park answers, not the raw provider
+    # ``tool_call_id`` above (right for the LLM context, never what record pairing keys on). Every repark carries it
+    # forward. ``None`` (old blobs, or a failed lookup) makes the resume write fall back to the raw id.
     scoped_tool_call_id: str | None = None
-    # Ticket 01a15327: the tool round the park left unfinished (``primer.agent.parked_round.ParkedRound``). The model can ask for several
-    # tool calls in one round, and the park leaves at the one that asked to wait: ``completed_results`` are the answers of the round's calls
-    # BEFORE it (ToolResultPart JSON, in order; their records were written as the turn parked), ``remaining_calls`` the round's calls AFTER
-    # it (ToolCallPart JSON, in order; not run). The resume runs the remaining calls and answers EVERY call of the round in one tool message.
-    # ``remaining_scoped_call_ids`` maps a remaining call's raw provider id to the scoped id of its durable TOOL_CALL record, so the result
-    # the resume writes pairs with it (the same doctrine as ``scoped_tool_call_id``). ``None`` for a park written before these fields
-    # existed: its round is empty and the parked call alone is answered, as before. Optional, so no schema-version bump.
+    # The round the park left unfinished: the results of calls BEFORE the parked one (already recorded), the calls AFTER
+    # it (not run), and their scoped record ids. The resume runs the rest and answers EVERY call of the round in one
+    # tool message. ``None`` on old blobs, whose round is empty.
     completed_results: list[dict[str, Any]] | None = None
     remaining_calls: list[dict[str, Any]] | None = None
     remaining_scoped_call_ids: dict[str, str] | None = None
-    # Compaction controls (review P1): the parked turn's soft-compaction state -- its queued context
-    # edits (each the stored edit dict, its placement number, and the guard's measured figures) and
-    # the live numbering the turn's messages held when the park split them from the guard. The
-    # resume's fresh executor restores them so its commit writes the records interleaved with the
-    # turn's messages and the next turn reproduces the guard's numbering. ``None`` for a park whose
-    # turn queued no edit, and for a blob written before the field existed: the resume writes the
-    # turn's messages alone, as before. Optional, so no schema-version bump.
+    # The parked turn's queued soft-compaction edits and live numbering, restored into the resume's fresh executor so
+    # its commit interleaves the records and the next turn reproduces the numbering. ``None`` when there was no queued
+    # edit, and on old blobs.
     soft_state: dict[str, Any] | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
@@ -224,7 +139,7 @@ class ParkedState:
     def from_jsonable(cls, data: dict[str, Any]) -> "ParkedState":
         version = data.get("schema_version", PARKED_STATE_SCHEMA_VERSION)
         if version != PARKED_STATE_SCHEMA_VERSION:
-            # Loud fail — better than silently mis-rehydrating an
+            # Loud fail: better than silently mis-rehydrating an
             # old park whose layout doesn't match what we expect.
             raise ValueError(
                 f"unknown parked_state schema_version {version!r}; "
@@ -256,10 +171,8 @@ class ParkedState:
         if raw_frames:
             frames = frames_from_jsonable(raw_frames)
         elif yielded.tool_name == "invoke_graph" or graph_checkpoint is not None:
-            # Back-compat shim for a pre-unification invoke_graph park: it has
-            # no ``frames`` key, so reconstruct the single GraphFrame the
-            # invoke_graph resume path expects. (This branch is kept until
-            # task 5.1 migrates invoke_graph onto the continuation walk.)
+            # Back-compat shim for an invoke_graph park with no ``frames`` key: reconstruct the single GraphFrame the
+            # invoke_graph resume path expects.
             md = yielded.resume_metadata or {}
             frames = [
                 GraphFrame(
@@ -306,15 +219,14 @@ class ParkedState:
                 if data.get("node_tool_call_seq") is not None
                 else None
             ),
-            # Absent in a blob written before the round was carried (ticket 01a15327): None, an empty round. A value of the wrong type
-            # (a damaged blob) is None too, so the park loads as one from before; the elements are judged by ParkedState's reader
-            # (``ParkedRound.from_record``), which treats a round it cannot read as empty.
+            # Absent in a blob written before the round was carried: None, an empty round. A value of the wrong type (a
+            # damaged blob) is None too, so the park loads as one from before; ``ParkedRound.from_record`` judges the
+            # elements and treats a round it cannot read as empty.
             completed_results=_list_or_none(data.get("completed_results")),
             remaining_calls=_list_or_none(data.get("remaining_calls")),
             remaining_scoped_call_ids=_dict_or_none(data.get("remaining_scoped_call_ids")),
-            # Absent in a blob written before the state was carried (compaction controls, review
-            # P1), and for a park whose turn queued no edit: None, the resume writes the turn's
-            # messages alone. A value of the wrong type (a damaged blob) is None too.
+            # Absent in a blob written before the state was carried, and for a park whose turn queued no edit: None, the
+            # resume writes the turn's messages alone. A value of the wrong type (a damaged blob) is None too.
             soft_state=_dict_or_none(data.get("soft_state")),
         )
 
@@ -362,7 +274,7 @@ def resume_failure_result(
 
 
 # ===========================================================================
-# Tool-wait batch park state (Phase 3 stage 7a, 01a0518b)
+# Tool-wait batch park state
 # ===========================================================================
 
 
@@ -371,43 +283,12 @@ TOOL_WAIT_PARKED_STATE_KIND = "tool_wait"
 
 @dataclass(frozen=True)
 class ToolWaitParkedState:
-    """Structured view of a tool_wait park's ``parked_state`` blob.
+    """Structured view of a tool_wait park's ``parked_state`` blob: a separate shape from :class:`ParkedState`, with no
+    ``Yielded``.
 
-    Written by ``primer.session.dispatch``'s ``except ToolWaitPark``
-    branch; read by ``primer.worker.tool_wait_resume_coordinator`` once
-    every sibling ``ToolCallTask`` for ``(session_id, turn_no)`` has gone
-    terminal (the last one's ``on_release`` is what re-arms the session's
-    lease in the first place -- ruling 2). Deliberately a SEPARATE
-    dataclass from :class:`ParkedState`, not a subclass or variant: a
-    tool_wait park has no ``Yielded`` sentinel at all (see
-    :class:`~primer.model.yield_.ToolWaitPark`'s own docstring for why a
-    batch park across N tasks is not ``Yielded``-shaped), so sharing the
-    shape would mean fake/sentinel field values instead of an honestly
-    different blob.
-
-    ``outstanding_task_ids`` / ``notifying_task_ids`` are stored
-    separately (rather than a single combined list, or a live
-    ``(session_id, turn_no)`` storage query at resume time) so the
-    resume coordinator can fetch every sibling task by direct ``id``
-    lookup -- no new predicate/find query needed, and the split itself
-    records which half of the batch was ever actually claimable versus
-    answered inline, which is useful for debugging independent of the
-    read path.
-
-    ``llm_messages`` mirrors ``ParkedState.llm_messages`` exactly, same
-    reasoning: the in-progress turn's assistant message (carrying the
-    tool_use parts every sibling task answers) is not yet
-    ``_persist_turn``'d when the park fires, and the resume coordinator
-    needs it to reconstruct ``[assistant_tool_use, tool_result...]``
-    history.
-
-    ``graph_checkpoint`` (01a0518b boundary d): the mid-flight graph
-    executor snapshot, present ONLY for a graph-bound park (``None`` for
-    the chat/workspace surface, mirroring ``ParkedState.graph_checkpoint``
-    itself). The pure agent-only resume path (``resume_engine_tool_wait``)
-    never reads it; the graph-bound resume path rebuilds the WHOLE
-    executor from it via ``restore_state`` before it can even know which
-    node(s) each terminal sibling belongs to.
+    ``outstanding_task_ids`` and ``notifying_task_ids`` are kept apart so the resume fetches each sibling by id.
+    ``llm_messages`` carries the assistant message with the tool_use parts, not yet persisted. ``graph_checkpoint`` is
+    set only for a graph-bound park.
     """
 
     outstanding_task_ids: list[str]
@@ -417,17 +298,13 @@ class ToolWaitParkedState:
     turn_no: int
     started_at: datetime
     graph_checkpoint: dict[str, Any] | None = None
-    # 01a0518b boundary d: mirrors ParkedState.node_tool_call_seq exactly
-    # (01a0690a piece 3) - a resumed node that dispatches a FURTHER
-    # tool_calls_as_claims round before finishing must not re-mint a
-    # scoped id the pre-park turn already used for this turn_no. None
-    # (chat/workspace surface, or a graph park with no prior mints) skips
-    # seeding, same as the classic field's own default.
+    # Mirrors ParkedState.node_tool_call_seq: a resumed node that dispatches a FURTHER tool_calls_as_claims round before
+    # finishing must not re-mint a scoped id the pre-park turn used for this turn_no. None (chat/workspace surface, or a
+    # graph park with no prior mints) skips seeding.
     node_tool_call_seq: dict[str, int] | None = None
-    # Compaction controls (review P1): mirrors ParkedState.soft_state exactly -- the parked
-    # turn's queued context edits and live numbering, restored by the resume before its commit
-    # writes the records interleaved with the turn's messages. ``None`` for a park whose turn
-    # queued no edit, and for a blob written before the field existed.
+    # Mirrors ParkedState.soft_state: the parked turn's queued context edits and live numbering, restored by the resume
+    # before its commit writes the records interleaved with the turn's messages. ``None`` for a park whose turn queued
+    # no edit, and for a blob written before the field existed.
     soft_state: dict[str, Any] | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
@@ -478,8 +355,7 @@ class ToolWaitParkedState:
                 dict(data["node_tool_call_seq"])
                 if data.get("node_tool_call_seq") is not None else None
             ),
-            # Absent in a blob written before the state was carried (compaction controls, review
-            # P1): None, the resume writes the turn's messages alone.
+            # Absent in a blob written before the state was carried: None, the resume writes the turn's messages alone.
             soft_state=_dict_or_none(data.get("soft_state")),
         )
 
@@ -491,17 +367,8 @@ class ToolWaitParkedState:
 
 @dataclass(frozen=True)
 class ResumePayload:
-    """What :func:`classify_resume_payload` produces.
-
-    Wraps one of three Python-side payloads the tool's
-    :meth:`resume` hook will receive:
-
-    * a real event dict (the external source's payload),
-    * :class:`YieldTimeout`,
-    * :class:`YieldCancelled`.
-
-    Plus the elapsed-seconds since park, which several tools want
-    to surface in their tool result.
+    """What :func:`classify_resume_payload` produces: an event dict, a :class:`YieldTimeout` or a
+    :class:`YieldCancelled`, plus the elapsed seconds since park.
     """
 
     payload: dict[str, Any] | YieldTimeout | YieldCancelled
@@ -514,39 +381,14 @@ def classify_resume_payload(
     parked_at: datetime,
     now: datetime | None = None,
 ) -> ResumePayload:
-    """Decide which Python-side payload to feed the tool's resume hook.
+    """Decide which payload to feed the tool's resume hook from ``parked_state.resume_event_payload``'s two marker keys.
 
-    Inspects ``parked_state.resume_event_payload`` for the two
-    documented marker keys; if neither is present, treats the dict
-    as a real event payload.
-
-    Parameters
-    ----------
-    parked_state
-        The rehydrated state. Must have ``resume_event_payload`` set
-        (caller is responsible for not invoking this function until
-        the park is resumable).
-    parked_at
-        When the park was originally written — drives
-        ``elapsed_seconds`` calculation and the
-        ``YieldCancelled.elapsed_seconds`` field. Passed in
-        explicitly (rather than read from ``parked_state``) because
-        callers already have it as a typed Session field.
-    now
-        Override for "current time" — useful for deterministic
-        tests. Defaults to ``datetime.now(timezone.utc)``.
-
-    Returns
-    -------
-    ResumePayload
-        Structured wrapper carrying the Python-side payload plus the
-        computed ``elapsed_seconds``.
+    ``parked_at`` is passed in because callers have it as a typed Session field; ``now`` is for tests.
 
     Raises
     ------
     ValueError
-        If ``resume_event_payload`` is ``None`` (the caller invoked
-        this before the park became resumable).
+        If ``resume_event_payload`` is ``None`` (the park is not resumable yet).
     """
     if parked_state.resume_event_payload is None:
         raise ValueError(
@@ -565,22 +407,12 @@ def classify_marker_payload(
     parked_at: datetime,
     now: datetime | None = None,
 ) -> ResumePayload:
-    """Classify one raw stored resume payload: timeout, cancel or a real reply.
+    """Classify one raw stored resume payload (timeout, cancel or a real reply), so the multi-event drain gives each
+    node the same typed instances as the single-event path: a hook that uses ``isinstance`` would take a marker dict for
+    a reply.
 
-    The body of :func:`classify_resume_payload`, for a caller that holds the
-    raw dict instead of a :class:`ParkedState`: the multi-event graph drain
-    (``resume_graph_engine``'s ``payloads_map`` branch) converts every
-    accumulated entry through it, so every node there (a value-yielding
-    tool_call node, an agent node, a nested leaf) receives the same
-    :class:`YieldTimeout` / :class:`YieldCancelled` the single-event path
-    builds (a hook that recognises a marker only by ``isinstance`` would
-    otherwise take the dict for an operator reply).
-
-    A marker is recognised by its KEY being present, whatever its value.
-    ``elapsed_seconds`` is measured from ``parked_at`` (the park's own
-    ``parked_at``) to ``now``. A real reply comes back with the
-    primer-internal control keys (``__yield_*``, ``cancelled_at``) stripped;
-    ``raw`` itself is not modified.
+    A marker is recognised by its KEY being present, whatever its value. A real reply comes back without the internal
+    control keys (``__yield_*``, ``cancelled_at``); ``raw`` is not modified.
     """
     current = now or datetime.now(timezone.utc)
     elapsed = (current - parked_at).total_seconds()
@@ -607,7 +439,7 @@ def classify_marker_payload(
             elapsed_seconds=elapsed,
         )
 
-    # Real event payload — strip the primer-internal control keys if
+    # Real event payload: strip the primer-internal control keys if
     # the publisher happened to include them, then pass through.
     payload = {
         k: v for k, v in raw.items()
@@ -657,21 +489,11 @@ def reply_payloads_equal(
     a: dict[str, Any] | None,
     b: dict[str, Any] | None,
 ) -> bool:
-    """Whether two stored reply payloads carry the same reply.
+    """Whether two stored reply payloads carry the same reply (``None`` equals ``{}``).
 
-    Each side is read as ``dict(p or {})`` (so ``None`` equals ``{}``), then
-    compared in a normal form: a payload carrying ``__yield_cancelled__``
-    compares as ``{"__yield_cancelled__": True, "reason": <reason>}`` (its
-    ``cancelled_at`` is stamped when the marker is BUILT, so a resend of the
-    same cancel differs there), a payload carrying ``__yield_timeout__``
-    compares as ``{"__yield_timeout__": True}``, anything else compares as it
-    is. A marker is recognised by its KEY being present, as
-    :func:`classify_marker_payload` recognises it.
-
-    The comparison is :func:`primer.storage._patch.json_equal`, the
-    JSON-typed rule a storage ``where`` uses (``True`` is not ``1``, ``1``
-    equals ``1.0``), so a check made here and a ``where`` on the same stored
-    value cannot disagree.
+    A cancel compares by its reason only (``cancelled_at`` is stamped when the marker is built) and a timeout by its
+    key. Compared with :func:`primer.storage._patch.json_equal`, the rule a storage ``where`` uses (``True`` is not
+    ``1``, ``1`` equals ``1.0``), so the two cannot disagree.
     """
     # Lazy: this module imports only model modules at load time.
     from primer.storage._patch import json_equal
@@ -712,28 +534,11 @@ def _parse_iso(value: str) -> datetime:
 
 
 class ApprovalClassification(NamedTuple):
-    """Return shape of :func:`classify_approval_payload`.
+    """Return shape of :func:`classify_approval_payload`, a 3-element NamedTuple so a stale 2-target unpack fails
+    loudly.
 
-    01a08be8: ``kind`` is additive alongside the pre-existing
-    ``(decision, reason)`` pair - what ``decision``/``reason`` MEAN for
-    any given input is unchanged, this only adds a third field. Every
-    call site that used to do ``decision, reason =
-    classify_approval_payload(payload)`` now needs a third unpack
-    target (``decision, reason, kind = ...`` if it wants ``kind``, or
-    ``decision, reason, _kind = ...`` if it doesn't) - a 3-element
-    NamedTuple raises on a 2-target unpack, same as a plain 3-tuple
-    would. That is deliberate: there is no silent-degradation path
-    where forgetting to update a call site yields plausible-but-wrong
-    data. It fails loudly, at the call site, immediately.
-
-    ``kind`` disambiguates WHY ``decision == "rejected"``: an explicit
-    human "no" (``"rejected"``), an approval timeout (``"timeout"``), or
-    a cancellation (``"cancelled"``). ``None`` when ``decision ==
-    "approved"`` - there is no rejection to explain. A malformed/
-    unrecognised payload fails closed to ``kind="rejected"``, the same
-    bucket an explicit rejection produces, not a 4th kind - malformed
-    payloads are rare/defensive-only; an anonymous rejection is the
-    right read, not a new category to plumb through every consumer.
+    ``kind`` says why a ``rejected`` decision was made: ``rejected`` (an explicit no, or a malformed payload, which
+    fails closed), ``timeout`` or ``cancelled``; ``None`` when approved.
     """
 
     decision: str
@@ -744,33 +549,12 @@ class ApprovalClassification(NamedTuple):
 def classify_approval_payload(
     payload: "dict[str, Any] | YieldTimeout | YieldCancelled | Any",
 ) -> ApprovalClassification:
-    """Classify a resume payload into ``(decision, reason, kind)``.
+    """Classify a resume payload into ``(decision, reason, kind)``, the single rule for agent and graph approval
+    resumes.
 
-    The single source of truth for how an approval park interprets its
-    resume payload: a timeout or cancellation becomes a rejection with a
-    canned reason, an explicit ``{"decision": ...}`` dict is honoured, and
-    anything malformed fails closed to a rejection. Both the agent-session
-    resume (:func:`_resume_tool_approval`) and the graph resume adapter
-    (:func:`primer.worker.graph_resume._decision_from_payload`) call this so
-    the two paths cannot drift.
-
-    01a07be5 gate-review-2 finding 3: recognises the RAW
-    ``__yield_timeout__``/``__yield_cancelled__`` marker dict shape, not
-    just the already-classified ``YieldTimeout``/``YieldCancelled``
-    instances :func:`classify_resume_payload` builds for the single-event
-    resume path. The multi-event graph drain (``resume_graph_engine``'s
-    ``payloads_map`` branch) replays ``resume_event_payloads`` entries as
-    plain JSON dicts, never converting them to typed instances -- a
-    genuine multi-event timeout/cancel used to classify here as
-    "malformed approval payload (missing decision)" instead of
-    "timed-out"/"cancelled", landing that wrong reason in the durable
-    audit record.
-
-    01a08be8: see :class:`ApprovalClassification` for the ``kind`` field
-    this now also returns - added here, not re-derived downstream from
-    ``reason``'s free text (nv-platform.jsx's own UI-side derivation of
-    exactly this distinction from ``reason`` labels itself "HEURISTIC,
-    not spec" - this function is where the real answer already lived).
+    A timeout or cancellation is a rejection with a canned reason; anything malformed fails closed to a rejection. It
+    also reads the RAW marker dict: the multi-event drain replays payloads as plain dicts, which would otherwise
+    classify a timeout as malformed.
     """
     if isinstance(payload, YieldTimeout):
         return ApprovalClassification("rejected", "timed-out", "timeout")
@@ -807,51 +591,12 @@ async def _resume_tool_approval(
     tool_manager: Any,
     principal: str | None = None,
 ) -> ToolResultPart:
-    """Resume a run parked on a tool-approval gate.
+    """Resume a run parked on a tool-approval gate: re-dispatch the original call on approval, else an error result
+    (fail-closed). The agent session and a graph's agent node both use it.
 
-    Classifies the event payload and either re-dispatches the
-    original tool call (decision=approved) or synthesises an error
-    ToolResultPart (decision=rejected, timeout, cancelled, or any
-    malformed payload — fail-closed).
-
-    The agent session resumes through this, and so does the AGENT NODE of a graph
-    (:meth:`primer.graph._agent_node._AgentNodeMixin._answer_parked_approval`, with
-    the node's own manager): one rule for what an approval runs and what a refusal
-    tells the model, wherever the gate sat.
-
-    A ``call_tool`` park's inner tool is re-run by
-    :func:`resume_call_tool_dispatch`. If that re-run pauses inside a nested
-    agent or graph run, its :class:`YieldToWorker` bubbles unchanged so the
-    caller can persist the complete continuation stack.
-
-    Parameters
-    ----------
-    blob
-        The raw parked-state JSON blob (the ``"yielded"`` key carries
-        the Yielded sentinel including ``resume_metadata``).
-    payload
-        The classified resume payload — either a real event dict
-        (with ``"decision": "approved"`` or ``"decision": "rejected"``),
-        a :class:`YieldTimeout`, or a :class:`YieldCancelled`.
-        Any other type is treated as malformed and synthesises a
-        rejection.
-    tool_manager
-        A :class:`~primer.agent.tool_manager.ToolExecutionManager`
-        (or compatible duck-type) that exposes
-        ``execute(call, *, bypass_approval=True) -> ToolResultPart``.
-        Only called on the approved path.
-    principal
-        The principal string the RESUMED run dispatches its tools with (a graph
-        executor's ``principal``; ``None`` for a run that has none, as the agent
-        session does). The approved call is made with it, so the tool sees what its
-        first dispatch would have given it. It is the run's own, never a value stored
-        with the park.
-
-    Returns
-    -------
-    ToolResultPart
-        Either the real tool result (approved) or a synthetic error
-        result (rejected / timeout / cancelled / malformed).
+    A ``call_tool`` park's inner tool is re-run by :func:`resume_call_tool_dispatch`; a pause inside that re-run bubbles
+    up so the caller can persist the continuation stack. ``tool_manager.execute(..., bypass_approval=True)`` is called
+    only on approval. ``principal`` is the resumed RUN's own, never a value stored with the park.
     """
     metadata = (blob.get("yielded") or {}).get("resume_metadata") or {}
     original_raw = metadata.get("original_call") or {}
@@ -864,14 +609,9 @@ async def _resume_tool_approval(
     decision, reason, _kind = classify_approval_payload(payload)
 
     if decision == "approved":
-        # ``system__call_tool`` parks the INNER (toolset_id, tool_name) it
-        # was asked to meta-dispatch, which is not necessarily part of the
-        # agent's registered tool surface - so it cannot be re-routed
-        # through ``tool_manager.execute``. Re-dispatch it directly via the
-        # owning toolset provider, as the call_tool handler does (the same
-        # ``dispatch_inner_tool``). ``via_call_tool`` carries the inner
-        # toolset id (and tool name); a park from before pivot P1 also carries
-        # a principal, which is never read.
+        # ``system__call_tool`` parks the INNER (toolset_id, tool_name), which may not be on the agent's tool surface,
+        # so it is dispatched through the owning toolset provider by ``dispatch_inner_tool``. A principal stored by an
+        # older park is never read.
         via = metadata.get("via_call_tool")
         if via is not None:
             return await resume_call_tool_dispatch(
@@ -906,25 +646,10 @@ async def resume_call_tool_dispatch(
 ) -> ToolResultPart:
     """Dispatch an approved ``call_tool`` inner tool via its toolset provider, as the resumed run.
 
-    The inner tool was gated through ``system__call_tool``; on approval it is run by the same helper the ``call_tool`` handler uses
-    (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`), with the owning provider taken from the registry rather than the agent's
-    tool surface (which may not list it):
-
-    * the provider gets the context of the RESUMED run, ``tool_manager.context_for(original_call.id)``: the session, identity and turn of
-      the manager that is resuming the park, never a value stored with it. A manager that has no ``context_for`` (or no session to build one
-      from) gives ``None``, and the run is ranked as an unattributed user. ``principal`` is the principal string the resumed run dispatches
-      with (a graph executor's; ``None`` for the agent session), handed to ``context_for`` so the provider keys per-user state on the run's
-      own, as the first dispatch would have;
-    * the inner tool's ``required_role`` is checked against that context's principal again (``forbidden``), because the approval decided about
-      this call and not about who may make it: a stale or forged park cannot run an admin tool for a run that is not an admin;
-    * ``via`` names the toolset (``toolset_id``); a park written before pivot P1 also carries a ``principal`` a model chose, which is never
-      read (the provider's principal is the context's);
-    * a pause of the inner tool (:class:`~primer.model.yield_.YieldToWorker`: ``ask_user``, ``wait_for_event``, ``sleep``) is not an error, so it
-      propagates, nested or not (a nested one carries ``frames``, as ``invoke_agent`` and ``invoke_graph`` leave it when their child run pauses), and
-      the caller parks it again, the answer delivered to this call's id. Both
-      the session path and the nested walk preserve any continuation frames.
-
-    Anything else that goes wrong (no registry, no such toolset, the call raising) fails closed to an error ToolResultPart.
+    The provider gets ``tool_manager.context_for(call.id)``, the RESUMED run's identity, never one stored with the park
+    (without one, an unattributed user). The inner tool's ``required_role`` is checked again: the approval decided about
+    the call, not who may make it. A pause (:class:`~primer.model.yield_.YieldToWorker`) propagates; any other failure
+    fails closed to an error result.
     """
     # Function-local: primer.agent imports the executors and their transitive graph, and this module is imported by light ones (the timeout
     # sweeper's tasks, the yields router), which must not pull it in.
@@ -950,7 +675,7 @@ async def resume_call_tool_dispatch(
             toolset_id=toolset_id,
             tool_name=original_call.name,
             arguments=original_call.arguments,
-            # An approved re-run is a use like the first: a toolset or tool the person lost since is refused (access-control P4 Task 2).
+            # An approved re-run is a use like the first: a toolset or tool the person lost since is refused.
             storage_provider=getattr(registry, "storage_provider", None),
             ctx=(
                 None if context_for is None
@@ -996,13 +721,8 @@ def _build_prompt_envelope(
     workspace_name: str | None = None,
     session_label: str | None = None,
 ) -> "PromptEnvelope | None":
-    """Build the channel PromptEnvelope for one parked human-interaction.
+    """Build the channel PromptEnvelope for one parked human-interaction; ``None`` for tools not forwarded to channels.
 
-    ``kind`` is the yielding tool name: ``ask_user`` (free-text question)
-    or ``_approval`` (tool-approval gate). Returns ``None`` for any other
-    tool (e.g. sleep/watch_files), which are not forwarded to channels.
-    Shared by the single- and multi-event dispatch paths so the envelope
-    mapping lives in exactly one place.
     """
     metadata = metadata or {}
     if kind == "ask_user":
@@ -1100,18 +820,10 @@ async def _dispatch_to_channels(
     workspace_name: str | None = None,
     session_label: str | None = None,
 ) -> None:
-    """Fan a parked-on-user-input session out to every channel
-    associated with the session's workspace.
+    """Fan a parked-on-user-input session out to every channel of its workspace.
 
-    AWAITED at the call site, on the lease-holding turn, so delivery is
-    attempted before the lease drops (docs/dev/subsystems/channels.md: it
-    is not scheduled as a separate task). BEST EFFORT: this function never
-    raises. The park it announces was already decided, so a failure of the
-    fan-out (building the envelope, reading an ask_user's ``files``, the
-    dispatcher itself) must never fail or abort it: each is logged at ERROR
-    with the session id and the function carries on (an unreadable
-    attachment is dropped and the prompt is sent without media; an envelope
-    that cannot be built sends nothing). No-ops when no dispatcher is wired.
+    Awaited on the lease-holding turn so delivery is attempted before the lease drops. BEST EFFORT: it never raises,
+    because the park is already decided; an unreadable attachment is dropped and an unbuildable envelope sends nothing.
     """
     import logging
     if dispatcher is None:
@@ -1192,19 +904,9 @@ async def dispatch_park_prompts(
 def merge_pending_dispatch(checkpoint: dict[str, Any]) -> list[dict[str, Any]]:
     """Build the full per-node channel-dispatch list for a parked graph.
 
-    The checkpoint persists ``pending_dispatch`` only for tool-call nodes:
-    those entries bake the graph node's ``tool_id`` into ``original_call``,
-    which the channel layer can't recompute without the graph. Agent yields
-    are derived here from ``pending_agent_yields`` so their resume_metadata
-    is stored once, not duplicated into ``pending_dispatch`` as well.
-
-    Backward compatible: a pre-slim checkpoint that still carries agent-yield
-    entries inside ``pending_dispatch`` produces a duplicate here, but the
-    channel dispatcher dedups by ``(node_id, tool_call_id)`` so the prompt is
-    sent once. Each entry carries ``node_id`` (01a0518f: two concurrent
-    fan-out siblings can legitimately share a raw provider tool_call_id -
-    deduping by tool_call_id alone silently dropped one sibling's channel
-    prompt entirely, not just risked cross-wired resume).
+    ``pending_dispatch`` holds only tool-call nodes (the graph's ``tool_id`` cannot be recomputed here); agent yields
+    come from ``pending_agent_yields``. Older checkpoints repeat them, which the dispatcher dedups by ``(node_id,
+    tool_call_id)``.
     """
     stored = list(checkpoint.get("pending_dispatch") or [])
     derived = [
@@ -1230,25 +932,11 @@ async def _dispatch_to_channels_multi(
     session_label: str | None = None,
     session=None,
 ) -> set[tuple[str | None, str]]:
-    """Send one channel prompt per pending human-interaction node.
+    """Send one channel prompt per pending node of a multi-event graph park, and return the pairs already sent, so a
+    re-park does not re-send. Never raises.
 
-    For a multi-event graph park (several agent/tool_call nodes yielding
-    in one superstep), each pending node gets its own message. ``pending``
-    items are ``{"kind": "ask_user"|"_approval", "node_id", "tool_call_id",
-    "resume_metadata"}``. Returns the union of ``already_sent`` and the
-    ``(node_id, tool_call_id)`` pairs dispatched this call, so a re-park
-    does not re-send a message for a node already prompted. Never raises.
-
-    Deduped by ``(node_id, tool_call_id)``, NOT ``tool_call_id`` alone
-    (01a0518f): two concurrent fan-out siblings can legitimately share a
-    raw provider tool_call_id, and a tool_call_id-only dedup silently
-    dropped one sibling's channel prompt entirely - a genuinely different
-    (and worse) failure than the cross-wired-resume bug this fix's
-    sibling changes address, since the operator never even sees a
-    request to respond to. ``node_id`` is ``None`` for entries built
-    before this fix (an in-flight checkpoint at deploy time); dedup then
-    degrades to the old tool_call_id-only behaviour for exactly those
-    entries, same as today.
+    Deduped by ``(node_id, tool_call_id)``, not ``tool_call_id``: fan-out siblings can share a raw id, and one prompt
+    would silently be dropped. An older entry with no ``node_id`` dedups by ``tool_call_id``.
     """
     import logging
     if dispatcher is None:
