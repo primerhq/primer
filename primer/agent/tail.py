@@ -1,9 +1,9 @@
 """Tail-split helpers for the compaction strategy. Splits a chat history into ``(head, tail)`` so the compactor can
 replace the head with a summary while keeping the most-recent N assistant turns verbatim.
 
-:func:`tail_split` is the plain turn-based split. :func:`split_for_compaction` is what tier 2 uses: the same turn-based
-tail, made safe to summarise around (never splits a tool call from its results, never summarises input the model has not
-answered yet, and bounds the tail by size so it cannot keep the prompt over the trigger).
+:func:`split_for_compaction` is what tier 2 uses: the same turn-based tail, made safe to summarise around (never splits
+a tool call from its results, never summarises input the model has not answered yet, and bounds the tail by size so it
+cannot keep the prompt over the trigger).
 """
 
 from __future__ import annotations
@@ -26,9 +26,6 @@ def tail_split(
     * ``tail_turns == 0`` -- tail is empty, head is the full input.
     * ``tail_turns >= count(assistant_messages)`` -- head is empty, tail is the full input.
     * ``tail_turns < 0`` -- raises :class:`ValueError`.
-
-    Returns the split as two lists. Caller is responsible for inserting the summary in front of the tail when
-    reassembling.
     """
     if tail_turns < 0:
         raise ValueError(f"tail_turns must be >= 0, got {tail_turns!r}")
@@ -81,8 +78,7 @@ def pending_from(messages: Sequence[Message]) -> int:
     ends on a final assistant answer has nothing pending (the index is ``len(messages)``).
 
     A compaction summary that stands between the user run and the rounds is transparent: the walk goes on through it to
-    the question, and a second compaction in the same turn still protects the question and folds the first summary into
-    the second.
+    the question.
     """
     n = len(messages)
     i = n
@@ -102,14 +98,12 @@ def pending_from(messages: Sequence[Message]) -> int:
 
 @dataclass(frozen=True)
 class CompactionSplit:
-    """``messages`` cut for compaction: summarise ``head``, keep ``tail`` verbatim. ``head`` is what the summary
-    replaces, in order; it is a prefix of the history except when the current turn's EARLIER tool rounds are replaced
-    too. ``tail`` is what stays, in order. ``summary_after`` says where the summary goes in the compacted history: after
-    that many kept messages (``0``, the usual, puts it in front; a turn whose early rounds are summarised puts it AFTER
-    the user run that opened the turn, so the question stays first and verbatim). ``summary_input`` is what the
-    summariser reads: everything up to the last message the summary replaces, the verbatim user run included, so the
-    rounds are read with their question. ``reason`` is ``"empty_head"`` when there is nothing to replace; ``None``
-    otherwise.
+    """``messages`` cut for compaction: summarise ``head``, keep ``tail`` verbatim. ``summary_after`` says where the
+    summary goes in the compacted history: after that many kept messages (``0``, the usual, puts it in front; a turn
+    whose early rounds are summarised puts it AFTER the user run that opened the turn, so the question stays first and
+    verbatim). ``summary_input`` is what the summariser reads: everything up to the last message the summary replaces,
+    the verbatim user run included, so the rounds are read with their question. ``reason`` is ``"empty_head"`` when
+    there is nothing to replace; ``None`` otherwise.
     """
 
     head: list[Message]
@@ -133,18 +127,12 @@ def split_for_compaction(
     * never starts after the PENDING suffix (:func:`pending_from`): the current turn's unanswered input is always kept;
     * only ever starts at an atomic unit boundary (:func:`unit_starts`);
     * is bounded by ``tail_budget_tokens``: while it is larger, its OLDEST unit moves into the head, down to the pending
-      suffix and never past the newest unit. ``tail_turns=0`` asks for no tail at all, so on an idle history it leaves
-      nothing, the newest unit included.
+      suffix and never past the newest unit.
 
     Inside the pending suffix only the opening user run and the NEWEST round are protected. Once the tail has shrunk to
     the pending suffix and is still over budget, the turn's EARLIER rounds are summarised too, oldest first, each as a
     whole unit. The summary goes after the user run (``summary_after``), so the compacted history reads ``[user run,
     summary, newest rounds]``.
-
-    With fewer assistant messages than ``tail_turns`` the turn-based tail is the whole history, so the budget alone
-    decides what is summarised. When that leaves NOTHING to replace the tail shrinks to its floor, the user run plus the
-    newest round (or the newest unit of an idle history), so there is something to summarise. ``reason`` is
-    ``"empty_head"`` only when even the floor replaces nothing.
 
     ``size`` must be additive: the size of a list is the sum of the sizes of its messages, as the strategy's token
     estimate is.
