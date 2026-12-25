@@ -9,9 +9,8 @@ injection), this test exercises **the full real-LLM execution path**:
   → turn completes → .state commits → terminal status
 
 LM Studio is the LLM backend. The test is gated on LM Studio
-reachability via the same TCP-probe pattern as
-test_session_lifecycle_lmstudio.py — `pytest.skip`s soft when the host
-is unreachable.
+reachability via a TCP probe: `pytest.skip`s soft when the host is
+unreachable.
 
 Subsystems exercised (none of the other journeys touch ALL of these):
 
@@ -23,10 +22,8 @@ Subsystems exercised (none of the other journeys touch ALL of these):
      + git commits on every turn) — surfaced via `GET /log`
   6. agent thread persistence (turn_no, last_turn_at, last_worker_id)
 
-Companion to test_session_lifecycle_lmstudio.py's T0037 / T0056
-which pin the API CONTRACT around resume/pause/cancel under real
-worker activity. This test pins the OBSERVABLE OUTPUT of a turn —
-.state commits, turn counter, worker id.
+This test pins the OBSERVABLE OUTPUT of a turn: .state commits, turn
+counter, worker id.
 """
 
 from __future__ import annotations
@@ -49,7 +46,7 @@ from tests._support.e2e_bodies import (
 
 
 # ---------------------------------------------------------------------------
-# LM Studio reachability gate (matches test_session_lifecycle_lmstudio.py)
+# LM Studio reachability gate
 # ---------------------------------------------------------------------------
 
 _parsed = urlparse(_LM_STUDIO_URL)
