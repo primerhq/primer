@@ -131,8 +131,7 @@ async def write_approval_record(
     as intended, not a failure: log it at DEBUG. ``warn_on_decision_mismatch``: set this when ``record`` is a
     resume-time synthesised timeout/cancel verdict -- the ONE case where a losing ConflictError is NOT automatically
     benign. When set, a ConflictError triggers an extra read of the record that won the race; if its decision disagrees
-    with this one, that disagreement is logged at ERROR with both values. The wrong row is still never overwritten
-    (append-only holds).
+    with this one, that disagreement is logged at ERROR with both values.
     """
     if storage is None:
         return

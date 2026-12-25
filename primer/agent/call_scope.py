@@ -1,11 +1,9 @@
 """The scope of ONE running tool call, inherited by everything the call starts. When a Stop gives up on a call that did
 not unwind (it is ABANDONED, see :mod:`primer.agent.stoppable_call`), the call keeps running in the background; what it
-still emits must not reach the session log after the Stop's answer. A subagent that itself delegated tags its events
-with the INNER call's id, so a filter on the abandoned call's own id misses it: abandonment has to follow the call's
-TASK TREE instead. A :class:`CallScope` is that: a small mutable box, bound into the call TASK's context and therefore
-inherited by every coroutine and task the call starts. Abandoning the call flips the box; the delegation recorder asks
-:func:`current_call_scope` and drops what it is handed while the box is flipped. Scopes chain: a call started inside
-another call has the outer scope as its parent and is abandoned with it.
+still emits must not reach the session log after the Stop's answer. A :class:`CallScope` is that: a small mutable box,
+bound into the call TASK's context and therefore inherited by every coroutine and task the call starts. Abandoning the
+call flips the box; the delegation recorder asks :func:`current_call_scope` and drops what it is handed while the box is
+flipped. Scopes chain: a call started inside another call has the outer scope as its parent and is abandoned with it.
 """
 
 from __future__ import annotations

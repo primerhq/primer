@@ -11,8 +11,6 @@ Two tiers:
    verbatim: it never splits a tool call from its results, and it always contains the input the model has not answered
    yet. When nothing can be summarised, or the prompt is still over the trigger afterwards, the result says so
    (``CompactedTurn.unreducible``).
-
-Token counting uses a conservative character heuristic (``_estimate_tokens``).
 """
 
 from __future__ import annotations
@@ -365,7 +363,6 @@ class CompactionStrategy:
         summarise its own summary on every turn. When ``tool_manager`` is supplied (the agent has
         ``compaction_tool_access`` on), the tier-2 summarisation call carries the agent's tools and runs a bounded,
         ephemeral tool-use loop; tool activity is streamed to ``event_sink`` but never enters the compacted history.
-        When it is ``None`` the call is plain text-only summarisation.
         """
         new_tokens = self._estimate_tokens(new_messages)
         before = self._estimate_tokens(history) + new_tokens + fixed_overhead

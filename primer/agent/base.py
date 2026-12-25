@@ -5,12 +5,11 @@ executors are :class:`primer.agent.AgentExecutor` (chat threads) and :class:`pri
 The base class owns:
 
 * The inner LLM loop -- stream events, buffer, dispatch tool calls, re-send with tool results, repeat.
-* End-of-turn persistence -- materialise the assistant :class:`Message` from the streamed events via
-  :func:`primer.model.chat.output_to_message`, hand off to the subclass's ``_persist_turn`` hook.
+* End-of-turn persistence -- materialise the assistant :class:`Message` from the streamed events, hand off to the
+  subclass's ``_persist_turn`` hook.
 * Compaction integration -- call :meth:`CompactionStrategy.maybe_compact` before each turn; if it fired, hand the
   compacted history to the subclass's ``_replace_compacted_head`` hook.
-* Streaming-tap fan-out -- :meth:`subscribe` registers a callback that receives every :class:`StreamEvent` concurrently
-  with the caller's iterator.
+* Streaming-tap fan-out -- :meth:`subscribe` registers a callback that receives every :class:`StreamEvent`.
 * Hard-overflow recovery -- catch a RAISED :class:`BadRequestError` that
   :func:`primer.common.context_overflow.is_context_overflow` classifies as a context overflow, force-compact, and
   CONTINUE the turn once.
@@ -284,9 +283,7 @@ class _BaseAgentExecutor(ABC):
         ``tokens_after`` are the strategy's telemetry, and ``outcome`` / ``unreducible`` / ``trigger_tokens`` its
         verdict. ``snapshot`` is the history the compaction was computed from: lines written to the persisted history
         after it was taken (a steer, say) are not in ``compacted`` and must survive the fold; the hook returns those
-        lines so the caller can hand them to the turn that follows. Surfaces that record compaction as an append-only
-        marker (the workspace executor) use these to build the marker payload; surfaces that rewrite in place (the
-        chat/thread executor) ignore them.
+        lines so the caller can hand them to the turn that follows.
         """
 
     async def _last_compaction(self) -> tuple[int | None, tuple[str, str] | None]:
@@ -854,8 +851,7 @@ class _BaseAgentExecutor(ABC):
         form the model last saw: the raw output stays in the event log, and persisting it raw would let the next turn
         overflow on it again. A hard cancel writes under ``asyncio.shield`` so the cancellation cannot interrupt the
         write, except one that says the lease was lost (``CANCEL_REASON_PREEMPTED``): the session may belong to another
-        worker by then and a write from here could interleave with its own. Best effort: a failure here is logged and
-        never masks the error that ended the turn.
+        worker by then and a write from here could interleave with its own.
         """
         written = 0
         try:

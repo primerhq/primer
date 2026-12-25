@@ -184,7 +184,7 @@ def resolve_preview(*, policy: ToolApprovalPolicy, tool: "Tool | None", argument
     layer is a declaration (show no value), not an absence. With no descriptor to take a schema from the default shows
     nothing: a schema that cannot be seen cannot be proven closed. A tool that declares ``preview_lead`` adds ``lead``,
     the paths the card draws first, and ``digests``, the fingerprint of each that holds text, a list or an object in
-    ``arguments``, computed here so the card never reads a withheld value.
+    ``arguments``.
     """
     if policy.preview_args is not None:
         stamp: dict[str, Any] = {"paths": list(policy.preview_args), "source": "policy"}
@@ -217,8 +217,7 @@ def approval_resume_metadata(
     ``None`` for "anyone", and the ``gate_id`` minted here, once per park: a decision names it, so a card left open for
     an earlier gate under the same provider tool_call_id is refused as stale instead of deciding this one. Every path
     that answers a gate judges the answer against this stamp, so a park site that built its own dict and left the stamp
-    out silently let any user decide a restricted gate. ``extra`` carries a site's own keys; a key that collides with a
-    stamped one raises ``ValueError``.
+    out silently let any user decide a restricted gate.
     """
     clash = sorted(set(extra) & _RESUME_METADATA_KEYS)
     if clash:

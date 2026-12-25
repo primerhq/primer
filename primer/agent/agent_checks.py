@@ -11,7 +11,7 @@ it:
 
 An UPDATE refuses only a reference it ADDS: an agent that already names a toolset (or a profile) that has since been
 deleted can still have its description edited, while pointing it at a missing profile or adding a tool of a missing
-toolset is refused. Each check raises :class:`~primer.common.entity_checks.EntityCheckError`.
+toolset is refused.
 """
 
 from __future__ import annotations
