@@ -234,13 +234,13 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
         await until(reconnected, 120.0, "the runner to connect again")
         times["reconnect"] = time.monotonic() - connected_at
 
-        second = await wait_completed(authed_client, session_id, timeout_s=180.0)
+        # Not wait_completed: until the reconnect resumes the session it still reads paused, which that helper takes
+        # for a finished turn. A counter past turn 1's says that the resumed turn ran.
+        second = await wait_turn_advanced(authed_client, session_id, min_turn_no=first["turn_no"], timeout_s=180.0)
         times["turn2"] = time.monotonic() - started
+        assert second["turn_no"] > first["turn_no"], (first["turn_no"], second["turn_no"])
         assert second.get("session_state") == "parked", second
         assert second.get("workspace_refusal") is None, second
-        # The resumed turn really ran: the counter is past turn 1's.
-        second = await wait_turn_advanced(authed_client, session_id, min_turn_no=first["turn_no"], timeout_s=60.0)
-        assert second["turn_no"] > first["turn_no"], (first["turn_no"], second["turn_no"])
 
         # -- one more message: the machine answers again and the file it wrote earlier is still there.
         steered = await authed_client.post(
