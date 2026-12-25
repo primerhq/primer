@@ -1,14 +1,12 @@
-"""Part 2 Task 48: graph loops, edges and drift (AG-M7, AG-M8, AG-M9, AG-M10).
+"""Graph loops, edges and drift.
 
-From the review probes (``/tmp/review-agent/graph/``), each turned into the behaviour the fix gives:
-
-* AG-M7: a graph edited while parked ends ``failed``/``topology_drift``. A ready successor the edit deleted used to hang the superstep drain
-  (its lookup sat outside the ``try`` that posts ``_NodeDone``); a deleted pending ToolCall node used to leave the resume as a raw ``KeyError``.
-* AG-M8: an edge that cannot be evaluated for any reason (a json_path router from a fan-out target, a callable router that raises) ends the run
-  ``failed`` like a ``ConfigError`` edge, in the main loop and after a resume; it used to escape and leave the run RUNNING.
-* AG-M9: a loop-back that maps a shorter list fans in only this pass's results.
-* AG-M10: an ``on_max_iterations`` node inside a cycle no longer disables the cap: the run ends ``max_iterations_exceeded`` once the iteration
-  reaches ``max_iterations + len(graph.nodes)``.
+* a graph edited while parked ends ``failed``/``topology_drift``. A ready successor the edit deleted used to hang the
+  superstep drain; a deleted pending ToolCall node used to leave the resume as a raw ``KeyError``.
+* an edge that cannot be evaluated for any reason ends the run ``failed`` like a ``ConfigError`` edge, in the main loop
+  and after a resume; it used to escape and leave the run RUNNING.
+* a loop-back that maps a shorter list fans in only this pass's results.
+* an ``on_max_iterations`` node inside a cycle no longer disables the cap: the run ends ``max_iterations_exceeded`` once
+  the iteration reaches ``max_iterations + len(graph.nodes)``.
 """
 
 from __future__ import annotations

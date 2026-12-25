@@ -1,14 +1,11 @@
-"""A graph agent node that stops at its agent's ``max_tool_turns`` FAILS, with the code ``tool_turn_cap`` (01a1095e, PR-C).
+"""A graph agent node that stops at its agent's ``max_tool_turns`` FAILS, with the code ``tool_turn_cap``.
 
 ``_stream_agent_node`` and ``_resume_agent_node`` called ``run_agent_turn`` without ``capped_out``, so the loop's cap
-trip (every call of the capped round answered ``not executed: tool-turn cap reached`` and the turn returned) looked like
-an ordinary finish: the node ended COMPLETED with whatever text the last round had, the graph carried on with a
-half-done result, and its End node rendered it. The same class as a tool that failed or a child graph that
-failed: a node that did not finish is not a success.
+trip looked like an ordinary finish: the node ended COMPLETED with whatever text the last round had, the graph carried
+on with a half-done result, and its End node rendered it.
 
 The node now fails with ``ended_detail="tool_turn_cap"`` (a ``_GraphErrorEvent`` with that code, the run ends
-``failed``), on the live path and on the resume path. Its turn's history is still persisted (every call answered), so the
-node can run again under a graph that tolerates the failure.
+``failed``), on the live path and on the resume path. Its turn's history is still persisted (every call answered).
 
 Driven through the real ``WorkspaceGraphExecutor`` with a scripted LLM that asks for a tool on every call.
 """

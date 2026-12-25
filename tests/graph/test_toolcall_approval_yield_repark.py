@@ -3,8 +3,8 @@
 When a ToolCall node's underlying tool is BOTH approval-gated AND a
 yielding tool, the park is two-phase:
 
-* Phase 1 - the call parks for the operator's approval decision.
-* Phase 2 - once APPROVED, the bypassed re-dispatch runs the real tool,
+* First - the call parks for the operator's approval decision.
+* Second - once APPROVED, the bypassed re-dispatch runs the real tool,
   which itself yields for its own event (timer/file/graph/human). The
   resume drain must NOT swallow this second :class:`YieldToWorker` as a
   node failure - it must RE-PARK on the new event key.
@@ -106,7 +106,7 @@ async def test_approved_yielding_toolcall_reparks_on_real_event() -> None:
 
     _events, raised = await _drain_until_yield(executor.invoke([]))
     assert raised is not None
-    # Phase 1 parked on the approval key.
+    # the first park was on the approval key.
     assert raised.yielded.event_key == "tool_approval:sid:tc-sleep"
     payload = executor.snapshot_state()
 

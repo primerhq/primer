@@ -268,7 +268,7 @@ class TestCycle:
         assert loaded is not None
         assert loaded.status == SessionStatus.ENDED
         # The thread records the cap as its own ended_reason (the value the
-        # model allows; lead ruling 4 of ticket 01a16d48) and keeps the code
+        # model allows) and keeps the code
         # in ended_detail.
         assert loaded.ended_reason == "max_iterations_exceeded"
         assert loaded.ended_detail == "max_iterations_exceeded"

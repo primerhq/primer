@@ -1,12 +1,11 @@
-"""Each pending entry of a graph park carries its own deadline, and the park waits until the earliest (GR-4, Task 103).
+"""Each pending entry of a graph park carries its own deadline, and the park waits until the earliest.
 
-A node's wait (an approval with its policy timeout, ``ask_user(timeout_seconds=...)``, ``sleep(30)``) used to be dropped: the outer
-``_approval`` yield carried no timeout, so every graph park and re-park waited 3600 s, and every re-park restarted the remaining waits' hour.
+A node's wait (an approval with its policy timeout, ``ask_user(timeout_seconds=...)``, ``sleep(30)``) used to be
+dropped: the outer ``_approval`` yield carried no timeout, so every graph park and re-park waited 3600 s, and every
+re-park restarted the remaining waits' hour.
 
-Characterization (passes before Task 103 and after it): a wait that names no timeout parks for the 3600 s cap; a checkpoint written before
-entries carried a deadline re-parks for exactly 3600 s.
-
-The review's probe ``g1_graph_timer_park.py`` (its park half) is inverted here.
+Characterization: a wait that names no timeout parks for the 3600 s cap; a checkpoint written before entries carried a
+deadline re-parks for exactly 3600 s.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """_map_toolcall_result wraps a ToolResultPart into a NodeOutput.
 
-Spec B §2.3 step 4:
+
 - text = result.output
 - parsed populated when output_schema validates the JSON-parsed output
 - output_schema failure → error_code='tool_output_invalid'

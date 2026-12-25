@@ -1,4 +1,4 @@
-"""Tests for Task 1.3: executor state reads go through StateRepo.read_state_file.
+"""Executor state reads go through StateRepo.read_state_file.
 
 Construct a WorkspaceGraphExecutor with a fake state_repo whose
 read_state_file returns canned bytes for known paths. Point the executor

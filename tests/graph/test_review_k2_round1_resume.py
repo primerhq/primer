@@ -1,12 +1,10 @@
-"""Lane K2 fix round 1: a graph run's persisted state is keyed to ONE run, and a resume continues it exactly.
+"""A graph run's persisted state is keyed to ONE run, and a resume continues it exactly.
 
-The reclaim resume (review 2026-11-23, 6.2) reads ``state.json`` from the run's state subtree. The review of
-that fix found the subtree is shared by runs that are not the same run (a reopened or restarted session, a
-subgraph node that runs twice, two ``invoke_graph`` calls under one synthesized provider call id), and that
-the persisted state lacked what the next superstep needs (the fan-out bookkeeping, the ready set, the
-iteration a resumed batch runs at). These tests drive the real ``WorkspaceGraphExecutor`` against a
-file-backed state repo and resume from HARD-CRASH snapshots: a copy of the whole ``.state`` tree taken at a
-commit, as a worker that died right after that commit leaves it.
+The reclaim resume reads ``state.json`` from the run's state subtree. The subtree is shared by runs that are not the
+same run (a reopened or restarted session, a subgraph node that runs twice, two ``invoke_graph`` calls under one
+synthesized provider call id), and the persisted state lacked what the next superstep needs. These tests drive the real
+``WorkspaceGraphExecutor`` against a file-backed state repo and resume from HARD-CRASH snapshots: a copy of the whole
+``.state`` tree taken at a commit, as a worker that died right after that commit leaves it.
 """
 
 from __future__ import annotations

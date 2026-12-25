@@ -2,7 +2,7 @@
 session-translator (``primer.session.persistence.translate_stream_event``)
 produces a ``SessionMessageRecord(kind=ERROR, payload={code, node_id, ...})``.
 
-This couples the graph runtime's spec §5.4 terminal-error event to the
+This couples the graph runtime's terminal-error event to the
 session persistence layer's error record so the session detail page's WS
 replay surfaces graph failures the same way as any other turn failure.
 

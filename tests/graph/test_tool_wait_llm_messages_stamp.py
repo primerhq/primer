@@ -1,21 +1,12 @@
-"""Graph-surface ToolWaitPark ``llm_messages`` stamp (Phase 3 stage 7a,
-01a0518b boundary d) - bug fixes in their own right, found while flipping
-the graph-side SAFETY GAP flag.
+"""Graph-surface ToolWaitPark ``llm_messages`` stamp.
 
-``primer.agent.loop._dispatch_as_claims`` leaves ``ToolWaitPark.
-llm_messages`` unset at raise time by contract (mirrors
-``YieldToWorker``'s own minimal raise-time contract). One layer up is
-responsible for stamping the in-progress turn's own produced messages
-onto the exception before it propagates further, so the resume path can
-rebuild ``[assistant_tool_use, tool_result]`` history correctly -
-``_BaseAgentExecutor`` already does this for the chat/workspace surface
-(``primer/agent/base.py``) and ``_stream_agent_node`` already did it for
-``YieldToWorker`` on the graph surface. Neither ``_stream_agent_node``
-nor ``_resume_agent_node`` had the matching ``except ToolWaitPark`` stamp
-arm before this fix - a graph-live (or graph-resume) tool_wait park
-would have silently reached the resume path with an EMPTY
-``llm_messages``, losing the assistant tool_use message the resume
-needs to pair tool results against.
+``primer.agent.loop._dispatch_as_claims`` leaves ``ToolWaitPark.llm_messages`` unset at raise time by contract. One
+layer up is responsible for stamping the in-progress turn's own produced messages onto the exception before it
+propagates further, so the resume path can rebuild ``[assistant_tool_use, tool_result]`` history correctly.
+``_BaseAgentExecutor`` already does this for the chat/workspace surface and ``_stream_agent_node`` already did it for
+``YieldToWorker`` on the graph surface. Neither ``_stream_agent_node`` nor ``_resume_agent_node`` had the matching
+``except ToolWaitPark`` stamp arm before this fix - a graph-live (or graph-resume) tool_wait park would have silently
+reached the resume path with an EMPTY ``llm_messages``.
 """
 
 from __future__ import annotations

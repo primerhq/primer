@@ -1,26 +1,16 @@
-"""Phase 11.2 — end-to-end Spec B graph: Begin → FanOut → workers → FanIn → ToolCall → End.
+"""End-to-end graph: Begin -> FanOut -> workers -> FanIn -> ToolCall -> End.
 
-The full Spec B topology in a single pass:
+The full topology in a single pass:
 
-* :class:`_BeginNode` seeds the initial input.
-* :class:`_FanOutNode` broadcasts to 3 deterministic worker agent
-  instances (``worker[0..2]``). Each worker stub emits a distinct text
-  derived from ``fanout_index`` so the FanIn aggregation is
-  observable.
-* :class:`_FanInNode` aggregates the workers via Jinja, emitting a
-  comma-joined string the downstream ToolCall consumes.
-* :class:`_ToolCallNode` runs a stub dispatcher and asserts the
-  templated args carry the FanIn aggregate.
-* :class:`_EndNode` renders the tool result via ``output_template``.
+* ``_BeginNode`` seeds the initial input.
+* ``_FanOutNode`` broadcasts to 3 deterministic worker agent instances (``worker[0..2]``). Each worker stub emits a
+  distinct text derived from ``fanout_index`` so the FanIn aggregation is observable.
+* ``_FanInNode`` aggregates the workers via Jinja, emitting a comma-joined string the downstream ToolCall consumes.
+* ``_ToolCallNode`` runs a stub dispatcher and asserts the templated args carry the FanIn aggregate.
+* ``_EndNode`` renders the tool result via ``output_template``.
 
-Asserts the executor's session-level event stream contains a
-:class:`_GraphNodeEvent` per node-event plus a terminal
-:class:`_GraphEndOutputEvent` carrying the tool result.
-
-Mirrors the patterns used by Phase 2-5 tests
-(:mod:`tests.graph.test_fanout_broadcast_e2e`,
-:mod:`tests.graph.test_fanout_collect`,
-:mod:`tests.graph.test_toolcall_dispatch`).
+Asserts the executor's session-level event stream contains a ``_GraphNodeEvent`` per node-event plus a terminal
+``_GraphEndOutputEvent`` carrying the tool result.
 """
 
 from __future__ import annotations
@@ -283,16 +273,10 @@ async def test_spec_b_end_to_end_graph_runs_to_completion() -> None:
             if inner_node_id is not None:
                 graph_node_event_ids.append(inner_node_id)
 
-    # Worker events are now ALWAYS tagged with the synthesized,
-    # fan-out-instance-qualified id ("worker[i]") - _wrap_event no longer
-    # collapses concurrent siblings onto the shared base target id
-    # ("worker"), which used to make their streamed text/reasoning/
-    # tool_names collide into the same primer.session.persistence
-    # _CoalesceState bucket (a real data-loss bug, not just cosmetic
-    # attribution - two siblings' text could interleave/clobber each
-    # other in the persisted transcript). Assert each of the 3 fan-out
-    # instances gets its OWN distinct tag, proving isolation rather than
-    # merely "some worker-ish tag exists at least 3 times".
+    # Worker events are now ALWAYS tagged with the synthesized, fan-out-instance-qualified id ("worker[i]") -
+    # _wrap_event no longer collapses concurrent siblings onto the shared base target id ("worker"), which used to make
+    # their streamed text/reasoning/tool_names collide into the same coalesce bucket (a real data-loss bug). Assert each
+    # of the 3 fan-out instances gets its OWN distinct tag, proving isolation.
     worker_event_ids = {
         nid for nid in graph_node_event_ids
         if nid == "worker" or nid.startswith("worker[")
@@ -309,15 +293,10 @@ async def test_spec_b_end_to_end_graph_runs_to_completion() -> None:
     # ToolCall ran; the bare ``worker``-tagged events confirm graph
     # event multiplexing for agent nodes.
 
-    # -------- 7. Each fan-out sibling persists its OWN turn history ---
-    # 01a05935 item 3: _stream_agent_node used to load/persist history
-    # keyed by the base node.id ("worker") regardless of which fan-out
-    # instance was running, so all 3 concurrent siblings read and wrote
-    # the SAME GraphNodeMessage rows - one sibling's turn could clobber
-    # or interleave with another's. Persisted rows must land under each
-    # instance's own qualified node_id, matching the same
-    # current_graph_node_id()-or-node.id convention the event-tagging
-    # line above already uses.
+    # Each fan-out sibling persists its OWN turn history. _stream_agent_node used to load/persist history keyed by the
+    # base node.id ("worker") regardless of which fan-out instance was running, so all 3 concurrent siblings read and
+    # wrote the SAME GraphNodeMessage rows - one sibling's turn could clobber or interleave with another's. Persisted
+    # rows must land under each instance's own qualified node_id.
     persisted_node_ids = {m.node_id for m in message_storage._data.values()}
     worker_history_ids = {
         nid for nid in persisted_node_ids

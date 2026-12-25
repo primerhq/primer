@@ -1,4 +1,4 @@
-"""Characterization of graph runs, parks and resumes (Part 2 Task 47 guard).
+"""Characterization of graph runs, parks and resumes.
 
 Pins what the executor does today for the shapes graph resume touches: linear,
 branching, fan-out and loop runs with no park, and approval, ask_user and
@@ -530,7 +530,7 @@ async def test_a_checkpoint_without_the_cap_flag_restores_it_false() -> None:
     assert ex._max_iter_routed is False
 
 
-# A park checkpoint exactly as the code before Task 47 wrote it (no ``max_iter_routed``): it must still resume.
+# A park checkpoint exactly as the older code wrote it (no ``max_iter_routed``): it must still resume.
 _PRE_T47_LINEAR_CHECKPOINT: dict[str, Any] = {
     "context": {
         "ctx": {"artifact_dir": None, "graph_id": None, "identity": None, "now": "2026-10-31T20:16:08.955174+00:00", "principal": None,

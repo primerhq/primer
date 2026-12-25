@@ -1,13 +1,15 @@
-"""Part 2 Task 49: graph bounds and small exits (AG-M11, AG-M24, AG-L11a-e; lead rulings D7 and D15).
+"""Graph bounds and small exits.
 
-* AG-M11: a subgraph node runs its child inside ``invocation_depth_guard``; a graph that references itself fails at the guard's depth.
-* AG-M24: a fan-out wider than ``MAX_FANOUT_INSTANCES`` (``PRIMER_MAX_FANOUT_INSTANCES``, default 1000) fails ``fanout_source_invalid``,
-  and a wide superstep never has more node tasks alive than ``max_parallel_nodes``.
-* AG-L11a: a node the resume settles gets its per-node completed / failed turn-log record.
-* AG-L11b: closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before ``aclose`` returns).
-* AG-L11c: a run closed or cancelled mid-flight is saved ENDED/cancelled, not left RUNNING.
-* AG-L11d: an agent or subgraph node whose input template fails ends the run with ``ended_detail="template_error"``.
-* AG-L11e: a map over an empty list gives its target an empty aggregator and walks the target's out-edges.
+* a subgraph node runs its child inside ``invocation_depth_guard``; a graph that references itself fails at the guard's
+  depth.
+* a fan-out wider than ``MAX_FANOUT_INSTANCES`` fails ``fanout_source_invalid``, and a wide superstep never has more
+  node tasks alive than ``max_parallel_nodes``.
+* a node the resume settles gets its per-node completed / failed turn-log record.
+* closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before
+  ``aclose`` returns).
+* a run closed or cancelled mid-flight is saved ENDED/cancelled, not left RUNNING.
+* an agent or subgraph node whose input template fails ends the run with ``ended_detail="template_error"``.
+* a map over an empty list gives its target an empty aggregator.
 """
 
 from __future__ import annotations

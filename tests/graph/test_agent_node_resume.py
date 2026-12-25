@@ -117,7 +117,7 @@ async def test_resumed_node_continuation_events_reach_the_caller(tmp_path):
     """_resume_agent_node's own `async for _event in
     run_agent_turn(...): pass` used to discard everything the resumed
     node's CONTINUING turn produced -- an awaited call has no way to
-    yield through resume_from_checkpoint's own generator, so 01a0690a's
+    yield through resume_from_checkpoint's own generator, so the
     resume-drain tap (which taps resume_from_checkpoint's yielded events
     for the durable record) had nothing to see for this specific case,
     even after that fix landed. Assert the events the continuation LLM
@@ -221,7 +221,7 @@ def _subagent_frame() -> AgentFrame:
 
 
 class _NestedReAskingContinuationLLM:
-    """01a06ca4 follow-up: the resumed turn's continuation makes a FRESH
+    """the resumed turn's continuation makes a FRESH
     nested invoke_agent call whose subagent itself yields (mirrors
     test_graph_node_subagent_yield.py's _NestedYieldLLM, applied to the
     RESUME path instead of first dispatch) - the re-park must preserve

@@ -1,11 +1,10 @@
-"""A graph edited while it is parked, whose pending ToolCall node is now another kind of node, ends FAILED when it is resumed.
+"""A graph edited while it is parked, whose pending ToolCall node is now another kind of node, ends FAILED when it is
+resumed.
 
-The resume marks the pending entry's node ``FAILED`` ("topology drifted between checkpoint + resume") but then carried on: the branch is not one of the early exits that save ``ENDED/failed`` and return, so
-the main loop ran to its tail with nothing failed in the superstep and ended the run ``completed``. The thread said ``ENDED/completed``, ``last_done_reason`` was ``graph_ended`` and ``end_graph`` wrote
-``done(stop, graph_ended, completed)`` for a graph whose node had failed (the same truthfulness class as the eight exits of #701 round 4). It must leave like they do: a ``topology_drift`` error event
-(``resume_invoke_graph`` decides a resumed child by the error event it yields, so a drifted child graph must yield one), the node's balanced ``failed`` exit, and ``ENDED/failed`` with the detail.
-
-With real executors: a real ``GraphExecutor`` parks a ToolCall node at an approval gate, a fresh one built on the EDITED graph (the same ids, ``t`` now an End node) resumes it.
+The resume marks the pending entry's node ``FAILED`` ("topology drifted") but then carried on: the branch is not one of
+the early exits that save ``ENDED/failed`` and return, so the main loop ran to its tail with nothing failed and ended
+the run ``completed``. It must leave like they do: a ``topology_drift`` error event (``resume_invoke_graph`` decides a
+resumed child by the error event it yields), the node's balanced ``failed`` exit, and ``ENDED/failed`` with the detail.
 """
 
 from __future__ import annotations

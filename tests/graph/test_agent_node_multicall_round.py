@@ -1,17 +1,13 @@
-"""A graph agent node whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round.
+"""A graph agent node whose model asks for several tool calls in ONE round, one of them approval-gated, answers every
+call of the round.
 
-The reviewer's reproduction of PR #800 (``test_m1_*``, the first case below) showed it: the gate parks the node in the middle of the round's batch, and the
-park kept only the assistant message that holds every tool_use of the round. On resume the result of a call that ran BEFORE the gate was lost, a call
-AFTER it never ran, and the next request carried tool_uses no result answers (asked ``[a, g, b]``, answered ``[g]``), which a strict provider (Anthropic,
-OpenAI) rejects.
+The gate parks the node in the middle of the round's batch, and the park kept only the assistant message holding every
+tool_use. On resume the result of a call that ran BEFORE the gate was lost, a call AFTER it never ran, and the next
+request carried tool_uses no result answers, which a strict provider rejects.
 
-The pending entry now carries the round: the results of the calls that ran before the parked one and the calls after it. On resume the decision is applied
-to the parked call as before, the calls after it run in order with the node's own manager (each may park again: the round is carried forward), and the
-model is sent ONE tool message that answers every call of the round once, in order.
-
-These cases drive the real ``WorkspaceGraphExecutor``, a real ``ToolExecutionManager`` with policy-gated tools and the real worker adapter
-(``resume_graph_from_checkpoint``), with the harness of ``tests/graph/test_agent_node_approval_resume.py``; the last ones drive the real
-``resume_graph_engine`` and a child graph's resume (``resume_invoke_graph``).
+The pending entry now carries the round. On resume the decision is applied to the parked call, the calls after it run in
+order with the node's own manager, and the model is sent ONE tool message answering every call of the round once, in
+order.
 """
 
 from __future__ import annotations

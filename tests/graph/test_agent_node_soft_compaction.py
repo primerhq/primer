@@ -1,18 +1,10 @@
-"""Graph agent node soft compaction wiring (compaction controls task 5).
+"""Graph agent node soft compaction wiring.
 
-An agent with ``soft_compaction`` set runs its node turns with the soft
-layer installed: the two ``ctx__`` tools on every call, anchors on the
-persisted history (the anchor stream: message ``i`` of the append-only
-history plus the replace summaries placed at or before it), the warning
-note without the automatic-compaction sentence (a node has no hard
-trigger), and the turn's edits persisted with the turn's messages (and
-carried through a park, so they apply on resume). An agent without the
-setting stays byte-identical (no tools, no anchors, no note, no record;
-the subagent half of that pair lives in
-``tests/agent/test_subagent_soft_compaction.py``). A session's launch-time
-base prompt leads every node agent's system prompt and the
-soft layer never touches it: unanchored, and byte-identical before and
-after an edit over the whole anchored range.
+An agent with ``soft_compaction`` set runs its node turns with the soft layer installed: the two ``ctx__`` tools on
+every call, anchors on the persisted history, the warning note without the automatic-compaction sentence (a node has no
+hard trigger), and the turn's edits persisted with the turn's messages (and carried through a park, so they apply on
+resume). An agent without the setting stays byte-identical (no tools, no anchors, no note, no record). A session's
+launch-time base prompt leads every node agent's system prompt and the soft layer never touches it.
 """
 
 from __future__ import annotations

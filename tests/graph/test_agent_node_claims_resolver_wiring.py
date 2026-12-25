@@ -183,7 +183,7 @@ async def test_stream_agent_node_threads_node_qualified_resolver_and_barrier(
 
 @pytest.mark.asyncio
 async def test_stream_agent_node_threads_claims_flag_through(monkeypatch) -> None:
-    """01a0518b boundary (d): the graph-side ToolWaitPark park-write path
+    """the graph-side ToolWaitPark park-write path
     now exists (_node_dispatch.py's own `except ToolWaitPark` arm), so
     tool_calls_as_claims_enabled threads through as the executor's OWN
     flag value instead of the former hardcoded-False SAFETY GAP."""
@@ -212,7 +212,7 @@ async def test_stream_agent_node_threads_claims_flag_through(monkeypatch) -> Non
 
 @pytest.mark.asyncio
 async def test_stream_agent_node_claims_flag_off_by_default(monkeypatch) -> None:
-    """Byte-identical to pre-01a0518b behaviour for every existing graph
+    """Byte-identical to the previous behaviour for every existing graph
     session that never opts in."""
     ex = await _mk_executor(_graph(), _SimpleLLM())
     cs = _make_coalesce_state("A", "call-1", "A:tool:0:1", 7)
@@ -240,7 +240,7 @@ async def test_stream_agent_node_claims_flag_off_by_default(monkeypatch) -> None
 async def test_stream_agent_node_resolver_is_none_without_bind(monkeypatch) -> None:
     """bind_coalesce_state was never called (today's default, every
     existing graph session) - both hooks must stay None, byte-identical
-    to pre-01a0518b behaviour."""
+    to the previous behaviour."""
     ex = await _mk_executor(_graph(), _SimpleLLM())
 
     captured: dict = {}
@@ -283,7 +283,7 @@ async def test_resume_agent_node_threads_node_qualified_resolver_no_barrier(
 
     cs = _make_coalesce_state("A", "call-x", "A:tool:0:9", 3)
     ex.bind_coalesce_state(cs)
-    # 01a0518b boundary (d): the flag now threads through as the
+    # the flag now threads through as the
     # executor's own value (see the matching assertion below) - the
     # former SAFETY GAP forced this False unconditionally.
     ex._tool_calls_as_claims_enabled = True

@@ -1,18 +1,14 @@
-"""Review 2026-11-23 finding 6.2: the superstep-boundary resume shapes beside the main repro.
+"""The superstep-boundary resume shapes beside the main repro.
 
-The main repro (``test_review_6_2_reclaim_reruns_from_begin.py``) covers the cut after a node settled. These
-cover the remaining shapes the resume rule must handle, against a STUB state repo: the git-backed
-``LocalStateRepo`` measures about 6 s per run (the audit's figure), so these tests use a file-backed stub
-that exposes exactly the interface the executor calls (``initialize`` / ``path`` / ``commit_arbitrary`` /
-``read_state_file``); the turn-log writers do direct file I/O under ``path`` and work unchanged.
+The main repro (``test_review_6_2_reclaim_reruns_from_begin.py``) covers the cut after a node settled. These cover the
+remaining shapes the resume rule must handle, against a STUB state repo: the git-backed ``LocalStateRepo`` measures
+about 6 s per run, so these tests use a file-backed stub that exposes exactly the interface the executor calls.
 
-* a crash during the first node re-runs only that node - never Begin - and the re-run node's prompt does
-  not carry its cut turn's own answer back in;
-* a completed run reclaimed does nothing more and still reports its persisted terminal outcome (the
-  worker's post-turn status mapper reads ``last_done_reason`` off the executor);
-* a failed run reclaimed does the same, reporting failed;
-* a non-session-owning (child) executor's reclaimed completed run re-emits its terminal End output so a
-  re-run parent node re-derives the same NodeOutput as the original run.
+* a crash during the first node re-runs only that node - never Begin - and the re-run node's prompt does not carry its
+  cut turn's own answer back in;
+* a completed or failed run reclaimed does nothing more and still reports its persisted terminal outcome;
+* a child executor's reclaimed completed run re-emits its terminal End output so a re-run parent node re-derives the
+  same NodeOutput.
 """
 
 from __future__ import annotations

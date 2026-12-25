@@ -1,16 +1,10 @@
-"""The graph checkpoint's own ``original_call`` writers carry the preview stamp (design note 01a11cd3-66b0, slice 1 condition (a)).
+"""The graph checkpoint's own ``original_call`` writers carry the preview stamp.
 
-``approval_resume_metadata`` is the one builder of an approval park's metadata, and it stamps ``preview``. The graph executor builds TWO ``original_call`` blocks of its own for a
-suspended TOOL_CALL node, from the node's ``tool_id`` and the pending call's arguments:
-
-* ``_build_pending_park_yield`` (the outer ``_approval`` yield whose ``resume_metadata`` ``GET /v1/yields/pending`` reads for the card);
-* ``_toolcall_dispatch_entry`` (the channel / REST dispatch entry of each pending call).
-
-Both dropped every key but ``original_call``. The pending call keeps the ``Yielded.resume_metadata`` the tool manager's gate stamped (``_PendingToolCall.resume_metadata``), so both
-now pass the ``preview`` key on; a call parked without one (a park from before the field) stays unstamped and takes the default rule at read time. The agent-node yields already copy
-their whole ``resume_metadata``.
-
-``tests/agent/test_original_call_writers.py`` fails when a new writer of ``original_call`` appears that nobody settled.
+``approval_resume_metadata`` is the one builder of an approval park's metadata, and it stamps ``preview``. The graph
+executor builds TWO ``original_call`` blocks of its own for a suspended TOOL_CALL node: ``_build_pending_park_yield``
+(the outer ``_approval`` yield) and ``_toolcall_dispatch_entry`` (the channel / REST dispatch entry). Both dropped every
+key but ``original_call``. The pending call keeps the ``Yielded.resume_metadata`` the tool manager's gate stamped, so
+both now pass the ``preview`` key on; a call parked without one stays unstamped and takes the default rule at read time.
 """
 
 from __future__ import annotations

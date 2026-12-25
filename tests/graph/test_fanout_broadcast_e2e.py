@@ -2,8 +2,8 @@
 schedules 3 synthesized worker instances in the next-ready set; the FanOut's own
 NodeOutput is recorded as bookkeeping.
 
-This test verifies Task 2.3 (FanOut firing) — the per-instance dispatch path
-(Task 2.4) wires the instances actually running with ``fanout_index`` in scope.
+This test verifies FanOut firing; the per-instance dispatch path
+wires the instances actually running with ``fanout_index`` in scope.
 
 Uses an in-memory storage-backed executor patterned on
 :mod:`tests.graph.test_executor`. Bypasses :meth:`Graph._validate_topology` via
@@ -41,7 +41,7 @@ async def test_broadcast_records_fanout_output_and_stages_instances() -> None:
       ``executor._fanout_instances`` keyed by ``worker[0..2]``.
     - ``_fanout_target_expected_count['worker']`` == 3 for FanIn use.
 
-    No worker dispatch is asserted here — Task 2.4 wires that.
+    No worker dispatch is asserted here; the dispatch path wires that.
     """
     graph = Graph.model_construct(
         id="g-broadcast",
@@ -70,7 +70,7 @@ async def test_broadcast_records_fanout_output_and_stages_instances() -> None:
     executor, _thread, _ts = await _build_executor(graph=graph, llm=llm)
 
     # We need to inspect post-FanOut bookkeeping. Without per-instance dispatch
-    # (Task 2.4 lands that), the synthesized ids will be scheduled in the next
+    # the synthesized ids will be scheduled in the next
     # superstep and the outer loop will raise KeyError on the unknown id when
     # checking ``isinstance(self._nodes_by_id[nid], _EndNode)``. The bookkeeping
     # is populated before that crash; we tolerate the KeyError here.

@@ -1,5 +1,5 @@
 """GraphContext.nodes accepts both NodeOutput AND list[NodeOutput]
-(Spec B §1.2 — fan-out targets surface as the indexed aggregator list)."""
+(fan-out targets surface as the indexed aggregator list)."""
 
 from __future__ import annotations
 

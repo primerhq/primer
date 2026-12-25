@@ -1,17 +1,12 @@
-"""A graph agent-node's run_agent_turn call gets artifact_storage from the
-executor, so an artifact-backed part in the node's history is hydrated to
-inline data before the LLM sees it -- same seam as the session path
-(tests/agent/test_workspace_executor.py::TestAttachmentHydration), one
-level deeper than _build_prompt: graph nodes build their own prompt list
-and call run_agent_turn directly (primer/graph/_agent_node.py), never going
-through AgentExecutor._build_prompt at all.
+"""A graph agent-node's run_agent_turn call gets artifact_storage from the executor, so an artifact-backed part in the
+node's history is hydrated to inline data before the LLM sees it.
 
-Reuses the capturing _FakeLLM + _make_state_repo + _build_executor from
-tests.graph.test_workspace_executor, same pattern as
-test_agent_node_system_prompt_ctx.py. History is seeded via
-state_repo.commit_arbitrary directly (not _persist_node_turn, which only
-buffers -- _load_node_history reads the committed repo state, so a
-buffered-but-uncommitted write would be invisible to the node's own turn).
+Graph nodes build their own prompt list and call run_agent_turn directly (primer/graph/_agent_node.py), never going
+through AgentExecutor._build_prompt at all, so the session path's hydration seam
+(tests/agent/test_workspace_executor.py::TestAttachmentHydration) does not reach them.
+
+Reuses the capturing _FakeLLM + _make_state_repo + _build_executor from tests.graph.test_workspace_executor. History is
+seeded via state_repo.commit_arbitrary directly.
 """
 
 from __future__ import annotations

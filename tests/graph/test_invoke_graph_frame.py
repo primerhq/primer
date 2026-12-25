@@ -1,4 +1,4 @@
-"""invoke_graph descent into a GraphFrame (Task 5.1).
+"""invoke_graph descent into a GraphFrame.
 
 When the child graph hits a HITL gate, ``run_invoke_graph`` no longer
 re-stamps the park as a synthetic ``invoke_graph`` park. Instead it pushes a

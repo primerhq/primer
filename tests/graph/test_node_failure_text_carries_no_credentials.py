@@ -1,10 +1,10 @@
-"""A graph node's failure text carries no credential, wherever the run keeps it (security ticket 01a11fbc-ec5a).
+"""A graph node's failure text carries no credential, wherever the run keeps it.
 
-``err_text = str(done.error)`` is whatever the node's exception or error message printed: a tool's httpx error holds the request URL whole, a schema
-error quotes the value that failed, and a routing or template error quotes its input. The text was stored raw in ``NodeRuntimeState.error`` (the
-``GraphThread.node_states`` row, served by ``GET /v1/graphs/{gid}/runs/{rid}/node_states``, and the workspace's ``state.json``, which is git-committed
-and so kept in history), in the graph turn log's failed entry (the pre-stringified branch) and, for a fan-out collected failure, in
-``NodeOutput.error``, which a FanIn template renders into the next prompt. Both models now redact the field (URL credentials, Bearer and Basic
+``err_text = str(done.error)`` is whatever the node's exception or error message printed: a tool's httpx error holds the
+request URL whole, a schema error quotes the value that failed, and a routing or template error quotes its input. The
+text was stored raw in ``NodeRuntimeState.error`` (served by the node_states endpoint and the workspace's git-committed
+``state.json``), in the graph turn log's failed entry and, for a fan-out collected failure, in ``NodeOutput.error``,
+which a FanIn template renders into the next prompt. Both models now redact the field (URL credentials, Bearer and Basic
 tokens) so every producer is covered, and the turn log's pre-stringified branch redacts its detail.
 """
 

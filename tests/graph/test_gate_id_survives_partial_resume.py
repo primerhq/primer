@@ -1,12 +1,11 @@
-"""Deciding one gate of a multi-gate graph park leaves every other pending gate's ``gate_id`` alone (C-033, Lead ruling 1).
+"""Deciding one gate of a multi-gate graph park leaves every other pending gate's ``gate_id`` alone.
 
-The fence token of a gate cannot be the session's ``parked_at``: a graph superstep can park on several gates at once, and answering one of them
-re-parks the graph on the remaining ones with a FRESH ``parked_at`` (``repark_graph_outcome`` stamps ``now``). A token of ``parked_at`` would make
-the card of every sibling still pending read as stale the moment its neighbour was decided. The token is a ``gate_id`` stored in the gate's own
-pending entry, which the executor carries across the re-park verbatim.
+The fence token of a gate cannot be the session's ``parked_at``: a graph superstep can park on several gates at once,
+and answering one of them re-parks the graph on the remaining ones with a FRESH ``parked_at``. A token of ``parked_at``
+would make the card of every sibling still pending read as stale the moment its neighbour was decided. The token is a
+``gate_id`` stored in the gate's own pending entry, which the executor carries across the re-park verbatim.
 
-This pins both halves with the real executor and the real re-park builder: the sibling's ``gate_id`` is identical after the re-park, and the
-park's ``parked_at`` is not (which is why it is not the token).
+This pins both halves with the real executor and the real re-park builder.
 """
 
 from __future__ import annotations

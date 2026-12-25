@@ -1536,7 +1536,7 @@ class TestToolCallApprovalWiring:
 
 
 # ===========================================================================
-# Identity propagation (Layer 3, §8.4) — subgraph children + tool managers
+# Identity propagation - subgraph children + tool managers
 # ===========================================================================
 
 
@@ -1767,7 +1767,7 @@ async def test_build_sub_executor_scope_cuts_tool_calls_as_claims_flag(
 
 @pytest.mark.asyncio
 async def test_bind_coalesce_state_default_none_and_settable(tmp_path: Path) -> None:
-    """01a0518b (graph-surface boundary d): default None (no-op for every
+    """graph-surface boundary: default None (no-op for every
     caller that hasn't opted in), settable via the public setter, and
     re-bindable (dispatch.py calls this fresh every turn)."""
     from primer.session.persistence import _CoalesceState

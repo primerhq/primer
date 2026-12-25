@@ -1,13 +1,10 @@
-"""Review 2026-11-23 finding 6.2: a graph run cannot resume after a worker crash: it re-runs from Begin.
+"""A graph run cannot resume after a worker crash: it re-runs from Begin.
 
-``GraphExecutor.invoke`` (``primer/graph/base.py``) always seeds ``ready = {_resolve_initial_ready_node(...)}``
-(Begin), so a turn the claim loop reclaims after the worker dies re-runs the whole graph: every node executes
-again, and each re-run agent node is also fed its own committed history. This test runs a linear 3-node graph
-with a recording LLM per node, interrupts the turn after node 2 has settled and node 3 has entered but not
-started (closing the invoke stream on n3's graph-transition "enter" event - the crash path that saves the
-cut state), then re-runs the turn the way a reclaimed turn would (a fresh executor for the same graph
-session, invoking the same state subtree) and asserts node 1 and node 2 executed exactly once in total and
-node 3 ran once after the resume.
+``GraphExecutor.invoke`` always seeds ``ready = {_resolve_initial_ready_node(...)}`` (Begin), so a turn the claim loop
+reclaims after the worker dies re-runs the whole graph: every node executes again, and each re-run agent node is also
+fed its own committed history. This test runs a linear 3-node graph with a recording LLM per node, interrupts the turn
+after node 2 has settled and node 3 has entered but not started, then re-runs the turn the way a reclaimed turn would
+and asserts node 1 and node 2 executed exactly once in total and node 3 ran once after the resume.
 """
 
 from __future__ import annotations

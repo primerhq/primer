@@ -1,7 +1,7 @@
 """WorkspaceGraphExecutor uses ``graph_input`` (from session.metadata) as the
 initial input when present, overriding ``initial_instructions``.
 
-Spec §4.3 — Worker / executor read path.
+Worker / executor read path.
 
 The base executor builds ``GraphContext.initial_input`` from the value
 passed to ``invoke()``. The workspace executor accepts an optional
@@ -74,17 +74,11 @@ async def test_graph_input_seeds_initial_input(tmp_path: Path) -> None:
     assert state["status"] == "ended"
     assert state["ended_reason"] == "completed"
 
-    # End-node messages.jsonl includes the assistant_token with the rendered
-    # text. Phase 4.3 emits that record; for 4.1 we instead check that the
-    # base executor stored an End NodeOutput with text="hi" — verifiable via
-    # the graph-level state file's iteration count or by re-running the
-    # End render. The simplest assertion is: the GraphContext that Begin
-    # built carried the dict. We assert via the End-firing template path:
-    # if Begin.parsed = {"q": "hi"} then End's template "{{ nodes.begin.parsed.q }}"
-    # renders to "hi". A failing initial_input pass-through would either
-    # raise (StrictUndefined on missing `q`) or terminate the graph `failed`.
-    # The state.json showing `ended`/`completed` is sufficient evidence of
-    # the success path under StrictUndefined semantics.
+    # End-node messages.jsonl includes the assistant_token with the rendered text. The base executor stored an End
+    # NodeOutput with text="hi", verifiable via the graph-level state file. The simplest assertion is: the GraphContext
+    # that Begin built carried the dict. We assert via the End-firing template path: if Begin.parsed = {"q": "hi"} then
+    # End's template "{{ nodes.begin.parsed.q }}" renders to "hi". A failing initial_input pass-through would either
+    # raise or terminate the graph `failed`.
 
 
 @pytest.mark.asyncio

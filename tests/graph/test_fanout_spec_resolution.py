@@ -2,7 +2,7 @@
 (synthesized_id, target_node_id, fanout_index, fanout_item) tuples that
 the executor will dispatch.
 
-Spec B §2.1."""
+"""
 
 from __future__ import annotations
 
