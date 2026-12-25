@@ -1,4 +1,4 @@
-"""``create_workspace_provider`` and ``create_workspace_template`` refuse a body that carries a mask a ``get_*`` served (ticket 01a1212a, round 1 of #711, nit N2).
+"""``create_workspace_provider`` and ``create_workspace_template`` refuse a body that carries a mask a ``get_*`` served.
 
 The workspaces toolset has its own create handler (``_make_create_handler``) next to the generic one in ``_system_crud``; only the generic one refused a served mask, so the copy-a-row move
 (``get_workspace_provider``, a new id, ``create_workspace_provider``) stored ``**********`` as the Kubernetes service-account token, and a template's ``env`` mask as the variable's value.

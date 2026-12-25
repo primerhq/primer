@@ -1,6 +1,6 @@
 """InternalToolsetProvider.is_yielding / requires_workspace contracts.
 
-The MCP server endpoint (Spec §7) calls these predicates to filter
+The MCP server endpoint calls these predicates to filter
 its exposable tool set. The signals must hold for the canonical
 yielding tools (``sleep``, ``ask_user``, ``watch_files``,
 ``subscribe_to_trigger``).

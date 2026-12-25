@@ -61,7 +61,7 @@ async def _all(sp, model) -> list:
 
 @pytest.fixture
 async def svc(fake_storage_provider, clock):
-    # An auth-disabled install, so SYSTEM holds the shared browser row (with auth enabled it holds none: review finding 2).
+    # An auth-disabled install, so SYSTEM holds the shared browser row (with auth enabled it holds none).
     service = ToolsetOAuthService(
         storage_provider=fake_storage_provider, secret_box=SecretBox.from_key_material(KEY), clock=clock, owner_id="pod-a", auth_enabled=False,
     )
@@ -166,7 +166,7 @@ async def test_no_person_gets_no_browser_token(svc, kb, provider, mock_oauth_mcp
 
 
 async def test_unattributed_graph_toolcall_gets_no_token(svc, kb, provider, mock_oauth_mcp):
-    """Phase 4's fallback for a graph ToolCall node is the unattributed ref: it names nobody, so it gets no token."""
+    """The fallback for a graph ToolCall node is the unattributed ref: it names nobody, so it gets no token."""
     await connect(svc, kb, person=A)
     await connect(svc, kb, person=SYSTEM)
     mock_oauth_mcp.state.seen_tokens.clear()

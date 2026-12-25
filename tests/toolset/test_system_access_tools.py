@@ -1,4 +1,4 @@
-"""The sharing tools of the system toolset (access-control plan, Phase 1 Task 8, part A).
+"""The sharing tools of the system toolset.
 
 They call the same service the REST routes call; these tests pin the tool-side refusals and the two ways a tool learns
 its caller (a run's ToolContext, or the MCP endpoint's current actor).

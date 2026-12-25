@@ -1,17 +1,6 @@
-"""The system ``create_document`` / ``update_document`` / ``delete_document`` tools keep a document whole (task 01a111d1, D3).
+"""The system ``create_document`` / ``update_document`` / ``delete_document`` tools keep a document whole.
 
-A document is two rows that must stay in lockstep: the entity row and the content row (the body, authoritative for path
-resolution), plus its chunks in the vector store. The generic CRUD tools wrote only the entity row, which, on a real sqlite store
-(the probe behind this file), left an agent-created document unreadable, unlisted and unsearchable; deleted a real document's
-entity while its content row and chunks stayed (a ghost still listed and searchable, and a path ``put_document`` could never
-write again: it resolved the old id and updated a deleted entity); and accepted writes into system collections, which the REST
-routes refuse. Ruling (the lead, Option A): the three tools delegate to
-:class:`~primer.knowledge.tree.DocumentTreeService`, the service the collections toolset and the REST tree routes use.
-
-* ``create_document`` makes a real, readable, empty document. The caller's ``id`` is IGNORED (the service mints it) and the minted one
-  is returned; content goes in through ``put_document``.
-* ``update_document`` changes title and meta only; a changed path / slug / parent_id / collection_id is refused ("use move_document").
-* all three refuse system collections.
+A document is two rows that must stay in lockstep: the entity row and the content row, plus its chunks in the vector store. The generic CRUD tools wrote only the entity row, which left an agent-created document unreadable and unsearchable. The three tools delegate to :class:`~primer.knowledge.tree.DocumentTreeService`, the service the collections toolset and the REST tree routes use, and all three refuse system collections.
 """
 
 from __future__ import annotations

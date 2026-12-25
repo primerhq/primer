@@ -1,4 +1,4 @@
-"""The system provider tools serve a Base URL without its password and keep it through an update (ticket 01a11cdf part 3, option A).
+"""The system provider tools serve a Base URL without its password and keep it through an update.
 
 ``get_llm_provider`` (and ``create_*`` / ``update_*``) put the row in a TOOL RESULT, which is a model transcript: a ``config.url`` with ``user:password@`` sat there in clear next to a
 masked ``api_key``. The result is the row's JSON dump, so the URL is masked like every other served copy, and ``update_llm_provider`` already runs ``preserve_masked_secrets`` (a field the

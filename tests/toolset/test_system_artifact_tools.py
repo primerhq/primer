@@ -149,7 +149,7 @@ async def test_a_store_deleted_while_the_tool_checks_it_is_a_conflict(world, mon
     assert current["provider_id"] == "artifact-storage-default"
 
 
-# ---- a create or an update through a tool prepares a filesystem root (plan 09 Task 8) ----------------------------------------------------------
+# ---- a create or an update through a tool prepares a filesystem root ----------------------------------------------------------
 
 
 async def test_a_tool_create_on_an_unusable_root_names_config_root(world, tmp_path) -> None:
@@ -241,7 +241,7 @@ async def test_a_tool_move_the_holds_check_refuses_prepares_nothing(world, tmp_p
     assert not (tmp_path / "c").exists()
 
 
-# ---- an S3 store's keys: both or neither (plan 09 Task 9; slice D ruling 5), never served ----------------------------------------------
+# ---- an S3 store's keys: both or neither, never served ----------------------------------------------
 
 HALF_KEY = "AKIAHALFPAIRTOOL01"
 HALF_SECRET = "half-pair-tool-secret-01"

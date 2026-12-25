@@ -1,4 +1,4 @@
-"""MCP ``create_workspace_session`` attribution — Layer 3 Task 2.
+"""MCP ``create_workspace_session`` attribution.
 
 The ``create_workspace_session`` tool is a ctx-taking handler:
 ``InternalToolsetProvider`` injects the enclosing ``ToolContext`` when the

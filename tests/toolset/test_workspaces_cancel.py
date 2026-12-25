@@ -1,16 +1,6 @@
-"""A cancel landing inside ``create_workspace`` / ``delete_workspace`` must not leave a half-done workspace (task 01a10e2f, A2).
+"""A cancel landing inside ``create_workspace`` / ``delete_workspace`` must not leave a half-done workspace.
 
-Both tools are declared ``interruptible=False``, so a Stop does not cancel them (past ``NON_INTERRUPTIBLE_GRACE_S`` it
-abandons the call, which runs on). The flag governs a Stop only: a hard Cancel of the turn cancels every call, whatever it
-declares (``run_stoppable._unwind_after_a_hard_cancel``), after a 3 s unwind. So the handlers have to survive a cancel
-themselves:
-
-* ``create_workspace`` has two writes with no common transaction, the live instance (``materialise``) and then the durable
-  row. A cancel between them orphans a live container nothing tracks (the probe loop is row-driven, there is no orphan
-  sweep). The REST route rolls the live instance back on ``BaseException``; the tool does the same.
-* ``delete_workspace`` is ``destroy`` of the instance, a reconcile of its sessions, then the row delete. A cancel between
-  them leaves a row pointing at a dead instance. The teardown is carried to its end behind a shield; the caller still sees
-  the cancellation.
+Both tools are declared ``interruptible=False``, so a Stop does not cancel them, but a hard Cancel of the turn cancels every call, whatever it declares. ``create_workspace`` rolls the live instance back on ``BaseException``; ``delete_workspace`` carries its teardown to its end behind a shield.
 """
 
 from __future__ import annotations

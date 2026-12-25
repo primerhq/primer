@@ -1,13 +1,6 @@
-"""The workspaces toolset applies the REST rule on admin-only template fields (security review 2026-10-08, INJ-02).
+"""The workspaces toolset applies the REST rule on admin-only template fields.
 
-``create_workspace_template`` and ``update_workspace_template`` are user-tier tools, so a role=user caller (over MCP, or
-an agent run a user started) could write a template with host mounts, a Kubernetes overlay or a secret file source that
-REST now refuses. The tools take the caller from the tool context (an agent run's ``initiated_by``) or, over MCP, from
-the request's actor; with neither, they fail closed. ``create_workspace`` refuses a secret file source in the overrides
-the same way.
-
-Platform revamp 2026-10 (design 14.2): the Kubernetes ``service_account_name`` and ``tolerations`` are admin-only through the
-same tools; ``node_selector``, ``gpu`` and ``image_pull_policy`` are not.
+``create_workspace_template`` and ``update_workspace_template`` are user-tier tools, so a role=user caller could write a template with host mounts, a Kubernetes overlay or a secret file source that REST refuses. The tools take the caller from the tool context or, over MCP, from the request's actor; with neither, they fail closed.
 """
 
 from __future__ import annotations
@@ -217,7 +210,7 @@ async def test_a_user_run_cannot_update_or_delete_a_template_that_holds_a_placem
 
 @pytest.mark.asyncio
 async def test_a_user_run_cannot_update_or_delete_a_template_that_holds_privileged(world) -> None:
-    """Spec 2026-12-09 sandboxed workspace exec, 5.3: a privileged local template is admin-held like any gated field."""
+    """A privileged local template is admin-held like any gated field."""
     sp, toolset = world
     body = _PRIVILEGED["privileged"]
     assert not (await _call(toolset, "create_workspace_template", ctx=_ctx("admin"), entity=body))[0]

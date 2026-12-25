@@ -1,23 +1,8 @@
 """The web_search / web_fetch tools must not echo the deployment's provider key.
 
-A pasted key often ends in a newline. httpx hands it to h11 as a header value and h11 refuses it: ``LocalProtocolError: Illegal header value b'<the
-key>\\n'``. The adapters' transport wrappers put that text into ``WebSearchUnavailable`` / ``WebFetchUnavailable``, the tools return it to the AGENT
-(``web-search failed: ...``: the session transcript, the model vendor, every user of the session), the services and tools log it, and the OpenTelemetry
-httpx client span records the raw exception (status description, ``exception.message``, stack trace) when OTLP export is on.
-
-Two layers, both pinned here:
-
-* The header adapters (Exa and Firecrawl search and fetch, Jina fetch) REFUSE to send a key that h11 would reject (surrounding whitespace, a control
-  or a non-ASCII character) and raise their provider error, with no key in the text. No request is made, so no span, no ``httpcore`` DEBUG line and no
-  ``UnicodeEncodeError`` for a non-ASCII key either; aggregated mode falls back as for any misconfigured provider.
-* Every keyed adapter masks the key it holds in the text of any transport error it raises (``primer.llm._failure.scrubbed_event_text`` with the
-  adapter's own config, the rule the LLM adapters use): a transport that echoes the request (a proxy, a debugging layer) carries the key of a VALID key too,
-  and Tavily keeps its key in the JSON body, where h11 never looks.
-
-HERMETIC: the refusal tests point ``base_url`` at a local server that accepts and closes and assert it saw no connection; the mask tests use an in-memory
-transport that fails with the request in its text.
+Two layers, both pinned here: the header adapters REFUSE to send a key that h11 would reject, and every keyed
+adapter masks the key it holds in the text of any transport error it raises.
 """
-
 from __future__ import annotations
 
 import ast

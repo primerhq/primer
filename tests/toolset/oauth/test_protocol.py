@@ -1,14 +1,8 @@
-"""The OAuth protocol client of an MCP toolset's shared sign-in (plan 07, Task 6; design 12.3, 12.4 and 12.5).
+"""The OAuth protocol client of an MCP toolset's shared sign-in.
 
-Pure HTTP, against respx routes and, at the end, the hermetic mock server: the discovery order, the PKCE S256 rule, the full-URL resource, client
-registration, the token grants and revocation. Next to the plan's rules, the security properties are pinned on their own:
-
-* an error text carries the HTTP status and the RFC 6749 ``error`` / ``error_description`` fields only, cut to 200 characters: never the response body,
-  and never a secret the request carried, even when the server echoes it;
-* metadata that names another issuer, or holds an endpoint that is not an http(s) URL (a ``javascript:`` authorization endpoint would run in the console
-  that opens it), is never used;
-* a rate limit is not a refusal, so a refresh that meets one keeps its refresh token;
-* no secret shows in a ``repr``.
+Pure HTTP, against respx routes and, at the end, the hermetic mock server. The security properties pinned on their own:
+an error text never carries the response body or a secret the request carried; metadata that names another issuer or holds a
+non-http(s) endpoint is never used; a rate limit keeps its refresh token; no secret shows in a ``repr``.
 """
 
 from __future__ import annotations

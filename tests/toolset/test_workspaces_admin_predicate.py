@@ -1,13 +1,6 @@
-"""The workspaces toolset has ONE rule for "is the caller an admin" (ticket 01a11b12, follow-up of #473).
+"""The workspaces toolset has ONE rule for "is the caller an admin".
 
-Two predicates had grown in ``primer/toolset/workspaces.py``. ``_caller_is_admin`` (A-22, the reserved ``.state`` / ``.tmp`` reads) answered
-"no" whenever there was no ToolContext, so an admin over MCP, whose calls are dispatched without one, was refused reads of the runtime's own
-trees. ``_tool_caller_is_admin`` (the admin-only template fields, #473) fell back to the MCP request's actor, which is right, but ALSO fell back
-when a ToolContext was present and carried no ``initiated_by``, so a task spawned from an MCP request could inherit that request's admin.
-
-One rule: a run's ``initiated_by`` when there is a ToolContext (and nothing else: a context with no initiator is an unknown caller, not the MCP
-request's), the MCP request's actor only when there is NO context at all, and neither means not admin. The floor is ``_role_allows``, which
-since A-20 refuses ``trigger``-typed actors unless their role is high enough; only ``system`` always passes.
+Two predicates had grown in ``primer/toolset/workspaces.py`` and disagreed about callers with no ToolContext. One rule: a run's ``initiated_by`` when there is a ToolContext, the MCP request's actor only when there is NO context at all, and neither means not admin.
 """
 
 from __future__ import annotations

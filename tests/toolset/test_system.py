@@ -1459,7 +1459,7 @@ async def test_crud_smoke_per_entity(
 @pytest.mark.asyncio
 async def test_create_graph_thread_without_an_id_assigns_one_and_keeps_a_given_one(system_toolset, sp) -> None:
     """The create schema says the id is optional on create (``Identifiable.id``), and a thread now has an id prefix like the other entities, so the
-    server assigns ``gt-<hex>``; a create without one was refused ("id is required for this entity type"). Lead ruling 3 of ticket 01a16d48."""
+    server assigns ``gt-<hex>``; a create without one was refused ("id is required for this entity type")."""
     import re
 
     from primer.model.graph import GraphThread
@@ -1968,7 +1968,7 @@ class TestCallToolApprovalGate:
 
 
 # ===========================================================================
-# 01a06610: the meta-dispatch gate shares the app-level resolver's cache
+# the meta-dispatch gate shares the app-level resolver's cache
 # ===========================================================================
 
 

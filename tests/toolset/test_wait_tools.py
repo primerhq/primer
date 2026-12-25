@@ -1,4 +1,4 @@
-"""The ``system__list_waits`` and ``system__cancel_wait`` tools (non-blocking waits, Task 5).
+"""The ``system__list_waits`` and ``system__cancel_wait`` tools.
 
 The tool twins of the waits routes: the same rule (full on the session's
 workspace, the yields cancel gate) and the same answers (a session the caller

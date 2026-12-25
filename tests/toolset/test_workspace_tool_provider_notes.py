@@ -1,13 +1,6 @@
-"""The workspace and template tools say which field applies to which provider (platform revamp 2026-10, plan 08 task 8, design 14.4).
+"""The workspace and template tools say which field applies to which provider.
 
-An agent that writes a template or creates a workspace reads the tool description and nothing else, so the description has to say what the
-server will do with each field: which provider takes a size (Kubernetes all three, Docker CPU and memory, Local none), where CPU and memory
-live per backend, which placement fields exist and which of them only an admin may set (lead ruling 15: the GPU resource name beyond
-``nvidia.com/gpu``), what an environment variable name may be (ruling 17, final: Kubernetes' own rule and 256 characters), the sane maxima, and
-what a Docker image has to contain (and the 503 when it does not).
-
-The numbers and names in the descriptions are the CODE'S: each assertion below derives its expected text from the constant the server enforces
-(``MAX_WORKSPACE_CPU_CORES``, ``ENV_NAME_PATTERN``, ...), so a limit that moves makes this fail until the description follows it.
+An agent that writes a template or creates a workspace reads the tool description and nothing else, so the description has to say what the server will do with each field. The numbers and names in the descriptions are the CODE'S: each assertion derives its expected text from the constant the server enforces.
 """
 
 from __future__ import annotations

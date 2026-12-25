@@ -1,13 +1,6 @@
 """MCP tool calls: a failed stdio handshake is classified, structured-only results reach the model, and a call that never answers is bounded.
 
-* AG-M15: a stdio server that answers ``initialize`` with a JSON-RPC error made ``list_tools`` raise a classified ``ProviderError`` but ``call`` (and
-  the task-mode requests) a raw ``MCPError``, because those enter the session outside their ``try`` and ``_enter_stdio_session`` re-raised it bare.
-  The loop answers only a ``PrimerError`` as a tool error, so the turn failed.
-* AG-L3: a result with only ``structuredContent`` (no content blocks) reached the model as ``""``. It is now the structured content as JSON.
-* W32: the stdio ``ClientSession`` had no read timeout, so a server that stopped answering ``tools/call`` held the turn (and its claim) until a Stop.
-  Every session gets ``McpConfig.read_timeout_seconds`` (default 300 s, the SDK's HTTP read default), and the timeout is a tool error.
-
-The first two are the review probe (``/tmp/review-agent/toolset/test_mcp_call_paths.py``) inverted.
+A stdio server that answers ``initialize`` with a JSON-RPC error now raises a classified ``ProviderError`` on ``call`` too; a result with only ``structuredContent`` reaches the model as JSON; and every session gets ``McpConfig.read_timeout_seconds``, so a server that stops answering cannot hold the turn.
 """
 
 from __future__ import annotations

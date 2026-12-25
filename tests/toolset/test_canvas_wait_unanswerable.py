@@ -1,4 +1,4 @@
-"""A canvas wait that loses its way out ends as unanswerable (stop-waiting, Task 1).
+"""A canvas wait that loses its way out ends as unanswerable.
 
 A canvas write (an operator's batch, or a clear) that leaves a parked ``canvas_wait`` with nothing able to end it
 wakes the wait at once: the row is flipped to resumable holding the unanswerable payload, the payload is published on

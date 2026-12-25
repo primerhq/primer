@@ -1,10 +1,6 @@
-"""``find_sessions`` and ``list_workspace_sessions`` see only the workspaces the calling person can read (access-control P2 T6, where the G7-05 reach rule lived).
+"""``find_sessions`` and ``list_workspace_sessions`` see only the workspaces the calling person can read.
 
-The G7-05 rule keyed visibility on WHICH WORKSPACE the calling session sat in (from prime everything, from elsewhere only its own). P2 T6 keys it on the person behind
-the call and the level that person holds: a run finds the sessions of the workspaces its person reads, a person or an API client (no calling session, the MCP endpoint)
-is checked as the token's user, and a workspace the person holds no level on answers exactly as one that does not exist. Out of access now answers exactly as an
-unknown id does: ``find_sessions`` finds nothing, ``list_workspace_sessions`` answers the access gate's own not-found. Calls go through ``dispatch_inner_tool``, as
-``system__call_tool`` reaches the tools.
+Visibility is keyed on the person behind the call and the level that person holds: a run finds the sessions of the workspaces its person reads, and a workspace the person holds no level on answers exactly as one that does not exist. Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
 """
 
 from __future__ import annotations

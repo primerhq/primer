@@ -1,37 +1,9 @@
 """Opt-in headless integration test against the MCP python-sdk simple-auth example.
 
-This is NOT a CI test. It is skipped unless ``PRIMER_OAUTH_MCP_URL`` points
-at a running MCP python-sdk ``examples/servers/simple-auth`` resource server
-(streamable-http). That example server auto-consents via credential auth, so
-the authorization-code redirect yields ``?code=&state=`` with NO human click,
-making the OAuth 2.1 + PKCE flow fully scriptable.
-
-Run it like::
-
-    # In /tmp: clone the SDK and start the simple-auth AS + RS per its README.
-    PRIMER_OAUTH_MCP_URL=http://localhost:8001/mcp \
-        uv run pytest tests/toolset/oauth/test_integration_simple_auth.py -n0 -q
-
-Optional env (read per the no-hardcoded-secrets rule):
-  PRIMER_OAUTH_MCP_URL       MCP resource-server URL (required to run)
-  PRIMER_OAUTH_REDIRECT_URI  callback URI registered via DCR (default
-                             http://localhost:8765/callback -- this test never
-                             binds it; it intercepts the redirect itself)
-  PRIMER_OAUTH_SCOPES        space-separated scopes (default "user")
-  PRIMER_OAUTH_TOOL          tool name to call after auth (default: first tool)
-  PRIMER_OAUTH_USERNAME      demo-login username (default "demo_user")
-  PRIMER_OAUTH_PASSWORD      demo-login password (default "demo_password")
-
-The simple-auth example presents a credential login form rather than a
-zero-click consent screen, so the helper below auto-submits the demo
-credentials (read from env, never hardcoded as secrets -- the defaults are
-the example's public demo values) to obtain the redirect carrying the code.
-
-What it asserts: primer does DCR -> builds a PKCE authorization URL ->
-the (auto-consenting) AS redirects back with a code -> the shared service
-exchanges it for a bearer token -> an authenticated MCP tools/call succeeds.
+This is NOT a CI test. It is skipped unless ``PRIMER_OAUTH_MCP_URL`` points at a running resource server.
+What it asserts: primer does DCR -> builds a PKCE authorization URL -> the AS redirects back with a code ->
+the shared service exchanges it for a bearer token -> an authenticated MCP tools/call succeeds.
 """
-
 from __future__ import annotations
 
 import os

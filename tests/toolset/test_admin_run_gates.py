@@ -1,22 +1,7 @@
-"""A run started by an ADMIN meets the approval gates too (ticket 01a16a29, the admin half of audit G6-1).
+"""A run started by an ADMIN meets the approval gates too.
 
-#851 gated every door to the agent, graph and trigger writes, but two groups of writes had no gate at all, so a run at an admin's rank (the seeded
-operator's main session usually runs at its creator's) walked around the approval system:
-
-* the tool approval policy writes (``system`` create / update / delete_tool_approval_policy): a model could delete or relax the very gate that
-  protects it, then make the write;
-* ``system::create_toolset`` / ``update_toolset`` whose body is a python toolset (its source runs on the server host) or a stdio MCP toolset (it
-  launches a command there), while ``crud::create_python_toolset`` parks: the G6-1 twin gap again.
-
-The table below is every such tool (the completeness test reads the live listings of every built-in toolset). Each is called by an admin-role run
-through every door a model has to it, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass): directly
-through the tool manager and through ``system__call_tool``, each also under the retired ``_system`` spelling, on a fresh install (the ensure
-pass seeds every gate). Every call must park on the seeded policy of its own key before anything is written. Over MCP, which has no park, every
-one of them is refused as ``approval_required``. The shipped rows seed disabled (no tool is approval-gated by default), so the tests that park or are refused
-over MCP put their own row back on first, and every call must then park on the enabled policy of its own key before anything is written.
-
-The toolset writes are gated on the BODY: an http or sse MCP toolset still runs ungated, a body that turns an http toolset into a stdio or python
-one parks, and no spelling of a python or stdio body the handler accepts gets past the shipped Rego gate.
+Two groups of writes had no gate at all: the tool approval policy writes, and ``system::create_toolset`` / ``update_toolset`` whose
+body is a python or stdio toolset. The table below is every such tool.
 """
 
 from __future__ import annotations
@@ -433,7 +418,7 @@ async def test_over_mcp_every_gated_write_is_refused_as_approval_required(tmp_pa
 
 
 async def test_every_gated_tool_declares_a_card_that_names_the_row_and_the_code_and_withholds_secrets():
-    """A card with nothing on it cannot be decided: each gated tool declares what its card may show (design note 01a11cd3-66b0) and what it draws
+    """A card with nothing on it cannot be decided: each gated tool declares what its card may show and what it draws
     first. It shows the code a person approves (a Rego source, a stdio command; review of #860, R860-4 and R860-5) and never the free text that
     holds a pasted secret (a judge prompt, a stdio env, a URL or headers) or a python source (drawn as its fingerprint)."""
     from primer.toolset.admin_gates import PREVIEW_ARGS, PREVIEW_LEAD

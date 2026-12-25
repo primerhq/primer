@@ -1,4 +1,4 @@
-"""A system ``update_*`` tool never writes a masked secret over the real one (task 01a111d1, D5 phase 1, item i).
+"""A system ``update_*`` tool never writes a masked secret over the real one.
 
 ``get_*`` serves every ``SecretStr`` masked (``**********`` plus the last four characters) and ``update_*`` is a full
 replace. A caller that reads a row and writes it back, which is exactly what an agent does to change one field, therefore

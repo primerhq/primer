@@ -426,17 +426,7 @@ class TestCatalog:
     async def test_toolset_id_and_count(self, toolset) -> None:
         assert WORKSPACES_TOOLSET_ID == "workspaces"
         names = [t.id async for t in toolset.list_tools()]
-        # 28 minus watch_files + invoke_graph (both moved to the
-        # ``workspace_ext`` toolset) = 26, plus workspace_tap = 27, plus
-        # restart_workspace_session = 28, plus interrupt_workspace_session
-        # (task 01a10871, Stop as a system tool) = 29, plus
-        # read_workspace_session_messages (A-22: the supported transcript
-        # reader, since raw .state reads are admin-only) = 30, plus
-        # find_sessions = 31, plus list_workspace_provider_choices
-        # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
-        # and message_session = 34, plus update_workspace
-        # (workspaces-as-pets design, task 1) = 35, plus get_remote_machine
-        # (remote workspace provider, task 9) = 36.
+        # 36 tools; the additions are pinned individually below.
         assert len(names) == 36
         assert "read_workspace_session_messages" in names
         assert "list_workspace_provider_choices" in names
@@ -726,7 +716,7 @@ class TestSubResourceHandlers:
         TRUE size regardless of how small a page was requested - an
         agent reading "total": 8 on a tree that's actually enormous
         could reason falsely from it. The walk is now capped (same
-        max_entries mechanism the HTTP files route uses, 01a0644b) and
+        max_entries mechanism the HTTP files route uses) and
         the response says so explicitly instead of letting `total`
         silently under-report."""
         for i in range(8):
@@ -1203,7 +1193,7 @@ class TestErrorPaths:
         # validation-error branch. ``steer_workspace_session`` is excluded
         # here (like create/cancel) since it now checks scheduler/claim_engine
         # availability before arg validation — see TestSteerWorkspaceSession.
-        # So is ``resume_workspace_session`` (ticket 01a16d3c-9984: it enqueues
+        # So is ``resume_workspace_session`` (it enqueues
         # and arms the claim, as the REST resume does) - see
         # TestPauseAndResumeWorkspaceSession.
         for tool_name in (
@@ -1849,7 +1839,7 @@ class TestPauseAndResumeWorkspaceSession:
 
 
 # ===========================================================================
-# steer_workspace_session tool (Task 4: auto-wake)
+# steer_workspace_session tool (auto-wake)
 # ===========================================================================
 
 
@@ -1976,7 +1966,7 @@ async def test_session_tools_are_mcp_exposable(sp, workspace_registry):
 
 @pytest.mark.asyncio
 async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
-    """Stop as a tool (task 01a10871): the same floor as the console's Stop button and the cancel tool, MCP-exposable, interruptible
+    """Stop as a tool: the same floor as the console's Stop button and the cancel tool, MCP-exposable, interruptible
     (one guarded row write, see tests/toolset/test_interruptible_declarations.py), and its description carries the two traps."""
     from primer.mcp.safety import is_exposable
 
@@ -2008,7 +1998,7 @@ async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
 class TestReconcileSessionInfo:
     """get_workspace_session / list_workspace_sessions overlay the durable
     WorkspaceSession row's status onto the on-disk slot view when the row
-    is ahead of it (ENDED, or -- since 01a0529c -- a clean-rest WAITING).
+    is ahead of it (ENDED, or a clean-rest WAITING).
     ``_LiveWorkspace`` pre-populates "sess-1" as a ``_LiveSession`` stuck at
     RUNNING (see fixture above); these tests seed a WorkspaceSession row
     for that SAME id so the two views can disagree the way the real

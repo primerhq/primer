@@ -1,10 +1,6 @@
-"""The MCP task bridge publishes no credential in an upstream task's failure text (security ticket 01a1201c-8918, item 3; #676 security review).
+"""The MCP task bridge publishes no credential in an upstream task's failure text.
 
-The bridge turns a terminal upstream task into a ``session.wake`` payload. A FAILED task's ``statusMessage`` is whatever the remote server (or the library
-under it) printed, and the bridge put it in the payload raw: the payload is persisted in the platform event log (``wake_payload``) and served by
-``GET /v1/events`` (``session.*`` is user-safe and the event redaction masks by key name only), and it reaches the model as the tool result. The bridge masks
-the text where it builds the payload (URL credentials, Bearer and Basic tokens). A task that COMPLETED with data is data and is published as it was; one that
-completed with ``isError`` carries an error text and is masked like a failure.
+The bridge turns a terminal upstream task into a ``session.wake`` payload, persisted in the platform event log and served by ``GET /v1/events``. The bridge masks the text where it builds the payload (URL credentials, Bearer and Basic tokens).
 """
 
 from __future__ import annotations

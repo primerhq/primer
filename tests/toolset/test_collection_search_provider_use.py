@@ -92,7 +92,7 @@ class _EmptyStore:
 
 
 async def test_search_collection_refuses_providers_the_searcher_may_not_use(sp):
-    """Security review finding 3: ``system__search_collection`` asks the same person check as the REST route and the collections tool."""
+    """``system__search_collection`` asks the same person check as the REST route and the collections tool."""
     await sp.get_storage(Collection).create(Collection(id="kb", description="wiki", access=Access(public=True), search=_cfg("priv")))
     reg, ssr = AsyncMock(), AsyncMock()
     reg.get_embedder = AsyncMock(return_value=_CountingEmb())

@@ -1,4 +1,4 @@
-"""The hermetic mock OAuth authorization server and MCP resource server (plan 07, Task 2).
+"""The hermetic mock OAuth authorization server and MCP resource server.
 
 Every later OAuth test (the protocol client, the service, the routes, the journeys) is written against this mock, so this file pins the contract it
 offers: path-aware metadata documents, the 401 challenge, PKCE S256, single-use codes, rotating refresh tokens, client credentials, revocation and the

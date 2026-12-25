@@ -1,4 +1,4 @@
-"""The ``list_my_sessions`` and ``message_session`` tools of the ``workspaces`` toolset (pivot P3, plan task 7; design 6.1).
+"""The ``list_my_sessions`` and ``message_session`` tools of the ``workspaces`` toolset.
 
 The tools are thin handlers: the guards and the delivery are ``primer.session.peer_messages.send_peer_message`` (tested in
 ``tests/session/test_send_peer_message.py``), the listing is ``list_workspace_session_summaries``. These tests run the real toolset over the in-memory world of
@@ -417,9 +417,7 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     )
     assert set(listing.args_schema["properties"]) == {"state", "limit"} and not listing.args_schema.get("required")
 
-    # Mid-turn steering moved the busy case to the current tool call (the
-    # purpose re-pinned with the registry doc change, 2026-12-09 steering
-    # plan task 5).
+    # Mid-turn steering moved the busy case to the current tool call.
     assert flat(
         "Send a message to another session: an idle session starts its next turn with it, a busy one reads it after its current tool call, not after the turn."
     ) in flat(sending.description)

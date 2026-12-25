@@ -1,4 +1,4 @@
-"""The system toolset's git collection tools (brief Task 2.3 ruling 5).
+"""The system toolset's git collection tools.
 
 ``sync_collection`` runs one sync inline (the same engine and the same in-process per-collection
 lock as ``POST /collections/{id}/sync``) and ``push_collection`` commits the pending documents of

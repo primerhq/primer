@@ -1,12 +1,6 @@
-"""restart_workspace_session called from inside a workspace session is a message from that session (lead ruling 1 of the G7 fixes, audit G7-01).
+"""restart_workspace_session called from inside a workspace session is a message from that session.
 
-The tool used to reopen and re-invoke any ENDED session in any workspace with arbitrary input and no guard at all: no rank check, no reach check,
-no hop count (the reopened turn started a fresh chain at hop 0), no rate ledger, no attribution, and it reopened a session an operator cancelled.
-A user-rank agent at the hop limit could so drive an admin's cancelled session in another workspace, while ``steer_workspace_session`` to the same
-target was refused. Called from a session it now goes through ``send_peer_message``, the service ``message_session`` uses: every guard and the
-attribution apply, the reopened turn carries the hop count, and a cancelled target is refused (only a person reopens it).
-
-Every call here goes through :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, exactly as ``system__call_tool`` reaches the tool.
+The tool used to reopen and re-invoke any ENDED session in any workspace with no guard at all. Called from a session it now goes through ``send_peer_message``, the service ``message_session`` uses: every guard and the attribution apply, and a cancelled target is refused.
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """Tests for primer.toolset.mcp.McpToolsetProvider -- stdio transport.
 
 Exercised against an in-memory MCP server (no real subprocess). The
-HTTP-transport tests live in the same file (added in Task 6).
+HTTP-transport tests live in the same file.
 """
 
 from __future__ import annotations
@@ -188,15 +188,9 @@ class TestCallToolStdio:
     async def test_unknown_tool_propagates_as_provider_error(self) -> None:
         from primer.model.except_ import ProviderError
 
-        # mcp>=2.0: an on_call_tool handler exception is no longer
-        # auto-wrapped into an isError result - it surfaces as a
-        # protocol-level MCPError instead (release notes #3314; see
-        # _make_test_server's own "fail" branch above, which now
-        # constructs isError=True explicitly for the case that DOES want
-        # that shape). The fixture's "unknown tool" branch still just
-        # raises, so this is the MCPError path; kept as a defensive
-        # try/except rather than a hard assert in case a future SDK
-        # revives the auto-wrap for unhandled exceptions too.
+        # mcp>=2.0: a handler exception surfaces as a protocol-level MCPError,
+        # not an isError result. A defensive try/except in case a future SDK
+        # revives the auto-wrap.
         server = _make_test_server()
         async with _connected_client_session(server) as session:
             provider = _InMemoryMcpToolsetProvider(toolset_id="ts1", session=session)
@@ -275,15 +269,8 @@ class TestHttpTransportRouting:
     """
 
     async def test_unreachable_endpoint_raises_primer_error(self) -> None:
-        # Regression (was @skip: "MCP SDK swallows transport exceptions in task
-        # groups; needs follow-up"). A refused/unreachable HTTP MCP connection
-        # must surface as a clean PrimerError -- NOT the raw RuntimeError the
-        # SDK's anyio task group leaked when torn down via AsyncExitStack in a
-        # different task ("Attempted to exit cancel scope in a different task
-        # than it was entered in"). That RuntimeError escaped as a generic 500
-        # and took the whole /v1/tools catalogue down. Fixed by structured
-        # nested `async with` in _open_session + materialising list_tools in a
-        # plain coroutine (no task group held across generator yields).
+        # A refused/unreachable HTTP MCP connection must surface as a clean
+        # PrimerError, not the raw RuntimeError the SDK's task group leaked.
         provider = McpToolsetProvider(
             toolset_id="ts1",
             config=McpConfig(

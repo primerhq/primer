@@ -249,7 +249,7 @@ def test_network_allowed_still_refuses_local_sockets(tmp_path) -> None:
 @pytest.mark.parametrize("fail", ["init", "rule", "load"])
 def test_a_failed_filter_setup_refuses_the_call(tmp_path, fail: str) -> None:
     # A host WITH libseccomp where the filter cannot be built or loaded must
-    # refuse the call, never run the tool unconfined (review 2026-11-23, 5.10).
+    # refuse the call, never run the tool unconfined.
     out, _ = _run_fake(_req(), tmp_path, fail=fail)
     assert out["ok"] is False
     assert out["error"]["type"] == "RunnerError"

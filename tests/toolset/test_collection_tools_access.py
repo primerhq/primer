@@ -1,4 +1,4 @@
-"""Collections and documents in tools act with the person's access (access-control plan P3 Task 2, Decision 6).
+"""Collections and documents in tools act with the person's access.
 
 The same levels as the REST routes: read = list, read, tree, search; full = write, move, delete documents; owner = delete
 the collection, share it, re-index it. A collection the caller cannot read answers exactly like a missing one

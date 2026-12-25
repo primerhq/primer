@@ -1,15 +1,7 @@
-"""The OAuth store: ciphertext only at rest, a compare-and-set token row, single-use pending sign-ins (plan 07, Task 5; design 12.5 and 12.6).
+"""The OAuth store: ciphertext only at rest, a compare-and-set token row, single-use pending sign-ins.
 
-Every test runs twice: over the in-memory fake the suite uses everywhere, and over a real SQLite database, whose ``patch_if`` is the production SQL, so the
-canonical forms a guard compares (a ``version``, a lease timestamp, the ``consumed`` flag) are checked against a real backend too. The Postgres race twin
-is ``tests/storage/test_mcp_oauth_store_live.py``.
-
-The properties that matter, in the order the review reads them:
-
-* what reaches the database is ciphertext: no token, client secret or PKCE verifier appears in a stored document;
-* a pending sign-in is single use: of any number of concurrent ``take_pending`` calls, exactly one gets the row, and an expired row is never given out;
-* the token row moves only by compare-and-set: a stale guard changes nothing, a connect never loses to or overwrites a version someone else bumped, and a
-  patch that writes a timestamp leaves it in the form a later guard compares.
+Every test runs twice: over the in-memory fake, and over a real SQLite database, whose ``patch_if`` is the production SQL.
+The Postgres race twin is ``tests/storage/test_mcp_oauth_store_live.py``.
 """
 
 from __future__ import annotations

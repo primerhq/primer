@@ -1,10 +1,6 @@
 """The system tools keep a masked secret only for the origin it was stored for, refuse a served mask on create, and answer a refusal.
 
-``update_llm_provider`` and the other ``update_*`` tools run ``preserve_masked_secrets``: a secret the matching ``get_*`` served masked and the caller sent back unchanged keeps its stored value. Part A
-of the ticket binds that to the config's origin (scheme, host, port): an update that moves ``url`` to another host and leaves the ``api_key`` mask alone is refused with ``type=validation-error``
-and stores nothing (an agent run an admin started can call these tools; this is the shape a prompt injection takes). Part B: ``create_*`` refuses a body that carries a served mask (the copy-a-provider
-move: ``get_llm_provider`` then ``create_llm_provider`` under a new id), ``update_toolset`` answers a refusal instead of raising it out of the ``admin_when`` check, the refusal is
-``type=validation-error`` (pinned), and the ``update_*`` descriptor tells the agent so.
+An update that moves ``url`` to another host and leaves the ``api_key`` mask alone is refused with ``type=validation-error`` and stores nothing; ``create_*`` refuses a body that carries a served mask.
 """
 
 from __future__ import annotations

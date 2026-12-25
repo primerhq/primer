@@ -1,14 +1,8 @@
 """``system__call_tool`` is the door to every platform tool for a user-role run, and it is not an escalation path.
 
-``call_tool`` is role ``user``: the tool manager's RBAC floor only ever sees this OUTER tool, so the handler checks the INNER tool's
-``required_role`` against the run's principal itself (``primer.agent.inner_dispatch``), BEFORE the approval gate, so a refused call never
-draws an approval card. It passes the caller's own ``ToolContext`` to the inner tool and takes no ``principal`` argument: the only principal
-an inner provider (an MCP toolset's OAuth token cache) is handed is the one the dispatch layer put on the context. ``list_toolset_tools``
-takes no ``principal`` either, and ``ask_user`` and ``wait_for_event`` are role ``user`` so a user-role run can call them at all.
-
-The escalation paths each have a test here: a user-role run reaching an admin tool through ``call_tool`` (directly, through the tool
-manager, nested in another ``call_tool``, and through the approval gate), borrowing another identity through ``call_tool``'s or
-``list_toolset_tools``' ``principal``, and a call made with no context, which ranks as an ordinary user.
+``call_tool`` is role ``user``, so the handler checks the INNER tool's ``required_role`` against the run's principal itself
+(``primer.agent.inner_dispatch``), BEFORE the approval gate. The escalation paths each have a test here: a user-role run
+reaching an admin tool through ``call_tool``, borrowing another identity through ``principal``, and a call made with no context.
 """
 
 from __future__ import annotations

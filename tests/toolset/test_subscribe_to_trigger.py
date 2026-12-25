@@ -1,4 +1,4 @@
-"""Tests for the ``subscribe_to_trigger`` yielding tool — Phase 8.2.
+"""Tests for the ``subscribe_to_trigger`` yielding tool.
 
 Covers:
 
@@ -146,7 +146,7 @@ class TestSubscribeYields:
             arguments=_delayed_create_args("sub-yld", "Yield Host"),
         )
         trigger_id = json.loads(created.output)["id"]
-        # Readable by the parking caller (parking needs read on the trigger, access-control P3 Task 4).
+        # Readable by the parking caller (parking needs read on the trigger).
         triggers = fake_storage_provider.get_storage(Trigger)
         await triggers.update((await triggers.get(trigger_id)).model_copy(update={"access": Access(public=True)}))
 

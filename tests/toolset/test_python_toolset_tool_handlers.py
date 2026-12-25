@@ -1,17 +1,6 @@
-"""The three Python-toolset tools say what their handlers do, and refuse what they cannot handle (ticket 01a16f1d, from #933's source corrections).
+"""The three Python-toolset tools say what their handlers do, and refuse what they cannot handle.
 
-* Ruling 1: an edit that changes the source moves ``source_version``, and a call parked in one of the toolset's tools is then refused when it is
-  answered (``PythonToolsetProvider.resume_tool``: "... was edited while this call was parked ...; the answer was not applied"). The update tool's
-  description and the ``PythonConfig.source_version`` field said the call "resumes against the code that parked". They now say what happens.
-* Ruling 2: the descriptions gave the result as ``tools: [{id, yields, args}]``. Each tool also carries ``timeout_seconds``, and ``args`` is the list
-  of argument names. The keys each description shows are compared with a real handler result here.
-* Ruling 3: given the id of a toolset that is not a Python toolset (an MCP one), ``list_python_tools`` and ``update_python_toolset_source`` raised
-  ``AttributeError`` (``McpConfig`` has no ``source``). They answer ``type=validation-error`` naming the id.
-* Ruling 5: ``update_python_toolset_source`` bumped the version even for the same source, so a no-op update voided a parked call. It now keeps the
-  version when the source is unchanged, through the helper the REST route uses (``toolset_checks.own_python_source_version``).
-
-The handlers run on the fake storage and a park is made and answered through a real ``PythonToolsetProvider`` with the local runner, so the version a
-park carries and the check the resume makes are the production ones.
+An edit that changes the source moves ``source_version``, and a call parked in one of the toolset's tools is then refused when it is answered. The descriptions now say what happens.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The canvas settings as system tools (pivot P5, Task 15; Decision 14): admin-only, the read and a partial update."""
+"""The canvas settings as system tools: admin-only, the read and a partial update."""
 
 from __future__ import annotations
 

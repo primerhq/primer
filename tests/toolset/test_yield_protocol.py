@@ -265,7 +265,7 @@ class TestSleepToolE2E:
         assert body == {"requested_seconds": 0.0, "elapsed_seconds": 0.0}
 
     async def test_nonzero_seconds_yields(self):
-        # Task 2 of the non-blocking waits: sleep holds inline by default;
+        # sleep holds inline by default;
         # it is mode wake that yields (the engine then detaches the yield -
         # pinned in tests/agent/test_detached_waits.py and
         # tests/toolset/test_sleep_modes.py).
@@ -346,7 +346,7 @@ class TestSleepToolE2E:
         assert result.is_error is True
 
     async def test_sleep_large_seconds_yields_without_internal_cap(self):
-        # Task 2 of the non-blocking waits: mode wake yields at any duration
+        # mode wake yields at any duration
         # (the hold cap does not apply to it); the worker pool's global cap
         #  bounds total wait.
         from primer.toolset.workspace_ext import build_workspace_ext_toolset

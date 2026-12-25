@@ -1,11 +1,6 @@
 """``system__search_tools`` ranks the live tool catalogue for a few words of query.
 
-An agent that knows what it needs but not which tool does it used to have to walk the catalogue (``list_toolset_tools`` per toolset) or wiki-search the generated
-reference pages. This tool answers "which tool does X" in one call: the query words are lower-cased and split on anything but letters and digits, a word longer than
-three letters is also tried with one trailing ``s`` removed (``agents`` finds ``create_agent``), and a word found among the parts of a tool's full call name
-``<toolset>__<tool>`` split on ``_`` scores 3 against the description scoring 1. Tools that score zero are dropped and the rest sort by score, then call name. It
-reads the same catalogue ``describe_tool`` reads (``tool_catalog``), lists every tool whatever the caller's role (the result carries ``required_role``), and is the
-discovery first step the seeded prompts name before ``describe_tool``. No regex from the user: plain words only.
+This tool answers "which tool does X" in one call, reading the same catalogue ``describe_tool`` reads (``tool_catalog``). Tools that score zero are dropped and the rest sort by score, then call name. No regex from the user: plain words only.
 """
 
 from __future__ import annotations

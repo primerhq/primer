@@ -2,7 +2,7 @@
 and ``list_workspace_files`` (``required_role="user"``) do not serve the
 runtime's ``.state`` / ``.tmp`` trees unless the CALLER is an admin.
 
-The caller is judged by ONE predicate (``_caller_is_admin``, ticket 01a11b12) under the floor's rule (``primer.authz._role_allows``): a call
+The caller is judged by ONE predicate (``_caller_is_admin``) under the floor's rule (``primer.authz._role_allows``): a call
 with a ToolContext by that run's ``initiated_by`` alone (no initiator is an unknown caller, not the MCP request's), a call without one (the
 MCP endpoint dispatches without one) by the request's actor, and with neither a reserved path fails closed. Paths are normalised before
 the check.

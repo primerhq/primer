@@ -1,11 +1,6 @@
-"""Where the Inbox preview allowlist is DECLARED (design note 01a11cd3-66b0, rulings D1 and D2, slice 1).
+"""Where the Inbox preview allowlist is DECLARED.
 
-Two layers carry the declaration: the TOOL (``make_tool(preview_args=...)`` -> ``Tool.preview_args``, in memory only, excluded from serialization like ``yields`` and
-``interruptible``) and the operator's POLICY (``ToolApprovalPolicy.preview_args``, stored with the row). Both are dotted paths into the tool's argument object
-(``primer/common/preview_paths.py``). ``None`` means "nothing declared here"; an empty list means "show no value at all" (a declaration like any other).
-
-A typo in a tool's own declaration is an import-time error, like a wrong ``make_tool`` example: a path that names nothing hides more than its author meant, and it
-would be silent. A typo in a policy is a 422 at write time (``tests/agent/test_approval_checks_preview_args.py``); this file pins the model's own shape rules.
+Two layers carry the declaration: the TOOL (``make_tool(preview_args=...)``) and the operator's POLICY (``ToolApprovalPolicy.preview_args``). Both are dotted paths into the tool's argument object. ``None`` means "nothing declared here"; an empty list means "show no value at all".
 """
 
 from __future__ import annotations

@@ -1,15 +1,7 @@
-"""``call_tool`` stamps the INNER tool's allowlist on its approval park (design note 01a11cd3-66b0, slice 1 condition (b)).
+"""``call_tool`` stamps the INNER tool's allowlist on its approval park.
 
-``system::call_tool`` runs any tool of any toolset by id. Two parks involve it:
-
-1. A policy on the INNER tool: the handler parks for approval itself, with the INNER call as ``original_call`` (name and arguments) and ``via_call_tool``. The card
-   must filter those arguments by the INNER tool's list, so the stamp is resolved like the agent loop does (policy list, else the tool's declaration, else the
-   closed-set default) from the descriptor the handler's lookup listed. An inner TOOLSET that cannot be found is refused ``not-found`` before the gate (pivot P1: the
-   handler resolves the provider first, to check the inner tool's role), and so is an inner TOOL the toolset does not list, while a toolset that fails to list is a
-   ``provider-error`` (audit G6-8: the lookup comes before the role check and the gate), so none of them parks.
-2. A policy on ``call_tool`` itself, gated by the tool manager: its arguments are ``{tool, arguments}`` (the scoped name the call runs). Its own declaration shows the
-   first; the inner ``arguments`` are shown by the inner tool's paths (``arguments.<path>``) when the manager holds the inner descriptor, and withheld otherwise. An operator's
-   list on the ``call_tool`` policy is taken as it is.
+``system::call_tool`` runs any tool of any toolset by id. Two parks involve it: a policy on the INNER tool, and a policy on
+``call_tool`` itself.
 """
 
 from __future__ import annotations

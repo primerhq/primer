@@ -1,6 +1,6 @@
 """Path-addressed document tools on the ``_system`` toolset.
 
-Covers the Task 12 rework of ``get_document_content`` / ``put_document`` to
+Covers the rework of ``get_document_content`` / ``put_document`` to
 address documents by ``(collection_id, path)`` via :class:`DocumentService`
 (bodies in the content store, NOT ``meta['content']``) plus the new
 ``list_documents`` and ``move_document`` tools. The toolset is built over a

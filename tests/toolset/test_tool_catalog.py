@@ -1,13 +1,6 @@
 """The tool catalog: every tool an agent can call, in one list.
 
-``primer.toolset.tool_catalog`` is what the generated wiki reference pages (a later P1 task) and ``system__describe_tool`` read. It covers every
-fixed and generated built-in toolset, the seven session file tools (``workspace__*``, one per session and not a registry's) and the client tool (``client__*``, a
-per-turn grant), and says for each tool who may run it, whether it pauses the turn, whether it needs a workspace, which approval gate ships on it and
-whether ``call_tool`` can reach it. The two direct scopes are the ones ``call_tool`` cannot reach: the ``ProviderRegistry`` has no provider for them.
-
-What is pinned here: the session tools are the very descriptors the tool manager shows a model; the shipped gate is what the seed writes; the whole
-catalog is sorted and unique; a toolset that cannot list its tools is skipped and logged without hiding the others; and the lookup is bounded, forwards
-the run's principal, and lets an OAuth consent request through (it is the caller's to handle).
+``primer.toolset.tool_catalog`` is what the generated wiki reference pages and ``system__describe_tool`` read, and says for each tool who may run it, whether it pauses the turn, whether it needs a workspace, which approval gate ships on it and whether ``call_tool`` can reach it.
 """
 
 from __future__ import annotations

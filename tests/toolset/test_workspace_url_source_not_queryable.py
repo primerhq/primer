@@ -1,4 +1,4 @@
-"""The workspace list tools refuse a url file source's password as a sort or seek key (ticket 01a11d32, the B1 of the #721 review).
+"""The workspace list tools refuse a url file source's password as a sort or seek key.
 
 ``list_workspace_templates`` takes ``order_by`` and ``cursor`` straight to storage, and so does ``list_workspaces``. A template's ``files`` and a workspace's ``overrides`` hold ``kind=url`` sources
 whose password the tool results serve masked while the stored row keeps it, so a sort or a forged cursor on the field is a sort or seek oracle on the password. A USER run (the caller the template

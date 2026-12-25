@@ -1,4 +1,4 @@
-"""``workspaces::list_workspace_provider_choices``: the tool twin of ``GET /v1/workspace_providers/_choices`` (platform revamp 2026-10, plan 08 task 7).
+"""``workspaces::list_workspace_provider_choices``: the tool twin of ``GET /v1/workspace_providers/_choices``.
 
 ``list_workspace_providers`` is admin-only because a provider row carries its connection. A user-run agent still has to put a provider id in
 ``create_workspace_template``, so this user-tier tool lists every provider by id, kind and label (and the image a container provider runs when a

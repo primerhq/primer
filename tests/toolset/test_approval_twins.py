@@ -1,15 +1,8 @@
 """One approval gate per operation, whatever the door.
 
-The seeded approval policies gated the ``crud`` tools only. The same writes have other doors: the system toolset's agent and graph tools share the
-crud tools' factory and guards, and the trigger toolset's create / update ARE the handlers crud re-exports; deletes of agents, graphs and triggers
-have no crud tool at all. All of them are role user, and ``system__call_tool`` (every seeded agent's door) reaches them, so a model could rewrite any
-agent's system prompt with no approval card while its prompt and the wiki said those writes pause for approval.
-
-The table below is every tool that creates, updates or deletes an agent, a graph or a trigger, in every toolset that has one (the completeness test
-reads the live listings of those toolsets, so a new door fails it until it is in the table and gated). Each is called directly through the tool
-manager and through ``system__call_tool``, on SQLite (whose ``find`` honours the predicate, so a lookup under the wrong key cannot pass), on a
-fresh install (the ensure pass seeds every policy). Every shipped row seeds disabled, so the park test turns its own row on first; every call must
-then park on the enabled policy of its own key before anything is written.
+The seeded approval policies gated the ``crud`` tools only, but the same writes have other doors: the system toolset's agent and
+graph tools, the trigger toolset's create / update, and deletes that have no crud tool at all. The table below is every tool that
+creates, updates or deletes an agent, a graph or a trigger; every call must park on the enabled policy of its own key before anything is written.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """The ``create_workspace`` tool refuses a size override the workspace's provider cannot honour (platform revamp 2026-10, plan 08
-task 4), as ``POST /v1/workspaces`` does.
+as ``POST /v1/workspaces`` does.
 
 The check sits in ``WorkspaceRegistry.materialise``, the one place every create path passes, so the tool needs only to map the
 refusal: ``type=validation-error`` with a message that names ``overrides.resources.<field>``. Nothing is created.

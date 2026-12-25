@@ -1,21 +1,6 @@
 """Tests for the ``subscribe_to_channel_event`` yielding tool.
 
-This generalizes ``subscribe_to_trigger`` to a channel trigger gated by an
-:class:`EventMatcher`: the calling session parks, and only a matching channel
-event resumes it via the existing ``parked_session`` dispatcher path. The
-matcher is persisted on the one-shot :class:`Subscription` so the channel
-dispatch loop can honour it before resuming.
-
-Covers:
-
-* A valid call yields a :class:`Yielded` keyed ``trigger:<id>`` (the same
-  resume key as ``subscribe_to_trigger``) and persists a ``parked_session``
-  Subscription carrying the caller's (session_id, tool_call_id) AND the
-  supplied ``event_matcher``.
-* A non-channel trigger is rejected with ``trigger_not_found_or_disabled``.
-* A disabled trigger is rejected with the same code.
-* A chat-only caller (no session id) is rejected with ``unsupported-surface``.
-* The matcher is round-tripped on the persisted Subscription.
+This generalizes ``subscribe_to_trigger`` to a channel trigger gated by an :class:`EventMatcher`: the calling session parks, and only a matching channel event resumes it. The matcher is persisted on the one-shot :class:`Subscription` so the channel dispatch loop can honour it before resuming.
 """
 
 from __future__ import annotations
@@ -68,7 +53,7 @@ async def _seed_channel_trigger(
         config=ChannelTriggerConfig(provider_id="prov-1", channel_id="ch-open"),
         enabled=enabled,
         created_at=datetime.now(timezone.utc),
-        # Readable by the parking caller (parking needs read on the trigger, access-control P3 Task 4).
+        # Readable by the parking caller (parking needs read on the trigger).
         access=Access(public=True),
     )
     await fake_storage_provider.get_storage(Trigger).create(trigger)
@@ -85,7 +70,7 @@ async def _seed_scheduled_trigger(
         config=ScheduledTriggerConfig(cron="0 2 * * *"),
         enabled=True,
         created_at=datetime.now(timezone.utc),
-        # Readable by the parking caller (parking needs read on the trigger, access-control P3 Task 4).
+        # Readable by the parking caller (parking needs read on the trigger).
         access=Access(public=True),
     )
     await fake_storage_provider.get_storage(Trigger).create(trigger)
