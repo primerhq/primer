@@ -800,46 +800,6 @@ class ToolExecutionManager:
             name, arguments = wrapped
         return True  # wrapped too deep to tell
 
-    async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
-        """Whether a graph node's call may leave the classic path as a task claim.
-
-        S0 keeps every yielding call and every call with an approval policy on
-        the classic path until durable human responder ordering is available.
-        Unknown calls also stay classic so the ordinary dispatcher can return
-        its established routing error without creating a task row. ``call_tool``
-        is looked through: the tool it wraps must be claim-safe too.
-        """
-        if self._catalogue is None:
-            await self.list_tools(principal=None)
-        name, arguments = call.name, call.arguments
-        for _ in range(_CALL_TOOL_LOOKTHROUGH_DEPTH):
-            if not await self._is_claim_safe_tool(name):
-                return False
-            wrapped = _wrapped_call(arguments) if name == _CALL_TOOL_ID else None
-            if wrapped is None:
-                return True
-            name, arguments = wrapped
-        return False
-
-    async def _is_claim_safe_tool(self, name: str) -> bool:
-        descriptor = self._descriptors.get(name)
-        if descriptor is None or descriptor.yields:
-            return False
-        if self._approval_resolver is None:
-            return True
-        if name in self._workspace_scoped:
-            toolset_id, tool_id = WORKSPACE_TOOLSET_ID, self._workspace_scoped[name]
-        else:
-            toolset_id, tool_id = self._tool_to_toolset.get(name, (None, None))
-        if toolset_id is None:
-            return False
-        if toolset_id == _EXTERNAL_TOOLSET_ID:
-            return False  # the caller answers its own tool: such a round stays inside the turn
-        policy = await self._approval_resolver.find(
-            toolset_id=canonical_toolset_id(toolset_id), tool_name=tool_id,
-        )
-        return policy is None or not policy.enabled
-
     def is_notifying(self, tool_name: str) -> bool:
         """True iff the SCOPED ``tool_name`` was declared notifying.
 

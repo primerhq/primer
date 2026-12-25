@@ -15,7 +15,6 @@ actually been exercised through the real code that implements them.
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
@@ -23,7 +22,7 @@ from primer.agent.job_plan import CallTraits
 from primer.agent.loop import _dispatch_as_claims, _dispatch_tool_calls
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
-from primer.model.chat import Tool, ToolCallPart, ToolResultPart
+from primer.model.chat import ToolCallPart, ToolResultPart
 from primer.model.yield_ import ToolWaitPark
 
 
@@ -37,21 +36,14 @@ _TRAITS = {
 
 
 class _FakeToolManager:
-    def __init__(
-        self, *, notifying_names: frozenset = frozenset(),
-        task_claim_unsafe_names: frozenset = frozenset(), client_side_names: frozenset = frozenset(),
-    ) -> None:
+    def __init__(self, *, notifying_names: frozenset = frozenset(), client_side_names: frozenset = frozenset()) -> None:
         self._notifying_names = notifying_names
-        self._task_claim_unsafe_names = task_claim_unsafe_names
         self._client_side_names = client_side_names
         self.executed: list[str] = []
         self.delivered: list[str] = []
 
     def is_notifying(self, name: str) -> bool:
         return name in self._notifying_names
-
-    async def is_task_claim_safe(self, call: ToolCallPart) -> bool:
-        return call.name not in self._task_claim_unsafe_names
 
     async def is_client_side(self, call: ToolCallPart) -> bool:
         return call.name in self._client_side_names
@@ -82,26 +74,6 @@ def _call(id_: str, name: str = "tool") -> ToolCallPart:
 
 
 @pytest.mark.asyncio
-async def test_real_manager_classifies_yielding_and_ordinary_calls() -> None:
-    manager = object.__new__(ToolExecutionManager)
-    manager._catalogue = []  # noqa: SLF001
-    manager._descriptors = {  # noqa: SLF001
-        "system__ask_user": Tool(
-            id="ask_user", toolset_id="system", description="ask",
-            args_schema={}, yields=True,
-        ),
-        "system__read": Tool(
-            id="read", toolset_id="system", description="read",
-            args_schema={}, yields=False,
-        ),
-    }
-    manager._approval_resolver = None  # noqa: SLF001
-
-    assert not await manager.is_task_claim_safe(_call("ask", "system__ask_user"))
-    assert await manager.is_task_claim_safe(_call("read", "system__read"))
-
-
-@pytest.mark.asyncio
 async def test_real_manager_knows_the_calls_the_caller_answers() -> None:
     manager = object.__new__(ToolExecutionManager)
     wrapped = ToolCallPart(id="w", name="system__call_tool", arguments={"tool": "external__pick", "arguments": {}})
@@ -109,27 +81,6 @@ async def test_real_manager_knows_the_calls_the_caller_answers() -> None:
     assert await manager.is_client_side(_call("e", "external__pick"))
     assert await manager.is_client_side(wrapped), "looked through call_tool"
     assert not await manager.is_client_side(_call("ask", "system__ask_user"))
-
-
-@pytest.mark.asyncio
-async def test_real_manager_keeps_approval_policy_call_classic() -> None:
-    class _ApprovalResolver:
-        async def find(self, **_kwargs):
-            return SimpleNamespace(enabled=True)
-
-    manager = object.__new__(ToolExecutionManager)
-    manager._catalogue = []  # noqa: SLF001
-    manager._descriptors = {  # noqa: SLF001
-        "system__write": Tool(
-            id="write", toolset_id="system", description="write",
-            args_schema={}, yields=False,
-        ),
-    }
-    manager._workspace_scoped = {}  # noqa: SLF001
-    manager._tool_to_toolset = {"system__write": ("system", "write")}  # noqa: SLF001
-    manager._approval_resolver = _ApprovalResolver()  # noqa: SLF001
-
-    assert not await manager.is_task_claim_safe(_call("write", "system__write"))
 
 
 # ===========================================================================
@@ -256,23 +207,16 @@ async def _two_questions(tm: _FakeToolManager, name: str = "ask_user"):
 
 
 @pytest.mark.asyncio
-async def test_a_round_with_calls_that_may_wait_becomes_jobs() -> None:
-    tm = _FakeToolManager(task_claim_unsafe_names=frozenset({"ask_user"}))
-    with pytest.raises(ToolWaitPark):
-        await _two_questions(tm)
-    assert tm.executed == []
-
-
-@pytest.mark.asyncio
-async def test_inside_a_graph_node_a_round_with_calls_that_may_wait_stays_in_the_turn() -> None:
-    """A graph node's job cannot wait yet: the runner builds a session's agent only."""
-    tm = _FakeToolManager(task_claim_unsafe_names=frozenset({"ask_user"}))
-    entered = set_current_graph_node_id("node-1")
+@pytest.mark.parametrize("node_id", [None, "node-1"])
+async def test_a_round_with_calls_that_may_wait_becomes_jobs(node_id: str | None) -> None:
+    tm = _FakeToolManager()
+    entered = set_current_graph_node_id(node_id)
     try:
-        await _two_questions(tm)
+        with pytest.raises(ToolWaitPark):
+            await _two_questions(tm)
     finally:
         reset_current_graph_node_id(entered)
-    assert tm.executed == ["c1", "c2"]
+    assert tm.executed == []
 
 
 @pytest.mark.asyncio

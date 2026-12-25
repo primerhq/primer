@@ -86,28 +86,6 @@ async def test_call_tool_that_names_no_tool_stays_itself(manager: ToolExecutionM
     assert await manager.call_traits(_call("system__call_tool")) == CallTraits("main", False, False)
 
 
-class _Policies:
-    """An approval policy on ``tickets__create`` only."""
-
-    async def find(self, *, toolset_id: str, tool_name: str):
-        return SimpleNamespace(enabled=True) if (toolset_id, tool_name) == ("tickets", "create") else None
-
-
-def _wrapping(tool: str) -> ToolCallPart:
-    return _call("system__call_tool", tool=tool, arguments={})
-
-
-@pytest.mark.asyncio
-async def test_call_tool_is_claim_safe_only_when_the_tool_it_wraps_is(manager: ToolExecutionManager) -> None:
-    await manager.list_tools(principal=None)
-    manager._approval_resolver = _Policies()  # noqa: SLF001
-    assert await manager.is_task_claim_safe(_wrapping("tickets__search"))
-    assert not await manager.is_task_claim_safe(_wrapping("tickets__create"))  # needs an approval
-    assert not await manager.is_task_claim_safe(_wrapping("workspace_ext__invoke_graph"))  # waits
-    assert not await manager.is_task_claim_safe(_wrapping("nobody__knows"))
-    nested = _call("system__call_tool", tool="system__call_tool", arguments={"tool": "tickets__create"})
-    assert not await manager.is_task_claim_safe(nested)
-
 @pytest.mark.asyncio
 async def test_a_workspace_tool_is_in_the_main_lane() -> None:
     tool = SimpleNamespace(

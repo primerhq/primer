@@ -122,7 +122,7 @@ class WorkerConfig(BaseModel):
     tool_calls_as_claims_enabled: bool = Field(
         default=False,
         description=(
-            "Agent-session rounds can run as jobs: "
+            "Rounds of agent sessions and of a graph's agent nodes can run as jobs: "
             "a batch with at least one claimable call takes the claims path only when "
             "two of its calls may overlap and they are not both read-only, and no call is run by the client. It then "
             "creates a ToolCallTask for each claimable call, which runs after the "
@@ -130,10 +130,8 @@ class WorkerConfig(BaseModel):
             "A call that waits (an approval, an answer, a timer) keeps its gate on its row and is answered like any other gate. "
             "Any other batch runs inside the turn, read-only ones side by side. An "
             "all-notifying batch stays in-process and creates no ToolCallTask rows. The "
-            "session wakes after the mixed batch becomes terminal. Default OFF. Inside a graph node a batch with a call "
-            "that may wait stays in the turn: the graph binding executor is unsupported, and "
-            "cancel fan-out and nested subagent or subgraph topology remain "
-            "incomplete. Exact boot and leader-periodic reconciliation repairs "
+            "session wakes after the mixed batch becomes terminal. Default OFF. The rounds of a subagent or of a child "
+            "graph run inside the turn. Exact boot and leader-periodic reconciliation repairs "
             "marked terminal-batch wake loss. A round's park has no deadline; "
             "pre-marker rows retain the 3600-second park-timeout compatibility boundary "
             "they were stored with. "
