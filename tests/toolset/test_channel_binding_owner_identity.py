@@ -1,4 +1,4 @@
-"""A channel binding saved over MCP records the caller as its owner, as a trigger subscription does."""
+"""The native MCP binding save retains the same caller as trigger subscriptions."""
 
 from datetime import UTC, datetime
 import json

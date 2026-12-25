@@ -1,4 +1,4 @@
-"""The generated collection tools (search on and off, zip import) keep the REST access rules and gates."""
+"""T3 generated import/toggle paths enforce the real REST access contract."""
 
 import base64
 import io
@@ -101,7 +101,7 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     provider = await owned(app, cast)
     app.state.provider_registry.install_generated_api_toolsets({"collections_api": provider})
     await ensure_crud_approval_policies(app.state.storage_provider)
-    # No tool is approval-gated by default; the park this test proves is put on first.
+    # No tool is approval-gated by default; the park this journey proves is put on first.
     store = app.state.storage_provider.get_storage(ToolApprovalPolicy)
     await ensure_policy_enabled(app.state.storage_provider, "collections_api", name)
     resolver = ApprovalResolver(storage=store)
