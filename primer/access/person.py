@@ -1,13 +1,8 @@
-"""The Person: the user behind a caller, and the two derivations of it (access-control spec 5.1).
+"""The Person behind a caller. Access decisions never run against a raw principal.
 
-Access decisions never run against a raw principal. ``person_from_request``
-turns a live request's ``state.actor`` into the acting person (an
-``api_token`` actor is the user who owns the token, never the token
-itself); ``person_from_ref`` does the same for a persisted
-``PrincipalRef`` initiator. Roles: ``admin`` and the auth-disabled
-``system`` principal act as ``admin``; a live request with no actor acts
-as ``restricted`` (the onboarding gate); a missing or unattributed ref
-acts as ``user`` with no ``user_id``, so it reads nothing.
+An ``api_token`` actor is the user who owns the token. ``admin`` and the auth-off ``system`` principal act as ``admin``;
+a live request with no actor acts as ``restricted``; a missing or unattributed ref acts as ``user`` with no ``user_id``,
+so only public rows read.
 """
 
 from __future__ import annotations
@@ -70,12 +65,8 @@ def person_from_ref(ref: PrincipalRef | None) -> Person:
 
 
 def person_for_tool(ctx: "ToolContext | None") -> Person:
-    """The person behind a tool call or listing, in this order: the run's initiator when the call carries a ``ToolContext``; a delegated (sub)agent run
-    with no context, which is unattributed; the acting person (:func:`primer.access.acting.acting_person`: the request's person, or the run's around a
-    run's listing); the MCP request's actor.
-
-    The MCP endpoint dispatches handlers without a ``ToolContext`` and publishes its live actor on
-    :data:`primer.mcp.server.current_actor` as well. Nothing known reads only public rows.
+    """The person behind a tool call or listing, first match: the ``ToolContext``'s run initiator; an unattributed
+    delegated run with no context; the acting person; the MCP request's actor. Nothing known reads only public rows.
     """
     if ctx is not None:
         return person_from_ref(ctx.initiated_by)
@@ -83,8 +74,8 @@ def person_for_tool(ctx: "ToolContext | None") -> Person:
     from primer.access.acting import acting_person
     from primer.mcp.server import current_actor  # lazy: the MCP server module is heavy and optional on this path
 
-    # A subagent started over MCP carries no context either, but its run is not the MCP person's act: it holds nothing the person's rank or levels
-    # would give it (the unattributed run of ``PrincipalRef.unattributed``), so only public rows read. This comes BEFORE the acting person.
+    # A subagent started over MCP carries no context, and its run is not the MCP person's act: it is unattributed and
+    # reads only public rows. This is checked BEFORE the acting person.
     if _RUN_ID.get() is not None:
         return Person(None, "user")
     acting = acting_person()
@@ -99,11 +90,10 @@ def person_for_tool(ctx: "ToolContext | None") -> Person:
 
 
 def identity_doc(principal_or_ref: Principal | PrincipalRef | None, actor: ActorRef | None, *, username: str | None = None) -> dict[str, Any]:
-    """The composite identity ``{user, actor}`` an approval input carries (access-control spec 6.3).
+    """The ``{user, actor}`` identity an approval input carries.
 
-    ``user`` is the person as :func:`person_from_ref` reads it; ``name`` is ``username`` (an API token's owner, read by
-    :func:`gate_identity`), else the ref's ``display``, and ``None`` for a ref that names nobody. The system principal (auth disabled) is
-    ``system`` throughout. ``actor`` is ``None`` when no agent, graph or user acts (a chat-only manager).
+    ``user`` is the person as :func:`person_from_ref` reads it (``name`` is ``username``, else the ref's display); the
+    system principal is ``system`` throughout; ``actor`` is ``None`` when no agent, graph or user acts.
     """
     person = person_from_ref(principal_or_ref)
     if person.role == "system":

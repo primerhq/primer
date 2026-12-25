@@ -1,15 +1,9 @@
-"""What happens to a user's sharing when the account is deleted (access-control Phase 6, Task 1).
+"""What happens to a user's sharing when the account is deleted (:func:`hand_over`).
 
-:func:`hand_over` walks every owned kind and every grantable kind and removes the user from the ``access`` block of each row that names them:
-
-* an owned row the user SOLELY owns goes to the heir (the admin who deleted them); a co-owned row keeps its other owners and the heir is not added;
-* the user's grants are dropped everywhere, and the grants OTHER people hold on the user's rows are kept;
-* a grantable row (a model profile, a provider) only loses the use grant;
-* the triggers that run as the user are DISABLED (their run-as owner is not transferred: the heir would otherwise lend admin access to a webhook anyone can call);
-* the user's default workspace becomes an ordinary workspace of the heir, renamed so the heir can tell it from their own.
-
-Every row write is ONE field-scoped ``patch_if`` of ``access`` guarded on its ``rev``, re-read and re-applied on a lost race (a few times at most), so a
-sharing edit made meanwhile is never lost. Re-running converges: a row that no longer names the user is not read again.
+Rows the user solely owns go to the heir; co-owned rows keep their other owners. The user's grants are dropped and other
+people's grants on their rows are kept; a grantable row only loses the use grant. Triggers that run as the user are
+DISABLED, never handed to the heir. Their default workspace becomes an ordinary workspace of the heir, renamed. Each
+write is a ``patch_if`` of ``access`` guarded on its ``rev``, re-applied on a lost race; a re-run converges.
 """
 
 from __future__ import annotations
@@ -50,9 +44,8 @@ _ATTEMPTS = 4
 
 
 async def heir_for(sp: Any, person: Person) -> str | None:
-    """The user who inherits what a deleted user solely owned: the admin who deleted them; with no user behind the request (auth disabled), the oldest enabled admin.
-
-    ``None`` when there is no admin at all: rows are then left as they are (admins reach everything).
+    """Who inherits what a deleted user solely owned: the admin who deleted them, else the oldest enabled admin;
+    ``None`` when there is no admin, and rows are left as they are.
     """
     if person.is_admin and person.user_id is not None:
         return person.user_id

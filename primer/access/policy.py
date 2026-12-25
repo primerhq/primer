@@ -1,13 +1,8 @@
-"""The access policy: levels, enforcement and the list predicate (access-control spec 5.1, 6.2, 9).
+"""The access policy: levels, enforcement and the list predicate.
 
-``level_of`` decides what level a person holds on one row; ``require``
-enforces a minimum level and turns refusals into the right errors (no
-level at all: ``NotFoundError``, because an out-of-access read answers
-exactly like a missing row; insufficient level: ``AccessDeniedError``).
-``visible_predicate`` compiles the filter a person's lists run against
-storage over ``access.members`` -- the GIN-indexed derived tokens (spec
-anti-goal 4: filter in the predicate, never a fetched page in Python).
-``tool_is_public`` is the per-tool public flag, for Phase 4.
+No level at all answers ``NotFoundError``, exactly like a missing row; too low a level answers ``AccessDeniedError``.
+Lists filter in the storage query (:func:`visible_predicate` over the indexed ``access.members``), never a fetched page
+in Python.
 """
 
 from __future__ import annotations
@@ -42,12 +37,8 @@ def member_predicate(user_id: str) -> Predicate:
 
 
 def level_of(person: Person, access: Access) -> AccessLevel | None:
-    """The level ``person`` holds on ``access``, or ``None`` for no access.
-
-    Admins and the auth-disabled system principal hold ``owner`` on
-    everything; a ``restricted`` person (the onboarding gate) holds
-    nothing; then owner, then the person's grant, then ``public``
-    (always ``read`` for every full user); otherwise nothing.
+    """The level ``person`` holds, or ``None``. Admins and the system principal own everything, a ``restricted`` person
+    holds nothing; otherwise owner, then their grant, then ``public`` (``read`` for every full user).
     """
     if person.is_admin:
         return AccessLevel.OWNER
@@ -65,12 +56,8 @@ def level_of(person: Person, access: Access) -> AccessLevel | None:
 
 
 def require(person: Person, access: Access, need: AccessLevel, *, what: str) -> AccessLevel:
-    """Enforce that ``person`` holds at least ``need`` on ``access``; return the held level.
-
-    No level at all raises ``NotFoundError`` -- an out-of-access read
-    must answer exactly like a missing row (spec 9), so callers cannot
-    distinguish "exists but not yours" from "does not exist". A level
-    below ``need`` raises ``AccessDeniedError``.
+    """Require at least ``need`` and return the held level. None raises ``NotFoundError`` (indistinguishable from a
+    missing row); too low raises ``AccessDeniedError``.
     """
     have = level_of(person, access)
     if have is None:
@@ -81,13 +68,10 @@ def require(person: Person, access: Access, need: AccessLevel, *, what: str) -> 
 
 
 def visible_predicate(person: Person) -> Predicate | None:
-    """The storage predicate a person's list queries run against, or ``None`` for no filter.
+    """The predicate a person's lists filter on, ``None`` for admins.
 
-    ``None`` for admins (they see everything). For a full user:
-    ``access.members`` CONTAINS ``"u:<id>"`` OR CONTAINS ``"public"``
-    (a person without a user id gets only the public clause, so they
-    read exactly the public rows). For anyone else a predicate that
-    matches nothing -- an empty list, never an unfiltered one.
+    A full user matches their id or ``"public"`` in ``access.members`` (no user id: public only); anyone else matches
+    nothing, never an unfiltered list.
     """
     if person.is_admin:
         return None
@@ -106,13 +90,8 @@ def visible_predicate(person: Person) -> Predicate | None:
 async def readable_ids(
     storage: "Storage[Any]", person: Person, need: AccessLevel = AccessLevel.READ
 ) -> list[str] | None:
-    """The ids of the owned rows in ``storage`` that ``person`` holds at least ``need`` on.
-
-    ``None`` for admins (they see everything: no filter). Otherwise the ids
-    from a ``visible_predicate`` find, kept only while the held level reaches
-    ``need`` (public rows count as read). For a caller that needs the ids;
-    an inherited kind's read-level list filters with
-    :func:`readable_parent_filter`, which keeps them in the database.
+    """Ids of the owned rows ``person`` holds at least ``need`` on (public counts as read), or ``None`` for admins. An
+    inherited kind's read-level list uses :func:`readable_parent_filter`.
     """
     if person.is_admin:
         return None
@@ -144,12 +123,11 @@ async def _readable_ids_by_pages(storage: "Storage[Any]", person: Person, predic
 
 
 async def readable_parent_filter(parents: "Storage[Any]", model: type, person: Person, field: str) -> Predicate | None:
-    """``field IN <ids of the parents person reads>``: the list filter of a kind that inherits its access from its parent row. ``None`` for admins.
+    """``field IN <ids of the parents person reads>``, the list filter of a kind that inherits its parent's access;
+    ``None`` for admins.
 
-    Read level only. On a backend that renders a subquery (``Storage.supports_ids_of``) it is the semi-join
-    ``field IN (SELECT id FROM <parents> WHERE <visible_predicate>)``, so the id set never leaves the database; ``visible_predicate`` is exactly
-    the rows a person reads (the owned kinds' own lists filter on it alone), since ``members`` is derived from owners, grants and ``public``.
-    Elsewhere the ids are read first (:func:`readable_ids`). A level above read needs :func:`readable_ids`.
+    Read level only (above it, use :func:`readable_ids`). A subquery where the backend supports one, so the ids stay in
+    the database; otherwise they are read first.
     """
     if person.is_admin:
         return None
@@ -161,17 +139,15 @@ async def readable_parent_filter(parents: "Storage[Any]", model: type, person: P
 
 
 def may_use_tool(person: Person, access: Access, tool_name: str) -> bool:
-    """Whether ``person`` may use ``tool_name`` of a toolset with ``access``: a level on the row gives every tool; otherwise a full user may use the
-    tools the row marks public (``public_tools``), exactly those and never their siblings."""
+    """A level on the row gives every tool; otherwise a full user may use exactly the tools the row marks public."""
     if level_of(person, access) is not None:
         return True
     return person.is_full_user and tool_name in access.public_tools
 
 
 def catalogue_predicate(person: Person) -> Predicate | None:
-    """The predicate a tool catalogue runs against: the rows the person can see, plus the rows that have public tools (``tools:public``).
-
-    ``None`` for admins. The caller shows only the public tools of a row it holds no level on.
+    """Rows the person can see plus rows with public tools (``None`` for admins). The caller shows only the public tools
+    of a row it holds no level on.
     """
     if person.is_admin:
         return None
@@ -182,5 +158,5 @@ def catalogue_predicate(person: Person) -> Predicate | None:
 
 
 def tool_is_public(access: Access, tool_name: str) -> bool:
-    """Whether ``tool_name`` is publicly readable on ``access`` (Phase 4: tool-level public)."""
+    """Whether ``tool_name`` is public on ``access``."""
     return access.public or tool_name in access.public_tools
