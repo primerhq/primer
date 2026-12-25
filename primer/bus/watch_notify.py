@@ -5,7 +5,7 @@ race its scan window. This module lets the write endpoint explicitly wake any ``
 workspace whose watched paths match the written path.
 
 It reuses the resume path end-to-end: the same parked-session query the :class:`~primer.bus.watcher.WatcherManager`
-uses, and the same change-payload shape the inotify watcher publishes, to the park's ``parked_event_key``. The unchanged
+uses, and the same change-payload shape the inotify watcher publishes, to the key the wait is on. The unchanged
 :class:`~primer.bus.listener.YieldEventListener` flips the park to resumable; inotify stays the backstop and this makes
 a Studio edit deterministic.
 """
@@ -93,13 +93,13 @@ async def wake_watch_files_on_write(
     ``path``.
 
     Queries the scheduler for active ``watch:*`` parks, filters to this workspace, glob-matches ``path`` against each
-    park's watched ``paths``, and on a match publishes the inotify-shaped change payload to the park's key; the
+    park's watched ``paths``, and on a match publishes the inotify-shaped change payload to the key its wait is on; the
     :class:`~primer.bus.listener.YieldEventListener` flips the row. Returns the number of parks woken. Best-effort: a
     per-park failure only surfaces as the bus itself reports.
     """
     parks = await _find_active_watch_parks(scheduler)
     # A detached watch_files call stores a WAIT, not a park: the write wakes its paths too, on the same publish path.
-    # The scheduler carries the storage provider, as _iter_parks reads it.
+    # The scheduler carries the storage provider, as _iter_waits reads it.
     storage = getattr(scheduler, "_storage", None)
     if storage is not None:
         from primer.session.waits import find_waits

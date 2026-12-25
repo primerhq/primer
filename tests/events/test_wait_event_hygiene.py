@@ -40,8 +40,7 @@ def _watch(paths, ctx=None, **params):
 
 def test_a_python_watch_park_carries_its_paths_where_the_watcher_reads_them():
     yielded = _watch(["notes.txt", "docs"], batch_window_ms=250)
-    session = SimpleNamespace(parked_event_key=yielded.event_key, workspace_id="ws1", parked_state={"yielded": yielded.to_jsonable()})
-    park = _extract_park_dict(session)
+    park = _extract_park_dict(SimpleNamespace(workspace_id="ws1"), yielded.event_key, yielded.to_jsonable()["resume_metadata"])
     assert park["paths"] == ["notes.txt", "docs"] and park["batch_window_ms"] == 250
     assert yielded.resume_metadata["workspace_id"] == "ws1"
     assert any(path_matches_watch("notes.txt", w) for w in park["paths"])
