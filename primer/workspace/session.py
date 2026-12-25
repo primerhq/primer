@@ -420,7 +420,7 @@ class LastCompaction(NamedTuple):
 
 class CompactionFold:
     """The state of :func:`last_compaction_state` between two lines (see :class:`HistoryFold`), plus the highest event-log ``seq``
-    seen (what ``_max_event_log_seq`` answers), so ONE pass over the new lines of the log feeds every reader."""
+    seen, so ONE pass over the new lines of the log feeds every reader."""
 
     def __init__(self) -> None:
         self.last: tuple[int, int | None] | None = None  # (seq of the marker, its tokens_after)
@@ -464,7 +464,7 @@ class CompactionFold:
                 self.noted = (seq, (payload["outcome"], payload["reason"]))
 
     def _note_seq(self, line: str) -> None:
-        """``_max_event_log_seq`` for a line the compaction state does not parse: only a record (a ``kind`` and an integer ``seq``) counts."""
+        """The highest event-log ``seq`` for a line the compaction state does not parse: only a record (a ``kind`` and an integer ``seq``) counts."""
         if '"seq"' not in line or '"kind"' not in line:
             return
         try:
@@ -575,7 +575,6 @@ class AgentSession:
         self._cache = truncation_store
         self._tools: list["WorkspaceTool"] = list(workspace_tools)
         self._lock = asyncio.Lock()
-        self._end_requested = False
         # Read-tracker for the write tool's read-before-write rule; volatile,
         # with a durable-log fallback in :meth:`was_read` across workers.
         self._read_files: set[str] = set()
@@ -686,10 +685,6 @@ class AgentSession:
 
     # A pause is not a slot flag: it is written on the session ROW (``primer.workspace.session_factory.pause_session``),
     # which the worker reads before a turn and at its end.
-
-    @property
-    def end_requested(self) -> bool:
-        return self._end_requested
 
     # ---- Runtime-facing per-turn surface ---------------------------------
 
@@ -970,22 +965,6 @@ class AgentSession:
             )
             self._info = updated_info
             return updated_info
-
-    async def request_end(
-        self,
-        *,
-        reason: Literal["cancelled"] = "cancelled",
-    ) -> None:
-        """Set the terminal flag. Idempotent.
-
-        The runtime aborts the in-flight turn (if any) and calls
-        :meth:`set_status` with ``ENDED`` and the supplied
-        ``ended_reason``. If a runtime isn't driving this session
-        (e.g. a teardown path), call :meth:`aclose` for the same
-        effect plus tmp cleanup.
-        """
-        del reason  # the runtime reads it from the request when transitioning
-        self._end_requested = True
 
     # ---- Runtime-only mutators -------------------------------------------
 

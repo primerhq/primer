@@ -9,7 +9,6 @@ from primer.model.except_ import (
     AuthRequiredError,
     BadRequestError,
     ConfigError,
-    LeaseLostError,
     PrimerError,
     ModelNotFoundError,
     NetworkError,
@@ -17,7 +16,6 @@ from primer.model.except_ import (
     RateLimitError,
     ServerError,
     TransientError,
-    TurnConflictError,
     UnsupportedContentError,
 )
 
@@ -223,14 +221,6 @@ class TestAuthRequiredError:
 
 def test_transient_error_is_primer_error():
     assert issubclass(TransientError, PrimerError)
-
-
-def test_lease_lost_error_is_primer_error():
-    assert issubclass(LeaseLostError, PrimerError)
-
-
-def test_turn_conflict_error_is_primer_error():
-    assert issubclass(TurnConflictError, PrimerError)
 
 
 def test_transient_error_carries_message():

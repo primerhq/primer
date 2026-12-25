@@ -614,7 +614,7 @@ async def test_build_graph_executor_returns_graph_turn_driver(monkeypatch, tmp_p
     driver = await pool._build_executor(session, _LocalWsStub(repo))
     assert isinstance(driver, _GraphTurnDriver)
     assert isinstance(driver._executor, WorkspaceGraphExecutor)
-    # The sentinel that _infer_post_turn_status maps to ENDED.
+    # The graph driver's sentinel that ends the session without a re-enqueue.
     assert driver.last_done_reason == "graph_ended"
 
 
@@ -680,69 +680,6 @@ async def test_build_graph_executor_seeds_graph_input_from_session_metadata(
     driver = await pool._build_executor(session, _LocalWsStub(repo))
     assert isinstance(driver._executor, WorkspaceGraphExecutor)
     assert driver._executor._graph_input == {"task": "Say hello."}
-
-
-async def test_infer_post_turn_status_maps_graph_ended_to_ended():
-    """The mapper recognises the graph driver's sentinel and transitions
-    the session directly to ENDED — no re-enqueue."""
-    pool = WorkerPool(
-        config=WorkerConfig(concurrency=1),
-        scheduler=None,                 # type: ignore[arg-type]
-        storage=None,                   # type: ignore[arg-type]
-        workspace_registry=None,        # type: ignore[arg-type]
-        provider_registry=None,         # type: ignore[arg-type]
-        engine=InMemoryClaimEngine(adapters={}),
-    )
-
-    class _Driver:
-        last_done_reason = "graph_ended"
-
-    # WorkspaceSession value is unused by the agent-flavor mapper today, but
-    # we pass a stub to satisfy the signature.
-    sess = WorkspaceSession(
-        id="s", workspace_id="ws-1",
-        binding=AgentSessionBinding(agent_id="a"),  # type: ignore[arg-type]
-        status=SessionStatus.RUNNING,
-        created_at=datetime.now(timezone.utc),
-        turn_no=0,
-    )
-    assert pool._infer_post_turn_status(_Driver(), sess) == SessionStatus.ENDED
-
-
-async def test_infer_post_turn_status_reads_last_done_reason():
-    """The mapper consults executor.last_done_reason and maps the
-    documented stop-reason set to RUNNING / WAITING."""
-    pool = WorkerPool(
-        config=WorkerConfig(concurrency=1),
-        scheduler=None,                 # type: ignore[arg-type]
-        storage=None,                   # type: ignore[arg-type]
-        workspace_registry=None,        # type: ignore[arg-type]
-        provider_registry=None,         # type: ignore[arg-type]
-        engine=InMemoryClaimEngine(adapters={}),
-    )
-    session = WorkspaceSession(
-        id="s", workspace_id="ws-1",
-        binding=AgentSessionBinding(agent_id="ag-1"),
-        status=SessionStatus.RUNNING,
-        created_at=datetime.now(timezone.utc),
-        turn_no=0,
-    )
-
-    class _Exec:
-        last_done_reason: str | None = None
-
-    e = _Exec()
-    # Default: no Done observed -> RUNNING.
-    e.last_done_reason = None
-    assert pool._infer_post_turn_status(e, session) == SessionStatus.RUNNING
-    # Clean stops -> RUNNING (more turns may follow).
-    for r in ("stop", "end_turn", "stop_sequence", "tool_use"):
-        e.last_done_reason = r
-        assert pool._infer_post_turn_status(e, session) == SessionStatus.RUNNING
-    # Operator-attention reasons -> WAITING.
-    for r in ("max_tokens", "error", "content_filter"):
-        e.last_done_reason = r
-        assert pool._infer_post_turn_status(e, session) == SessionStatus.WAITING
 
 
 async def test_metrics_snapshot_includes_in_flight_and_capacity(scheduler, engine):

@@ -22,6 +22,7 @@ import pytest
 from primer.model.except_ import ConfigError
 from primer.model.workspace import ContainerTemplateConfig, WorkspaceTemplate
 from primer.model.workspace_session import AgentBinding
+from primer.common import shielded
 from primer.workspace import base_backend
 from primer.workspace.container.backend import ContainerWorkspaceBackend
 from tests.workspace.container.test_container_backend import _config, _FakeAdapter, _template
@@ -199,7 +200,7 @@ async def test_evicting_a_gone_handle_attempts_no_session_end_and_does_not_hold_
 
 
 async def test_the_close_of_an_evicted_gone_handle_finishes_and_leaves_nothing_pending(tmp_path, monkeypatch):
-    """The close of an evicted handle never stays in the background (``_PENDING_CLOSES``). Over a REAL closed ``RuntimeClient``
+    """The close of an evicted handle never stays in the background (``shielded.PENDING``). Over a REAL closed ``RuntimeClient``
     (what a gone client is), a close that tried to end the handle's session used to fail at once on it and finish; before that
     fix it waited for ever on a connection that could not come back, one leaked task per eviction holding the handle and its
     lock. Since A-24 the close ends no session, so NOTHING is attempted over the closed client, and it finishes all the same."""
@@ -225,9 +226,9 @@ async def test_the_close_of_an_evicted_gone_handle_finishes_and_leaves_nothing_p
 
     ws.sandbox.state_commit = state_commit_on_the_closed_client
     ws.sandbox.gone = True
-    already_pending = set(base_backend._PENDING_CLOSES)
+    already_pending = set(shielded.PENDING)
     fresh = await asyncio.wait_for(backend.get(WORKSPACE_ID, template=_template()), timeout=2)
     assert fresh is not None and fresh is not ws and backend._workspaces == {WORKSPACE_ID: fresh}
-    await _until(lambda: set(base_backend._PENDING_CLOSES) <= already_pending, "the eviction's close finished")
+    await _until(lambda: set(shielded.PENDING) <= already_pending, "the eviction's close finished")
     # ... and it did so without touching the closed client: no session end was attempted over it (the A-24 contract)
     assert attempts == [] and refused == []

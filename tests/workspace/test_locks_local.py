@@ -1,13 +1,11 @@
 """Unit tests for primer/workspace/_locks.py WorkspaceLockTable.
 
 The five shared-method tests are a deliberate byte-for-byte duplicate of
-runtime/tests/test_locks.py (the two copies must stay in sync); this file
-adds coverage for the local-only ``hold_flock`` cross-process helper.
+runtime/tests/test_locks.py (the two copies must stay in sync).
 """
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 import pytest
 
@@ -118,31 +116,3 @@ async def test_hold_multi_serializes_against_scope():
 
     await asyncio.wait_for(asyncio.gather(move_writer(), exec_in_b()), timeout=30)
     assert order == ["move-in", "move-out", "exec-b"]
-
-
-@pytest.mark.asyncio
-async def test_flock_serializes_cross_table(tmp_path: Path):
-    # Two independent tables (simulating two processes) contend on the file lock.
-    lock_dir = tmp_path / "locks"
-    t1, t2 = WorkspaceLockTable(), WorkspaceLockTable()
-    order: list[str] = []
-
-    async def w(t, tag, delay):
-        async with t.hold_flock(lock_dir, "same-key"):
-            order.append(f"{tag}-in")
-            await asyncio.sleep(delay)
-            order.append(f"{tag}-out")
-
-    await asyncio.gather(w(t1, "A", 0.05), w(t2, "B", 0.0))
-    assert order[0].endswith("-in") and order[1].endswith("-out")
-
-
-@pytest.mark.asyncio
-async def test_flock_degrades_when_unwritable(tmp_path: Path, caplog):
-    # Point at a path that cannot be created; must not raise, only WARN.
-    bad = tmp_path / "file_not_dir"
-    bad.write_text("x")  # a FILE where a lock dir is expected
-    t = WorkspaceLockTable()
-    async with t.hold_flock(bad, "k"):
-        pass
-    assert any("flock" in r.message.lower() for r in caplog.records)

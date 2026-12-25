@@ -3,7 +3,7 @@
  "primer/agent/workspace_executor.py": 3,
  "primer/api/routers/compute.py": 1,
  "primer/api/routers/workspaces.py": 1,
- "primer/graph/workspace_executor.py": 3,
+ "primer/graph/workspace_executor.py": 2,
  "primer/model/scheduler.py": 2,
  "primer/model/workspace_session.py": 2,
  "primer/session/dispatch.py": 4,

@@ -1,4 +1,4 @@
-"""``toolset_use`` and ``may_use_tool`` (access-control P4 Task 2): which tools of which toolsets a person may use.
+"""``toolset_use`` and ``catalogue_predicate`` (access-control P4 Task 2): which tools of which toolsets a person may use.
 
 A matrix of owner, grantee, public row, public tool only, stranger, restricted, admin and built-in.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from primer.access.person import Person
-from primer.access.policy import catalogue_predicate, may_use_tool
+from primer.access.policy import catalogue_predicate
 from primer.access.tools import toolset_use
 from primer.model.access import Access
 from primer.model.provider import SqliteConfig, Toolset, ToolsetProviderType
@@ -96,15 +96,6 @@ async def test_one_batched_read_for_many_toolsets(sp) -> None:
 
     await toolset_use(_SP(), STRANGER, IDS + [f"x{i}" for i in range(50)])
     assert len(reads) == 1
-
-
-def test_may_use_tool_is_exactly_the_public_tool() -> None:
-    access = Access(owners=["u-owner"], public_tools=["t1"])
-    assert may_use_tool(STRANGER, access, "t1") is True
-    assert may_use_tool(STRANGER, access, "t2") is False
-    assert may_use_tool(RESTRICTED, access, "t1") is False
-    assert may_use_tool(GRANTEE, Access(owners=["u-owner"], grants={"u-grantee": "read"}), "t2") is True
-    assert may_use_tool(OWNER, access, "t2") is True
 
 
 def test_the_row_with_public_tools_carries_the_catalogue_token_only() -> None:

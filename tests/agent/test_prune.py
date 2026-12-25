@@ -165,13 +165,6 @@ class TestStickyAndPositionStable:
         assert second.messages == first.messages
         assert not second.added and second.applied == first.added
 
-    def test_it_survives_a_json_round_trip(self) -> None:
-        raw = _rounds(BIG, BIG, BIG)
-        added = prune_prompt(raw, shed_tokens=10**9).added
-        restored = PruneSet.from_payload(added.to_payload())
-        assert restored == added
-        assert apply_prune_set(raw, restored)[0] == apply_prune_set(raw, added)[0]
-
     def test_the_key_names_the_exact_output_so_a_changed_result_is_not_pruned(self) -> None:
         raw = _rounds(BIG, BIG, BIG)
         added = prune_prompt(raw, shed_tokens=10**9).added

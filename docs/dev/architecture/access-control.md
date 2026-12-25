@@ -36,7 +36,7 @@ flowchart LR
 | `primer/model/access.py` | `AccessLevel`, `Access` (`owners`, `grants`, `public`, `public_tools`, derived `members`, `rev`), the `Owned` and `Grantable` mixins |
 | `primer/access/person.py` | `Person` and `person_from_request` (a token acts as its owner), `person_from_ref`, `person_for_tool` (the turn's person, else the acting person, else the MCP caller), `identity_doc` |
 | `primer/access/acting.py` | `acting_as`, `acting_person`, `actor_label` (`user:<id>` or `system`); imports nothing from primer |
-| `primer/access/policy.py` | `level_of`, `require` (missing raises not found, too low `AccessDeniedError`), `visible_predicate` and `readable_ids` (list filters, `None` for admins), `may_use_tool`, `catalogue_predicate` |
+| `primer/access/policy.py` | `level_of`, `require` (missing raises not found, too low `AccessDeniedError`), `visible_predicate` and `readable_ids` (list filters, `None` for admins), `catalogue_predicate` |
 | `primer/access/tools.py`, `infra.py` | `toolset_use`, `may_use_toolset`; `usable` for grantable rows |
 | `primer/access/service.py` | `get_access_view`, `set_access`, `lookup_users`, `update_keeping_access` |
 | `primer/access/workspaces.py` | `require_workspace`, `require_session`, `readable_workspace_ids`, `scope_to_readable_workspaces`, `WorkspaceAccessWatch` |

@@ -12,6 +12,7 @@ import logging
 
 import pytest
 
+from primer.common import shielded
 from primer.workspace import base_backend
 from primer.workspace.base_backend import close_shielded, end_sessions_shielded
 
@@ -34,7 +35,7 @@ class _Closable:
 async def test_a_close_that_finishes_is_awaited():
     c = _Closable()
     await close_shielded(c, what="x")
-    assert c.closed == 1 and not base_backend._PENDING_CLOSES  # noqa: SLF001
+    assert c.closed == 1 and not shielded.PENDING  # noqa: SLF001
 
 
 async def test_something_without_aclose_is_left_alone():
@@ -46,7 +47,7 @@ async def test_a_close_that_fails_is_logged_and_not_raised(caplog):
     with caplog.at_level(logging.WARNING, logger="primer.workspace"):
         await close_shielded(c, what="the test client")
     assert any("the test client: aclose failed" in r.getMessage() for r in caplog.records)
-    assert not base_backend._PENDING_CLOSES  # noqa: SLF001
+    assert not shielded.PENDING  # noqa: SLF001
 
 
 async def test_a_close_that_never_finishes_does_not_hold_the_caller_past_the_bound(monkeypatch, caplog):
@@ -61,14 +62,14 @@ async def test_a_close_that_never_finishes_does_not_hold_the_caller_past_the_bou
         await asyncio.wait_for(close_shielded(c, what="the test client"), timeout=2.0)   # unbounded: fails in seconds
     assert 0.15 < loop.time() - started < 2.0
     assert any("still running after 0.2s" in r.getMessage() for r in caplog.records)
-    assert c.closed == 0 and len(base_backend._PENDING_CLOSES) == 1, "still running, and still referenced"  # noqa: SLF001
+    assert c.closed == 0 and len(shielded.PENDING) == 1, "still running, and still referenced"  # noqa: SLF001
     gate.set()
     for _ in range(100):
         if c.closed:
             break
         await asyncio.sleep(0.01)
     await asyncio.sleep(0.02)
-    assert c.closed == 1 and not base_backend._PENDING_CLOSES, "it finished on its own and was let go"  # noqa: SLF001
+    assert c.closed == 1 and not shielded.PENDING, "it finished on its own and was let go"  # noqa: SLF001
 
 
 async def test_a_second_cancel_of_the_caller_leaves_the_close_running():
@@ -82,7 +83,7 @@ async def test_a_second_cancel_of_the_caller_leaves_the_close_running():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert c.closed == 0 and len(base_backend._PENDING_CLOSES) == 1  # noqa: SLF001
+    assert c.closed == 0 and len(shielded.PENDING) == 1  # noqa: SLF001
     gate.set()
     for _ in range(100):
         if c.closed:
@@ -110,7 +111,7 @@ class _Workspace:
 async def test_ending_the_sessions_of_a_workspace_is_awaited():
     ws = _Workspace()
     await end_sessions_shielded(ws, what="x")
-    assert ws.ended == 1 and not base_backend._PENDING_CLOSES  # noqa: SLF001
+    assert ws.ended == 1 and not shielded.PENDING  # noqa: SLF001
 
 
 async def test_a_workspace_without_a_session_ending_step_is_left_alone():

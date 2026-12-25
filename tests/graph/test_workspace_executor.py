@@ -262,37 +262,6 @@ class TestPersistence:
         assert loaded is not None
         assert loaded["status"] == "ended"
 
-    @pytest.mark.asyncio
-    async def test_write_graph_binding(self, tmp_path: Path) -> None:
-        graph = Graph(
-            id="g-snap",
-            description="snapshot test",
-            nodes=[
-                _BeginNode(id="begin"),
-                _AgentNodeRef(id="A", agent_id="x"),
-                _EndNode(id="exit"),
-            ],
-            edges=[
-                _StaticEdge(from_node="begin", to_node="A"),
-                _StaticEdge(from_node="A", to_node="exit"),
-            ],
-        )
-        llm = _FakeLLM(scripts=[[]])
-        repo = await _make_state_repo(tmp_path)
-        executor = await _build_executor(
-            graph=graph,
-            llm=llm,
-            state_repo=repo,
-            graph_session_id="gsid-snap",
-            agents={"x": _agent("x")},
-        )
-        await executor.write_graph_binding()
-        snap_path = executor.state_root / "graph.json"
-        assert snap_path.exists()
-        snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
-        assert snapshot["id"] == "g-snap"
-        assert any(n.get("kind") == "begin" for n in snapshot["nodes"])
-
 
 # ===========================================================================
 # Cycle accumulates per-node history

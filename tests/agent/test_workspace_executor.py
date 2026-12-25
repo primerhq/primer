@@ -435,13 +435,9 @@ class TestSandboxStateRepoParity:
                 for p in m.parts
             )
 
-            text = await executor._read_messages_jsonl_text()
-            assert "earlier turn" in text
-
             # An absent file returns empty rather than raising.
             session._state = _NoPathStateRepo({})  # type: ignore[assignment]
             assert await executor._read_messages_jsonl() == []
-            assert await executor._read_messages_jsonl_text() == ""
         finally:
             # Restore the real repo so aclose()'s status commit works.
             session._state = real_state  # type: ignore[assignment]

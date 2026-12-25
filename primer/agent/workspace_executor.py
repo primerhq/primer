@@ -771,12 +771,6 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             raise ConflictError(
                 f"cannot invoke ENDED session {self._session.session_id!r}"
             )
-        if self._session.end_requested:
-            await self._session.set_status(
-                SessionStatus.ENDED,
-                ended_reason="cancelled",
-            )
-            return
         if status == SessionStatus.PAUSED:
             await self._session.set_status(SessionStatus.RUNNING)
         elif status == SessionStatus.WAITING:
@@ -923,13 +917,6 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         state = (await self._log_view()).compaction
         return state.tokens_after, state.noted
 
-    async def _read_messages_jsonl_text(self) -> str:
-        """The whole log as text (every segment)."""
-        from primer.workspace.segments import SessionLog, StateRepoSource
-
-        raw = await SessionLog(StateRepoSource(self._session._state), f"sessions/{self._session.session_id}").read_all()
-        return raw.decode("utf-8") if raw else ""
-
     async def _rewrite_log(self, *, summary: str, op: str, new_lines: bytes) -> None:
         """Write the log whole (a repo that cannot append, or the flag off): the active segment as read under the
         messages lock, plus ``new_lines``; the repo rotates to the next segment when the active one fills (see
@@ -957,30 +944,6 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                         texts.append(part.text)  # type: ignore[union-attr]
                 return "".join(texts) if texts else None
         return None
-
-
-def _max_event_log_seq(text: str) -> int:
-    """Return the highest ``seq`` among event-log records in ``text``, else 0. Only :class:`SessionMessageRecord` lines
-    carry a ``seq`` (the interleaved role/parts Message lines are seqless). Used to give an appended compaction marker a
-    strictly-greater monotonic seq than every prior event-log record.
-    """
-    max_seq = 0
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if (
-            isinstance(obj, dict)
-            and "kind" in obj
-            and isinstance(obj.get("seq"), int)
-            and obj["seq"] > max_seq
-        ):
-            max_seq = obj["seq"]
-    return max_seq
 
 
 def _ends_with_question(text: str) -> bool:

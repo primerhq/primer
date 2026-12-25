@@ -18,7 +18,7 @@ import pytest
 
 import primer.agent.base as base
 from primer.model.chat import Message, TextPart
-from tests._support.off_golden import FnLLM, make_executor, open_session, run_turn, text_events
+from tests._support.off_golden import FnLLM, open_session, run_turn, text_events
 from tests.agent.test_overflow_replay_characterisation import POSIX, _markers, _reactive, _reload, _seed, _tool_ids
 
 STEER = "a steer that arrives while the later turn compacts"
@@ -26,7 +26,10 @@ EARLY = "a steer deferred under the earlier turn's window, before the later turn
 
 
 async def _jsonl(session) -> str:
-    return await make_executor(session, FnLLM(lambda n, m, k: text_events("x")))._read_messages_jsonl_text()  # noqa: SLF001
+    from primer.workspace.segments import SessionLog, StateRepoSource
+
+    raw = await SessionLog(StateRepoSource(session._state), f"sessions/{session.session_id}").read_all()  # noqa: SLF001
+    return raw.decode("utf-8") if raw else ""
 
 
 @POSIX

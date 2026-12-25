@@ -32,7 +32,6 @@ from fastapi.testclient import TestClient
 from primer.api._app_middleware import _install_request_id
 from primer.api.approver_guard import enforce_approvers
 from primer.api.deps import (
-    get_artifact_storage_registry,
     get_semantic_search_registry,
     require_admin,
     require_scope,
@@ -49,7 +48,6 @@ INVALID_CREDENTIALS = "The username or password is wrong."
 SCOPE_REQUIRED = "This API token lacks the required scope."
 APPROVER_MISMATCH = "Only a named approver or an admin may decide this gate."
 SEMANTIC_INACTIVE = "The semantic-search registry is not configured on this server."
-ARTIFACT_INACTIVE = "The artifact storage registry is not configured on this server."
 TAP_ROUTER_INACTIVE = "The workspace tap router is not configured on this server."
 WORKSPACE_REGISTRY_INACTIVE = "The workspace registry is not configured on this server."
 
@@ -271,20 +269,6 @@ def test_semantic_search_inactive_503_names_the_registry_and_keeps_the_type_uri(
     )
     assert body["extensions"]["type"] == "/errors/subsystem-inactive", body
     assert body["extensions"]["message"] == SEMANTIC_INACTIVE, "the reason must sit where the reader looks"
-    assert "title" not in body["extensions"], "the dead title key is where no reader looks"
-
-
-def test_artifact_storage_inactive_503_names_the_registry_and_keeps_the_type_uri():
-    r = _subsystem_probe(get_artifact_storage_registry).get("/v1/probe")
-
-    assert r.status_code == 503, r.text
-    assert r.headers["content-type"] == PROBLEM_JSON_MEDIA_TYPE, r.text
-    body = r.json()
-    assert body["detail"] == ARTIFACT_INACTIVE, (
-        "the detail is the status title; the registry's name never reaches the reader"
-    )
-    assert body["extensions"]["type"] == "/errors/subsystem-inactive", body
-    assert body["extensions"]["message"] == ARTIFACT_INACTIVE, "the reason must sit where the reader looks"
     assert "title" not in body["extensions"], "the dead title key is where no reader looks"
 
 

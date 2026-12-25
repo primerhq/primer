@@ -283,14 +283,6 @@ class TokenCounterUnavailable(PrimerError):
         self.transient = transient
 
 
-class LeaseLostError(PrimerError):
-    """Internal: the lease was lost, so the worker discards the turn's output. Never reaches REST."""
-
-
-class TurnConflictError(PrimerError):
-    """Internal: another worker advanced the session (turn-number conflict); handled like :class:`LeaseLostError`."""
-
-
 class ListenConnectionLost(PrimerError, ConnectionError):
     """A LISTEN connection dropped: raised once the received notifications are delivered, so the consumer re-subscribes.
 

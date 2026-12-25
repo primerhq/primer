@@ -11,7 +11,6 @@ import pytest
 
 from primer.knowledge.system_collection import (
     LIVE_ROOT,
-    ROOT_INDEX_SLUG,
     SYSTEM_COLLECTION_ID,
     regenerate_system_collection,
 )
@@ -56,7 +55,7 @@ async def test_every_subtree_is_present_at_the_root(sp, wiki):
         for n in await tree.tree(collection_id=SYSTEM_COLLECTION_ID, depth=1)
     }
     assert ROOT_SLUGS <= roots
-    assert ROOT_INDEX_SLUG in roots
+    assert "index" in roots
 
 
 async def test_the_root_index_names_every_subtree(sp, wiki):
@@ -64,7 +63,7 @@ async def test_the_root_index_names_every_subtree(sp, wiki):
     await regenerate_system_collection(sp, toolset_providers={})
     tree = DocumentTreeService(sp)
     index = await tree.read(
-        collection_id=SYSTEM_COLLECTION_ID, path=ROOT_INDEX_SLUG,
+        collection_id=SYSTEM_COLLECTION_ID, path="index",
     )
     for subtree in ("reference", LIVE_ROOT):
         assert f"({subtree})" in index.body, subtree
@@ -145,7 +144,7 @@ async def test_retired_doc_roots_are_not_synthesized(sp, wiki):
     tree = DocumentTreeService(sp)
     roots = {n.slug for n in await tree.tree(collection_id=SYSTEM_COLLECTION_ID, depth=1)}
     assert roots == {"index", "reference", LIVE_ROOT}
-    index = await tree.read(collection_id=SYSTEM_COLLECTION_ID, path=ROOT_INDEX_SLUG)
+    index = await tree.read(collection_id=SYSTEM_COLLECTION_ID, path="index")
     assert "(how-to)" not in index.body and "(docs)" not in index.body
 
 
