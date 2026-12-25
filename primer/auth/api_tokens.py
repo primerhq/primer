@@ -1,8 +1,4 @@
-"""Plaintext token minting + hashing for ApiToken.
-
-Spec §4 — sha256(plaintext) is the stored credential. Plaintext is shown
-once at creation and never persisted.
-"""
+"""Plaintext token minting and hashing for ApiToken: ``sha256(plaintext)`` is stored and the plaintext is shown once."""
 
 from __future__ import annotations
 
@@ -25,10 +21,8 @@ def hash_token(plaintext: str) -> str:
 
 
 def extract_prefix(plaintext: str) -> str:
-    """First 8 characters of the random part, for the console to tell tokens apart.
-
-    Every plaintext starts with :data:`PLAINTEXT_PREFIX`, so its own first 8 characters were the same for every token (``primer_p``): a leaked token
-    in a log could not be matched to the row to revoke (review of gaps-security, GS-43). Rows made before keep the prefix they stored.
+    """First 8 characters of the random part (every plaintext shares its own first 8), so a leaked token can be matched
+    to its row.
     """
     body = plaintext[len(PLAINTEXT_PREFIX):] if plaintext.startswith(PLAINTEXT_PREFIX) else plaintext
     return body[:8]
