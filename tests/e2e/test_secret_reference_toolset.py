@@ -222,7 +222,7 @@ async def test_a_toolset_sends_a_referenced_secret(
         finally:
             # Best-effort cleanup, in the order the deletes unblock: the
             # session's workspace, the agent, then the provider the agent's
-            # model points at (test_codex_provider_journey.py's pattern).
+            # model points at (test_cli_provider_journey.py's order).
             urls = [
                 f"/v1/workspaces/{wid}" if wid else None,
                 f"/v1/agents/{agent['agent_id']}" if agent else None,
