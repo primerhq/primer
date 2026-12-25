@@ -168,7 +168,7 @@ def _apply_seccomp(allow_network):
         # What a tool may not reach is refused when the socket is made. family is argument 0 on every arch libseccomp
         # supports.
         # Network off: every family except AF_UNIX (it is how asyncio builds its event-loop self-pipe, and connect is
-        # denied above). The earlier allow-list of AF_INET/AF_INET6 left AF_NETLINK, AF_PACKET and
+        # denied above). Round 1 of 2026-11-23: the earlier allow-list of AF_INET/AF_INET6 left AF_NETLINK, AF_PACKET and
         # AF_VSOCK creatable.
         # Network on: AF_UNIX, so the tool reaches the network and not the programs of this host that listen on a local
         # socket.

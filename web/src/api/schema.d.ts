@@ -8040,7 +8040,7 @@ export interface components {
          * @description A hand-written reasoning value, instead of one of the :class:`ReasoningLevel` presets.
          *
          *     Sent verbatim to the wire's custom reasoning target (the catalogue's
-         *     ``custom_reasoning_key``), with no mapping or clamping (spec section 4):
+         *     ``custom_reasoning_key``), with no mapping or clamping:
          *     presets clamp to values the tables have verified, and an operator who
          *     wants an unverified value writes it here. A value the model refuses goes
          *     through the refusal retry like any profile setting.
@@ -10264,10 +10264,10 @@ export interface components {
              *        turn_status still "running" for a session that has already
              *        parked. Parked is the more specific/accurate transient truth.
              *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        01a04d91-a7a0 introduced - see that field's own docstring for
+             *        introduced - see that field's own docstring for
              *        why this used to always read "idle" here instead.
              *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        (01a0518a). A completed-turn-rests-parked flip
+             *        A completed-turn-rests-parked flip
              *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
              *        means a clean stop now leaves the row at WAITING, not ENDED -
              *        but WAITING is ALSO the value for two OTHER, older cases
@@ -10409,7 +10409,7 @@ export interface components {
          *     ``GET /v1/model_profiles`` is admin-only because a profile is provider configuration (its provider, its wire model name, its
          *     ``config.extended`` knobs). Any signed-in user may create an agent, and an agent must name a profile, so
          *     ``GET /v1/model_profiles/choices`` and the ``system::list_model_profile_choices`` tool answer with these four fields and no
-         *     other field of the row (audit G3-02, the lead's ruling).
+         *     other field of the row.
          */
         ModelProfileChoice: {
             /**
@@ -11847,7 +11847,7 @@ export interface components {
         };
         /**
          * Secret
-         * @description A named secret the platform substitutes into a run on the caller's behalf (spec 2.1, 2.3).
+         * @description A named secret the platform substitutes into a run on the caller's behalf.
          */
         Secret: {
             /**
@@ -12334,10 +12334,10 @@ export interface components {
              *        turn_status still "running" for a session that has already
              *        parked. Parked is the more specific/accurate transient truth.
              *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        01a04d91-a7a0 introduced - see that field's own docstring for
+             *        introduced - see that field's own docstring for
              *        why this used to always read "idle" here instead.
              *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        (01a0518a). A completed-turn-rests-parked flip
+             *        A completed-turn-rests-parked flip
              *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
              *        means a clean stop now leaves the row at WAITING, not ENDED -
              *        but WAITING is ALSO the value for two OTHER, older cases
@@ -12439,7 +12439,7 @@ export interface components {
         SessionStatus: "created" | "running" | "waiting" | "paused" | "ended";
         /**
          * SessionWait
-         * @description One stored wait of one session (spec section 5.1).
+         * @description One stored wait of one session.
          */
         SessionWait: {
             /** Id */
@@ -13114,10 +13114,10 @@ export interface components {
              *        turn_status still "running" for a session that has already
              *        parked. Parked is the more specific/accurate transient truth.
              *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        01a04d91-a7a0 introduced - see that field's own docstring for
+             *        introduced - see that field's own docstring for
              *        why this used to always read "idle" here instead.
              *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        (01a0518a). A completed-turn-rests-parked flip
+             *        A completed-turn-rests-parked flip
              *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
              *        means a clean stop now leaves the row at WAITING, not ENDED -
              *        but WAITING is ALSO the value for two OTHER, older cases
@@ -13384,7 +13384,7 @@ export interface components {
          * ToolApprovalRecord
          * @description One durable, resolved tool-approval decision.
          *
-         *     01a068da: written at RESPOND-TIME (the moment the operator's decision
+         *     Written at RESPOND-TIME (the moment the operator's decision
          *     actually arrives - ``tool_approval.py``'s ``_publish_decision``, the
          *     single-park agent-session respond path) for approved/rejected
          *     verdicts, with a resume-time write as a FALLBACK for verdicts that
@@ -14162,7 +14162,7 @@ export interface components {
          *     ``GET /v1/workspace_providers`` is admin-only because a provider row carries its connection (a kubeconfig path, a
          *     service-account token, a remote runtime's TLS key). A non-admin still has to pick a provider for a template, so
          *     ``GET /v1/workspace_providers/_choices`` and the ``list_workspace_provider_choices`` tool answer with this and no
-         *     other field of the row (platform revamp 2026-10, plan 08 task 7, design 14.2).
+         *     other field of the row.
          */
         WorkspaceProviderChoice: {
             /**
@@ -14670,10 +14670,10 @@ export interface components {
              *        turn_status still "running" for a session that has already
              *        parked. Parked is the more specific/accurate transient truth.
              *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        01a04d91-a7a0 introduced - see that field's own docstring for
+             *        introduced - see that field's own docstring for
              *        why this used to always read "idle" here instead.
              *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        (01a0518a). A completed-turn-rests-parked flip
+             *        A completed-turn-rests-parked flip
              *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
              *        means a clean stop now leaves the row at WAITING, not ENDED -
              *        but WAITING is ALSO the value for two OTHER, older cases
@@ -15527,7 +15527,7 @@ export interface components {
          *     Spec B §1.1, §2.3. Resolves ``tool_id`` via the workspace session's
          *     ``ToolExecutionManager`` surface at runtime. Honors approval-yielding
          *     tools by checkpointing the graph executor and yielding the session
-         *     to WAITING (Spec B §4.8) -- implemented in Phase 6 of the plan.
+         *     to WAITING (Spec B §4.8).
          */
         _ToolCallNode: {
             /**

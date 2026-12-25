@@ -1,19 +1,9 @@
-"""The one registry of tool docs.
+"""The one registry of tool docs: every agent-facing tool gets its description from here.
 
-Every agent-facing tool gets its description from here, not from the inline
-text at its construction site: what the tool does, when to use it (with the
-near miss and the tool to use instead when one exists), what it returns, the
-errors that say more than ``primer.common.tool_errors``, and a worked example.
-The builders (``make_tool``, the generated route-tool build,
-the workspace descriptor, the MCP meta tools) look the doc up with
-:func:`doc_for`; when one exists it wins, and the tool may carry no inline
-text for the same fields.
-
-One module per toolset (``tool_docs/<toolset_id>.py``, the canonical id, so
-``_system`` and ``system`` share one module) exports
-``DOCS: dict[str, ToolDoc]`` keyed by the bare tool id. The guard
-(``tests/toolset/test_tool_docs.py``) keeps the registry and the live
-catalogue in lockstep and renders every doc through :func:`render_doc`.
+The builders look the doc up with :func:`doc_for`; when one exists it wins, and the tool may carry no inline text for
+the same fields. One module per toolset (``tool_docs/<toolset_id>.py``, the canonical id, so ``_system`` and ``system``
+share one) exports ``DOCS: dict[str, ToolDoc]`` keyed by the bare tool id. ``tests/toolset/test_tool_docs.py`` keeps the
+registry and the live catalogue in step.
 """
 
 from __future__ import annotations

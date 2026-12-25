@@ -1,16 +1,8 @@
-"""The docs for the ``tools`` toolset: the two flat catalogue views over
-every tool the registered toolsets expose (batch 7).
+"""The docs for the ``tools`` toolset: the two flat catalogue views, written from ``primer/api/routers/tools.py`` and
+``primer/api/routers/providers.py``.
 
-Every doc is written from the routes in ``primer/api/routers/tools.py``
-(the catalogue) and ``primer/api/routers/providers.py`` (the per-toolset
-view): the returns are the routes' JSON response bodies, and the errors are
-the problem types the routes can answer (500 storage-error). Both routes
-are failure-tolerant by design: a toolset that cannot be enumerated
-(unreachable MCP server, missing sign-in, a subsystem not bootstrapped) is
-skipped or marked unavailable instead of failing the whole catalogue, so
-the normal answer of a partially broken install is a thinned list, not an
-error. Example args validate against the live args_schema at catalogue
-build (both routes take no arguments).
+Both routes tolerate a toolset that cannot be listed: it is skipped or marked unavailable, so a partly broken install
+answers a thinner list, not an error.
 """
 
 from __future__ import annotations

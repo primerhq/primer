@@ -1,45 +1,7 @@
-"""``workspaces`` reserved internal toolset — dogfoods the workspace API.
+"""``workspaces`` reserved internal toolset: providers, templates, workspaces, sessions, files and the workspace log.
 
-Always available (built once at app startup, like ``system``). The
-internal collections subsystem ingests its tools into the
-``_internal_tools`` collection during bootstrap so agents can search
-for them.
-
-Tool catalog
-------------
-
-Provider (CRUD minus update):
-    list_workspace_providers, get_workspace_provider,
-    create_workspace_provider, delete_workspace_provider,
-    list_workspace_provider_choices (user tier: id, kind and label only)
-
-Template (full CRUD):
-    list_workspace_templates, get_workspace_template,
-    create_workspace_template, update_workspace_template,
-    delete_workspace_template
-
-Workspace (CRUD minus update):
-    list_workspaces, get_workspace, create_workspace, delete_workspace
-
-Sessions:
-    create_workspace_session, cancel_workspace_session,
-    interrupt_workspace_session,
-    list_workspace_sessions, get_workspace_session,
-    pause_workspace_session, resume_workspace_session,
-    steer_workspace_session, restart_workspace_session,
-    find_sessions,
-    list_my_sessions, message_session
-
-Files:
-    list_workspace_files, get_workspace_file_info,
-    read_workspace_file, delete_workspace_file, write_workspace_file
-
-Log:
-    get_workspace_log
-
-(The ``watch_files`` and ``invoke_graph`` yielding tools moved to the
-``workspace_ext`` reserved toolset; their handlers + resume hooks remain
-defined here and are imported by that module.)
+Always available, built once at app startup like ``system``. ``watch_files`` and ``invoke_graph`` belong to the
+``workspace_ext`` reserved toolset; their handlers and resume hooks are defined here and imported by that module.
 """
 
 from __future__ import annotations
@@ -1158,13 +1120,10 @@ async def _watch_files_handler(
 
 
 # ===========================================================================
-# invoke_graph - yielding tool (dynamic invocation). Runs a target graph inside the current workspace session,
-# namespaced under the session's state (a child WorkspaceGraphExecutor), and returns its output text. Declared yielding
-# so the provider classifies it as a session-only tool and excludes it from MCP; the happy (non-parking) path returns a
-# ToolCallResult. A child that parks (an ask_user, an approval gate) parks the CALLING session: the child's
-# YieldToWorker passes through this handler, after ``run_invoke_graph`` pushed a ``GraphFrame`` onto its ``frames``, and
-# the session's resume walks that frame back into the child (``resume_invoke_graph``). A child that ends failed is an
-# error result (``ChildGraphFailed``).
+# invoke_graph: a yielding tool that runs a target graph inside the current workspace session (a child
+# WorkspaceGraphExecutor under the session's state) and returns its output text. A child that parks parks the CALLING
+# session: ``run_invoke_graph`` pushes a ``GraphFrame`` onto the YieldToWorker's ``frames`` and the resume walks it back
+# into the child (``resume_invoke_graph``). A child that ends failed is an error result (``ChildGraphFailed``).
 # ===========================================================================
 
 
@@ -2380,12 +2339,11 @@ def build_workspaces_toolset(
         if row is None or row.workspace_id != args.workspace_id:
             return _err(_session_not_on_workspace(args), error_type="not-found")
         if ctx is not None and ctx.session_id:
-            # An AGENT in a workspace session is steering another session: that is a message from the calling session,
-            # so it goes through the service ``message_session`` uses and gets its guards (who sent it, the hop count,
-            # the per-sender rate limit, the access level) and the rulings keyed on a peer message. A call with no
-            # calling session (the MCP endpoint, a chat) is a person or an API client steering, and takes the path
-            # below. The named workspace is checked first, and then the target's: a session whose person holds no access
-            # to it answers exactly as one that does not exist. It announces ``session.steered`` for every delivery.
+            # An AGENT steering another session sends it a message, so it goes through the service ``message_session``
+            # uses and gets its guards (sender, hop count, rate limit, access level). A call with no calling session
+            # (the MCP endpoint, a chat) is a person or an API client and takes the path below. The named workspace is
+            # checked first, then the target's: a session whose person holds no access to it answers exactly as one that
+            # does not exist.
             try:
                 sent = await _send_from_session(
                     ctx,
@@ -2474,11 +2432,9 @@ def build_workspaces_toolset(
         from primer.session.reset import SessionResetDeps, restart_session
 
         if ctx is not None and ctx.session_id:
-            # An AGENT in a workspace session is restarting another session: that is a message from the calling
-            # session, exactly as a steer from it is, so it goes through the service ``message_session`` uses and gets every one of its guards (the
-            # the access level, the hop count, the per-sender rate limit) and its attribution (the prefix, ``payload.peer``,
-            # the hop count of the reopened turn, the ledger row, ``session.messaged``). A session an operator cancelled is refused, as for any peer
-            # message. A call with no calling session (the MCP endpoint) takes the path below.
+            # An AGENT restarting another session sends it a message, as a steer does, so it goes through the service
+            # ``message_session`` uses with all its guards and its attribution. A session an operator cancelled is
+            # refused, as for any peer message. A call with no calling session (the MCP endpoint) takes the path below.
             if args.input is None:
                 return _err(REFUSE_RESTART_NEEDS_INPUT.format(limit=f"{PEER_MESSAGE_MAX_CHARS:,}"), error_type="bad-request")
             sessions = storage_provider.get_storage(WorkspaceSession)
@@ -2621,13 +2577,9 @@ def build_workspaces_toolset(
             refused = await _refuse_reserved_read(ws, args.path, ctx)
             if refused is not None:
                 return refused
-            # recursive=True used to walk the ENTIRE subtree before this call got a chance to slice it. A naive cap
-            # would silently mislead here: this tool's "total" field is agent-facing, persisted into the session
-            # transcript, and read back on resume/replanning - a `"total": 200` that's actually a capped partial count
-            # could lead the model to reason "small tree, safe to read everything" about a workspace that's actually
-            # huge. So cap the walk (bounded cost, same max_entries mechanism) AND be honest about it - request one MORE
-            # entry than the cap so a truncated walk is detected precisely (not guessed from `len(entries) == cap`),
-            # then only add the truncated/note fields when it actually fires.
+            # The walk is capped, and says so: ``total`` is read by the model, and a capped count that looked complete
+            # would tell it a huge workspace is small. One entry more than the cap is asked for, so a cut walk is
+            # detected and not guessed from ``len(entries) == cap``.
             walk_cap = (
                 min(args.offset + args.limit, _MAX_RECURSIVE_WALK_ENTRIES)
                 if args.recursive else None

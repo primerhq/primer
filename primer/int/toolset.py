@@ -1,18 +1,9 @@
-"""Abstract base class for toolset providers.
+"""Abstract base class for toolset providers: a source of tools the application can offer to LLMs.
 
-A *toolset* is the primer term for a source of tools the application can offer to LLMs. Implementations bind to a
-configured provider at construction time and expose two operations: :meth:`ToolsetProvider.list_tools` (returned as
-:class:`primer.model.chat.Tool` descriptors) and :meth:`ToolsetProvider.call` (returning a
-:class:`primer.model.chat.ToolCallResult`).
-
-The optional ``principal`` parameter on both methods is the identity in the dispatch or run context; the model cannot
-choose it. ``None`` means the dispatch has no principal context. It never selects an MCP OAuth token: a browser
-sign-in's token follows the acting person, and a client-credentials token is shared by every caller.
-
-An MCP adapter with no usable sign-in for the call raises :class:`primer.model.mcp_oauth.McpSignInRequiredError`. Agent
-dispatch turns that into a tool error, while remote listing omits the toolset and adds a notice to the turn. The
-sign-ins (the service, the routes, the refresh lease and the status) are described in
-``docs/dev/subsystems/mcp-oauth.md``.
+The optional ``principal`` on both methods is the identity in the dispatch or run context; the model cannot choose it.
+It never selects an MCP OAuth token: a browser sign-in's token follows the acting person, and a client-credentials token
+is shared by every caller. A missing sign-in raises :class:`primer.model.mcp_oauth.McpSignInRequiredError` (see
+``docs/dev/subsystems/mcp-oauth.md``).
 """
 
 from __future__ import annotations
@@ -74,22 +65,15 @@ class ToolsetProvider(ABC):
         principal: str | None = None,
         ctx: "ToolContext | None" = None,
     ) -> ToolCallResult:
-        """Invoke a tool by name and return its result.
+        """Invoke a tool by name and return its result; ``is_error=True`` is a tool-level failure the model is told
+        about.
 
-        ``tool_name`` is the wire name of the tool (each :class:`Tool`'s ``id``). ``arguments`` is the pre-parsed
-        argument object; the caller parses the model's ``ToolCallPart`` arguments before dispatch.
+        ``tool_name`` is the :class:`Tool`'s ``id``; ``arguments`` is the already parsed object. Providers MUST tolerate
+        ``ctx=None`` and inject it only into a handler that declares it.
 
-        ``ctx`` is an optional :class:`primer.model.yield_.ToolContext` for yielding tools; providers MUST tolerate
-        ``ctx=None`` and only inject when both the handler declares it and the caller supplied one.
-
-        Returns a :class:`ToolCallResult`; ``is_error=True`` indicates a tool-level failure that should be reported back
-        to the model on the next turn (rather than aborted).
-
-        Raises :class:`primer.model.except_.UnsupportedContentError` when ``tool_name`` is not exposed by this provider,
-        :class:`primer.model.mcp_oauth.McpSignInRequiredError` when the MCP toolset has no usable sign-in, and
-        :class:`primer.model.yield_.YieldToWorker` when the tool yielded - its turn is paused until the named event
-        fires; the caller propagates this up to the worker pool which writes the parked-state blob and releases the
-        lease.
+        Raises :class:`primer.model.except_.UnsupportedContentError` for a name this provider does not expose,
+        :class:`primer.model.mcp_oauth.McpSignInRequiredError` for a missing sign-in, and
+        :class:`primer.model.yield_.YieldToWorker` when the tool yielded, which the caller passes up to the worker pool.
         """
 
     def is_yielding(self, tool_name: str) -> bool:
