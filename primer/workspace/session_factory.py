@@ -98,17 +98,14 @@ async def validate_graph_input(
     value: Any, input_schema: dict[str, Any],
     *, max_instance_bytes: int = _GRAPH_INPUT_MAX_INSTANCE_BYTES,
 ) -> None:
-    """Check ``value`` against a graph's ``Begin.input_schema``; raise :class:`ValidationError` (a 422) when it does not match.
+    """Check ``value`` against a graph's ``Begin.input_schema``; raise :class:`ValidationError` when it does not match
+    (a 422).
 
-    The one pre-check of a graph's input, for session create and for ``invoke_graph`` (lane K2 round 1, ruling
-    K2-4). The schema is the graph author's and the instance the caller's, so its regex keywords run bounded
-    and off the event loop, on this module's own small pool (X3.8: not the interactive user-regex pool that
-    tap LIKE reads share): a backtracking pattern in Begin.input_schema must not hold this replica's loop for
-    minutes (review 2026-11-23, 7.1), and a slow tap read must not queue a session-create or invoke_graph
-    pre-check. A schema that cannot be checked in time is refused with a clear 422, not a hang; a stored
-    schema that is itself invalid (a ``jsonschema.SchemaError`` from the check) is refused the same way
-    (X3.8: it used to escape as a 500). The instance bound is the app's request-body cap (X3.8), so a
-    graph_input the body-cap middleware admitted is not refused here at the historical 1 MiB default.
+    The one pre-check of a graph's input, for session create and for ``invoke_graph``. The schema is the graph author's
+    and the instance the caller's, so its regex keywords run bounded and off the event loop, on this module's own small
+    pool: a backtracking pattern in Begin.input_schema must not hold this replica's loop for minutes, and a slow tap
+    read must not queue a session-create or invoke_graph pre-check. A schema that cannot be checked in time is refused
+    with a clear 422, not a hang; a stored schema that is itself invalid is refused the same way.
     """
     import jsonschema as _jsonschema  # local import keeps top clean
 
@@ -202,26 +199,17 @@ async def start_workspace_session(
     fire_metadata: TriggerFireMetadata | None = None,
     report_back: bool = False,
 ) -> WorkspaceSession:
-    """Full create flow shared by the REST route and the workspaces tool:
-    validate workspace + binding (+ graph_input vs Begin.input_schema),
-    allocate the on-disk slot via deps.workspace_registry, then persist
-    via create_session. Raises NotFoundError (workspace) / ValidationError
-    (agent, graph, graph_input).
+    """Full create flow shared by the REST route and the workspaces tool: validate workspace + binding (+ graph_input vs
+    Begin.input_schema), allocate the on-disk slot via deps.workspace_registry, then persist via create_session. Raises
+    NotFoundError (workspace) / ValidationError (agent, graph, graph_input).
 
-    Shared with ``POST /v1/workspaces/{wid}/sessions``
-    (:mod:`primer.api.routers.sessions`) so the REST endpoint and the
-    ``create_workspace_session`` MCP tool share one canonical path.
+    Shared with ``POST /v1/workspaces/{wid}/sessions`` so the REST endpoint and the ``create_workspace_session`` MCP
+    tool share one canonical path.
 
-    ``metadata`` is the caller's and may not name a key in
-    :data:`RESERVED_SESSION_METADATA_KEYS` (ValidationError, 422);
-    ``system_metadata`` is an internal creator's (a trigger fire's
-    provenance) and is stored over it. ``trusted_starter`` is separate from
-    ``initiated_by`` on purpose: only a server-authenticated human create path
-    may opt the initial USER_INPUT into responder attribution.
-    ``fire_priority`` is the priority a trigger fire configured on its
-    subscription: on a fire it overrides whatever the fire would otherwise
-    choose (the agent default, or 0 on an interactive fire); ``None`` keeps
-    today's behaviour.
+    ``metadata`` is the caller's and may not name a key in :data:`RESERVED_SESSION_METADATA_KEYS` (ValidationError,
+    422); ``system_metadata`` is an internal creator's (a trigger fire's provenance) and is stored over it.
+    ``trusted_starter`` is separate from ``initiated_by`` on purpose: only a server-authenticated human create path may
+    opt the initial USER_INPUT into responder attribution.
     """
     reserved = sorted(RESERVED_SESSION_METADATA_KEYS.intersection(metadata or {}))
     if reserved:
@@ -256,7 +244,7 @@ async def start_workspace_session(
     resolved_graph = None
     if isinstance(binding, AgentSessionBinding):
         resolved_agent = await agents.get(binding.agent_id)
-        # An agent the starting person cannot read answers like a missing one (read = see it, run it; spec 6.2).
+        # An agent the starting person cannot read answers like a missing one (read = see it, run it).
         if resolved_agent is None or level_of(person_from_ref(initiated_by), resolved_agent.access) is None:
             raise ValidationError(
                 f"Agent {binding.agent_id!r} does not exist"
@@ -330,16 +318,12 @@ async def start_workspace_session(
             # newline) and the caller's prompt, never two.
             base_prompt = runbook_text.rstrip("\n") + "\n\n" + base_prompt
 
-    # Pre-generate the sid so we can allocate the on-disk slot BEFORE
-    # the factory's auto_start path makes the row claimable. Spec §12.5
-    # (Plan §3.2): persist + auto-start + claim registration live in
-    # create_session so the trigger dispatcher, this helper and the
-    # REST handler share one canonical create path.
-    # Registration gate for invoker-supplied tools on the initial turn,
-    # BEFORE any slot allocation. Agent bindings check the resolved
-    # agent's flag; graph bindings need at least one agent node whose
-    # agent allows them (injection is then gated per node, so flag-off
-    # nodes never see the defs).
+    # Pre-generate the sid so we can allocate the on-disk slot BEFORE the
+    # factory's auto_start path makes the row claimable. persist + auto-start +
+    # claim registration live in create_session so the trigger dispatcher, this
+    # helper and the REST handler share one canonical create path.
+    # Registration gate for invoker-supplied tools on the initial turn, BEFORE
+    # any slot allocation.
     bound_source = resolved_agent if resolved_agent is not None else resolved_graph
     if bound_source is None:
         raise ValidationError("session creation requires an agent or graph binding")
@@ -376,8 +360,8 @@ async def start_workspace_session(
 
     sid = f"sess-{uuid.uuid4().hex[:12]}"
 
-    # report-back (design 3.1): the report target is the explicit parent, else the calling session. The row records that
-    # target as parent_session_id (the Audit list nests on it); without report_back the row keeps the explicit parent only.
+    # report-back: the report target is the explicit parent, else the calling session. The row records that
+    # target as parent_session_id; without report_back the row keeps the explicit parent only.
     report_target = (parent_session_id or calling_session_id) if report_back else parent_session_id
 
     if auto_start and deps.claim_engine is None:
@@ -533,10 +517,9 @@ async def _materialize_initial_slot(
 async def revive_stale_ended_slot(slot: Any) -> None:
     """A slot handle that reads ENDED under a row that is alive is a stale mirror: bring it back to what the row says.
 
-    Two ways it goes stale. Another process reopened the session (the API's wake, a sibling worker): the disk says running, this handle never
-    rewinds its ENDED view, so ``adopt_reopen_from_disk``. Or a turn failed and its slot was ended on disk while the row rests: the reopen the
-    failure exit makes did not land, so ``reopen``. Without either, ``WorkspaceAgentExecutor.invoke`` refuses a turn on a live session ("cannot
-    invoke ENDED session"). A slot without these members (a test double) is left alone.
+    Two ways it goes stale. Another process reopened the session: the disk says running, this handle never rewinds its
+    ENDED view, so ``adopt_reopen_from_disk``. Or a turn failed and its slot was ended on disk while the row rests, so
+    ``reopen``. Without either, ``WorkspaceAgentExecutor.invoke`` refuses a turn on a live session.
     """
     adopt = getattr(slot, "adopt_reopen_from_disk", None)
     reopen = getattr(slot, "reopen", None)
@@ -618,59 +601,25 @@ async def create_session(
 ) -> WorkspaceSession:
     """Persist a :class:`WorkspaceSession` row + optionally auto-start.
 
-    Steps mirror :func:`primer.api.routers.sessions.create_session` so
-    the two call paths produce identical rows:
-
     1. Build the complete initial row before inserting it.
-    2. Fold ``graph_input`` into ``metadata['graph_input']`` for graph
-       bindings.
-    3. If ``auto_start``: insert ``RUNNING/claimable`` with ``started_at``,
-       call ``scheduler.enqueue(sid)`` (best-effort - a broken
-       scheduler must not strand the row), and upsert with the
-       :class:`ClaimEngine` so the worker pool sees the row.
-    4. If NOT ``auto_start``: the session stays in ``CREATED`` with no
-       lease registered. The worker never claims it until the caller
-       later calls the resume route (POST .../resume), which performs
-       its own upsert.
+    2. Fold ``graph_input`` into ``metadata['graph_input']`` for graph bindings.
+    3. If ``auto_start``: insert ``RUNNING/claimable`` with ``started_at``, call ``scheduler.enqueue(sid)`` (best-effort
+       - a broken scheduler must not strand the row), and upsert with the :class:`ClaimEngine` so the worker pool sees
+       the row.
+    4. If NOT ``auto_start``: the session stays in ``CREATED`` with no lease registered. The worker never claims it
+       until the caller later calls the resume route, which performs its own upsert.
 
-    Returns the persisted (and possibly auto-started) session row.
-
-    ``session_id`` lets the caller pre-generate the id so it can run
-    its own setup (e.g., on-disk slot allocation) before the row lands
-    in storage. When ``None``, a fresh ``sess-<hex>`` id is generated.
-
-    ``initial_last_seq``: when the caller already wrote
-    a modern USER_INPUT record for ``initial_instructions`` before this
-    call (``start_workspace_session`` does, immediately after on-disk
-    slot allocation), the row must be PERSISTED with ``last_seq`` set to
-    that record's seq from the moment it first exists - baked into the
-    initial ``WorkspaceSession(...)`` construction below, before
-    ``sessions_storage.create`` or any auto_start claim/enqueue call, so
-    there is no window where the row reads a stale ``last_seq=0`` while
-    the log already holds a real seq that a worker's own turn-start
-    writer could collide with. Defaults to 0 (today's implicit
-    behaviour) for every other caller of this shared factory function
-    (trigger subscribers, the workspaces MCP tool) that doesn't
-    pre-write anything.
-
-    ``base_prompt``: the launch-time base prompt, written
-    to the row exactly once, here, and never again - every other session
-    writer is field-scoped or a read, so the create is the only write and
-    the field is immutable by construction.
-
-    ``base_runbook``: the reference to the system runbook the page text
-    was read from (``start_workspace_session`` resolves it); the create
-    writes it to the row the same once-only way, and it stays with the
-    stored text for the row's life, after the page has moved on.
+    ``session_id`` lets the caller pre-generate the id so it can run its own setup before the row lands in storage.
+    ``initial_last_seq``: when the caller already wrote a modern USER_INPUT record before this call, the row must be
+    PERSISTED with ``last_seq`` set to that record's seq from the moment it first exists, so there is no window where
+    the row reads a stale ``last_seq=0`` while the log already holds a real seq. ``base_prompt`` and ``base_runbook``
+    are written to the row exactly once, here, and never again.
     """
     # Config guard: an auto_start session that has no ClaimEngine to register
     # with flips to RUNNING but is NEVER claimed by any worker -- it hangs in
-    # RUNNING forever (the "None-deps silently hangs a session" class of bug;
-    # see the webhook background-task path that historically passed
-    # claim_engine=None). Fail loud at construction instead of stranding the
-    # row. The non-auto_start path is exempt: it deliberately leaves the row
-    # in CREATED with no lease until an explicit resume/start (which performs
-    # its own upsert), so a None claim_engine there is legitimate.
+    # RUNNING forever. Fail loud at construction instead of stranding the row.
+    # The non-auto_start path is exempt: it deliberately leaves the row in
+    # CREATED with no lease until an explicit resume/start.
     if auto_start and deps.claim_engine is None:
         raise ConfigError(
             "create_session(auto_start=True) requires a ClaimEngine: with "
@@ -812,23 +761,11 @@ async def cancel_session(
 ) -> WorkspaceSession:
     """Hard-cancel a session (shared by the REST route + the workspaces tool).
 
-    created/waiting/paused -> ended/cancelled inline + drop the claim lease;
-    running -> set cancel_requested + publish session:{id}:cancel +
-    signal_cancel; a parked running row (waiting on an approval / ask_user
-    answer) also gets its park flipped to 'resumable' (a row already
-    'resumable' gets no flip) and its lease re-armed as an idempotent
-    upsert, so the next claim ends it at the pool's resumable-cancel
-    branch, which uses the same full cancelled terminal as a normal
-    turn's claim-time exit -- a parked session holds no worker scope, so
-    the flag alone would sit until someone answered or parked_until
-    passed (review 2026-11-23, 1.4). A row that ended between the read
-    and the flip gets no lease; a failed re-arm is logged, not raised
-    (the cancel still answers, publishes and signals).
-    Raises NotFoundError (missing/mismatched) / ConflictError (already ended).
-
-    Shared with ``POST .../sessions/{sid}/cancel``
-    (:mod:`primer.api.routers.sessions`) so the REST endpoint and the
-    ``cancel_workspace_session`` MCP tool share one canonical path.
+    created/waiting/paused -> ended/cancelled inline + drop the claim lease; running -> set cancel_requested + publish
+    session:{id}:cancel + signal_cancel; a parked running row also gets its park flipped to 'resumable' and its lease
+    re-armed as an idempotent upsert, so the next claim ends it at the pool's resumable-cancel branch. A row that ended
+    between the read and the flip gets no lease; a failed re-arm is logged, not raised (the cancel still answers,
+    publishes and signals). Raises NotFoundError (missing/mismatched) / ConflictError (already ended).
     """
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
 
@@ -906,19 +843,14 @@ async def cancel_session(
             break
         else:
             raise ConflictError(f"Session {session_id!r} changed status while it was being cancelled; try again")
-        # A parked RUNNING row (waiting on an approval or an ask_user
-        # answer) holds no worker scope: the park dropped its lease, so
-        # the cancel_requested flag above would sit until a person
-        # answers or parked_until passes. Flip the park to 'resumable'
-        # -- the same guarded patch a wake of it lands, fenced on the
-        # park it was read from -- and re-arm the lease as an
-        # idempotent upsert, so the next claim ends it at the pool's
-        # resumable-cancel branch (primer/worker/pool.py), which takes
-        # the same full cancelled terminal as a normal turn's claim-time
-        # exit (_end_cancelled_at_claim in dispatch.py; review 2026-11-23,
-        # 1.4 + K1 round 1). A row a wake already flipped (resumable)
-        # gets the same re-arm: the upsert is idempotent, and a lease
-        # lost to a failed or crashed re-arm is exactly what a retried
+        # A parked RUNNING row holds no worker scope: the park dropped its
+        # lease, so the cancel_requested flag above would sit until a person
+        # answers or parked_until passes. Flip the park to 'resumable' -- the
+        # same guarded patch a wake of it lands, fenced on the park it was read
+        # from -- and re-arm the lease as an idempotent upsert, so the next
+        # claim ends it at the pool's resumable-cancel branch. A row a wake
+        # already flipped gets the same re-arm: the upsert is idempotent, and a
+        # lease lost to a failed or crashed re-arm is exactly what a retried
         # cancel restores.
         if s.parked_status in {"parked", "resumable"}:
             if s.parked_status == "parked":
@@ -1019,30 +951,18 @@ async def interrupt_session(
 ) -> WorkspaceSession:
     """Stop (interrupt) the running turn without ending the session (shared by the REST route + the workspaces tool).
 
-    RUNNING: flag ``interrupt_requested`` on the session row, then publish
-    ``session:{sid}:cancel``. The worker running the turn stops it at its next wait for
-    the model and lands the session in WAITING (alive). The bus message is the fast path
-    (milliseconds); the flag is the durable one, which the worker re-reads every couple of
-    seconds while the turn runs (``primer.session.dispatch._INTERRUPT_POLL_S``). So a publish
-    that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
-    Non-running: 200 no-op. ENDED: 409. PARKED (waiting on an
-    approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
-    and a flag left on the row would kill the continuation after a later decision. RESUMABLE
-    (the event fired and a worker is resuming the parked turn): 409 as well, with its own
-    text, because a graph or subagent resume runs model calls inline.
+    RUNNING: flag ``interrupt_requested`` on the session row, then publish ``session:{sid}:cancel``. The worker running
+    the turn stops it at its next wait for the model and lands the session in WAITING (alive). The bus message is the
+    fast path; the flag is the durable one, which the worker re-reads every couple of seconds while the turn runs. So a
+    publish that fails here is logged and counted but still answers 200: the Stop is delayed, not lost. Non-running: 200
+    no-op. ENDED: 409. PARKED: 409, and nothing is recorded, because no turn is running and a flag left on the row would
+    kill the continuation after a later decision.
 
-    A session parked on a round of tool jobs is different: its jobs are running or waiting, so the Stop is recorded (also while
-    the session is paused or the round resumable), the round is woken and its jobs are told to stop. A graph's round that is
-    resumable is refused as resuming, and a graph that waits at a step of its own while jobs run is refused as waiting.
+    A session parked on a round of tool jobs is different: its jobs are running or waiting, so the Stop is recorded, the
+    round is woken and its jobs are told to stop.
 
-    Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard``
-    (:data:`SessionGuard`) is the caller's rank rule, run on the row read under
-    the lock before anything is recorded or published.
-
-    Shared with ``POST .../sessions/{sid}/interrupt``
-    (:mod:`primer.api.routers.workspaces`) so the REST endpoint and the
-    ``interrupt_workspace_session`` MCP tool share one canonical path, as
-    :func:`cancel_session` does for Cancel.
+    Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard`` is the caller's rank
+    rule, run on the row read under the lock before anything is recorded or published.
     """
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
     event_bus = deps.event_bus
@@ -1139,17 +1059,14 @@ SessionGuard = Callable[[WorkspaceSession], None]
 async def pause_session(
     *, workspace_id: str, session_id: str, sessions: Any, guard: SessionGuard | None = None,
 ) -> WorkspaceSession:
-    """Soft pause (shared by ``POST .../sessions/{sid}/pause`` and the ``pause_workspace_session`` tool; ticket 01a16d3c-9984).
+    """Soft pause (shared by ``POST .../sessions/{sid}/pause`` and the ``pause_workspace_session`` tool).
 
     * A session no worker holds a lease on (CREATED / WAITING) goes PAUSED at once.
-    * Any other live session (RUNNING, or PAUSED already) gets ``pause_requested=True`` on its ROW: the worker that claims it next, in whatever
-      process, reads the flag off the row before it builds an executor (``primer.session.dispatch.run_one_session_turn``), moves it to PAUSED and
-      runs no turn. A turn already in flight does not see it and finishes (or a Stop cuts it short): the turn's end then rests the row PAUSED,
-      ``pause_requested`` still set (ticket 01a16d9f; an autonomous session whose turn ends it still ends), and ``wake_session``'s pause hold
-      keeps every machine wake off it until a resume or a person's message.
+    * Any other live session gets ``pause_requested=True`` on its ROW: the worker that claims it next reads the flag off
+      the row before it builds an executor, moves it to PAUSED and runs no turn. A turn already in flight does not see
+      it and finishes; the turn's end then rests the row PAUSED, ``pause_requested`` still set, and ``wake_session``'s
+      pause hold keeps every machine wake off it until a resume or a person's message.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
-
-    Returns the row as written. ``sessions`` is the ``WorkspaceSession`` storage handle; ``guard`` (:data:`SessionGuard`) is the caller's rank rule.
     """
     # Serialize against a concurrent resume/cancel on the same session so the
     # PAUSED write is not clobbered (and does not clobber) a racing
@@ -1186,26 +1103,21 @@ async def resume_session(
     *, workspace_id: str, session_id: str, sessions: Any, scheduler: Any, claim_engine: Any | None, guard: SessionGuard | None = None,
     by: PrincipalRef | None = None,
 ) -> WorkspaceSession:
-    """Idempotent start-or-resume (shared by ``POST .../sessions/{sid}/resume`` and the ``resume_workspace_session`` tool; ticket 01a16d3c-9984).
+    """Idempotent start-or-resume (shared by ``POST .../sessions/{sid}/resume`` and the ``resume_workspace_session``
+    tool).
 
     * No-op when the session is already RUNNING: nothing written, nothing armed, the row returned as read.
-    * CREATED (never started: ``auto_start: false``), PAUSED and WAITING go RUNNING: ``started_at`` is stamped if unset (or restarted after a
-      rested failure), the pause flag and a workspace refusal are cleared, and the session is enqueued and its claim lease upserted.
+    * CREATED, PAUSED and WAITING go RUNNING: ``started_at`` is stamped if unset, the pause flag and a workspace refusal
+      are cleared, and the session is enqueued and its claim lease upserted.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
 
-    ``by`` retains the legacy-row behaviour: an
-    all-null responder ledger may still name the first resumer as
-    ``turn_person``. An active ledger is preserved by a no-instruction resume;
-    it gains no inferred reservation, projection or person. A parked turn keeps
-    the person it parked with.
+    ``by`` retains the legacy-row behaviour: an all-null responder ledger may still name the first resumer as
+    ``turn_person``. A parked turn keeps the person it parked with.
 
-    The write is ONE field-scoped ``patch_if`` of the fields resume changes (``status``, ``pause_requested``, ``workspace_refusal``,
-    ``turn_person`` when the row it read never ran a turn, and ``started_at`` when the row it read has none), fenced on the status it read ALONE. It writes no park field, so a park, the hook's
-    ``parked -> resumable`` flip or a cancel flag committed after the read is never written back over, and a PAUSED row whose park is
-    ``resumable`` still resumes (the hook flips ``parked`` to ``resumable`` under a PAUSED row, so a park term in the fence would reject resume in
-    normal use). A rejected write means the status moved: the row is re-read ONCE and the decision taken again (ENDED is a conflict, RUNNING the
-    no-op, any other resumable status retries the write once; a second rejection is a conflict). The session is enqueued and its lease upserted
-    only after a write that LANDED. ``guard`` (:data:`SessionGuard`) is the caller's rank rule, run on the first read.
+    The write is ONE field-scoped ``patch_if`` of the fields resume changes, fenced on the status it read ALONE. It
+    writes no park field, so a park, the hook's ``parked -> resumable`` flip or a cancel flag committed after the read
+    is never written back over. A rejected write means the status moved: the row is re-read ONCE and the decision taken
+    again. The session is enqueued and its lease upserted only after a write that LANDED.
     """
     # Serialize against a concurrent cancel/pause on the same session: the
     # status read-modify-write and the lease upsert must not interleave with

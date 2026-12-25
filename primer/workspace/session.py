@@ -3,8 +3,7 @@ per-session state handle, mediates writes to the shared :class:`StateRepo` and :
 lifecycle transitions, and exposes the user-facing and runtime-facing surfaces.
 
 Use :meth:`AgentSession.start` to allocate a fresh slot. A session created on one process can be re-attached on another
-by reconstructing it from its persisted on-disk slot (session.json + agent.json) via the constructor;
-``LocalWorkspace.get_session`` does this so a worker process can run a session the API process allocated.
+by reconstructing it from its persisted on-disk slot.
 """
 
 from __future__ import annotations
@@ -201,12 +200,9 @@ UNREADABLE_TAIL_NOTE = (
 def _kept_tail(payload: dict) -> tuple[list[Message], int]:
     """The messages a compaction marker kept verbatim, and where the summary goes among them.
 
-    The summary goes after ``summary_after`` of the kept messages (``0``, the default and what every older marker means,
-    puts it in front); a turn whose early tool rounds were summarised puts it after the user run that opened the turn.
-
-    All or nothing: a tail with one unreadable entry could hold a tool call without its result, which providers reject,
-    so it is dropped whole and the summary stands alone. The model is told, in a synthetic note after the summary, that
-    messages were dropped, rather than being left to assume the summary is all there was.
+    The summary goes after ``summary_after`` of the kept messages. All or nothing: a tail with one unreadable entry
+    could hold a tool call without its result, which providers reject, so it is dropped whole and the summary stands
+    alone. The model is told, in a synthetic note after the summary, that messages were dropped.
     """
     raw = payload.get("kept_tail_messages")
     if not isinstance(raw, list):
@@ -227,13 +223,10 @@ def _kept_tail(payload: dict) -> tuple[list[Message], int]:
 class HistoryFold:
     """The state of :func:`reconstruct_compacted_history` between two lines, so a log read before can be continued with
     only its new lines. ``feed`` lines in file order; :meth:`messages` is what the one-shot function returns for
-    everything fed so far, and :meth:`messages_anchored` the same history with each message's anchor: the position in
-    the log's anchor stream, counted over every Message line and every ``history_edit`` replace record (markers and the
-    other records take no number, and the marker's synthetic summary none either). A ``history_edit`` record after the
-    last compaction marker is applied in log order (a delete hides its anchors, a replace hides its range and stands its
-    summary in at the anchor its ``summary_anchor`` names); a marker supersedes every edit before it, and the tail it
-    kept takes the ``kept_tail_anchors`` it records - or, written before the field existed, the next anchors at the
-    marker's position (deterministic, so a re-fold is stable).
+    everything fed so far, and :meth:`messages_anchored` the same history with each message's anchor.
+
+    A ``history_edit`` record after the last compaction marker is applied in log order; a marker supersedes every edit
+    before it, and the tail it kept takes the ``kept_tail_anchors`` it records.
     """
 
     def __init__(self) -> None:
@@ -396,16 +389,11 @@ def reconstruct_compacted_history(raw_lines: "list[str]") -> list[Message]:
     """Rebuild the LLM history from ``messages.jsonl`` lines, honoring markers.
 
     ``messages.jsonl`` is APPEND-ONLY and interleaves two record types: role/parts :class:`Message` lines (LLM history)
-    and seq/kind event-log lines (written by the dispatch writer). Only the Message lines are LLM history; other
-    event-log records are skipped.
+    and seq/kind event-log lines. Only the Message lines are LLM history; other event-log records are skipped.
 
-    When the session has been compacted, a ``compaction_marker`` event-log record is appended. Every Message line
-    PHYSICALLY BEFORE the LAST marker is replaced by a single synthetic assistant summary carrying the marker's
-    ``summary`` payload, followed by the marker's ``kept_tail_messages``. Message lines are seqless, so physical
-    position in the append-only file IS the ``replaced_to_seq`` boundary. A later marker supersedes an earlier one.
-
-    Shared by both history readers - ``WorkspaceAgentExecutor._read_messages_jsonl`` and
-    :meth:`AgentSession.take_pending_messages` - so neither replays uncompacted history after a compaction.
+    When the session has been compacted, every Message line PHYSICALLY BEFORE the LAST marker is replaced by a single
+    synthetic assistant summary carrying the marker's ``summary`` payload, followed by the marker's
+    ``kept_tail_messages``. A later marker supersedes an earlier one.
     """
     return [am.message for am in reconstruct_compacted_history_anchored(raw_lines)]
 
@@ -481,15 +469,10 @@ class CompactionFold:
 def last_compaction_state(raw_lines: "list[str]") -> LastCompaction:
     """What the compaction strategy and the executor need to know about the newest compaction.
 
-    ``tokens_after`` is the estimated prompt size the newest compaction marker left. It is ``None`` when the session has
-    no marker, when the newest one was rewound away (its summary no longer stands), or when it did not record a size (a
-    marker written before the figure was kept says ``0``). The strategy reads it to avoid summarising its own summary
-    again before the prompt has grown.
-
-    ``noted`` is the ``(outcome, reason)`` of the newest ``compaction_note`` record since that marker (or since the
-    start of the session, with none): a compaction that reaches the same verdict again is part of the same run and is
-    not noted again, so a prompt that stays unreducible or skipped is noted once, not on every turn. The next marker, a
-    different verdict, or a rewind that cuts the note away ends the run.
+    ``tokens_after`` is the estimated prompt size the newest compaction marker left. ``noted`` is the ``(outcome,
+    reason)`` of the newest ``compaction_note`` record since that marker; a compaction that reaches the same verdict
+    again is part of the same run and is not noted again. The next marker, a different verdict, or a rewind that cuts
+    the note away ends the run.
     """
     fold = CompactionFold()
     fold.feed(raw_lines)
@@ -570,7 +553,7 @@ class AgentSession:
         self._binding = agent_binding
         self._state = state_repo
         self._log_cache = None  # the session's MessageLogCache, made on first use (see ``log_view``)
-        #: Task 14 stage 2: write this session's log by appending the new lines. ``None`` follows ``WorkerConfig.session_log_append_only``.
+        #: Write this session's log by appending the new lines. ``None`` follows ``WorkerConfig.session_log_append_only``.
         self.session_log_append_only: bool | None = None
         self._cache = truncation_store
         self._tools: list["WorkspaceTool"] = list(workspace_tools)
@@ -673,13 +656,10 @@ class AgentSession:
     def messages_lock(self) -> AbstractAsyncContextManager[None]:
         """Mutual exclusion for THIS session's messages.jsonl writers.
 
-        Every writer that rewrites the WHOLE file from a snapshot it read (this class's :meth:`append_instruction`, the
-        workspace executor's ``_persist_turn`` / ``_replace_compacted_head``) must hold this across its read->rewrite
-        window, and the O_APPEND event-row writer (``Workspace.append_message_line``) must hold it across its append.
-        Otherwise a write landing in a rewriter's read->rewrite gap is silently truncated by the rewrite.
-
-        Returns a fresh context manager on each access; use it as ``async with session.messages_lock:``. The repo's lock
-        table is keyed by session id, so writers to OTHER sessions never contend.
+        Every writer that rewrites the WHOLE file from a snapshot it read must hold this across its read->rewrite
+        window, and the O_APPEND event-row writer must hold it across its append. Otherwise a write landing in a
+        rewriter's read->rewrite gap is silently truncated by the rewrite. The repo's lock table is keyed by session id,
+        so writers to OTHER sessions never contend.
         """
         return self._state.messages_lock(self.session_id)
 
@@ -890,27 +870,18 @@ class AgentSession:
             excerpt = " ".join(content.split())
             if len(excerpt) > 60:
                 excerpt = excerpt[:59].rstrip() + "…"
-            # Hold the session's messages lock across BOTH the read
-            # (read_active_segment) and the full-file rewrite (commit),
-            # so a concurrent event-row append (Workspace.append_message_line)
-            # or a concurrent full-file rewriter (the executor's _persist_turn)
-            # cannot slip into the read->rewrite gap and be truncated. The
-            # rewrite still takes the repo's _commit_lock internally;
-            # messages_lock is a distinct lock so there is no re-entrancy, and
-            # the acquisition order (messages_lock -> _commit_lock) is never
-            # inverted by any other acquirer.
+            # Hold the session's messages lock across BOTH the read and the
+            # full-file rewrite, so a concurrent append or rewriter cannot slip
+            # into the read->rewrite gap and be truncated. The acquisition
+            # order (messages_lock -> _commit_lock) is never inverted by any
+            # other acquirer.
             async with self.messages_lock:
-                # Steer-during-compaction deferral (PR-C, Decision 5). The
-                # compacting flag + pending list live on the repo keyed by
-                # session id (same sharing model as messages_lock) and are only
-                # ever touched under THIS lock -- so the flag-check here is
-                # atomic vs the executor's window open/close. A steer that
-                # arrives while compacting must NOT be committed now: the
-                # compaction marker will be appended after the pre-compaction
-                # snapshot, and folding this steer into that drop-zone (without
-                # it being in the summary) would silently lose it. Record it
-                # PENDING; the executor drains it to messages.jsonl AFTER the
-                # marker once compaction completes, preserving submission order.
+                # A steer that arrives while compacting must NOT be committed
+                # now: the compaction marker will be appended after the
+                # pre-compaction snapshot, and folding this steer into that
+                # drop-zone would silently lose it. Record it PENDING; the
+                # executor drains it to messages.jsonl AFTER the marker once
+                # compaction completes, preserving submission order.
                 if self._state.is_compacting(self.session_id):
                     self._state.add_pending_steer(self.session_id, message)
                     logger.info(
@@ -1086,11 +1057,10 @@ class AgentSession:
 
         Reads ``messages.jsonl``, rebuilds the LLM history via :func:`reconstruct_compacted_history` (so a compaction
         marker folds the pre-compaction head into one synthetic assistant summary), then returns every message after the
-        most recent ``role == "assistant"`` entry (the synthetic summary counts as one). With no assistant message yet
-        (fresh session), returns every message in the rebuilt log.
+        most recent ``role == "assistant"`` entry. With no assistant message yet, returns every message in the rebuilt
+        log.
 
-        Uses ``read_state_file`` so this works for both local and sandbox backends, and shares the marker reassembly
-        with ``WorkspaceAgentExecutor._read_messages_jsonl``.
+        Uses ``read_state_file`` so this works for both local and sandbox backends.
         """
         all_messages = (await self.log_view()).history
         last_assistant_idx = -1

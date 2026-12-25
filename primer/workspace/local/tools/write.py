@@ -128,17 +128,13 @@ class Write(WorkspaceTool):
                 "or pass force=True"
             )
 
-        # UX reconcile wave 5: a live "editing {file} +N -N" chip needs an
-        # exact line-delta, which - unlike edit's own unified-diff output -
-        # this tool's result has never carried (just a byte count). The
-        # prior content is only ever available for a moment, right here,
-        # before the atomic write below replaces it. A brand new file
-        # (target does not exist) is genuinely all-additions - old_lines
-        # stays []. An EXISTING file whose old content could not be read
-        # (binary, races, permissions) stays None: reporting "all
-        # additions" there would be a wrong, misleading stat, not a
-        # missing one, so no diff-stat is attached at all rather than a
-        # false one.
+        # A live "editing {file} +N -N" chip needs an exact line-delta, which
+        # this tool's result has never carried (just a byte count). The prior
+        # content is only ever available for a moment, right here, before the
+        # atomic write below replaces it. A brand new file is genuinely
+        # all-additions. An EXISTING file whose old content could not be read
+        # stays None: reporting "all additions" there would be a wrong,
+        # misleading stat, so no diff-stat is attached.
         old_lines: list[str] | None = []
         if existing is not None:
             try:

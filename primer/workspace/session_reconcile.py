@@ -39,12 +39,12 @@ _NOT_ENDED = Predicate(left=FieldRef(name="status"), op=Op.NE, right=Value(value
 
 
 async def open_sessions_on(sp: "StorageProvider", workspace_id: str) -> AsyncIterator[WorkspaceSession]:
-    """Every session on ``workspace_id`` that has not ENDED, paged by cursor (pages of ``_LIST_PAGE_SIZE``) over "this workspace AND not ended".
+    """Every session on ``workspace_id`` that has not ENDED, paged by cursor over "this workspace AND not ended".
 
-    The read the rank rule of a workspace delete makes: deleting a workspace ends every open session in it, so each of them
-    is a session the caller acts on. Unlike :func:`reconcile_sessions_to_workspace_lost` it does not swallow a failed read: a check that cannot
-    see every session must not let the delete through. So a backend that hands back a cursor it has already given (which would loop forever)
-    raises :class:`~primer.model.except_.PrimerError` instead of ending the scan as if it were complete (review of #874, E1).
+    The read the rank rule of a workspace delete makes: deleting a workspace ends every open session in it. Unlike
+    :func:`reconcile_sessions_to_workspace_lost` it does not swallow a failed read: a check that cannot see every
+    session must not let the delete through. So a backend that hands back a cursor it has already given raises
+    :class:`~primer.model.except_.PrimerError` instead of ending the scan as if it were complete.
     """
     match = Predicate(
         left=Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id)),
@@ -101,36 +101,26 @@ async def reconcile_sessions_to_workspace_lost(
 ) -> int:
     """Mark every non-ENDED session on *workspace_id* ENDED/``workspace_lost``.
 
-    Best-effort: storage/query/update failures are logged and swallowed
-    rather than raised, since callers must not fail their own operation
-    (a probe tick, a workspace destroy) because one session row couldn't
-    be updated. Returns the number of sessions reconciled.
+    Best-effort: storage/query/update failures are logged and swallowed rather than raised, since callers must not fail
+    their own operation (a probe tick, a workspace destroy) because one session row couldn't be updated. Returns the
+    number of sessions reconciled.
 
-    Each session is ended by ONE field-scoped, fenced write (``patch_if`` of the eight fields below, ``where status`` is not ended), never a whole-document
-    write of the snapshot read at the start. A session another path ended since the read (a turn's own end, a force delete's closure, the
-    preempt convergence) keeps that path's reason and is not counted; a field another writer committed since (a steer's ``last_seq``) is not put back; a
-    session deleted since is skipped with a warning.
+    Each session is ended by ONE field-scoped, fenced write (``patch_if`` of the eight fields below, ``where status`` is
+    not ended), never a whole-document write of the snapshot read at the start. A session another path ended since the
+    read keeps that path's reason and is not counted; a field another writer committed since is not put back; a session
+    deleted since is skipped with a warning.
 
-    A refused patch is never silent: the row is read again, and it is logged at INFO as left alone when it is ENDED (another path ended it), at WARNING naming the
-    session when it is still open (a fence that refused a row it should have matched leaves a session running on a workspace that is gone), and at WARNING or
-    ERROR when the row cannot be read. None of them is counted: the return value is the number of sessions THIS call ended.
+    A refused patch is never silent: the row is read again, and it is logged at INFO as left alone when it is ENDED, at
+    WARNING naming the session when it is still open, and at WARNING or ERROR when the row cannot be read. None of them
+    is counted.
 
-    Every open session is read before any is changed (the ticket 01a11b93 bug: one page of 200 rows, ENDED ones included, so a workspace with more
-    sessions than that kept its open ones past page 1 running against a workspace whose runtime the destroy had just torn down). The read pages by
-    cursor over "this workspace AND not ended"; nothing is written while it pages, so ending a row cannot move the cursor under it. If a later
-    page cannot be read, the sessions already read are still reconciled and the failure is logged.
+    Every open session is read before any is changed. The read pages by cursor over "this workspace AND not ended";
+    nothing is written while it pages, so ending a row cannot move the cursor under it. If a later page cannot be read,
+    the sessions already read are still reconciled and the failure is logged.
 
-    A read that fails is not a reason for a destroy to refuse or retry (decided under ticket 01a11b93): the backend is already torn down when this
-    runs, so refusing would leave a row without a runtime, a retry inside the request cannot make a failing query work, and the probe cannot rescue
-    the sessions later because the row is gone. The failure is logged ("failed to query sessions"), the sessions already read are ended, and the
-    destroy goes on; the sessions a failed read leaves open are the cost.
-
-    Every session THIS call ends also lands a durable ``session.ended`` event (payload ``{"ended_reason": "workspace_lost"}``, the row's own
-    reason) on the platform event log (the #718 carry-over: reconcile-ended rows published nothing, so event consumers - the session.ended readers,
-    the hold that trusts the terminal instead of polling the row - never saw a workspace-lost end). A row another path ended gets no second event
-    (the first terminal wins, event included). Best-effort like the rest of this function: the recorder comes from the storage provider (a
-    provider without an event store gets a store-less recorder whose emits no-op), and a publish failure is logged and swallowed, never a reason
-    for the probe tick or the destroy to fail.
+    Every session THIS call ends also lands a durable ``session.ended`` event (payload ``{"ended_reason":
+    "workspace_lost"}``); a row another path ended gets no second event. Best-effort like the rest: a publish failure is
+    logged and swallowed, never a reason for the probe tick or the destroy to fail.
     """
     try:
         session_storage = sp.get_storage(WorkspaceSession)
@@ -171,13 +161,12 @@ async def reconcile_sessions_to_workspace_lost(
         "status": SessionStatus.ENDED,
         "ended_reason": "workspace_lost",
         "ended_at": now,
-        # A worker whose workspace just went permanently unreachable is
-        # exactly the crash scenario turn_started_at exists to catch: it
-        # never reached run_one_session_turn's own cleanup (finally /
-        # build-executor-failure paths), so turn_status could still read
-        # "running" here. The workspace being gone forever makes any
-        # value moot - reset unconditionally rather than gating on the
-        # current value like the finally-block clear does.
+        # A worker whose workspace just went permanently unreachable is exactly
+        # the crash scenario turn_started_at exists to catch: it never reached
+        # run_one_session_turn's own cleanup, so turn_status could still read
+        # "running" here. The workspace being gone forever makes any value
+        # moot - reset unconditionally rather than gating on the current
+        # value.
         "turn_status": "idle",
         "turn_started_at": None,
         # The agent phase belongs to the turn that is gone with the workspace (the model says it is None whenever turn_status is idle), and the same

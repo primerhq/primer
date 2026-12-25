@@ -1,4 +1,4 @@
-"""A template names a workspace provider only if its SAVER may use it (access-control P4 Task 5, plan Decision 4).
+"""A template names a workspace provider only if its SAVER may use it.
 
 A workspace create checks the creator at :meth:`WorkspaceRegistry.materialise`; this is the save-time half. A provider that does not exist, or
 one the saving person holds no use grant on (and that is not public), is refused in the same words; admins name any.

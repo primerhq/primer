@@ -46,15 +46,11 @@ class SandboxWrite(WorkspaceTool):
                     "or pass force=True"
                 )
 
-        # UX reconcile wave 5: same diff-stat as the local backend's write
-        # tool (primer/workspace/local/tools/write.py) - old content is
-        # only available right here, before write_file below replaces it.
-        # A new file (no `existing`) is genuinely all-additions - old_lines
-        # stays []. Decoded with errors="replace" (never raises), matching
-        # this sandbox backend's own lossy-decode convention already used
-        # by SandboxEdit/SandboxGrep, rather than the local backend's
-        # strict-decode-or-None handling: a sandbox read failure here would
-        # propagate like it does for those tools, not get swallowed.
+        # Same diff-stat as the local backend's write tool: old content is only
+        # available right here, before write_file below replaces it. A new file
+        # is genuinely all-additions. Decoded with errors="replace" (never
+        # raises), matching this sandbox backend's own lossy-decode
+        # convention.
         old_lines: list[str] = []
         if existing is not None:
             old_lines = (
