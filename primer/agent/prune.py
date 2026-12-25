@@ -1,9 +1,6 @@
-"""Pure, synchronous pruning of tool results in an outgoing prompt ("tier 1b"). Tool output is where a prompt grows
-fastest and where it is cheapest to give back: the call/result envelope has to stay (an orphaned tool call is a provider
-error), but the bytes of an old result usually do not. This module reduces tool results in a prompt that is about to be
-sent. It does no I/O, takes no clock and never mutates its input; it returns new messages and a record of what it did.
-The one entry point is :func:`prune_prompt`. It always starts from the RAW messages and a sticky :class:`PruneSet`, so
-the caller never has to reason about already-reduced text:
+"""Pure, synchronous pruning of tool results in an outgoing prompt ("tier 1b"). The one entry point is
+:func:`prune_prompt`. It always starts from the RAW messages and a sticky :class:`PruneSet`, so the caller never has to
+reason about already-reduced text:
 
 * **Sticky.** A prune is identified by a position-stable key (:func:`result_keys`: tool-call id, a hash of the output,
   and the occurrence index of that exact pair among the prompt's tool results) and collected in a :class:`PruneSet`. A
@@ -22,9 +19,7 @@ the caller never has to reason about already-reduced text:
   kept, the cut marked) an oversized result in the newest rounds. A truncation is recorded in the set like any prune and
   is re-applied wherever it lands.
 
-"Already reduced" is decided by the :class:`PruneSet` the caller passes, never by looking at the text of an output. The
-placeholder text differs from the durable compaction tier's: an in-flight output has no persisted history to consult, so
-it says to call the tool again.
+"Already reduced" is decided by the :class:`PruneSet` the caller passes, never by looking at the text of an output.
 """
 
 from __future__ import annotations
