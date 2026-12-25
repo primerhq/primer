@@ -414,7 +414,7 @@ async def delete_admin_user(
     user_id: str = Path(..., description="User id."),
     storage=Depends(get_user_storage),
 ) -> None:
-    """Delete an account, handing over what it owned (access-control Phase 6 Task 1).
+    """Delete an account, handing over what it owned.
 
     The sequence is idempotent: the last-admin guard, then the account is disabled (new requests refused, sessions ended), then its sharing is
     handed over (:func:`primer.access.lifecycle.hand_over`: sole-owned rows to the deleting admin, its grants dropped everywhere, the triggers that run as

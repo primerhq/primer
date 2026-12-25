@@ -171,7 +171,7 @@ async def agent_status(
     """Returns ``{"ok": bool, "issues": [...], "warnings": [...]}``.
 
     ``issues`` describe unresolved references on the agent (they make ``ok``
-    false). ``warnings`` are things that may work but probably do not (01a10c6b):
+    false). ``warnings`` are things that may work but probably do not:
     an output cap that fills the model's context window. Does NOT call the live
     LLM or toolset providers — that would belong on a future ``/ready``
     endpoint with stronger semantics.
@@ -480,7 +480,7 @@ async def get_graph_node_messages(
     storage_provider=Depends(get_storage_provider),
 ) -> dict:
     """Read one agent node's model-facing thread and its soft-compaction
-    edits. Workspace runs only (spec decision 10). The thread lives in the
+    edits. Workspace runs only. The thread lives in the
     run workspace's state at
     ``<state_path>/graphs/<run_id>/nodes/<node_id>/messages.jsonl`` with the
     edits beside it in ``context_edits.json``, and a storage-backed
@@ -636,10 +636,7 @@ async def get_graph_run_node_states(
     ``"{base}[{i}]"`` in the state map (``_FanoutInstance.synthesized_id``),
     not under its bare graph-definition id -- each live instance is
     surfaced as its own row (``node_id="worker[0]"`` etc.), grouped
-    under the base node's declared ``kind``, rather than one row per
-    graph-definition node that a bare-id lookup would never match (the
-    lookup always missed, so every fan-out node showed "pending"
-    forever regardless of its real status -- 01a05935 item 1).
+    under the base node's declared ``kind``.
 
     Resolution mirrors the graph turn-log routes:
     1. ``run_id`` is a WorkspaceSession bound to a graph -> read

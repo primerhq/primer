@@ -931,8 +931,7 @@ async def get_llm_provider_runtime_status(
     codex or antigravity; 404 otherwise). The answer is ``runtime_status``' five fields (host,
     installed, version, logged_in, meets_minimum): the CLI's auth output
     carries account details (email, org) and none of them are read, so none
-    can come back here. The child env is Task 5's scrubbed child_env
-    (controller ruling).
+    can come back here. The CLI runs with a scrubbed environment.
     """
     from primer.model.except_ import NotFoundError
 
@@ -986,8 +985,7 @@ async def discover_llm_models(
     other provider type returns 400; the console then offers to register
     the provider without models.
 
-    A credential typed into the draft may hold ``${secret:NAME}`` (spec
-    2.4): it is resolved as the caller before the probe reaches upstream,
+    A credential typed into the draft may hold ``${secret:NAME}``: it is resolved as the caller before the probe reaches upstream,
     so the upstream gets the key; a name the caller may not use is the
     resolution's ``ConfigError`` (naming the secret), and nothing is sent.
     """
@@ -1021,16 +1019,15 @@ async def discover_saved_llm_models(
     into :class:`ModelProfile` rows -- discovery lists what the upstream
     offers; a profile is what this deployment chooses to register.
 
-    Platform wave P2 (#4/#5): this is the one place a REAL, stored
+    This is the one place a REAL, stored
     provider is actually probed (the draft-config sibling above has no
     persisted row to stamp), so success/failure here is stamped onto
     ``last_probe_at``/``last_probe_ok``/``last_error`` before the
     original outcome (result or re-raise) proceeds. The stamp writes those
     three fields and nothing else (:func:`_stamp_saved_probe`).
 
-    The stored credential may hold ``${secret:NAME}`` (spec 2.4): the row
-    is resolved by the registry as its recorded referrer (spec 5.3, the
-    shape of ``get_llm``) BEFORE the probe -- unwrapping without resolving
+    The stored credential may hold ``${secret:NAME}``: the row
+    is resolved by the registry as its recorded referrer BEFORE the probe -- unwrapping without resolving
     would send the placeholder upstream and answer 401. A referrer who may
     not use a name is the probe's own ``ConfigError`` (naming the secret),
     stamped like any probe failure, and nothing reaches the upstream.
@@ -1363,8 +1360,7 @@ async def discover_embedding_models(
     list, because the operator names its models, so it answers 400 here
     and the frontend falls back to curated suggestions.
 
-    A credential typed into the draft may hold ``${secret:NAME}`` (spec
-    2.4): it is resolved as the caller before the probe reaches upstream,
+    A credential typed into the draft may hold ``${secret:NAME}``: it is resolved as the caller before the probe reaches upstream,
     the way ``discover_llm_models`` does; a refused name is the
     resolution's ``ConfigError`` (naming the secret), and nothing is sent.
     """

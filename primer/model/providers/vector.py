@@ -179,7 +179,7 @@ class LanceConfig(BaseModel):
     ``path``. The directory is created with mode 0o700 on first use.
     Multiple LanceDB SSPs can coexist as long as they use different
     paths. Single-process write-safe; multi-process primer-api +
-    primer-worker against the same path is out of scope (spec §9).
+    primer-worker against the same path is out of scope.
     """
 
     path: Path = Field(

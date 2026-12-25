@@ -47,7 +47,7 @@ MachineStatus = Literal["never_joined", "online", "offline"]
 
 
 class RunnerReport(BaseModel):
-    """What a runner says about itself, sent on connect and whenever it changes (spec 5.3).
+    """What a runner says about itself, sent on connect and whenever it changes.
 
     Untrusted: the runner is a separate process on someone else's machine. An unknown field, an over-long string
     or an over-long list is refused rather than silently truncated or dropped.
@@ -62,13 +62,13 @@ class RunnerReport(BaseModel):
     workspace_ids: list[Annotated[str, Field(max_length=63)]] = Field(
         default_factory=list,
         max_length=_MAX_WORKSPACE_IDS,
-        description="Ids of the workspaces this runner made, for the leftover sweep (spec 5.6).",
+        description="Ids of the workspaces this runner made, for the leftover sweep.",
     )
     recent_workspace_ids: list[Annotated[str, Field(max_length=63)]] = Field(
         default_factory=list,
         max_length=_MAX_WORKSPACE_IDS,
-        description="The subset of ``workspace_ids`` the runner made within the last 10 minutes, by its own clock "
-        "(spec 5.12). A create still running has no workspace row on primer yet, so the machine's own age is the "
+        description="The subset of ``workspace_ids`` the runner made within the last 10 minutes, by its own clock. "
+        "A create still running has no workspace row on primer yet, so the machine's own age is the "
         "only signal that a leftover is fresh; primer subtracts these ids from the leftovers instead of guessing.",
     )
 

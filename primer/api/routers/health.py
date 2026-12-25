@@ -65,7 +65,7 @@ class SchedulerHealth(BaseModel):
     metrics: dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "Snapshot of in-process scheduler metrics (spec §14). "
+            "Snapshot of in-process scheduler metrics. "
             "Empty when the scheduler is absent."
         ),
     )
@@ -96,7 +96,7 @@ class WorkerPoolHealth(BaseModel):
     metrics: dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "Snapshot of in-process worker-pool metrics (spec §14). "
+            "Snapshot of in-process worker-pool metrics. "
             "Empty when no pool is attached."
         ),
     )
@@ -174,7 +174,7 @@ class HealthStatus(BaseModel):
     workspaces: WorkspacesHealth | None = Field(
         default=None,
         description=(
-            "The local-provider workspace rule (ticket 01a1072f). Null when this process has no workspace "
+            "The local-provider workspace rule. Null when this process has no workspace "
             "registry to ask."
         ),
     )

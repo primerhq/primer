@@ -181,7 +181,7 @@ class ToolApprovalPendingResponse(BaseModel):
     approvers: dict[str, Any] | None = Field(
         default=None,
         description=(
-            "Who may decide (P6 approver routing): the resolved "
+            "Who may decide: the resolved "
             "ApproverSpec stamped at park time. None means anyone."
         ),
     )
@@ -665,7 +665,7 @@ def make_tool_approval_ops_router() -> APIRouter:
                     "park from before gates had ids. The stored value is "
                     "matched exactly, so a bare event key does not find a "
                     "gated record; the gate id is the ``gate_id`` the "
-                    "pending response served. 01a068da: the field "
+                    "pending response served. The field "
                     "carries a unique index, so this narrows to at most "
                     "one record - useful for a caller that has the key "
                     "in hand (e.g. confirming a just-submitted "

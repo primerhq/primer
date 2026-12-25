@@ -10,7 +10,7 @@ from primer.model.common import Identifiable
 
 
 class RemoteAction(str, Enum):
-    """What the self-repair loop does once a fix is ready for upstream (spec 5.5)."""
+    """What the self-repair loop does once a fix is ready for upstream."""
 
     ASK = "ask"
     FORK_PULL_REQUEST = "fork_pull_request"

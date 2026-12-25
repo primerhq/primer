@@ -83,7 +83,7 @@ top_session_router = APIRouter(tags=["sessions"])
 class SessionCreateBody(SessionPriorityRequest):
     """Body of ``POST /v1/workspaces/{workspace_id}/sessions``.
 
-    Mirrors spec §11.4: a discriminated-union ``binding`` selecting the
+    A discriminated-union ``binding`` selecting the
     Agent or Graph this session executes, plus optional initial-prompt /
     parent-session pointers and an ``auto_start`` flag that transitions
     the row to ``RUNNING`` and enqueues with the scheduler in one call.
@@ -301,15 +301,14 @@ async def resume_session(
     * 409 when the session is ENDED.
     * 404 when the session's workspace is the caller's missing-row text (a
       stranger to it), and 403 when the caller holds a level below full
-      (P2 Task 3: the session inherits its workspace's access), before
+      (the session inherits its workspace's access), before
       anything is written.
 
     Delegates to :func:`primer.workspace.session_factory.resume_session`, the
-    one path the ``resume_workspace_session`` tool takes too (ticket
-    01a16d3c-9984); its docstring holds the write's fencing.
+    one path the ``resume_workspace_session`` tool takes too; its docstring holds the write's fencing.
 
-    Access (P2 Task 3): a resume is a full act in the session's workspace,
-    which the session inherits; the rank floor under it is gone.
+    Access: a resume is a full act in the session's workspace,
+    which the session inherits.
     """
     from primer.model.principal import PrincipalRef
     from primer.workspace.session_factory import resume_session as _resume_session_helper
@@ -388,20 +387,19 @@ async def pause_session(
       return - the worker observes the flag at the next turn boundary: a
       turn not yet started goes PAUSED without running, and a turn in
       flight finishes and leaves the row PAUSED with the flag still set
-      (ticket 01a16d9f; an autonomous session whose turn ends it still
+      (an autonomous session whose turn ends it still
       ends).
     * 409 when the session is already ENDED.
     * 404 as the session's missing-row text when the caller is a stranger
       to its workspace, and 403 when the caller holds a level below full
-      (P2 Task 3: the session inherits its workspace's access), before
+      (the session inherits its workspace's access), before
       anything is written: a pause stops a run the caller may not drive.
 
     Delegates to :func:`primer.workspace.session_factory.pause_session`, the
-    one path the ``pause_workspace_session`` tool takes too (ticket
-    01a16d3c-9984).
+    one path the ``pause_workspace_session`` tool takes too.
 
-    Access (P2 Task 3): a pause is a full act in the session's workspace,
-    which the session inherits; the rank floor under it is gone.
+    Access: a pause is a full act in the session's workspace,
+    which the session inherits.
     """
     from primer.workspace.session_factory import pause_session as _pause_session_helper
 
@@ -441,15 +439,15 @@ async def cancel_session(
     * 409 when the session is already ENDED.
     * 404 as the session's missing-row text when the caller is a stranger
       to its workspace, and 403 when the caller holds a level below full
-      (P2 Task 3: the session inherits its workspace's access), before
+      (the session inherits its workspace's access), before
       anything is written.
 
     Delegates to :func:`primer.workspace.session_factory.cancel_session`
     so the REST route and the ``cancel_workspace_session`` MCP tool share
     one canonical path.
 
-    Access (P2 Task 3): a cancel is a full act in the session's workspace,
-    which the session inherits; the rank floor under it is gone.
+    Access: a cancel is a full act in the session's workspace,
+    which the session inherits.
     """
     from primer.workspace.session_factory import (
         SessionCancelDeps,
@@ -534,7 +532,7 @@ async def delete_session(
 
     404 as the session's missing-row text when the caller is a stranger to
     the session's workspace, and 403 when the caller holds a level below
-    full (P2 Task 3: the session inherits its workspace's access): a delete
+    full (the session inherits its workspace's access): a delete
     ends a live session and, forced, cancels a running one, so it follows
     the Cancel route's gate, decided first as Cancel decides it (whatever
     the status), before anything is resolved, written or published.
@@ -760,7 +758,7 @@ async def list_sessions(
 ):
     """List sessions across workspaces, optionally filtered.
 
-    Per spec §11.2. When no filter query params are supplied, falls
+    When no filter query params are supplied, falls
     back to a plain paginated list. When any filter is supplied, builds
     an AND-joined predicate and dispatches to :meth:`Storage.find`.
     """
@@ -853,7 +851,7 @@ class RecentSessionRow(BaseModel):
     """One row of the cross-workspace "recent sessions" feed (the
     palette and rail). A purpose-built, flat, read-only projection --
     NOT a WorkspaceSession subclass -- field names are a pinned wire
-    contract the console already codes against (01a06431 c-1); do not
+    contract the console already codes against; do not
     rename without updating the consumer first."""
 
     session_id: str
@@ -912,9 +910,9 @@ async def recent_sessions(
     deliberately including sessions whose workspace was later destroyed
     (``ended_reason="workspace_lost"``/``"failed"``), a tombstone an
     audit caller may want. This route exists because the palette/rail
-    "recent sessions" feed is NOT that caller: surfacing tombstoned
-    sessions with no workspace/agent context made rows indistinguishable
-    ("triplicate 'main' rows", uiv2 Phase-2 finding). Excludes any
+    "recent sessions" feed is NOT that caller: tombstoned
+    sessions carry no workspace/agent context, so their rows could not
+    be told apart. Excludes any
     session whose workspace_id no longer names a live workspace, resolves
     workspace_name via a read-time join (no denormalization), and orders
     by last_activity_at desc.
@@ -1002,8 +1000,7 @@ class SessionDetail(WorkspaceSession):
             "compaction folds earlier turns away and a rewind drops "
             "rewound ones, so it is not the lifetime count: that is "
             "`turn_no`). `model_calls`: every visible model call "
-            "(tool rounds and subagent runs included; before 01a1138d "
-            "this number was reported as `turns`). `total_input_tokens`, "
+            "(tool rounds and subagent runs included). `total_input_tokens`, "
             "`total_output_tokens`, etc. are summed over those model "
             "calls. Null when the log could not be read."
         ),
@@ -1295,7 +1292,7 @@ async def get_session_turn_log(
     workspace runtime's :meth:`read_file`. Pagination is offset-based;
     ``since_seq`` skips events with ``seq <= since_seq`` so polling
     clients can ask for "everything new since the last frame".
-    Access (P2 Task 3): the session inherits its workspace's access; a
+    Access: the session inherits its workspace's access; a
     stranger answers the session's missing-row text.
     """
     sess = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
@@ -1589,7 +1586,7 @@ async def get_session_messages(
     can render the output of a finished run. Reuses the generic JSONL reader; a missing
     file or absent workspace yields an empty log rather than a 5xx.
 
-    Access (P2 Task 3): the session inherits its workspace's access; a
+    Access: the session inherits its workspace's access; a
     stranger answers the session's missing-row text.
     """
     sess = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
@@ -1632,7 +1629,7 @@ async def list_session_turns(
     """One summary per turn window: status, timing, model and tool call counts, token totals and waits.
 
     Pure derivation over the same parsed sources as ``get_session_turn_timeline``: a client can size the turn
-    list before fetching a single timeline. Access (P2 Task 3): the session inherits its workspace's access; a
+    list before fetching a single timeline. Access: the session inherits its workspace's access; a
     stranger answers the session's missing-row text.
     """
     sess = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)
@@ -1682,7 +1679,7 @@ async def get_session_turn_timeline(
     a turn_no already in circulation; the response echoes the window's
     ``terminal_seq`` for callers that want to re-resolve it. Works on any
     historical session.
-    Access (P2 Task 3): the session inherits its workspace's access; a
+    Access: the session inherits its workspace's access; a
     stranger answers the session's missing-row text.
     """
     sess = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.READ)

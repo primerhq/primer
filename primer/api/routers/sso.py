@@ -452,8 +452,8 @@ async def sso_link(
 ) -> JSONResponse:
     """Authenticated equivalent of ``/login`` -- links a provider identity.
 
-    A POST that answers ``{"url": <IdP authorize URL>}`` with the state cookie set; the console follows the URL. A GET used to
-    start the link, so a page the user merely visited could make their browser begin one (GS-39).
+    A POST that answers ``{"url": <IdP authorize URL>}`` with the state cookie set; the console follows the URL. It is never a
+    GET: a page the user merely visits could then make their browser begin a link.
 
     ``require_user`` runs at include-router time (see ``_app_routes.py``),
     so by the time this handler executes ``request.state.user`` is always

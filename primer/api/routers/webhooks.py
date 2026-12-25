@@ -637,8 +637,7 @@ async def get_webhook_delivery(
 ) -> dict:
     """Return a delivery's status and, once complete, its run results.
 
-    Same capability token and same per-token rate-limit bucket as the POST
-    (S6 section 4), so a caller that received a 202 can finish the exchange
+    Same capability token and same per-token rate-limit bucket as the POST, so a caller that received a 202 can finish the exchange
     with the credentials it already has.
     """
     if not _check_rate_limit(token):

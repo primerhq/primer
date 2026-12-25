@@ -198,7 +198,7 @@ class PrimeInstructionsReset(BaseModel):
 async def reset_prime_instructions(request: Request) -> PrimeInstructionsReset:
     """Overwrite ``agents.md`` in the default workspace (prime) with the instructions the platform ships.
 
-    The explicit reset of pivot P2 (design 5.1): a boot only ever writes the file when it is absent, so this is the one way back to
+    A boot only ever writes the file when it is absent, so this is the one way back to
     the shipped text after an edit. Only ``agents.md`` is written; an ``AGENTS.md`` beside it is left in place, and is not read while
     ``agents.md`` exists (``shadows`` names it). Admin only, like every setup route. The tool twin is ``system__reset_prime_instructions``.
     """

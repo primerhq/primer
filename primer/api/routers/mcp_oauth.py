@@ -108,8 +108,8 @@ async def start_toolset_sign_in(
 ) -> SignInStart:
     """Start the caller's own browser sign-in (any full user who may use the toolset), or connect the shared client-credentials one (FULL on
     the toolset), which connects at once. A browser sign-in answers the authorize URL and sets the ``primer_mcp_oauth`` cookie, which binds the
-    sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration
-    (review finding 1): below it, a start from another address than the registered one is a 409 that names it."""
+    sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration:
+    below it, a start from another address than the registered one is a 409 that names it."""
     person = person_from_request(request)
     if toolset_id in RESERVED_TOOLSET_IDS:
         toolset = Toolset(id=toolset_id, provider=ToolsetProviderType.INTERNAL)

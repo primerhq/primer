@@ -64,7 +64,7 @@ class S3ArtifactConfig(BaseModel):
     """Config for an S3 / S3-compatible artifact store.
 
     The four optional connection fields (``endpoint_url``, ``region``, ``access_key``, ``secret_key``) read a blank string as unset. The console
-    sends ``""`` for an empty box (board ticket T3), and a ``""`` endpoint would otherwise reach botocore as an empty URL and, being another
+    sends ``""`` for an empty box, and a ``""`` endpoint would otherwise reach botocore as an empty URL and, being another
     "origin" than the stored ``None``, make an edit refuse the served key masks. With no keys the store uses the ambient AWS credentials.
     """
 
@@ -146,7 +146,7 @@ class ArtifactStorageProvider(Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."

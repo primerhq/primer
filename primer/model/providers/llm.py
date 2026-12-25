@@ -476,8 +476,7 @@ class LLMProvider(Grantable, Identifiable):
             "(discover_saved_llm_models success or failure). None means "
             "never probed - the console shows no probe badge at all "
             "rather than a stale/misleading one, and this is also what "
-            "a row persisted before this field existed reads back as "
-            "(platform wave P2, #4/#5)."
+            "a row persisted before this field existed reads back as."
         ),
     )
     last_probe_ok: bool = Field(
@@ -501,7 +500,7 @@ class LLMProvider(Grantable, Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."
