@@ -244,15 +244,6 @@ def _extract_mcp_park(sess, event_key: str, meta: dict) -> dict:
     }
 
 
-def _json_of(value: Any) -> Any:
-    """A JSONB column as asyncpg answers it: a string unless a codec is registered."""
-    if isinstance(value, str):
-        import json as _json
-
-        return _json.loads(value)
-    return value
-
-
 def _run_person(turn_person: Any, initiated_by: Any) -> PrincipalRef | None:
     """The parked run's person, as a turn of the session runs: its ``turn_person``, else its ``initiated_by``; ``None`` when it names nobody."""
     for ref in (turn_person, initiated_by):

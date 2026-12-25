@@ -1361,13 +1361,6 @@ async def _page_parked(session_storage: Storage, predicate: Predicate):
         offset += _PARKED_PAGE_SIZE
 
 
-async def _iter_parked_sessions(session_storage: Storage):
-    """Yield every session with ``parked_status == 'parked'``, paging through
-    all rows so nothing past a single fixed cap is dropped."""
-    async for sess in _page_parked(session_storage, _parked_predicate()):
-        yield sess
-
-
 async def _iter_parked_sessions_due(session_storage: Storage, now: datetime):
     """The parked rows the deadline sweeps need: ``parked_until <= now``
     (see :func:`_due_parked_predicate`); idle parks cost no reads per tick."""

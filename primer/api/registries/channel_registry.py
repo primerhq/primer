@@ -84,10 +84,6 @@ class ChannelRegistry:
         """Late-bind the claim engine (built after this registry at boot)."""
         self._claim_engine = claim_engine
 
-    def set_artifact_registry(self, artifact_registry: object | None) -> None:
-        """Late-bind the artifact registry (built after this registry at boot)."""
-        self._artifact_registry = artifact_registry
-
     def set_session_wiring(
         self, *, workspace_registry: object | None, scheduler: object | None,
         stt_registry: object | None = None,

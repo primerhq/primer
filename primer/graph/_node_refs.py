@@ -42,7 +42,6 @@ __all__ = [
     "_resolve_toolcall_arguments",
     "_materialise_begin_output",
     "_resolve_initial_ready_node",
-    "_GraphToolCallYield",
     "_ToolApprovalRejected",
     "_RoutingFailed",
     "_FanoutSourceInvalid",
@@ -467,12 +466,6 @@ def _resolve_initial_ready_node(graph: "Graph") -> str:
             f"graph {graph.id!r} must have exactly one Begin node; got {len(begins)}"
         )
     return begins[0].id
-
-
-class _GraphToolCallYield(Exception):
-    """Raised by ``_dispatch_toolcall`` to signal mid-graph approval yield.
-
-    """
 
 
 class _ToolApprovalRejected(Exception):
