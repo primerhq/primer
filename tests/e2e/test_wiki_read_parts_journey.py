@@ -32,6 +32,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from tests._support.mock_llm import Rule
+from tests._support.message_text import result_text as _text
 
 _TOOL = "system__wiki_read"
 _SEARCH_TOOL = "system__wiki_search"
@@ -40,10 +41,6 @@ _DESCRIPTION = "live map page for the partial-reads journey"
 # (in its description line), some do not - the most-words OR finds the
 # page, the pre-change AND of every word could not.
 _QUESTION = "Which page describes the live map journey?"
-
-
-def _text(result) -> str:
-    return "".join(getattr(part, "text", "") for part in result.content)
 
 
 async def _read_or_none(session: ClientSession, path: str, **extra_args):

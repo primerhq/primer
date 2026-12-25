@@ -3,14 +3,7 @@
 from __future__ import annotations
 
 from primer.auth.throttle import LoginThrottle
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from tests._support.clock import SteppedClock as _Clock
 
 
 def _throttle(clock, **kw) -> LoginThrottle:

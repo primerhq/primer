@@ -19,15 +19,9 @@ from primer.model.storage import CursorPage, OffsetPage, OrderBy
 from primer.model.yield_ import ToolContext
 from tests.toolset._desc_conformance import assert_tool_conforms
 from tests.toolset.test_system_crud_guards import world  # noqa: F401  (world is a fixture)
+from tests._support.api_rows import public as _pub
 
 _TOOL = "list_model_profile_choices"
-
-def _pub(row):
-    """The row a user may use: these suites check the shape of a user's choices, so every row is public."""
-    from primer.model.access import Access
-
-    return row.model_copy(update={"access": Access(public=True)})
-
 
 
 def _ctx(role: str) -> ToolContext:

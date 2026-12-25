@@ -22,7 +22,7 @@ from primer.tap.cursor import TapCursor
 from primer.tap.router import WorkspaceTapRouter
 from primer.tap.selector import TapSelector
 from primer.workspace.segments import session_log_for, set_segment_bytes_default
-from tests.session.test_dispatch import _make_lease, fake_event_bus, fake_storage_provider  # noqa: F401
+from tests.session.test_dispatch import _make_lease  # noqa: F401
 from tests.session.test_message_log_order import _Harness
 from tests.session.test_tap_real_log import _scenario
 

@@ -23,17 +23,9 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session
+from tests._support.e2e_sessions import follow_tap as _follow_tap
 
 _FRAME_WAIT_S = 20.0
-
-
-async def _follow_tap(client: httpx.AsyncClient, workspace_id: str, frames: list[dict]) -> None:
-    async with client.stream("GET", f"/v1/workspaces/{workspace_id}/tap", timeout=None) as response:
-        assert response.status_code == 200, response.status_code
-        async for line in response.aiter_lines():
-            if line.startswith("data: "):
-                with contextlib.suppress(ValueError):
-                    frames.append(json.loads(line[6:]))
 
 
 async def _wait_for(frames: list[dict], session_id: str, frame_class: str) -> dict | None:

@@ -53,6 +53,7 @@ import httpx
 import pytest
 from tests._support.model_profiles import agent_model, profile_id_for, seed_llm_provider
 from tests.llm.antigravity.fake_agy import write_fake_agy_wrapper
+from tests._support.e2e_sessions import poll_session as _poll_session
 
 
 # The scratch dir the bring-up env above points at (gitignored: tests/.e2e/).
@@ -168,22 +169,6 @@ def _records() -> list[dict]:
         for line in _RECORD.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-
-
-async def _poll_session(
-    client: httpx.AsyncClient, session_id: str, *, timeout_s: float, until
-) -> dict:
-    """Poll the session row until ``until(row)`` is true; the last row on timeout."""
-    iters = max(1, int(timeout_s / 0.5))
-    last: dict = {}
-    for _ in range(iters):
-        r = await client.get(f"/v1/sessions/{session_id}")
-        if r.status_code == 200:
-            last = r.json()
-            if until(last):
-                return last
-        await asyncio.sleep(0.5)
-    return last
 
 
 async def _wait_records(*, timeout_s: float, until) -> list[dict]:

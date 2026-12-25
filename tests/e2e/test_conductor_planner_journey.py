@@ -38,10 +38,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from primer.agent.context_edits import strip_anchor
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
+from tests._support.tool_records import call_args as _call_args, tool_result as _tool_result
 
 REPO = Path(__file__).resolve().parents[2]
 PLAN_RUNBOOK = "runbooks/plan-a-large-task"
@@ -94,45 +94,6 @@ def prepare_wiki(root: Path) -> Path:
 def _page_body(page: str) -> str:
     """The stored body of a runbook page (the fixture file minus frontmatter)."""
     return (REPO / "docs/wiki" / (page + ".md")).read_text(encoding="utf-8").split("---", 2)[2].strip()
-
-
-def _call_args(log_items: list[dict]) -> list[tuple[str, dict]]:
-    """The (name, arguments) of every TOOL_CALL record in a transcript."""
-    out = []
-    for item in log_items:
-        if item.get("kind") != "tool_call":
-            continue
-        payload = item.get("payload", {})
-        args = payload.get("arguments")
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                args = {}
-        out.append((payload.get("name") or "", args if isinstance(args, dict) else {}))
-    return out
-
-
-async def _tool_result(registry, model: str, call_id: str, timeout_s: float = 60.0) -> dict:
-    """Poll until the captured requests carry the ACTUAL result of ``call_id``.
-
-    The seeded primer's soft compaction anchors every message of its
-    requests (tool results included), so the anchor is stripped before
-    the envelope parses (the w6 journey's ``_results`` does the same).
-    """
-    deadline = asyncio.get_running_loop().time() + timeout_s
-    while asyncio.get_running_loop().time() < deadline:
-        for req in registry.requests:
-            if req.get("model") != model:
-                continue
-            for message in req.get("messages", []):
-                if message.get("role") == "tool" and message.get("tool_call_id") == call_id:
-                    try:
-                        return json.loads(strip_anchor(message.get("content", "")))
-                    except json.JSONDecodeError as exc:
-                        pytest.fail(f"Non-JSON result for {model}/{call_id}: {str(message.get('content', ''))[:400]!r} ({exc})")
-        await asyncio.sleep(0.25)
-    pytest.fail(f"No actual result for {model}/{call_id}")
 
 
 async def _transcript(client: httpx.AsyncClient, session_id: str, needle: str, timeout_s: float = 120.0) -> None:

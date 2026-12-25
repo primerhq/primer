@@ -35,6 +35,7 @@ from primer.session.response_format import (
 )
 from tests.api.conftest import fake_provider_registry  # noqa: F401
 from tests.conftest import _FakeStorageProvider  # noqa: F401
+from tests._support.api_rows import session_row as _row
 
 AGENT_ID = "ag-session-rf"
 WID = "ws-rf"
@@ -82,12 +83,6 @@ async def _seed(app: FastAPI, sid: str, **over) -> None:
     }
     fields.update(over)
     await sp.get_storage(WorkspaceSession).create(WorkspaceSession(**fields))
-
-
-async def _row(app: FastAPI, sid: str) -> WorkspaceSession:
-    return await app.state.storage_provider.get_storage(
-        WorkspaceSession
-    ).get(sid)
 
 
 @pytest.mark.asyncio

@@ -35,10 +35,7 @@ from tests._support.compute_rows import (
 
 # Convention: shared API test fixtures (see test_compute.py).
 from tests.api.conftest import app, client, fake_provider_registry  # noqa: F401
-
-
-async def _seed(app, row) -> None:
-    await app.state.storage_provider.get_storage(type(row)).create(row)
+from tests._support.api_rows import seed_row as _seed
 
 
 async def _delete(client, kind: str, entity_id: str):

@@ -29,9 +29,10 @@ import re
 import httpx
 import pytest
 
-from tests._support.default_workspace import default_workspace_id
 from tests._support.mock_llm import Rule
-from tests._support.model_profiles import profile_id_for
+from tests._support.e2e_bodies import make_wait_agent as _make_agent
+from tests._support.e2e_sessions import start_session as _start_session
+from tests._support.yield_journeys import _wait_for_wait_shape
 
 _WAIT_NOTE = "This call returned without waiting"
 
@@ -56,103 +57,6 @@ async def _session(client: httpx.AsyncClient, session_id: str) -> dict:
     r = await client.get(f"/v1/sessions/{session_id}")
     assert r.status_code == 200, r.text
     return r.json()
-
-
-async def _make_agent(
-    client: httpx.AsyncClient, mock_llm, unique_suffix: str, *, tag: str,
-    model: str, tools: list[str], prompt: str,
-) -> str:
-    """Register the scripted provider + profile + agent; return the agent id."""
-    _registry, mock_url = mock_llm
-    provider_id = f"llm-{tag}-{unique_suffix}"
-    profile = profile_id_for(provider_id, model)
-    agent_id = f"{tag}-{unique_suffix}"
-    pr = await client.post(
-        "/v1/llm_providers",
-        json={
-            "id": provider_id, "provider": "openchat",
-            "config": {"url": mock_url, "flavor": "lmstudio"},
-            "limits": {"max_concurrency": 4},
-        },
-    )
-    assert pr.status_code in (200, 201), pr.text
-    prof = await client.post(
-        "/v1/model_profiles",
-        json={
-            "id": profile, "description": f"e2e {tag} profile",
-            "provider_id": provider_id, "model_name": model, "context_length": 32000,
-        },
-    )
-    assert prof.status_code in (200, 201), prof.text
-    ag = await client.post(
-        "/v1/agents",
-        json={
-            "id": agent_id, "description": prompt,
-            "model": {"profile_id": profile}, "tools": tools, "prompt": prompt,
-        },
-    )
-    assert ag.status_code in (200, 201), ag.text
-    return agent_id
-
-
-async def _start_session(
-    client: httpx.AsyncClient, agent_id: str, instruction: str,
-) -> tuple[str, str]:
-    """Create a workspace session bound to the agent and steer it; return (wid, sid)."""
-    wid = await default_workspace_id(client)
-    sess = await client.post(
-        f"/v1/workspaces/{wid}/sessions",
-        json={"binding": {"kind": "agent", "agent_id": agent_id}},
-    )
-    assert sess.status_code in (200, 201), sess.text
-    session_id = sess.json()["id"]
-    steer = await client.post(
-        f"/v1/workspaces/{wid}/sessions/{session_id}/steer",
-        json={"instruction": instruction},
-    )
-    assert steer.status_code in (200, 201, 202), steer.text
-    return wid, session_id
-
-
-def _wait_shape(items: list) -> dict | None:
-    """The wait shape from a transcript's ``tool_result`` record, parsed.
-
-    A detached wait answers the call with :func:`wait_call_result`; the result
-    is stored as the ``tool_result`` record's JSON ``output``. This parses that
-    output and returns it when it is the wait shape (``waiting`` true), so the
-    journey asserts the real fields, never a substring of the dump.
-    """
-    for item in items:
-        if item.get("kind") != "tool_result":
-            continue
-        output = (item.get("payload") or {}).get("output")
-        if not isinstance(output, str):
-            continue
-        try:
-            parsed = json.loads(output)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(parsed, dict) and parsed.get("waiting") is True:
-            return parsed
-    return None
-
-
-async def _wait_for_wait_shape(
-    client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0,
-) -> dict:
-    """Poll the transcript until a ``tool_result`` carries the wait shape; return it."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while loop.time() < deadline:
-        log = await client.get(
-            f"/v1/sessions/{session_id}/messages", params={"limit": 500},
-        )
-        if log.status_code == 200:
-            shape = _wait_shape(log.json().get("items", []))
-            if shape is not None:
-                return shape
-        await asyncio.sleep(0.5)
-    pytest.fail(f"the wait shape never reached the transcript of {session_id}")
 
 
 @pytest.mark.asyncio

@@ -9,14 +9,11 @@ has its ``compaction_note``, so the run is noted once.
 import json
 
 from primer.workspace.session import LastCompaction, last_compaction_state
+from tests._support.log_rows import message_line as _msg
 
 
 def _tokens_after(lines):
     return last_compaction_state(lines).tokens_after
-
-
-def _msg(role, text):
-    return json.dumps({"role": role, "parts": [{"type": "text", "text": text}]})
 
 
 def _rec(seq, kind, **payload):

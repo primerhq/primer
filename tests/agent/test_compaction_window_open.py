@@ -14,15 +14,12 @@ import asyncio
 import pytest
 
 from primer.agent.workspace_executor import WorkspaceAgentExecutor
-from primer.model.chat import TextPart
 from primer.workspace.local.state import LocalStateRepo
 from tests._support.off_golden import (
     FnLLM, Gate, append_messages, assistant_message, make_executor, open_session, run_turn, text_events, user_message,
 )
+from tests._support.message_text import message_text as _text
 
-
-def _text(message) -> str:
-    return "".join(p.text for p in message.parts if isinstance(p, TextPart))
 
 # ---------------------------------------------------------------------------
 # AG-M6: a failed or cancelled window open leaves no compaction flag

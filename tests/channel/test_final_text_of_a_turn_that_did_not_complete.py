@@ -14,13 +14,9 @@ import pytest
 
 from primer.channel.session_relay import read_session_final_text
 from primer.model.chat import Done, TextDelta
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
 from tests.session import test_dispatch_interrupt as interrupt_tests  # the module, so its test classes are not collected here
+from tests.session.conftest import fake_event_bus
 
 _records = interrupt_tests._records
 _request_stop = interrupt_tests._request_stop

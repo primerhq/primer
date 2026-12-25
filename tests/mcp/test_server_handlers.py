@@ -29,10 +29,7 @@ from primer.mcp.server import (
     current_principal,
 )
 from primer.model.chat import ToolCallResult
-
-
-def _deps(storage, registry) -> ExposureDeps:
-    return ExposureDeps(storage_provider=storage, provider_registry=registry)
+from tests._support.tool_contexts import exposure_deps as _deps
 
 
 # ---- list_exposed_tools ----------------------------------------------------

@@ -27,7 +27,7 @@ and ``tests/graph/test_toolcall_resume.py``.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
@@ -49,14 +49,12 @@ from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.subscribers import DispatchDeps
 from primer.workspace.session_factory import SessionFactoryDeps, create_session
+from tests._support.clock import utc_now as _now
 
 
 
 # Who parks: a person the subscription is owned by (a fire of an ownerless subscription is refused, access-control P3 Task 4).
 _PARKER = PrincipalRef.system()
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _seed_trigger(

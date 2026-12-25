@@ -24,6 +24,7 @@ from primer.session.peer_messages import NOTE_GRAPH, NOTE_WOKEN, PEER_MESSAGE_MA
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
 from tests.toolset._desc_conformance import assert_tool_conforms
+from tests._support.peer_rows import peer_messages as _ledger
 
 T0 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
@@ -73,10 +74,6 @@ async def _events(world, prefix: str):
 
 async def _pending(world) -> list[PendingSessionMessage]:
     return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=200))).items)
-
-
-async def _ledger(world) -> list[PeerMessage]:
-    return list((await world.sp.get_storage(PeerMessage).find(None, OffsetPage(offset=0, length=200))).items)
 
 
 # ---- list_my_sessions ------------------------------------------------------------------------------------------------------------

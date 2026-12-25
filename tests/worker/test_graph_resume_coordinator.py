@@ -26,18 +26,9 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.worker import graph_resume_coordinator
-
-
-async def _async_return(value):
-    return value
-
-
-class _FakeEventBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, key: str, payload: dict) -> None:
-        self.published.append((key, payload))
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_bus import FakeEventBus as _FakeEventBus
+from tests._support.fake_workspaces import RacingWorkspace as _RacingWorkspace
 
 
 class _FakeWorkspaceIO:
@@ -324,24 +315,6 @@ async def test_a_key_that_names_no_entry_records_the_first_entry_with_the_raw_id
     record = await _written_record("ask_user:gs-1:legacy")
 
     assert record["node_id"] == "asker-a" and record["payload"]["call_id"] == "asker-a:tool:0:1"
-
-
-class _RacingWorkspace:
-    """Workspace IO whose first append lets a concurrent Cancel + steer commit
-    (as another API process would): the record writer reads the row before the
-    append and must not write those fields back to their old values (GR-5)."""
-
-    def __init__(self, sessions, sid):
-        self._sessions, self._sid, self.raced = sessions, sid, False
-
-    async def append_message_line(self, session_id, line):
-        if not self.raced:
-            self.raced = True
-            await self._sessions.patch_if(
-                self._sid,
-                {"cancel_requested": True, "turn_status": "claimable", "last_seq": 50},
-                where={"workspace_id": ["ws-1"]},
-            )
 
 
 @pytest.mark.asyncio

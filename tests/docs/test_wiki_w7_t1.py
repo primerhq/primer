@@ -15,6 +15,7 @@ from primer.model.access import Access
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta, WorkspaceTemplate
 from primer.toolset import workspaces
 from tests.docs._wiki import repo_wiki, runner_audience, tool_entries
+from tests.docs._wiki_specs import call_name as _name
 
 PATH = "runbooks/manage-a-workspace"
 FLOW = (
@@ -35,11 +36,6 @@ FLOW = (
     "system__describe_tool",
 )
 WRITES = ("create_workspace", "write_workspace_file", "create_workspace_session", "delete_workspace")
-
-
-def _name(call: dict) -> str:
-    """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
-    return call["tool"].rsplit("__", 1)[1]
 
 
 @pytest.mark.parametrize("scoped", FLOW)

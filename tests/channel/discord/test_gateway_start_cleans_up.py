@@ -20,6 +20,7 @@ from pydantic import SecretStr
 from primer.channel.discord import connection
 from primer.channel.discord.connection import _DiscordConnectionRegistry, _start_client_as_task
 from primer.model.channel import ChannelProvider, ChannelProviderType, DiscordChannelProviderConfig
+from tests._support.async_waits import until_happened as _until
 
 
 class _Client:
@@ -67,14 +68,6 @@ class _Client:
 
 def _gateway_tasks() -> list[asyncio.Task]:
     return [t for t in asyncio.all_tasks() if "connect" in repr(t.get_coro()) and not t.done()]
-
-
-async def _until(condition, what: str) -> None:
-    for _ in range(500):
-        if condition():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError(f"never happened: {what}")
 
 
 def _provider(id_: str = "cp-1") -> ChannelProvider:

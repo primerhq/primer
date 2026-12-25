@@ -16,6 +16,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from primer.observability.metrics import reset_for_test
+from tests._support.metric_reads import patch_tracer as _patch_tracer
 
 
 # ---------------------------------------------------------------------------
@@ -35,13 +36,6 @@ def in_memory_tracer_provider():
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     return provider, exporter
-
-
-def _patch_tracer(provider):
-    return patch(
-        "primer.observability.tracing.get_tracer",
-        side_effect=lambda name: provider.get_tracer(name),
-    )
 
 
 async def _drain(agen):

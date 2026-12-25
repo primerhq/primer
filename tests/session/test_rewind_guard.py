@@ -1,16 +1,10 @@
 """Rewind target guards (S1 P2 Task 11; spec section 5, amendment C2)."""
 
-import json
-
 import pytest
 
 from primer.model.except_ import ConflictError, ValidationError
 from primer.session.rewind import check_rewind_target
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
+from tests._support.log_rows import record_line as _rec
 
 
 def _log():

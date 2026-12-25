@@ -16,8 +16,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from primer.claim.adapters.sessions import SessionClaimAdapter
-from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
 from primer.model.scheduler import WorkerConfig
@@ -35,10 +33,11 @@ from tests.conftest import _FakeStorageProvider
 # Registers the "_external" resume hook at import time (the production
 # worker gets it via primer.worker.session_resume_coordinator's import).
 import primer.agent.external_tools  # noqa: F401,E402
-
-
-async def _async_return(value):
-    return value
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_engines import (
+    NoopPersist as _NoopPersist,
+    build_session_engine as _build_engine,
+)
 
 
 class _RecordingExecutor:
@@ -48,10 +47,6 @@ class _RecordingExecutor:
 
     async def inject_resume_messages(self, messages):
         self.injected.append(list(messages))
-
-
-class _NoopPersist:
-    pass
 
 
 def _build_pool(storage, engine) -> WorkerPool:
@@ -116,16 +111,6 @@ def _make_resumable_external_session(
         parked_until=parked_at + timedelta(seconds=600),
         parked_at=parked_at,
         parked_state=parked_state.to_jsonable(),
-    )
-
-
-def _build_engine(session_storage) -> InMemoryClaimEngine:
-    return InMemoryClaimEngine(
-        adapters={
-            ClaimKind.SESSION: SessionClaimAdapter(
-                session_storage=session_storage
-            ),
-        },
     )
 
 

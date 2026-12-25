@@ -11,9 +11,6 @@ when it picks the next ready node.
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 import json
 from collections.abc import AsyncIterator
 from typing import Any, Generic, TypeVar
@@ -22,7 +19,7 @@ import pytest
 
 from primer.graph.base import _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import Done, Message, StreamEvent, TextDelta
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
@@ -50,6 +47,9 @@ from primer.model.storage import (
     Value,
 )
 from primer.model.workspace_session import SessionStatus
+from tests._support.async_waits import drain as _drain
+from tests._support.graph_builders import unprompted_graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 # ===========================================================================
@@ -167,25 +167,6 @@ class _FakeLLM:
         yield Done(stop_reason="stop", raw_reason="stop")
 
 
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
 async def _build_executor(*, graph: Graph, llm: _FakeLLM):
     async def agent_resolver(agent_id: str) -> Agent:
         return _agent(agent_id)
@@ -211,10 +192,6 @@ async def _build_executor(*, graph: Graph, llm: _FakeLLM):
         graph_thread_id=thread.id,
     )
     return executor, thread, thread_storage
-
-
-async def _drain(it):
-    return [ev async for ev in it]
 
 
 def _two_end_graph(

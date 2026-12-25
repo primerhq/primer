@@ -16,7 +16,6 @@ import pytest_asyncio
 
 from primer.model.provider import PoolConfig, PostgresConfig
 from primer.storage.postgres import PostgresStorageProvider
-from tests.claim._entity_seed import EntitySeeder
 from tests.pg_gate import explicit_port, needs_postgres, require_postgres_url
 
 _needs_pg = needs_postgres("entity seeder tests")
@@ -43,15 +42,6 @@ async def pg_storage() -> AsyncIterator[PostgresStorageProvider]:
         yield sp
     finally:
         await sp.aclose()
-
-
-@pytest_asyncio.fixture
-async def seeder(pg_storage: PostgresStorageProvider) -> AsyncIterator[EntitySeeder]:
-    seeder = EntitySeeder(pg_storage)
-    try:
-        yield seeder
-    finally:
-        await seeder.cleanup()
 
 
 async def _data(pg_storage, table: str, entity_id: str):

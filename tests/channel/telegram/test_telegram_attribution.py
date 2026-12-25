@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from primer.channel.adapter import PromptEnvelope
 from primer.channel.telegram.adapter import TelegramChannelAdapter
+from tests._support.channel_rows import make_envelope as _make_envelope
 
 
 class _FakeBot:
@@ -17,20 +17,6 @@ class _FakeBot:
     async def send_message(self, **kw):
         self.send_calls.append(kw)
         return SimpleNamespace(message_id=1)
-
-
-def _make_envelope(kind: str = "ask_user", **extra) -> PromptEnvelope:
-    return PromptEnvelope(
-        kind=kind,
-        workspace_id="ws-1",
-        session_id="sess-1",
-        tool_call_id="tc-1",
-        prompt="Do the thing",
-        response_schema=None,
-        choices=None,
-        timeout_at_iso=None,
-        **extra,
-    )
 
 
 def _adapter() -> TelegramChannelAdapter:

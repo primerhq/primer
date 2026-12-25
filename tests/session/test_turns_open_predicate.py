@@ -7,15 +7,7 @@ Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4.
 import json
 
 from primer.session.turns import count_turn_state, has_open_turn
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
-
-
-def _msg(role, text):
-    return json.dumps({"role": role, "parts": [{"type": "text", "text": text}]})
+from tests._support.log_rows import message_line as _msg, record_line as _rec
 
 
 def test_closed_turn_is_not_open():

@@ -49,6 +49,10 @@ from tests._support.runs import (
     wait_terminal,
 )
 from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
+from tests._support.tool_records import (
+    last_tool_result as _last_tool_result,
+    scenario_requests as _scenario_requests,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 RUNBOOK_K = "runbooks/harvest-knowledge"
@@ -208,17 +212,6 @@ def _frontmatter(content: str) -> dict:
     m = re.match(r"\A---\n(.*?)\n---\n", content, re.DOTALL)
     assert m, f"no frontmatter block: {content[:200]!r}"
     return yaml.safe_load(m.group(1))
-
-
-def _scenario_requests(registry, scenario: str) -> list[dict]:
-    return [req for req in registry.requests if req.get("model") == scenario]
-
-
-def _last_tool_result(req: dict) -> str:
-    for m in reversed(req.get("messages") or []):
-        if m.get("role") == "tool":
-            return str(m.get("content") or "")
-    return ""
 
 
 async def _wait_for_request_with(

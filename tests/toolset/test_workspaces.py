@@ -31,6 +31,7 @@ from primer.toolset.workspaces import (
     WORKSPACES_TOOLSET_ID,
     build_workspaces_toolset,
 )
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
 
 
 # ===========================================================================
@@ -1255,14 +1256,6 @@ async def test_build_workspaces_toolset_accepts_session_deps(sp, workspace_regis
 # ===========================================================================
 # create_workspace_session tool
 # ===========================================================================
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
 
 
 class _FakeClaimEngine:

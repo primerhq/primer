@@ -9,7 +9,7 @@ access rules the tool applies are unchanged and pinned where they live (``tests/
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -22,12 +22,9 @@ from primer.model.user import User
 from primer.model.trigger import DelayedTriggerConfig, SessionAppendSubConfig, Subscription, Trigger
 from tests.api._sub_targets import seed_sub_targets
 from primer.model.workspace_session import AgentSessionBinding, PendingSessionMessage, SessionStatus, WorkspaceSession
+from tests._support.clock import utc_now as _now
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _seed(sp) -> None:

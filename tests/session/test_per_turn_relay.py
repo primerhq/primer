@@ -13,7 +13,6 @@ from typing import Any
 
 from primer.bus.in_memory import InMemoryEventBus
 from primer.channel.reply_binding import SESSION_REPLY_BINDING_KEY
-from primer.int.claim import ClaimKind, Lease
 from primer.model.chat import Done, TextDelta
 from primer.model.envelope import RELAY_EVERY_TURN_KEY
 from primer.model.workspace_session import (
@@ -23,6 +22,7 @@ from primer.model.workspace_session import (
 )
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
+from tests._support.leases import session_lease as _lease
 
 # Every session here is channel-bound: without a resolvable reply binding
 # resolve_reply_binding returns None and the relay no-ops for reasons that
@@ -67,14 +67,6 @@ class _RecordingDispatcher:
     async def dispatch_prompt(self, *, envelope, session=None):
         self.texts.append(envelope.prompt)
         return [{"ok": True}]
-
-
-def _lease(session_id: str) -> Lease:
-    now = datetime.now(UTC)
-    return Lease(
-        kind=ClaimKind.SESSION, entity_id=session_id, claimed_by="worker-1",
-        claimed_at=now, expires_at=now, attempt_count=1, last_error=None,
-    )
 
 
 async def _run(metadata: dict, stop_reason: str) -> _RecordingDispatcher:

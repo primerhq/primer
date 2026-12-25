@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import primer.channel.event_dispatch as ed
 from primer.channel.correlation import CorrelationStore
 from primer.channel.event_dispatch import ChannelEventRouter, mapping_anchor
-from primer.model.channel import Channel, ChannelProviderType, TelegramChannelConfig
+from primer.model.channel import ChannelProviderType
 from primer.model.channel_event import (
     ChannelEvent,
     EventSender,
@@ -25,22 +25,8 @@ from primer.model.workspace_session import (
 from primer.session.steer_delivery import DELIVERED_MISSING, SteerDelivery
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
-
-
-class _RecordingBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
-
-
-def _channel() -> Channel:
-    return Channel(
-        id="ch-1", provider_id="cp-1",
-        provider=ChannelProviderType.TELEGRAM, external_id="777",
-        config=TelegramChannelConfig(),
-    )
+from tests._support.channel_rows import telegram_channel as _channel
+from tests._support.fake_bus import RecordingBus as _RecordingBus
 
 
 def _event(text: str = "hello") -> ChannelEvent:

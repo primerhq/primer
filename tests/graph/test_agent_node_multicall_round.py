@@ -40,6 +40,7 @@ from tests.toolset.test_call_tool_door import _Registry
 # Re-export so pytest resolves the in-memory storage and the real provider registry the system toolset needs (the ask_user case).
 from tests.toolset.test_system import pr, sp  # noqa: F401
 from tests._support.toolset_rows import seed_public_toolset_rows
+from tests._support.tool_contexts import ran_call_ids as _ran
 
 
 @pytest.fixture(autouse=True)
@@ -85,10 +86,6 @@ def _round_run(tmp_path: Path, **kw: Any) -> tuple[_Run, _Recorder]:
         tmp_path, providers={"rec": rec}, tools=[*ROUND_TOOLS, SECOND_GATE], policies=[_policy("rec", "user_x"), _policy("rec", "user_y")], **kw,
     )
     return run, rec
-
-
-def _ran(rec: _Recorder) -> list[str]:
-    return [call[3].tool_call_id for call in rec.calls]
 
 
 # ---- one gated call, in every position ---------------------------------------------------------------------------------------------------------------------------

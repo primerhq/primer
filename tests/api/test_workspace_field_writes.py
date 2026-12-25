@@ -21,7 +21,7 @@ from primer.model.principal import PrincipalRef
 from primer.model.workspace import Workspace, WorkspaceProvider, WorkspaceTemplate
 from primer.model.yield_ import ToolContext
 from primer.toolset.system import build_system_toolset
-from tests.api.test_workspaces import _provider, _template, app, client, pr, sp, wsr  # noqa: F401  (fixtures)
+from tests.api.test_workspaces import _provider, _template, app, client, sp, wsr  # noqa: F401  (fixtures)
 
 WID = "ws-race"
 

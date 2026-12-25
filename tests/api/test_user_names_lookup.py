@@ -22,6 +22,7 @@ from primer.model.principal import Principal
 from primer.model.provider import SqliteConfig
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_users import as_user as _as
 
 
 class _CountingFind:
@@ -84,10 +85,6 @@ async def env(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, _Countin
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         yield c, spy
     await provider.aclose()
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 async def test_names_resolve_a_batch_in_one_query(env):

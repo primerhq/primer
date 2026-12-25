@@ -32,7 +32,7 @@ from primer.model.workspace import (
 )
 from primer.model.workspace_refusal import AGENT_SANDBOX_NOT_IMPLEMENTED, WorkspaceNotImplementedError
 from primer.toolset.workspaces import build_workspaces_toolset
-from tests.api.test_workspaces import _FakeBackend, _provider, _template, app, client, pr, sp  # noqa: F401  (fixtures)
+from tests.api.test_workspaces import _FakeBackend, _provider, _template, app, client, sp  # noqa: F401  (fixtures)
 
 
 @pytest.fixture

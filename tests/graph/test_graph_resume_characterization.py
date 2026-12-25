@@ -21,7 +21,6 @@ from primer.graph.base import (
     _ToolApprovalRejected,
 )
 from primer.graph.executor import GraphExecutor
-from primer.model.agent import Agent
 from primer.model.chat import Message, ToolResultPart
 from primer.model.graph import (
     FanOutSpec,
@@ -45,6 +44,7 @@ from tests.graph.test_tool_wait_graph_park import (
     _patch_run_agent_turn,
 )
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._resume_hook_fakes import _agent_resolver, _llm_resolver
 
 
 # ---------------------------------------------------------------------------
@@ -77,14 +77,6 @@ async def _drive(it) -> tuple[list[Any], BaseException | None]:
     except (YieldToWorker, ToolWaitPark) as exc:
         return events, exc
     return events, None
-
-
-async def _agent_resolver(agent_id: str) -> Agent:
-    raise KeyError(agent_id)
-
-
-async def _llm_resolver(agent):  # pragma: no cover - never reached
-    raise NotImplementedError
 
 
 class _Run:

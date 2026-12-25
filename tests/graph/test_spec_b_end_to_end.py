@@ -25,9 +25,6 @@ Mirrors the patterns used by Phase 2-5 tests
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -39,7 +36,7 @@ from primer.graph.base import (
 )
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import (
     Done,
     ExtendedEvent,
@@ -64,6 +61,9 @@ from primer.model.graph import (
 )
 
 from tests.graph.test_fanout_broadcast_e2e import _InMemoryStorage
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.graph_builders import unprompted_graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 # ===========================================================================
@@ -105,23 +105,6 @@ class _FanoutFakeLLM:
     async def _stream_impl(self, text: str) -> AsyncIterator[StreamEvent]:
         yield TextDelta(text=text, index=0)
         yield Done(stop_reason="stop", raw_reason="stop")
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 # ===========================================================================

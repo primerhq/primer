@@ -29,10 +29,8 @@ from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ParkedState
 
 from tests.conftest import _FakeStorageProvider
-
-
-async def _async_return(value):
-    return value
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_engines import NoopPersist as _NoopPersist
 
 
 class _FakeToolManager:
@@ -47,10 +45,6 @@ class _RecordingExecutor:
 
     async def inject_resume_messages(self, messages):
         self.injected.append(list(messages))
-
-
-class _NoopPersist:
-    pass
 
 
 def _approval_session(sid: str, *, tcid: str, resume_payload):

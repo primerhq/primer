@@ -21,7 +21,6 @@ from typing import Any
 
 from primer.api.routers.tap import _stream_tap
 from primer.bus.in_memory import InMemoryEventBus
-from primer.int.claim import ClaimKind, Lease
 from primer.model.chat import Done, TextDelta
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import Yielded, YieldToWorker
@@ -32,6 +31,7 @@ from primer.tap.selector import TapSelector
 from primer.worker.io_shim import _WorkspaceIOShim
 from tests._support.off_golden import open_session
 from tests.conftest import _FakeStorageProvider
+from tests._support.leases import session_lease as _lease
 
 WORKSPACE_ID = "w1"
 _SETTLE_S = 3.0          # how long the tap gets to deliver what it was told about; a green run returns at once
@@ -98,12 +98,6 @@ class _ParksAfterText:
             Yielded(tool_name="ask_user", event_key="ask_user:s1:tc-1", resume_metadata={"prompt": "which one?"}),
             tool_call_id="tc-1", llm_messages=[],
         )
-
-
-def _lease(session_id: str) -> Lease:
-    now = datetime.now(UTC)
-    return Lease(kind=ClaimKind.SESSION, entity_id=session_id, claimed_by="worker-1", claimed_at=now, expires_at=now,
-                 attempt_count=1, last_error=None)
 
 
 async def _wait_for_subscriber(router: WorkspaceTapRouter) -> None:

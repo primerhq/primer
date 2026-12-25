@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
-from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -45,16 +44,13 @@ from primer.model.workspace_session import (
 )
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests._support.channel_offline import OfflineChannelRegistry
+from tests._support.clock import utc_now as _now
 
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("PRIMER_RUN_E2E"),
     reason="in-process e2e journey; set PRIMER_RUN_E2E=1 to run",
 )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _make_lease(session_id: str) -> Lease:

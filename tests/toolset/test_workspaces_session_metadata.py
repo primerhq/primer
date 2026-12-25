@@ -11,7 +11,10 @@ import json
 import pytest
 
 from tests.toolset.test_workspaces_session_attribution import (  # noqa: F401
-    _actor, seeded, session_toolset, sp, workspace_registry,
+    _actor,
+    seeded,
+    session_toolset,
+    workspace_registry,
 )
 
 AGENT = {"kind": "agent", "agent_id": "code-reviewer"}

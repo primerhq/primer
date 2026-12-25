@@ -33,11 +33,7 @@ from primer.session.autonomy import session_is_autonomous
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.agent.test_workspace_executor import _FakeLLM, _model
 from tests.session.graph_turn_paths import TurnLogs
-from tests.session.test_dispatch import (  # noqa: F401
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,  # noqa: F401  (a fixture, used by name)
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease  # noqa: F401
 from tests.session.test_pause_and_resume_tools_take_the_rest_path import (  # noqa: F401
     _Registry,
     _close,

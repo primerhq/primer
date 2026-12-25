@@ -15,13 +15,15 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 from primer.api.registries import ProviderRegistry
 from primer.model.model_profile import ModelProfile
 from primer.model.providers.toolset import ToolsetProviderType
 from tests._support.agent_check_rows import agent_body, profile_row
 from tests.api.conftest import _FakeStorageProvider, app, client  # noqa: F401
+from tests._support.api_rows import python_toolset_body as _py_toolset_body
+from tests._support.api_users import second_user as _second_user
 
 
 @pytest.fixture
@@ -51,31 +53,6 @@ def fake_provider_registry(
         cross_encoder_factory=lambda p: object(),
         toolset_factory=_toolset_factory,
     )
-
-
-_PW = {
-    "alice": "alicepassword",
-    "bob": "bobpassword",
-    "ada": "adapassword",
-}
-
-
-async def _second_user(
-    admin: AsyncClient, app, username: str, role: str = "user"
-) -> tuple[AsyncClient, str]:
-    """Create a user (and log in a client as it) and return (client, user id)."""
-    r = await admin.post(
-        "/v1/admin/users",
-        json={"username": username, "password": _PW[username], "role": role},
-    )
-    assert r.status_code == 201, r.text
-    uid = r.json()["id"]
-    c = AsyncClient(transport=ASGITransport(app=app), base_url="http://t")
-    login = await c.post(
-        "/v1/auth/login", json={"username": username, "password": _PW[username]}
-    )
-    assert login.status_code == 200, login.text
-    return c, uid
 
 
 @pytest.fixture
@@ -159,23 +136,6 @@ async def test_collection_row_and_its_documents_hidden_from_b_until_shared(actor
     await _hidden_then_shared(a, a_uid, b, b_uid, "collections", "kb-a")
     r = await b.get("/v1/collections/kb-a/docs", params={"path": "note"})
     assert r.status_code == 200 and r.json()["body"] == "hello", r.text
-
-
-def _py_toolset_body(row_id: str) -> dict:
-    return {
-        "id": row_id,
-        "provider": "python",
-        "config": {
-            "source": (
-                "@primer_tool()\n"
-                "def greet(name: str) -> str:\n"
-                '    """Greet a person.\n\n    Use when greeting.\n\n'
-                "    Args:\n        name: Who.\n    \"\"\"\n"
-                "    return 'hi ' + name\n"
-            ),
-            "source_version": 1,
-        },
-    }
 
 
 async def _admin_owner_and_toolset(client, app) -> tuple[AsyncClient, str, str]:

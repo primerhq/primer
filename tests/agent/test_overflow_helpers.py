@@ -12,6 +12,7 @@ from primer.agent.prune import ALREADY_RAN_PLACEHOLDERS, PruneSet, prune_prompt,
 from primer.model.chat import Message, TextPart, Tool, ToolCallPart, ToolResultPart
 from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
+from tests._support.off_golden import user_message as _user
 
 SIZE = CompactionStrategy._estimate_tokens  # noqa: SLF001
 
@@ -22,10 +23,6 @@ def _call(i: int) -> Message:
 
 def _result(i: int, chars: int) -> Message:
     return Message(role="tool", parts=[ToolResultPart(id=f"c{i}", output=chr(97 + i) * chars)])
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 def _outputs(messages) -> list[str]:

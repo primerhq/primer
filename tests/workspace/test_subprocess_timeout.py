@@ -12,22 +12,18 @@ Covers:
 from __future__ import annotations
 
 import os
-import shutil
 from pathlib import Path
 
 import pytest
 
 from primer.model.except_ import SubprocessTimeoutError
 from primer.workspace.local.state import LocalStateRepo
+from tests._support.git_repos import git_available as _git_available
 
 
 # ===========================================================================
 # Helpers
 # ===========================================================================
-
-
-def _git_available() -> bool:
-    return shutil.which("git") is not None
 
 
 pytestmark = pytest.mark.skipif(

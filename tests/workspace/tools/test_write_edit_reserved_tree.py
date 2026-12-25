@@ -18,23 +18,13 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.model.except_ import BadRequestError
 from primer.workspace.local.tools import Edit, EditArgs, Write, WriteArgs
-
-
-async def _was_read_true(path: str) -> bool:
-    return True
-def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(
-        session=SimpleNamespace(
-            was_read=_was_read_true, mark_read=lambda p: None
-        )
-    )
+from tests._support.tool_contexts import read_session_context as _ctx
 
 
 def _fs_case_insensitive() -> bool:

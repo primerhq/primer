@@ -45,6 +45,7 @@ from tests._support.off_golden import (
     CONTEXT_LENGTH, Events, FnLLM, Gate, ScriptedLLM, append_messages, assistant_message, make_executor, open_session,
     run_turn, text_events, user_message,
 )
+from tests._support.message_text import message_text as _text
 
 OVERFLOW = "This model's maximum context length is 100000 tokens, however you requested more"
 POSIX = pytest.mark.skipif(not Path("/usr/bin/env").exists(), reason="needs a POSIX shell for the exec tool")
@@ -61,10 +62,6 @@ async def _leftover_commits_end_before_the_loop_closes():
     async with asyncio.timeout(30):
         while left := asyncio.all_tasks() - {asyncio.current_task()}:
             await asyncio.wait(left)
-
-
-def _text(message) -> str:
-    return "".join(p.text for p in message.parts if isinstance(p, TextPart))
 
 
 def _call(call_id: str, label: str | None = None) -> list:

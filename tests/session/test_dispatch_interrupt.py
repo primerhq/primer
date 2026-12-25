@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import json
 import logging
 from typing import Any
 
@@ -34,14 +33,8 @@ from primer.model.envelope import RELAY_EVERY_TURN_KEY
 from primer.model.workspace_session import SessionMessageKind, SessionStatus, WorkspaceSession
 from primer.observability.turn_log_writer import NoopTurnLogWriter
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import _make_lease, fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
+from tests._support.log_rows import read_records as _records
 
 
 @pytest.fixture(autouse=True)
@@ -133,10 +126,6 @@ async def _request_stop(storage, bus, session_id: str, *, publish: bool = True) 
     await sessions.update(row)
     if publish:
         await bus.publish(f"session:{session_id}:cancel", {})
-
-
-def _records(io: FakeWorkspaceIO, session_id: str) -> list[dict]:
-    return [json.loads(line) for line in io.read_lines(session_id)]
 
 
 async def _run(storage, io, bus, executor, session_id: str, *, timeout: float = 3.0):

@@ -17,9 +17,6 @@ Two pieces are tested together:
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -28,7 +25,7 @@ import pytest
 
 from primer.graph.base import _GraphErrorEvent
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import StreamEvent
 from primer.model.graph import (
     Graph,
@@ -38,7 +35,9 @@ from primer.model.graph import (
 )
 from primer.model.workspace_session import SessionMessageKind
 from primer.session.persistence import _CoalesceState, translate_stream_event
-from primer.workspace.local.state import LocalStateRepo as StateRepo
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
+from tests._support.resolved_models import resolved_model as _model
 
 
 class _FakeLLM:
@@ -50,28 +49,6 @@ class _FakeLLM:
             if False:
                 yield  # pragma: no cover
         return _empty()
-
-
-async def _make_state_repo(tmp_path: Path) -> StateRepo:
-    repo = StateRepo(tmp_path / ".state", workspace_id="ws-test")
-    await repo.initialize()
-    return repo
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-    )
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 def test_translate_graph_error_event_to_error_record() -> None:

@@ -8,13 +8,12 @@ carries ``ended_detail='end_output_invalid'``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from typing import Any, Generic, TypeVar
 
 import pytest
 
 from primer.graph.executor import GraphExecutor
-from primer.model.chat import Message, StreamEvent
+from primer.model.chat import Message
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.graph import (
@@ -37,6 +36,7 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from tests._resume_hook_fakes import drain as _drain
 
 
 _T = TypeVar("_T", bound=Identifiable)
@@ -122,10 +122,6 @@ class _InMemoryStorage(Generic[_T]):
                 p.right, entity
             )
         raise NotImplementedError(f"op {p.op!r} not supported")
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 async def _build_executor(*, graph: Graph):

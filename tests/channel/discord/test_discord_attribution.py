@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from primer.channel.adapter import PromptEnvelope
 from primer.channel.discord.adapter import DiscordChannelAdapter
+from tests._support.channel_rows import make_envelope as _make_envelope
 
 
 class _FakeThread:
@@ -20,20 +20,6 @@ class _FakeThread:
     async def send(self, content: str = "", **kw):
         self.sent.append({"content": content, **kw})
         return SimpleNamespace(id=99)
-
-
-def _make_envelope(kind: str = "ask_user", **extra) -> PromptEnvelope:
-    return PromptEnvelope(
-        kind=kind,
-        workspace_id="ws-1",
-        session_id="sess-1",
-        tool_call_id="tc-1",
-        prompt="Do the thing",
-        response_schema=None,
-        choices=None,
-        timeout_at_iso=None,
-        **extra,
-    )
 
 
 def _adapter(thread: _FakeThread) -> DiscordChannelAdapter:

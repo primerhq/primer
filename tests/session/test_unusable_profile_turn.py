@@ -6,8 +6,6 @@ says why, ``last_turn_error.code`` is ``model_profile_unusable``, and nothing co
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.access.person import Person
@@ -23,12 +21,9 @@ from primer.worker.executor_builders import resolve_llm_and_model
 from tests.conftest import _FakeStorageProvider
 from tests.worker.test_engine_session_resume import _claim_session
 from tests.worker.test_resume_of_a_refused_workspace import SID, _setup
+from tests._support.clock import utc_now as _now
 
 OWNER, PEER = Person("owner", "user"), Person("peer", "user")
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _lease(session_id: str) -> Lease:

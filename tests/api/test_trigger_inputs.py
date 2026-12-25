@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
@@ -20,12 +20,9 @@ from primer.model.principal import Principal
 from primer.model.storage import OffsetPage
 from primer.model.trigger import DelayedTriggerConfig, SessionAppendSubConfig, Subscription, Trigger
 from tests.api._sub_targets import seed_sub_targets
+from tests._support.clock import utc_now as _now
 
 BAD_SLUGS = ["Nightly-Digest", "nightly_digest", "9-lives", "has space", "-leading-dash"]
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _fire_at() -> str:

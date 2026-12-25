@@ -24,6 +24,7 @@ from primer.model.principal import Principal
 from primer.model.provider import SqliteConfig
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_users import as_user as _as
 
 
 class Gadget(Identifiable, Owned):
@@ -107,10 +108,6 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
             yield c
     finally:
         await provider.aclose()
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 async def test_owner_reads_the_access_view(client):

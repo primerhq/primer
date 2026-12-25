@@ -37,13 +37,10 @@ from mcp.client._memory import InMemoryTransport
 from mcp.server.lowlevel import Server
 
 from primer.common.tool_errors import COMMON_TOOL_ERRORS
-from primer.mcp.exposure import ExposureDeps, update_exposure
+from primer.mcp.exposure import update_exposure
 from primer.mcp.server import build_mcp_server, current_actor
 from primer.model.principal import Principal
-
-
-def _deps(storage, registry) -> ExposureDeps:
-    return ExposureDeps(storage_provider=storage, provider_registry=registry)
+from tests._support.tool_contexts import exposure_deps as _deps
 
 
 @asynccontextmanager

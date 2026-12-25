@@ -569,3 +569,20 @@ def pytest_runtest_makereport(
             ),
             encoding="utf-8",
         )
+
+
+@pytest.fixture(scope="module")
+def console_root_url(base_url: str) -> str:
+    """The SPA root, or a clean skip when the server has no build to serve."""
+    url = f"{base_url}/console/"
+    try:
+        with httpx.Client(timeout=10.0) as c:
+            resp = c.get(url)
+    except httpx.HTTPError as exc:
+        pytest.skip(f"server at {base_url} not reachable: {exc}")
+    if resp.status_code != 200:
+        pytest.skip(
+            f"{url} answered {resp.status_code}: the server has no "
+            "console build (run pnpm build inside web/)"
+        )
+    return url.rstrip("/")

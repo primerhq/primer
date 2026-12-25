@@ -50,6 +50,7 @@ from tests._support.runs import (
     wait_terminal,
 )
 from tests._support.smk import smk
+from tests._support.e2e_sessions import dispatched_session_id as _dispatched_session_id
 
 pytestmark = [pytest.mark.asyncio]
 
@@ -111,13 +112,6 @@ async def _create_graph_fresh_sub(
     )
     assert r.status_code in (200, 201), r.text
     return r.json()
-
-
-def _dispatched_session_id(fire_result: dict) -> str | None:
-    for res in fire_result.get("results", []):
-        if res.get("ok") and res.get("artefact_id"):
-            return res["artefact_id"]
-    return None
 
 
 def _graph_state(tmp_path: Path, wid: str, sid: str) -> dict:

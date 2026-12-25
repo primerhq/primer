@@ -16,7 +16,6 @@ from primer.session.timeline import build_turn_timeline_from, parse_sources
 from primer.session.usage import session_usage
 from primer.workspace.segments import session_log_for, set_segment_bytes_default
 from tests._support.session_records import assistant_answers, record_seqs, user_inputs
-from tests.session.test_dispatch import fake_event_bus, fake_storage_provider  # noqa: F401
 from tests.session.test_message_log_order import _ans, _Harness
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git CLI not available on PATH")

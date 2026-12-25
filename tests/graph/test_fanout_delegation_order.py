@@ -53,6 +53,7 @@ from primer.session.timeline import build_turn_timeline
 from primer.worker.frames import AgentResumeContext
 from tests.agent.test_delegated_runs_carry_a_run_id import _text, _world
 from tests.graph.test_fanout_broadcast_e2e import _InMemoryStorage
+from tests._support.fake_bus import SilentBus as _Bus
 T = datetime(2026, 10, 9, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -70,11 +71,6 @@ class _Log:
     async def append(self, rec: SessionMessageRecord) -> int:
         await asyncio.sleep(0)
         return self.add(rec)
-
-
-class _Bus:
-    async def publish(self, key, payload) -> None:
-        return None
 
 
 class _WorkerLLM:

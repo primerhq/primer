@@ -23,7 +23,6 @@ Every test uses more than one key.
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -34,6 +33,7 @@ from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 from tests.claim._platform import platform_adapters
+from tests._support.async_waits import wait_until as _until
 
 KIND = ClaimKind.TRIGGER
 
@@ -51,13 +51,6 @@ def _config() -> WorkerConfig:
         concurrency=8, claim_batch_size=4, heartbeat_interval_seconds=1,
         lease_ttl_seconds=5, poll_interval_seconds=0.1, drain_timeout_seconds=5,
     )
-
-
-async def _until(predicate, message: str, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, message
-        await asyncio.sleep(0.02)
 
 
 class _Cluster:

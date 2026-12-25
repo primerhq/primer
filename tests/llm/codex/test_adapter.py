@@ -40,6 +40,8 @@ from primer.model.except_ import TokenCounterUnavailable
 from primer.model.provider import CodexConfig, Limits, LLMProvider, LLMProviderType
 
 from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
+from tests._support.off_golden import user_message as _user
+from tests._support.process_probes import alive as _alive
 
 PASS_ENV = [
     "FAKE_CODEX_FIXTURE",
@@ -60,14 +62,6 @@ _CATALOG = {
          "tool_mode": "code_mode_only", "base_instructions": "Built-in Codex prompt"},
     ],
 }
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _home(tmp_path: Path) -> Path:
@@ -97,10 +91,6 @@ def _records(record: Path) -> list[dict]:
         for line in record.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 def _dropped_keys(caplog: pytest.LogCaptureFixture, provider_id: str) -> set[str]:

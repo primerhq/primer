@@ -9,8 +9,6 @@ and on an update that sets or changes ``source.refresh_minutes``.
 """
 from __future__ import annotations
 
-import os
-import subprocess
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,30 +27,12 @@ from primer.model.provider import SqliteConfig
 from primer.model.storage import OffsetPage
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.git_repos import git as _git
 
 ALICE = "alice"
 CID = "kb-git"
 MANUAL_CID = "kb-git-manual"
 BADCID = "kb-git-bad"
-
-_GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": os.devnull,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "tester",
-    "GIT_AUTHOR_EMAIL": "t@example.com",
-    "GIT_COMMITTER_NAME": "tester",
-    "GIT_COMMITTER_EMAIL": "t@example.com",
-}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True, capture_output=True, text=True, env=_GIT_ENV,
-    )
-    return proc.stdout.strip()
 
 
 def _make_bare(tmp_path: Path) -> tuple[Path, Path]:

@@ -25,27 +25,11 @@ import re
 from pathlib import Path
 
 import pytest
+from tests._support.dockerfile_lines import logical_lines as _logical_lines
 
 ROOT = Path(__file__).resolve().parents[2]
 
 TINI = ["/usr/bin/tini", "-s", "--"]
-
-
-def _logical_lines(path: Path) -> list[str]:
-    """The Dockerfile's instructions, backslash continuations joined, comments and blank lines dropped."""
-    lines: list[str] = []
-    pending = ""
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        if not pending and (not stripped or stripped.startswith("#")):
-            continue
-        if stripped.startswith("#"):
-            continue                                   # a comment inside a continued instruction
-        pending += (" " if pending else "") + stripped.rstrip("\\").strip()
-        if not stripped.endswith("\\"):
-            lines.append(pending)
-            pending = ""
-    return lines
 
 
 def _entrypoints(path: Path) -> list[list[str]]:

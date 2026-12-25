@@ -11,20 +11,9 @@ registry lookups), so no fake workspace is needed here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-
 import pytest
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
-
-
-@dataclass
-class _Ctx:
-    workspace_id: str
-    session_id: str
+from tests._support.clock import june_instant as _now
+from tests._support.fake_engines import SessionIds as _Ctx
 
 
 async def _seed_session(fake_storage_provider, *, sid: str, wid: str, status):

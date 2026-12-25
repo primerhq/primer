@@ -41,6 +41,10 @@ from tests._support.runs import (
     wait_completed,
 )
 from tests.e2e.test_wiki_w7_t1_lifecycle import isolated_config
+from tests._support.tool_records import (
+    last_tool_result as _last_tool_result,
+    scenario_requests as _scenario_requests,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 RUNBOOK = "runbooks/plan-a-large-task"
@@ -84,22 +88,11 @@ def start_server(root: Path, port: int, template_id: str, log):
     )
 
 
-def _scenario_requests(registry, scenario: str) -> list[dict]:
-    return [req for req in registry.requests if req.get("model") == scenario]
-
-
 def _system_head(req: dict) -> str:
     for m in req.get("messages") or []:
         if m.get("role") == "system":
             return str(m.get("content") or "")
     raise AssertionError(f"no system message in the captured request: {req!r}")
-
-
-def _last_tool_result(req: dict) -> str:
-    for m in reversed(req.get("messages") or []):
-        if m.get("role") == "tool":
-            return str(m.get("content") or "")
-    return ""
 
 
 async def _wait_for_request_with(

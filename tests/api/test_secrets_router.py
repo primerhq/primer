@@ -27,6 +27,7 @@ from primer.model.provider import SqliteConfig
 from primer.model.secret import MASK, Secret, fingerprint_of
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_users import as_user as _as
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 PLAINTEXT = "s3cr3t-value-42"
@@ -70,10 +71,6 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
             yield c
     finally:
         await provider.aclose()
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 def _create(client, name: str, value: str = PLAINTEXT, description: str = "Deploy key", **headers) -> httpx.Response:

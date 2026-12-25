@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import logging
 
-import pytest_asyncio
-
 from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.bootstrap.seed import builtin_toolset_providers
@@ -23,23 +21,10 @@ from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID, regenerate_
 from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.stamp import read_stamp
 from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-from primer.model.provider import SqliteConfig, StorageProviderConfig, StorageProviderType
-from primer.storage.factory import StorageProviderFactory
 from tests.docs._live_toolsets import built_in_providers
 
 _VERSION = "9.0.0"
 _CANVAS_PAGES = "reference/tools/canvas"
-
-
-@pytest_asyncio.fixture
-async def sp(tmp_path):
-    provider = StorageProviderFactory.create(
-        StorageProviderConfig(provider=StorageProviderType.SQLITE, config=SqliteConfig(path=tmp_path / "t.sqlite")),
-    )
-    await provider.initialize()
-    await provider.get_content_store().ensure_schema()
-    yield provider
-    await provider.aclose()
 
 
 def _registry(sp) -> ProviderRegistry:

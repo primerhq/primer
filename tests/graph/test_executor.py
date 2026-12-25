@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import Any, Generic, TypeVar
@@ -53,6 +50,8 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.resolved_models import resolved_model as _model
 
 
 # ===========================================================================
@@ -204,16 +203,6 @@ def _agent(agent_id: str, *, system_prompt: list[str] | None = None) -> Agent:
     )
 
 
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
 async def _build_executor(
     *,
     graph: Graph,
@@ -251,10 +240,6 @@ async def _build_executor(
         router_registry=router_registry,
     )
     return executor, thread, thread_storage, message_storage
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 # ===========================================================================

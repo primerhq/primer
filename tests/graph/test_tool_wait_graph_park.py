@@ -39,18 +39,10 @@ from primer.model.graph import (
     FanOutSpec, Graph, GraphNodeMessage, GraphThread, NodeRuntimeStatus,
     _AgentNodeRef, _BeginNode, _EndNode, _FanOutNode, _StaticEdge,
 )
-from primer.model.model_profile import ModelProfileConfig
 from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
-from primer.model_profile import ResolvedModel
 
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider", model_name="m",
-        context_length=128_000, config=ModelProfileConfig(),
-    )
+from tests._support.resolved_models import resolved_model as _model
 
 
 class _UnusedLLM:

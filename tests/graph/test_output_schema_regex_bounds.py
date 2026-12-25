@@ -8,15 +8,14 @@ thread, its patterns under the ``regex`` engine with one time budget, and a spen
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
 
 import pytest
 
 from primer.graph.base import _map_toolcall_result, _render_end_output, _render_fanin_output
 from primer.model.chat import ToolResultPart
 from primer.model.graph import GraphContext, NodeOutput, _EndNode, _FanInNode
+from tests._support.async_waits import watch_loop_gaps as _watch
 
 HOSTILE_SCHEMA = {"type": "object", "properties": {"s": {"type": "string", "pattern": r"(a|aa)+$"}}}
 HOSTILE_VALUE = "a" * 36 + "!"  # about 5 s under stdlib re; far longer under the regex engine without a bound
@@ -27,30 +26,6 @@ def _ctx(value: str) -> GraphContext:
         initial_input=[], iteration=0,
         nodes={"x": NodeOutput(text=value, parsed={"s": value}, history=[], iteration=0)},
     )
-
-
-async def _watch(body):
-    gaps = [0.0]
-    state = {"stop": False}
-
-    async def ticker() -> None:
-        last = time.perf_counter()
-        while not state["stop"]:
-            await asyncio.sleep(0.005)
-            now = time.perf_counter()
-            gaps.append(now - last)
-            last = now
-
-    task = asyncio.create_task(ticker())
-    await asyncio.sleep(0.02)
-    started = time.perf_counter()
-    try:
-        result = await body()
-    finally:
-        elapsed = time.perf_counter() - started
-        state["stop"] = True
-        await task
-    return max(gaps), result, elapsed
 
 
 def _end() -> _EndNode:

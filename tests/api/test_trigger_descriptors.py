@@ -24,12 +24,9 @@ from primer.toolset.events_wait import _WaitForEventArgs, make_wait_for_event_ha
 from primer.toolset.trigger import TOOL_FIRE_NOW, TOOL_LIST, TOOL_SUBSCRIBE, TOOL_SUBSCRIBE_CHANNEL
 from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from tests._support.caller import ADMIN_CALLER
+from tests._support.clock import utc_now as _now
 
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _tool(toolset, tool_id: str):

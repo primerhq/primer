@@ -24,6 +24,7 @@ from primer.model.yield_ import Yielded, YieldToWorker
 from tests.graph.test_workspace_executor import _make_state_repo
 from primer.model_profile import ResolvedModel
 from primer.model.model_profile import ModelProfileConfig
+from tests._support.async_waits import run_until_yield as _drain_until_yield
 
 
 def _agent():
@@ -79,15 +80,6 @@ async def _build(tmp_path, llm, gsid):
         graph=_graph(), agent_resolver=agent_resolver,
         llm_resolver=llm_resolver,  # type: ignore[arg-type]
         state_repo=repo, graph_session_id=gsid)
-
-
-async def _drain_until_yield(it):
-    try:
-        async for _ev in it:
-            pass
-    except YieldToWorker as exc:
-        return exc
-    return None
 
 
 @pytest.mark.asyncio

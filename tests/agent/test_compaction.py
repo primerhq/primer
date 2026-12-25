@@ -30,19 +30,12 @@ from primer.model.chat import (
     ToolResultPart,
 )
 from primer.model.except_ import ServerError
+from tests._support.off_golden import assistant_message as _a, user_message as _u
 
 
 # ===========================================================================
 # Helpers + fakes
 # ===========================================================================
-
-
-def _u(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
-
-
-def _a(text: str) -> Message:
-    return Message(role="assistant", parts=[TextPart(text=text)])
 
 
 def _t(call_id: str, output: str, *, error: bool = False) -> Message:

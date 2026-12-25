@@ -13,7 +13,6 @@ silently get the empty default.
 from __future__ import annotations
 
 import ast
-import json
 from pathlib import Path
 
 import pytest
@@ -22,21 +21,12 @@ import primer.toolset
 from primer.model.agent import Agent
 from primer.model.graph import Graph
 from primer.toolset.crud import build_crud_toolset
-from tests._support.caller import ADMIN_CALLER
+from tests._support.tool_contexts import call_tool as _call
 
 KINDS = {
     "agent": (Agent, {"id": "agent-m", "description": "managed", "model": {"profile_id": "prov--model"}}),
     "graph": (Graph, {"id": "graph-m", "description": "managed"}),
 }
-
-
-async def _call(toolset, name: str, **args):
-    result = await toolset.call(tool_name=name, arguments=args, ctx=ADMIN_CALLER)
-    try:
-        body = json.loads(result.output)
-    except ValueError:
-        body = result.output
-    return result.is_error, body
 
 
 @pytest.mark.parametrize("kind", sorted(KINDS))

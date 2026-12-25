@@ -13,6 +13,7 @@ import socket
 from pathlib import Path
 
 from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
+from tests._support.api_rows import register_llm_provider as _register
 
 
 def _draft(fake_codex: str, codex_home: str) -> dict:
@@ -79,14 +80,6 @@ async def test_discovery_invalid_config_is_400(client, tmp_path: Path):
     )
     assert r.status_code == 400
     assert "Draft provider failed validation" in r.json()["detail"]
-
-
-async def _register(client, provider_id: str, provider: str, config: dict) -> None:
-    r = await client.post(
-        "/v1/llm_providers",
-        json={"id": provider_id, "provider": provider, "config": config, "limits": {"max_concurrency": 1}},
-    )
-    assert r.status_code in (200, 201), r.text
 
 
 async def test_runtime_status_route_never_returns_email(client, fake_codex, tmp_path: Path):

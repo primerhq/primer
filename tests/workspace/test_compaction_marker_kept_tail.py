@@ -11,10 +11,7 @@ as written at the marker's seq.
 import json
 
 from primer.workspace.session import reconstruct_compacted_history
-
-
-def _msg(role, text):
-    return json.dumps({"role": role, "parts": [{"type": "text", "text": text}]})
+from tests._support.log_rows import message_line as _msg
 
 
 def _rec(seq, kind, **payload):

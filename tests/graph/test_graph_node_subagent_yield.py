@@ -36,6 +36,7 @@ from primer.model.yield_ import Yielded, YieldToWorker
 from primer.worker.frames import AgentFrame, AgentResumeContext, frames_from_jsonable
 
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._support.async_waits import run_until_yield as _drain_until_yield
 
 
 # ---------------------------------------------------------------------------
@@ -119,15 +120,6 @@ async def _mk_executor(graph, llm):
         llm_resolver=llm_resolver,  # type: ignore[arg-type]
         thread_storage=ts, message_storage=ms,  # type: ignore[arg-type]
         graph_thread_id=thread.id)
-
-
-async def _drain_until_yield(it):
-    try:
-        async for _ev in it:
-            pass
-    except YieldToWorker as exc:
-        return exc
-    return None
 
 
 @pytest.mark.asyncio

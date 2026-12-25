@@ -20,8 +20,6 @@ engine is the required core for this unit lane.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
@@ -34,6 +32,7 @@ from primer.model.workspace_session import (
 )
 
 from tests.conftest import _InMemoryStorage
+from tests._support.clock import utc_now as _now
 
 pytestmark = pytest.mark.asyncio
 
@@ -42,10 +41,6 @@ pytestmark = pytest.mark.asyncio
 # ---------------------------------------------------------------------------
 
 _SID = "sess-park-1"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _make_session(session_id: str) -> WorkspaceSession:

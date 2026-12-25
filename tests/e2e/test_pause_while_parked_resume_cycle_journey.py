@@ -86,34 +86,11 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import os
-
-import asyncpg
 import httpx
 import pytest
 from pydantic_core import to_jsonable_python
 from tests._support.model_profiles import agent_model, seed_llm_provider
-
-
-def _pg_port() -> int:
-    """Host port of the e2e Postgres.
-
-    docker-compose.yml publishes it on ``PRIMER_DB_PORT`` (default 5432);
-    these tests reach past the API to the same database, so they have to
-    agree with it or they fail on any machine where 5432 is taken.
-    """
-    return int(os.environ.get("PRIMER_DB_PORT", "5432"))
-
-
-
-async def _pg() -> asyncpg.Connection:
-    return await asyncpg.connect(
-        host="localhost",
-        port=_pg_port(),
-        user="primer",
-        password="primer",
-        database="primer_e2e",
-    )
+from tests.e2e._postgres import pg_connect as _pg
 
 
 async def _seed_ladder(

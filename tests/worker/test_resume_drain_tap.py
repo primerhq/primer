@@ -14,8 +14,6 @@ at ``finish()``.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.model.chat import ToolCallEnd, ToolCallStart
@@ -26,10 +24,7 @@ from primer.model.workspace_session import (
 )
 from primer.session.persistence import WorkspaceMessageWriter
 from primer.worker.graph_resume import _ResumeDrainTap
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _FakeWorkspaceIO:

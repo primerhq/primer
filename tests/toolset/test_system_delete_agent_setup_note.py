@@ -17,11 +17,7 @@ from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 from primer.model.agent import Agent
 from tests.toolset.test_system import _agent
 from tests.toolset.test_system_crud_guards import _call, world  # noqa: F401  (world is a fixture)
-
-
-async def _description(toolset, tool_id: str) -> str:
-    descriptions = {tool.id: tool.description async for tool in toolset.list_tools()}
-    return descriptions[tool_id]
+from tests._support.tool_contexts import tool_description as _description
 
 
 @pytest.mark.asyncio

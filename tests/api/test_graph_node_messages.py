@@ -13,7 +13,6 @@ optional fan-out instance suffix) is refused before a path is built
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -22,10 +21,7 @@ from pydantic import SecretStr
 
 from primer.model.access import Access
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
+from tests._support.clock import june_instant as _now
 
 
 def _msg(role: str, text: str) -> dict:

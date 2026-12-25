@@ -42,6 +42,7 @@ import pytest
 import pytest_asyncio
 from tests._support.model_profiles import agent_model, seed_llm_provider
 from tests.e2e.conftest import pgvector_ssp_body as _ssp_body
+from tests._support.e2e_bodies import anthropic_provider_body as _llm_body
 
 
 # Bootstrap is synchronous and now genuinely indexes the system
@@ -259,16 +260,6 @@ async def test_t0053_config_delete_deactivates_subsystem(
             await client.delete("/v1/internal_collections/config")
         await client.delete(f"/v1/embedding_providers/{embedder_id}")
         await client.delete(f"/v1/ssp/{ssp_id}")
-
-
-def _llm_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "anthropic",
-        "models": [{"name": "claude-sonnet-4-6", "context_length": 200_000}],
-        "config": {"api_key": "sk-test-placeholder"},
-        "limits": {"max_concurrency": 1},
-    }
 
 
 def _agent_body(entity_id: str, *, provider_id: str, description: str) -> dict:

@@ -24,6 +24,7 @@ from primer.model.workspace_session import (
 )
 from primer.session.abandon import abandon_session_gate
 from tests.conftest import _InMemoryStorage
+from tests._support.fake_workspaces import LineRecordingIO as _IO
 
 
 def _row(**kw):
@@ -57,14 +58,6 @@ class _Sessions(_InMemoryStorage[WorkspaceSession]):
     @row.setter
     def row(self, row):
         self._data[row.id] = row
-
-
-class _IO:
-    def __init__(self):
-        self.lines: list[bytes] = []
-
-    async def append_message_line(self, session_id, line):
-        self.lines.append(line)
 
 
 def _records(io):

@@ -8,7 +8,6 @@ answer. Only sockets made here are used.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import shlex
 import shutil
@@ -28,6 +27,7 @@ from primer.workspace.local.backend import LocalWorkspaceBackend
 from primer.workspace.local.confine import ExecIsolation, build_policy
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
 from tests._support.terminal import run_in_terminal
+from tests._support.tool_contexts import tool_call_context as _ctx
 
 _DARWIN = sys.platform == "darwin"
 mac_only = pytest.mark.skipif(not _DARWIN, reason="the shared temp folder stays visible on macOS only")
@@ -88,19 +88,6 @@ def _template(*, privileged: bool = False) -> WorkspaceTemplate:
         description="socket probe",
         provider_id="local-1",
         backend=LocalTemplateConfig(privileged=privileged),
-    )
-
-
-def _ctx():
-    from primer.workspace.tool import ToolCallContext
-
-    return ToolCallContext.model_construct(
-        workspace_id="ws-1",
-        session_id="s-1",
-        agent_id="a-1",
-        call_id="c-1",
-        abort=asyncio.Event(),
-        session=None,
     )
 
 

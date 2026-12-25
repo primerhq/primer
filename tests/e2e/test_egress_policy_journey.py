@@ -29,21 +29,14 @@ from tests._support.runs import (
     start_agent_session,
     wait_terminal,
 )
+from tests._support.tool_records import (
+    last_tool_result as _last_tool_result,
+    scenario_requests as _scenario_requests,
+)
 
 pytestmark = pytest.mark.asyncio
 
 _REFUSED_MARK = "resolves to a private address"
-
-
-def _scenario_requests(registry, scenario: str) -> list[dict]:
-    return [req for req in registry.requests if req.get("model") == scenario]
-
-
-def _last_tool_result(req: dict) -> str:
-    for m in reversed(req.get("messages") or []):
-        if m.get("role") == "tool":
-            return str(m.get("content") or "")
-    return ""
 
 
 async def _turn_tool_result(registry, scenario: str, predicate, timeout_s: float) -> str:

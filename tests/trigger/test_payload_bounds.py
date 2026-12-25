@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
 
 import pytest
 
@@ -14,6 +13,7 @@ from primer.trigger import dispatch as dispatch_mod
 from primer.trigger.dispatch import fire_trigger
 from primer.trigger.payload import PayloadTemplateError, render_payload
 from primer.trigger.subscribers import DispatchDeps
+from tests._support.clock import utc_now as _now
 
 
 # --- characterization: renders and errors are what they were ---
@@ -73,10 +73,6 @@ def test_a_long_render_is_stopped_at_the_time_limit(monkeypatch) -> None:
     with pytest.raises(PayloadTemplateError, match="time limit"):
         render_payload("{% for a in range(4000) %}{% for b in range(4000) %}{% endfor %}{% endfor %}", {})
     assert time.monotonic() - started < 2.0
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _fire_one(storage, claim_engine, scheduler, template: str):

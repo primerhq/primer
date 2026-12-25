@@ -27,24 +27,17 @@ import time
 
 import httpx
 import pytest
-from tests._support.model_profiles import agent_model, seed_llm_provider
+from tests._support.model_profiles import agent_model
+from tests._support.e2e_bodies import (
+    seed_ollama_provider as _seed_llm_provider,
+    seed_workspace as _seed_workspace,
+)
+from tests._support.e2e_sessions import delete_urls as _cleanup
 
 
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-
-
-async def _seed_llm_provider(client: httpx.AsyncClient, pid: str) -> None:
-    r = await seed_llm_provider(client, {
-            "id": pid,
-            "provider": "ollama",
-            "config": {"url": "http://127.0.0.1:9999"},
-            "models": [{"name": "fake-model", "context_length": 4096}],
-            "limits": {"max_concurrency": 1},
-        },
-    )
-    assert r.status_code == 201, f"seed LLM failed: {r.text}"
 
 
 async def _seed_agent(
@@ -61,41 +54,6 @@ async def _seed_agent(
         },
     )
     assert r.status_code == 201, f"seed agent failed: {r.text}"
-
-
-async def _seed_workspace(
-    client: httpx.AsyncClient, wp_id: str, tpl_id: str, tmp_path,
-) -> str:
-    r = await client.post(
-        "/v1/workspace_providers",
-        json={
-            "id": wp_id,
-            "provider": "local",
-            "config": {"kind": "local", "root_path": str(tmp_path)},
-        },
-    )
-    assert r.status_code == 201, f"seed wp provider failed: {r.text}"
-    r = await client.post(
-        "/v1/workspace_templates",
-        json={
-            "id": tpl_id,
-            "description": "tpl",
-            "provider_id": wp_id,
-            "backend": {"kind": "local"},
-        },
-    )
-    assert r.status_code == 201, f"seed tpl failed: {r.text}"
-    r = await client.post("/v1/workspaces", json={"template_id": tpl_id})
-    assert r.status_code == 201, f"seed ws failed: {r.text}"
-    return r.json()["id"]
-
-
-async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
-    for url in urls:
-        try:
-            await client.delete(url)
-        except Exception:  # noqa: BLE001
-            pass
 
 
 # ===========================================================================

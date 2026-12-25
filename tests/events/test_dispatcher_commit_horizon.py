@@ -13,14 +13,7 @@ from primer.events.dispatcher import HOLE_GRACE_SECONDS, EventDispatcher
 from primer.events.memory_store import InMemoryEventStore
 from primer.model.event import Event, EventSubscription, LogSink
 from tests.conftest import _FakeStorageProvider
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from tests._support.clock import SteppedClock as _Clock
 
 
 class _HorizonStore(InMemoryEventStore):

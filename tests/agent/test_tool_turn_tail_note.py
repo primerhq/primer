@@ -18,19 +18,12 @@ import pytest
 
 from primer.agent.loop import TOOL_TURN_TAIL_NOTE, run_agent_turn
 from primer.model.agent import Agent, AgentModel
-from primer.model.chat import (
-    Done,
-    Message,
-    ReasoningDelta,
-    StreamEvent,
-    TextDelta,
-    TextPart,
-    ToolCallEnd,
-    ToolCallStart,
-    ToolResultPart,
+from primer.model.chat import Done, Message, StreamEvent, TextDelta, TextPart, ToolResultPart
+from tests._support.fake_llms import (
+    reasoning_only_turn as _reasoning_only,
+    tool_round as _tool_round,
 )
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
+from tests._support.resolved_models import small_window_model as _model
 
 
 def _agent(max_tool_turns: int | None, retries: int = 0) -> Agent:
@@ -39,13 +32,6 @@ def _agent(max_tool_turns: int | None, retries: int = 0) -> Agent:
     return Agent(
         id="ag", description="x", model=AgentModel(profile_id="p--m"),
         max_tool_turns=max_tool_turns, reasoning_only_retries=retries,
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider",
-        model_name="m", context_length=4096, config=ModelProfileConfig(),
     )
 
 
@@ -59,14 +45,6 @@ class _OneToolManager:
 
     async def execute(self, call, *, principal=None):
         return ToolResultPart(id=call.id, output="ok", error=False)
-
-
-def _tool_round(n: int) -> list[StreamEvent]:
-    return [
-        ToolCallStart(id=f"tc{n}", name="loop_tool", index=0),
-        ToolCallEnd(id=f"tc{n}", arguments={}, index=0),
-        Done(stop_reason="tool_use", raw_reason="tool_use"),
-    ]
 
 
 def _answer_round() -> list[StreamEvent]:
@@ -170,13 +148,6 @@ async def test_no_note_when_the_turn_ends_before_the_note_round() -> None:
     assert llm.calls == 2
     assert any(isinstance(ev, Done) and ev.stop_reason == "stop" for ev in events)
     assert all(TOOL_TURN_TAIL_NOTE not in _texts(p) for p in llm.prompts)
-
-
-def _reasoning_only() -> list[StreamEvent]:
-    return [
-        ReasoningDelta(text="let me think about it", index=0),
-        Done(stop_reason="stop", raw_reason="stop"),
-    ]
 
 
 @pytest.mark.asyncio

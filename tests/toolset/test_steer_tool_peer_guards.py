@@ -26,6 +26,7 @@ from primer.session.peer_messages import PEER_MESSAGE_MAX_CHARS, PEER_RATE_LIMIT
 from primer.session.pending_messages import _MAX_PENDING_PER_SESSION, store_pending_steer
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
+from tests._support.peer_rows import peer_messages as _ledger
 
 T0 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
 INSTRUCTION = "Focus on the failing test first."
@@ -77,10 +78,6 @@ async def _events(world, prefix: str):
 
 async def _pending(world) -> list[PendingSessionMessage]:
     return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=200))).items)
-
-
-async def _ledger(world) -> list[PeerMessage]:
-    return list((await world.sp.get_storage(PeerMessage).find(None, OffsetPage(offset=0, length=200))).items)
 
 
 def _kinds(world, session_id: str, *, workspace_id: str = "ws-1") -> list[str]:

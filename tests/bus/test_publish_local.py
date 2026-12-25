@@ -13,6 +13,7 @@ import pytest
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.postgres import YIELD_EVENTS_CHANNEL, PostgresEventBus
 from primer.int.event_bus import EventBus
+from tests._support.fake_storage import PoolHolder as _Storage
 
 pytestmark = pytest.mark.asyncio
 
@@ -92,11 +93,6 @@ class _CountingPool(_Pool):
                 return False
 
         return _Both()
-
-
-class _Storage:
-    def __init__(self, pool) -> None:
-        self.pool = pool
 
 
 async def test_postgres_publish_local_reaches_local_subscribers_once_and_sends_no_notify():

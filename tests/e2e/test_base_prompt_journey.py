@@ -41,14 +41,11 @@ from tests._support.runs import (
     wait_completed,
 )
 from tests._support.yield_journeys import wait_for_resume
+from tests._support.tool_records import scenario_requests as _scenario_requests
 
 BASE = "ALWAYS: answer the token question with the token TOKEN-42."
 TOKEN = "TOKEN-42"
 QUESTION = "what is the token?"
-
-
-def _scenario_requests(registry, scenario: str) -> list[dict]:
-    return [req for req in registry.requests if req.get("model") == scenario]
 
 
 def _system_head(req: dict) -> str:

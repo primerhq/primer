@@ -14,14 +14,10 @@ import asyncio
 import json
 from datetime import datetime, timezone
 
-from primer.model.chat import TextPart
 from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
 from primer.session.persistence import WorkspaceMessageWriter, WorkspaceWriteTimeout
 from tests._support.off_golden import FnLLM, assistant_message, make_executor, open_session, text_events
-
-
-def _text(message) -> str:
-    return "".join(p.text for p in message.parts if isinstance(p, TextPart))
+from tests._support.message_text import message_text as _text
 
 
 def _lines(workspace, session) -> list[dict]:

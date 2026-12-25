@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 
 import pytest
 
@@ -20,10 +19,7 @@ from primer.observability.turn_log_writer import (
     WorkspaceTurnLogWriter,
     to_problem_details,
 )
-
-
-def _now() -> datetime:
-    return datetime(2026, 6, 5, 10, 0, 0, tzinfo=timezone.utc)
+from tests._support.clock import june_instant as _now
 
 
 class TestNoop:

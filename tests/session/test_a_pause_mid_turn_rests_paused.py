@@ -30,7 +30,7 @@ from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.dispatch import run_one_session_turn
 from primer.session.steer_delivery import DELIVERED_QUEUED, DELIVERED_WOKEN, deliver_steer
 from tests.agent.test_workspace_executor import _FakeLLM
-from tests.session.test_dispatch import _make_lease, fake_event_bus  # noqa: F401  (a fixture, used by name)
+from tests.session.test_dispatch import _make_lease  # noqa: F401  (a fixture, used by name)
 from tests.session.test_pause_and_resume_tools_take_the_rest_path import (  # noqa: F401
     OK,
     OWNER_TOKEN,

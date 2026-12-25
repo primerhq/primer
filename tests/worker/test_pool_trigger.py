@@ -14,7 +14,7 @@ fake out 64 cron ticks via the engine.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
@@ -34,15 +34,13 @@ from primer.model.trigger import (
 )
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
+from tests._support.clock import utc_now as _now
 
 
 
 # A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
 # access-control P3 Task 4), so these tests keep testing what they test rather than ownership.
 _PLATFORM = PrincipalRef.system()
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 async def _seed_agent(storage_provider) -> Agent:

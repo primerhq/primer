@@ -47,11 +47,8 @@ from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.workspaces import build_workspaces_toolset
 from primer.workspace.factory import WorkspaceBackendFactory
 from tests.agent.test_workspace_executor import _agent, _build_session, _FakeLLM, _model, _template
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease  # noqa: F401  (fixtures are used by name)
+from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the workspace state repo needs git")
 
@@ -63,17 +60,6 @@ OWNER_USER = "u-owner"
 OWNER_TOKEN = Principal(type="user", id=OWNER_USER, display=OWNER_USER, role="user", source="local", user_id=OWNER_USER)
 #: The request the REST handlers are called with: the workspace's owner, who holds the full the routes ask on it (P2 Task 3).
 REQ = SimpleNamespace(state=SimpleNamespace(actor=OWNER_TOKEN))
-
-
-class _Registry:
-    def __init__(self, workspace) -> None:
-        self._workspace = workspace
-
-    async def get_workspace(self, workspace_id):
-        return self._workspace
-
-    async def get_workspace_row(self, workspace_id):
-        return None
 
 
 class _Scheduler:

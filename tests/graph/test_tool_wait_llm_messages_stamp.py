@@ -32,22 +32,14 @@ from primer.model.graph import (
     Graph, GraphNodeMessage, GraphThread,
     _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge,
 )
-from primer.model.model_profile import ModelProfileConfig
 from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
-from primer.model_profile import ResolvedModel
 
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._support.resolved_models import resolved_model as _model
 
 
 def _agent() -> Agent:
     return Agent(id="x", description="x", model=AgentModel(profile_id="p--m"))
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile", provider_id="test-provider", model_name="m",
-        context_length=128_000, config=ModelProfileConfig(),
-    )
 
 
 def _graph() -> Graph:

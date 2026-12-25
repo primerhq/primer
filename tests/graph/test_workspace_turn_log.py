@@ -4,9 +4,6 @@ turn-log events to the right files in .state/graphs/<gsid>/...
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,7 +12,6 @@ from typing import Any
 import pytest
 
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
-from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
     Done,
     Message,
@@ -31,36 +27,9 @@ from primer.model.graph import (
 )
 from primer.model.turn_log import TurnLogKind
 from primer.workspace.local.state import LocalStateRepo as StateRepo
-
-
-class _FakeLLM:
-    def __init__(self, *, scripts: list[list[StreamEvent]]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, *, model, messages, **kwargs):
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._impl(self._scripts[idx])
-
-    async def _impl(self, events):
-        for ev in events:
-            yield ev
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
+from tests._support.fake_llms import ScriptedTurnsLLM as _FakeLLM
+from tests._support.graph_builders import graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 async def _make_repo(tmp_path: Path) -> StateRepo:

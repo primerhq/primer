@@ -23,15 +23,12 @@ from primer.session.terminals import is_session_terminal
 from primer.session.timeline import _turn_status, closes_turn
 from primer.session.turns import count_turn_state, has_open_turn
 from tests.ui_e2e._delegation_seed import PARENT_FINAL, CHILD_AFTER, build
+from tests._support.log_rows import record_lines as _lines
 
 
 @pytest.fixture(scope="module")
 def seeded() -> list[dict]:
     return build().records
-
-
-def _lines(records: list[dict]) -> list[str]:
-    return [json.dumps(r) for r in records]
 
 
 def _kinds(records: list[dict]) -> list[tuple[int, str]]:

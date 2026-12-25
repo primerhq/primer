@@ -8,7 +8,6 @@ it says. Everything is made here, in throwaway folders.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import shlex
 import shutil
@@ -26,6 +25,7 @@ from primer.workspace.local.confine import ExecIsolation, build_policy
 from primer.workspace.local.pty_host import LocalPtySession
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
 from primer.workspace.local.workspace import LocalWorkspace
+from tests._support.tool_contexts import tool_call_context as _ctx
 
 _MARK = "made-up-marker-5f0c"
 
@@ -37,14 +37,6 @@ def _template(*, privileged: bool = False, state_path: str = ".state", init: lis
         backend=LocalTemplateConfig(privileged=privileged),
         state_path=state_path,
         init_commands=init or [],
-    )
-
-
-def _ctx():
-    from primer.workspace.tool import ToolCallContext
-
-    return ToolCallContext.model_construct(
-        workspace_id="ws-1", session_id="s-1", agent_id="a-1", call_id="c-1", abort=asyncio.Event(), session=None,
     )
 
 

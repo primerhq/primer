@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from tests.api.test_workspace_files_studio import _setup, app, client, pr, sp, wsr  # noqa: F401 - the fixtures of the file-IO tests
+from tests.api.test_workspace_files_studio import _setup, app, client, sp, wsr  # noqa: F401 - the fixtures of the file-IO tests
 
 pytestmark = pytest.mark.asyncio
 

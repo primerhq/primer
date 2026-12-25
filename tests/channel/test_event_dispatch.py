@@ -36,14 +36,7 @@ from primer.model.provider import SqliteConfig
 from primer.model.trigger import ChannelTriggerConfig, Trigger
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.trigger.subscribers import DispatchDeps
-
-
-class _RecordingBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
+from tests._support.fake_bus import RecordingBus as _RecordingBus
 
 
 class _FireSpy:

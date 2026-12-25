@@ -14,24 +14,14 @@ completed:
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
-from collections.abc import AsyncIterator
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 import pytest
 
 from primer.graph.base import _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
 from primer.graph.router import RouterRegistry
-from primer.model.agent import Agent, AgentModel
-from primer.model.chat import (
-    Done,
-    Message,
-    StreamEvent,
-    TextDelta,
-)
+from primer.model.agent import Agent
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.graph import (
@@ -56,6 +46,10 @@ from primer.model.storage import (
     Predicate,
     Value,
 )
+from tests._support.async_waits import drain as _drain
+from tests._support.fake_llms import FailingFakeLLM as _FailingFakeLLM
+from tests._support.graph_builders import unprompted_graph_agent as _agent
+from tests._support.resolved_models import resolved_model as _model
 
 
 _T = TypeVar("_T", bound=Identifiable)
@@ -149,68 +143,6 @@ class _InMemoryStorage(Generic[_T]):
         raise NotImplementedError(f"op {p.op!r} not supported")
 
 
-class _FailingFakeLLM:
-    """LLM stub that raises for the worker whose rendered prompt contains the
-    configured failure marker; all other workers echo their input text."""
-
-    def __init__(self, fail_marker: str) -> None:
-        self._fail_marker = fail_marker
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        **kwargs: Any,
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        last_user = next(
-            (m for m in reversed(messages) if m.role == "user"),
-            None,
-        )
-        text = ""
-        if last_user is not None:
-            for p in last_user.parts:
-                if getattr(p, "type", None) == "text":
-                    text = p.text  # type: ignore[union-attr]
-                    break
-        if self._fail_marker in text:
-            return self._stream_fail(text)
-        return self._stream_ok(text)
-
-    async def _stream_ok(self, text: str) -> AsyncIterator[StreamEvent]:
-        yield TextDelta(text=text, index=0)
-        yield Done(stop_reason="stop", raw_reason="stop")
-
-    async def _stream_fail(self, text: str) -> AsyncIterator[StreamEvent]:
-        if False:
-            yield  # pragma: no cover
-        raise RuntimeError(f"simulated worker failure for prompt={text!r}")
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-        system_prompt=[],
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="test-profile",
-        provider_id="test-provider",
-        model_name="m",
-        context_length=128_000,
-        config=ModelProfileConfig(),
-    )
-
-
 async def _build_executor(*, graph: Graph, llm: _FailingFakeLLM):
     async def agent_resolver(agent_id: str) -> Agent:
         return _agent(agent_id)
@@ -237,10 +169,6 @@ async def _build_executor(*, graph: Graph, llm: _FailingFakeLLM):
         router_registry=RouterRegistry(),
     )
     return executor, thread, thread_storage
-
-
-async def _drain(it):
-    return [ev async for ev in it]
 
 
 @pytest.mark.asyncio

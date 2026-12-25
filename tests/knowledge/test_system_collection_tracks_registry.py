@@ -2,34 +2,13 @@
 from __future__ import annotations
 
 import pytest
-import pytest_asyncio
 
 from primer.knowledge.system_collection import (
     SYSTEM_COLLECTION_ID,
     regenerate_system_collection,
 )
 from primer.knowledge.tree import DocumentTreeService
-from primer.model.provider import (
-    SqliteConfig,
-    StorageProviderConfig,
-    StorageProviderType,
-)
-from primer.storage.factory import StorageProviderFactory
 from primer.toolset.crud import build_crud_toolset
-
-
-@pytest_asyncio.fixture
-async def sp(tmp_path):
-    provider = StorageProviderFactory.create(
-        StorageProviderConfig(
-            provider=StorageProviderType.SQLITE,
-            config=SqliteConfig(path=tmp_path / "t.sqlite"),
-        )
-    )
-    await provider.initialize()
-    await provider.get_content_store().ensure_schema()
-    yield provider
-    await provider.aclose()
 
 
 @pytest.fixture

@@ -10,8 +10,6 @@ repository plays the remote.
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,7 +17,6 @@ import pytest
 from pydantic import SecretStr
 
 from primer.api.registries import ProviderRegistry
-from primer.int.secret_provider import SecretProvider
 from primer.knowledge.git_source import get_sync_lock
 from primer.model.access import Access
 from primer.model.collection import Collection, CollectionSource
@@ -28,28 +25,11 @@ from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.system import build_system_toolset
 from tests._support.caller import AsCaller
+from tests._support.fake_secrets import MappedSecrets as _FakeSecrets
+from tests._support.git_repos import git as _git
 
 TOKEN = "ghp_supersecret123"
 CID = "kb-git"
-
-_GIT_ENV = {
-    "PATH": os.environ["PATH"],
-    "HOME": os.devnull,
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_SYSTEM": os.devnull,
-    "GIT_AUTHOR_NAME": "tester",
-    "GIT_AUTHOR_EMAIL": "t@example.com",
-    "GIT_COMMITTER_NAME": "tester",
-    "GIT_COMMITTER_EMAIL": "t@example.com",
-}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True, capture_output=True, text=True, env=_GIT_ENV,
-    )
-    return proc.stdout.strip()
 
 
 def _make_bare(tmp_path: Path) -> tuple[Path, Path]:
@@ -65,20 +45,6 @@ def _make_bare(tmp_path: Path) -> tuple[Path, Path]:
     _git(work, "remote", "add", "origin", str(bare))
     _git(work, "push", "-q", "origin", "main")
     return work, bare
-
-
-class _FakeSecrets(SecretProvider):
-    def __init__(self, secrets: dict[str, SecretStr]) -> None:
-        self._secrets = secrets
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str) -> SecretStr | None:
-        return self._secrets.get(name)
 
 
 class _World:

@@ -6,7 +6,6 @@ control in a privileged (unsandboxed) workspace with the same env.
 
 from __future__ import annotations
 
-import asyncio
 import shutil
 import sys
 import tempfile
@@ -22,17 +21,10 @@ from primer.workspace.local.confine import ExecIsolation, build_policy
 from primer.workspace.local.pty_host import LocalPtySession
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
 from primer.workspace.local.workspace import LocalWorkspace
+from tests._support.tool_contexts import tool_call_context as _ctx
 
 #: A template env that looks in the workspace for programs first.
 _LOOKS_IN_THE_WORKSPACE = {"PATH": "bin:/usr/bin:/bin"}
-
-
-def _ctx():
-    from primer.workspace.tool import ToolCallContext
-
-    return ToolCallContext.model_construct(
-        workspace_id="ws-1", session_id="s-1", agent_id="a-1", call_id="c-1", abort=asyncio.Event(), session=None,
-    )
 
 
 async def _run(ws: LocalWorkspace, command: str) -> tuple[int, str]:

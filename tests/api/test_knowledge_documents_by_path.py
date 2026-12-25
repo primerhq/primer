@@ -33,6 +33,7 @@ from primer.model.provider import (
     StorageProviderType,
 )
 from primer.storage.factory import StorageProviderFactory
+from tests._support.api_rows import documents_url as _docs_url
 
 
 _SSP_BODY = {
@@ -117,10 +118,6 @@ async def system_collection_id(provider) -> str:
         Collection(id="sys-1", description="system test collection", system=True),
     )
     return "sys-1"
-
-
-def _docs_url(cid: str) -> str:
-    return f"/v1/collections/{cid}/documents"
 
 
 @pytest.mark.asyncio

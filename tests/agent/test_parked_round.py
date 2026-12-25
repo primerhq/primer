@@ -49,6 +49,7 @@ from primer.model.yield_ import Yielded, YieldToWorker
 from primer.model_profile import ResolvedModel
 from tests.agent.test_inner_dispatch import USER, _Recorder, _Session, _Yielding
 from tests.agent.test_tool_manager_approval_gate import _PoliciesOnlyResolver
+from tests._support.tool_contexts import ran_call_ids as _ran
 
 GATED = "rec__user_x"
 SECOND_GATE = "rec__user_y"
@@ -113,10 +114,6 @@ def _round(gate_at: int) -> list[ToolCallPart]:
     calls = [_call("call-a", "rec__user_a"), _call("call-b", "rec__user_b")]
     calls.insert(gate_at, _call("call-g", GATED))
     return calls
-
-
-def _ran(rec: _Recorder) -> list[str]:
-    return [call[3].tool_call_id for call in rec.calls]
 
 
 def _answer(call_id: str, output: str = "answered") -> ToolResultPart:

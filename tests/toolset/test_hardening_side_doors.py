@@ -42,7 +42,8 @@ from primer.toolset._system_crud import (
 from primer.toolset.oauth.service import ToolsetAuthStatus
 from primer.toolset.system import build_system_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
-from tests.api.test_workspaces import _provider, _template, pr, sp, wsr  # noqa: F401  (fixtures)
+from tests.api.test_workspaces import _provider, _template, sp, wsr  # noqa: F401  (fixtures)
+from tests.api.conftest import pr
 
 TS = "ts-a"
 OWNER = "user-a"

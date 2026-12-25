@@ -26,6 +26,7 @@ from primer.session.yields import durably_mark_session_resumable, flip_sessions_
 from primer.worker.yield_runtime import make_timeout_payload
 from tests.api.test_gate_fence import G2, _approval_session, _graph_two_gate_session
 from tests.conftest import _FakeStorageProvider
+from tests._support.metric_reads import stale_refused_wakes as _refused
 
 PARK_KEY = "__yield_parked_at__"
 KEY = "tool_approval:s:call_0"
@@ -36,10 +37,6 @@ def _fresh_metrics():
     metrics.reset_for_test()
     yield
     metrics.reset_for_test()
-
-
-def _refused() -> float:
-    return metrics.session_wake_stale_refused_total._value.get()
 
 
 def _parked(*, until: timedelta | None, parked_at: datetime | None = None) -> WorkspaceSession:

@@ -13,8 +13,6 @@ lease included.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.api._app_lifespan_phases import sweep_orphaned_tool_call_tasks
@@ -32,12 +30,9 @@ from primer.session.yields import tool_wait_event_key
 from primer.worker.yield_runtime import ToolWaitParkedState
 from tests.claim._platform import platform_adapters
 from tests.conftest import _InMemoryStorage
+from tests._support.clock import utc_now as _now
 
 SESSION_ID = "sess-sweep"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _session(

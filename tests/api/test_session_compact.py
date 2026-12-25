@@ -9,13 +9,10 @@ unless ``PRIMER_RUN_E2E=1``, so these are the ones a plain unit run exercises.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 
 import pytest
-
-
-def _now() -> datetime:
-    return datetime(2026, 8, 16, 10, 0, 0, tzinfo=UTC)
+from tests._support.clock import august_instant as _now
+from tests._support.log_rows import message_line as _msg, record_line as _rec
 
 
 class _FakeWorkspace:
@@ -56,11 +53,6 @@ class _FakeWorkspace:
     async def append_message_line(self, session_id: str, line: bytes) -> None:
         path = f"{self.state_path}/sessions/{session_id}/messages.jsonl"
         self._files[path] = self._files.get(path, b"") + line
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
 
 
 _LOG = "\n".join([
@@ -149,10 +141,6 @@ async def test_unknown_session_is_404(client, app, fake_storage_provider):
 
 AGENT_ID = "ag-journey"
 SYSTEM_PROMPT = "Be exact. " * 400  # 4,000 characters: about 1,000 tokens of fixed part
-
-
-def _msg(role, text):
-    return json.dumps({"role": role, "parts": [{"type": "text", "text": text}]})
 
 
 _JOURNEY_LOG = [

@@ -25,6 +25,7 @@ from primer.model.chat import (
     ToolResultPart,
 )
 from primer.model.except_ import BadRequestError
+from tests._support.off_golden import user_message as _user
 
 
 def _tool(tool_id: str) -> Tool:
@@ -34,10 +35,6 @@ def _tool(tool_id: str) -> Tool:
         toolset_id="test",
         args_schema={"type": "object", "properties": {tool_id: {"type": "string"}}},
     )
-
-
-def _user(text: str) -> Message:
-    return Message(role="user", parts=[TextPart(text=text)])
 
 
 # ---- build_argv ---------------------------------------------------------------

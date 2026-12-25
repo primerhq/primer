@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -38,6 +37,7 @@ from primer.worker import graph_resume_coordinator
 from primer.worker.pool import WorkerPool
 
 from tests.conftest import _FakeStorageProvider
+from tests._support.clock import utc_now as _now
 
 
 # ---------------------------------------------------------------------------
@@ -185,10 +185,6 @@ class DrainTapPool:
 # ---------------------------------------------------------------------------
 # the resume_graph_engine pool
 # ---------------------------------------------------------------------------
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def waiting_graph_session(session_id: str = "gs-1") -> WorkspaceSession:

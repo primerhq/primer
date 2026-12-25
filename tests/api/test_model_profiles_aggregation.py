@@ -23,22 +23,9 @@ mismatch in _assert_provider_exists ship undetected).
 from __future__ import annotations
 
 import pytest
-from pydantic import SecretStr
 
-from primer.model.common import dump_for_storage
-from primer.model.provider import AnthropicConfig, Limits, LLMProvider, LLMProviderType
 from tests._support.model_profiles import profile_body, seed_profile
-
-
-async def _seed_provider(client, provider_id: str) -> None:
-    body = dump_for_storage(LLMProvider(
-        id=provider_id,
-        provider=LLMProviderType.ANTHROPIC,
-        config=AnthropicConfig(api_key=SecretStr("sk-test")),
-        limits=Limits(max_concurrency=4),
-    ))
-    r = await client.post("/v1/llm_providers", json=body)
-    assert r.status_code in (200, 201), r.text
+from tests._support.api_rows import seed_anthropic_provider as _seed_provider
 
 
 def _aggregated_body(profile_id: str, members: list[str], **overrides) -> dict:

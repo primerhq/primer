@@ -5,7 +5,6 @@ separate primer server reaches it over HTTP at the yielded base_url.
 """
 from __future__ import annotations
 
-import socket
 import threading
 import time
 
@@ -13,14 +12,7 @@ import pytest
 import uvicorn
 
 from tests._support.mock_llm import ScriptRegistry, build_app
-
-
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+from tests._support.ports import free_port as _free_port
 
 
 @pytest.fixture(scope="session")

@@ -47,6 +47,7 @@ from primer.model.workspace_session import (
 from primer.model.yield_ import ToolContext, Yielded
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.events_wait import make_wait_for_event_handler
+from tests._support.fake_bus import RecordingBus as _RecordingBus
 
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
 ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
@@ -61,14 +62,6 @@ async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
         yield provider
     finally:
         await provider.aclose()
-
-
-class _RecordingBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, event_key, payload=None):
-        self.published.append((event_key, payload or {}))
 
 
 async def _seed_workspace(sp: SqliteStorageProvider, ws_id: str, *, owners: list[str], grants: dict[str, str] | None = None) -> None:

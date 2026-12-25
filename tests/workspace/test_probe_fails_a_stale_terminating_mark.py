@@ -16,6 +16,7 @@ from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.storage import raw_generation
 from primer.workspace.probe import WorkspaceProbeTask
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
+from tests._support.fake_storage import mock_storage_provider as _storage_provider
 
 
 def _terminating(since: datetime | None) -> Workspace:
@@ -23,16 +24,6 @@ def _terminating(since: datetime | None) -> Workspace:
         id="ws-1", template_id="tpl-1", provider_id="p-1", created_at=datetime.now(timezone.utc), phase="terminating",
         runtime_meta=WorkspaceRuntimeMeta(url="ws://unused", token="unused"), terminating_since=since,
     )
-
-
-def _storage_provider(items: list) -> tuple[MagicMock, MagicMock]:
-    storage = MagicMock()
-    storage.list = AsyncMock(return_value=MagicMock(items=items))
-    storage.find = AsyncMock(return_value=MagicMock(items=[], next_cursor=None))
-    storage.patch_if = AsyncMock(return_value=MagicMock())
-    sp = MagicMock()
-    sp.get_storage = MagicMock(return_value=storage)
-    return sp, storage
 
 
 async def _tick(row: Workspace) -> tuple[MagicMock, MagicMock]:

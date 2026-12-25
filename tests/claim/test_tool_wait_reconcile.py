@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
@@ -17,10 +17,7 @@ from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.yields import tool_wait_event_key
 from tests.conftest import _FakeStorageProvider, _InMemoryStorage
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _Engine:

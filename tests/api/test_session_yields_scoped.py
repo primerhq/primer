@@ -11,20 +11,14 @@ drive the shared ``client``/``app`` fixtures from ``tests/api/conftest.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import pytest
+from tests._support.fake_engines import SessionIds as _Ctx
 
 
 def _now() -> datetime:
     return datetime(2026, 7, 5, 10, 0, 0, tzinfo=timezone.utc)
-
-
-@dataclass
-class _Ctx:
-    workspace_id: str
-    session_id: str
 
 
 async def _seed_session(

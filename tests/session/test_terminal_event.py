@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from primer.bus.in_memory import InMemoryEventBus
-from primer.int.claim import ClaimKind, Lease
 from primer.model.chat import Done
 from primer.model.workspace_session import (
     AgentSessionBinding,
@@ -21,6 +20,7 @@ from primer.model.workspace_session import (
 )
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
+from tests._support.leases import session_lease as _lease
 
 
 class _FakeWorkspaceIO:
@@ -55,14 +55,6 @@ class _ScriptedExecutor:
             if isinstance(ev, Exception):
                 raise ev
             yield ev
-
-
-def _lease(session_id: str) -> Lease:
-    now = datetime.now(UTC)
-    return Lease(
-        kind=ClaimKind.SESSION, entity_id=session_id, claimed_by="worker-1",
-        claimed_at=now, expires_at=now, attempt_count=1, last_error=None,
-    )
 
 
 async def _collect_terminals(bus, session_id, sink):

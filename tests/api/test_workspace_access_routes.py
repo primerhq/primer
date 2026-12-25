@@ -44,14 +44,11 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_users import as_user as _as
 
 ALICE, BOB, CAROL, ADMIN = "alice", "bob", "carol", "admin"
 TPL = "tpl-1"
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 # ===========================================================================

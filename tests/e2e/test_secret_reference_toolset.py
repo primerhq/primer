@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import signal
-import socket
 import subprocess
 import time
 from collections.abc import AsyncIterator
@@ -31,18 +30,11 @@ from tests._support.runs import (
     start_agent_session,
     wait_completed,
 )
+from tests._support.ports import free_port as _free_port
 
 pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "sref-e2e-password-123"
-
-
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 @pytest.fixture

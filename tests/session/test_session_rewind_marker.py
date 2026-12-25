@@ -23,6 +23,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.session.rewind import append_rewind_marker
+from tests._support.fake_workspaces import LineRecordingIO as _IO
 
 
 def _row(**kw):
@@ -35,14 +36,6 @@ def _row(**kw):
     }
     base.update(kw)
     return WorkspaceSession(**base)
-
-
-class _IO:
-    def __init__(self):
-        self.lines: list[bytes] = []
-
-    async def append_message_line(self, session_id, line):
-        self.lines.append(line)
 
 
 class _Sessions:

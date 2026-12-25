@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from primer.channel.adapter import PromptEnvelope, ResponseEnvelope
-from primer.channel.inbox import ChannelInbox
+from primer.channel.adapter import PromptEnvelope
 from primer.channel.telegram.adapter import TelegramChannelAdapter
 from primer.channel.telegram.connection import TELEGRAM_CONNECTIONS
 from primer.channel.telegram.render import compute_tag
@@ -17,13 +16,7 @@ from primer.model.channel import (
     TelegramChannelProviderConfig,
 )
 from tests._support.channel_offline import stub_connection
-
-
-class _CapturingInbox(ChannelInbox):
-    def __init__(self) -> None:
-        self.received: list[ResponseEnvelope] = []
-    async def handle_response(self, env: ResponseEnvelope) -> None:
-        self.received.append(env)
+from tests._support.channel_rows import CapturingInbox as _CapturingInbox
 
 
 class _StubBot:

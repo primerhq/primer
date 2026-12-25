@@ -8,12 +8,9 @@ collects the graph's terminal output (or catches a re-park).
 
 import pytest
 
-from primer.graph.invoke_graph import (
-    GraphInvocationServices,
-    resume_invoke_graph,
-    run_invoke_graph,
-)
+from primer.graph.invoke_graph import resume_invoke_graph, run_invoke_graph
 from primer.model.yield_ import Yielded, YieldToWorker
+from tests._support.graph_builders import subgraph_service as _svc
 
 
 class _ParkingExec:
@@ -31,29 +28,6 @@ class _ParkingExec:
         y.graph_checkpoint = {"snap": "shot"}
         raise y
         yield  # unreachable; makes this an async generator
-
-
-def _svc(build):
-    async def _resolve(gid):
-        # A real Graph without an input_schema: run_invoke_graph reads the
-        # resolved graph's Begin for its input_schema pre-check (review
-        # 2026-11-23, 7.1b), which stays inert without one.
-        from primer.model.graph import Graph, _BeginNode, _EndNode, _StaticEdge
-
-        return Graph(
-            id=gid,
-            description="stub child graph",
-            nodes=[_BeginNode(id="begin"), _EndNode(id="exit")],
-            edges=[_StaticEdge(from_node="begin", to_node="exit")],
-        )
-
-    return GraphInvocationServices(
-        resolve_graph=_resolve,
-        build_child_executor=build,
-        session_id="s",
-        workspace_id="w",
-        graph_session_id="gs",
-    )
 
 
 @pytest.mark.asyncio

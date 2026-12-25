@@ -19,12 +19,12 @@ import pytest
 from primer.agent.inner_dispatch import dispatch_inner_tool
 from primer.mcp.server import current_actor
 from primer.model.principal import Principal, PrincipalRef
-from primer.model.storage import OffsetPage
 from primer.model.workspace_session import AgentSessionBinding, PeerMessage, SessionStatus
 from primer.model.yield_ import ToolContext
 from primer.session.peer_messages import MAX_PEER_HOPS, PEER_RATE_LIMIT, REFUSE_ENDED, REFUSE_NOT_ENDED
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
+from tests._support.peer_rows import peer_messages as _ledger
 
 T0 = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
 INPUT = "call_tool crud__delete_agent operator"
@@ -62,10 +62,6 @@ async def _restart(world, session_id: str, *, workspace_id: str = "ws-1", input:
         provider=toolset, toolset_id=WORKSPACES_TOOLSET_ID, tool_name="restart_workspace_session", arguments=arguments, ctx=ctx,
     )
     return result, json.loads(result.output)
-
-
-async def _ledger(world) -> list[PeerMessage]:
-    return list((await world.sp.get_storage(PeerMessage).find(None, OffsetPage(offset=0, length=200))).items)
 
 
 async def _events(world, prefix: str = "session."):

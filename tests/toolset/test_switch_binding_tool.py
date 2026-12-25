@@ -28,11 +28,6 @@ from primer.toolset.system import build_system_toolset
 
 
 @pytest.fixture
-def sp(fake_storage_provider):
-    return fake_storage_provider
-
-
-@pytest.fixture
 def toolset(fake_storage_provider, fake_provider_registry):
     return build_system_toolset(
         storage_provider=fake_storage_provider,

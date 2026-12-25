@@ -14,9 +14,6 @@ and which :func:`primer.tap.event.record_to_tap_event` maps 1:1 onto
 
 from __future__ import annotations
 
-from primer.model_profile import ResolvedModel
-from primer.model.model_profile import ModelProfileConfig
-
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -27,7 +24,7 @@ import pytest
 from primer.graph.base import _GraphTransitionEvent, _ToolApprovalRejected
 from primer.graph.executor import GraphExecutor
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
-from primer.model.agent import Agent, AgentModel
+from primer.model.agent import Agent
 from primer.model.chat import Done, StreamEvent, TextDelta, ToolResultPart
 from primer.model.graph import (
     Graph,
@@ -47,9 +44,10 @@ from primer.session.persistence import (
     translate_stream_event,
 )
 from primer.tap.event import TapEventClass, record_to_tap_event
-from primer.workspace.local.state import LocalStateRepo as StateRepo
 
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._support.graph_builders import graph_agent as _agent, make_state_repo as _make_state_repo
+from tests._support.resolved_models import resolved_model as _model
 
 
 # ---------------------------------------------------------------------------
@@ -91,24 +89,6 @@ class _FakeWorkspaceIO:
     def lines(self, session_id: str) -> list[str]:
         raw = bytes(self.buffers.get(session_id, b""))
         return [s for s in raw.decode("utf-8").split("\n") if s]
-
-
-def _agent(agent_id: str) -> Agent:
-    return Agent(
-        id=agent_id,
-        description=f"agent {agent_id}",
-        model=AgentModel(profile_id="p--m"),
-    )
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
-
-
-async def _make_state_repo(tmp_path: Path) -> StateRepo:
-    repo = StateRepo(tmp_path / ".state", workspace_id="ws-test")
-    await repo.initialize()
-    return repo
 
 
 async def _build_executor(

@@ -26,7 +26,6 @@ from primer.api.registries.workspace_registry import WorkspaceRegistry, new_work
 from primer.api.routers.providers import toolset_router
 from primer.api.routers.workspaces import template_router
 from primer.common.secret_box import SecretBox
-from primer.int.secret_provider import SecretProvider
 from primer.model.access import Access
 from primer.model.except_ import ConfigError
 from primer.model.model_profile import ModelProfileConfig
@@ -58,6 +57,8 @@ from primer.secret.references import referrer_identity, secret_referrer_after_wr
 from primer.secret.store import StoreSecretProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.system import build_system_toolset
+from tests._support.api_users import as_user as _as
+from tests._support.fake_secrets import RecordingSecretProvider as _FakeSecretProvider
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 VALUE = "planted-dummy-value"
@@ -182,23 +183,6 @@ class TestReferrerIdentity:
 # ===========================================================================
 # The build sites: a reference resolves as the referrer (spec 6)
 # ===========================================================================
-
-
-class _FakeSecretProvider(SecretProvider):
-    def __init__(self, secrets: dict[str, str]) -> None:
-        self._secrets = secrets
-        self.calls: list[tuple[str, object]] = []
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
-        self.calls.append((name, identity))
-        value = self._secrets.get(name)
-        return SecretStr(value) if value is not None else None
 
 
 def _llm_row_with_model(api_key: str, referrer: str | None = None) -> LLMProvider:
@@ -625,10 +609,6 @@ def _sqlite_config(tmp_path: Path):
     from primer.model.provider import SqliteConfig
 
     return SqliteConfig(path=tmp_path / "sref-resolve.sqlite")
-
-
-def _as(uid: str, role: str = "user") -> dict[str, str]:
-    return {"X-Test-User": f"{uid}:{role}"}
 
 
 def _toolset_body(id: str = "ts1", header: str = MINE_REF) -> dict:

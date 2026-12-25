@@ -24,7 +24,7 @@ from primer.session.usage import session_usage
 from tests.session.graph_turn_paths import (
     SID, LegacyWriters, TurnLogs, cancel_parked, failed_then_restarted_without_input, legacy_then_new, open_turn, park, parked_cancelled_then_reopened, records, release, run_graph,
 )
-from tests.session.test_dispatch import fake_event_bus, fake_storage_provider, fake_workspace_io  # noqa: F401  (fixtures)
+from tests.session.test_dispatch import fake_workspace_io  # noqa: F401  (fixtures)
 
 
 def _closed(lines: list[str]) -> list[int | None]:

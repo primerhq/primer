@@ -17,10 +17,9 @@ from primer.agent.tool_manager import ToolExecutionManager
 from primer.events.recorder import EventRecorder
 from primer.model.agent import Agent
 from primer.model.chat import Done, Message, TextDelta, TextPart, Usage
-from primer.model.model_profile import ModelProfileConfig
 from primer.model.provider import SqliteConfig
-from primer.model_profile import ResolvedModel
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.resolved_models import numbered_model as _model
 
 # asyncio_mode = "auto" in pyproject.toml: async tests need no marker.
 
@@ -46,16 +45,6 @@ class _BoomLLM:
             raise RuntimeError("provider fell over")
 
         return _gen()
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="prof-1",
-        provider_id="prov-1",
-        model_name="m-1",
-        context_length=1000,
-        config=ModelProfileConfig(),
-    )
 
 
 @pytest_asyncio.fixture

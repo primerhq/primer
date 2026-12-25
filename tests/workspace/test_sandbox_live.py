@@ -49,6 +49,7 @@ from primer.workspace.local.confine import (
 )
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
 from tests._support.terminal import run_in_terminal
+from tests._support.tool_contexts import tool_call_context as _ctx
 
 
 def _template(*, privileged: bool = False) -> WorkspaceTemplate:
@@ -56,19 +57,6 @@ def _template(*, privileged: bool = False) -> WorkspaceTemplate:
         description="live sandbox template",
         provider_id="local-1",
         backend=LocalTemplateConfig(privileged=privileged),
-    )
-
-
-def _ctx():
-    from primer.workspace.tool import ToolCallContext
-
-    return ToolCallContext.model_construct(
-        workspace_id="ws-1",
-        session_id="s-1",
-        agent_id="a-1",
-        call_id="c-1",
-        abort=asyncio.Event(),
-        session=None,
     )
 
 

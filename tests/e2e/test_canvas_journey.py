@@ -29,6 +29,7 @@ import pytest
 from tests._support.default_workspace import default_workspace_id
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for
+from tests._support.tool_records import canvas_wait_shape as _wait_shape
 
 pytestmark = pytest.mark.asyncio
 
@@ -122,24 +123,6 @@ async def _wait_for_idle(client: httpx.AsyncClient, session_id: str, *, timeout_
             return
         await asyncio.sleep(0.5)
     pytest.fail(f"session {session_id} never went idle")
-
-
-def _wait_shape(items: list[dict]) -> dict | None:
-    """The wait shape from a transcript's ``tool_result`` record, parsed (a detached
-    ``canvas_wait`` answers at once; the result is the record's JSON ``output``)."""
-    for item in items:
-        if item.get("kind") != "tool_result":
-            continue
-        output = (item.get("payload") or {}).get("output")
-        if not isinstance(output, str):
-            continue
-        try:
-            parsed = json.loads(output)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(parsed, dict) and parsed.get("waiting") is True:
-            return parsed
-    return None
 
 
 async def _wait_for_wait_shape(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> dict:

@@ -37,7 +37,6 @@ from tests.api.test_workspace_yields_pending import (  # noqa: F401  (fixtures a
     _make_session,
     app,
     client,
-    pr,
     sp,
     wsr,
 )

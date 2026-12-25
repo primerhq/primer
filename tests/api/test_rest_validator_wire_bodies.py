@@ -16,11 +16,9 @@ import json
 import re
 
 import pytest
-from pydantic import SecretStr
 
-from primer.model.common import dump_for_storage
-from primer.model.provider import AnthropicConfig, Limits, LLMProvider, LLMProviderType
 from tests._support.model_profiles import profile_body, seed_profile
+from tests._support.api_rows import seed_anthropic_provider as _seed_provider
 
 GOLDEN: dict[str, tuple[int, str, str]] = {
     'channel_duplicate': (
@@ -152,15 +150,6 @@ def _check(name: str, response) -> None:
 
 def test_every_case_has_a_golden_body() -> None:
     assert sorted(GOLDEN) == sorted(CASE_NAMES), f"missing: {sorted(set(CASE_NAMES) - set(GOLDEN))}"
-
-
-async def _seed_provider(client, provider_id: str) -> None:
-    body = dump_for_storage(LLMProvider(
-        id=provider_id, provider=LLMProviderType.ANTHROPIC,
-        config=AnthropicConfig(api_key=SecretStr("sk-test")), limits=Limits(max_concurrency=4),
-    ))
-    r = await client.post("/v1/llm_providers", json=body)
-    assert r.status_code in (200, 201), r.text
 
 
 def _policy(policy_id: str, tool_name: str, approval: dict) -> dict:

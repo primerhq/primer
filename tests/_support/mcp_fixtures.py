@@ -12,20 +12,12 @@ would break the marker-based hermetic assertions if it leaked in here.
 from __future__ import annotations
 
 import os
-import socket
 import subprocess
 import time
 
 import httpx
 import pytest
-
-
-def _free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+from tests._support.ports import free_port as _free_port
 
 
 @pytest.fixture

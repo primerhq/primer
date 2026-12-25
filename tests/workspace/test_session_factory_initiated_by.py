@@ -22,14 +22,7 @@ from primer.workspace.session_factory import (
     create_session,
     start_workspace_session,
 )
-
-
-class _FakeScheduler:
-    def __init__(self) -> None:
-        self.enqueued: list[str] = []
-
-    async def enqueue(self, sid: str) -> None:
-        self.enqueued.append(sid)
+from tests._support.fake_engines import RecordingScheduler as _FakeScheduler
 
 
 class _FakeClaimEngine:

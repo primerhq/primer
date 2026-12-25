@@ -15,34 +15,12 @@ from primer.bootstrap.defaults import (
     RESERVED_WORKSPACE_PROVIDERS,
     RESERVED_WORKSPACE_TEMPLATES,
 )
-from primer.int.secret_provider import SecretProvider
 from primer.model.access import Access
 from primer.model.except_ import ConfigError
 from primer.model.workspace import WorkspaceProvider, WorkspaceTemplate
+from tests._support.fake_secrets import DenyingSecretProvider as _FakeSecretProvider
 
 VALUE = "s3cr3t-value-42"
-
-
-class _FakeSecretProvider(SecretProvider):
-    def __init__(
-        self, secrets: dict[str, str], *, denied: frozenset[str] = frozenset()
-    ) -> None:
-        self._secrets = secrets
-        self._denied = denied
-        self.calls: list[tuple[str, object]] = []
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
-        self.calls.append((name, identity))
-        if name in self._denied:
-            return None
-        value = self._secrets.get(name)
-        return SecretStr(value) if value is not None else None
 
 
 class _CapturingBackend:

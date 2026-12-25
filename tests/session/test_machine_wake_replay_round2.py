@@ -27,6 +27,7 @@ from primer.worker.yield_runtime import is_timeout_payload, make_cancelled_paylo
 from tests.conftest import _FakeStorageProvider
 from tests.toolset.test_subscribe_to_channel_event import _seed_channel_trigger
 from tests.trigger.test_parked_session_e2e import _seed_trigger
+from tests._support.metric_reads import stale_refused_wakes as _refused
 
 
 @pytest.fixture(autouse=True)
@@ -34,10 +35,6 @@ def _fresh_metrics():
     metrics.reset_for_test()
     yield
     metrics.reset_for_test()
-
-
-def _refused() -> float:
-    return metrics.session_wake_stale_refused_total._value.get()
 
 
 def _row(

@@ -13,17 +13,7 @@ import httpx
 import pytest
 from tests._support.default_workspace import default_workspace_id
 from tests._support.model_profiles import agent_model, seed_llm_provider
-
-
-def _toolset_body(entity_id: str) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "mcp",
-        "config": {
-            "transport": "stdio",
-            "config": {"command": ["echo"]},
-        },
-    }
+from tests._support.e2e_bodies import toolset_body as _toolset_body
 
 
 def _llm_body(entity_id: str) -> dict:

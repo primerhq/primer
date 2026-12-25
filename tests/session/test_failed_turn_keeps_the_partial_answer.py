@@ -17,7 +17,6 @@ A lost lease is deliberately not one of them: the session may belong to another 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
 import pytest
@@ -28,15 +27,8 @@ from primer.model.workspace_session import SessionMessageKind, SessionStatus, Wo
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.persistence import _CoalesceState, translate_stream_event
 from primer.tap.delta import KIND_REASONING, KIND_TEXT, part_id
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeExecutor,
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-    seeded_session,
-)
+from tests.session.test_dispatch import FakeExecutor, _make_lease, fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
+from tests._support.log_rows import read_records as _records
 
 
 async def _run(seeded_session, io, bus, storage, events):
@@ -45,10 +37,6 @@ async def _run(seeded_session, io, bus, storage, events):
 
     deps = SessionDispatchDeps(storage_provider=storage, workspace_io=io, event_bus=bus, build_executor=build)
     return await run_one_session_turn(_make_lease(seeded_session.id), deps)
-
-
-def _records(io: FakeWorkspaceIO, session_id: str) -> list[dict]:
-    return [json.loads(line) for line in io.read_lines(session_id)]
 
 
 def _shape(records: list[dict]) -> list[str]:

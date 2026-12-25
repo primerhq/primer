@@ -11,7 +11,6 @@ from primer.api.registries.artifact_storage_registry import ArtifactStorageRegis
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.api.registries.web_fetch_registry import WebFetchRegistry
 from primer.api.registries.web_search_registry import WebSearchRegistry
-from primer.int.secret_provider import SecretProvider
 from primer.model.except_ import ConfigError
 from primer.model.model_profile import ModelProfileConfig
 from primer.model.provider import (
@@ -41,25 +40,9 @@ from primer.model.web_search import (
     WebSearchProviderType,
 )
 from primer.model_profile import ResolvedModel
+from tests._support.fake_secrets import RecordingSecretProvider as _FakeSecretProvider
 
 VALUE = "s3cr3t-value-42"
-
-
-class _FakeSecretProvider(SecretProvider):
-    def __init__(self, secrets: dict[str, str]) -> None:
-        self._secrets = secrets
-        self.calls: list[tuple[str, object]] = []
-
-    async def initialize(self) -> None:
-        return None
-
-    async def aclose(self) -> None:
-        return None
-
-    async def get_secret(self, name: str, *, identity=None) -> SecretStr | None:
-        self.calls.append((name, identity))
-        value = self._secrets.get(name)
-        return SecretStr(value) if value is not None else None
 
 
 def _llm_row(api_key: str) -> LLMProvider:

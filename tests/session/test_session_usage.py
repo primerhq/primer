@@ -8,6 +8,7 @@ truth would need reconciling on every rewind and compaction.
 import json
 
 from primer.session.usage import session_usage
+from tests._support.log_rows import record_line as _rec
 
 
 def _done(seq, inp, out):
@@ -16,11 +17,6 @@ def _done(seq, inp, out):
         "payload": {"usage": {"input_tokens": inp, "output_tokens": out}},
         "created_at": "2026-08-16T00:00:00+00:00",
     })
-
-
-def _rec(seq, kind, **payload):
-    return json.dumps({"seq": seq, "kind": kind, "payload": payload,
-                       "created_at": "2026-08-16T00:00:00+00:00"})
 
 
 def test_empty_log_is_all_zeros():

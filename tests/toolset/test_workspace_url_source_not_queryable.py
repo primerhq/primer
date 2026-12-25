@@ -7,7 +7,6 @@ tools are open to) gets ``type=validation-error`` and no row; a plain field stil
 
 from __future__ import annotations
 
-import base64
 import json
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
@@ -31,6 +30,7 @@ from primer.model.workspace import (
 from primer.model.yield_ import ToolContext
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.workspaces import build_workspaces_toolset
+from tests._support.api_rows import forge_cursor as _forge_cursor
 
 _PASSWORD = "s3cr3t"
 _OVERRIDE_PASSWORD = "ovpass99"
@@ -38,15 +38,6 @@ USER = ToolContext(
     tool_call_id="call-u", session_id="sess-u", workspace_id=None,
     initiated_by=PrincipalRef(type="user", id="user-u", display="user", role="user", source="local", user_id="user-u"),
 )
-
-
-def _forge_cursor(field: str, value) -> str:
-    keys = [
-        {"field": field, "value": value, "direction": "asc", "is_null": value is None},
-        {"field": "id", "value": "", "direction": "asc", "is_null": False},
-    ]
-    payload = json.dumps({"keys": keys}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(payload.encode()).rstrip(b"=").decode()
 
 
 def _typ(result) -> str:

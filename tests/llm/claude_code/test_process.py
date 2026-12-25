@@ -23,28 +23,15 @@ from primer.llm.claude_code.process import (
     read_stderr_tail,
     sweep_orphans,
 )
+from tests._support.process_probes import alive as _alive, dead_pid as _dead_pid
 
 _TMP_PREFIX = f"primer-cc-{os.getpid()}-"
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def _my_tmp_dir() -> Path:
     matches = [p for p in Path(tempfile.gettempdir()).iterdir() if p.name.startswith(_TMP_PREFIX)]
     assert len(matches) == 1, f"expected exactly one live {_TMP_PREFIX!r} dir, found {matches}"
     return matches[0]
-
-
-async def _dead_pid() -> int:
-    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", "pass")
-    await proc.wait()
-    return proc.pid
 
 
 def test_child_env_is_minimal(monkeypatch):

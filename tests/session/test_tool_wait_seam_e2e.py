@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
 
 import pytest
 
@@ -51,10 +50,9 @@ from primer.worker.pool import WorkerPool
 from primer.worker.tool_wait_resume_coordinator import resume_engine_tool_wait
 
 from tests.conftest import _FakeStorageProvider
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.async_waits import async_return as _async_return
+from tests._support.clock import utc_now as _now
+from tests._support.fake_bus import FakeEventBus as _FakeEventBus
 
 
 class _FakeWorkspaceIO:
@@ -70,14 +68,6 @@ class _FakeWorkspaceIO:
     def read_lines(self, session_id: str) -> list[str]:
         raw = self._data.get((session_id, "messages.jsonl"), b"")
         return [ln for ln in raw.decode().splitlines() if ln.strip()]
-
-
-class _FakeEventBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, key: str, payload: dict) -> None:
-        self.published.append((key, payload))
 
 
 class _RecordingClaimEngine:
@@ -133,10 +123,6 @@ class _RecordingExecutor:
 
     async def inject_resume_messages(self, messages: list[Message]) -> None:
         self.injected.append(list(messages))
-
-
-async def _async_return(value):
-    return value
 
 
 def _batch_park(notify_result: ToolResultPart) -> ToolWaitPark:

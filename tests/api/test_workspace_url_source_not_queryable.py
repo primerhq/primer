@@ -12,8 +12,6 @@ with ``files ILIKE '%s3cr3t%'`` was a prefix oracle and ``?order_by=files`` a so
 
 from __future__ import annotations
 
-import base64
-import json
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,18 +30,10 @@ from primer.model.provider import SqliteConfig
 from primer.model.user import User
 from primer.model.workspace import FileMount, Workspace, WorkspaceRuntimeMeta, WorkspaceTemplateOverrides, _UrlSource
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.api_rows import forge_cursor as _forge_cursor
 
 _TEMPLATE_PASSWORD = "s3cr3t"
 _OVERRIDE_PASSWORD = "ovpass99"
-
-
-def _forge_cursor(field: str, value) -> str:
-    keys = [
-        {"field": field, "value": value, "direction": "asc", "is_null": value is None},
-        {"field": "id", "value": "", "direction": "asc", "is_null": False},
-    ]
-    payload = json.dumps({"keys": keys}, separators=(",", ":"))
-    return base64.urlsafe_b64encode(payload.encode()).rstrip(b"=").decode()
 
 
 def _like(field: str, pattern: str) -> dict:

@@ -9,7 +9,7 @@ exercised for real here and against SQLite in test_entity_storage_hooks.py.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -23,10 +23,7 @@ from primer.session.task_gates import job_gate_blob
 from primer.session.yields import leaf_key_for
 from primer.worker.yield_runtime import ParkedState
 from tests.conftest import _InMemoryStorage
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 def _token(task_id: str) -> str:

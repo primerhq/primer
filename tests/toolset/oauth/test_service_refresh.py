@@ -44,11 +44,6 @@ _BOUND_S = 30.0
 
 
 @pytest.fixture
-def clock() -> Clock:
-    return Clock()
-
-
-@pytest.fixture
 def box() -> SecretBox:
     return SecretBox.from_key_material(KEY)
 

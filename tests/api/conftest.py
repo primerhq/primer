@@ -211,3 +211,14 @@ __all__ = [
     "_FakeStorageProvider",
     "_InMemoryStorage",
 ]
+
+
+@pytest.fixture
+def pr(sp) -> ProviderRegistry:
+    return ProviderRegistry(
+        sp,  # type: ignore[arg-type]
+        llm_factory=lambda p: object(),
+        embedder_factory=lambda p: object(),
+        cross_encoder_factory=lambda p: object(),
+        toolset_factory=lambda t: object(),
+    )

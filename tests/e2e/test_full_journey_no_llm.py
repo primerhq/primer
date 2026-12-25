@@ -25,6 +25,7 @@ from pathlib import Path
 import httpx
 import pytest
 from tests._support.model_profiles import agent_model, seed_llm_provider
+from tests._support.e2e_bodies import local_workspace_provider_body as _workspace_provider_body
 
 
 def _llm_provider_body(entity_id: str) -> dict:
@@ -65,14 +66,6 @@ def _cross_encoder_provider_body(entity_id: str) -> dict:
         "models": [{"name": "stub-cross-encoder"}],
         "config": {"token": "hf_not_used"},
         "limits": {"max_concurrency": 1},
-    }
-
-
-def _workspace_provider_body(entity_id: str, root: Path) -> dict:
-    return {
-        "id": entity_id,
-        "provider": "local",
-        "config": {"kind": "local", "root_path": str(root)},
     }
 
 

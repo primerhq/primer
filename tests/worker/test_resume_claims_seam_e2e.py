@@ -26,8 +26,6 @@ the classic in-process path or failing the node.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.agent.tool_manager import ToolExecutionManager
@@ -62,10 +60,7 @@ from tests.graph.test_workspace_executor import (
     _build_executor,
     _make_state_repo,
 )
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _FakeWorkspaceIO:

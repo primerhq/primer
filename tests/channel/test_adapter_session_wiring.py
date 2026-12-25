@@ -12,15 +12,11 @@ from __future__ import annotations
 from primer.channel.correlation import CorrelationStore
 from primer.channel.inbound_router import ChannelInboundRouter
 from tests.conftest import _FakeStorageProvider
+from tests._support.fake_engines import TypedSilentScheduler as _Scheduler
 
 
 class _Registry:
     async def get_workspace(self, workspace_id: str):
-        return None
-
-
-class _Scheduler:
-    async def enqueue(self, session_id: str) -> None:
         return None
 
 

@@ -11,9 +11,8 @@ import pytest
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent
 from primer.model.chat import Done, Message, TextDelta, TextPart, Usage
-from primer.model.model_profile import ModelProfileConfig
-from primer.model_profile import ResolvedModel
 from primer.agent.tool_manager import ToolExecutionManager
+from tests._support.resolved_models import numbered_model as _model
 
 
 @pytest.fixture(autouse=True)
@@ -36,16 +35,6 @@ class _FakeLLM:
                 yield ev
 
         return _gen()
-
-
-def _model() -> ResolvedModel:
-    return ResolvedModel(
-        profile_id="prof-1",
-        provider_id="prov-1",
-        model_name="m-1",
-        context_length=1000,
-        config=ModelProfileConfig(),
-    )
 
 
 def _agent() -> Agent:

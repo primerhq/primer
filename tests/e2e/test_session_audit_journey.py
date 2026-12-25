@@ -41,6 +41,7 @@ from primer.model.workspace_session import (
 )
 from tests.api.conftest import fake_provider_registry  # noqa: F401
 from tests.conftest import _FakeStorageProvider  # noqa: F401
+from tests._support.fake_workspaces import AppendingFilesWorkspace as _FakeWorkspace
 
 WID = "ws-audit"
 AGENT_A = "ag-audit-a"
@@ -51,30 +52,6 @@ NODE = "step"
 TOOL = "audit_probe"
 NODE_INPUT = "the node's input message"
 SUMMARY = "the story so far"
-
-
-class _FakeWorkspace:
-    state_path = ".state"
-
-    def __init__(self) -> None:
-        self._files: dict[str, bytes] = {}
-
-    def write(self, path: str, content: str) -> None:
-        self._files[path] = content.encode("utf-8")
-
-    def read(self, path: str) -> str:
-        return self._files.get(path, b"").decode("utf-8")
-
-    async def read_file(self, path: str) -> bytes:
-        if path not in self._files:
-            from primer.model.except_ import NotFoundError
-
-            raise NotFoundError(f"{path!r} not found")
-        return self._files[path]
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        path = f"{self.state_path}/sessions/{session_id}/messages.jsonl"
-        self._files[path] = self._files.get(path, b"") + line
 
 
 class _StubLLM:

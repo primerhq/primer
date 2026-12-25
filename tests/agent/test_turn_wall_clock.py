@@ -24,7 +24,6 @@ from primer.model.chat import (
     Done,
     ExtendedEvent,
     Message,
-    ReasoningDelta,
     StreamEvent,
     TextDelta,
     TextPart,
@@ -43,6 +42,10 @@ from tests.agent.test_subagent_tool_turn_cap import (  # the subagent harness's 
     _ProviderRegistry,
     _StorageProvider,
     _provider_row,
+)
+from tests._support.fake_llms import (
+    reasoning_only_turn as _reasoning_only,
+    tool_round as _tool_round,
 )
 
 MODEL = ResolvedModel(
@@ -131,24 +134,9 @@ class _ScriptedLLM:
         return None
 
 
-def _tool_round(n: int) -> list[StreamEvent]:
-    return [
-        ToolCallStart(id=f"tc{n}", name="loop_tool", index=0),
-        ToolCallEnd(id=f"tc{n}", arguments={}, index=0),
-        Done(stop_reason="tool_use", raw_reason="tool_use"),
-    ]
-
-
 def _final_answer() -> list[StreamEvent]:
     return [
         TextDelta(index=0, text="the answer"),
-        Done(stop_reason="stop", raw_reason="stop"),
-    ]
-
-
-def _reasoning_only() -> list[StreamEvent]:
-    return [
-        ReasoningDelta(text="let me think about it", index=0),
         Done(stop_reason="stop", raw_reason="stop"),
     ]
 

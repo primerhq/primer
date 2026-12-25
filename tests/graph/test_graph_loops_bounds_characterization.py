@@ -35,16 +35,13 @@ from primer.model.graph import (
 from primer.model.turn_log import TurnLogRecord
 from primer.model.workspace_session import SessionStatus
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
+from tests._resume_hook_fakes import _llm_resolver
 
 OBJ = {"type": "object"}
 
 
 async def _agent_resolver(agent_id: str):
     raise KeyError(agent_id)
-
-
-async def _llm_resolver(agent):
-    raise NotImplementedError
 
 
 async def _run(graph: Graph, dispatcher, *, registry: RouterRegistry | None = None, turn_logs=None, max_parallel_nodes: int = 16):

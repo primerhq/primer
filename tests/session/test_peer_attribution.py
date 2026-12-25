@@ -17,7 +17,6 @@ from pydantic import ValidationError
 from primer.model.principal import PrincipalRef
 from primer.int.claim import ClaimKind
 from primer.model.except_ import ConflictError
-from primer.model.storage import OffsetPage
 from primer.model.workspace_session import (
     MACHINE_ATTRIBUTION_KEY,
     PEER_PAYLOAD_KEY,
@@ -38,16 +37,13 @@ from primer.session.steer_delivery import (
     deliver_steer,
 )
 from tests.session._peer_fakes import make_world, records, seed_session, slot
+from tests._support.peer_rows import pending_messages as _pending
 
 PEER = PeerAttribution(
     from_session_id="ses-a", from_workspace_id="ws-1", from_agent_id="planner", hops=3, message_id="pmsg-1",
 )
 TEXT = "[from session ses-a (agent planner)]\nping"
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
-
-
-async def _pending(world) -> list[PendingSessionMessage]:
-    return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=50))).items)
 
 
 def _user_inputs(world, sid: str) -> list[dict]:

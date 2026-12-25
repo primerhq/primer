@@ -10,7 +10,6 @@ learned of it (lost-lease detection lives in the same loop).
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime
 
 import pytest
@@ -20,6 +19,7 @@ from primer.int.claim import ClaimAdapter, ClaimKind
 from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
+from tests._support.async_waits import wait_until as _until
 
 KIND = ClaimKind.TRIGGER
 
@@ -33,13 +33,6 @@ class _Adapter(ClaimAdapter):
 
     async def on_release(self, conn, entity_id, *, outcome):
         return None
-
-
-async def _until(predicate, message: str, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, message
-        await asyncio.sleep(0.02)
 
 
 def _config() -> WorkerConfig:

@@ -32,6 +32,7 @@ from primer.model.workspace import (
     WorkspaceRuntimeMeta,
 )
 from tests._support.channel_offline import OfflineChannelRegistry
+from tests._support.fake_storage import GetPutStorageProvider as _SP
 
 
 class _FakeSession:
@@ -39,30 +40,6 @@ class _FakeSession:
         self.id = "s-relay-1"
         self.workspace_id = workspace_id
         self.metadata = metadata
-
-
-class _Storage:
-    def __init__(self) -> None:
-        self._data: dict[str, Any] = {}
-
-    async def get(self, id: str) -> Any | None:
-        return self._data.get(id)
-
-    def put(self, entity: Any) -> None:
-        self._data[entity.id] = entity
-
-
-class _SP:
-    async def get_system_state(self):
-        from primer.model.system_state import SystemState
-
-        return SystemState()
-
-    def __init__(self) -> None:
-        self._stores: dict[type, _Storage] = {}
-
-    def get_storage(self, cls: type) -> _Storage:
-        return self._stores.setdefault(cls, _Storage())
 
 
 def _make_workspace(channel_id: str | None = None) -> Workspace:

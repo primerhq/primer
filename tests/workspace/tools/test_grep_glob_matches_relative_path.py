@@ -11,9 +11,8 @@ import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.workspace.local.tools import Grep, GrepArgs
 from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import SandboxGrep
+from tests._support.tool_contexts import was_read_true as _was_read_true
 
-async def _was_read_true(path: str) -> bool:
-    return True
 _CTX = SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 
 

@@ -34,12 +34,9 @@ from primer.session.pending_messages import store_pending_steer
 from primer.workspace.runtime.runtime_client import ConnectionLost, RuntimeClient
 from tests.agent.test_overflow_replay_characterisation import _call
 from tests.agent.test_workspace_executor import _agent, _build_session, _FakeLLM, _model
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeWorkspaceIO,
-    _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
-)
+from tests.session.test_dispatch import FakeWorkspaceIO, _make_lease  # noqa: F401  (fixtures are used by name)
+from tests._support.fake_engines import SilentEngine as _Engine, SilentScheduler as _Scheduler
+from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the workspace state repo needs git")
 
@@ -66,25 +63,6 @@ def _llm(shape: str) -> _FakeLLM:
     if shape == "stream_error":
         return _FakeLLM(scripts=[[Error(code="server_error", message="upstream 500", fatal=True)], OK])
     return _RaisingFirstCall(scripts=[[]])
-
-
-class _Registry:
-    def __init__(self, workspace) -> None:
-        self._workspace = workspace
-
-    async def get_workspace(self, workspace_id):
-        return self._workspace
-
-    async def get_workspace_row(self, workspace_id):
-        return None
-
-
-class _Scheduler:
-    async def enqueue(self, session_id) -> None: ...
-
-
-class _Engine:
-    async def upsert(self, *args, **kwargs) -> None: ...
 
 
 async def _start(tmp_path, fake_storage_provider):

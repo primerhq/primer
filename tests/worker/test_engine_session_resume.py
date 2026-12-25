@@ -29,8 +29,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from primer.claim.adapters.sessions import SessionClaimAdapter
-from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
 from primer.model.scheduler import WorkerConfig
@@ -50,10 +48,12 @@ from tests.conftest import _FakeStorageProvider
 # runs at module import). Without this the resume branch raises
 # "no resume hook registered for 'ask_user'".
 import primer.toolset.misc  # noqa: F401,E402
-
-
-async def _async_return(value):
-    return value
+from tests._support.async_waits import async_return as _async_return
+from tests._support.fake_bus import FakeEventBus as _FakeEventBus
+from tests._support.fake_engines import (
+    NoopPersist as _NoopPersist,
+    build_session_engine as _build_engine,
+)
 
 
 class _RecordingExecutor:
@@ -68,18 +68,6 @@ class _RecordingExecutor:
         self.injected.append(list(messages))
 
 
-class _NoopPersist:
-    pass
-
-
-class _FakeEventBus:
-    def __init__(self) -> None:
-        self.published: list[tuple[str, dict]] = []
-
-    async def publish(self, key: str, payload: dict) -> None:
-        self.published.append((key, payload))
-
-
 class _FakeWorkspaceIO:
     """Records ``append_message_line`` calls (the modern-record write
     path); ``_NoopPersist`` above deliberately lacks this method so tests
@@ -90,14 +78,6 @@ class _FakeWorkspaceIO:
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
         self.lines.append((session_id, line))
-
-
-def _build_engine(session_storage) -> InMemoryClaimEngine:
-    return InMemoryClaimEngine(
-        adapters={
-            ClaimKind.SESSION: SessionClaimAdapter(session_storage=session_storage),
-        },
-    )
 
 
 def _build_pool(storage, engine, *, event_bus=None) -> WorkerPool:

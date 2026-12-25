@@ -17,7 +17,6 @@ row back.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -34,10 +33,7 @@ from primer.model.workspace_session import (
 )
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _FakeWorkspaceIO:
@@ -114,14 +110,6 @@ async def _completed_turn(
     outcome = await run_one_session_turn(lease, deps)
     assert outcome.success is True
     return outcome
-
-
-@pytest.fixture
-async def fake_event_bus():
-    bus = InMemoryEventBus()
-    await bus.initialize()
-    yield bus
-    await bus.aclose()
 
 
 @pytest.fixture

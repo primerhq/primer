@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import primer.channel.event_dispatch as ed
 from primer.channel.correlation import CorrelationStore
 from primer.channel.event_dispatch import ChannelEventRouter
-from primer.model.channel import Channel, ChannelProviderType, TelegramChannelConfig
+from primer.model.channel import ChannelProviderType
 from primer.model.channel_event import (
     ChannelEvent,
     EventSender,
@@ -19,14 +19,7 @@ from primer.model.channel_event import (
 from primer.session.steer_delivery import DELIVERED_MISSING, SteerDelivery
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
-
-
-def _channel() -> Channel:
-    return Channel(
-        id="ch-1", provider_id="cp-1",
-        provider=ChannelProviderType.TELEGRAM, external_id="777",
-        config=TelegramChannelConfig(),
-    )
+from tests._support.channel_rows import telegram_channel as _channel
 
 
 def _event(text: str) -> ChannelEvent:

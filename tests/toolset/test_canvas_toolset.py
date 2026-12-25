@@ -47,11 +47,6 @@ def provider(world: World) -> CanvasToolsetProvider:
     return build_canvas_toolset(storage_provider=world.sp, event_bus=world.bus, workspace_registry=world.registry)
 
 
-@pytest.fixture
-def ctx() -> ToolContext:
-    return ToolContext(tool_call_id="call-1", session_id="s1", workspace_id="ws-1")
-
-
 async def call(provider: CanvasToolsetProvider, name: str, arguments: dict[str, Any], ctx: ToolContext | None) -> tuple[bool, Any]:
     result = await provider.call(tool_name=name, arguments=arguments, ctx=ctx)
     return result.is_error, json.loads(result.output)

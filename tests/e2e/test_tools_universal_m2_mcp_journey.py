@@ -9,16 +9,13 @@ from __future__ import annotations
 import json
 
 import pytest
+from tests._support.message_text import result_text as _text
 
 
 pytestmark = pytest.mark.asyncio
 
 _META_TOOLS = {"list_tools", "find_tools", "call_tool"}
 _GENERATED_READ = "auth__auth_status"
-
-
-def _text(result) -> str:
-    return "".join(getattr(part, "text", "") for part in result.content)
 
 
 async def test_real_sdk_discovers_and_calls_a_generated_read(

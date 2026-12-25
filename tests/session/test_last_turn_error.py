@@ -22,8 +22,6 @@ from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by n
     FakeExecutor,
     FakeWorkspaceIO,
     _make_lease,
-    fake_event_bus,
-    fake_storage_provider,
     fake_workspace_io,
     seeded_session,
 )

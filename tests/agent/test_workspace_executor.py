@@ -46,6 +46,8 @@ from primer.workspace import (
     LocalWorkspaceBackend,
     WorkspaceBackendFactory,
 )
+from tests._resume_hook_fakes import drain as _drain
+from tests._support.resolved_models import resolved_model as _model
 
 
 pytestmark = pytest.mark.skipif(
@@ -97,10 +99,6 @@ def _agent(*, system_prompt=None) -> Agent:
     )
 
 
-def _model() -> ResolvedModel:
-    return ResolvedModel(profile_id="test-profile", provider_id="test-provider", model_name="m", context_length=128_000, config=ModelProfileConfig())
-
-
 def _template() -> WorkspaceTemplate:
     return WorkspaceTemplate(
         id="research",
@@ -132,10 +130,6 @@ async def _build_session(tmp_path: Path):
     )
     session = await workspace.start_session(binding, instructions="hello")
     return backend, workspace, session
-
-
-async def _drain(it: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
-    return [ev async for ev in it]
 
 
 # ===========================================================================

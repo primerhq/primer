@@ -17,8 +17,6 @@ on the default (flag-off) path for zero behavioural benefit.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 
 from primer.int.claim import ClaimKind, Lease
@@ -32,10 +30,7 @@ from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.persistence import WorkspaceMessageWriter
 
 from tests.conftest import _FakeStorageProvider
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from tests._support.clock import utc_now as _now
 
 
 class _FakeWorkspaceIO:

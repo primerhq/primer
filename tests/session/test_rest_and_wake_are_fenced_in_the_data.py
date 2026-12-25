@@ -23,14 +23,7 @@ from primer.model.chat import Error, TurnStreamFailure
 from primer.model.workspace_session import AgentSessionBinding, LastTurnError, SessionStatus, WorkspaceSession
 from primer.session.enqueue import SessionWakeDeps, wake_session
 from primer.session.mutation_lock import session_lifecycle_lock
-from tests.session.test_dispatch import (  # noqa: F401  (fixtures are used by name)
-    FakeExecutor,
-    _make_lease,
-    _seed_session,
-    fake_event_bus,
-    fake_storage_provider,
-    fake_workspace_io,
-)
+from tests.session.test_dispatch import FakeExecutor, _make_lease, _seed_session, fake_workspace_io  # noqa: F401  (fixtures are used by name)
 from tests.session.test_advisory_records_write_back_their_seq import _isolating
 from tests.session.test_wake_vs_the_stuck_session_sweeper import _Engine, _Registry, _Scheduler, _rested_row
 

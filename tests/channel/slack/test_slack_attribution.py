@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from primer.channel.adapter import PromptEnvelope
 from primer.channel.slack.adapter import SlackChannelAdapter
+from tests._support.channel_rows import make_envelope as _make_envelope
 
 
 class _FakeClient:
@@ -21,20 +21,6 @@ class _FakeClient:
 
     async def files_upload_v2(self, **kw):
         pass
-
-
-def _make_envelope(kind: str = "ask_user", **extra) -> PromptEnvelope:
-    return PromptEnvelope(
-        kind=kind,
-        workspace_id="ws-1",
-        session_id="sess-1",
-        tool_call_id="tc-1",
-        prompt="Do the thing",
-        response_schema=None,
-        choices=None,
-        timeout_at_iso=None,
-        **extra,
-    )
 
 
 def _adapter() -> SlackChannelAdapter:

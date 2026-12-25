@@ -11,7 +11,6 @@ in-memory storage provider so the contract is exercised end-to-end.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 
 import pytest
 
@@ -22,15 +21,12 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.tap.router import WorkspaceTapRouter, WorkspaceTick
+from tests._support.clock import utc_now as _now
 
 
 pytestmark = pytest.mark.asyncio
 
 _TIMEOUT = 2.0
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _session(sid: str, wid: str) -> WorkspaceSession:

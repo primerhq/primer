@@ -30,24 +30,17 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import os
-
 import asyncpg
 import httpx
 import pytest
 from pydantic_core import to_jsonable_python
-from tests._support.model_profiles import agent_model, seed_llm_provider
-
-
-def _pg_port() -> int:
-    """Host port of the e2e Postgres.
-
-    docker-compose.yml publishes it on ``PRIMER_DB_PORT`` (default 5432);
-    these tests reach past the API to the same database, so they have to
-    agree with it or they fail on any machine where 5432 is taken.
-    """
-    return int(os.environ.get("PRIMER_DB_PORT", "5432"))
-
+from tests._support.model_profiles import agent_model
+from tests._support.e2e_bodies import (
+    seed_ollama_provider as _seed_llm_provider,
+    seed_workspace as _seed_workspace,
+)
+from tests._support.e2e_sessions import delete_urls as _cleanup
+from tests.e2e._postgres import pg_connect as _pg
 
 
 # ---------------------------------------------------------------------------
@@ -55,32 +48,10 @@ def _pg_port() -> int:
 # ---------------------------------------------------------------------------
 
 
-async def _pg() -> asyncpg.Connection:
-    return await asyncpg.connect(
-        host="localhost",
-        port=_pg_port(),
-        user="primer",
-        password="primer",
-        database="primer_e2e",
-    )
-
-
 # ---------------------------------------------------------------------------
 # Seed helpers — provider + agent + workspace + session via the API,
 # then inject parked_* fields directly via JSONB UPDATE.
 # ---------------------------------------------------------------------------
-
-
-async def _seed_llm_provider(client: httpx.AsyncClient, pid: str) -> None:
-    r = await seed_llm_provider(client, {
-            "id": pid,
-            "provider": "ollama",
-            "config": {"url": "http://127.0.0.1:9999"},
-            "models": [{"name": "fake-model", "context_length": 4096}],
-            "limits": {"max_concurrency": 1},
-        },
-    )
-    assert r.status_code == 201, f"seed LLM failed: {r.text}"
 
 
 async def _seed_agent(
@@ -97,33 +68,6 @@ async def _seed_agent(
         },
     )
     assert r.status_code == 201, f"seed agent failed: {r.text}"
-
-
-async def _seed_workspace(
-    client: httpx.AsyncClient, wp_id: str, tpl_id: str, tmp_path,
-) -> str:
-    r = await client.post(
-        "/v1/workspace_providers",
-        json={
-            "id": wp_id,
-            "provider": "local",
-            "config": {"kind": "local", "root_path": str(tmp_path)},
-        },
-    )
-    assert r.status_code == 201, f"seed wp provider failed: {r.text}"
-    r = await client.post(
-        "/v1/workspace_templates",
-        json={
-            "id": tpl_id,
-            "description": "tpl",
-            "provider_id": wp_id,
-            "backend": {"kind": "local"},
-        },
-    )
-    assert r.status_code == 201, f"seed tpl failed: {r.text}"
-    r = await client.post("/v1/workspaces", json={"template_id": tpl_id})
-    assert r.status_code == 201, f"seed ws failed: {r.text}"
-    return r.json()["id"]
 
 
 async def _seed_session(
@@ -275,14 +219,6 @@ async def _read_parked_status(session_id: str) -> str | None:
         return row["parked_status"] if row else None
     finally:
         await conn.close()
-
-
-async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
-    for url in urls:
-        try:
-            await client.delete(url)
-        except Exception:  # noqa: BLE001
-            pass
 
 
 async def _seed_ladder(
