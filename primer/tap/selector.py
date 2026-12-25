@@ -1,19 +1,11 @@
 """TapSelector - predicate-based filtering for workspace tap streams.
 
-Two public surfaces:
+:class:`TapSelector` holds optional predicates for the *sessions* query (:func:`session_predicate_for_storage`, always
+scoped to the workspace) and for the *events* (:func:`event_matches`, and :func:`match_events` for a batch).
 
-* :class:`TapSelector` - a Pydantic model holding optional predicates for the *sessions* query (storage layer) and the
-  *events* stream (in-memory).
-* :func:`session_predicate_for_storage` - builds a :class:`~primer.model.storage.Predicate` suitable for the storage
-  ``find``/``list`` call, always scoping to the given ``workspace_id``.
-* :func:`event_matches` - evaluates the ``events`` predicate in memory against a single TapEvent; :func:`match_events`
-  is the readers' batch form (a ``LIKE`` / ``ILIKE`` runs in a worker thread under one time budget);
-  :func:`check_selector` is the decode-time check of the ``LIKE`` patterns.
-
-A ``LIKE`` pattern is the caller's: ``%`` becomes ``.*``, so ``%a%a%a%a%!`` backtracks polynomially on a long value.
-Patterns are capped at :data:`LIKE_PATTERN_MAX_LENGTH` characters, compiled with the ``regex`` engine (cached) and
-matched with the GIL released under one :data:`TAP_MATCH_SECONDS` budget per read; a read that runs the budget out
-raises :class:`TapSelectorTimeout`.
+A ``LIKE`` pattern is the caller's and can backtrack polynomially (``%a%a%a%a%!``). So it is capped at
+:data:`LIKE_PATTERN_MAX_LENGTH` (:func:`check_selector`) and matched by the ``regex`` engine with the GIL released, in a
+worker thread, under one :data:`TAP_MATCH_SECONDS` budget per read; running out raises :class:`TapSelectorTimeout`.
 """
 
 from __future__ import annotations

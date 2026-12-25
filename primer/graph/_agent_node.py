@@ -341,12 +341,9 @@ class _AgentNodeMixin:
                 yld.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
         except ToolWaitPark as exc:
-            # same stamp, same reasoning, as the YieldToWorker arm above - ToolWaitPark is deliberately NOT a
-            # YieldToWorker subclass (see its own docstring), so it needs its own explicit arm here too, mirroring
-            # _BaseAgentExecutor's identical stamp for the chat/workspace surface (primer/agent/base.py).
-            # _dispatch_as_claims leaves llm_messages unset at raise time by contract - without this, a
-            # graph-live-dispatch tool_wait park would silently lose the in-progress assistant tool_use message the
-            # resume path needs to reconstruct [assistant_tool_use, tool_result] history.
+            # The same stamp as in the YieldToWorker arm above: ToolWaitPark is no YieldToWorker subclass, and
+            # _dispatch_as_claims leaves llm_messages unset. Without it the park would lose the in-progress assistant
+            # tool_use message the resume needs.
             if not exc.llm_messages:
                 exc.llm_messages = [
                     m.model_dump(mode="json") for m in produced_messages
@@ -393,21 +390,18 @@ class _AgentNodeMixin:
     ) -> ToolResultPart:
         """The tool result of the node's own parked approval gate, as the agent session gives it.
 
-        ``decision`` is the payload the person's decision arrived as (``{"decision": "approved" | "rejected", ...}``, a
-        ``YieldTimeout``, a ``YieldCancelled``; anything else, ``None`` included, is a rejection). It is applied by the
-        helper the agent session resumes its own gate with (:func:`primer.worker.yield_runtime._resume_tool_approval`),
-        with THIS node's manager and the executor's principal string, so a graph gate has no rules of its own:
+        ``decision`` is the payload the person's decision arrived as; anything that is no approval, ``None`` included,
+        is a rejection. It is applied by the agent session's own helper
+        (:func:`primer.worker.yield_runtime._resume_tool_approval`) with THIS node's manager and the executor's
+        principal, so a graph gate has no rules of its own:
 
-        * approved: the gated call runs (``bypass_approval``) with the context of the resumed node, and the real result
-          is the answer. A park made by ``system__call_tool`` runs its inner tool through
-          :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, with the inner tool's role checked again and a
-          principal stored with the park never read;
-        * anything else: nothing runs, and the answer is the error result that says the call was rejected (timed out,
-          cancelled);
-        * a tool that pauses again (``YieldToWorker``) is not an error: it leaves, stamped with this node's in-progress
-          turn and with the round the call waits in, unchanged, and the resume loop parks the node again on the tool's
-          own event;
-        * any other failure of the call is an error result the node continues from, and is logged.
+        * approved: the gated call runs with ``bypass_approval`` and its result is the answer. The inner tool of a
+        ``system__call_tool`` park has its role checked again, and a principal stored with the park is never read;
+        * else nothing runs, and the answer is the error result that says why;
+        * a tool that pauses again (``YieldToWorker``) leaves, stamped with the node's in-progress turn and its round,
+          and the
+        node parks again on the tool's own event;
+        * any other failure is an error result the node goes on from, and is logged.
         """
         # Function-local: primer.worker.frames imports primer.graph at module level, so primer.worker is imported from here when the call is made.
         from primer.worker.yield_runtime import _resume_tool_approval
@@ -452,19 +446,14 @@ class _AgentNodeMixin:
     ) -> AsyncIterator[StreamEvent]:
         """Continue a parked agent node's turn with the injected tool result.
 
-        Rebuilds the prompt from: system + persisted node history + re-rendered input_template (deterministic against
-        the restored context) + the rehydrated in-progress assistant turn + the ``tool_result_msg`` (the human's
-        ask_user answer / approval verdict), then continues ``run_agent_turn`` to completion.
+        The prompt is rebuilt from the system prompt, the node's history, the input_template rendered again, the
+        in-progress assistant turn and ``tool_result_msg``. That is ``None`` for the node's OWN approval gate:
+        ``decision`` is applied here (:meth:`_answer_parked_approval`), because the approved call must run with THIS
+        node's manager, and its ``tool_result`` event comes before the continued turn. A tool that pauses again leaves
+        as its ``YieldToWorker``: nothing is answered or persisted, and the node parks again.
 
-        ``tool_result_msg`` is ``None`` when the caller delivers no answer. For the node's OWN approval gate that is the
-        normal case: the decision is in ``decision`` and is applied here (:meth:`_answer_parked_approval`), because the
-        approved call must run with THIS node's manager. The answer is yielded as the ``tool_result`` event of the call,
-        so the drain records it under the call's row, before the continued turn. A tool that pauses again leaves as the
-        ``YieldToWorker`` it raised and the node is parked again (nothing is answered or persisted).
-
-        An async GENERATOR, not an awaited coroutine - forwards every event the continued ``run_agent_turn`` call
-        produces (``_wrap_event``-tagged with ``pending.node_id``) instead of discarding them. The final ``NodeOutput``
-        goes into ``out_holder["output"]``, set once the generator is fully drained.
+        An async GENERATOR that forwards every event of the continued turn; the final ``NodeOutput`` is in
+        ``out_holder["output"]`` once it is drained.
         """
         node = self._resolve_node_def(pending.node_id)
         assert isinstance(node, _AgentNodeRef)
@@ -482,12 +471,10 @@ class _AgentNodeMixin:
             else:
                 tool_result_msg = Message(role="tool", parts=[ToolResultPart(id=pending.tool_call_id, output="")])
 
-        # The park may have left the node's tool round unfinished (its model asked for several calls in one round). The
-        # calls after the parked one run now, in order, with the node's own manager (each meets its own role floor and
-        # approval gate), and their events are forwarded so the drain records them under their call rows. The model is
-        # then sent ONE tool message answering every call of the round, once and in order. A later call that asks to
-        # wait leaves with this turn and the round as it now stands, and the resume loop parks the node again on it. An
-        # entry with no round (its call was the only one, or written before rounds were carried) is answered as before.
+        # The calls after the parked one run now, in order, with the node's own manager (each meets its own role floor
+        # and approval gate), and their events are forwarded so the drain records them under their call rows. The model
+        # is then sent ONE tool message answering every call of the round, once and in order. A later call that asks to
+        # wait leaves with this turn and the round as it stands, and the node parks again on it.
         parked_round = _parked_round_of(pending)
         if not parked_round.is_empty:
             answers: list[ToolResultPart] = []
@@ -531,12 +518,9 @@ class _AgentNodeMixin:
         rehydrated_assistant = [
             Message.model_validate(m) for m in pending.llm_messages
         ]
-        # The node's own user message has ONE source: the input_template re-rendered just above. A parked stamp
-        # (pending.llm_messages) is the in-progress turn WITHOUT it, which is also what the first park in
-        # _stream_agent_node stamps. The re-park arms below used to stamp ``[new_user_msg, ...]``, so every resume after
-        # a second park prepended the user input on top of a stamp that already began with it. They no longer do, but a
-        # checkpoint written by that code can still be parked: no produced or tool message has the user role, so a
-        # leading user message in a stamp can only be that stale copy. Drop it.
+        # The node's own user message has ONE source: the input_template rendered just above; a parked stamp
+        # (pending.llm_messages) is the turn WITHOUT it. A checkpoint of an older release can hold a stamp that begins
+        # with it. No produced or tool message has the user role, so a leading user message is that stale copy: drop it.
         while rehydrated_assistant and rehydrated_assistant[0].role == "user":
             rehydrated_assistant.pop(0)
         prompt.extend(rehydrated_assistant)
@@ -578,12 +562,9 @@ class _AgentNodeMixin:
             )
             tool_manager.context_edit_handler = guard
 
-        # node-qualified via pending.node_id (the (None, raw_id) key must never appear on this surface) even though this
-        # path needs NO barrier - unlike _stream_agent_node this method is called from the executor's own direct resume
-        # generator (graph/base.py's resume_from_checkpoint), not the live fan-out queue: no concurrent sibling shares a
-        # queue with it, so it has the same pull-chain guarantee as the chat/workspace surface. resume_from_checkpoint's
-        # ay_pending/tw_pending loops resume pending nodes SEQUENTIALLY, one _resume_agent_node call awaited to
-        # completion before the next starts, so nothing here can race a sibling's own resolver call.
+        # Node-qualified via pending.node_id: the (None, raw_id) key must never appear here. It needs NO barrier,
+        # because resume_from_checkpoint resumes the pending nodes one after the other, outside the live queue, so no
+        # sibling can race it.
         resolve_scoped_call = None
         if self._coalesce_state is not None:
             resolve_scoped_call = _make_node_scoped_call_resolver(
@@ -616,12 +597,9 @@ class _AgentNodeMixin:
             ):
                 yield self._wrap_event(event, pending.node_id, pending.iteration)
         except YieldToWorker as yld:
-            # the resumed turn's OWN continuation yielded again (e.g. a second ask_user, or a fresh approval gate)
-            # before finishing - mirrors _stream_agent_node's own "stamp the in-progress turn onto the exception"
-            # handling, so graph/base.py's caller can rebuild a correct _PendingAgentYield for a THIRD resume. A
-            # resume's prompt already carries a PREFIX - the PRIOR park's rehydrated_assistant + THIS resume's own
-            # tool_result_msg - that must be included too, or a third resume would silently lose everything before this
-            # continuation's own new messages. NOT new_user_msg: a stamp never carries the node's user input.
+            # The resumed turn yielded again before finishing. The stamp must hold the PRIOR park's assistant message
+            # and THIS resume's tool_result_msg before the new messages, or a third resume would lose everything before
+            # them. Not new_user_msg: a stamp never carries the node's user input.
             if not yld.llm_messages:
                 yld.llm_messages = [
                     m.model_dump(mode="json") for m in (
@@ -636,12 +614,7 @@ class _AgentNodeMixin:
                 yld.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
         except ToolWaitPark as exc:
-            # same stamp, same reasoning, as the YieldToWorker arm above and _stream_agent_node's own matching
-            # ToolWaitPark arm - the resumed turn's OWN continuation dispatched a NEW claims batch before finishing, so
-            # the prefix (the PRIOR park's rehydrated assistant + THIS resume's own tool_result_msg) must be included,
-            # or graph/base.py's tw_pending re-park would silently lose everything before this continuation's own new
-            # messages, same as the YieldToWorker case above. new_user_msg is deliberately not stamped (see the
-            # rehydration above).
+            # The same stamp for a NEW batch of tool jobs: with the prefix, and without new_user_msg.
             if not exc.llm_messages:
                 exc.llm_messages = [
                     m.model_dump(mode="json") for m in (

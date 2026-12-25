@@ -111,23 +111,12 @@ def render_input_template(
     context: GraphContext,
     extra_scope: dict[str, Any] | None = None,
 ) -> str:
-    """Render ``template`` against ``context``; return the rendered string.
+    """Render ``template`` against ``context``.
 
-    Variables exposed to the template (four, plus the ``fromjson`` and ``strip_fences`` filters of the shared
-    environment):
-
-    * ``initial_input`` - the graph's :attr:`GraphContext.initial_input`.
-    * ``iteration`` - the current graph iteration (int).
-    * ``nodes`` - :attr:`GraphContext.nodes` (a dict keyed by node id; values are :class:`NodeOutput` instances).
-      Templates access ``nodes.A.text`` / ``nodes.A.parsed`` via attribute syntax.
-    * ``ctx`` - :attr:`GraphContext.ctx`, the run's :class:`~primer.model.graph.ExecutionContext`.
-
-    ``extra_scope`` (when supplied) merges into the Jinja namespace - used by the executor's per-fan-out-instance render
-    path to expose ``fanout_index`` and ``fanout_item``.
-
-    Raises :class:`BadRequestError` on template syntax errors and on runtime errors (missing variable, bad attribute,
-    sandbox violation). The exception message embeds the original Jinja2 error so debugging the user's template stays
-    easy.
+    It sees ``initial_input``, ``iteration``, ``nodes`` (``nodes.A.text``, ``nodes.A.parsed``) and ``ctx``, with the
+    ``fromjson`` and ``strip_fences`` filters; ``extra_scope`` adds a fan-out instance's ``fanout_index`` and
+    ``fanout_item``. Raises :class:`BadRequestError` with the Jinja2 error's text on a syntax or runtime error, a
+    sandbox violation included.
     """
     try:
         compiled = _ENV.from_string(template)

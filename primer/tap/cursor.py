@@ -1,15 +1,11 @@
 """TapCursor - opaque per-session seq-vector cursor.
 
-The cursor tracks the last-consumed sequence number for each session so that SSE consumers can resume a tap stream
-without replaying already-seen events. It is transmitted as a URL-safe, base64url-encoded (no padding) JSON token
-suitable for use in SSE ``Last-Event-ID`` headers and query parameters.
+It holds the last consumed seq and the byte offset of each session, as a URL-safe base64url JSON token for the SSE
+``Last-Event-ID`` header and the query parameter, so a client resumes without a replay.
 
-The cursor also carries a per-session **byte offset** (``offsets``) used by :func:`~primer.tap.reader.read_batch` to
-skip already-consumed bytes in the append-only session log. Every record past an offset is new, whatever its number;
-``seq > resume_seq`` filters only a session with no offset.
-
-Assumption: the log is append-only across its segments (no rewrite or compaction), so the offsets, which are LOGICAL
-(into the concatenation of the segments), remain valid across calls and rotations.
+Every record past an offset is new, whatever its number; ``seq > resume_seq`` filters only a session with no offset. The
+offsets are LOGICAL (into the concatenation of the segments) and stay valid because the log is append-only: no rewrite,
+no compaction.
 """
 
 from __future__ import annotations
@@ -21,10 +17,9 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict
 
-# A ``Last-Event-ID`` / ``?cursor=`` longer than this is not one the SSE stream issued (it keeps its token to a few KB, see ``encode(keep=...)``): the
-# SSE route passes it as ``decode(max_chars=...)`` and gets an empty cursor (a fresh, live-from-now connect) rather than parsing it. The MCP drain's
-# token is not capped either, but it is bounded: ``read_batch`` drops the ENDED sessions a complete drain fully drained, and the ``drained_as_of``
-# watermark it sets makes the drop cheap (a dropped session is skipped, not re-read from byte 0, until it is reopened).
+# A ``Last-Event-ID`` or ``?cursor=`` longer than this is not one the SSE stream issued (``encode(keep=...)`` keeps it
+# to a few KB): the route's ``decode(max_chars=...)`` gives an empty cursor, a live-from-now connect. The MCP drain's
+# token has no cap, but ``read_batch`` drops the ENDED sessions it fully drained, which bounds it.
 MAX_TOKEN_CHARS = 32 * 1024
 
 # Fixed epoch used as the ``known_as_of`` default for empty/undecodable cursors.

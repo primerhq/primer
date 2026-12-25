@@ -1768,12 +1768,10 @@ class _BaseGraphExecutor(
             if ended_reason is not None:
                 break
 
-            # Cycle bound check. A capped run ends with its own reason, ``max_iterations_exceeded`` (the value
-            # GraphThread.ended_reason allows and this module's docstring documents), and keeps the code in
-            # ended_detail. Every reader of the outcome treats it as a failure: last_done_reason maps any outcome but
-            # ``completed`` to ``graph_failed``, and the child readers match on ``FAILED_ENDED_REASONS``. After the
-            # reroute an acyclic finishing tail ends within len(graph.nodes) supersteps; a landing node inside a cycle
-            # would loop for ever, so past that bound the run ends ``max_iterations_exceeded`` after all.
+            # Cycle bound check. A capped run ends ``max_iterations_exceeded``, with the code in ended_detail, and every
+            # reader of the outcome treats that as a failure. After the reroute an acyclic finishing tail ends within
+            # len(graph.nodes) supersteps; a landing node inside a cycle would loop for ever, so past that bound the run
+            # ends ``max_iterations_exceeded`` after all.
             cap = self._graph.max_iterations
             if cap is not None and context.iteration >= cap and not (
                 self._max_iter_routed and context.iteration < cap + len(self._graph.nodes)
@@ -2126,12 +2124,10 @@ class _BaseGraphExecutor(
                     )
                     if routing_error is not None:
                         yield routing_error  # type: ignore[misc]
-                # NO self._ready_set reset here. By this point in the classification loop above, self._ready_set has
-                # ALREADY been correctly discarded-from for every node that settled THIS superstep; what remains is
-                # exactly the parked entries plus anything not yet folded in. Resetting to the raw ready_ordered
-                # snapshot here would stomp those discards and re-admit same-superstep settlers for re-dispatch on a
-                # later resume - the exact bug this design exists to eliminate. Keep context / node_states up to date on
-                # the executor for the snapshot.
+                # NO self._ready_set reset here: the loop above has discarded every node that settled in THIS superstep,
+                # and what is left is the parked entries and what is not folded in yet. A reset to ready_ordered would
+                # dispatch the settled nodes again on a resume. Keep context and node_states up to date for the
+                # snapshot.
                 self._context = context
                 self._node_states = node_states
                 await self._save_state(

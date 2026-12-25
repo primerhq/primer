@@ -1,19 +1,6 @@
-"""Ready-set / edge-routing mixin for the graph executor.
-
-`_RoutingMixin` owns how the Pregel-style superstep loop advances the frontier: given the nodes that just ran, walk
-their outgoing edges, resolve conditional (json_path / callable) routers, and gate FanIn targets on upstream completion.
-It mixes into :class:`primer.graph.base._BaseGraphExecutor`:
-
-* ``_compute_next_ready`` - walk outgoing edges from the just-ran set, resolve every edge to a concrete target, and
-  admit the next ready set (deferring FanIn targets until their upstreams are complete);
-* ``_fanin_ready`` - decide whether a FanIn node may fire yet;
-* ``_evaluate_conditional`` - resolve a single conditional edge to its target node id (json_path branch match / callable
-  router resolve).
-
-It is a mixin, not a standalone class: the methods read the executor's construction-time topology indices and mid-flight
-bookkeeping (``_fanout_instances``, ``_edges_by_from``, ``_edges_by_to``, ``_nodes_by_id``, ``_admitted``,
-``_fanout_target_expected_count``, ``_callable_router_sources``, ``_router_registry``), all initialised by
-``_BaseGraphExecutor.__init__``.
+"""Edge routing for the graph executor, mixed into :class:`primer.graph.base._BaseGraphExecutor`, whose indices and
+bookkeeping it reads: ``_compute_next_ready`` walks the edges of the nodes that just ran, ``_evaluate_conditional``
+resolves a conditional one, and ``_fanin_ready`` holds a FanIn back until its upstreams are done.
 """
 
 from __future__ import annotations
@@ -96,21 +83,13 @@ class _RoutingMixin:
     def _fanin_ready(
         self, node: "_FanInNode", context: GraphContext
     ) -> bool:
-        """Return True iff every incoming edge's source has produced output.
+        """Return True iff every upstream of the FanIn has produced output.
 
-        Three upstream kinds are gated:
-
-        * static / json-path-conditional edges: the source must have a ``NodeOutput`` in ``context.nodes``
-          (``_edges_by_to`` index).
-        * fan-out sources: all N synthesized instances must have produced output (compare non-``None`` count against the
-          spawning FanOut's expected instance count; the aggregator list is positionally aligned and may carry ``None``
-          placeholders).
-        * callable-router sources: the router's target is unknown statically, so any callable-router source that is
-          *live* (has been admitted this run but has not yet produced output) is treated as a potential upstream the
-          FanIn must wait for. Once such a source produces output its routing decision is settled: if it routed here the
-          existing static/json-path or list checks above already account for it; if it routed elsewhere it simply never
-          blocks. A callable-router source that never activates is never ``_admitted``, so it cannot dead-lock the
-          FanIn.
+        * A static or json-path edge: its source has a ``NodeOutput``.
+        * A fan-out source: all expected instances have one (the aggregator list may hold ``None`` placeholders).
+        * A callable router's target is not known beforehand, so any such source that was admitted and has not produced
+          output yet
+        is waited for. One that is never admitted does not count, so it cannot dead-lock the FanIn.
         """
         for edge in self._edges_by_to.get(node.id, []):
             src = getattr(edge, "from_node", None)

@@ -1,13 +1,10 @@
 """Workspace-backed graph executor.
 
-State persistence is git-versioned through the workspace's :class:`primer.workspace.state.StateRepo`. Every turn end
-(each superstep + the final ENDED transition) commits the updated graph state to the workspace's ``.state/`` repo via
-:meth:`StateRepo.commit_arbitrary`. Per-node message histories live at
-``.state/graphs/<gsid>/nodes/<node_id>/messages.jsonl``; graph-level state at ``.state/graphs/<gsid>/state.json``. If an
-:class:`AgentSession` is supplied via ``workspace_session``, EVERY agent in the graph is augmented before invocation:
-the session's :attr:`AgentSession.system_prompt_fragment` is appended to the agent's ``system_prompt``, followed by the
-workspace's ``agents.md`` when the caller passes it as ``workspace_instructions``, and the session's workspace tools are
-composed into each per-node :class:`ToolExecutionManager`.
+The state is versioned in the workspace's ``.state/`` repo: every superstep and the end commit it. The graph's is
+``.state/graphs/<gsid>/state.json``, a node's history ``.state/graphs/<gsid>/nodes/<node_id>/messages.jsonl``.
+
+With a ``workspace_session`` EVERY agent of the graph gets the session's :attr:`AgentSession.system_prompt_fragment`,
+then the workspace's ``agents.md`` (``workspace_instructions``), and the workspace tools in its manager.
 """
 
 from __future__ import annotations
@@ -184,12 +181,9 @@ provider_registry: Any | None = None,
         # cancelled.
         self._last_saved_payload: dict[str, Any] | None = None
 
-        # Turn-log writers: bypass the git-backed state_repo.commit path and write directly to
-        # .state/graphs/<gsid>/turns.jsonl (graph-level) and .state/graphs/<gsid>/nodes/<nid>/turns.jsonl (per-node).
-        # Turn logs are observability data - high write rate, no audit-trail value, so they live outside the git
-        # history. LocalStateRepo exposes a ``path`` attribute pointing at the on-host .state directory; the writers
-        # below do direct file I/O through it. SandboxStateRepo (container/k8s) only exposes ``state_path`` (a remote
-        # path string), so for sandbox backends we fall back to NoopTurnLogWriter.
+        # Turn logs (graph and per node) are observability data with a high write rate and no audit value, so they are
+        # written directly under .state/ and not through the git-backed commit. Only LocalStateRepo has an on-host
+        # ``path``; a sandbox backend gets NoopTurnLogWriter.
         from primer.observability.turn_log_writer import NoopTurnLogWriter
 
         _local_path: Path | None = getattr(state_repo, "path", None)
@@ -409,14 +403,10 @@ provider_registry: Any | None = None,
     ) -> ToolResultPart:
         """Dispatch a ToolCall node via the workspace's ``ToolExecutionManager``.
 
-        Builds a :class:`ToolCallPart` and forwards to :meth:`ToolExecutionManager.execute`. Its id is the one the
-        calling node wrote its ``tool_call`` row under (``current_toolcall_id``), a fresh uuid for a caller outside a
-        node's dispatch. ``bypass_approval`` is threaded through to the manager so the resume path can re-dispatch a
-        previously yielded ToolCall without re-firing the approval gate. The node's ``tool_id`` is a scoped id
-        (``toolset__bare``); when it names a non-workspace toolset and a ``toolset_resolver`` is wired, that toolset's
-        provider is resolved and registered so internal-toolset tools dispatch. When neither a manager nor a
-        workspace_session is available the call raises so the ToolCall fails with ``tool_execution_failed`` rather than
-        hanging.
+        The call's id is the one its ``tool_call`` row was written under (``current_toolcall_id``), or a fresh uuid
+        outside a node's dispatch. ``bypass_approval`` lets a resume run the call without its gate firing again. The
+        provider of a non-workspace toolset is resolved through ``toolset_resolver`` and registered first. With neither
+        a manager nor a session the call raises, so the node fails with ``tool_execution_failed`` and does not hang.
         """
         import uuid
         from primer.model.chat import ToolCallPart
@@ -505,17 +495,13 @@ provider_registry: Any | None = None,
         arguments: dict[str, Any],
         inner_call: dict[str, Any] | None = None,
     ) -> ToolResultPart:
-        """Resume-path dispatch with ``bypass_approval=True``.
+        """Dispatch an approved call of the resume path, with ``bypass_approval=True``.
 
-        After operator approval, the resume path drains pending ToolCalls by routing through this hook so the underlying
-        :class:`ToolExecutionManager` skips its approval gate and runs the tool directly. ``inner_call`` is given when
-        the approved gate was raised from inside the node's dispatch and gates an INNER call (see
-        ``_approved_inner_call``): that call is run instead, as the agent path does with a park's ``original_call``. A
-        park that carries ``via_call_tool`` is dispatched through the toolset provider that owns it, resolved with the
-        ``toolset_resolver`` the worker wires, and as that handler would have run it: with this node's context and the
-        inner tool's role checked again (:meth:`_dispatch_via_call_tool`). Any other inner call goes through the
-        manager, which skips only that call's own gate. It runs under the fresh id this resume's dispatch was given, so
-        a gate raised inside it still has a key of its own.
+        ``inner_call`` is the call to run instead when the gate was raised from inside the node's dispatch
+        (``_approved_inner_call``). With ``via_call_tool`` it goes through the toolset provider that owns it, with this
+        node's context and its role checked again (:meth:`_dispatch_via_call_tool`); any other goes through the manager,
+        which skips only that call's own gate. It runs under this resume's fresh id, so a gate raised inside it has a
+        key of its own.
         """
         if inner_call is None:
             return await self._dispatch_toolcall(
@@ -537,15 +523,14 @@ provider_registry: Any | None = None,
     async def _dispatch_via_call_tool(
         self, node: "_ToolCallNode", call: "ToolCallPart", via: dict[str, Any],
     ) -> ToolResultPart:
-        """Run the inner call of an approved ``call_tool`` park through the toolset provider that owns it
-        (``via['toolset_id']``), as the ``call_tool`` handler would have after its own gate. The provider comes from the
-        ``toolset_resolver`` the worker wires. It is run by the helper the handler uses
-        (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`), with the context the node's own manager builds for a
-        call of this run (``context_for(call.id, principal=self._principal)``), so a tool that needs them works and the
-        inner tool's ``required_role`` is checked against the run's identity again. A principal stored with the park is
-        never read. Fails closed to an error result when there is no resolver, no such toolset or the call raises; a
-        further gate or pause raised inside the provider (``YieldToWorker``) is not swallowed, so the two-phase park in
-        the resume loop can re-park on it.
+        """Run the inner call of an approved ``call_tool`` park through the provider that owns it
+        (``via['toolset_id']``), with the handler's own helper
+        (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`).
+
+        The context is the one the node's manager builds for this run, so the inner tool's ``required_role`` is checked
+        against the run's identity again; a principal stored with the park is never read. Fails closed to an error
+        result without a resolver, without the toolset or when the call raises. A further ``YieldToWorker`` is not
+        swallowed, so the resume loop can park on it again.
         """
         toolset_id = via.get("toolset_id")
         if self._toolset_resolver is None or not toolset_id:
@@ -762,11 +747,10 @@ provider_registry: Any | None = None,
         if not cut:
             self._last_saved_payload = payload
 
-        # Mirror the agent executor: when the graph reaches its terminal ENDED save, transition the on-disk session
-        # holder slot to ENDED too. Without this the workspace-level session views report a finished graph as
-        # perpetually "running". Only the owning (top-level) executor does this; subgraph children share the holder and
-        # must leave it to the parent. Parks save with WAITING (not ENDED), so a parked graph's holder is left intact
-        # for resume. Best-effort: a holder write failure must not crash the graph's terminal commit.
+        # The graph's terminal ENDED save also ends the on-disk session holder, or the workspace's session views would
+        # show the graph as running for ever. Only the top-level executor does it, because subgraph children share the
+        # holder. A park saves WAITING and leaves it alone. Best-effort: a failed holder write must not crash the
+        # terminal commit.
         if (
             status == SessionStatus.ENDED
             and ended_reason != "cancelled"  # a closed or cancelled run: the session's own cancel exit decides the session's status (a Stop rests it WAITING)

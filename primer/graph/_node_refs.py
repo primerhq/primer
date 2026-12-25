@@ -749,26 +749,15 @@ class _NodeDone:
 
 
 class _ToolDispatchBarrier:
-    """Sentinel posted to the merge queue to await FIFO drain-through.
+    """Sentinel on the merge queue: once it is dequeued, every event put before it has been written.
 
-    The graph twin of the chat/workspace surface's "no wait needed" pull-chain guarantee: a node's own tool-dispatch
-    code needs to know that every StreamEvent it already pushed onto this SAME queue (in particular its own
-    ToolCallStart/ToolCallEnd) has been drained AND translated+appended by the consumer (dispatch.py's
-    translate_stream_event + append) before it reads back their assigned seqs from coalesce state. Unlike the
-    chat/workspace surface, ``queue.put`` here never suspends (unbounded queue), so a node's own task races ahead of the
-    drainer with nothing to make it wait - this sentinel is that wait.
+    A node must know that its own ToolCallStart and ToolCallEnd were translated and appended before it reads their seqs
+    back or runs the tool. The queue is unbounded, so nothing else makes it wait. Post it with
+    :func:`await_tool_dispatch_barrier`; :meth:`_BaseGraphExecutor._run_superstep_loop` resolves it as it dequeues it
+    and never yields it.
 
-    Posted via :func:`await_tool_dispatch_barrier`, which does the put-then-await; resolved by
-    :meth:`_BaseGraphExecutor._run_superstep_loop` the INSTANT it is dequeued, never yielded further (it isn't a
-    StreamEvent). That resolution point is deliberate: dequeuing THIS sentinel is itself proof every item enqueued
-    before it - on any producer task sharing this queue - has already round-tripped through dispatch.py's
-    translate+append.
-
-    A CHILD executor (a subgraph node's graph) is the exception: its queue's consumer is the parent's
-    ``_stream_subgraph_node``, which only ``queue.put()``s what it receives, so dequeuing the sentinel there proves the
-    events reached the PARENT's queue, not that dispatch wrote them. The child's drainer therefore first awaits a
-    barrier on the parent's queue, then resolves the node's. It runs in the parent's node task and the parent's drainer
-    does not depend on it, so the chain cannot deadlock.
+    A CHILD executor's queue is drained into the PARENT's, so there dequeuing proves less: the child's drainer first
+    awaits a barrier on the parent's queue. The parent's drainer does not depend on it, so the chain cannot deadlock.
     """
 
     __slots__ = ("future",)
@@ -794,45 +783,23 @@ async def await_tool_dispatch_barrier(
 
 @dataclass(frozen=True)
 class _PendingToolCall:
-    """One ToolCall node suspended on an approval yield.
+    """One ToolCall node suspended on a yield, kept in the checkpoint so a resumed executor can run it on.
 
-    Captured at the moment the executor sees :class:`YieldToWorker` bubble up from ``_dispatch_toolcall``; persisted
-    into the checkpoint payload so a resumed executor can re-dispatch the same call with ``bypass_approval=True``.
-
-    Attributes
-    ----------
-    node_id
-        The graph node id (or synthesized fan-out instance id) that suspended. Used by :meth:`resume_from_checkpoint` to
-        look up the underlying ``_ToolCallNode`` definition.
-    tool_call_id
-        Stable id of the parked tool invocation. Mirrors the same field on agent-side yielding tools so the worker's
-        parked state shape is identical.
-    parked_event_key
-        Routing key the operator publishes on to wake the park - ``tool_approval:<session_id>:<tool_call_id>`` by
-        convention.
-    arguments
-        The arguments dict resolved at original-dispatch time. Replaying with the same dict + ``bypass_approval=True``
-        keeps the resumed call semantically identical to a freshly-approved first dispatch.
-    tool_name
-        The bare name the underlying tool stamped onto its :class:`~primer.model.yield_.Yielded` when it suspended. For
-        an approval gate this is ``"_approval"`` (re-dispatch with bypass on resume). For a **value-yielding** tool
-        (``"ask_user"``) the node's result IS the operator's reply, so the resume path runs the tool's resume hook on
-        the operator payload rather than re-dispatching. ``None`` for a legacy park written before this field existed;
-        the resume path treats ``None`` as the bypass-re-dispatch (approval) case.
-    resume_metadata
-        The ``Yielded.resume_metadata`` the underlying tool stamped. For an approval gate it is the gate's own stamps
-        and the call the gate gates, ``original_call``: the node's own call for the node's own gate, the INNER call for
-        a gate raised inside the node's dispatch, which ``via_call_tool`` marks when ``call_tool`` raised it.
-        The resume reads both to decide what approving runs.
-    scoped_tool_call_id
-        The SCOPED id (``node:tool:turn_no:seq``) the durable TOOL_CALL record this park will eventually be answered by
-        was minted with - distinct from ``tool_call_id`` above, the raw provider id. Stashed once, at the original park;
-        every repark carries it forward unchanged. ``None`` for a checkpoint written before this field existed - the
-        resume write falls back to the raw id in that case.
-    row_call_id
-        The id of the ``tool_call`` ROW the node wrote before it ran the tool, or ``None`` for a park written before
-        nodes wrote one. It differs from ``tool_call_id`` once a second gate is raised inside the approved dispatch. The
-        answer, the scoped-id stash and the resume's seeding of the drain all go by this id.
+    * ``node_id``: the node, or the fan-out instance, that suspended.
+    * ``tool_call_id``: the parked call's raw id. ``parked_event_key`` is the key that wakes it.
+    * ``arguments``: as resolved at the first dispatch, so an approved call runs with exactly what was approved.
+    * ``tool_name``: what the tool stamped on its :class:`~primer.model.yield_.Yielded`. ``"_approval"``, or ``None`` in
+      an
+    old park, is dispatched again with ``bypass_approval``; for a value-yielding tool (``"ask_user"``) the reply IS the
+    result, so its resume hook runs instead.
+    * ``resume_metadata``: the gate's stamps and ``original_call``, the call it gates. That is the INNER call for a gate
+    raised inside the node's dispatch (``via_call_tool`` when ``call_tool`` raised it); it decides what approving runs.
+    * ``scoped_tool_call_id``: the scoped id of the TOOL_CALL record this park answers, kept through every repark.
+      ``None``
+    (an old checkpoint) falls back to the raw id.
+    * ``row_call_id``: the id of the ``tool_call`` ROW the node wrote before the tool ran; a second gate raised inside
+      the
+    approved dispatch makes it differ from ``tool_call_id``. The answer, the scoped id and the drain go by this one.
     """
 
     node_id: str
@@ -873,13 +840,10 @@ class _PendingAgentYield:
     # Same doctrine as _PendingToolCall.scoped_tool_call_id above -- the id the paired durable TOOL_CALL record actually
     # carries.
     scoped_tool_call_id: str | None = None
-    # The tool round the node's park left unfinished (``primer.agent.parked_round.ParkedRound``), as the agent session's
-    # ``ParkedState`` carries it. The node's model can ask for several calls in one round and the park leaves at the one
-    # that asked to wait: ``completed_results`` are the answers of the calls BEFORE it (ToolResultPart JSON, in order;
-    # recorded as the node parked), ``remaining_calls`` the calls AFTER it (ToolCallPart JSON, in order; not run).
-    # ``_resume_agent_node`` runs the remaining calls and answers every call of the round in one tool message.
-    # ``remaining_scoped_call_ids`` maps a remaining call's raw id to the scoped id of its TOOL_CALL record, so the
-    # results the resume drain writes pair with them.
+    # The tool round the node's park left unfinished (``primer.agent.parked_round.ParkedRound``): ``completed_results``
+    # answers the calls BEFORE the one that asked to wait, ``remaining_calls`` are the calls AFTER it, not run yet, both
+    # in order. ``_resume_agent_node`` runs those and answers the whole round in one tool message;
+    # ``remaining_scoped_call_ids`` pairs their results with their TOOL_CALL records.
     completed_results: list[dict[str, Any]] = field(default_factory=list)
     remaining_calls: list[dict[str, Any]] = field(default_factory=list)
     remaining_scoped_call_ids: dict[str, str] = field(default_factory=dict)
