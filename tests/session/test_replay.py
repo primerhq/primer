@@ -1,7 +1,5 @@
 """Read-time replay: compaction and rewind folding.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
-
 The log is append-only and nothing is ever deleted, so what a reader
 sees is computed by walking it in order and maintaining a visible set:
 a compaction_marker folds everything currently visible before it into

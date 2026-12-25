@@ -1,15 +1,10 @@
-"""One turn per wake: wakes of one idle session arm ONE turn whatever process each runs in, a message never overtakes an older
-queued one, and a USER_INPUT never repeats a seq the ending turn already wrote.
+"""One turn per wake: wakes of one idle session arm ONE turn whatever process each runs in, a message never overtakes
+an older queued one, and a USER_INPUT never repeats a seq the ending turn already wrote.
 
-The guarantee is in the data. A routed wake decides the open turn with ONE conditional write of the session row (``turn_status`` idle ->
-claimable, fenced on the ``last_seq`` it read, which the same write reserves for its USER_INPUT) BEFORE it writes the USER_INPUT. The process-local
-``session_lifecycle_lock`` stays an optimisation: every test here gives each wake its OWN lock, as two processes (the API pod and a worker pod) have.
+The guarantee is in the data: a routed wake decides the open turn with ONE conditional write of the session row
+(``turn_status`` idle -> claimable, fenced on the ``last_seq`` it read) BEFORE it writes the USER_INPUT.
 
-The tests run the real ``deliver_steer``, ``send_peer_message``, ``wake_session``, ``store_pending_steer``, ``realize_next_pending`` and
-``run_one_session_turn`` over the suite's in-memory storage, whose ``patch_if`` evaluates its predicate against the stored row
-(``tests/storage/_patch_reference.py``). Nothing on those paths is stubbed: a test only adds a seam where it names the interleaving it forces (a
-barrier at the wake's own read, a hook at the moment a turn's row turns idle). Every body is bounded by ``asyncio.timeout``, so no interleaving can
-hang the lane.
+The tests run the real delivery, wake and dispatch paths over in-memory storage.
 """
 
 from __future__ import annotations
@@ -50,7 +45,8 @@ BOUND_S = 15.0
 
 
 def _each_wake_in_its_own_process(monkeypatch) -> None:
-    """Every ``wake_session`` call takes a lifecycle lock of its own, so no two wakes serialise on it: two processes share no lock."""
+    """Every ``wake_session`` call takes its own lifecycle lock: two processes share no
+    lock."""
     monkeypatch.setattr(enqueue_mod, "session_lifecycle_lock", lambda: KeyedLock())
 
 
@@ -71,8 +67,8 @@ def _assert_seqs_unique(world: World, sid: str = "ses-b") -> list[int]:
 
 
 class _ReadBarrier:
-    """The real session storage; once ``armed``, the first ``parties`` reads of ``session_id`` wait for each other, so every wake has READ the row
-    before any of them writes (what two processes reading one idle row at the same moment do). Every other call goes straight through."""
+    """The real session storage; once ``armed``, the first ``parties`` reads of ``session_id`` wait for each other, so
+    every wake has READ the row before any of them writes."""
 
     def __init__(self, inner: Any, session_id: str, parties: int = 2) -> None:
         self._inner = inner
@@ -90,7 +86,7 @@ class _ReadBarrier:
         if self.armed and id == self._sid and self._arrived < self._parties:
             self._arrived += 1
             try:
-                # bounded: a path that never makes the second read (it did not get this far) is answered by the assertions, not a hang
+                # bounded: a path that never reaches the second read is answered by the assertions
                 await asyncio.wait_for(self._barrier.wait(), timeout=2.0)
             except TimeoutError:
                 pass
@@ -98,8 +94,8 @@ class _ReadBarrier:
 
 
 def _route_both_then_race(monkeypatch, world: World, sid: str) -> _ReadBarrier:
-    """Both deliveries route the idle row first (``deliver_steer``'s read), then both wakes read it again inside their own locks before either
-    writes. On main both then wrote a USER_INPUT; the conditional arm lets exactly one through."""
+    """Both deliveries route the idle row first (``deliver_steer``'s read), then both wakes read it again inside their
+    own locks before either writes."""
     barrier = _ReadBarrier(world.sp.get_storage(WorkspaceSession), sid)
     install_sessions(world, barrier)
     real_wake = steer_delivery.wake_session
@@ -114,13 +110,13 @@ def _route_both_then_race(monkeypatch, world: World, sid: str) -> _ReadBarrier:
     return barrier
 
 
-# ---- (a) two wakes in two processes ------------------------------------------------------------------------------------------------------
+# ---- (a) two wakes in two processes ----------------------------------------------------------------------------------
 
 
 async def test_two_wakes_in_two_processes_that_both_read_the_target_idle_arm_one_turn(new_world, monkeypatch):
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         await seed_session(world, sid="ses-b", turn_no=1, last_seq=4, created_at=T0)
         _each_wake_in_its_own_process(monkeypatch)
@@ -142,10 +138,11 @@ async def test_two_wakes_in_two_processes_that_both_read_the_target_idle_arm_one
 
 
 async def test_two_wakes_that_both_read_the_target_idle_skip_the_second_for_if_idle(new_world, monkeypatch):
-    """``parallelism="skip"`` (``if_idle``): the wake that loses the arm reports ``skipped_busy`` and stores nothing."""
+    """``parallelism="skip"`` (``if_idle``): the wake that loses the arm reports
+    ``skipped_busy``."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         await seed_session(world, sid="ses-b", turn_no=1, created_at=T0)
         _each_wake_in_its_own_process(monkeypatch)
@@ -162,10 +159,10 @@ async def test_two_wakes_that_both_read_the_target_idle_skip_the_second_for_if_i
 
 
 async def test_the_audit_shape_two_peer_messages_with_one_lock_each_start_one_turn(new_world, monkeypatch):
-    """The audit's reproduction of G7-03 (a) (scratch ``test_fc1``): the #821 scenario with one ``KeyedLock`` per wake."""
+    """The concurrent-wake scenario with one ``KeyedLock`` per wake."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER, created_at=T0)
         await seed_session(world, sid="ses-c", binding=AgentSessionBinding(agent_id="reviewer"), initiated_by=USER,
@@ -191,15 +188,15 @@ async def test_the_audit_shape_two_peer_messages_with_one_lock_each_start_one_tu
         assert len(await _pending_texts(world)) == 1
 
 
-# ---- (b) the queue is first in, first out -------------------------------------------------------------------------------------------------
+# ---- (b) the queue is first in, first out ----------------------------------------------------------------------------
 
 
 async def test_a_message_that_lands_while_an_older_one_is_queued_goes_behind_it(new_world):
-    """The audit's reproduction of G7-03 (b) (scratch ``test_fc2``): the turn ended and a peer message is still queued when a person's steer
-    lands. The steer is queued behind it, and the drain's realize then starts the turn with the OLDER message: one USER_INPUT for the turn."""
+    """The turn ended and a peer message is still queued when a person's steer lands: the steer queues behind it, and
+    the drain's realize starts the turn with the OLDER message."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         row = await seed_session(world, sid="ses-b", turn_no=1, turn_status="idle", created_at=T0)
         await store_pending_steer(storage_provider=world.sp, session=row, text="older queued peer message",
@@ -214,12 +211,12 @@ async def test_a_message_that_lands_while_an_older_one_is_queued_goes_behind_it(
 
 
 async def test_a_peer_message_to_an_idle_session_with_older_messages_waiting_is_queued_behind_them_and_says_so(new_world):
-    """The sending agent is told what became of its message: queued behind the older ones (not "in a turn"), and the events say it was steered."""
+    """The sending agent is told what became of its message: queued behind the older ones."""
     from primer.session.peer_messages import NOTE_QUEUED_BEHIND
 
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER,
                            status=SessionStatus.RUNNING, turn_status="running", turn_no=1, created_at=T0)
@@ -237,11 +234,11 @@ async def test_a_peer_message_to_an_idle_session_with_older_messages_waiting_is_
 
 
 async def test_a_realize_that_finds_the_turn_already_armed_leaves_the_message_queued_where_it_is(new_world, monkeypatch):
-    """Another wake armed the turn after the turn ended (a wake on another process, whose queue read came first): the realize must not write a
-    second USER_INPUT for that turn. Its message stays at the head of the queue for the next boundary, the same row, not a copy."""
+    """Another wake armed the turn after the turn ended: the realize must not write a second USER_INPUT for that
+    turn."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         _each_wake_in_its_own_process(monkeypatch)
         row = await seed_session(world, sid="ses-b", turn_no=1, turn_status="idle", created_at=T0)
@@ -259,11 +256,11 @@ async def test_a_realize_that_finds_the_turn_already_armed_leaves_the_message_qu
 
 
 async def test_two_realizes_of_one_queue_head_in_two_processes_deliver_it_once(new_world, monkeypatch):
-    """Two drains of the same queue (a turn's checkpoint and the sweep, say) both read the same head and the idle row: one arms the turn with it,
-    the other leaves it, and the message is delivered once."""
+    """Two drains of the same queue both read the same head and the idle row: one arms the turn with it, the other
+    leaves it."""
     async with asyncio.timeout(BOUND_S):
         world = await new_world(with_bus=True)
-        # The peer guard asks the sender's person's full on the target's workspace row, so the row must name that person.
+        # The peer guard asks the sender's person's full on the target's workspace row.
         await seed_workspace(world, "ws-1", owners=["u1"])
         _each_wake_in_its_own_process(monkeypatch)
         row = await seed_session(world, sid="ses-b", turn_no=1, created_at=T0)
@@ -283,12 +280,12 @@ async def test_two_realizes_of_one_queue_head_in_two_processes_deliver_it_once(n
         assert await _pending_texts(world) == []
 
 
-# ---- (c) and the realize window, through the real dispatch --------------------------------------------------------------------------------
+# ---- (c) and the realize window, through the real dispatch -----------------------------------------------------------
 
 
 class _OnIdle:
-    """The real session storage, plus a hook that runs ONCE, inline, the moment a write turns the row's ``turn_status`` from running to idle: the
-    instant from which a wake on another process sees the row idle. Everything else goes straight through."""
+    """The real session storage, plus a hook that runs ONCE, inline, the moment a write turns the row's
+    ``turn_status`` from running to idle."""
 
     def __init__(self, inner: Any, session_id: str, action: Any) -> None:
         self._inner = inner
@@ -322,8 +319,8 @@ class _OnIdle:
 
 
 class _CancelBeforeTheLastEvent(FakeExecutor):
-    """An executor whose session is cancelled (the row's ``cancel_requested``) after its text and before its ``Done``: the turn takes the cancelled
-    exit for a Cancel found after the stream's last event."""
+    """An executor whose session is cancelled after its text and before its ``Done``: the turn takes the cancelled
+    exit."""
 
     def __init__(self, sessions: Any, sid: str) -> None:
         super().__init__([])
@@ -337,18 +334,15 @@ class _CancelBeforeTheLastEvent(FakeExecutor):
 
 
 class _AnsweringExecutor(FakeExecutor):
-    """A turn that answers and stops, as a real agent executor reports it (``last_done_reason``): an interactive session comes to rest WAITING."""
+    """A turn that answers and stops (``last_done_reason``): an interactive session comes to rest
+    WAITING."""
 
     last_done_reason = "stop"
 
 
 class _PendingCreateGate:
-    """Hold the pending-row INSERT while every other storage operation runs.
-
-    The API process has already made its fresh routed decision when ``create``
-    is entered. Holding only the INSERT reproduces the cross-process window in
-    which the worker can finish, read an empty queue at its checkpoint and
-    release before the row becomes visible.
+    """Hold the pending-row INSERT while every other storage operation runs, reproducing the cross-process window in
+    which the worker finishes, reads an empty queue at its checkpoint and releases before the row becomes visible.
     """
 
     def __init__(self, inner: Any) -> None:
@@ -417,7 +411,8 @@ def _exit_executor(world: World, exit_kind: str) -> Any:
 
 
 async def _armed_turn_world(new_world) -> World:
-    """A session whose turn is armed (a wake wrote its USER_INPUT at seq 4 and flipped it claimable) and is about to be claimed."""
+    """A session whose turn is armed (a wake wrote its USER_INPUT and flipped it claimable) and is about to be
+    claimed."""
     world = await new_world()
     bus = InMemoryEventBus()
     await bus.initialize()
@@ -446,18 +441,8 @@ def _dispatch_deps(world: World, executor: Any) -> SessionDispatchDeps:
 async def test_a_routed_steer_straddling_the_terminal_checkpoint_is_delivered_once(
     new_world, monkeypatch, queue_after_checkpoint,
 ):
-    """The producer and the checkpoint cover both orders of the old gap.
-
-    ``deliver_steer`` first observes a real RUNNING turn and routes the
-    follow-up to ``PendingSessionMessage``. The INSERT is then held. In the
-    failing order the turn terminates and its checkpoint sees no row before
-    the INSERT lands; in the opposite order the producer's immediate nudge
-    sees the turn still running and the later checkpoint owns delivery.
-    Either order must leave one durable input, one newly armed turn and one
-    answer to the latest user message. The existing
-    ``test_two_realizes_of_one_queue_head_in_two_processes_deliver_it_once``
-    pins the same ownership rule with two concurrent drainers.
-    """
+    """The producer and the checkpoint cover both orders of the gap. ``deliver_steer`` observes a RUNNING turn and
+    routes the follow-up to ``PendingSessionMessage``; the INSERT is then held."""
     async with asyncio.timeout(BOUND_S):
         world = await _armed_turn_world(new_world)
         gated = None
@@ -543,10 +528,8 @@ async def test_a_routed_steer_straddling_the_terminal_checkpoint_is_delivered_on
 
 @pytest.mark.parametrize("exit_kind", ["clean", "cancel", "failure"])
 async def test_a_steer_that_lands_the_moment_the_turn_reads_idle_takes_a_fresh_seq_after_the_turn(new_world, monkeypatch, exit_kind):
-    """The audit's G7-03 (c) (scratch ``test_fc3``), in the production shape: a person's steer on another process lands the instant the ending
-    turn's row first reads idle. On main that instant came before the turn wrote its last records and its ``last_seq``, so the USER_INPUT took a seq
-    the turn had already written, and the turn's terminal record then landed after it. Now the row reads idle only once everything the turn
-    wrote is on the row: the USER_INPUT takes the next seq, after every record of the turn, and arms the next turn."""
+    """A person's steer on another process lands the instant the ending turn's row first reads idle. The row must read
+    idle only once everything the turn wrote is on the row."""
     async with asyncio.timeout(BOUND_S):
         world = await _armed_turn_world(new_world)
         try:
@@ -574,9 +557,8 @@ async def test_a_steer_that_lands_the_moment_the_turn_reads_idle_takes_a_fresh_s
 
 
 async def test_a_steer_that_lands_the_moment_the_turn_reads_idle_goes_behind_a_message_queued_during_the_turn(new_world, monkeypatch):
-    """G7-03 (b) through the real dispatch: a message queued during the turn is still waiting when a person's steer lands the instant the turn's
-    row reads idle. On main the steer started the next turn and the drain then wrote the older message as a SECOND USER_INPUT for it, newest first.
-    Now the steer queues behind it, and the drain starts the next turn with the older message alone."""
+    """A message queued during the turn is still waiting when a person's steer lands: the steer queues behind it, and
+    the drain starts the next turn with the older message alone."""
     async with asyncio.timeout(BOUND_S):
         world = await _armed_turn_world(new_world)
         try:

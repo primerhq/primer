@@ -1,11 +1,8 @@
 """The durable flip lands at most one wake per key of a park.
 
-A single-event park already took one: the flip advances it from ``parked`` only. A multi-event park (a graph superstep, ``parked_event_keys`` set) is
-also admitted from ``resumable``, so a reply to ANOTHER of its gates accumulates, and that admitted a second wake on the SAME key too: it rewrote the
-key's leaf, so a second decision on one gate replaced the first one the worker would run (and the audit kept the first). The flip now refuses a wake whose
-key already holds a leaf, as a condition the backend evaluates in the same statement as the write (``patch_if``), so two wakes that read the same row
-cannot both land. A redelivery of the wake that DID land (the same payload: the bus listener and the event log's replay deliver every wake again, and a
-client retries) is answered as landed and re-arms the lease, as a landed flip does.
+The flip refuses a wake whose key already holds a leaf, as a condition the backend evaluates in the same statement
+as the write (``patch_if``), so two wakes that read the same row cannot both land. A redelivery of the wake that DID
+land (the same payload) is answered as landed and re-arms the lease, as a landed flip does.
 
 Real SQLite storage: a row read there is a copy, so two wakes can hold the same snapshot.
 """

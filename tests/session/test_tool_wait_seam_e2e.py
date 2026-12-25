@@ -1,22 +1,13 @@
-"""End-to-end test for the tool-dispatch seam split's tool_wait park
- - the "arc's summit" the leader asked for a
-dedicated required test on.
+"""End-to-end test for the tool-dispatch seam split's tool_wait park.
 
 Covers, in one flow:
-  1. WRITE side (primer.session.dispatch's ``except ToolWaitPark``
-     branch): a mixed batch (two claimable calls + one notifying call)
-     answers the notifying call inline AND creates a ``ToolCallTask``
-     row for every call in the batch - QUEUED for the claimable pair,
-     terminal DONE (with ``result_state`` populated) for the notifying
-     one - plus a tool_wait-shaped ``parked_state``.
-  2. READ side (primer.worker.tool_wait_resume_coordinator): once every
-     sibling task is terminal (simulating the not-yet-built claim
-     worker completing the two QUEUED tasks), the resume coordinator
-     assembles BOTH the claimed results and the notifying result into a
-     single tool-role message and hands it to the executor, then
-     returns the "next claim runs an ordinary continuation turn"
-     outcome.
+  1. WRITE side: a mixed batch (two claimable calls + one notifying call) answers the notifying call inline AND
+     creates a ``ToolCallTask`` row for every call in the batch - QUEUED for the claimable pair, terminal DONE (with
+     ``result_state`` populated) for the notifying one - plus a tool_wait-shaped ``parked_state``.
+  2. READ side: once every sibling task is terminal, the resume coordinator assembles BOTH the claimed results and the
+     notifying result into a single tool-role message and hands it to the executor.
 """
+
 
 from __future__ import annotations
 
@@ -57,13 +48,13 @@ from tests._support.fake_workspaces import FakeWorkspaceIO as _FakeWorkspaceIO
 
 
 class _RecordingClaimEngine:
-    """Records upsert calls for ClaimKind.TOOL_CALL - the write side must
-    only register a lease for QUEUED (claimable) tasks, never for the
-    already-terminal notifying one."""
+    """Records upsert calls for ClaimKind.TOOL_CALL - the write side must only register a lease for QUEUED (claimable)
+    tasks, never for the already-terminal notifying one."""
+
 
     def __init__(self) -> None:
         self.upserted: list[tuple[ClaimKind, str]] = []
-        # The priority kwarg the seam passed; None when it passed none (so the engine default applies).
+        # The priority kwarg the seam passed; None when it passed none.
         self.priorities: dict[tuple[ClaimKind, str], int | None] = {}
 
     async def upsert(self, kind: ClaimKind, entity_id: str, **kwargs) -> None:
@@ -72,20 +63,17 @@ class _RecordingClaimEngine:
 
 
 class _ToolWaitExecutor:
-    """Emits three tool calls (two claimable, one notifying - by
-    convention of THIS test, not tool_manager.is_notifying, since
-    run_one_session_turn never consults a tool_manager itself) then
-    raises ToolWaitPark, mirroring exactly what primer.agent.loop's
-    _dispatch_as_claims does at the real seam."""
+    """Emits three tool calls (two claimable, one notifying) then raises ToolWaitPark, mirroring exactly what
+    primer.agent.loop's _dispatch_as_claims does at the real seam."""
+
 
     def __init__(self, park: ToolWaitPark) -> None:
         self._park = park
-        # ToolWaitPark can only ever be raised when the flag is on
-        # (run_agent_turn's own routing gate) - a real executor in this
-        # exact scenario always carries this. dispatch.py's TOOL_CALL
-        # record-stash/eager-flush (7a gate review item A) is now gated
-        # on it, so a fake standing in for "the flag is on and a claims
-        # batch just parked" must say so too.
+        # ToolWaitPark can only ever be raised when the flag is on (run_agent_turn's own routing gate).
+        # dispatch.py's TOOL_CALL record-stash/eager-flush is gated on it, so a fake standing in for this scenario
+        # must say so too.
+
+
         self._tool_calls_as_claims_enabled = True
 
     async def invoke(self, messages, **kwargs):
@@ -100,9 +88,9 @@ class _ToolWaitExecutor:
 
 
 class _RecordingExecutor:
-    """Stand-in for the resume-time agent executor - records the
-    injected resume messages so the test can assert both results landed
-    in the SAME tool-role message."""
+    """Stand-in for the resume-time agent executor - records the injected resume messages so the test can assert both
+    results landed in the SAME tool-role message."""
+
 
     def __init__(self) -> None:
         self.injected: list[list[Message]] = []
@@ -112,8 +100,8 @@ class _RecordingExecutor:
 
 
 def _batch_park(notify_result: ToolResultPart) -> ToolWaitPark:
-    """The park a 2-claimable + 1-notifying batch raises: SCOPED ids, plus the provider's raw id of each call (what
-    the assistant message in the parked history carries, so what every result must be handed back under)."""
+    """The park a 2-claimable + 1-notifying batch raises: SCOPED ids, plus the provider's raw id of each call."""
+
     return ToolWaitPark(
         outstanding_task_ids=["x:tool:0:1", "x:tool:0:2"],
         event_key="tool_wait:x:tool:0:1",
@@ -144,6 +132,8 @@ def _build_pool(storage) -> WorkerPool:
         provider_registry=None,  # type: ignore[arg-type]
         engine=None,  # type: ignore[arg-type]
         event_bus=None,  # type: ignore[arg-type]
+
+
     )
     pool._worker_id = "wrk-tool-wait-e2e"
     return pool
@@ -167,10 +157,8 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
     )
     await session_storage.create(session)
 
-    # ------------------------------------------------------------------
     # Part 1: WRITE side - dispatch a mixed batch through the tool_wait
     # park branch.
-    # ------------------------------------------------------------------
     notify_result = ToolResultPart(id="call_c", output="notified ok", error=False)
     park = _batch_park(notify_result)
 
@@ -189,11 +177,9 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
         claim_engine=claim_engine,
     )
 
-    # Claim through a REAL SessionClaimAdapter-backed engine (not the bare
-    # _make_lease helper) so releasing the outcome below actually writes
-    # the park columns onto the row - on_release is what turns
-    # ReleaseOutcome.park into session.parked_state/parked_status, not
-    # run_one_session_turn itself.
+    # Claim through a REAL SessionClaimAdapter-backed engine so releasing the outcome below actually writes the park
+    # columns onto the row.
+
     session_engine = InMemoryClaimEngine(adapters={
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=session_storage),
     })
@@ -209,24 +195,23 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
     assert outcome.success is True
     assert outcome.drop_lease is True
     assert outcome.park is not None
-    # parked_event_key is the FUNCTIONAL wake key (a pure
-    # function of session_id/turn_no/the batch's own node segment - "x"
-    # here, the chat/workspace surface's node_id=None convention), not
-    # ToolWaitPark's own synthetic observability-only event_key.
+    # parked_event_key is the FUNCTIONAL wake key (a pure function of session_id/turn_no/the batch's own node
+    # segment).
+
     assert outcome.park.parked_event_key == "tool_wait:s-tool-wait-1:0:x"
     assert outcome.park.parked_until is None  # its jobs wake it, so a round has no deadline
 
-    # The notifying call's DONE row exists, result_state populated -
-    # answered inline, durable home for the resume coordinator to read.
+    # The notifying call's DONE row exists, result_state populated - answered inline.
+
     notify_task = await task_storage.get(_qid(session.id, 3))
     assert notify_task is not None
     assert notify_task.state == ToolCallTaskState.DONE
     assert notify_task.tool_name == "notify_tool"
     assert notify_task.result_state == notify_result.model_dump(mode="json")
 
-    # The two claimable calls are QUEUED, pointing at their own durable
-    # TOOL_CALL record's seq, and registered with the claim engine - the
-    # notifying (already-terminal) one is NOT.
+    # The two claimable calls are QUEUED, pointing at their own durable TOOL_CALL record's seq, and registered with
+    # the claim engine - the notifying one is NOT.
+
     task_a = await task_storage.get(_qid(session.id, 1))
     task_b = await task_storage.get(_qid(session.id, 2))
     assert task_a.state == ToolCallTaskState.QUEUED
@@ -237,15 +222,14 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
         (ClaimKind.TOOL_CALL, _qid(session.id, 1)),
         (ClaimKind.TOOL_CALL, _qid(session.id, 2)),
     ]
-    # Armed in the resume tier, not the fresh-session tier: this is the agent-bound arm site
-    # (primer/session/dispatch.py); the graph site is pinned in test_dispatch_park_arms_e2e.
+    # Armed in the resume tier, not the fresh-session tier.
     assert claim_engine.priorities == {
         (ClaimKind.TOOL_CALL, _qid(session.id, 1)): CLAIM_PRIORITY_RESUME,
         (ClaimKind.TOOL_CALL, _qid(session.id, 2)): CLAIM_PRIORITY_RESUME,
     }
 
-    # batch_task_ids is the SAME full-batch list on every row (claimable
-    # AND notifying) - what on_release's last-sibling check reads.
+    # batch_task_ids is the SAME full-batch list on every row (claimable AND notifying).
+
     expected_batch = [_qid(session.id, n) for n in (1, 2, 3)]
     assert task_a.batch_task_ids == expected_batch
     assert task_b.batch_task_ids == expected_batch
@@ -268,17 +252,13 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
 
     row = await session_storage.get(session.id)
     assert row.parked_state["kind"] == "tool_wait"
-    # The park blob stores the QUALIFIED row ids; the transcript (above) keeps the scoped ones.
+    # The park blob stores the QUALIFIED row ids; the transcript keeps the scoped ones.
     assert row.parked_state["outstanding_task_ids"] == [_qid(session.id, 1), _qid(session.id, 2)]
     assert row.parked_state["notifying_task_ids"] == [_qid(session.id, 3)]
     assert (task_a.call_id, task_b.call_id, notify_task.call_id) == ("call_a", "call_b", "call_c")
 
-    # ------------------------------------------------------------------
-    # Part 2: simulate the (not-yet-built) claim worker completing the
-    # two QUEUED tasks, mirroring what ToolCallClaimAdapter.on_release's
-    # terminal branch expects to find already written (result_state set
-    # BEFORE release/on_release runs - see that adapter's own docstring).
-    # ------------------------------------------------------------------
+    # Part 2: simulate the claim worker completing the two QUEUED tasks.
+
     result_a = ToolResultPart(id="call_a", output="result A", error=False)
     result_b = ToolResultPart(id="call_b", output="result B", error=False)
     await task_storage.update(task_a.model_copy(update={
@@ -292,10 +272,9 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
         "finished_at": _now(),
     }))
 
-    # ------------------------------------------------------------------
-    # Part 3: READ side - the resume coordinator assembles all three
-    # results into one tool-role message and continues the turn.
-    # ------------------------------------------------------------------
+    # Part 3: READ side - the resume coordinator assembles all three results into one tool-role message and
+    # continues the turn.
+
     parked_row = await session_storage.get(session.id)
     pool = _build_pool(storage_provider)
     fake_executor = _RecordingExecutor()
@@ -321,14 +300,14 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
     tool_msg = injected[-1]
     assert tool_msg.role == "tool"
     by_id = {p.id: p for p in tool_msg.parts if isinstance(p, ToolCallPart | ToolResultPart)}
-    # The durable TOOL_RESULT records keep the transcript's SCOPED ids (the row ids are session-qualified and internal).
+    # The durable TOOL_RESULT records keep the transcript's SCOPED ids.
     result_lines = [
         json.loads(ln) for ln in fake_io.read_lines(session.id)
         if json.loads(ln)["kind"] == SessionMessageKind.TOOL_RESULT
     ]
     assert {ln["payload"]["call_id"] for ln in result_lines} == {"x:tool:0:1", "x:tool:0:2", "x:tool:0:3"}
 
-    # Every result is handed back under the provider's raw id, the one the parked assistant message carries.
+    # Every result is handed back under the provider's raw id.
     assert set(by_id) == {"call_a", "call_b", "call_c"}
     assert by_id["call_a"].output == "result A"
     assert by_id["call_b"].output == "result B"
@@ -337,15 +316,10 @@ async def test_mixed_batch_notifies_inline_and_resume_assembles_both_results(
 
 @pytest.mark.asyncio
 async def test_crash_retry_replay_with_matching_record_seq_is_a_noop() -> None:
-    """A worker can crash AFTER this turn's ToolCallTask
-    rows are created (+ upserted) but BEFORE the ParkRequest is ever
-    applied - the lease then simply expires and the turn re-runs from
-    session.last_seq unchanged, deterministically re-minting the SAME
-    scoped ids and record_seq values (see
-    _create_tool_call_task_idempotent's own docstring for the full
-    argument). The re-run's create() collides with the crashed attempt's
-    own row; this is a genuine replay, not a conflict, and must be
-    tolerated as a no-op rather than failing the turn."""
+    """A worker can crash AFTER this turn's ToolCallTask rows are created but BEFORE the ParkRequest is ever applied:
+    the lease then simply expires and the turn re-runs from session.last_seq unchanged, deterministically re-minting
+    the SAME scoped ids and record_seq values."""
+
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -360,10 +334,9 @@ async def test_crash_retry_replay_with_matching_record_seq_is_a_noop() -> None:
     )
     await session_storage.create(session)
 
-    # Simulate the crashed attempt's own already-durable row: the first
-    # claimable call's record_seq is deterministically 1 for a fresh
-    # session's first TOOL_CALL append (start_seq=0, "the first record
-    # gets start_seq + 1").
+    # Simulate the crashed attempt's own already-durable row: the first claimable call's record_seq is deterministically
+    # 1 for a fresh session's first TOOL_CALL append.
+
     await task_storage.create(ToolCallTask(
         id=_qid(session.id, 1),
         session_id=session.id,
@@ -395,9 +368,7 @@ async def test_crash_retry_replay_with_matching_record_seq_is_a_noop() -> None:
     assert outcome.success is True
     assert outcome.drop_lease is True
 
-    # The pre-existing row survives untouched (no-op, not overwritten);
-    # the claim engine still gets an upsert call for it - idempotent
-    # registration is always safe to repeat, unlike the row create.
+    # The pre-existing row survives untouched; the claim engine still gets an upsert call for it.
     task_a = await task_storage.get(_qid(session.id, 1))
     assert task_a.state == ToolCallTaskState.QUEUED
     assert task_a.record_seq == 1
@@ -410,14 +381,9 @@ async def test_crash_retry_replay_with_matching_record_seq_is_a_noop() -> None:
 
 @pytest.mark.asyncio
 async def test_crash_retry_with_mismatched_record_seq_fails_loudly() -> None:
-    """The mirror case: an existing row with the SAME id but a DIFFERENT
-    record_seq is not a valid crash-retry replay (the two attempts did
-    not mint the same durable TOOL_CALL record) - something else created
-    this id, and that must fail loudly rather than silently resurrect or
-    overwrite scheduling state a worker might already be running
-    against. Loudly means the turn ends FAILED with an ERROR record naming
-    it: propagating the error out of the turn left the session RUNNING, to
-    hit the same row the next time the turn ran."""
+    """The mirror case: an existing row with the SAME id but a DIFFERENT record_seq is not a valid crash-retry replay:
+    something else created this id, and that must fail loudly."""
+
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -471,13 +437,10 @@ async def test_crash_retry_with_mismatched_record_seq_fails_loudly() -> None:
 
 @pytest.mark.asyncio
 async def test_missing_tool_name_fails_loudly_not_unknown() -> None:
-    """A TOOL_CALL record with no name (ToolCallEnd
-    fired without a preceding ToolCallStart - malformed adapter output,
-    so state.tool_names has no entry) must not silently become
-    tool_name="unknown" - that would produce an unexecutable
-    ToolCallTask row. It must surface as a missing dict entry so the
-    except-ToolWaitPark branch's own ``tool_name is None`` check fails
-    loudly instead: the turn ends FAILED naming the broken invariant."""
+    """A TOOL_CALL record with no name (ToolCallEnd fired without a preceding ToolCallStart) must not silently become
+    tool_name="unknown": it must surface as a missing dict entry so the except-ToolWaitPark branch's own ``tool_name
+    is None`` check fails loudly."""
+
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
 
@@ -492,17 +455,14 @@ async def test_missing_tool_name_fails_loudly_not_unknown() -> None:
     await session_storage.create(session)
 
     class _NoStartExecutor:
-        # See _ToolWaitExecutor's own comment (7a gate review item A) -
-        # keeps the seq stash gated-but-live here so this test still
-        # proves ITS OWN scenario (record exists, seq populated, NAME
-        # missing) rather than failing for the unrelated "flag off, whole
-        # block skipped" reason instead.
+        # Keeps the seq stash gated-but-live here so this test still proves ITS OWN scenario.
+
         _tool_calls_as_claims_enabled = True
 
         async def invoke(self, messages, **kwargs):
-            # No preceding ToolCallStart -> scoped_call_ids has no entry
-            # either, so the durable record's own id falls back to the
-            # RAW provider id ("call_a").
+            # No preceding ToolCallStart -> scoped_call_ids has no entry either, so the durable record's own id
+            # falls back to the RAW provider id ("call_a").
+
             yield ToolCallEnd(id="call_a", arguments={}, index=0)
             raise ToolWaitPark(
                 outstanding_task_ids=["call_a"],
@@ -531,22 +491,14 @@ async def test_missing_tool_name_fails_loudly_not_unknown() -> None:
     assert await storage_provider.get_storage(ToolCallTask).get(f"{session.id}/call_a") is None
 
 
-# ===========================================================================
 # Mixed-park wake seam: the last-sibling re-arm mechanism,
-# driven through the REAL ToolCallClaimAdapter.on_release path.
-# ===========================================================================
 
 
 async def _dispatch_and_claim_batch(storage_provider, session_id: str):
-    """Dispatch a 2-claimable+1-notifying batch through the tool_wait park
-    branch using a REAL claim engine (SessionClaimAdapter +
-    ToolCallClaimAdapter, wired with the SAME post-release-hook shape
-    ClaimEngineFactory.create wires in production - the adapter itself
-    only returns a PostReleaseWake signal; this closure is what actually
-    calls durably_mark_session_resumable, strictly after the release's
-    own transaction/mutation completes), then claim the two QUEUED
-    tasks. Returns ``(engine, session_storage, task_storage, task_leases)``.
+    """Dispatch a 2-claimable+1-notifying batch through the tool_wait park branch using a REAL claim engine, then
+    claim the two QUEUED tasks.
     """
+
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
 
@@ -613,7 +565,7 @@ async def _dispatch_and_claim_batch(storage_provider, session_id: str):
 
 
 async def _claim_task(task_storage, task_id: str) -> str:
-    """What the (not yet built) claim worker's RUNNING patch does: stamp a per-claim token on the row."""
+    """What the claim worker's RUNNING patch does: stamp a per-claim token on the row."""
     token = f"tok-{task_id}"
     stamped = await task_storage.patch_if(
         task_id, {"state": "running", "claim_token": token},
@@ -624,7 +576,8 @@ async def _claim_task(task_storage, task_id: str) -> str:
 
 
 def _finish(token: str, result: ToolResultPart) -> ReleaseOutcome:
-    """The worker's terminal release: the result travels in ``entity_update``, fenced by the token."""
+    """The worker's terminal release: the result travels in ``entity_update``, fenced by the
+    token."""
     return ReleaseOutcome(
         success=True, drop_lease=True, claim_token=token,
         entity_update={"result_state": result.model_dump(mode="json")},
@@ -635,12 +588,10 @@ def _finish(token: str, result: ToolResultPart) -> ReleaseOutcome:
 async def test_last_sibling_on_release_wakes_session_and_resume_continues(
     monkeypatch,
 ) -> None:
-    """01a0518b review, required test: the wake trigger fires through the
-    REAL ToolCallClaimAdapter.on_release path - no manual row flipping.
-    Releasing the first of two QUEUED siblings must NOT wake the session
-    (its sibling is still outstanding); releasing the second (the LAST)
-    must flip parked_status to resumable, and resume_engine_tool_wait
-    must then correctly route and continue the turn."""
+    """The wake trigger fires through the REAL ToolCallClaimAdapter.on_release path - no manual row flipping.
+    Releasing the first of two QUEUED siblings must NOT wake the session; releasing the second (the LAST) must flip
+    parked_status to resumable."""
+
     storage_provider = _FakeStorageProvider()
     engine, session_storage, task_storage, task_leases = (
         await _dispatch_and_claim_batch(storage_provider, "s-wake-1")
@@ -687,13 +638,9 @@ async def test_last_sibling_on_release_wakes_session_and_resume_continues(
 
 @pytest.mark.asyncio
 async def test_concurrent_last_two_siblings_wake_idempotently() -> None:
-    """01a0518b review, required test: both on_release calls for the last
-    two siblings can observe "all terminal" and both call
-    durably_mark_session_resumable - must not crash, and must land on a
-    single, correct resumable state regardless of which one's write
-    lands last (both compute the SAME event_key + the SAME marker
-    payload for this batch, so a lost update between the two concurrent
-    writes is harmless - see tool_wait_event_key's own docstring)."""
+    """Both on_release calls for the last two siblings can observe "all terminal" and both call
+    durably_mark_session_resumable - must not crash, and must land on a single, correct resumable state."""
+
     storage_provider = _FakeStorageProvider()
     engine, session_storage, task_storage, task_leases = (
         await _dispatch_and_claim_batch(storage_provider, "s-wake-2")
@@ -706,9 +653,9 @@ async def test_concurrent_last_two_siblings_wake_idempotently() -> None:
         token = await _claim_task(task_storage, tid)
         outcomes[tid] = _finish(token, ToolResultPart(id=raw, output=output, error=False))
 
-    # Both siblings release "at the same time" - each on_release's own
-    # sibling-check may observe the OTHER as already terminal or not,
-    # exercising the real interleaving rather than a hand-picked order.
+    # Both siblings release "at the same time" - each on_release's own sibling-check may observe the OTHER as already
+    # terminal or not.
+
     await asyncio.gather(
         engine.release(lease_by_id[_qid("s-wake-2", 1)], outcome=outcomes[_qid("s-wake-2", 1)]),
         engine.release(lease_by_id[_qid("s-wake-2", 2)], outcome=outcomes[_qid("s-wake-2", 2)]),
@@ -720,9 +667,7 @@ async def test_concurrent_last_two_siblings_wake_idempotently() -> None:
     assert row.parked_state["resume_event_key"] == "tool_wait:s-wake-2:0:x"
 
 
-# ===========================================================================
-# S1b: two sessions parking identically-shaped batches (red on main)
-# ===========================================================================
+# S1b: two sessions parking identically-shaped batches
 
 
 @pytest.mark.asyncio
@@ -730,10 +675,8 @@ async def test_two_sessions_with_identical_turn_zero_batches_do_not_share_rows_l
     monkeypatch,
 ) -> None:
     """Every agent session's first call of turn 0 is `x:tool:0:1`. A task row id is a global primary key and a lease
-    is keyed (kind, entity_id), so before the ids were session-qualified the second session's park found the first
-    session's row (same record_seq, so read as a crash-retry replay), shared its lease and resumed holding its
-    results: a cross-session data leak. Two sessions on ONE storage and ONE claim engine, each finishing its own
-    tasks with its own outputs, must each resume with exactly its own."""
+    is keyed (kind, entity_id), so session-qualified ids are required."""
+
     storage_provider = _FakeStorageProvider()
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
@@ -782,7 +725,7 @@ async def test_two_sessions_with_identical_turn_zero_batches_do_not_share_rows_l
         assert outcome.park is not None
 
     await _park_session("s-iso-A")
-    await _park_session("s-iso-B")        # on main: finds A's rows (same ids, same record_seq) and adopts them
+    await _park_session("s-iso-B")        # finds A's rows (same ids, same record_seq)
 
     # four separate rows (two claimable per session) and four separate leases
     leases = await engine.claim_due("worker-1", max_count=10, kinds=[ClaimKind.TOOL_CALL])
@@ -795,7 +738,7 @@ async def test_two_sessions_with_identical_turn_zero_batches_do_not_share_rows_l
             assert row is not None and row.session_id == sid and row.scoped_call_id == f"x:tool:0:{n}"
         assert (await session_storage.get(sid)).parked_state["outstanding_task_ids"] == [_qid(sid, 1), _qid(sid, 2)]
 
-    # each session finishes ITS OWN claimable tasks with its own output; the post-release hook wakes the right one
+    # each session finishes ITS OWN claimable tasks with its own output
     lease_by_id = {l.entity_id: l for l in leases}
     for sid in ("s-iso-A", "s-iso-B"):
         assert (await session_storage.get(sid)).parked_status == "parked"

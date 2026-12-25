@@ -2,8 +2,9 @@
 
 ``record_peer_message`` keeps a sender's newest ``PEER_RATE_LIMIT`` rows and trims the rest, but only when that same sender sends again: the rows of a
 session that ended, or was deleted, stayed in the table for good. Now the session delete route deletes the rows of the messages the session sent,
-and the session-messaging sweep deletes every row older than ``PEER_LEDGER_TTL`` (twice the rate window), so orphans go too. Neither touches a row
-the rate check still counts. The route and the sweep run for real over the suite's in-memory storage; every body is bounded by ``asyncio.timeout``.
+and the session-messaging sweep deletes every row older than ``PEER_LEDGER_TTL`` (twice the rate window). Neither
+touches a row
+the rate check still counts.
 """
 
 from __future__ import annotations

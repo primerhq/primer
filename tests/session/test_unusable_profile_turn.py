@@ -1,4 +1,4 @@
-"""A turn whose model profile the person it runs as may not use fails the TURN, never the session (access-control P4 Task 4, plan Decision 7).
+"""A turn whose model profile the person it runs as may not use fails the TURN, never the session.
 
 A peer without the profile grant who steers the owner's session must not end it: the session is PAUSED with its park kept, an ERROR record
 says why, ``last_turn_error.code`` is ``model_profile_unusable``, and nothing counts as a turn. After an admin grants use, a resume runs.

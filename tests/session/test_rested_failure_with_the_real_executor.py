@@ -1,11 +1,8 @@
 """A session that rests after a failed model call can be continued, with the REAL agent executor and slot.
 
-``WorkspaceAgentExecutor.invoke`` ends the on-disk slot (``session.json``) on every failed turn. When the row ended too, ``wake_session``'s ENDED
-branch reopened the slot; a row that now RESTS takes the in-place branch, which never does. With the slot still ENDED the next send was a 409
-("cannot append instruction to ENDED session"), a ``session_append`` trigger dropped its payload, a bare resume raised "cannot invoke ENDED
-session" and ENDED the session, and a follow-up queued while the turn failed was deleted before ``wake_session`` raised, so it was lost. The fake
-slot of the other tests hid all of it. These tests run the real executor over a real local workspace, for both shapes of an upstream 5xx: the
-stream's own fatal Error, and the classified error an adapter RAISES before a stream opens.
+``WorkspaceAgentExecutor.invoke`` ends the on-disk slot (``session.json``) on every failed turn; a row that
+RESTS must reopen the slot in place, or the next send was a 409 and a queued follow-up was lost. These tests
+run the real executor over a real local workspace, for both shapes of an upstream 5xx.
 """
 
 from __future__ import annotations

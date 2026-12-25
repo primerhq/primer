@@ -1,10 +1,8 @@
-"""A subagent that fails keeps the text it had streamed, as its own record ahead of its error (ticket 01a11ca9; the delegated twin of PR 511).
+"""A subagent that fails keeps the text it had streamed, as its own record ahead of its error.
 
-``DelegationRecorder`` translated every subagent's events with ONE ``_CoalesceState``, and a state flushes its text buffer at ``Done`` and at a tool call
-boundary, not at an ``Error``. So a subagent that streamed text and then failed wrote only its ERROR record; the text stayed in the shared buffer and was
-MERGED into the next text of whatever run came next ("grandchild ...child ...", attributed to the child). Concurrent subagent runs shared the buffer the
-same way. The recorder now keeps a coalescing state PER RUN, flushes a run's buffered output ahead of its fatal Error, and offers ``finish_run`` for the
-runs that end some other way (an exception, a Stop), which the invoke loops call in a ``finally``.
+The recorder keeps a coalescing state PER RUN (a shared state would flush one run's buffered text into the next
+run's records), flushes a run's buffered output ahead of its fatal Error, and offers ``finish_run`` for the runs that
+end some other way (an exception, a Stop).
 """
 
 from __future__ import annotations
@@ -147,7 +145,7 @@ async def test_the_state_is_created_once_per_run_not_once_per_event() -> None:
 
 
 async def test_finish_run_writes_nothing_once_the_call_was_abandoned() -> None:
-    """Stop slice B1: nothing a given-up call emits may land after the Stop's answer to it."""
+    """Nothing a given-up call emits may land after the Stop's answer to it."""
     rec, w = _recorder()
     scope = CallScope()
 

@@ -1,10 +1,9 @@
-"""send_peer_message: one session hands a message to another (pivot P3, plan task 6; design 6.1).
+"""send_peer_message: one session hands a message to another.
 
-The tests drive the REAL ``send_peer_message``, ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and ``realize_next_pending`` over the
-in-memory world of ``tests/session/_peer_fakes.py`` (the storage is the suite's fake provider, the event store and the dispatcher are the real ones);
-nothing on the delivery path is stubbed except where a test names the race it makes. They walk the delivery table state by state, then the guards in
-their order, and pin for every refusal that nothing was written: no ledger row, no queued message, no record, no event, no pulse.
+The tests drive the REAL ``send_peer_message``, ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and
+``realize_next_pending`` over the in-memory world of ``tests/session/_peer_fakes.py``.
 """
+
 
 from __future__ import annotations
 
@@ -61,8 +60,7 @@ PREFIXED = "[from session ses-a (agent planner)]\nping"
 
 
 async def _world(**sender_fields) -> World:
-    """A world with the sender ``ses-a``: an agent session of workspace ``ws-1`` in the middle of a turn, started by a user, on a workspace the
-    user owns (access-control P2 T6: the sender's person's level on the target's workspace is the rule, not the sender's reach or rank)."""
+
     world = make_world(with_bus=True)
     await seed_workspace(world, "ws-1", owners=["u1"])
     fields = {"status": SessionStatus.RUNNING, "turn_status": "running", "turn_no": 1, "initiated_by": USER, **sender_fields}
@@ -90,7 +88,8 @@ async def _ledger(world: World) -> list[PeerMessage]:
 
 
 async def _fill_queue(world: World, count: int, *, target: str = "ses-b", attribution: dict | None = None) -> list[str]:
-    """Queue ``count`` messages on ``target`` the way a steer does (``store_pending_steer``), and return their ids."""
+    """Queue ``count`` messages on ``target`` the way a steer does (``store_pending_steer``), and return their
+    ids."""
     row = await world.sessions.get(target)
     ids = []
     for i in range(count):
@@ -109,8 +108,9 @@ def _kinds(world: World, sid: str, *, workspace_id: str = "ws-1") -> list[str]:
 async def _assert_nothing_stored(
     world: World, *, target: str = "ses-b", workspace_id: str = "ws-1", queued: list[str] | None = None,
 ) -> None:
-    """A refusal writes nothing: no ledger row, no queued message (``queued`` names the ids that were already waiting, and they must be all that is
-    there), no record in either session, no event, no pulse on the scheduler or the claim."""
+    """A refusal writes nothing: no ledger row, no queued message, no record in either session, no event, no pulse on
+    the scheduler or the claim."""
+
     assert await _ledger(world) == []
     assert sorted(p.id for p in await _pending(world)) == sorted(queued or [])
     assert await _events(world, "session.") == []
@@ -124,11 +124,13 @@ def _expect_refusal(info, error_type: str, message: str | None = None) -> None:
         assert info.value.message == message
 
 
-# ---- the copy ---------------------------------------------------------------------------------------------------------------------
+# ---- ---- the copy --------------------
 
 
 def test_the_copy_is_the_plans_character_for_character():
-    """Every refusal and note the sending agent reads is quoted in the plan and used as written; an edit here must be a deliberate one."""
+    """Every refusal and note the sending agent reads is quoted in the plan and used as written; an edit here must be
+    a deliberate one."""
+
     assert peer_messages.REFUSE_SELF == "a session cannot message itself"
     assert peer_messages.REFUSE_NO_CALLER == "message_session works only inside a workspace session"
     assert peer_messages.REFUSE_NOT_FOUND == "Session {session_id!r} does not exist in this workspace"
@@ -144,7 +146,7 @@ def test_the_copy_is_the_plans_character_for_character():
         "Queued: the session is waiting for an event. If it waits for session.messaged, that wait ends now; it reads your message when its turn ends."
     )
     assert peer_messages.NOTE_QUEUED_PAUSED == "Queued: the session is paused; it reads your message after it is resumed."
-    # A graph never reads a message: a run's input is the stored graph_input alone (executor.invoke([])).
+    # A graph never reads a message: a run's input is the stored graph_input alone.
     assert peer_messages.NOTE_GRAPH == (
         " This restarts the graph: your message is recorded in its transcript, but the graph never reads it."
         " A run takes its input only from the session's stored graph_input (an empty list when it has none)."
@@ -155,15 +157,14 @@ def test_the_copy_is_the_plans_character_for_character():
 
 
 def test_the_copy_the_service_adds_beyond_the_plan():
-    """Four refusals the plan does not quote: the level below full on the target's workspace, a queue that is
-    full."""
+    """Four refusals the plan does not quote: the level below full on the target's workspace, a queue that is full."""
     assert peer_messages.REFUSE_NO_FULL == "you hold less than full access to workspace {workspace_id!r}, so you cannot message its sessions"
     assert peer_messages.REFUSE_QUEUE_FULL == "session {session_id!r} is busy and its queue of waiting messages is full; nothing was sent, retry later"
     assert peer_messages.REFUSE_TEXT == "a message is 1 to {limit} characters; write larger outputs to a file and send its path"
     assert peer_messages.REFUSE_MODE == "mode is auto or if_idle, not {mode!r}"
 
 
-# ---- the delivery table: every state a target can be in ---------------------------------------------------------------------------
+# ---- the delivery table: every state a target can be in ----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -246,10 +247,11 @@ async def test_a_message_to_a_parked_gate_is_queued_never_the_answer(key, label)
 
 
 async def test_a_session_waiting_on_session_messaged_is_woken_and_the_message_stays_queued():
-    """The doorbell: ``session.messaged`` carries the attribution, never the text; the message itself stays queued for the turn boundary."""
+    """The doorbell: ``session.messaged`` carries the attribution, never the text."""
+
     world = await _world()
     key = "evwait:ses-b:call_w"
-    # The waiter is a session of a user who reads ws-1 (the dispatcher re-checks that before it wakes a non-admin park, access-control P2 T7).
+    # The waiter is a session of a user who reads ws-1.
     await seed_account_of(world.sp, USER)
     await seed_session(world, sid="ses-b", turn_no=1, parked_status="parked", parked_event_key=key, parked_at=NOW, initiated_by=USER)
     sub = EventSubscription(
@@ -275,7 +277,8 @@ async def test_a_session_waiting_on_session_messaged_is_woken_and_the_message_st
 
 
 async def test_a_message_wakes_only_the_wait_on_its_own_target():
-    """Two sessions each wait for a message to themselves; a message to one rings that doorbell and not the other."""
+    """Two sessions each wait for a message to themselves; a message to one rings that doorbell and not the
+    other."""
     world = await _world()
     keys = {"ses-b": "evwait:ses-b:call_w", "ses-c": "evwait:ses-c:call_w"}
     store = world.sp.get_event_store()
@@ -333,11 +336,11 @@ async def test_an_ended_session_reopens_with_the_message():
 
 
 async def test_an_ended_session_that_still_carries_its_park_is_reopened_not_queued_and_waits_for_nothing():
-    """The workspace-lost reconcile keeps the park columns on the row it ends (so does Cancel, which a peer message no longer reopens: see
-    ``test_a_peer_message_never_reopens_a_session_an_operator_cancelled``); the session is ended, so there is no turn to queue behind and nothing it
-    waits on. This test used to end the session as ``cancelled``; a peer message is refused there now, and the point it pins is the park, not the reason."""
+    """The workspace-lost reconcile keeps the park columns on the row it ends; the session is ended, so there is no
+    turn to queue behind."""
+
     world = await _world()
-    world.registry.phase = "running"                  # the workspace is back, so a workspace_lost session reopens
+    world.registry.phase = "running"                  # the workspace is back
     await seed_session(
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="workspace_lost", turn_no=2, metadata={"invocation": 1},
         parked_status="parked", parked_event_key="ask_user:ses-b:call_q", parked_at=NOW,
@@ -349,9 +352,9 @@ async def test_an_ended_session_that_still_carries_its_park_is_reopened_not_queu
 
 
 async def test_an_ended_session_whose_turn_status_still_reads_running_reopens_with_the_message():
-    """Pinned choice (lead note on #761): an ENDED row can still carry ``turn_status="running"`` (the pool ends a session before the release clears the flag).
-    The session is ended, so the message reopens it; it is not queued behind a turn that is over. The reason is ``failed`` (one of the pool's reasons for
-    this window): a peer message does not reopen a ``cancelled`` session, whatever its flags read, and this test used to end it as ``cancelled``."""
+    """An ENDED row can still carry ``turn_status="running"`` (the pool ends a session before the release clears the
+    flag). The session is ended, so the message reopens it."""
+
     world = await _world()
     await seed_session(
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="failed", turn_status="running", turn_no=2, metadata={"invocation": 1},
@@ -385,7 +388,8 @@ async def test_a_graph_session_gets_the_raw_text_and_the_result_says_it_restarts
 
 
 async def test_a_graph_session_started_with_a_stored_input_gets_the_same_note():
-    """The note says the run's input is the stored graph_input whether or not the session has one, so a stored input adds nothing to it."""
+    """The note says the run's input is the stored graph_input whether or not the session has one."""
+
     world = await _world()
     await seed_session(
         world, sid="ses-g", binding=GraphSessionBinding(graph_id="triage"), turn_no=1, metadata={"graph_input": {"ticket": "INC-1"}},
@@ -417,7 +421,7 @@ async def test_a_graph_session_can_send_and_is_named_by_its_graph():
     assert (event.payload["from_agent_id"], event.payload["from_graph_id"], event.correlation_id) == (None, "triage", result.message_id)
 
 
-# ---- the guards, in their order ---------------------------------------------------------------------------------------------------
+# ---- ---- the guards, in their order --------------------
 
 
 async def test_a_session_cannot_message_itself():
@@ -438,8 +442,9 @@ async def test_a_message_from_something_that_is_not_a_session_is_refused():
 
 
 async def test_a_session_without_full_on_the_targets_workspace_is_refused():
-    """The access rule: the sender's person needs full on the target's workspace. No level at all (ws-2 has no row) reads exactly like a
-    session that does not exist, so a session id seen in a shared file or a log never confirms it exists."""
+    """The access rule: the sender's person needs full on the target's workspace. No level at all reads exactly like
+    a session that does not exist."""
+
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1)
     with pytest.raises(PeerMessageRefused) as info:
@@ -451,7 +456,8 @@ async def test_a_session_without_full_on_the_targets_workspace_is_refused():
     assert info.value.message == REFUSE_NOT_FOUND.format(session_id="ses-x"), "no access reads exactly like a session that does not exist"
     await _assert_nothing_stored(world, target="ses-x", workspace_id="ws-2")
 
-    # The level the sender's person holds on the target's workspace is the whole rule: which workspace the sender sits in is no part of it.
+    # The level the sender's person holds on the target's workspace is the whole rule.
+
     await seed_workspace(world, "ws-2", owners=["u1"])
     result = await _send(world, "ses-x", sender="ses-a")
     assert (result.delivery, result.workspace_id) == ("woken", "ws-2")
@@ -463,8 +469,8 @@ async def test_a_session_without_full_on_the_targets_workspace_is_refused():
 
 
 async def test_the_senders_workspace_is_no_longer_part_of_the_rule():
-    """Two senders with the same person, in different workspaces, get the same answer (access-control P2 T6: the default workspace no longer
-    reaches everything)."""
+    """Two senders with the same person, in different workspaces, get the same answer."""
+
     world = await _world()
     await seed_workspace(world, "ws-2", owners=["u1"])
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1)
@@ -496,7 +502,8 @@ async def test_a_sender_with_full_on_the_targets_workspace_may_message_whatever_
 
 
 async def test_a_sender_with_no_principal_holds_no_level_and_is_not_found():
-    """A run with no principal behind it names no person, and a person with no user id holds no level on any workspace."""
+    """A run with no principal behind it names no person, and a person with no user id holds no level on any
+    workspace."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     with pytest.raises(PeerMessageRefused) as info:
@@ -506,8 +513,9 @@ async def test_a_sender_with_no_principal_holds_no_level_and_is_not_found():
 
 
 async def test_no_access_is_decided_before_the_level_so_a_hidden_session_leaks_nothing():
-    """A session in a workspace the sender's person holds no level on answers ``not-found``, even when its creator outranks the sender (a
-    ``forbidden`` would confirm the session exists)."""
+    """A session in a workspace the sender's person holds no level on answers ``not-found``, even when its creator
+    outranks the sender."""
+
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1, initiated_by=ADMIN)
     with pytest.raises(PeerMessageRefused) as info:
@@ -532,8 +540,9 @@ async def test_a_reply_chain_stops_at_the_hop_limit():
 
 
 async def test_a_reply_chain_through_the_queue_is_refused_at_the_hop_limit():
-    """Review focus 1: two agents answer each other, and each reply lands while the other is still in its turn, so it is QUEUED. If the queue dropped
-    the hop count when it realized the message, every reply would restart at hop 1 and only the rate limit would stop the loop."""
+    """Two agents answer each other, and each reply lands while the other is still in its turn, so it is QUEUED. If
+    the queue dropped the hop count when it realized the message, every reply would restart at hop 1."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", binding=AgentSessionBinding(agent_id="builder"), initiated_by=USER,
                        status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
@@ -550,7 +559,8 @@ async def test_a_reply_chain_through_the_queue_is_refused_at_the_hop_limit():
     for expected in range(1, MAX_PEER_HOPS + 1):
         result = await _send(world, target, sender=sender, text=f"hop {expected}")
         assert (result.hops, result.delivery) == (expected, "queued"), "the other side is mid-turn, so the reply is queued"
-        # The target's turn ends (its exit flips it back to idle); the drain realizes the queued message, which starts its next turn.
+        # The target's turn ends; the drain realizes the queued message, which starts its next turn.
+
         await end_turn(target)
         assert await realize_next_pending(
             storage_provider=world.sp, workspace_id="ws-1", session_id=target, wake_deps=world.wake_deps(),
@@ -603,8 +613,8 @@ async def test_a_refusal_for_the_rate_names_when_to_retry():
 
 
 def _slow_ledger_write(monkeypatch) -> None:
-    """Make the ledger write give up control before it writes, as a database call does. In-memory storage never suspends, so a write that had been
-    moved out of the sender's lock would otherwise still finish before the next send looked."""
+    """Make the ledger write give up control before it writes, as a database call does."""
+
     real = peer_messages.record_peer_message
 
     async def record(*args, **kwargs):
@@ -615,14 +625,16 @@ def _slow_ledger_write(monkeypatch) -> None:
 
 
 async def test_concurrent_sends_of_one_sender_cannot_both_pass_the_limit(monkeypatch):
-    """The check, the delivery and the record are one critical section per sender. Without it every send reads the ledger before any of them has written."""
+    """The check, the delivery and the record are one critical section per sender."""
+
     world = await _world()
     _slow_ledger_write(monkeypatch)
     await seed_session(world, sid="ses-b", turn_no=1)
     target_slot = slot(world, "ses-b")
 
     async def append_instruction(content, *, extra_parts=None):
-        await asyncio.sleep(0)                         # a real suspension inside the delivery, where the other sends get to run
+        await asyncio.sleep(0)                         # a real suspension inside the delivery
+
         target_slot.appended.append(content)
 
     target_slot.append_instruction = append_instruction
@@ -637,7 +649,9 @@ async def test_concurrent_sends_of_one_sender_cannot_both_pass_the_limit(monkeyp
 
 
 async def test_the_rate_check_and_the_ledger_write_of_one_sender_never_overlap(monkeypatch):
-    """The lock itself, observed directly: between one send's rate check and its ledger write no other send of the sender reads the ledger."""
+    """The lock itself, observed directly: between one send's rate check and its ledger write no other send of the
+    sender reads the ledger."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     real_check, real_record = peer_messages.check_peer_rate, peer_messages.record_peer_message
@@ -649,7 +663,7 @@ async def test_the_rate_check_and_the_ledger_write_of_one_sender_never_overlap(m
         open_sections += 1
         peak = max(peak, open_sections)
         try:
-            await asyncio.sleep(0)                     # a send that is not excluded gets to run its own check here
+            await asyncio.sleep(0)                     # a send that is not excluded gets to run its own check
             return await real_check(*args, **kwargs)
         except BaseException:
             open_sections -= 1                         # a refused send never reaches the ledger write
@@ -658,7 +672,8 @@ async def test_the_rate_check_and_the_ledger_write_of_one_sender_never_overlap(m
     async def record(*args, **kwargs):
         nonlocal open_sections
         try:
-            await asyncio.sleep(0)                     # the write gives up control first, as a database call does: outside the lock another send would run now
+            await asyncio.sleep(0)                     # the write gives up control first
+
             return await real_record(*args, **kwargs)
         finally:
             open_sections -= 1
@@ -672,7 +687,8 @@ async def test_the_rate_check_and_the_ledger_write_of_one_sender_never_overlap(m
 
 
 async def test_two_senders_do_not_wait_for_each_other(monkeypatch):
-    """The lock is per sender: a send that holds one sender's lock does not hold up another sender's."""
+    """The lock is per sender: a send that holds one sender's lock does not hold up another
+    sender's."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     await seed_session(world, sid="ses-c", turn_no=1)
@@ -749,12 +765,13 @@ async def test_two_concurrent_wakes_start_one_turn_and_preserve_both_messages(mo
     }
 
 
-# ---- the row the delivery is about to look at -------------------------------------------------------------------------------------
+# ---- ---- the row the delivery is about to look at --------------------
 
 
 def _between_the_check_and_the_delivery(monkeypatch, action) -> None:
-    """Run the async ``action`` where another sender's message or a worker's write can land: after this send holds its lock and passed its rate check,
-    before the delivery. The guards' first read of the target is already behind it."""
+    """Run the async ``action`` where another sender's message or a worker's write can land: after this send holds
+    its lock and passed its rate check, before the delivery."""
+
     real = peer_messages.check_peer_rate
 
     async def check(*args, **kwargs):
@@ -766,8 +783,9 @@ def _between_the_check_and_the_delivery(monkeypatch, action) -> None:
 
 
 async def test_a_target_that_got_a_turn_while_the_send_waited_is_queued_and_steered(monkeypatch):
-    """Another sender's message started the target's turn after this send first read it: this one is queued behind the turn, and the result, the note
-    and the events say so (read from the first copy they would call the target idle and emit no ``session.steered``)."""
+    """Another sender's message started the target's turn after this send first read it: this one is queued behind
+    the turn."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
 
@@ -814,11 +832,11 @@ async def test_an_if_idle_message_sees_a_pause_that_landed_while_it_waited(monke
     await _assert_nothing_stored(world)
 
 
-# ---- a delivery is not undone by a ledger that cannot be written ------------------------------------------------------------------
+# ---- a delivery is not undone by a ledger that cannot be written ----------------------------------------------------
 
 
 async def test_a_ledger_row_that_cannot_be_written_after_the_delivery_does_not_fail_the_send(monkeypatch, caplog):
-    """The message is delivered. Failing the call would make the sender send it again and the target read it twice."""
+    """The message is delivered. Failing the call would make the sender send it again."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
 
@@ -837,7 +855,8 @@ async def test_a_ledger_row_that_cannot_be_written_after_the_delivery_does_not_f
 async def test_a_failed_trim_after_the_ledger_write_does_not_fail_the_send(monkeypatch):
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
-    for i in range(PEER_RATE_LIMIT):                   # outside the window, so the send is allowed, and the new row leaves one beyond the newest twenty
+    for i in range(PEER_RATE_LIMIT):                   # outside the window
+
         await peer_messages.record_peer_message(
             world.sp,
             PeerMessage(
@@ -857,7 +876,8 @@ async def test_a_failed_trim_after_the_ledger_write_does_not_fail_the_send(monke
 
 
 async def test_the_ledger_is_written_in_utc_whatever_zone_the_clock_was_given_in():
-    """The storage orders a datetime by its text, so a row in another zone would sort among the wrong neighbours."""
+    """The storage orders a datetime by its text, so a row in another zone would sort among the wrong
+    neighbours."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     await _send(world, "ses-b", now=NOW.astimezone(timezone(timedelta(hours=4))))
@@ -877,7 +897,7 @@ async def test_the_locks_of_senders_that_are_done_are_not_kept():
     assert set(peer_messages._SENDER_LOCKS) - before == set(), "a sender that is not sending must not keep a lock alive"
 
 
-# ---- mode: auto and if_idle -------------------------------------------------------------------------------------------------------
+# ---- ---- mode: auto and if_idle --------------------
 
 
 @pytest.mark.parametrize(
@@ -898,7 +918,8 @@ async def test_the_locks_of_senders_that_are_done_are_not_kept():
     ],
 )
 async def test_if_idle_refuses_a_busy_or_paused_session_and_stores_nothing(seed, reason):
-    """Busy, paused, or waiting on something (parked): the session would not start a turn with the message now."""
+    """Busy, paused, or waiting on something (parked): the session would not start a turn with the message
+    now."""
     world = await _world()
     await seed_session(world, sid="ses-b", **seed)
     before = (await world.sessions.get("ses-b")).model_dump()
@@ -933,7 +954,9 @@ async def test_if_idle_reopens_an_ended_session_because_it_would_start_a_turn_no
 
 
 async def test_an_if_idle_message_that_loses_the_race_to_a_new_turn_is_refused_and_stores_nothing(monkeypatch):
-    """The target looked idle when the guard read it and had a turn armed by the time the delivery looked: the delivery skips it, nothing is recorded."""
+    """The target looked idle when the guard read it and had a turn armed by the time the delivery looked: the
+    delivery skips it."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     seen = {}
@@ -965,7 +988,7 @@ async def test_auto_delivers_by_the_targets_state_with_queue_parallelism(monkeyp
     assert seen["peer"].from_session_id == "ses-a" and seen["peer"].hops == 1 and seen["text"] == PREFIXED
 
 
-# ---- a delivery that cannot happen ------------------------------------------------------------------------------------------------
+# ---- ---- a delivery that cannot happen --------------------
 
 
 async def test_a_workspace_removed_under_the_write_is_a_not_found_in_the_words_of_the_wake():
@@ -998,7 +1021,7 @@ async def test_a_session_deleted_between_the_read_and_the_delivery_is_not_found(
     await _assert_nothing_stored(world)
 
 
-# ---- a full queue: a peer message never evicts a person's steer (lead ruling R1 on #788) -----------------------------------------
+# ---- a full queue: a peer message never evicts a person's steer ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1016,8 +1039,9 @@ async def test_a_session_deleted_between_the_read_and_the_delivery_is_not_found(
     ],
 )
 async def test_a_peer_message_to_a_session_with_a_full_queue_is_refused_and_nothing_is_written(seed):
-    """Both ways a message is queued: behind a turn or a park (``deliver_steer`` stores it) and behind a pause (``wake_session`` holds it). Fifty persons'
-    steers wait; the peer message is refused as busy, and neither the queue, the session row, the ledger nor the sender's allowance moves."""
+    """Both ways a message is queued: behind a turn or a park (``deliver_steer`` stores it) and behind a pause
+    (``wake_session`` holds it). Fifty persons' steers wait; the peer message is refused as busy."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", **seed)
     queued = await _fill_queue(world, _MAX_PENDING_PER_SESSION)
@@ -1070,7 +1094,8 @@ async def test_a_refused_peer_message_does_not_spend_the_senders_allowance():
 
 async def test_two_senders_that_pass_the_check_together_never_evict_a_persons_steer(monkeypatch):
     """The check and the store are not one step across processes, so two senders can both see room for one. The queue then
-    holds one more than the cap, and what the cap drops is a peer message: the one that arrived first, which is on the record. Every person's steer stays."""
+    holds one more than the cap, and what the cap drops is a peer message: the one that arrived first."""
+
     from primer.session import enqueue as enqueue_mod
     from primer.session.mutation_lock import KeyedLock
 
@@ -1084,14 +1109,16 @@ async def test_two_senders_that_pass_the_check_together_never_evict_a_persons_st
 
     async def find(*args, **kwargs):
         out = await real_find(*args, **kwargs)
-        await asyncio.sleep(0)                         # a database read gives up control: the other sender reads the queue before this one stores
+        await asyncio.sleep(0)                         # a database read gives up control
+
         return out
 
     monkeypatch.setattr(pending, "find", find)
     outcomes = await asyncio.gather(
         _send(world, "ses-b", sender="ses-a", text="from a"), _send(world, "ses-b", sender="ses-c", text="from c"), return_exceptions=True,
     )
-    assert [type(o) for o in outcomes] == [PeerSendResult, PeerSendResult], outcomes   # both passed the check: this is the race
+    assert [type(o) for o in outcomes] == [PeerSendResult, PeerSendResult], outcomes   # both passed the check
+
     after = await _pending(world)
     assert set(persons) <= {p.id for p in after}, "a peer message evicted a person's queued steer"
     assert len(after) == _MAX_PENDING_PER_SESSION
@@ -1100,7 +1127,7 @@ async def test_two_senders_that_pass_the_check_together_never_evict_a_persons_st
     assert dropped["text"] not in {p.parts[0]["text"] for p in after}
 
 
-# ---- a cancelled session stays cancelled (lead ruling R4 on #788) ---------------------------------------------------------------
+# ---- ---- a cancelled session stays cancelled --------------------
 
 
 @pytest.mark.parametrize("mode", ["auto", "if_idle"])
@@ -1113,8 +1140,7 @@ async def test_two_senders_that_pass_the_check_together_never_evict_a_persons_st
     ],
 )
 async def test_a_peer_message_never_reopens_a_session_an_operator_cancelled(mode, extra):
-    """Only a person's steer or resume reopens it. The refusal is a conflict, in both modes, and nothing is written: not a record, a divider, a ledger
-    row, an event or a pulse, and the session is as it was."""
+    """Only a person's steer or resume reopens it. The refusal is a conflict, in both modes."""
     world = await _world()
     await seed_session(
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, metadata={"invocation": 1}, **extra,
@@ -1129,8 +1155,9 @@ async def test_a_peer_message_never_reopens_a_session_an_operator_cancelled(mode
 
 
 async def test_a_cancelled_target_is_refused_after_the_access_checks_so_it_leaks_nothing():
-    """The cancelled-session refusal comes after the guards that hide a session (no level on the workspace: not-found) and that forbid a level
-    below full, so a cancelled session the sender may not see or message is never confirmed by its refusal."""
+    """The cancelled-session refusal comes after the guards that hide a session (no level on the workspace:
+    not-found)."""
+
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2)
     with pytest.raises(PeerMessageRefused) as hidden:
@@ -1146,8 +1173,9 @@ async def test_a_cancelled_target_is_refused_after_the_access_checks_so_it_leaks
 
 
 async def test_a_session_cancelled_after_every_check_of_the_send_is_not_reopened(monkeypatch):
-    """The operator's Cancel lands in the last window there is: after the send read the target as idle and after ``deliver_steer`` did too, just before
-    the wake takes the session's lock. Only the wake sees the row as it is by then, so it is the wake that must refuse."""
+    """The operator's Cancel lands in the last window there is: after the send read the target as idle and after
+    ``deliver_steer`` did too, just before the wake takes the session's lock."""
+
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     real_wake = steer_delivery.wake_session
@@ -1166,12 +1194,12 @@ async def test_a_session_cancelled_after_every_check_of_the_send_is_not_reopened
     await _assert_nothing_stored(world)
 
 
-# ---- the ledger time -----------------------------------------------------------------------------------------------------------
+# ---- ---- the ledger time --------------------
 
 
 async def test_the_ledger_time_is_taken_after_the_wait_for_the_senders_lock(monkeypatch):
-    """A send that waited behind another send of the same sender is recorded when it was sent, not when it began to wait: the rate window counts from
-    the time on the row."""
+    """A send that waited behind another send of the same sender is recorded when it was sent, not when it began to
+    wait."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     clock = {"now": NOW}
@@ -1191,7 +1219,7 @@ async def test_the_ledger_time_is_taken_after_the_wait_for_the_senders_lock(monk
     assert row.sent_at == NOW + timedelta(minutes=5)
 
 
-# ---- the text ---------------------------------------------------------------------------------------------------------------------
+# ---- ---- the text --------------------
 
 
 @pytest.mark.parametrize("text", ["", "x" * 32_001], ids=["empty", "over the cap"])
@@ -1221,7 +1249,7 @@ async def test_a_text_at_the_cap_is_delivered_whole():
     assert slot(world, "ses-b").appended == [PREFIXED.replace("ping", text)]
 
 
-# ---- the result -------------------------------------------------------------------------------------------------------------------
+# ---- ---- the result --------------------
 
 
 async def test_the_result_is_the_tools_answer():

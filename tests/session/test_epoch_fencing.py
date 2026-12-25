@@ -48,7 +48,8 @@ class _Sessions:
         return row
 
     async def patch_if(self, _sid, patch, *, where, set_paths=None, conn=None):
-        """What the backends do for a field-scoped write (a turn's rest is one, ticket 01a16d9f): refuse it unless every guarded STORED field
+        """What the backends do for a field-scoped write (a turn's rest is one): refuse it unless every guarded
+        STORED field
         holds one of its values, then write the patched fields alone."""
         stored = self.row.model_dump(mode="json")
         if any(stored[name] not in allowed for name, allowed in where.items()):
@@ -83,7 +84,7 @@ async def test_stale_epoch_voids_the_terminal_write():
 
 
 async def test_stale_epoch_voids_the_rest_too():
-    """A turn's rest (WAITING, or PAUSED under a pause) is a field-scoped write since ticket 01a16d9f; the read-time fence still voids it."""
+    """A turn's rest (WAITING, or PAUSED under a pause) is a field-scoped write; the read-time fence still voids it."""
     sessions = _Sessions(_row(binding_epoch=3))
     stale = sessions.row.model_copy(update={"binding_epoch": 2})
     await _transition_session_status(sessions, stale, new_status=SessionStatus.WAITING, expected_epoch=2)

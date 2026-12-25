@@ -1,10 +1,8 @@
 """A turn that meets a REFUSED workspace fails the turn and leaves the session resumable.
 
-Before this, ``build_executor`` raising anything ended the session ``failed`` (terminal), and the release then tried
-to write its error record into the very workspace that was refused, which raised again inside the release
-transaction and kept the lease from dropping. A refused workspace is intact and usable again once it moves to a docker
+A refused workspace is intact and usable again once it moves to a docker
 or kubernetes provider, so the session is PAUSED (the existing ``/resume`` verb re-arms it), the reason is kept on the
-row (``messages.jsonl`` lives in the refused workspace and cannot hold it), no turn is counted, and the lease drops
+row, no turn is counted, and the lease drops
 without the adapter's release running at all.
 """
 

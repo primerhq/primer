@@ -15,7 +15,7 @@ def _rec(seq, kind, ts, node_id=None, **payload):
 
 
 def _transition(seq, ts, node_id, phase, status=None):
-    """A GRAPH_TRANSITION row exactly as persistence.py:310-321 writes it.
+    """A GRAPH_TRANSITION row exactly as persistence.py writes it.
 
     node_id lands BOTH in the payload and on the record: the translator
     sets ``node_id=event.node_id`` alongside ``payload["node_id"]``. The

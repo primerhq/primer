@@ -1,10 +1,12 @@
-"""The tap emits every record the messages route serves EXCEPT the compaction marker, over a log the real executor wrote (unrotated, rotated, and compacting).
+"""The tap emits every record the messages route serves EXCEPT the compaction marker, over a log the real executor
+wrote.
 
-The long-session e2e journey compares the live tap with ``GET /v1/sessions/{id}/messages`` and found one record per turn (a steer's, by the seqs) the tap never delivered.
-This pins the reader half: driven the way the live stream drives it (``read_session_since`` with the byte offset and the seq cursor it got from the previous tick, a tick
-after every steer and after every turn), with the default selector (``TapSelector()``, the route's when the client sends none) it delivers each record kind once, none
-filtered, but the compaction marker: ``primer/tap/reader.py`` ``_parse_record`` skips it BY DESIGN (an internal history-management record, never activity). A change to the
-default selector or to the kinds ``record_to_tap_event`` maps fails here before it fails a journey.
+Driven the way the live stream drives it (``read_session_since`` with the byte
+offset and the seq cursor it got from the previous tick), with the default
+selector it delivers each record kind once, none filtered, but the compaction
+marker: ``primer/tap/reader.py`` ``_parse_record`` skips it BY DESIGN. A change
+to the default selector or to the kinds ``record_to_tap_event`` maps fails here
+before it fails a journey.
 """
 
 from __future__ import annotations

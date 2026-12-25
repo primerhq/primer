@@ -1,9 +1,7 @@
-"""Tests for WorkspaceMessageWriter — buffered jsonl appender.
+"""Tests for WorkspaceMessageWriter - buffered jsonl appender.
 
-Buffer policy:
-  - flush when accumulated bytes >= 16 KB
-  - flush when first buffered record is >= 100 ms old
-  - flush on explicit flush() / aclose()
+Buffer policy: flush when accumulated bytes >= 16 KB; flush when the first buffered record is >= 100 ms old; flush on
+explicit flush() / aclose().
 """
 
 from __future__ import annotations
@@ -19,25 +17,19 @@ from primer.model.workspace_session import SessionMessageKind, SessionMessageRec
 from primer.session.persistence import WorkspaceMessageWriter
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# ---------------------------------------------------------------------------
 # Fake workspace_io
-# ---------------------------------------------------------------------------
 
 
 class FakeWorkspaceIO:
-    """In-memory workspace I/O shim used by tests.
-
-    Stores appended bytes per (session_id, filename) key so tests can
-    inspect what was persisted without touching the filesystem.
+    """In-memory workspace I/O shim: stores appended bytes per (session_id, filename) key so tests can inspect what
+    was persisted without touching the filesystem.
     """
 
     def __init__(self) -> None:
@@ -58,9 +50,7 @@ def fake_workspace_io() -> FakeWorkspaceIO:
     return FakeWorkspaceIO()
 
 
-# ---------------------------------------------------------------------------
 # Tests
-# ---------------------------------------------------------------------------
 
 
 async def test_append_persists_record_returning_seq(
@@ -99,8 +89,7 @@ async def test_flush_writes_all_buffered_records(
 
 async def test_buffer_flushes_at_16kb(fake_workspace_io: FakeWorkspaceIO) -> None:
     w = WorkspaceMessageWriter(workspace_io=fake_workspace_io, session_id="s1")
-    # Fill > 16 KB without explicit flush; each record ~130 bytes so
-    # 200 records ~ 26 KB → auto-flush must have fired.
+    # Fill > 16 KB without explicit flush: 200 records (~130 bytes each) ~ 26 KB, so auto-flush must have fired.
     for _ in range(200):
         await w.append(
             SessionMessageRecord(
@@ -177,9 +166,7 @@ async def test_seq_written_into_persisted_record(
     assert json.loads(lines[0])["seq"] == 1
 
 
-# ---------------------------------------------------------------------------
 # translate_stream_event tests
-# ---------------------------------------------------------------------------
 
 
 def test_translate_text_delta_coalesces() -> None:
@@ -247,9 +234,8 @@ def test_translate_tool_call_end_flushes_text_buffer() -> None:
 
 
 def test_translate_tool_call_carries_name_from_start() -> None:
-    """ToolCallStart records the tool name (which ToolCallEnd lacks) so the
-    paired TOOL_CALL record persists it, id-keyed, instead of leaving the UI
-    to fall back to the generic "tool" label."""
+    """ToolCallStart records the tool name (which ToolCallEnd lacks) so the paired TOOL_CALL record persists it,
+    id-keyed."""
     from primer.model.chat import ToolCallEnd, ToolCallStart
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -266,23 +252,21 @@ def test_translate_tool_call_carries_name_from_start() -> None:
     )
     assert isinstance(rec, SessionMessageRecord)
     assert rec.kind == SessionMessageKind.TOOL_CALL
-    # The durable id is the SCOPED id minted at ToolCallStart,
-    # not the raw provider id verbatim - it restarts at the same value
-    # every llm.stream() call, so bare "tc9" can legitimately collide
-    # across tool-rounds and concurrent fan-out siblings.
+    # The durable id is the SCOPED id minted at ToolCallStart, not the raw provider id: the raw counter restarts
+    # every llm.stream() call, so bare "tc9" can legitimately collide.
     assert rec.payload.get("id") == "x:tool:0:1"
     assert rec.payload.get("name") == "fs__write"
     assert rec.payload.get("arguments") == {"path": "x"}
     # Consumed on End — the map doesn't accumulate dead keys.
     assert (None, "tc9") not in state.tool_names
-    # The scoped-id mapping itself is NOT consumed on End - the later
-    # _ExecutorToolResult event for this same call still needs it.
+    # The scoped-id mapping is NOT consumed on End: the later _ExecutorToolResult event for this same call still
+    # needs it.
     assert state.scoped_call_ids[(None, "tc9")] == "x:tool:0:1"
 
 
 def test_translate_tool_call_end_without_start_has_null_name() -> None:
-    """A ToolCallEnd with no preceding ToolCallStart (name unknown) still
-    emits a TOOL_CALL record; name is None and the UI falls back to "tool"."""
+    """A ToolCallEnd with no preceding ToolCallStart still emits a TOOL_CALL record; name is
+    None."""
     from primer.model.chat import ToolCallEnd
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -308,11 +292,8 @@ class _FakeDeltaSink:
 
 
 def test_tool_call_round_trip_shares_one_scoped_id_across_call_delta_and_result() -> None:
-    """ToolCallStart mints the scoped id; ToolCallDelta's live
-    delta_sink calls, the durable TOOL_CALL record, and the LATER
-    TOOL_RESULT record must all carry that SAME scoped id - not the raw
-    provider id verbatim - so live-argument reconciliation and the
-    TOOL_CALL/TOOL_RESULT pairing both still work with the new id shape."""
+    """ToolCallStart mints the scoped id; the live delta_sink calls, the durable TOOL_CALL record and the LATER
+    TOOL_RESULT record must all carry that SAME scoped id."""
     from primer.model.chat import (
         ExtendedEvent,
         ToolCallDelta,
@@ -358,11 +339,8 @@ def test_tool_call_round_trip_shares_one_scoped_id_across_call_delta_and_result(
 
 
 def test_two_tool_rounds_on_the_same_node_get_distinct_scoped_ids_for_the_same_raw_id() -> None:
-    """THE bug this fix exists for. The LLM adapter's id
-    counter restarts on every llm.stream() call (persistence.py's own
-    module comment), so a SECOND tool-calling round on the SAME graph
-    node can legitimately reuse "call_0" for an entirely different tool
-    call. The two TOOL_CALL records must not collide."""
+    """The LLM adapter's id counter restarts on every llm.stream() call, so a SECOND tool-calling round on the SAME
+    graph node can legitimately reuse "call_0": the two TOOL_CALL records must not collide."""
     from primer.model.chat import ToolCallEnd, ToolCallStart
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -394,8 +372,7 @@ def test_two_tool_rounds_on_the_same_node_get_distinct_scoped_ids_for_the_same_r
 
 
 def test_concurrent_fanout_siblings_get_distinct_scoped_ids_for_the_same_raw_id() -> None:
-    """Two concurrent fan-out sibling nodes each restart their
-    OWN LLM stream call's id counter independently, so they can also
+    """Two concurrent fan-out sibling nodes each restart their OWN LLM stream's id counter independently, so they can
     legitimately share a raw id within the SAME turn/round."""
     from primer.model.chat import ToolCallEnd, ToolCallStart
     from primer.session.persistence import _CoalesceState, translate_stream_event
@@ -438,10 +415,8 @@ def test_translate_executor_tool_result() -> None:
 
 
 def test_translate_executor_tool_result_carries_metadata() -> None:
-    """UX reconcile wave 5: the last of three drop points on this path
-    (ToolResultPart -> _ExecutorToolResult -> here) - a workspace tool's
-    own extra data (grep's match_count/file_count, ...) now survives
-    into the persisted record instead of being silently dropped."""
+    """The last of three drop points on this path: a workspace tool's own extra data (grep's match_count/file_count)
+    survives into the persisted record."""
     from primer.model.chat import ExtendedEvent, _ExecutorToolResult
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -457,9 +432,8 @@ def test_translate_executor_tool_result_carries_metadata() -> None:
 
 
 def test_translate_executor_tool_result_metadata_defaults_to_none() -> None:
-    """Additive and defensive: the overwhelming majority of tool
-    results never set metadata, so this must not turn into a payload
-    full of empty {} noise."""
+    """Additive and defensive: most tool results never set metadata, so this must not turn into a payload full of
+    empty {} noise."""
     from primer.model.chat import ExtendedEvent, _ExecutorToolResult
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -496,9 +470,8 @@ def test_translate_dropped_events_return_none() -> None:
 
 
 def test_translate_usage_accumulates_in_state() -> None:
-    """Usage events are accumulated in _CoalesceState (not dropped to a record).
-
-    The agent-only path keys its accumulated Usage under the ``None`` bucket.
+    """Usage events are accumulated in _CoalesceState (not dropped to a record); the agent-only path keys its
+    accumulated Usage under the ``None`` bucket.
     """
     from primer.model.chat import Usage
     from primer.session.persistence import _CoalesceState, translate_stream_event
@@ -571,9 +544,7 @@ def test_translate_done_usage_with_optional_fields() -> None:
     assert usage["reasoning_tokens"] == 20
 
 
-# ---------------------------------------------------------------------------
-# 01a0690a: stash_graph_scoped_ids — graph-park scoped-id/seq stashing
-# ---------------------------------------------------------------------------
+# stash_graph_scoped_ids - graph-park scoped-id/seq stashing
 
 
 def test_stash_graph_scoped_ids_none_checkpoint_is_noop() -> None:
@@ -585,9 +556,7 @@ def test_stash_graph_scoped_ids_none_checkpoint_is_noop() -> None:
 
 
 def test_stash_graph_scoped_ids_sets_matching_entries() -> None:
-    """Each pending entry's scoped_tool_call_id is set from coalesce_state,
-    keyed by (node_id, tool_call_id); the per-node seq snapshot is returned
-    for ParkedState.node_tool_call_seq."""
+    """Each pending entry's scoped_tool_call_id is set from coalesce_state, keyed by (node_id, tool_call_id)."""
     from primer.session.persistence import _CoalesceState, stash_graph_scoped_ids
 
     state = _CoalesceState()
@@ -612,9 +581,8 @@ def test_stash_graph_scoped_ids_sets_matching_entries() -> None:
 
 
 def test_stash_graph_scoped_ids_preserves_existing_value() -> None:
-    """An entry carried forward from an earlier park (repark) already has a
-    scoped_tool_call_id; a resume-time coalesce_state that never minted it
-    must not overwrite it with a (missing) lookup."""
+    """An entry carried forward from an earlier park (repark) already has a scoped_tool_call_id; a resume-time
+    coalesce_state that never minted it must not overwrite it."""
     from primer.session.persistence import _CoalesceState, stash_graph_scoped_ids
 
     state = _CoalesceState()  # fresh -- mints nothing for tc-1
@@ -634,19 +602,9 @@ def test_stash_graph_scoped_ids_preserves_existing_value() -> None:
 
 
 def test_seeded_coalesce_state_avoids_scoped_id_collision_after_resume() -> None:
-    """01a0690a piece 3 collision guard: turn_no does not bump across a
-    park/resume (on_release only bumps it on a non-park release), so a
-    resumed drain's fresh _CoalesceState observes the SAME turn_no the
-    pre-park mints used. Without seeding tool_call_seq from the park's
-    node_tool_call_seq snapshot, a node that made 2 calls before parking
-    would mint seq 1, 2 again after resume -- a silent, unpaired id
-    collision in the durable record.
-
-    Simulates: node worker[0] makes 2 tool calls (minted live, pre-park),
-    parks; on resume a FRESH _CoalesceState is seeded from the snapshot
-    (mirroring _ResumeDrainTap.create) and the SAME node makes 2 more
-    calls. All 4 scoped ids must be distinct.
-    """
+    """Collision guard: turn_no does not bump across a park/resume, so a resumed drain's fresh _CoalesceState
+    observes the SAME turn_no the pre-park mints used. Without seeding tool_call_seq from the park's
+    node_tool_call_seq snapshot, a node that made 2 calls before parking would mint seq 1, 2 again."""
     from primer.model.chat import ToolCallStart
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -684,10 +642,7 @@ def test_seeded_coalesce_state_avoids_scoped_id_collision_after_resume() -> None
     assert len(all_ids) == 4, f"expected 4 distinct scoped ids, got {all_ids}"
 
 
-# ---------------------------------------------------------------------------
-# F1a: per-graph-node agent events flow into the session log, attributed by
-# node_id (the wrapped _GraphNodeEvent un-drop + per-node coalescing).
-# ---------------------------------------------------------------------------
+# F1a: per-graph-node agent events flow into the session log, attributed by node_id.
 
 
 def _wrap_node(node_id: str, inner):
@@ -767,8 +722,8 @@ def test_translate_wrapped_node_tool_call_carries_node_id() -> None:
 
 
 def test_translate_wrapped_node_tool_result_nesting() -> None:
-    """The nesting case: _GraphNodeEvent wrapping ExtendedEvent(_ExecutorToolResult)
-    reconstructs + recurses into a TOOL_RESULT record with node_id."""
+    """The nesting case: _GraphNodeEvent wrapping ExtendedEvent(_ExecutorToolResult) reconstructs + recurses into a
+    TOOL_RESULT record with node_id."""
     from primer.model.chat import ExtendedEvent, _ExecutorToolResult
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -840,11 +795,7 @@ def test_concurrent_nodes_usage_does_not_mix() -> None:
 
 
 def test_concurrent_nodes_tool_name_does_not_mix() -> None:
-    """Two fan-out siblings whose tool-call ids collide (LLM adapters
-    synthesize ids like "call_0" from a fresh per-stream counter, so two
-    concurrent nodes legitimately emit the same id) must not clobber each
-    other's stashed tool name. Interleaved A-start, B-start, A-end, B-end —
-    each TOOL_CALL record must carry its OWN node's tool name."""
+    """Two fan-out siblings whose tool-call ids collide must not clobber each other's stashed tool name."""
     from primer.model.chat import ToolCallEnd, ToolCallStart
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -891,15 +842,8 @@ def test_agent_only_path_unchanged_node_id_none() -> None:
 
 
 def test_part_id_is_scoped_by_turn_so_a_second_turn_never_collides_with_the_first() -> None:
-    """Two SEPARATE turns (fresh _CoalesceState each, mirroring
-    dispatch.run_one_session_turn's per-turn coalesce state - the two
-    turns never share state, only the SAME session/node/kind) must
-    produce DIFFERENT part_id values for their text part on the same
-    node. Before this fix, part_id(node_id, kind) had no turn_no at all,
-    so turn 2's assistant_token record would carry the EXACT same
-    part_id as turn 1's - harmless on the backend (session-store.js is
-    the one component that keeps a part alive across turns, see its own
-    test), but a footgun waiting for the next consumer to trip over."""
+    """Two SEPARATE turns (fresh _CoalesceState each) must produce DIFFERENT part_id values for their text part on
+    the same node."""
     from primer.model.chat import Done, TextDelta
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -943,9 +887,7 @@ def test_wrapped_node_unreconstructable_inner_is_dropped() -> None:
     assert translate_stream_event(bogus, state) is None
 
 
-# ---------------------------------------------------------------------------
 # Graph lifecycle records now carry a first-class node_id
-# ---------------------------------------------------------------------------
 
 
 def test_graph_transition_record_carries_node_id() -> None:
@@ -993,10 +935,8 @@ def test_graph_end_output_record_carries_node_id() -> None:
 
 
 def test_graph_end_output_with_empty_text_writes_no_record() -> None:
-    """Live finding 01a064d3, ruling (c): an End node with no/empty
-    output_template renders "" - writing that as an ASSISTANT_TOKEN put
-    an empty answer bubble into every graph transcript. Suppress at the
-    source rather than persist noise."""
+    """An End node with no/empty output_template renders "": writing that as an ASSISTANT_TOKEN put an empty answer
+    bubble into every graph transcript."""
     from primer.graph.base import _GraphEndOutputEvent
     from primer.session.persistence import _CoalesceState, translate_stream_event
 
@@ -1008,13 +948,8 @@ def test_graph_end_output_with_empty_text_writes_no_record() -> None:
 
 
 def test_graph_end_output_suppresses_a_passthrough_duplicate() -> None:
-    """Live finding 01a064d3, ruling (a): an End node whose
-    output_template just echoes the immediately preceding node's answer
-    (the common case) renders byte-identical text to that node's own
-    ASSISTANT_TOKEN, already written this turn. The worker's answer IS
-    the graph's result - a second record adds no information, only a
-    duplicate paragraph in the transcript. Compare the final coalesced
-    text (not deltas), scoped to the same turn_no."""
+    """An End node whose output_template just echoes the preceding node's answer renders byte-identical text to that
+    node's own ASSISTANT_TOKEN, already written this turn: a second record adds no information."""
     from primer.model.chat import Done, TextDelta
     from primer.graph.base import _GraphEndOutputEvent
     from primer.session.persistence import _CoalesceState, translate_stream_event
@@ -1213,10 +1148,8 @@ def test_tool_call_text_flush_refreshes_graph_end_dedup_provenance() -> None:
 
 
 def test_graph_end_output_keeps_a_genuine_transformation() -> None:
-    """The other half of ruling (a): when output_template actually
-    transforms the text (not a bare passthrough), the End record is
-    semantically distinct from the worker's answer and must still be
-    written - only a BYTE-IDENTICAL echo is noise."""
+    """When output_template actually transforms the text, the End record is semantically distinct and must still be
+    written: only a BYTE-IDENTICAL echo is noise."""
     from primer.model.chat import Done, TextDelta
     from primer.graph.base import _GraphEndOutputEvent
     from primer.session.persistence import _CoalesceState, translate_stream_event
@@ -1242,10 +1175,8 @@ def test_graph_end_output_keeps_a_genuine_transformation() -> None:
 
 
 def test_graph_end_output_passthrough_check_is_scoped_to_the_same_turn() -> None:
-    """The equality suppression only looks BACK within the same turn -
-    an End node in a LATER turn that happens to render the same text as
-    a PRIOR turn's last answer is not a duplicate of anything in this
-    turn's transcript and must still be written."""
+    """The equality suppression only looks BACK within the same turn: an End node in a LATER turn that renders the
+    same text as a PRIOR turn's last answer must still be written."""
     from primer.model.chat import Done, TextDelta
     from primer.graph.base import _GraphEndOutputEvent
     from primer.session.persistence import _CoalesceState, translate_stream_event
@@ -1268,11 +1199,7 @@ def test_graph_end_output_passthrough_check_is_scoped_to_the_same_turn() -> None
 
 
 def test_translate_reasoning_delta_coalesces_and_flushes_before_text() -> None:
-    """ReasoningDeltas coalesce; Done flushes thought BEFORE the answer.
-
-    Until 2026-08-25 ReasoningDelta was silently dropped, so thinking
-    never reached the transcript at all.
-    """
+    """ReasoningDeltas coalesce; Done flushes thought BEFORE the answer."""
     from primer.model.chat import Done, ReasoningDelta, TextDelta
     from primer.session.persistence import _CoalesceState, translate_stream_event
 

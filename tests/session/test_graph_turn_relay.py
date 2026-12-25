@@ -1,9 +1,8 @@
-"""What the final-result relay posts for a graph run, with the records the real writers leave (ticket 01a11f35, round 3 of #701, B3 and the end-drop pin).
+"""What the final-result relay posts for a graph run, with the records the real writers leave.
 
-``derive_session_final_text`` takes the graph's own end as the VERDICT of the turn and not as a text boundary, so the text is the End node's output written before it, or, for a pass-through End (one with no output),
-the last node's answer. After dropping the end nothing re-checked the NEW last boundary: with ``on_failure: collect`` and an End with no output, a last-finishing worker that FAILED left its partial text as the
-"last node's answer", and the relay posted it to the channel and the webhook hold as the graph's result (on main the answer was ``None``). The relay now posts an End output found after a failed (or non-``done``) last
-boundary, and otherwise nothing.
+``derive_session_final_text`` takes the graph's own end as the VERDICT of the turn and not as a text boundary, so the
+text is the End node's output written before it, or, for a pass-through End (one with no output), the last node's
+answer. The relay posts an End output found after a failed (or non-``done``) last boundary, and otherwise nothing.
 """
 
 from __future__ import annotations

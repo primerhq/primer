@@ -1,16 +1,11 @@
 """A graph turn is ONE window, however many nodes finished inside it.
 
-``TurnWindowScanner`` ended a window at every ``done`` / ``cancelled`` / ``error`` of "the session's own run" and never read ``node_id``. In a graph session every node's stream writes its own
-``done``, so ONE graph turn (a fan-out of two workers) was THREE windows: worker 0's end, worker 1's end, and the graph's own ``done`` written by dispatch after the executor's stream. The
-timeline's windows, the trace's ordinals (and the join of window n to the n-th envelope run), ``session_usage.turns`` and the open-turn count all read that, so a running graph looked finished
-the moment its first node was, a steer arriving mid-graph was written as a second user input, and every later turn of the session asked the trace for another turn's envelope.
+The rule: a record with a ``node_id`` is INSIDE, as a delegated record is. The graph's own end is the first terminal
+without one: the node-less ``done`` the writers append when the run ends (``primer.session.graph_end``), dispatch's
+failure exit when the executor raised, the claim adapter's release marker (a worker that died).
 
-The rule: a record with a ``node_id`` is INSIDE, as a delegated record is. The graph's own end is the first terminal without one: the node-less ``done`` the writers append when the run ends
-(``primer.session.graph_end``), dispatch's failure exit when the executor raised, the claim adapter's release marker (a worker that died).
-
-HAND-BUILT CORPUS, for the scanner's unit cases. The NODE records are real (a real ``GraphExecutor`` fan-out through the real ``translate_stream_event`` and ``DelegationRecorder``,
-``tests/session/graph_turn_shapes.py``); the end of each turn is MODELLED by that module to the shape the writers produce. Round 1 of this ticket was designed on a corpus whose end the writers
-did not produce, so what the REAL writers leave in a log is pinned in ``test_graph_turn_real_writers.py``, not here.
+HAND-BUILT CORPUS, for the scanner's unit cases: the NODE records are real, the end of each turn is MODELLED by
+``tests/session/graph_turn_shapes.py``.
 """
 
 from __future__ import annotations
@@ -53,7 +48,8 @@ async def shape(request, monkeypatch):
 
 
 def _own_end(records: list[dict]) -> int:
-    """The seq of the graph's own end: the first terminal-looking record that is neither a node's nor a delegated run's."""
+    """The seq of the graph's own end: the first terminal-looking record that is neither a node's nor a delegated
+    run's."""
     return next(
         r["seq"] for r in records
         if r["kind"] in ("done", "error", "cancelled") and not r.get("node_id") and not (r.get("payload") or {}).get("delegated")
@@ -95,12 +91,13 @@ def test_node_records_are_inside_and_only_the_graphs_own_end_closes(shape):
             assert verdict == INSIDE, f"{name}: seq {rec['seq']} {rec['kind']} of node {rec.get('node_id')} must be inside"
     closing = [rec["seq"] for rec, verdict in verdicts if verdict == CLOSES]
     assert closing == [_own_end(records)], name
-    # whatever follows the end is a copy of it (dispatch's failure exit then the release marker), never a second end
+    # whatever follows the end is a copy of it, never a second end
     assert all(verdict in (INSIDE, COPY) for rec, verdict in verdicts if rec["seq"] > closing[0]), name
 
 
 def test_every_call_row_and_its_result_are_filed_in_one_window(shape):
-    """The #659 symptom: worker 1's ``tool_result`` landed in the window AFTER the one holding its call, because worker 0's final ``done`` sat between them."""
+    """Worker 1's ``tool_result`` landed in the window AFTER the one holding its call, because worker 0's final
+    ``done`` sat between them."""
     name, records, _ = shape
     window_of = {rec["seq"]: window["turn_no"] for window in turn_windows(_lines(records)) for rec in window["records"]}
 
@@ -112,8 +109,7 @@ def test_every_call_row_and_its_result_are_filed_in_one_window(shape):
 
 @pytest.mark.asyncio
 async def test_a_running_graph_is_an_open_turn_whatever_its_nodes_have_finished(monkeypatch):
-    """Cut at every record before the graph's own end: the first node's ``done`` used to read as 'no open turn' (so a steer was written as a SECOND user input and a crashed
-    graph's input was not re-armed)."""
+    """Cut at every record before the graph's own end: the first node's ``done`` used to read as 'no open turn'."""
     records = await graph_turn(monkeypatch=monkeypatch)
     end = _own_end(records)
 
@@ -129,7 +125,8 @@ async def test_a_running_graph_is_an_open_turn_whatever_its_nodes_have_finished(
 
 @pytest.mark.asyncio
 async def test_a_graph_whose_worker_died_after_its_nodes_finished_is_closed_by_the_release_marker(monkeypatch):
-    """No final ``done`` was written (the lease was lost after the nodes' last ``done``): the claim adapter's marker, the first record without a node, ends the turn."""
+    """No final ``done`` was written: the claim adapter's marker, the first record without a node, ends the
+    turn."""
     records = await graph_turn(monkeypatch=monkeypatch)
     last_node_done = max(r["seq"] for r in records if r["kind"] == "done" and r.get("node_id") and not (r["payload"] or {}).get("delegated"))
     died = [r for r in records if r["seq"] <= last_node_done]
@@ -146,7 +143,7 @@ async def test_a_graph_whose_worker_died_after_its_nodes_finished_is_closed_by_t
 
 @pytest.mark.asyncio
 async def test_the_second_turn_of_a_graph_session_gets_its_own_records_and_envelope(monkeypatch):
-    """The trace joins window n to the n-th envelope run. Three windows per graph turn made window 1 the FIRST turn's second node and left the second turn without a window of its own."""
+    """The trace joins window n to the n-th envelope run: one window per graph turn."""
     first = await graph_turn(monkeypatch=monkeypatch)
     second = await graph_turn(monkeypatch=monkeypatch)
     shifted = [dict(r, seq=r["seq"] + len(first)) for r in second]
@@ -171,7 +168,7 @@ async def test_the_second_turn_of_a_graph_session_gets_its_own_records_and_envel
 
 @pytest.mark.asyncio
 async def test_a_log_from_before_records_carried_a_node_id_keeps_its_old_windows(monkeypatch):
-    """Nothing in such a log says which node wrote a record, so it cannot be told from a non-graph log: it stays over-windowed, as it was (the rule's stated limit)."""
+    """Nothing in such a log says which node wrote a record, so it cannot be told from a non-graph log."""
     records = await graph_turn(monkeypatch=monkeypatch)
     stripped = [{k: v for k, v in r.items() if k != "node_id"} for r in records]
 
@@ -188,7 +185,8 @@ def _first_node_done(records: list[dict]) -> int:
 
 @pytest.mark.asyncio
 async def test_a_graph_stopped_midway_is_one_window_closed_by_the_cancel(monkeypatch):
-    """A Stop writes dispatch's ``cancelled`` (no node). The nodes that had finished before it are inside the window it closes."""
+    """A Stop writes dispatch's ``cancelled`` (no node). The nodes that had finished before it are inside the window
+    it closes."""
     records = await graph_turn(monkeypatch=monkeypatch)
     cut = _first_node_done(records)
     stop = cancelled().model_copy(update={"seq": cut + 1}).model_dump(mode="json")
@@ -205,7 +203,8 @@ async def test_a_graph_stopped_midway_is_one_window_closed_by_the_cancel(monkeyp
 
 @pytest.mark.asyncio
 async def test_a_stop_that_lands_after_the_graph_finished_is_a_second_window_as_for_any_turn(monkeypatch):
-    """Unchanged by the rule: a ``done`` followed by the ``cancelled`` of a Stop that arrived after the run finished counts as two terminals (``session_usage`` documents it)."""
+    """Unchanged by the rule: a ``done`` followed by the ``cancelled`` of a Stop that arrived after the run
+    finished counts as two terminals."""
     records = await graph_turn(monkeypatch=monkeypatch)
     stop = cancelled().model_copy(update={"seq": len(records) + 1}).model_dump(mode="json")
 
@@ -216,7 +215,7 @@ async def test_a_stop_that_lands_after_the_graph_finished_is_a_second_window_as_
 
 @pytest.mark.asyncio
 async def test_a_graph_that_parks_and_resumes_is_still_one_window(monkeypatch):
-    """A park writes ``yielded`` and, when the answer arrives, ``resumed``: neither ends anything, and while it waits the turn is open."""
+    """A park writes ``yielded`` and, when the answer arrives, ``resumed``: neither ends anything."""
     records = await graph_turn(monkeypatch=monkeypatch)
     parked = with_park(records, after_seq=_first_node_done(records))
     park_seq = next(r["seq"] for r in parked if r["kind"] == "yielded")
@@ -239,12 +238,7 @@ def _graph_row(turn_status: str) -> WorkspaceSession:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("turn_status", "outcome"), [("running", DELIVERED_QUEUED), ("claimable", DELIVERED_QUEUED), ("idle", DELIVERED_WOKEN)])
 async def test_a_steer_to_a_graph_session_is_routed_by_the_rows_turn_status(turn_status, outcome):
-    """The real routed wake queues a graph's open turn and wakes its idle row.
-
-    ``deliver_steer`` now makes the fresh routing decision inside
-    ``wake_session``. A fake wake modeled the removed advisory fast path and
-    therefore reported every call as woken without exercising routing.
-    """
+    """The real routed wake queues a graph's open turn and wakes its idle row."""
     world = make_world()
     await world.sessions.create(_graph_row(turn_status))
 
@@ -267,8 +261,8 @@ async def test_a_steer_to_a_graph_session_is_routed_by_the_rows_turn_status(turn
 
 @pytest.mark.asyncio
 async def test_a_subgraph_that_runs_out_of_iterations_fails_its_node_and_does_not_close_the_outer_turn(monkeypatch):
-    """The child's ``max_iterations_exceeded`` error names no node. Forwarded raw it was a node-less ERROR in the PARENT's log, which reads as the parent run's terminal and closed the outer window in
-    the middle of the run (review of #701, probe 5); it carries the forwarding node's id now (stream level: the node records are real, nothing is appended after the stream)."""
+    """The child's ``max_iterations_exceeded`` error names no node: forwarded raw it was a node-less ERROR in the
+    PARENT's log, closing the outer window in the middle of the run."""
     monkeypatch.setattr(scene, "_fanout_graph", lambda workers=2: _fanout_graph("fail_fast").model_copy(update={"max_iterations": 1}))
     executor = await scene._executor(_WorkerLLM(), depth=1, monkeypatch=monkeypatch)
 
@@ -283,7 +277,7 @@ async def test_a_subgraph_that_runs_out_of_iterations_fails_its_node_and_does_no
 
 @pytest.mark.asyncio
 async def test_the_slow_path_of_route_steer_reads_the_graph_turn_as_one_open_window(monkeypatch):
-    """The unused slow path, pinned for whoever wires it: given the log of a graph, ``has_open_turn`` says open until the graph's own end, not after the first node's ``done``."""
+    """The unused slow path: given the log of a graph, ``has_open_turn`` says open until the graph's own end."""
     records = await graph_turn(monkeypatch=monkeypatch)
     after_first_node = _lines([r for r in records if r["seq"] <= _first_node_done(records)])
     row = _graph_row("idle")

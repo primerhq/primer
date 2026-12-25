@@ -1,19 +1,12 @@
 """Stop through ``run_one_session_turn``: it lands, it is never silently lost, and it keeps the output.
 
-What this pins (each had no test before; the one existing Stop test pins only the cooperative form,
-where the executor yields an event and THEN the turn stops):
-
-* A Stop reaches an executor that is NOT yielding (a model that has not produced its first token) and
-  lands through the existing soft exit: CANCELLED(operator_interrupt), the row WAITING, the flag cleared.
-* The executor, not dispatch, owns where the turn stops once it has bound the event: a Stop that arrives
-  while a tool batch is being yielded does not cut the batch's results short, so the log stays paired.
+* A Stop reaches an executor that is NOT yielding and lands through the existing soft exit:
+  CANCELLED(operator_interrupt), the row WAITING, the flag cleared.
+* The executor, not dispatch, owns where the turn stops once it has bound the event.
 * Output the model had already streamed when the Stop landed becomes a durable record before CANCELLED.
-  Text is coalesced and only becomes a record at a tool call or at Done, so without this it existed only
-  in the live view and vanished on refresh.
-* A Stop cannot be lost to the bus. The watcher also polls the session row (the flag the route sets), so a
-  publish that failed, a bus that cannot subscribe, a Stop recorded before the turn began and the window
-  before the subscription is live are all covered by one mechanism.
+* A Stop cannot be lost to the bus: the watcher also polls the session row.
 """
+
 
 from __future__ import annotations
 
@@ -34,6 +27,7 @@ from primer.model.workspace_session import SessionMessageKind, SessionStatus, Wo
 from primer.observability.turn_log_writer import NoopTurnLogWriter
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.session.test_dispatch import _make_lease, fake_workspace_io, seeded_session  # noqa: F401  (fixtures are used by name)
+
 from tests._support.log_rows import read_records as _records
 
 
@@ -49,11 +43,11 @@ def _poll_catches(reason: str) -> float:
 
 
 class _StopAwareExecutor:
-    """Honours the bound Stop event the way the agent loop does: every wait is wrapped in
-    ``interruptible``, and a Stop ends ``invoke`` cleanly with ``was_interrupted`` set.
+    """Honours the bound Stop event the way the agent loop does: every wait is wrapped in ``interruptible``, and a
+    Stop ends ``invoke`` cleanly with ``was_interrupted`` set.
 
-    ``script`` items: an event to yield, the string ``"BLOCK"`` (wait forever, e.g. a model that has not
-    answered), or a callable awaited in place (to run a side effect at that point of the turn)."""
+    ``script`` items: an event to yield, the string ``"BLOCK"`` (wait forever), or a callable awaited in place."""
+
 
     def __init__(self, script: list[Any]) -> None:
         self.script = script
@@ -93,7 +87,8 @@ def _deps(storage, io, bus, executor) -> SessionDispatchDeps:
 
 
 class _RecordingTurnLog(NoopTurnLogWriter):
-    """Remembers the class name of every turn-log event appended, and the reason of a cancelled one."""
+    """Remembers the class name of every turn-log event appended, and the reason of a cancelled
+    one."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -119,7 +114,8 @@ class _RecordingDispatcher:
 
 
 async def _request_stop(storage, bus, session_id: str, *, publish: bool = True) -> None:
-    """What POST .../interrupt does for a RUNNING session: flag the row, then publish the bus key."""
+    """What POST .../interrupt does for a RUNNING session: flag the row, then publish the bus
+    key."""
     sessions = storage.get_storage(WorkspaceSession)
     row = await sessions.get(session_id)
     row.interrupt_requested = True
@@ -175,8 +171,8 @@ class TestStopReachesAnExecutorThatIsNotYielding:
     async def test_a_stop_that_arrives_mid_batch_does_not_cut_the_batch_short(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """The executor decides where to stop once it owns the event. Dispatch used to break after the
-        FIRST result record of a batch, leaving the rest of the tool_use records unpaired."""
+        """The executor decides where to stop once it owns the event."""
+
 
         def result(call_id: str) -> ExtendedEvent:
             return ExtendedEvent(extended=_ExecutorToolResult(call_id=call_id, output="ok", error=False))
@@ -187,8 +183,8 @@ class TestStopReachesAnExecutorThatIsNotYielding:
             await _request_stop(fake_storage_provider, fake_event_bus, sid)
             await asyncio.sleep(0.1)                     # the watcher sets the event
 
-        # A TextDelta first: it produces no record (it coalesces), which is the other place dispatch
-        # used to check the event and break.
+        # A TextDelta first: it produces no record (it coalesces).
+
         executor = _StopAwareExecutor([
             stop_lands_now, TextDelta(text="x", index=0), result("c1"), result("c2"), result("c3"), "BLOCK",
         ])
@@ -201,9 +197,8 @@ class TestStopReachesAnExecutorThatIsNotYielding:
 
 
 class TestACancelThatLandsAfterTheModelFinished:
-    """An executor that owns the Stop event no longer has dispatch break on a set event, so a Cancel
-    that arrives after the model's terminal event used to find the stream already ending: the turn
-    completed WAITING with cancel_requested still set ("I cancelled it and nothing happened")."""
+    """An executor that owns the Stop event no longer has dispatch break on a set event."""
+
 
     async def _cancel_lands(self, storage, bus, sid: str) -> None:
         sessions = storage.get_storage(WorkspaceSession)
@@ -235,8 +230,9 @@ class TestACancelThatLandsAfterTheModelFinished:
     async def test_it_ends_the_session_even_when_it_lands_just_before_the_completion_transition(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
-        """The residual window: after dispatch last looked at the row, before it takes the lifecycle
-        lock to land the completion. The status must still not land WAITING."""
+        """The residual window: after dispatch last looked at the row, before it takes the lifecycle lock to land
+        the completion."""
+
         sid = seeded_session.id
         cancel_lands = self._cancel_lands
 
@@ -260,9 +256,9 @@ class TestACancelThatLandsAfterTheModelFinished:
     async def test_that_window_is_a_whole_cancel_arm_not_just_a_status(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
-        """A Cancel that lands during the final flush used to change only the status: the turn was still
-        counted completed, ``session.replied`` and TurnLogCompleted were emitted, and a thread-mapped
-        session's answer was relayed to the channel AFTER the user cancelled."""
+        """A Cancel that lands during the final flush changes the status, the turn count and the relay: the turn is
+        not counted completed and the answer is not relayed."""
+
         sid = seeded_session.id
         sessions = fake_storage_provider.get_storage(WorkspaceSession)
         row = await sessions.get(sid)
@@ -311,8 +307,8 @@ class TestACancelThatLandsAfterTheModelFinished:
 
         records = _records(fake_workspace_io, sid)
         assert records[-1]["kind"] == SessionMessageKind.CANCELLED
-        # The live surfaces are told too: a tick that carries the CANCELLED record's seq (so a reader
-        # fetches it) and the terminal event the interactive webhook hold waits on.
+        # The live surfaces are told too: a tick that carries the CANCELLED record's seq and the terminal event.
+
         assert (f"session:{sid}:tick", {"seq": records[-1]["seq"]}) in published
         assert (f"session:{sid}:terminal", {"status": "ended", "ended_reason": "cancelled"}) in published
         assert metrics.turns_total.labels(ref, "cancelled")._value.get() == 1.0
@@ -336,9 +332,9 @@ class TestACancelThatLandsAfterTheModelFinished:
 
 
 class TestTheCancelledRecordSaysWhichOneItWas:
-    """A Stop and a Cancel both write a CANCELLED record; its ``reason`` is what tells them apart (the console
-    labels "operator_interrupt" as "stopped" and anything else as "cancelled"). The cancel arm used a constant
-    "operator_interrupt" for BOTH, so a hard Cancel that landed through it read as a Stop."""
+    """A Stop and a Cancel both write a CANCELLED record; its ``reason`` is what tells them
+    apart."""
+
 
     async def _run_with_turn_log(self, storage, io, bus, executor, sid: str) -> _RecordingTurnLog:
         turn_log = _RecordingTurnLog()
@@ -407,10 +403,10 @@ class TestTheCancelledRecordSaysWhichOneItWas:
 
 
 class TestTheCancelArmDecidesInsideTheLock:
-    """Stop-versus-Cancel is decided from the row, and the row can change between a read and the lifecycle lock:
-    the Cancel route takes that same lock. A decision taken before the lock could land WAITING on a row whose
-    ``cancel_requested`` is already set (a Cancel that arrived in between), so it is taken, and the CANCELLED
-    record is written, inside the lock, in that order and before the status transition."""
+    """Stop-versus-Cancel is decided from the row, and the row can change between a read and the lifecycle lock: the
+    Cancel route takes that same lock. The decision and the CANCELLED record are taken and written inside the
+    lock."""
+
 
     async def test_a_cancel_that_lands_just_before_the_lock_turns_the_stop_into_a_cancel(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
@@ -427,8 +423,9 @@ class TestTheCancelArmDecidesInsideTheLock:
             async def __aenter__(self):
                 if state["armed"]:
                     state["acquisitions"] += 1
-                    # The stream ends into the cancel arm, which flips turn_status back to idle itself, last in its own block:
-                    # the finally takes no lock on that path, so the FIRST lock after the stream ends is the cancel arm's.
+                    # The stream ends into the cancel arm, which flips turn_status back to idle itself, last in its
+                    # own block: the finally takes no lock on that path.
+
                     if state["acquisitions"] == 1 and not state["injected"]:
                         state["injected"] = True
                         row = await sessions.get(sid)
@@ -468,9 +465,9 @@ class TestTheCancelArmDecidesInsideTheLock:
     async def test_the_cancelled_record_is_written_before_the_row_leaves_the_turn(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, how,
     ) -> None:
-        """A reader that sees the new status must find the record that explains it already in the transcript.
-        EVERY transition of the turn is checked, not just the last: a premature one would otherwise hide
-        behind a correct later one."""
+        """A reader that sees the new status must find the record that explains it already in the
+        transcript."""
+
         sid = seeded_session.id
         at_transition: list[list[str]] = []
         real_transition = dispatch._transition_session_status
@@ -512,10 +509,10 @@ class TestTheCancelArmDecidesInsideTheLock:
 
 class TestTheCancelledRecordWriteIsBoundedInTheLock:
     """The CANCELLED record is written while the per-session lifecycle lock is held, and a workspace whose runtime
-    connection dropped (a common reason to press Stop) blocks that write until it reconnects, which may be never.
-    Every Cancel, Stop, steer, pause, resume and switch of the session queues behind that lock, so an unbounded
-    write wedges the whole session. The write is bounded; on a timeout the exit logs, skips the record and still
-    decides, transitions and releases."""
+    connection dropped blocks that write until it reconnects, which may be never. Every Cancel, Stop, steer, pause,
+    resume and switch of the session queues behind that lock. The write is bounded; on a timeout the exit logs, skips
+    the record and still decides, transitions and releases."""
+
 
     _NEEDLE = f'"kind":"{SessionMessageKind.CANCELLED.value}"'
 
@@ -557,14 +554,15 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
         async def append_or_hang(session_id: str, line: bytes) -> None:
             if self._NEEDLE.encode() in line:
                 hung.set()
-                await asyncio.Event().wait()           # the runtime socket is down and never comes back
+                await asyncio.Event().wait()           # the runtime socket is down
             await real_append(session_id, line)
 
         monkeypatch.setattr(fake_workspace_io, "append_message_line", append_or_hang)
         waited: dict[str, float] = {}
 
         async def another_operation_on_the_session() -> None:
-            """What a steer, a pause or a second Cancel does: take the session's lifecycle lock."""
+            """What a steer, a pause or a second Cancel does: take the session's lifecycle
+            lock."""
             await hung.wait()
             started = loop.time()
             async with dispatch.session_lifecycle_lock().acquire(sid):
@@ -606,8 +604,9 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
 
     @pytest.mark.parametrize("hangs_in", ["append", "flush"])
     async def test_a_hang_in_either_call_of_the_write_is_bounded(self, monkeypatch, hangs_in) -> None:
-        """``append`` can do I/O of its own (it flushes records that sat in the buffer past the age limit before
-        adding the new one), so the bound covers it as well as ``flush``."""
+        """``append`` can do I/O of its own, so the
+        bound covers it as well as ``flush``."""
+
         monkeypatch.setattr(dispatch, "_CANCELLED_RECORD_WRITE_TIMEOUT_S", 0.1)
 
         class _HangingWriter:
@@ -629,11 +628,9 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
         record_write,
     ) -> None:
-        """A Cancel ENDS the session, and the ENDED transition mirrors that onto the executor's on-disk slot
-        (``AgentSession.set_status`` commits ``session.json`` through the same runtime connection). When that
-        connection is dead the commit never returns, inside the lifecycle lock: the clear-interrupt, the cursor,
-        the terminal publish and the release never run and every later action on the session waits on the lock.
-        The mirror is best-effort, so it is bounded and a timeout is logged and skipped."""
+        """A Cancel ENDS the session, and the ENDED transition mirrors that onto the executor's on-disk slot. When
+        that runtime connection is dead the commit never returns. The mirror is best-effort, so it is bounded."""
+
         sid = seeded_session.id
         ref = dispatch._binding_ref(await fake_storage_provider.get_storage(WorkspaceSession).get(sid))
         monkeypatch.setattr(dispatch, "_SLOT_MIRROR_TIMEOUT_S", 0.2)
@@ -650,14 +647,15 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
         monkeypatch.setattr(fake_event_bus, "publish", spy_publish)
 
         class _DeadSlot:
-            """``status()`` is an in-memory read; only ``set_status`` commits ``session.json`` over the connection."""
+            """``status()`` is an in-memory read; only ``set_status`` commits ``session.json`` over the
+            connection."""
 
             async def status(self) -> SessionStatus:
                 return SessionStatus.RUNNING
 
             async def set_status(self, status, *, ended_reason=None) -> None:
                 mirror_hung.set()
-                await asyncio.Event().wait()           # the runtime socket is down and never comes back
+                await asyncio.Event().wait()           # the runtime socket is down
 
         if record_write == "hangs too":
             real_append = fake_workspace_io.append_message_line
@@ -726,8 +724,8 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
     async def test_a_write_that_fails_outright_is_not_swallowed(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
-        """Only a timeout is absorbed. A write that raises (the runtime says it is not connected) is a real
-        failure, and it reaches the pool, which releases the lease as failed, exactly as before."""
+        """Only a timeout is absorbed. A write that raises is a real failure, and it reaches the pool."""
+
         sid = seeded_session.id
         real_append = fake_workspace_io.append_message_line
 
@@ -766,12 +764,9 @@ class TestTheCancelledRecordWriteIsBoundedInTheLock:
 
 class TestTheCancelledExitSurvivesAHardPreempt:
     """The pool delivers a Cancel two ways: the cooperative signal this turn watches, and a HARD preempt that cancels
-    the whole task wherever it is (the Cancel route keeps a RUNNING session's lease, so its hard path is the pool's
-    ``_cancel_loop``; a lost-lease verdict comes from a force-delete, which drops the lease, or a really lost lease;
-    the drain timeout cancels too). Once the turn has decided it is ending as a cancelled one, a hard preempt landing
-    INSIDE that exit cut it
-    mid-way: the pool's convergence sees a row that is already ENDED and skips it, so the terminal event (the webhook
-    hold waits on it), the turn log, the queued-steer drain and the metric were silently lost."""
+    the whole task wherever it is. Once the turn has decided it is ending as a cancelled one, a hard preempt landing
+    INSIDE that exit cut it mid-way."""
+
 
     @pytest.mark.parametrize("arm", ["a Cancel found after the stream", "a Stop through the cancel arm"])
     async def test_a_task_cancel_in_the_middle_of_the_exit_does_not_cut_it_short(
@@ -819,7 +814,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
             if not fired["done"]:
                 fired["done"] = True
                 outer["task"].cancel()                # what scope.cancel("preempted") does to the task
-                await asyncio.sleep(0.05)             # the exit takes real time while the cancel is pending
+                await asyncio.sleep(0.05)             # the exit takes real time
+
             return await real_transition(*args, **kwargs)
 
         monkeypatch.setattr(dispatch, "_transition_session_status", transition_then_the_hard_preempt_lands)
@@ -827,8 +823,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
 
         outcome = await asyncio.wait_for(outer["task"], 5.0)
 
-        # The exit finished, so it hands the pool its own outcome (the pool releases with success=True and
-        # on_release writes no terminal ERROR record) and the absorbed cancellation is consumed with it.
+        # The exit finished, so it hands the pool its own outcome.
+
         assert outcome.success and outcome.drop_lease, "the exit's own outcome was thrown away"
         assert outer["task"].cancelling() == 0, "the absorbed cancellation was left pending on the task"
         assert fired["done"], "the test never reached the cancelled exit's transition"
@@ -841,7 +837,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
     async def test_repeated_cancels_while_the_exit_runs_are_all_absorbed(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
     ) -> None:
-        """The heartbeat loop re-delivers the preempt every tick for as long as the lease reads lost."""
+        """The heartbeat loop re-delivers the preempt every tick for as long as the lease reads
+    lost."""
         sid = seeded_session.id
         published: list[str] = []
         publish = fake_event_bus.publish
@@ -892,8 +889,9 @@ class TestTheCancelledExitSurvivesAHardPreempt:
         assert len(absorbed_logs) == 1, f"an absorbed preempt must be logged once, not {len(absorbed_logs)} times"
 
     async def test_it_consumes_only_the_cancellations_it_absorbed_during_the_exit(self) -> None:
-        """A task that was already cancelling when the exit started (an outer scope absorbed an earlier cancel
-        without ``uncancel``) keeps that count: only what arrived DURING the exit is consumed."""
+        """A task that was already cancelling when the exit started keeps that count: only what arrived DURING the
+        exit is consumed."""
+
 
         async def the_exit() -> Any:
             await asyncio.sleep(0.05)
@@ -905,7 +903,7 @@ class TestTheCancelledExitSurvivesAHardPreempt:
             try:
                 await asyncio.sleep(0)
             except asyncio.CancelledError:
-                pass                                       # swallowed without uncancel(): the count stays at 1
+                pass                                       # swallowed without uncancel()
             before = me.cancelling()
             asyncio.get_running_loop().call_later(0.01, me.cancel)    # the preempt, while the exit runs
             outcome = await dispatch._finish_despite_cancel(the_exit())
@@ -920,8 +918,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
         """``cancelling()`` counts the REQUESTS, but two ``cancel()`` calls before the task runs again deliver ONE
-        ``CancelledError``. Consuming one per delivery would leave the task looking cancelled, which a later
-        ``asyncio.timeout`` in the pool's release path reads as its own cancellation."""
+        ``CancelledError``. Consuming one per delivery would leave the task looking cancelled."""
+
         sid = seeded_session.id
         cancel_lands = TestACancelThatLandsAfterTheModelFinished()._cancel_lands
 
@@ -935,7 +933,7 @@ class TestTheCancelledExitSurvivesAHardPreempt:
 
         async def double_cancelling_transition(*args, **kwargs):
             outer["task"].cancel()
-            outer["task"].cancel()                       # a NOTIFY and the row reconciler both reporting it
+            outer["task"].cancel()                       # a NOTIFY and the row reconciler
             await asyncio.sleep(0.05)
             return await real_transition(*args, **kwargs)
 
@@ -989,9 +987,9 @@ class TestTheCancelledExitSurvivesAHardPreempt:
     async def test_an_exit_that_fails_after_the_preempt_still_raises_the_cancellation(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
     ) -> None:
-        """The pool's preempt convergence runs only on a CancelledError. An exit that died (storage down) must not
-        turn the absorbed cancel into the exit's own error: the pool would then skip the convergence and leave the
-        session RUNNING with no lease."""
+        """The pool's preempt convergence runs only on a CancelledError. An exit that died must not turn the
+        absorbed cancel into the exit's own error."""
+
         sid = seeded_session.id
         outer: dict[str, asyncio.Task] = {}
 
@@ -1025,8 +1023,9 @@ class TestTheCancelledExitSurvivesAHardPreempt:
     async def test_an_abandoned_exit_that_dies_is_retrieved_and_logged(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
     ) -> None:
-        """Past the grace the exit is cancelled and nobody awaits it. Whatever it dies of must still be retrieved,
-        or asyncio reports 'Task exception was never retrieved' when the task is collected."""
+        """Past the grace the exit is cancelled and nobody awaits it. Whatever it dies of must still be
+        retrieved."""
+
         sid = seeded_session.id
         monkeypatch.setattr(dispatch, "_TERMINAL_EXIT_GRACE_S", 0.2, raising=False)
         hung = asyncio.Event()
@@ -1075,7 +1074,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, caplog,
     ) -> None:
         """Past the grace the pool has already released the lease as a failure; an exit that swallows its cancel and
-        finishes anyway explains the terminal ERROR record that can follow its CANCELLED one, so it is logged."""
+        finishes anyway explains the terminal ERROR record that can follow."""
+
         sid = seeded_session.id
         monkeypatch.setattr(dispatch, "_TERMINAL_EXIT_GRACE_S", 0.2, raising=False)
         hung = asyncio.Event()
@@ -1087,7 +1087,7 @@ class TestTheCancelledExitSurvivesAHardPreempt:
             try:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
-                swallowed["n"] += 1                    # the abandonment cancels the exit; it carries on regardless
+                swallowed["n"] += 1                    # the abandonment cancels the exit; it carries on
             return await real_transition(*args, **kwargs)
 
         monkeypatch.setattr(dispatch, "_transition_session_status", transition_that_swallows_its_cancel)
@@ -1107,7 +1107,7 @@ class TestTheCancelledExitSurvivesAHardPreempt:
         with caplog.at_level(logging.INFO):
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(task, 5.0)
-            await asyncio.sleep(0.3)                  # the abandoned exit finishes behind the pool's back
+            await asyncio.sleep(0.3)                  # the abandoned exit finishes
 
         assert swallowed["n"] == 1, "the exit was not abandoned (and so never cancelled) in this test"
         assert any(
@@ -1116,7 +1116,8 @@ class TestTheCancelledExitSurvivesAHardPreempt:
 
 
 def _stop_lands_script(storage, bus, sid: str):
-    """A script step: the Stop lands (flag and bus key) and the watcher has a moment to set the event."""
+    """A script step: the Stop lands (flag and bus key) and the watcher has a moment to set the
+    event."""
 
     async def stop_lands() -> None:
         await _request_stop(storage, bus, sid)
@@ -1126,7 +1127,7 @@ def _stop_lands_script(storage, bus, sid: str):
 
 
 class _DyingTurnLog(NoopTurnLogWriter):
-    """A turn log whose every write and close hangs once ``dead`` is set (the runtime socket dropped)."""
+    """A turn log whose every write and close hangs once ``dead`` is set."""
 
     def __init__(self, dead: asyncio.Event) -> None:
         super().__init__()
@@ -1148,14 +1149,13 @@ class _DyingTurnLog(NoopTurnLogWriter):
 
 class TestTheCancelledExitsOtherWorkspaceIoIsBounded:
     """The CANCELLED record and the slot mirror are bounded inside the lock. The cancelled exit also does best-effort
-    workspace I/O OUTSIDE it: the output the model had streamed when the Stop landed (its append can run the writer's
-    age flush), the turn-log entry and the turn log's close. On a dead connection the lock is free, but a write that
-    never returns still holds the terminal publish and the lease release behind it. EVERY such write hangs here, from
-    the moment the Stop lands."""
+    workspace I/O OUTSIDE it: the output the model had streamed when the Stop landed, the turn-log entry and the turn
+    log's close."""
+
 
     def _script(self, how: str, sid: str, storage, bus, dead: asyncio.Event) -> list[Any]:
         async def io_dies_then_stop() -> None:
-            await asyncio.sleep(0.2)             # the tool_call record has sat in the writer's buffer past its age limit
+            await asyncio.sleep(0.2)             # the tool_call record has sat in the writer's buffer
             dead.set()
             await _request_stop(storage, bus, sid)
             await asyncio.sleep(0.1)
@@ -1198,7 +1198,7 @@ class TestTheCancelledExitsOtherWorkspaceIoIsBounded:
             cancel_lands = TestACancelThatLandsAfterTheModelFinished()._cancel_lands
 
             async def read_status_then_the_workspace_dies_and_a_cancel_lands(executor):
-                # The stream is over: only the cancelled exit is left, and every write in it now hangs.
+                # The stream is over: only the cancelled exit is left, and every write in it hangs.
                 dead.set()
                 await cancel_lands(fake_storage_provider, fake_event_bus, sid)
                 return None
@@ -1270,8 +1270,8 @@ class TestTheCancelledExitsOtherWorkspaceIoIsBounded:
     async def test_the_build_failure_fallback_that_loads_the_slot_is_bounded_too(
         self, monkeypatch, caplog, hangs_in,
     ) -> None:
-        """With no executor (the build failed) the slot is re-resolved through the workspace registry, which also
-        goes over the runtime connection. It is part of the mirror, so it gets the mirror's bound."""
+        """With no executor (the build failed) the slot is re-resolved through the workspace registry."""
+
         monkeypatch.setattr(dispatch, "_SLOT_MIRROR_TIMEOUT_S", 0.2)
 
         class _Workspace:
@@ -1296,9 +1296,8 @@ class TestTheCancelledExitsOtherWorkspaceIoIsBounded:
 
 class TestACancelOfARowThatIsAlreadyOver:
     """A force-delete of a RUNNING session flags the row, publishes the cancel key and writes ENDED/force_deleted, and
-    then removes the row and its on-disk slot. The worker's cancel arm re-reads the row when the key arrives: it must
-    leave an ENDED row (or one that is already gone) alone. It used to decide from the flag alone, write a CANCELLED
-    record, overwrite the row with ENDED/cancelled and mirror ENDED onto a slot the delete had just removed."""
+    then removes the row and its on-disk slot."""
+
 
     async def _run_with(
         self, how, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, *, reason="force_deleted",
@@ -1326,7 +1325,7 @@ class TestACancelOfARowThatIsAlreadyOver:
                 mirrored.append((status, ended_reason))
 
         async def the_delete_lands() -> None:
-            await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed (the bus does not buffer)
+            await asyncio.sleep(0.1)             # mid-turn: the watcher has subscribed
             row = await sessions.get(sid)
             row.cancel_requested = True
             if how == "ended":
@@ -1373,9 +1372,9 @@ class TestACancelOfARowThatIsAlreadyOver:
     async def test_an_ended_row_whose_reason_the_slot_accepts_is_mirrored_onto_the_slot(
         self, row_reason, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """The same policy as the terminal write's own skip (``_leave_ended_row_alone``): the pool's ``_end_session`` ends
-        a row without touching the slot, so with this exit's own mirror skipped nothing else takes ``session.json`` out
-        of RUNNING. Only ``force_deleted`` (the delete removes the slot) and a gone row get nothing."""
+        """The same policy as the terminal write's own skip: only ``force_deleted`` and a gone row get
+        nothing."""
+
         sid, sessions, outcome, mirrored, published, _, terminal = await self._run_with(
             "ended", seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, reason=row_reason,
         )
@@ -1408,8 +1407,7 @@ class TestACancelOfARowThatIsAlreadyOver:
 
 
 class TestAStopThatLandsBeforeTheBatchThroughTheWholeTurn:
-    """The loop-level tests prove the refusal; this proves what the SESSION records and ends as when the loop is the
-    real one: the tool never runs, the call is answered in the transcript, and the session rests WAITING."""
+    """The loop-level tests prove the refusal; this proves what the SESSION records and ends as."""
 
     async def test_a_stop_as_the_model_finishes_runs_no_tool_and_keeps_the_log_paired(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
@@ -1440,8 +1438,8 @@ class TestAStopThatLandsBeforeTheBatchThroughTheWholeTurn:
                     yield ToolCallStart(id="tc1", name="loop_tool", index=0)
                     yield ToolCallEnd(id="tc1", arguments={}, index=0)
                     yield Done(stop_reason="tool_use", raw_reason="tool_use")
-                    # The model has finished; the provider just has not closed the stream. The Stop lands in
-                    # that drain, so the round is complete (Done and its tool call are in) when it is seen.
+                    # The model has finished; the provider just has not closed the stream.
+
                     await _request_stop(fake_storage_provider, fake_event_bus, sid)
                     await asyncio.sleep(30)
 
@@ -1478,7 +1476,7 @@ class TestAStopThatLandsBeforeTheBatchThroughTheWholeTurn:
         kinds = [r["kind"] for r in records]
         results = [r for r in records if r["kind"] == SessionMessageKind.TOOL_RESULT]
         calls = [r for r in records if r["kind"] == SessionMessageKind.TOOL_CALL]
-        # Dispatch rewrites the provider's call id to a scoped one: pair by what the transcript itself records.
+        # Dispatch rewrites the provider's call id to a scoped one: pair by what the transcript records.
         assert len(calls) == 1 and [r["payload"].get("call_id") for r in results] == [calls[0]["payload"].get("id")], (
             "the call is not answered in the transcript"
         )
@@ -1489,11 +1487,11 @@ class TestAStopThatLandsBeforeTheBatchThroughTheWholeTurn:
 
 
 class TestAStopDuringTheTurnStartListingThroughTheWholeTurn:
-    """A turn begins by listing the tools of its toolsets, and the listing of an MCP toolset can take as long as its bound (60 s)
-    when the server accepts the connection and never answers. The Stop event is read by the loop, which has not started, so the
-    executor puts the listing inside the Stop scope. The real ``invoke`` of the executor base, the real manager and the real
-    remote-listing wait run here (only the server and the model are doubles); the Stop is delivered the way POST .../interrupt
-    does it, and the bound stays at its default, so a Stop that is only acted on when the bound runs out fails the wait below."""
+    """A turn begins by listing the tools of its toolsets, and the listing of an MCP toolset can take as long as its
+    bound (60 s) when the server accepts the connection and never answers. The executor puts the listing inside the
+    Stop scope.
+    """
+
 
     async def test_the_session_rests_at_once_without_a_model_call(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
@@ -1572,6 +1570,7 @@ class TestAStopDuringTheTurnStartListingThroughTheWholeTurn:
         server = _SilentServer()
         llm = _Llm()
         manager = ToolExecutionManager(toolset_providers={"kb": server}, initiated_by=PrincipalRef.system())  # type: ignore[arg-type]
+
         executor = _Executor(llm, manager)
         turn = asyncio.create_task(
             _run(fake_storage_provider, fake_workspace_io, fake_event_bus, executor, sid, timeout=20.0)
@@ -1598,10 +1597,9 @@ class TestAStopDuringTheTurnStartListingThroughTheWholeTurn:
 
 
 class TestAStopFollowedByAHumanSteer:
-    """A steer that lands while a turn runs flips ``turn_status`` to claimable, and ``wake_session`` then
-    clears ``interrupt_requested`` on the row. The cancel arm used to decide Stop-vs-End from that flag,
-    so a Stop pressed during a long batch followed by a steer landed ENDED/cancelled instead of WAITING.
-    A Cancel always sets ``cancel_requested`` BEFORE it publishes; that is what separates the two."""
+    """A steer that lands while a turn runs flips ``turn_status`` to claimable, and ``wake_session`` then clears
+    ``interrupt_requested`` on the row."""
+
 
     async def _steer_clears_the_flag(self, storage, sid: str) -> None:
         sessions = storage.get_storage(WorkspaceSession)
@@ -1644,8 +1642,9 @@ class TestAStopFollowedByAHumanSteer:
             await sessions.update(row)
             await fake_event_bus.publish(f"session:{sid}:cancel", {})
 
-        # The Cancel lands as the stream ends (the shape TestACancelThatLandsAfterTheModelFinished
-        # uses): a hard Cancel that lands while the executor is blocked preempts by cancelling the turn.
+        # The Cancel lands as the stream ends: a hard Cancel that lands while the executor is blocked preempts by
+        # cancelling the turn.
+
         executor = _StopAwareExecutor([
             TextDelta(text="the full answer", index=0), stop_then_cancel,
             Done(stop_reason="stop", raw_reason="stop"),
@@ -1694,7 +1693,7 @@ class TestAStopIsNeverLostToTheBus:
     async def test_a_stop_recorded_before_the_turn_began_is_honoured_by_the_first_poll(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """Queued Stop: the first poll is immediate, not one interval in (the interval is 2s)."""
+        """Queued Stop: the first poll is immediate, not one interval in."""
         sid = seeded_session.id
         await _request_stop(fake_storage_provider, fake_event_bus, sid, publish=False)
         executor = _StopAwareExecutor(["BLOCK"])
@@ -1703,8 +1702,7 @@ class TestAStopIsNeverLostToTheBus:
 
         assert outcome.success is True
         assert SessionMessageKind.CANCELLED in [r["kind"] for r in _records(fake_workspace_io, sid)]
-        # Not a bus failure: the flag was simply already there when the turn began. It must not
-        # read as "the bus is dropping Stops".
+        # Not a bus failure: the flag was simply already there when the turn began.
         assert _poll_catches("queued_before_turn") == 1.0 and _poll_catches("missed_while_running") == 0.0
 
     async def test_a_bus_that_cannot_subscribe_does_not_cost_the_stop(
@@ -1730,7 +1728,7 @@ class TestAStopIsNeverLostToTheBus:
 
 
 class _FlakyStorage:
-    """Raises on the first read, then returns a row with the Stop flag set (through ``get`` and the ``id IN`` read alike)."""
+    """Raises on the first read, then returns a row with the Stop flag set."""
 
     def __init__(self) -> None:
         self.reads = 0

@@ -1,22 +1,11 @@
 """A turn's terminal write treats a concurrently deleted row as already absent.
 
-The rest of a turn (a WAITING write, or PAUSED under a pause) uses a field-scoped ``patch_if`` of ``status`` and already
-treats a vanished row like read-time absence. ENDED writes use ``update_unless`` so the first terminal
-reason wins; they must provide the same missing-row behavior without swallowing any other storage failure.
+``_transition_session_status`` writes with ``update_unless`` so the first terminal reason wins. A row that is DELETED
+between the read and the write makes ``update_unless`` raise ``NotFoundError``; the helper catches that specific
+``NotFoundError`` and reports that nothing landed.
 
-``_transition_session_status`` reads the row, decides, and then writes with ``update_unless`` (a conditional write that
-refuses an ENDED row). A row that is DELETED between that read and the write is neither "ended" nor "absent" as far as
-the helper's own snapshot knows, and the backends answer the write the way they answer any write to a missing row:
-``update_unless`` raises ``NotFoundError`` (Postgres and SQLite alike, see their ``if not exists: raise NotFoundError``).
-The helper catches that specific ``NotFoundError`` and reports that nothing landed, just as when its initial read finds
-no row. A force-delete on another API process does not serialize with this worker (the lifecycle lock is process-local),
-so the window is real.
-
-Two layers, so the tests do not know the helper's internals more than they must: the helper itself, and a whole turn
-through ``run_one_session_turn`` (its completion exit and its failure exit), where the control is the SAME turn with the
-row already gone before the helper reads it. Whatever a fix does with a vanished row, the race must end the way its
-control ends: no ``NotFoundError`` escapes, nothing is written onto the slot of a deleted session, the row is not
-resurrected.
+Two layers: the helper itself, and a whole turn through ``run_one_session_turn``, where the control is the SAME turn
+with the row already gone before the helper reads it.
 """
 
 from __future__ import annotations
@@ -44,10 +33,8 @@ WRITES = [
 
 
 def _delete_the_row_between_the_helpers_read_and_write(storage, session_id: str) -> dict[str, Any]:
-    """The row is deleted right before the helper's conditional write reaches the store: after its read, before its write.
-
-    Returns what the store did, so a test can say the race really happened: ``deleted`` (the delete ran) and ``raised``
-    (the store itself raised ``NotFoundError`` for the write, as the real backends do)."""
+    """The row is deleted right before the helper's conditional write reaches the store: after its read, before its
+    write. Returns what the store did, so a test can say the race really happened."""
     real_update_unless, real_patch_if = storage.update_unless, storage.patch_if
     seen: dict[str, Any] = {"deleted": False, "raised": None}
 
@@ -85,7 +72,7 @@ async def _running_row(storage, session_id: str) -> None:
     await storage.update(row)
 
 
-# --- the helper -------------------------------------------------------------------------------------------------
+# --- the helper ----------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("new_status, reason", WRITES)
@@ -138,7 +125,7 @@ async def test_a_row_deleted_between_the_read_and_the_write_is_reported_like_a_r
     assert not problems, "\n".join(problems)
 
 
-# --- a whole turn -------------------------------------------------------------------------------------------------
+# --- a whole turn ---------------------------------------------------------------------------------------------------
 
 
 class _Turn:
@@ -165,8 +152,8 @@ async def _run_turn(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, *, exit_: str, row_gone: str,
 ) -> _Turn:
     """Run one turn that ends through ``exit_`` ("completion": a clean answer, "failure": the model call fails) while
-    the row is deleted either BEFORE the helper reads it (``row_gone="before-read"``, the control: handled quietly) or
-    between its read and its write (``row_gone="between"``, the race)."""
+    the row is deleted either BEFORE the helper reads it (``row_gone="before-read"``, the control) or between its read
+    and its write (``row_gone="between"``, the race)."""
     sid = seeded_session.id
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     turn = _Turn()
@@ -214,8 +201,8 @@ async def _run_turn(
     return turn
 
 
-# What a turn does when its row is already gone BEFORE the terminal write reads it (observed on main): the write is a
-# no-op, the turn announces its own outcome and releases its lease. The race must end the same way.
+# What a turn does when its row is already gone BEFORE the terminal write reads it: the write is a no-op, the turn
+# announces its own outcome and releases its lease.
 CONTROL = {
     "completion": {
         "escaped": None, "success": True, "drop_lease": True,
@@ -245,8 +232,8 @@ async def test_scenario_a_turn_whose_row_vanished_before_the_read_ends_quietly(
 async def test_scenario_the_row_is_deleted_under_the_turns_terminal_write(
     seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch, exit_,
 ) -> None:
-    """The harness really created the race: the store refused the turn's conditional write because the row was gone.
-    What the turn then did is the behaviour test's business, so this one passes before and after a fix."""
+    """The harness really created the race: the store refused the turn's conditional write because the row was
+    gone."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     real_patch_if = storage.patch_if
     refused: list[NotFoundError] = []

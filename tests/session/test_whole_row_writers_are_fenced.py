@@ -1,12 +1,13 @@
-"""Writers that used to put a whole session row back now write only their own fields (review of the G7-03 fix, M5).
+"""Writers that used to put a whole session row back now write only their own fields.
 
-The pause route, the drain cursor, and the pool's ``_end_session`` and ``_pause_session`` each read the row and then wrote the WHOLE row they read.
-The lifecycle lock is this process's alone, so a wake on another process that reserved a seq or armed a turn in between was put back: its
-``last_seq`` regressed (the next writer repeated its seq) and its armed turn was erased. Each is now ONE ``patch_if`` of its own fields, fenced on
-what it decided from. (The steer route's ``response_format`` stamp is pinned the same way in ``tests/api/test_session_idle_writers.py``.)
+The lifecycle lock is this process's alone, so a wake on another process that
+reserved a seq or armed a turn in between was put back: its ``last_seq``
+regressed (the next writer repeated its seq) and its armed turn was erased.
+Each is now ONE ``patch_if`` of its own fields, fenced on what it decided from.
 
-Every test lands the competing write in the exact gap, after the writer's read and before its write, through the real storage (the suite's
-in-memory storage, whose ``patch_if`` honours its predicate), with the real writer. Every body is bounded by ``asyncio.timeout``.
+Every test lands the competing write in the exact gap, after the writer's read
+and before its write, through the real storage, with the real writer. Every
+body is bounded by ``asyncio.timeout``.
 """
 
 from __future__ import annotations

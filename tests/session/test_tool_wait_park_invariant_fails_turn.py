@@ -1,18 +1,10 @@
-"""A deterministic bookkeeping break while a live turn parks ends the session FAILED (S1b follow-up).
+"""A deterministic bookkeeping break while a live turn parks ends the session FAILED.
 
-The park arms of ``run_one_session_turn`` (``except YieldToWorker`` with a co-pending tool_wait batch, and
-``except ToolWaitPark`` on both the agent and the graph surface) create the batch's ``ToolCallTask`` rows. A
-``TurnInvariantError`` raised there (``primer.session.persistence``: a row of another session under the id, no durable
-TOOL_CALL record, a record_seq mismatch) is raised INSIDE an except handler of the turn's big ``try``, so the sibling
-``except Exception`` failure exit never saw it: it propagated out of the turn and the session stayed RUNNING, to hit
-the same row the next time the turn ran. The arms now take that same failure exit. A transient storage error is not
-an invariant break: it still propagates as itself and the session is not ended.
-
-Mutations, each run red: drop the ``except TurnInvariantError`` of the mixed arm (yield_mixed cases) or of the
-tool_wait arm (tool_wait_* cases); make the cross-session guard raise a plain ``RuntimeError`` (every collision case);
-widen an arm's catch to ``Exception`` (that arm's transient case); close the turn log before the materialization
-again, as it was (the turn-log assertion of that arm); make dispatch's notifying-result raise a plain
-``RuntimeError`` again (the notifying case).
+The park arms of ``run_one_session_turn`` create the batch's ``ToolCallTask`` rows. A ``TurnInvariantError`` raised
+there is raised INSIDE an except handler of the turn's big ``try``, so the arms must take the failure exit
+themselves: otherwise it propagates out of the turn and the session stays RUNNING, to hit the same row the next time
+the turn ran. A transient storage error is not an invariant break: it still propagates as itself and the session is
+not ended.
 """
 
 from __future__ import annotations

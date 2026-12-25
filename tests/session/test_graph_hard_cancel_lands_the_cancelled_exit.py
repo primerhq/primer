@@ -1,22 +1,12 @@
-"""A hard user Cancel of a GRAPH session lands the one cancelled exit (ticket 01a118f4; console review 2026-10-08, C-011).
+"""A hard user Cancel of a GRAPH session lands the one cancelled exit.
 
-``tests/session/test_hard_cancel_lands_the_cancelled_exit.py`` drives a single agent whose model call blocks. Dispatch is shared, but a graph
-session differs where this clause meets it: the stream is the graph executor's superstep loop, every event is wrapped with its node id, the
-nodes run as tasks of their own, and the text each node had streamed sits in the turn's coalesce buffers keyed by node. This runs the REAL
-``WorkspaceGraphExecutor`` (begin -> agent node -> end) under the real ``run_one_session_turn`` with a model that streams and then never
-answers, flags the row, and cancels the turn task the way the pool's ``cancel_once`` does.
+This runs the REAL ``WorkspaceGraphExecutor`` under the real ``run_one_session_turn`` with a model that streams and then
+never answers, flags the row, and cancels the turn task the way the pool's ``cancel_once`` does. What must hold: the
+cancel is absorbed into the cancelled exit (no ``CancelledError`` reaches the pool), the node's partial text is a durable
+record ahead of CANCELLED, and the node's blocked model call is actually cancelled.
 
-What must hold: the cancel is absorbed into the cancelled exit (no ``CancelledError`` reaches the pool), the node's partial text is a durable
-record attributed to its node ahead of CANCELLED, the node's blocked model call is actually cancelled (no task left running behind the
-ended session), and the row, the tick and the terminal event are those of any other Cancel.
-
-WHO cancels the node's model call. Only the superstep loop's own cleanup does, and only because it calls ``t.cancel()`` on each node task it
-still holds (``_run_superstep_loop``'s ``finally``, ``primer/graph/base.py``). The cancellation delivered to the turn task lands at the loop's
-``queue.get()``, so it never reaches the nodes by itself, and dispatch's ``turn_events.aclose()`` runs after that cleanup, not instead of it. The
-cleanup then ``await``s each node task, and a task awaiting another task DIRECTLY passes a second ``cancel()`` on to it. So if the explicit cancel
-is missing, the turn hangs in that ``await``, and any LATER cancel of the turn task (a ``wait_for`` timeout is one) reaches the node through it
-and makes the outcome look right, only late. That is why the tests below do not wait on the turn task with a ``wait_for`` (whose timeout is such a
-cancel): they use ``_finished``, which waits without cancelling and fails by name when the turn does not finish by itself.
+If the explicit cancel is missing, the turn hangs in an ``await``: the tests use ``_finished``, which waits without
+cancelling and fails by name when the turn does not finish by itself.
 """
 
 from __future__ import annotations

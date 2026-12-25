@@ -1,9 +1,8 @@
-"""A failed tool call's TOOL_RESULT record carries no credential (security ticket 01a11fbc-d6de).
+"""A failed tool call's TOOL_RESULT record carries no credential.
 
 ``messages.jsonl`` is served whole by ``GET /v1/sessions/{sid}/messages``. A tool's failure text is whatever its exception printed: httpx prints the
 request URL whole (userinfo and ``?api_key=`` included), a child agent's or graph's failure body is interpolated into the parent's tool result, and
-the record writer stored it all raw. The writer now redacts the text of a result that is an ERROR (URL credentials, Bearer and Basic tokens). A
-successful result is DATA (a fetched page, a file) and is not touched: a URL with userinfo in a file the operator asked for is the operator's.
+the record writer stored it all raw. The writer now redacts the text of a result that is an ERROR (URL credentials, Bearer and Basic tokens).
 """
 
 from __future__ import annotations

@@ -1,8 +1,6 @@
-"""Stage 0 of Task 14: the golden transcripts of the session message log (see ``tests/_support/log_golden.py``).
+"""The golden transcripts of the session message log (see ``tests/_support/log_golden.py``).
 
 Regenerate deliberately with ``PRIMER_CAPTURE_LOG_GOLDEN=1`` (one file per scenario under ``fixtures/message_log_golden/``).
-
-Every later stage (the cached read side, the append-only write behind ``session_log_append_only``) must reproduce these byte for byte.
 """
 
 from __future__ import annotations

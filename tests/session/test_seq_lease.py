@@ -1,4 +1,4 @@
-"""T55 (ticket 01a16c3a N6): a record written while a turn runs never repeats a seq the turn's writer owns.
+"""A record written while a turn runs never repeats a seq the turn's writer owns.
 
 The turn's writer holds a LEASE on the row: it moves ``last_seq`` ahead of the seqs it has numbered, in blocks, so a writer that
 reserves from the row (an advisory record, an attachment steer) takes a seq past every one the turn will use. A turn with no

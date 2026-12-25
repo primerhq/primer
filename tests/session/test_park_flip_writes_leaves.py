@@ -1,17 +1,12 @@
 """A wake of a multi-event park writes only its own leaves of ``parked_state``.
 
-The durable flip (``durably_mark_session_resumable``) is one ``patch_if`` guarded on the park it read. It wrote the WHOLE ``parked_state`` it built
-from its snapshot: the snapshot's state plus its own ``resume_event_payloads`` leaf. Two wakes of one multi-event park on two keys (replies to two gates of
-one graph superstep, two external results, a result and a cancel) that read the same row each wrote their own state, so the second write replaced the
-first wake's leaf: that reply was silently lost (its node waits for its deadline, and its call row says answered, so it cannot be sent again). The flip now
-sets only its own leaves with nested ``set_paths``, which the backend applies to the row's CURRENT document: ``parked_state.resume_event_payload``,
-``parked_state.resume_event_key`` and, on a multi-event park, ``parked_state.resume_event_payloads.<leaf key>`` (the dispatch key through
-``leaf_key_for``). The guard (#707's park fence) is unchanged.
+The durable flip (``durably_mark_session_resumable``) sets only its own leaves with nested ``set_paths``, which the
+backend applies to the row's CURRENT document. Writing the whole state it built from
+its snapshot replaced the first wake's leaf: that reply was silently lost.
 
-These run on a REAL SQLite storage: a row read there is a copy, so the later wake really holds a stale snapshot (the in-memory fake hands back the stored
-object itself). The interleave is deterministic: every snapshot is read first, then the wakes are applied one after the other. The Postgres twin, with a
-real row lock, is ``test_park_flip_writes_leaves_live.py``; the producers' own races are in ``test_external_row_guarded_writes.py`` (results) and
-``tests/api/test_external_tools_guarded_writes.py`` (the steer's cancels).
+These run on a REAL SQLite storage: a row read there is a copy, so the later wake really holds a stale snapshot. The
+interleave is deterministic: every snapshot is read first, then the wakes are applied one after the other. The
+Postgres twin is ``test_park_flip_writes_leaves_live.py``.
 """
 
 from __future__ import annotations
@@ -100,7 +95,7 @@ async def test_wakes_of_one_multi_event_park_that_read_one_snapshot_keep_every_l
 async def test_a_node_id_patch_if_cannot_take_as_a_path_element_keeps_its_leaf(sp, nodes: tuple[str, str]) -> None:
     """The leaf's dict key ends in the node id, which can hold any character, and ``patch_if`` refuses a path element with a quote, a backslash or a
     control character: the key goes through ``leaf_key_for`` (percent-encoding, injective), so such a park stays wakeable and two node ids that differ
-    only by that encoding keep two leaves. The entries keep their original event keys."""
+    only by that encoding keep two leaves."""
     sessions = sp.get_storage(WorkspaceSession)
     entries = tuple(_gate("gs", node, "call_0") for node in nodes)
     keys = [entry["event_key"] for entry in entries]

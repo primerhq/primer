@@ -1,9 +1,10 @@
 """The SESSION resume fallback keys its record by the gate the decision fired, not by the top-level projection.
 
-An agent session parked inside ``invoke_graph`` on a child superstep with two approval gates (A primary, alice only; B open): the park's top-level ``yielded`` is the
-child's primary (A) but the pending list offers both. bob decides B (``_publish_decision``, the respond route's own helper); ``write_approval_record_for_session`` is
+An agent session parked inside ``invoke_graph`` on a child superstep with two approval gates (A primary; B open): the
+park's top-level ``yielded`` is the
+child's primary (A) but the pending list offers both. bob decides B; ``write_approval_record_for_session`` is
 what ``resume_engine_session`` calls on this park. The record must be B's only, and when alice later decides A (still pending) her respond-time record must not be
-dropped by the unique index as a duplicate of a record that never described her decision. Real SQLite unique index.
+dropped by the unique index as a duplicate. Real SQLite unique index.
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@
 A fatal ``Error`` event is a terminal record: yielded, it would be streamed and written as the turn's ERROR, and a turn
 that recovered would end with a second terminal after it. ``run_agent_turn(intercept_context_overflow=True)`` holds an
 error-only overflow stream back, ``invoke`` recovers it like a raised one, and the dispatch layer writes what ``invoke``
-yields. The unit tests (``tests/agent/test_yielded_overflow_recovery.py``) pin the pieces; this pins the record the
+yields. This pins the record the
 operator's log ends up with when they are joined: ONE terminal, the DONE, and no ERROR.
 """
 

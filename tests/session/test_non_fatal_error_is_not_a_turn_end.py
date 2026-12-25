@@ -1,16 +1,13 @@
 """A NON-fatal stream Error is not the end of a turn.
 
-``chat.Error.fatal`` is documented as "True if no further events will follow this one": ``fatal=False`` is a recoverable error the stream
-reports and then goes on from (the OpenResponses client emits one for an ``error`` event). The persistence layer writes every Error as an
-ERROR record with ``payload.fatal``, and every server reader decided "this record ends a turn" through ``primer.session.terminals``, which counted
-EVERY ERROR record: the timeline split the turn into two windows (and shifted the trace ordinal of every turn after it), ``session_usage``
-counted an extra turn, the open-turn count read the turn as closed, the final-result relay took the error as the boundary and relayed only
-the text after it, and a log ending in the error read as a failed turn.
+``chat.Error.fatal`` is documented as "True if no further events will follow this one": ``fatal=False`` is a
+recoverable error the stream reports and then goes on from.
 
-The rule now: an ERROR record with an EXPLICIT ``fatal: false`` is not a session terminal. A record with no ``fatal`` (older records, the
-graph runtime's errors, the dispatch failure exit's ERROR), ``fatal: true`` and ``fatal: null`` stay terminals: only an explicit false is
-a notice. All the readers share ``is_session_terminal`` / ``closes_turn``, so one rule moves them all; the console's mirror
-(``SH_closesTurn``) is pinned against it in tests/ui/test_shell_turns.py.
+The rule: an ERROR record with an EXPLICIT ``fatal: false`` is not a session terminal. A record with no ``fatal``
+(``fatal: true`` and ``fatal: null`` stay terminals: only an explicit false is a notice. All the readers share
+``is_session_terminal`` / ``closes_turn``,
+so one rule moves them all; the console's mirror (``SH_closesTurn``) is pinned against it in
+tests/ui/test_shell_turns.py.
 """
 
 from __future__ import annotations

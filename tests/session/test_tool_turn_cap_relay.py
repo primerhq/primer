@@ -1,14 +1,12 @@
 """A turn stopped by the agent's ``max_tool_turns`` is counted and relayed as STOPPED SHORT, not as a normal completion.
 
-Ticket 01a1095e, PR-A (the lead's ruling 2026-10-07). Before: the completion exit counted every capped turn ``completed``
-and the channel relay's three arms (``relay_every_turn``, ENDED/``completed``, a clean stop) matched a cap trip only by
-accident: a thread-mapped session posted its partial text as if it were the answer (or nothing, when it had none), an
-AUTONOMOUS capped run (ENDED/``tool_turn_cap``) posted NOTHING AT ALL, and a plain interactive one (WAITING) posted
-nothing. Now each of the three shapes posts one message that says the run stopped at its tool-turn cap (with what the
-agent had so far, when it had something), and the turn is counted under its own ``status`` label value.
+Each of the three relay shapes posts one message that says the run stopped at its
+tool-turn cap (with what the agent had so far, when it had something), and the turn
+is counted under its own ``status`` label value.
 
-The harness is ``test_per_turn_relay.py``'s: the real ``run_one_session_turn``, a scripted executor that publishes
-``last_done_reason`` as the real one does after a cap trip, a recording channel dispatcher.
+The harness is ``test_per_turn_relay.py``'s: the real ``run_one_session_turn``, a
+scripted executor that publishes ``last_done_reason`` as the real one does after a
+cap trip, a recording channel dispatcher.
 """
 
 from __future__ import annotations

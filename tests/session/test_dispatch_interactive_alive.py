@@ -1,15 +1,12 @@
 """Post-turn status: a clean agent turn rests the session PARKED.
 
-01a0518a: ``_CLEAN_TURN_RESTS_PARKED`` now defaults True - a clean
+``_CLEAN_TURN_RESTS_PARKED`` defaults True - a clean
 stop/end_turn/stop_sequence leaves the session WAITING (served as
-session_state="parked", see ``WorkspaceSession.session_state``) rather
-than ENDING it, matching how a yielding-tool park already behaves. A NEW
+session_state="parked") rather than ENDING it, matching how a yielding-tool park already behaves. A NEW
 message to a resting session resumes it in place (``wake_session``'s
 ``_RESUMABLE`` set already includes WAITING); a genuinely ENDED session
-still reopens via ``wake_session``'s ENDED branch. The executor-set
-WAITING (the assistant-asked-a-question heuristic / ``max_tokens``) is a
-distinct, legitimate wait and is preserved - both read the same either
-way. The flag stays in place as a test seam (see ``TestCleanTurnEndsWhenFlagOff``
+still reopens via ``wake_session``'s ENDED branch. The flag stays in place as a test seam
+(see ``TestCleanTurnEndsWhenFlagOff``
 below for the pre-flip behavior).
 """
 
@@ -57,9 +54,7 @@ def test_max_tokens_waits():
 
 
 class TestCleanTurnRestsParkedFlag:
-    """USER-CONFIRMED, _CLEAN_TURN_RESTS_PARKED now defaults
-    True (every test above this class runs with the real module default
-    and asserts the parked behavior). These tests pin the flag's own
+    """These tests pin the flag's own
     default and re-confirm the opt-in branch's edges explicitly (not
     just via the ambient default), so a future change to the default
     doesn't silently drop coverage of the branch itself."""
@@ -96,7 +91,7 @@ class TestCleanTurnRestsParkedFlag:
 
 
 class TestCleanTurnEndsWhenFlagOff:
-    """The pre-01a0518a behavior, preserved as an explicit opt-out seam:
+    """The behavior before the flag, preserved as an explicit opt-out seam:
     with the flag monkeypatched False, a clean stop ENDS the session
     again (the "one-shot caller never hangs" shape). Proves the seam
     still works in both directions, not just the now-default one."""
@@ -110,16 +105,12 @@ class TestCleanTurnEndsWhenFlagOff:
 
 
 class TestAutonomousSessionsStillEnd:
-    """01a0518a follow-up (edge #3 sweep finding): an autonomous session
-    (a graph, or an agent explicitly marked autonomous=True - trigger/
-    webhook-fired one-shot sessions, see agent_fresh_session.py) has no
+    """An autonomous session
+    (a graph, or an agent explicitly marked autonomous=True) has no
     interactive human to resume it, so it must still END on a clean turn
     even with the parked flip on. Without this exemption, a
-    parallelism="skip" trigger subscription's skip-gate (keyed on "any
-    non-ENDED session with turn_no > 0") wedges permanently closed after
-    its first successful fire - reproducing, at unbounded scale, the
-    documented 14h-stuck-cron incident StuckSessionSweeper's own
-    docstring describes."""
+    parallelism="skip" trigger subscription's skip-gate wedges permanently closed after
+    its first successful fire."""
 
     def test_autonomous_clean_stop_still_ends(self):
         for reason in ("stop", "end_turn", "stop_sequence"):

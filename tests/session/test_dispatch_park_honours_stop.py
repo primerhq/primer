@@ -1,20 +1,12 @@
 """A Stop (or a Cancel) pending when a turn would PARK ends the turn instead, unless a person is being asked.
 
 Through ``run_one_session_turn`` with the REAL agent loop (the loop-level cases are in ``tests/agent/test_loop_interrupt.py``).
-Before, a Stop pressed while the yielding tool was still running (a tool that runs for seconds before it asks to wait) was
-dropped: both park arms cleared ``interrupt_requested`` and parked, the console then offered no Stop (an interrupt of a
-PARKED row is a 409), and when the timer fired the continuation ran the work the user had tried to stop.
-
-What is pinned here, as the session records it:
 
 * a timer park under a pending Stop does not park: the turn ends WAITING with CANCELLED(operator_interrupt), no park
-  columns, no YIELDED record, no ``session.parked`` event, and every call of the round is answered in the transcript
-  before the CANCELLED record, so the log is paired;
-* a Cancel pending together with the Stop wins: the cancelled exit decides from the row, so the session ENDS cancelled;
-* an approval or ``ask_user`` park still parks and the Stop is dropped, as before (a person is being asked);
-* a claimed ``tool_wait`` batch ends the same way and creates NO ``ToolCallTask`` row and NO claim (the loop decides
-  before the dispatch arm builds anything, so there is nothing to cancel); the notifying call, which already ran, keeps
-  its real result.
+  columns, and every call of the round is answered in the transcript before the CANCELLED record, so the log is paired;
+* a Cancel pending together with the Stop wins: the session ENDS cancelled;
+* an approval or ``ask_user`` park still parks and the Stop is dropped (a person is being asked);
+* a claimed ``tool_wait`` batch ends the same way and creates NO ``ToolCallTask`` row and NO claim.
 """
 
 from __future__ import annotations
@@ -52,7 +44,7 @@ MODEL = ResolvedModel(
 
 
 class _OneRoundLlm:
-    """The model asks for ``calls`` (id, tool name) in one round. A second request would be a bug in these tests."""
+    """The model asks for ``calls`` (id, tool name) in one round."""
 
     def __init__(self, calls: list[tuple[str, str]]) -> None:
         self.calls = calls
@@ -73,15 +65,14 @@ class _OneRoundLlm:
 
 class _Manager:
     """Tools answer at once, except ``parking``: while it RUNS a Stop (and optionally a Cancel) lands, then it asks
-    to wait on ``key``. ``notify_tool`` is a notifying call (the runner answers it itself)."""
+    to wait on ``key``."""
 
     def __init__(
         self, *, parking: str | None, key: str, storage, bus, sid: str, also_cancel: bool = False,
         interruptible: bool = False,
     ) -> None:
         self.parking, self.key, self.storage, self.bus, self.sid, self.also_cancel = parking, key, storage, bus, sid, also_cancel
-        # False (the default here): the tests below drive the PARK path of a Stop that lands while a call runs, which a call
-        # the Stop cancels never reaches. ``TestAStopCancelsTheCallThatWouldPark`` passes True (a call a Stop cancels).
+        # False (the default here): the tests below drive the PARK path of a Stop landing mid-call.
         self.interruptible = interruptible
         self.executed: list[str] = []
 
@@ -239,8 +230,8 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
         assert SessionMessageKind.YIELDED not in _kinds(records), "a park was recorded for a turn that was stopped"
         assert _kinds(records)[-1] == SessionMessageKind.CANCELLED
         assert records[-1]["payload"]["reason"] == "operator_interrupt"
-        # Every call of the round is answered, each by a result carrying the id its TOOL_CALL record carries, and all
-        # of them before the CANCELLED record.
+        # Every call of the round is answered by a result carrying the id its TOOL_CALL record carries, and all
+        # before the CANCELLED record.
         calls = _call_ids(records)
         results = _results(records)
         assert sorted(results) == sorted(calls) and len(calls) == 2, f"the round is not paired: {results}"
@@ -252,7 +243,7 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
     async def test_the_calls_that_finished_before_the_yielding_one_keep_their_real_results_in_the_transcript(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A delivered notifying call and a completed call are not reported as 'may have run': they ran, and said so."""
+        """A delivered notifying call and a completed call are not reported as 'may have run'."""
         sid = seeded_session.id
         llm = _OneRoundLlm([("n", "notify_tool"), ("x", "wait"), ("a", "wait"), ("b", "wait")])
         manager = _Manager(parking="a", key="timer:", storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
@@ -274,7 +265,7 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
     async def test_without_a_stop_the_timer_park_parks_as_before(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
-        """The control: the parking call does not call ``stop_lands``, so nothing is pending and the park happens."""
+        """The control: the parking call does not call ``stop_lands``, so the park happens."""
         sid = seeded_session.id
         seen = _Observed(monkeypatch, fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait")])
@@ -320,9 +311,8 @@ class TestCancelBeatsStop:
     async def test_both_pending_at_a_timer_park_end_the_session_as_a_cancel(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
     ) -> None:
-        """The loop only sees that the turn's event is set; the cancelled exit it then reaches decides Stop-versus-Cancel
-        from the row, and a Cancel always wins: ENDED/cancelled with the operator_cancel reason, not WAITING with
-        operator_interrupt. (A hard Cancel that preempts the turn first is the pool's path and unchanged.)"""
+        """The loop only sees that the turn's event is set; the cancelled exit then reaches decides Stop-versus-Cancel
+        from the row, and a Cancel always wins: ENDED/cancelled with the operator_cancel reason."""
         sid = seeded_session.id
         seen = _Observed(monkeypatch, fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait")])
@@ -344,8 +334,8 @@ class TestCancelBeatsStop:
 
 
 class _ExternalToolManager(_Manager):
-    """What the invoker-supplied tool provider does for ``parking``: write the pending ExternalToolCall row, then yield on
-    its ``external_tool:<session>:<call>`` key (``primer/agent/external_tools.py``). The Stop lands in that window."""
+    """What the invoker-supplied tool provider does for ``parking``: write the pending ExternalToolCall row, then
+    yield on its ``external_tool:<session>:<call>`` key. The Stop lands in that window."""
 
     def __init__(self, *args: Any, land_the_stop: bool = True, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -371,9 +361,8 @@ class _ExternalToolManager(_Manager):
 
 
 class TestAStopThatEndsAnExternalToolPark:
-    """An invoker-supplied tool is a park that asks no person, so a Stop ends it. Its provider writes
-    a pending ExternalToolCall row BEFORE it yields, and a turn that ends instead of parking would leave that row
-    listed as pending (and answering it a 409). The cancelled exit cancels it, as the cancel and steer routes do."""
+    """An invoker-supplied tool is a park that asks no person, so a Stop ends it. Its provider writes a pending
+    ExternalToolCall row BEFORE it yields; the cancelled exit cancels it."""
 
     async def _rows(self, storage, sid: str) -> list[ExternalToolCall]:
         page = await storage.get_storage(ExternalToolCall).find(
@@ -404,8 +393,8 @@ class TestAStopThatEndsAnExternalToolPark:
     async def test_the_row_is_already_cancelled_when_the_terminal_event_goes_out(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """A listener that waits for the terminal event and then lists the pending calls must not see the stopped call
-        as pending (answering it would be a 409)."""
+        """A listener that waits for the terminal event and then lists the pending calls must not see the stopped
+        call as pending (answering it would be a 409)."""
         sid = seeded_session.id
         seen_at_the_terminal: list[list[str]] = []
         publish = fake_event_bus.publish
@@ -430,7 +419,7 @@ class TestAStopThatEndsAnExternalToolPark:
     async def test_a_stop_at_a_timer_park_leaves_an_unrelated_pending_row_alone(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
-        """Only an external_tool park has a row to clean up: the cleanup is keyed on the park, not run for every Stop."""
+        """Only an external_tool park has a row to clean up: the cleanup is keyed on the park."""
         sid = seeded_session.id
         other = ExternalToolCall(
             session_id=sid, tool_call_id="zzz", tool_name="external__lookup", created_at=datetime.now(UTC),
@@ -468,15 +457,13 @@ class TestAStopThatEndsAnExternalToolPark:
 
 class TestTheExternalCallCleanupCannotFailOrStallTheCancelledExit:
     """``_cancel_the_stopped_external_call`` runs on the cancelled exit, between the CANCELLED record and the terminal
-    publish (so a listener never sees a pending row for a turn that has ended). It is best effort: storage that never
-    answers may delay the exit by at most ``_BEST_EFFORT_IO_TIMEOUT_S``, and storage that fails must not fail it. In both
-    cases the terminal event still goes out exactly once, the session is left stopped (WAITING) and the outcome
-    succeeds. The storage is the real in-memory one with ONE method made to hang or raise, so the real
-    ``cancel_pending_external`` and the real exit run."""
+    publish. It is best effort: storage that never answers may delay the exit by at most
+    ``_BEST_EFFORT_IO_TIMEOUT_S``, and storage that fails must not fail it. In both cases the terminal event still
+    goes out exactly once and the outcome succeeds."""
 
     async def _stopped_external_turn(self, seeded_session, io, bus, storage, monkeypatch, update):
-        # The cleanup's row write is the guarded ``patch_if`` of ``resolve_external_row`` (it was a whole-row
-        # ``update``): hand the row it is writing to the test's hook, so the hook still sees the row.
+        # The cleanup's row write is the guarded ``patch_if`` of ``resolve_external_row``: hand the row it is
+        # writing to the test's hook.
         rows = storage.get_storage(ExternalToolCall)
 
         async def patch_if(row_id, *args, **kwargs):
@@ -536,11 +523,9 @@ class TestTheExternalCallCleanupCannotFailOrStallTheCancelledExit:
 
 
 class TestAStopCancelsTheCallThatWouldPark:
-    """The call is still RUNNING when the Stop lands and its tool is interruptible, so the Stop CANCELS it
-    before it can ask to park (the tests above model a call that parks within the grace or in the same wake-up). The
-    session ends WAITING exactly as for a park a Stop ended, the round is paired, and nothing is left behind: above all
-    the pending ``ExternalToolCall`` row an invoker-supplied tool's provider writes BEFORE it yields (a cancel in that
-    window never reaches the yield, so the park-keyed cleanup alone would leave it listed as pending)."""
+    """The call is still RUNNING when the Stop lands and its tool is interruptible, so the Stop CANCELS it before it
+    can ask to park. The session ends WAITING exactly as for a park a Stop ended, the round is paired, and the
+    pending ``ExternalToolCall`` row is cleaned up."""
 
     async def _rows(self, storage, sid: str) -> list[ExternalToolCall]:
         page = await storage.get_storage(ExternalToolCall).find(

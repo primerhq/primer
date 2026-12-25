@@ -1,4 +1,4 @@
-"""The rule that derives a session's runtime view from its durable row, and its one query per page (architecture review A1).
+"""The rule that derives a session's runtime view from its durable row, and its one query per page.
 
 ``tests/api/test_session_end_one_truth.py`` pins it through the routes and the tools; this file pins the function itself: every
 combination of what the slot and the row can say, what it leaves alone, and how it reads rows.
@@ -136,7 +136,7 @@ def test_durable_binding_is_served_for_every_lifecycle_state(status, binding, sl
     assert slot.binding == slot_binding  # serving a view does not rewrite the runtime slot
 
 
-# ---- reading the rows ---------------------------------------------------------------------------------------------------
+# ---- reading the rows ------------------------------------------------------------------------------------------------
 
 
 class _Storage:

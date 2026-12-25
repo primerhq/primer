@@ -1,9 +1,8 @@
-"""Characterization of the session dispatch exits (Part 2 Task 43).
+"""Characterization of the session dispatch exits.
 
 Pins what each exit of ``run_one_session_turn`` writes and announces today: the ``(seq, kind)`` of every record, the
 final row fields, the tick seqs and the terminal payloads, for a clean, a cancelled, a parked and a failed
-interactive turn and for a Cancel found at claim time; and the ``_post_turn_status`` table (every interactive
-outcome, and every autonomous outcome that is not a rest).
+interactive turn and for a Cancel found at claim time; and the ``_post_turn_status`` table.
 """
 
 from __future__ import annotations

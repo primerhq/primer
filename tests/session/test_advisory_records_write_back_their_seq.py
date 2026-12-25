@@ -1,11 +1,11 @@
 """A record that takes ``last_seq + 1`` writes ``last_seq`` back, so the next writer on the row does not reuse its seq.
 
-Three writers appended a record at ``last_seq + 1`` and left the row at ``last_seq``: the claim adapter's release marker (the terminal ERROR a
-failed release writes), ``wake_session``'s PAUSE_SUPERSEDED record, and the PAUSE_SUPERSEDED(dropped) record of the pending-steer cap. The next
-writer seeds from the row, so it wrote its record at the same seq: two records in ``messages.jsonl`` with one seq, which every seq-keyed reader
-(``after_seq`` pagination, the tap cursor, the console rows, the timeline) can lose one of.
+A writer that leaves the row at ``last_seq`` lets the next writer seed the same seq: two
+records in ``messages.jsonl`` with one seq.
+seq, which every seq-keyed reader can lose one of.
 
-Every test drives the production writers and then asks two things of the log: no seq repeats, and the row's ``last_seq`` is the highest seq in it.
+Every test drives the production writers and then asks two things of the log: no seq repeats, and the row's ``last_seq`` is
+the highest seq in it.
 """
 
 from __future__ import annotations

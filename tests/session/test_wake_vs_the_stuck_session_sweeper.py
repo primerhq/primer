@@ -1,12 +1,9 @@
 """A message to a rested session is not undone by the stuck-session sweeper in the instant before its claim is armed.
 
-``wake_session`` moves a rested (WAITING, stamped) row to RUNNING with a whole-row write and only THEN arms the claim (``claim_engine.upsert``).
-For that instant the row is RUNNING, ``turn_no`` 0, past the grace (a first turn that failed was started long ago), stamped and without a lease:
-every mark of the half-finished failure exit the sweeper reaps on purpose. A tick landing there ended the session the user had just messaged.
-
-The fence is in the data (the sweeper is leader-elected and can run on another pod, so a process-local lock would not hold): the wake restarts the
-row's ``started_at``, which the sweeper's age check reads and its write is fenced on. The first test lands a tick inside the wake's ``upsert``; the
-cross-pod and no-lock cases are in ``test_rest_and_wake_are_fenced_in_the_data.py``.
+The fence is in the data (the sweeper is leader-elected and can run on another
+pod, so a process-local lock would not hold): the wake restarts the row's
+``started_at``, which the sweeper's age check reads and its write is fenced on.
+The first test lands a tick inside the wake's ``upsert``.
 """
 
 from __future__ import annotations

@@ -1,8 +1,7 @@
 """Persistent and ephemeral structured output on sessions.
 
-Spec decision 8: ephemeral (this turn only) beats session-persistent,
-which beats the agent default. This lands the response_format field
-errata E6 reassigned here from P1 Task 1.
+Ephemeral (this turn only) beats session-persistent, which beats the
+agent default. This lands the response_format field.
 """
 
 from datetime import UTC, datetime

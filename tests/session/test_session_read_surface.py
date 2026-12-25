@@ -1,7 +1,6 @@
-"""The session read surface (S1 P4 Task 23, amendment M14).
+"""The session read surface.
 
-Lands SessionInfo.binding, the last of the three fields errata E6
-flagged as declared but never built.
+Lands SessionInfo.binding.
 
 The envelope is FLAT on purpose: SessionDetail subclasses the row, so
 every existing field stays a literal sibling and no client that reads

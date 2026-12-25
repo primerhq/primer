@@ -3,12 +3,10 @@
 A whole-document ``update`` of a session row can erase a field a concurrent writer committed between
 its ``get`` and its ``update`` (a park, a flag). So the set of such writers is a pinned list: a NEW one
 fails CI until it is classified in ``session_writers.txt``, and a converted or removed one fails until its
-line is deleted. Every conversion to a field-scoped ``patch_if`` therefore edits the allowlist, which is
-the point.
+line is deleted.
 
 ``tests/_support/session_writer_scan.py`` finds the writers by following the HANDLE TYPE (not variable
-names), over ``primer/`` as plain ``ast``. This file also tests that scanner on synthetic sources, which
-is what proves a renamed variable cannot hide a writer.
+names), over ``primer/`` as plain ``ast``.
 """
 
 from __future__ import annotations
@@ -31,7 +29,6 @@ SECTIONS = ("writers", "deletes", "unresolved")
 
 Key = tuple[str, str, str]
 
-# ---------------------------------------------------------------------------------------------
 # the allowlist file: one `file | function | method | sites | disposition` line per key
 
 
@@ -143,7 +140,6 @@ def diff_against_allowlist(
     return out
 
 
-# ---------------------------------------------------------------------------------------------
 # the pin over the real tree
 
 
@@ -231,7 +227,6 @@ def test_the_generic_crud_factories_never_receive_the_session_model() -> None:
     )
 
 
-# ---------------------------------------------------------------------------------------------
 # the allowlist parser and the comparison
 
 
@@ -321,7 +316,6 @@ def test_diff_is_empty_when_the_code_matches() -> None:
     assert diff_against_allowlist("writers", {key: 2}, {key: Entry(2, "x", 3)}) == []
 
 
-# ---------------------------------------------------------------------------------------------
 # the scanner, on synthetic sources: it follows the handle TYPE, not the names
 
 
@@ -772,7 +766,6 @@ def test_the_scan_is_pure_ast_and_does_not_depend_on_the_cwd(
     assert default_root() == before == pathlib.Path(__file__).resolve().parents[2] / "primer"
 
 
-# ---------------------------------------------------------------------------------------------
 # a handle of an UNKNOWN model is never "another model": generic CRUD cannot hide a session writer
 
 UNKNOWN_MODEL_SOURCES = {
@@ -888,7 +881,6 @@ def test_a_function_local_alias_of_the_model_is_followed(
     assert writers(result) == [("primer/a.py", "f", "update")]
 
 
-# ---------------------------------------------------------------------------------------------
 # shapes the scan closes: assignment targets, calls, defaults, decorators, same-named defs
 
 CLOSED_SHAPES = {
@@ -1065,7 +1057,6 @@ def test_a_string_named_like_a_session_store_is_not_a_handle(tmp_path: pathlib.P
     assert result.writers == () and result.unresolved == ()
 
 
-# ---------------------------------------------------------------------------------------------
 # the documented limits are real: each shape is still invisible, and the docstring says so.
 # When the scan learns one of them, move it to CLOSED_SHAPES and delete it from the docstring.
 

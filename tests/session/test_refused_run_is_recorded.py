@@ -1,4 +1,4 @@
-"""A turn whose run is refused says why (review of #853, N5).
+"""A turn whose run is refused says why.
 
 ``resolve_run_principal`` refuses a run whose creator was deleted or disabled, or whose API token was revoked or has expired (``RunRefused``). The
 turn's executor cannot be built, so the turn ends the session ``failed``, as for any build failure; it now also writes an ERROR record with a fixed

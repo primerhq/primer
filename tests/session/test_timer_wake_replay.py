@@ -1,13 +1,11 @@
-"""A timer fire wakes the sleep it was published for, not another one that shares its event key (security ticket 01a12151-b225; same mechanism as 01a1208d).
+"""A timer fire wakes the sleep it was published for, not another one that shares its event key.
 
-The ``sleep`` tool parked on ``timer:{tool_call_id}``: no session in the key. A provider repeats ``call_0``, ``call_1`` ... in every conversation, so two
-sessions sleeping at once (or one session sleeping twice) waited on ONE key. The ``TimerScheduler`` publishes an empty payload on a key when a row parked on it is
-due, and the flip advances EVERY row parked on that key without looking at its own deadline: session A's timer woke session B's sleep hours early, and a fire
-redelivered after a session slept again under the same id woke the new sleep.
-
-Two changes. The key carries the session (``timer:{session_id}:{tool_call_id}``, as ``ask_user`` and ``watch`` do), so one session's timer is not another's key. And a
-timer fire, like a timeout marker, applies only to a park whose deadline has passed (``parked_until`` no more than a few seconds ahead of the flipping node's
-clock); that covers a park written before this release on the shared key, and the redelivery within one session, which a session-scoped key cannot tell apart.
+The key carries the session (``timer:{session_id}:{tool_call_id}``, as
+``ask_user`` and ``watch`` do), so one session's timer is not another's key. A
+timer fire, like a timeout marker, applies only to a park whose deadline has
+passed (``parked_until`` no more than a few seconds ahead of the flipping
+node's clock); that covers a park written before this release on the shared
+key, and the redelivery within one session.
 """
 
 from __future__ import annotations
@@ -51,7 +49,7 @@ async def _flip(row: WorkspaceSession, payload: dict, key: str = SHARED):
     return did, await storage.get(row.id)
 
 
-# ---- the key --------------------------------------------------------------------------------------------------------------------------------------
+# ---- the key ---------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -74,7 +72,7 @@ async def test_a_sleep_without_a_session_keeps_the_key_it_had() -> None:
     assert y.event_key == "timer:call_0"
 
 
-# ---- the flip -------------------------------------------------------------------------------------------------------------------------------------
+# ---- the flip --------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -115,7 +113,7 @@ async def test_a_cancel_wakes_a_sleep_whatever_its_deadline() -> None:
     assert did is True and row.parked_status == "resumable"
 
 
-# ---- the whole path: the real scheduler's publish, then the sink's flip ---------------------------------------------------------------------------
+# ---- the whole path: the real scheduler's publish, then the sink's flip ----------------------------------------------
 
 
 class _RecordingBus:

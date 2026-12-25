@@ -1,17 +1,10 @@
-"""The order a turn's Message lines and event records land in ``messages.jsonl`` (AG-M2).
+"""The order a turn's Message lines and event records land in ``messages.jsonl``.
 
-Message lines carry no seq: the history reader tags each one with the last seq seen before it, and a rewind
-to seq S keeps exactly the Message lines tagged at or below S. The executor used to write the turn's Message
-lines while the dispatch writer still buffered the turn's records, so the answer of a turn sat in the file
-before its own ``llm_call`` / ``assistant_token`` records, was tagged with the turn's ``user_input`` seq, and
-survived a rewind to that seq: the transcript hid the answer and the next turn's model still saw it.
+Message lines carry no seq: the history reader tags each one with the last seq seen before it. The turn's Message
+lines must land AFTER its own ``llm_call`` / ``assistant_token`` records, or the answer survives a rewind to the
+turn's ``user_input`` seq.
 
-Real ``wake_session`` + ``run_one_session_turn`` + ``WorkspaceAgentExecutor`` over a real local workspace, the
-dispatch writer appending into the same ``messages.jsonl`` (the ``_WorkspaceIOShim`` production path).
-
-The characterization tests pin what a turn records without a rewind: the event records (seq and kind, in file
-order), the LLM history the next turn is built from, and the state repo's commit subjects. They pass before and
-after the fix; only the position of the Message lines among the records moves.
+Real ``wake_session`` + ``run_one_session_turn`` + ``WorkspaceAgentExecutor`` over a real local workspace.
 """
 from __future__ import annotations
 
@@ -156,9 +149,7 @@ def _user_input_seqs(records):
     return [s for s, k in records if k == "user_input"]
 
 
-# ---------------------------------------------------------------------------
 # Characterization: what a turn records without a rewind
-# ---------------------------------------------------------------------------
 
 
 async def test_a_plain_turn_records_and_history(tmp_path, fake_storage_provider, fake_event_bus):
@@ -202,9 +193,7 @@ async def test_a_compaction_turn_records_and_history(tmp_path, fake_storage_prov
         assert h.subjects()[: len(h.subjects()) - len(before)] == COMPACTION_SUBJECTS
 
 
-# ---------------------------------------------------------------------------
 # AG-M2: a rewind takes the rewound answer out of the model's history too
-# ---------------------------------------------------------------------------
 
 
 async def test_a_rewind_to_the_turns_input_drops_its_answer_from_the_llm_history(

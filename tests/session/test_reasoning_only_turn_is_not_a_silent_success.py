@@ -1,15 +1,10 @@
-"""RED probe (D-A3-03): a reasoning-only response must fail the turn, not end as a silent success.
+"""A reasoning-only response must fail the turn, not end as a silent success.
 
-A reasoning model that burns its output budget thinking emits reasoning
-deltas and a Done and nothing the default converter can turn into an answer
-(``ReasoningDelta`` is dropped by ``output_to_message``). The agent loop's
-empty-stream branch logs a warning and returns, so the turn ends in success
-with no ``TurnStreamFailure`` and no ``ended_detail``: the session looks
-healthy while the model said nothing, and the orchestrator tight-loops the
-LLM (all three qwen3.8 boxes are reasoning models). The branch must fail the
-turn as a ``TurnStreamFailure`` carrying ``reasoning_only_response``, the
-way the sibling failure branches in the same file already do; the existing
-failure exit then stamps ``last_turn_error``.
+A reasoning model that burns its output budget thinking emits reasoning deltas
+and a Done and nothing the default converter can turn into an answer. The
+agent loop's empty-stream branch must fail the turn as a ``TurnStreamFailure``
+carrying ``reasoning_only_response``; the existing failure exit then stamps
+``last_turn_error``.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """A peer message keeps its sender and its hop count through the wake, the queue and the realize.
 
-Everything here drives the REAL ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and ``realize_next_pending`` over the in-memory
-world of ``tests/session/_peer_fakes.py``; nothing on the delivery path is stubbed. The matrix tests walk every state a target session can
-be in (idle, ended, armed, running, parked on each gate, paused each way, graph-bound) and pin what is written for each.
+Everything here drives the REAL ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and
+``realize_next_pending`` over the in-memory world of ``tests/session/_peer_fakes.py``.
 """
+
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ async def _send(world, sid: str, *, peer=PEER, text: str = TEXT, human_intent: b
     )
 
 
-# ---- the model --------------------------------------------------------------------------------------------------------------------
+# ---- ---- the model --------------------
 
 
 def test_the_attribution_round_trips_through_the_dict_the_queue_stores():
@@ -99,7 +99,7 @@ def test_a_session_row_defaults_to_hop_zero_and_a_row_stored_without_the_key_rea
     assert stored.peer_hops == 0
 
 
-# ---- the wake ---------------------------------------------------------------------------------------------------------------------
+# ---- ---- the wake --------------------
 
 
 async def test_a_woken_peer_message_records_its_sender_and_sets_the_hop_count():
@@ -125,7 +125,7 @@ async def test_a_wake_without_a_peer_starts_a_fresh_chain():
 
 
 async def test_a_wake_that_lands_no_message_leaves_the_hop_count_alone():
-    """``peer_hops`` is the hop count of the message that started the turn: a wake that carries no message started no turn from one."""
+    """``peer_hops`` is the hop count of the message that started the turn."""
     world = make_world()
     await seed_session(world, sid="ses-b", turn_no=1, peer_hops=5)
     await wake_session(
@@ -179,7 +179,8 @@ async def test_an_ended_restartable_target_reopens_and_starts_a_turn_with_the_me
     ],
 )
 async def test_an_ended_target_that_cannot_reopen_takes_nothing(ended_reason, phase, outcome):
-    """A target that cannot take the message reports ``missing`` and stores nothing: no record, no queued row, no pulse, no hop count."""
+    """A target that cannot take the message reports ``missing`` and stores nothing."""
+
     world = make_world()
     world.registry.phase = phase
     await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2, peer_hops=2)
@@ -194,7 +195,7 @@ async def test_an_ended_target_that_cannot_reopen_takes_nothing(ended_reason, ph
         assert (row.status, row.peer_hops) == (SessionStatus.RUNNING, 3)
 
 
-# ---- the queue --------------------------------------------------------------------------------------------------------------------
+# ---- ---- the queue --------------------
 
 
 @pytest.mark.parametrize(
@@ -224,8 +225,8 @@ async def test_an_ended_target_that_cannot_reopen_takes_nothing(ended_reason, ph
     ],
 )
 async def test_a_target_with_a_turn_open_queues_the_message_and_changes_nothing_else(seed):
-    """Armed, running or parked (on any gate): the message waits behind the turn or the park. It is never written as a user message, never
-    answers a gate or pulses the scheduler. A pending pause additionally records the held message so the pause is never silent."""
+    """Armed, running or parked (on any gate): the message waits behind the turn or the park."""
+
     world = make_world(with_bus=True)
     await seed_session(world, sid="ses-b", turn_no=1, peer_hops=2, **seed)
     before = (await world.sessions.get("ses-b")).model_dump(mode="json")
@@ -259,8 +260,9 @@ async def test_a_busy_target_queues_the_message_with_its_attribution():
 
 
 async def test_a_plain_message_to_a_busy_target_queues_with_no_peer_attribution():
-    """Updated (ruling 1 of the G7 fixes): a message no person wrote (a trigger's, ``human_intent=False``) used to queue with no attribution at all;
-    it now carries the machine mark, so the drain does not let it reopen a session cancelled before it is realized. A person's carries nothing."""
+    """A message no person wrote (a trigger's, ``human_intent=False``) carries the machine mark, so the drain does not
+    let it reopen a session cancelled before it is realized."""
+
     world = make_world()
     await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running")
     out = await _send(world, "ses-b", text="from a trigger", peer=None)
@@ -281,7 +283,7 @@ async def test_skip_parallelism_drops_a_peer_message_for_a_busy_target_and_store
     assert (await world.sessions.get("ses-b")).peer_hops == 2
 
 
-# ---- the pause hold ---------------------------------------------------------------------------------------------------------------
+# ---- ---- the pause hold --------------------
 
 
 @pytest.mark.parametrize(
@@ -308,13 +310,14 @@ async def test_a_pause_hold_reports_queued_and_keeps_the_attribution(seed):
 
 
 async def test_the_pause_route_pauses_an_idle_session_without_the_flag_and_a_machine_message_does_not_resume_it():
-    """The premise of the hold, through the real route: pausing an idle session writes PAUSED and sets no ``pause_requested``, so a hold keyed on
-    the flag alone let any trigger, agent or peer resume it."""
+    """The premise of the hold, through the real route: pausing an idle session writes PAUSED and sets no
+    ``pause_requested``."""
+
     from primer.api.routers.sessions import pause_session
 
     world = make_world()
     await seed_session(world, sid="ses-b", turn_no=1)
-    # The route takes the request for its rank rule; the session names no creator, so any caller may pause it.
+    # The route takes the request for its rank rule; the session names no creator.
     await pause_session(SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system())), workspace_id="ws-1", session_id="ses-b", sessions=world.sessions, storage_provider=world.sp)
     paused = await world.sessions.get("ses-b")
     assert (paused.status, paused.pause_requested) == (SessionStatus.PAUSED, False)
@@ -342,11 +345,11 @@ async def test_a_person_message_resumes_a_paused_session_and_starts_a_fresh_chai
     assert await _pending(world) == []
 
 
-# ---- the realize ------------------------------------------------------------------------------------------------------------------
+# ---- ---- the realize --------------------
 
 
 async def test_a_realized_queued_peer_message_keeps_its_sender_and_hops():
-    """Review Focus 1: a reply queued behind a turn must keep its hop count when the drain realizes it."""
+    """A reply queued behind a turn must keep its hop count when the drain realizes it."""
     world = make_world()
     row = await seed_session(world, sid="ses-b", turn_no=1)
     queued = PEER.model_copy(update={"hops": 4})
@@ -378,8 +381,8 @@ async def test_a_queued_message_is_realized_in_the_order_it_arrived_each_with_it
             storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
         ) is True
         seen.append((await world.sessions.get("ses-b")).peer_hops)
-        # The turn the message armed runs and ends (its exit flips the turn back to idle): the next boundary realizes the next message. While the
-        # turn is armed a realize leaves it queued (one USER_INPUT per armed turn, audit G7-03).
+        # The turn the message armed runs and ends: the next boundary realizes the next message.
+
         await world.sessions.patch_if("ses-b", {"turn_status": "idle"}, where={"turn_status": ["claimable"]})
     assert seen == [2, 6]
     assert [(r["payload"]["text"], r["payload"]["peer"]["hops"]) for r in _user_inputs(world, "ses-b")] == [("first", 2), ("second", 6)]
@@ -397,8 +400,9 @@ async def test_a_plain_queued_message_realizes_without_a_peer_and_resets_the_cha
 
 
 async def test_a_realized_message_for_a_session_that_was_paused_since_stays_queued_with_its_attribution():
-    """The drain replays a queued message as a non-human wake, so a pause that landed meanwhile holds it: it stays where it is, the same row (it
-    used to be stored again, at the back of the queue), and the hop count survives."""
+    """The drain replays a queued message as a non-human wake, so a pause that landed meanwhile holds it: it stays
+    where it is."""
+
     world = make_world()
     row = await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, peer_hops=1)
     queued = PEER.model_copy(update={"hops": 5})
@@ -432,11 +436,10 @@ async def test_a_malformed_attribution_is_realized_as_a_plain_message(caplog):
     assert "attribution" in caplog.text
 
 
-# ---- an ended target that still carries its park -----------------------------------------------------------------------------------
-# Two real writers end a session and leave its park columns set: Cancel of a paused or waiting row (an inline write that then deletes the lease, so no release
-# ever clears them) and the workspace_lost reconcile (a patch that does not touch them). Park alone made route_steer say "a turn is open", so a steer to
-# such a session was queued behind a park nobody will ever resolve: stored, never delivered, the session still ended. An ENDED session has no turn to
-# queue behind: it is woken, which reopens it (clearing the park) or refuses it with a conflict that stores nothing.
+# ---- an ended target that still carries its park --------------------
+# Two real writers end a session and leave its park columns set (Cancel of a paused or waiting row, the
+# workspace_lost reconcile).
+
 
 _STALE_PARKS = {
     "parked": {"parked_status": "parked", "parked_event_key": "ask_user:ses-b:call_q", "parked_at": NOW},
@@ -476,8 +479,7 @@ async def test_a_target_that_ended_with_its_park_still_set_is_reopened_or_refuse
 
 @pytest.mark.parametrize("peer", [PEER, None], ids=["a peer message", "a trigger or channel message"])
 async def test_skip_parallelism_does_not_skip_an_ended_target_it_reopens_it(peer):
-    """``skip`` drops a steer for a target with a turn in flight; an ended session has none. (It used to end the session as ``cancelled``; a peer message
-    does not reopen one an operator cancelled, and the reason is not what this test is about.)"""
+    """``skip`` drops a steer for a target with a turn in flight; an ended session has none."""
     world = make_world()
     await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="completed", turn_no=2, **_STALE_PARKS["resumable"])
     out = await _send(world, "ses-b", peer=peer, parallelism="skip")
@@ -486,7 +488,8 @@ async def test_skip_parallelism_does_not_skip_an_ended_target_it_reopens_it(peer
 
 
 async def _cancel_a_paused_parked_session(world) -> None:
-    """The real Cancel of a paused session that is parked: it ends the row as ``cancelled`` and keeps the park (it deletes the lease, so no release clears it)."""
+    """The real Cancel of a paused session that is parked: it ends the row as ``cancelled`` and keeps the
+    park."""
     from primer.workspace.session_factory import SessionCancelDeps, cancel_session
 
     class _Engine:
@@ -503,7 +506,8 @@ async def _cancel_a_paused_parked_session(world) -> None:
 
 
 async def test_the_real_cancel_of_a_paused_parked_session_leaves_it_ended_with_its_park_and_a_steer_reopens_it():
-    """A person's steer: it used to be a peer message here, and a peer message does not reopen a session an operator cancelled (next test)."""
+    """A person's steer: it reopens a session an operator cancelled."""
+
     world = make_world()
     await _cancel_a_paused_parked_session(world)
 
@@ -543,16 +547,15 @@ async def test_the_real_workspace_lost_reconcile_of_a_parked_session_leaves_it_e
 
 
 async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not_released_loses_no_message():
-    """``WorkerPool._end_session`` writes ENDED while the row still carries its park (the release clears it later), then realizes ONE queued steer through
-    ``wake_session``. A steer that lands in that window finds an ENDED row: it reopens the session itself and arms its turn. The steer ``_end_session``
-    realizes right after finds that turn armed and stays queued, at the head, for the boundary of the turn the steer started (one USER_INPUT per armed
-    turn, audit G7-03; it used to be written behind the steer as a second message for the same turn). Both reach the session, one turn each, the park
-    is gone, and the claim is armed once for the pool to re-arm."""
+    """``WorkerPool._end_session`` writes ENDED while the row still carries its park (the release clears it later),
+    then realizes ONE queued steer through ``wake_session``. A steer that lands in that window finds an ENDED row: it
+    reopens the session itself and arms its turn."""
+
     from primer.session.dispatch import realize_queued_steer
 
     world = make_world(with_bus=True)
-    # The session ended ``completed`` (it used to be ``cancelled``): since ruling 1 of the G7 fixes no wake but a person's reopens a cancelled
-    # session, and the window, not the reason, is what this test is about.
+    # The session ended ``completed``: the window, not the reason, is what this test is about.
+
     row = await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="completed", turn_no=2, **_STALE_PARKS["parked"])
     queued_earlier = PEER.model_copy(update={"hops": 2})
     await store_pending_steer(
@@ -574,7 +577,8 @@ async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not
     after = await world.sessions.get("ses-b")
     assert (after.status, after.turn_status, after.parked_status) == (SessionStatus.RUNNING, "claimable", None)
 
-    # The turn the steer started ends (its exit flips it back to idle) and its boundary realizes the queued message, with its attribution.
+    # The turn the steer started ends and its boundary realizes the queued message.
+
     await world.sessions.patch_if("ses-b", {"turn_status": "idle"}, where={"turn_status": ["claimable"]})
     await realize_queued_steer(
         storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", scheduler=world.scheduler,
@@ -588,10 +592,13 @@ async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not
 
 @pytest.mark.parametrize("turn_status", ["running", "claimable"])
 async def test_an_ended_target_whose_turn_status_still_reads_open_is_reopened_not_queued(turn_status):
-    """Pinned choice (lead note on #761): the pool ends a session before the release clears its flags, so an ENDED row can still read ``running``. A steer
-    reopens it (which resets the flag) instead of queueing behind a turn that is over: queued, it would never be delivered. The session ended as ``failed``
-    (it used to be ``cancelled``): a peer message does not reopen a cancelled one, and is not queued behind its stale flag either
-    (``test_a_peer_message_never_reopens_a_session_an_operator_cancelled`` in ``test_send_peer_message.py``)."""
+    """The ``_end_session`` window again, with a switch queued on the parked session.
+
+    A steer that lands between the ENDED write and the guard reopens the session itself, so the guard no longer holds:
+    the switch is not applied and stays queued. The turn that answers the steer therefore runs under the OUTGOING
+    binding.
+    """
+
     world = make_world()
     await seed_session(
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="failed", turn_no=2, turn_status=turn_status, metadata={"invocation": 1},
@@ -605,20 +612,19 @@ async def test_an_ended_target_whose_turn_status_still_reads_open_is_reopened_no
 
 
 async def test_a_binding_switch_queued_on_the_parked_session_waits_for_the_turn_that_answers_both_messages():
-    """The ``_end_session`` window again, with a switch queued on the parked session (lead note on #761, documented here and in ``route_steer``).
+    """The ``_end_session`` window again, with a switch queued on the parked session.
 
-    ``_end_session`` applies the queued switch with the guard that the row is still ENDED, then realizes one queued steer. A steer that lands between
-    the ENDED write and that guard reopens the session itself, so the guard no longer holds: the switch is not applied and stays queued. The turn that
-    answers the steer therefore runs under the OUTGOING binding; the queued message waits for that turn's boundary (one USER_INPUT per armed turn,
-    audit G7-03), where the switch applies first and the message then runs under the INCOMING binding. Applying the switch before the reopen would
-    need a variant of the applier that does not take the lifecycle lock the wake already holds.
+    ``_end_session`` applies the queued switch with the guard that the row is still ENDED, then realizes one queued
+    steer. A steer that lands between the ENDED write and that guard reopens the session itself, so the guard no
+    longer holds: the switch is not applied and stays queued.
     """
+
+
     from primer.session.dispatch import apply_queued_binding_switch, realize_queued_steer
 
     world = make_world(with_bus=True)
     request = {"kind": "agent", "agent_id": "builder", "profile_id": None, "actor": "user:u1"}
-    # Ended ``completed`` (it used to be ``cancelled``): since ruling 1 of the G7 fixes no wake but a person's reopens a cancelled session, and the
-    # window, not the reason, is what this test is about.
+    # Ended ``completed``: the window, not the reason, is what this test is about.
     row = await seed_session(
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="completed", turn_no=2, pending_binding_switch=request, **_STALE_PARKS["parked"],
     )
@@ -641,8 +647,9 @@ async def test_a_binding_switch_queued_on_the_parked_session_waits_for_the_turn_
     assert [r["payload"]["text"] for r in _user_inputs(world, "ses-b")] == ["arrives in the window"]
     assert [p.parts[0]["text"] for p in await _pending(world)] == ["queued while it was parked"]
 
-    # The checkpoint after that turn (its exit flipped it back to idle) applies the switch, then realizes the queued message: the turn ran, so the
-    # session has no park, and the message runs under the incoming binding.
+    # The checkpoint after that turn applies the switch, then realizes the queued message.
+
+
     await world.sessions.patch_if("ses-b", {"turn_status": "idle"}, where={"turn_status": ["claimable"]})
     await apply_queued_binding_switch(storage_provider=world.sp, workspace_io=io, session_id="ses-b")
     switched = await world.sessions.get("ses-b")
@@ -656,7 +663,7 @@ async def test_a_binding_switch_queued_on_the_parked_session_waits_for_the_turn_
     assert await _pending(world) == []
 
 
-# ---- a full queue refuses a peer message, whichever way it would be queued (lead ruling R1 on #788) -----------------------------------
+# ---- a full queue refuses a peer message, whichever way it would be queued -------------------------------------------
 
 
 def _dropped(world) -> list[dict]:
@@ -700,9 +707,10 @@ async def test_a_message_that_is_not_a_peers_is_queued_at_a_full_queue_and_the_c
     assert len(_dropped(world)) == 1
 
 
-# ---- a cancelled session stays cancelled for every wake no person stands behind (lead ruling R4 on #788, ruling 1 of the G7 fixes) ---------------
-# Only a person's message or Restart reopens a session an operator cancelled. A peer message, a trigger fire, a tool call and a queued message
-# realized after the Cancel do not (they wake with ``human_intent=False``). This used to hold for peer messages only: a trigger reopened it.
+# ---- a cancelled session stays cancelled for every wake no person stands behind ---------------
+# Only a person's message or Restart reopens a session an operator cancelled.
+
+
 
 
 @pytest.mark.parametrize("park", sorted(_STALE_PARKS))
@@ -719,8 +727,8 @@ async def test_a_persons_message_reopens_a_cancelled_target_even_with_its_park_s
 
 @pytest.mark.parametrize("park", sorted(_STALE_PARKS))
 async def test_a_trigger_or_tool_message_does_not_reopen_a_cancelled_target(park):
-    """Re-pinned (ruling 1 of the G7 fixes): this was ``test_a_message_that_is_not_a_peers_reopens_...`` and pinned a trigger's message reopening the
-    session the operator cancelled. A message no person stands behind is refused like a peer's, and nothing is written."""
+    """A message no person stands behind is refused like a peer's, and nothing is
+    written."""
     world = make_world(with_bus=True)
     await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, **_STALE_PARKS[park])
     before = (await world.sessions.get("ses-b")).model_dump(mode="json")
@@ -734,8 +742,10 @@ async def test_a_trigger_or_tool_message_does_not_reopen_a_cancelled_target(park
 
 @pytest.mark.parametrize("peer", [PEER, None], ids=["a peer message", "a trigger or tool message"])
 async def test_wake_session_refuses_a_wake_no_person_stands_behind_to_a_cancelled_session_before_it_writes_anything(peer):
-    """The refusal sits in ``wake_session`` (``_reopen_ended_locked``), under the session's lifecycle lock and on the row read there, so a Cancel that
-    lands after any earlier check is seen. It is a conflict, so ``deliver_steer`` reports the target as unable to take the message."""
+    """The refusal sits in ``wake_session`` (``_reopen_ended_locked``), under the session's lifecycle lock. It is a
+    conflict, so ``deliver_steer`` reports the target as unable to take the message."""
+
+
     from primer.session.enqueue import OnlyAPersonReopens
 
     world = make_world(with_bus=True)
@@ -755,8 +765,10 @@ async def test_wake_session_refuses_a_wake_no_person_stands_behind_to_a_cancelle
 
 
 async def _queue(world, rows) -> None:
-    """Queue ``rows`` on ``ses-b``, oldest first, as ``(text, peer)`` pairs, directly and at strictly increasing times in the past: which row is the oldest
-    must not depend on the clock the test runs at."""
+    """Queue ``rows`` on ``ses-b``, oldest first, as ``(text, peer)`` pairs, directly and at strictly increasing times
+    in the past."""
+
+
     base = datetime.now(UTC) - timedelta(hours=1)
     storage = world.sp.get_storage(PendingSessionMessage)
     for i, (text, peer) in enumerate(rows):
@@ -768,7 +780,8 @@ async def _queue(world, rows) -> None:
 
 
 async def _realize(world) -> None:
-    """The drain checkpoint, as the cancelled exit of a turn and the pool's ``_end_session`` run it."""
+    """The drain checkpoint, as the cancelled exit of a turn and the pool's ``_end_session`` run
+    it."""
     from primer.session.dispatch import realize_queued_steer
 
     await realize_queued_steer(
@@ -778,8 +791,10 @@ async def _realize(world) -> None:
 
 
 async def test_a_queued_peer_message_is_not_realized_into_a_session_that_was_cancelled():
-    """A peer message queued behind a running turn: the operator cancels, and the cancelled exit's checkpoint realizes the queue. That used to reopen the
-    session the operator had just cancelled. The message is dropped on the record instead (the row is deleted before the wake, so it is not left behind)."""
+    """A peer message queued behind a running turn: the operator cancels, and the cancelled exit's checkpoint realizes
+    the queue."""
+
+
     world = make_world(with_bus=True)
     await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, metadata={"invocation": 1})
     await _queue(world, [(TEXT, PEER)])
@@ -797,8 +812,9 @@ async def test_a_queued_peer_message_is_not_realized_into_a_session_that_was_can
 
 
 async def test_the_cancelled_exits_own_checkpoint_does_not_reopen_the_session_for_a_queued_peer_message():
-    """The checkpoint a cancelled turn runs last (``_land_cancelled_turn`` calls ``_realize_pending_at_checkpoint``, dispatch.py), through the dispatch
-    deps, not the shared body alone."""
+    """The checkpoint a cancelled turn runs last, through the dispatch deps."""
+
+
     from primer.session.dispatch import SessionDispatchDeps, _realize_pending_at_checkpoint
 
     world = make_world(with_bus=True)
@@ -818,8 +834,9 @@ async def test_the_cancelled_exits_own_checkpoint_does_not_reopen_the_session_fo
 
 
 async def test_a_persons_queued_steer_behind_a_dropped_peer_message_is_still_realized():
-    """Exactly one row is realized per checkpoint, so a dropped peer message must not use the checkpoint up: the person's steer behind it reopens the
-    session now. What queued behind the person's steer waits for the checkpoint after its turn, when the session is no longer cancelled."""
+    """Exactly one row is realized per checkpoint, so a dropped peer message must not use the checkpoint up."""
+
+
     world = make_world(with_bus=True)
     await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, metadata={"invocation": 1})
     await _queue(world, [("peer 1", PEER), ("from a person", None), ("peer 2", PEER)])
@@ -848,7 +865,8 @@ async def test_a_persons_queued_steer_still_reopens_a_cancelled_session():
 
 
 async def test_a_persons_restart_still_reopens_a_cancelled_session():
-    """The other way a person reopens it: Restart resets the row and then wakes it with no peer."""
+    """The other way a person reopens it: Restart resets the row and then wakes it with no
+    peer."""
     from primer.session.reset import SessionResetDeps, restart_session
 
     world = make_world(with_bus=True)
@@ -877,7 +895,7 @@ async def test_a_queued_peer_message_is_still_realized_into_a_session_that_ended
     assert [r["payload"]["peer"]["from_session_id"] for r in _user_inputs(world, "ses-b")] == ["ses-a"] and _dropped(world) == []
 
 
-# ---- a delivery that finds the session unable to take the message says why ---------------------------------------------------------
+# ---- a delivery that finds the session unable to take the message says why -------------------------------------------
 
 
 async def test_a_session_that_does_not_exist_is_missing_with_no_reason():

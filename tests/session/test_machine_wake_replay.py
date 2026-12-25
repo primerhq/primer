@@ -1,16 +1,14 @@
-"""A redelivered machine wake does not decide a LATER park under the same key (security ticket 01a1208d, from the #684 review; follows C-033 PR 4).
+"""A redelivered machine wake does not decide a LATER park under the same key.
 
-PR 4 made a HUMAN decision's wake name the gate it decided. The wakes machines publish carry no gate, and are delivered by event key alone and at least
-once, so one redelivered after the session re-parked under the same provider id flipped the NEW park:
+The wakes machines publish carry no gate, and are delivered by event key alone and at least once, so one redelivered
+after the session re-parked under the same provider id must not flip the NEW park:
 
-* a TIMEOUT marker (``__yield_timeout__``, published by the timeout sweeper for a park past its deadline) timed out the later gate the moment it arrived,
-  although that gate's own deadline was still ahead. The flip now refuses a timeout marker for a row whose ``parked_until`` is still ahead (a few seconds of
-  clock skew between the sweeper's node and the flipping one are tolerated; a park with no deadline keeps today's behaviour);
-* a wake published by a producer that read the park (a trigger fire through ``respond_to_yield``, an external tool result) names the park it read,
-  ``__yield_parked_at__``; the flip refuses one whose park is not the one pending (a single park only: a graph park gets a fresh ``parked_at`` whenever a
-  sibling is resolved, so for a graph the stamp says nothing and is not judged).
+* a TIMEOUT marker (``__yield_timeout__``) is refused for a row whose ``parked_until`` is still ahead;
+* a wake published by a producer that read the park names the park it read, ``__yield_parked_at__``; the flip refuses
+  one whose park is not the one pending (a single park only: for a graph the stamp is not judged).
 
-Both keys are primer-internal (``__yield_`` prefix): the resume classification strips them before any hook sees the payload.
+Both keys are primer-internal (``__yield_`` prefix): the resume classification strips them before any hook sees the
+payload.
 """
 
 from __future__ import annotations
@@ -54,7 +52,7 @@ async def _flip(row: WorkspaceSession, payload: dict, event_key: str = KEY):
     return did, await storage.get(row.id)
 
 
-# ---- the timeout marker ------------------------------------------------------------------------------------------------------------------------
+# ---- the timeout marker ----------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -108,7 +106,7 @@ async def test_a_wake_that_is_not_a_timeout_marker_ignores_the_deadline() -> Non
     assert did is True and row.parked_status == "resumable"
 
 
-# ---- the park a producer read -------------------------------------------------------------------------------------------------------------------
+# ---- the park a producer read ----------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -168,7 +166,7 @@ async def test_a_graph_parks_stamp_is_not_judged() -> None:
     assert did is True and after.parked_status == "resumable"
 
 
-# ---- the producers ------------------------------------------------------------------------------------------------------------------------------
+# ---- the producers ---------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

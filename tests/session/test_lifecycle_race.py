@@ -1,21 +1,14 @@
 """A resume racing a cancel must not strand a session.
 
-The bug: ``resume`` and ``cancel`` each do a non-atomic read-modify-write of
-the session row plus an independent claim-lease mutation. Run concurrently on
-a freshly-created (``auto_start=False``) session they lost-update each other —
-one interleaving lands ``status=RUNNING`` (resume's write wins) with the lease
-dropped (cancel's ``delete_lease`` wins). The in-memory claim engine only ever
-claims rows that hold a lease, so that row never converges: stuck RUNNING,
-``turn_no=0``, ``cancel_requested=False``.
+``resume`` and ``cancel`` each do a non-atomic read-modify-write of the
+session row plus an independent claim-lease mutation; run concurrently they
+can lost-update each other and leave the row stuck RUNNING with the lease
+dropped.
 
-These tests drive the REAL ``resume_session`` (api router) and
-``cancel_session`` (workspace factory) handlers against a shared real
-``InMemoryClaimEngine``, and pin the serialization contract the fix
-restores: while one lifecycle handler is mid-flight on a session, the other
-cannot race in. One handler is parked inside its critical section (holding the
-``session_lifecycle_lock``); the sibling is then shown to make no progress
-until the first completes. Without the lock the sibling races in and the
-mid-flight assertion fails — that is the regression these guard.
+These tests drive the REAL ``resume_session`` and ``cancel_session`` handlers
+against a shared real ``InMemoryClaimEngine``, and pin the serialization
+contract: while one lifecycle handler is mid-flight on a session, the other
+cannot race in.
 """
 
 from __future__ import annotations
@@ -61,14 +54,10 @@ class _EventBus:
 class _GatedStorage:
     """Models the real backend and parks the FIRST write mid-flight.
 
-    Two fidelity points that make this match the SQLite/Postgres lane the bug
-    lives in:
-
     * ``get`` returns a fresh deep copy (the real backend round-trips through
       a JSON blob), so concurrent handlers read INDEPENDENT row objects; and
-    * the first write (cancel's whole-row ``update``, or resume's field-scoped
-      ``patch_if``) parks on ``release`` after announcing itself via
-      ``at_gate``. The test starts the handler it wants to hold the lock
+    * the first write parks on ``release`` after announcing itself via
+      ``at_gate``: the test starts the handler it wants to hold the lock
       first and waits on ``at_gate``, so that handler is deterministically
       inside its critical section before the sibling is launched.
     """
@@ -196,7 +185,7 @@ async def test_resume_in_flight_blocks_cancel_then_cancel_is_honored(
 ) -> None:
     """Resume holds the lock mid-flight; a concurrent cancel must not end the
     row out from under it. Once resume finishes, the session is RUNNING with a
-    live lease, and cancel — observing RUNNING — records cancel_requested +
+    live lease, and cancel (observing RUNNING) records cancel_requested +
     signals the worker (the cancel is honored, not lost, and not stranded)."""
     inner = fake_storage_provider.get_storage(WorkspaceSession)
     storage = _GatedStorage(inner)

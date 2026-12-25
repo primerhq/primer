@@ -1,8 +1,9 @@
-"""On a COMPACTING and ROTATED session the routes' usage and timeline equal what a single-file read gives (seglog PR A, the long-session journey).
+"""On a COMPACTING and ROTATED session the routes' usage and timeline equal what a single-file read gives.
 
-The invariants the e2e journey asserts, pinned with the real route functions over a log the real executor wrote, compacting (so it holds markers; a usage fold starts over at a
-marker by design: ``primer/session/usage.py``) and rotated into several segments: the row's usage is ``session_usage`` over the segment files JOINED in order, and a turn's
-timeline is ``build_turn_timeline_from`` over the joined log, whatever the segments, and does not move when later turns (and later compactions) are added.
+The invariants the e2e journey asserts, pinned with the real route functions over a log the real executor wrote,
+compacting and rotated into several segments: the row's usage is ``session_usage``
+over the segment files JOINED in order, and a turn's timeline is ``build_turn_timeline_from`` over the joined log,
+whatever the segments, and does not move when later turns are added.
 """
 
 from __future__ import annotations

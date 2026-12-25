@@ -1,8 +1,8 @@
 """Per-session usage folded from the record ledger.
 
-Spec section 7. The records are already the ledger, so usage is folded
-at read time rather than kept in a counter column: a second source of
-truth would need reconciling on every rewind and compaction.
+The records are already the ledger, so usage is folded at read time
+rather than kept in a counter column: a second source of truth would
+need reconciling on every rewind and compaction.
 """
 
 import json

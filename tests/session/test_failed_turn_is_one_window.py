@@ -1,14 +1,12 @@
 """A failed turn is ONE window, whatever the number of records it wrote.
 
-One failed user turn leaves up to four terminal-looking records: the stream's own (an ``error``, or ``done`` with ``stop_reason: "error"``
-for OpenResponses), dispatch's failure exit ERROR, the claim adapter's release marker, and, for a graph, one ERROR per failing node.
-``closes_turn`` counted every one of them, so the timeline's windows, the trace's ordinals, ``session_usage.turns`` and the open-turn count saw
-a failed turn as two or three turns. The rule now (``terminals.TurnWindowScanner``): the FIRST error of a failure ends the window, and a later
-error of the same turn with the same words from the same node, or a bare release marker, is a COPY of it: it ends nothing and is filed with the
-window it copies. Folded on read: old logs read the same way, and nothing is written differently.
+One failed user turn leaves up to four terminal-looking records (the stream's own error, dispatch's failure exit
+ERROR, the claim adapter's release marker, and for a graph one ERROR per failing node). The rule
+(``terminals.TurnWindowScanner``): the FIRST error of a failure ends the window, and a later error of the same turn
+with the same words from the same node, or a bare release marker, is a COPY of it: it ends nothing and is filed with
+the window it copies.
 
-The shapes below are the ones the writers produce (read from ``persistence.py``, ``dispatch._end_turn_failed`` and
-``claim/adapters/sessions._write_terminal_record``); the last tests drive those writers for real.
+The shapes below are the ones the writers produce; the last tests drive those writers for real.
 """
 
 from __future__ import annotations
@@ -164,10 +162,11 @@ def test_the_session_usage_turns_count_once_per_failure(name, lines, ends, windo
 
 
 def test_usage_after_a_rewind_counts_the_turns_still_in_view():
-    """The windows count every record (the trace's ordinals must not move), but ``session_usage.turns`` is documented as the turns in view."""
+    """The windows count every record, but ``session_usage.turns`` is documented as the turns in
+    view."""
     shape = next(shape for shape in SHAPES if shape[0].startswith("a rewind"))
 
-    assert session_usage(shape[1]).turns == 3         # the second turn was rewound away; the three that remain
+    assert session_usage(shape[1]).turns == 3         # the three that remain
 
 
 @pytest.mark.parametrize("name, lines, ends, window_seqs", SHAPES, ids=IDS)
@@ -176,7 +175,7 @@ def test_the_open_turn_count_counts_once_per_failure(name, lines, ends, window_s
 
 
 def test_the_last_record_of_a_failed_turn_is_still_a_terminal_for_its_status():
-    """``is_session_terminal`` stays true for a copy at the END of the log, or a failed turn whose last record is the marker would read as running."""
+    """``is_session_terminal`` stays true for a copy at the END of the log."""
     lines = [_user(1), _stream_error(2), _dispatch_error(3), _marker(4)]
 
     timeline = build_turn_timeline(message_lines=lines, turn_log_lines=[], turn_no=0)
@@ -196,8 +195,7 @@ async def test_a_failed_turn_written_by_the_production_writers_is_one_window(fak
 
 @pytest.mark.asyncio
 async def test_fail_retry_fail_serves_each_turn_its_own_envelope(fake_storage_provider, fake_event_bus):
-    """The trace joins window n to the n-th envelope run by position: with the failed turns one window each the join is right (it was off by the
-    extra windows, see 01a11ce4's interim test, which this replaces)."""
+    """The trace joins window n to the n-th envelope run by position."""
     message_lines, turn_log_lines, _ = await _play(fake_storage_provider, fake_event_bus, ["fail", "ok", "fail"])
 
     timelines = []
@@ -215,8 +213,8 @@ async def test_fail_retry_fail_serves_each_turn_its_own_envelope(fake_storage_pr
 
 
 def test_two_inputs_and_one_failure_leave_one_input_open():
-    """``count_turn_state`` / ``has_open_turn`` read the scanner: with two user inputs and ONE failure (its cause and its copy) the second input is
-    still unanswered, where the per-record rule closed it with the copy."""
+    """``count_turn_state`` / ``has_open_turn`` read the scanner: with two user inputs and ONE failure the second
+    input is still unanswered."""
     lines = [_user(1), _user(2), _stream_error(3), _dispatch_error(4)]
 
     state = count_turn_state(lines, cursor=0)
@@ -238,7 +236,7 @@ WEIRD_RECORDS = [
     {"seq": 10, "kind": "error", "payload": {"terminal": "yes"}},
     {"seq": 11, "kind": "error", "payload": {"fatal": "false", "message": "m"}},
     {"seq": 12, "kind": "cancelled"},
-    # values whose truthiness differs between Python and JavaScript: an empty list or object is falsy in Python (the server) and truthy in JS
+    # values whose truthiness differs between Python and JavaScript: an empty list or object is falsy in Python
     {"seq": 13, "kind": "error", "payload": {"reason": "unknown", "terminal": True, "message": []}},
     {"seq": 14, "kind": "error", "payload": {"message": "boom", "delegated": []}},
     {"seq": 15, "kind": "error", "node_id": [], "payload": {"message": "boom", "title": "T", "status": 500}},
@@ -247,8 +245,8 @@ WEIRD_RECORDS = [
 
 
 def test_a_record_with_a_payload_or_a_message_of_the_wrong_type_is_judged_not_crashed_on():
-    """A log is data written by many versions: a non-dict payload reads as an empty one and a non-string message as no message, in the scanner and in
-    every reader. The console mirror gives the same verdicts (tests/ui/test_shell_turns.py)."""
+    """A log is data written by many versions: a non-dict payload reads as an empty one and a non-string message as
+    no message, in the scanner and in every reader."""
     scanner = TurnWindowScanner()
 
     verdicts = [scanner.feed(rec) for rec in WEIRD_RECORDS]
@@ -261,9 +259,9 @@ def test_a_record_with_a_payload_or_a_message_of_the_wrong_type_is_judged_not_cr
 @pytest.mark.asyncio
 @pytest.mark.parametrize("message", [M, URL_MESSAGE])
 async def test_a_stream_error_then_the_failure_it_raises_is_one_window_through_the_production_writers(fake_storage_provider, fake_event_bus, message):
-    """What the agent loop really does for a fatal stream Error: it yields the Error (the translator writes the stream's own ERROR with the message
-    as the adapter gave it), then raises ``TurnStreamFailure`` when the stream ends, and dispatch writes ITS ERROR from the problem details (the
-    message with URL credentials redacted), then the claim adapter writes the release marker."""
+    """What the agent loop really does for a fatal stream Error: it yields the Error, then raises
+    ``TurnStreamFailure`` when the stream ends, and dispatch writes ITS ERROR from the problem details, then the
+    claim adapter writes the release marker."""
     message_lines, _, _ = await _play(fake_storage_provider, fake_event_bus, [f"stream_fail:{message}"])
 
     errors = [json.loads(line) for line in message_lines if '"seq"' in line and json.loads(line)["kind"] == "error"]

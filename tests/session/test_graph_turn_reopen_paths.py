@@ -1,15 +1,11 @@
-"""One window per invocation across a REOPEN, with the records the real writers leave (ticket 01a11f35, round 3 of #701; rule (c) of the lead's ruling on the old logs).
+"""One window per invocation across a REOPEN, with the records the real writers leave.
 
-The graph's own end closes a graph turn, but not every path that ends a graph session writes it (a log written before the end was a record; a parked graph that is cancelled, whose row is ended inline; the
-resume coordinators' early exits; the tool_wait coordinators), and a failed graph restarted with no message writes a divider and NO user_input, so the failure state of the old invocation survived into the
-new one and its end was filed as a copy of the old failure (the second invocation was swallowed: one window, ``usage.turns`` 1, ``/turns/1`` a 404).
+The rule (``TurnWindowScanner``): an ``invocation_divider`` is written ONLY
+to an ENDED session, so an invocation that is still open when a divider arrives ended without its end record. A graph
+run is "open" when a record with a ``node_id`` came after the last close or copy; the divider then CLOSES it (and is
+its last record), and it restarts the failure fold.
 
-The rule (``TurnWindowScanner``, and ``SH_newWindowScanner`` in the console): an ``invocation_divider`` is written ONLY to an ENDED session, so an invocation that is still open when a divider arrives ended without its
-end record. A graph run is "open" when a record with a ``node_id`` came after the last close or copy; the divider then CLOSES it (and is its last record), and in every case it restarts the failure fold (nothing before a
-reopen is a copy of anything after it). After a closed turn the divider stays INSIDE, the first record of the next window, as before. The residual, accepted and documented: the LAST invocation of a session that
-ended with no end record stays one open window until a reopen.
-
-Every log here is written by the real writers (``tests/session/graph_turn_paths.py``): ``run_one_session_turn`` with a real ``WorkspaceGraphExecutor``, a real park, the real ``cancel_session``, the real turn log.
+Every log here is written by the real writers (``tests/session/graph_turn_paths.py``).
 """
 
 from __future__ import annotations
@@ -35,7 +31,7 @@ def _timeline(lines: list[str], tl: TurnLogs, n: int):
     return build_turn_timeline(message_lines=lines, turn_log_lines=tl.lines(), turn_no=n)
 
 
-# ---- B1: a failed graph restarted with no message ---------------------------------------------------------------------------------------------------------------
+# ---- B1: a failed graph restarted with no message --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -54,7 +50,7 @@ async def test_a_failed_graph_restarted_with_no_message_is_a_second_closed_windo
     assert second["terminal_seq"] == closed[1] and second["started_at"] == tl.own_started()[1], "/turns/1 is the second invocation's envelope"
 
 
-# ---- B2: a session whose earlier invocation ended with no end record -----------------------------------------------------------------------------------
+# ---- B2: a session whose earlier invocation ended with no end record -------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -135,7 +131,7 @@ async def test_the_cancel_of_a_parked_graph_writes_no_record_which_is_why_the_di
     assert len(after) == before and not [r for r in after if r["kind"] in ("done", "error", "cancelled") and not r.get("node_id")]
 
 
-# ---- (6) the open-turn count: the divider closes the old input --------------------------------------------------------------------------------------------
+# ---- (6) the open-turn count: the divider closes the old input -------------------------------------------------------
 
 
 @pytest.mark.asyncio

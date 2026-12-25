@@ -1,4 +1,4 @@
-"""Rewind target guards (S1 P2 Task 11; spec section 5, amendment C2)."""
+"""Rewind target guards."""
 
 import pytest
 

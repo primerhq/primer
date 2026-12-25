@@ -1,8 +1,8 @@
-"""Stage 0 of Task 14: steers, event rows and persists racing never land in a rewrite gap, and the lock order is messages_lock -> _commit_lock.
+"""Steers, event rows and persists racing never land in a rewrite gap, and the lock order is messages_lock ->
+_commit_lock.
 
-The MEDIUM-1 guarantee: a writer that lands between another writer's read and its rewrite of ``messages.jsonl`` is silently truncated by it. The
-guarantee is the order of two locks, taken the same way by every writer, so a spy records it: a task that holds the repo's commit lock must never
-then ask for the session's messages lock.
+A writer that lands between another writer's read and its rewrite of ``messages.jsonl`` is silently truncated by it. The
+guarantee is the order of two locks, taken the same way by every writer, so a spy records it.
 """
 
 from __future__ import annotations

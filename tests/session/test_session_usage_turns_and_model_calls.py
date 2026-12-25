@@ -1,17 +1,17 @@
 """``turns`` is the number of turns in view; ``model_calls`` is the number of model calls.
 
-``session_usage`` used to do ``turns += 1`` for EVERY visible ``done``, so a one-tool-round turn (``done(tool_use)`` then
-``done(stop)``) reported ``turns == 2``, and a subagent's own dones counted too. That number is the spend ledger's
-denominator (every model call, the same population as ``total_*`` and ``last_*``): it is now ``model_calls``.
-``turns`` is corrected to the SHARED turn rule (``primer.session.terminals.closes_turn``), so it equals the trace ordinals:
-a session terminal (``done`` that is not a tool round, ``error``, ``cancelled``) that is not a subagent's.
+``session_usage`` counts ``model_calls`` for every model call (the spend
+ledger's denominator) and ``turns`` by the SHARED turn rule
+(``primer.session.terminals.closes_turn``), so it equals the trace ordinals.
 
-Deliberately MIRRORED, quirk included (the lead's ruling of 2026-10-07: no second rule): a ``done`` followed by the
-``cancelled`` of a Stop that landed after the model finished is two terminals, so that one user turn counts twice, exactly as
-``timeline.turn_windows`` splits it into two windows. Fixing the shared predicate fixes this too.
+Deliberately MIRRORED, quirk included: a ``done`` followed by the ``cancelled``
+of a Stop that landed after the model finished is two terminals, so that one
+user turn counts twice, exactly as ``timeline.turn_windows`` splits it into two
+windows.
 
-Scope is the VISIBLE set, as before: rewound turns stop counting and a compaction folds the earlier ones away, so ``turns`` is
-the turns IN VIEW, not the session's lifetime (that is the row's ``turn_no``).
+Scope is the VISIBLE set: rewound turns stop counting and a compaction folds the
+earlier ones away, so ``turns`` is the turns IN VIEW, not the session's
+lifetime (that is the row's ``turn_no``).
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def test_a_turn_that_ended_in_an_error_with_no_done_is_a_turn():
 
 
 def test_a_done_then_the_cancelled_of_a_late_stop_counts_twice_like_the_trace_does():
-    """MIRRORS ``closes_turn`` on purpose (ticket 01a115ee-7384 tracks the shared predicate): ``turn_windows`` makes the same
+    """MIRRORS ``closes_turn`` on purpose: ``turn_windows`` makes the same
     two windows out of this one user turn, so the two numbers stay equal."""
     log = [
         _rec(1, "user_input", text="hi"),

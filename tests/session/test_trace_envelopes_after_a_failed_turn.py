@@ -1,14 +1,8 @@
 """A failed turn and the turn after it are two envelope runs, not one.
 
-``GET /v1/sessions/{sid}/turns/{n}/timeline`` joins window ``n`` to the ``n``-th RUN of turn-log envelopes. The turn log is grouped by ``turn_no``,
-and a failed release does not bump ``turn_no`` (``SessionClaimAdapter.on_release`` bumps on success only), so the turn that follows a failed one
-(a message to the failed session reopens it) writes its envelope under the SAME ``turn_no``: one group, one run, whose last event is the second
-turn's ``completed``. The failed turn's trace then read "completed", and every later window was served another turn's envelope.
-
-A new envelope opens at an own event (no ``node_id``) that is a ``resumed``, or a ``started`` that does not directly follow an own ``resumed``
-(a resume writes ``resumed`` and then ``started`` for ONE envelope; a ``started`` after a turn that never wrote its end entry is a new turn). A run of
-envelopes is one logical turn when a group's last own END event is ``yielded`` and the next group carries a later ``turn_no``. The last two tests drive
-the production writers: turns that fail and succeed, each released as the pool releases it, each after the first started by a message to the session.
+A failed release does not bump ``turn_no``, so the turn that follows a failed one writes its envelope under the SAME
+``turn_no``. A new envelope opens at an own event (no ``node_id``) that is a ``resumed``, or a ``started`` that does
+not directly follow an own ``resumed``.
 """
 
 from __future__ import annotations
@@ -39,7 +33,7 @@ def _kinds(group):
 
 
 def _times(group):
-    """What the timeline reports for an envelope: its first `started` and its last end event (a `phase` can follow it)."""
+    """What the timeline reports for an envelope: its first `started` and its last end event."""
     started = next(e["ts"] for e in group if e["kind"] == "started")
     ended = next(e["ts"] for e in reversed(group) if e["kind"] in {"completed", "failed", "cancelled"})
     return started, ended
@@ -66,7 +60,8 @@ def test_a_started_after_a_cancelled_on_the_same_turn_no_is_a_new_envelope():
 
 
 def test_a_turn_whose_end_entry_never_landed_is_split_from_the_next():
-    """A worker crash or a lost lease writes the release marker but no turn-log `failed`: the next `started` is the only boundary."""
+    """A worker crash or a lost lease writes the release marker but no turn-log `failed`: the next `started` is the
+    only boundary."""
     groups = turn_envelopes([
         _ev(1, "started", 3), _ev(2, "phase", 3),
         _ev(3, "started", 3), _ev(4, "completed", 3),
@@ -86,7 +81,8 @@ def test_a_late_phase_event_stays_with_the_envelope_it_belongs_to():
 
 
 def test_a_resume_is_one_envelope_not_two():
-    """A resume writes `resumed` and then `started`: the `started` that directly follows a `resumed` opens nothing."""
+    """A resume writes `resumed` and then `started`: the `started` that directly follows a `resumed` opens
+    nothing."""
     groups = turn_envelopes([
         _ev(1, "started", 4), _ev(2, "yielded", 4, yield_kind="ask_user", event_key="k"),
         _ev(3, "resumed", 4, wait_ms=5, resume_kind="event_fired"), _ev(4, "started", 4), _ev(5, "completed", 4),
@@ -96,7 +92,8 @@ def test_a_resume_is_one_envelope_not_two():
 
 
 def test_a_park_and_its_continuation_under_the_next_turn_no_are_one_run_even_with_phase_events_after_the_yield():
-    """`phase('waiting')` follows a `yielded` (dispatch.py), so the park's last event is not its end: the run is decided by the last END event."""
+    """`phase('waiting')` follows a `yielded`, so the park's last event is not its end: the run is decided by the
+    last END event."""
     groups = turn_envelopes([
         _ev(1, "started", 3), _ev(2, "phase", 3), _ev(3, "yielded", 3, yield_kind="ask_user", event_key="k"), _ev(4, "phase", 3),
         _ev(5, "resumed", 4, wait_ms=5, resume_kind="event_fired"), _ev(6, "started", 4), _ev(7, "phase", 4), _ev(8, "completed", 4),
@@ -109,7 +106,7 @@ def test_a_park_and_its_continuation_under_the_next_turn_no_are_one_run_even_wit
 
 
 def test_a_park_and_its_continuation_without_a_resumed_are_one_run():
-    """The production shape of a continuation: `started` alone under a later `turn_no` (`resumed` is written only when `parked_at` is set)."""
+    """The production shape of a continuation: `started` alone under a later `turn_no`."""
     groups = turn_envelopes([
         _ev(1, "started", 3), _ev(2, "phase", 3), _ev(3, "yielded", 3, yield_kind="ask_user", event_key="k"), _ev(4, "phase", 3),
         _ev(5, "started", 4), _ev(6, "phase", 4), _ev(7, "completed", 4),
@@ -122,8 +119,8 @@ def test_a_park_and_its_continuation_without_a_resumed_are_one_run():
 
 
 def test_a_yielded_then_resumed_on_one_turn_no_is_two_runs():
-    """`abandon_session_gate` clears the park but leaves `parked_at` set, and writes no turn-log event and no release: the next turn writes
-    `resumed` (then `started`) on the `turn_no` the park never bumped. That continues the session as a NEW turn: two turns, two runs."""
+    """`abandon_session_gate` clears the park but leaves `parked_at` set, and writes no turn-log event: the next turn
+    writes `resumed` (then `started`) on the `turn_no` the park never bumped."""
     groups = turn_envelopes([
         _ev(1, "started", 3), _ev(2, "yielded", 3, yield_kind="ask_user", event_key="k"),
         _ev(3, "resumed", 3, wait_ms=5, resume_kind="event_fired"), _ev(4, "started", 3), _ev(5, "completed", 3),
@@ -152,11 +149,12 @@ def test_a_graph_nodes_events_between_two_turns_stay_with_the_turn_they_follow()
     assert [_kinds(g) for g in groups] == [["started", "failed", "started", "completed"], ["started", "completed"]]
 
 
-# ---- the production writers -------------------------------------------------------------------------------------------------------------------
+# ---- the production writers ------------------------------------------------------------------------------------------
 
 
 class _TurnLog(TurnLogWriter):
-    """One turns.jsonl for the whole test: what the workspace file would hold across the turns."""
+    """One turns.jsonl for the whole test: what the workspace file would hold across the
+    turns."""
 
     def __init__(self) -> None:
         self.events: list = []
@@ -171,11 +169,11 @@ class _TurnLog(TurnLogWriter):
 
 
 async def _play(fake_storage_provider, fake_event_bus, plan: list[str]):
-    """Run the turns of ``plan`` ("fail" or "ok") through the production writers, one message per turn after the first.
+    """Run the turns of ``plan`` ("fail" or "ok") through the production writers, one message per turn after the
+    first.
 
-    Every turn is followed by the claim adapter's release as the pool makes it (a success bumps ``turn_no``, a failure writes the marker); every
-    turn after the first is started by a message to the session (``wake_session``), which reopens it when the last one failed. One turn-log
-    writer serves all of them, as the file does.
+    Every turn is followed by the claim adapter's release as the pool makes it; every turn after the first is started
+    by a message to the session (``wake_session``), which reopens it when the last one failed.
     """
     sid = "s-trace"
     workspace, turn_log = _Workspace(), _TurnLog()
@@ -214,7 +212,7 @@ async def _play(fake_storage_provider, fake_event_bus, plan: list[str]):
             executor = FakeExecutor([TextDelta(text="done", index=0), Done(stop_reason="stop", raw_reason="stop")])
         outcome = await run_one_session_turn(_make_lease(sid), deps_for(executor))
         assert outcome.success is (kind == "ok")
-        await adapter.on_release(None, sid, outcome=outcome)         # the pool's release: bumps turn_no on success, writes the marker on failure
+        await adapter.on_release(None, sid, outcome=outcome)         # the pool's release
         outcomes.append(outcome)
     return workspace.read_lines(sid), [event.model_dump_json() for event in turn_log.events], turn_log
 

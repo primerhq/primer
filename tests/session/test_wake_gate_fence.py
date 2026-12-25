@@ -1,10 +1,10 @@
-"""The flip of a parked row refuses a wake that names a different gate than the one pending (console review C-033 round 2, PR 4).
+"""The flip of a parked row refuses a wake that names a different gate than the one pending.
 
-``durably_mark_session_resumable`` is the one place a decision's wake becomes ``resumable`` (the bus listener, the event dispatcher's flip sink and the
-REST handlers all go through it). A wake carries ``__yield_gate_id__``, the id of the gate that was resolved when the decision was made; when it is set,
-the pending entry that waits on the wake's event key has an id and the two differ, the flip is refused (False, nothing written, counted and logged). A wake
-with no id, and a pending entry with none, are judged by the event key alone, as before. The key is primer-internal (``__yield_`` prefix): the resume
-classification strips it, so no hook or approval classifier sees it.
+``durably_mark_session_resumable`` is the one place a decision's wake becomes
+``resumable``. A wake carries ``__yield_gate_id__``, the id of the gate that was
+resolved when the decision was made; when it is set, the pending entry that
+waits on the wake's event key has an id and the two differ, the flip is
+refused (False, nothing written, counted and logged).
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
-"""Seglog T7: the segment-aware readers of a state repo, on the local repo and on the sandbox repo, equal the single-file pins (see ``tests/_support/segmented_log.py``).
+"""Seglog T7: the segment-aware readers of a state repo, on the local repo and on the sandbox repo, equal the
+single-file pins.
 
 The matrix installs each log, cut by each plan, in a real local workspace. The sandbox repo is the real :class:`SandboxStateRepo` over a protocol double that serves
-the same ``.state`` directory through the runtime's own ops (``state_read``, ``stat``, ``list_dir``), so the listing path of a sandbox is exercised without a
-container. What is compared is what the facade's readers derive (the history from the newest compaction marker on, the compaction state, the highest event seq and the
-whole log's bytes); the readers that still open ``messages.jsonl`` alone are the matrix's ``KNOWN_SEGMENT_GAPS`` and are not touched here.
+the same ``.state`` directory through the runtime's own ops, so the listing path of a sandbox is exercised without
+a container.
 """
 
 from __future__ import annotations

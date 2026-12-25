@@ -1,8 +1,9 @@
-"""The session timeline nests the runs of concurrent graph siblings under their OWN node's call (ticket 01a11cca, the timeline half).
+"""The session timeline nests the runs of concurrent graph siblings under their OWN node's call.
 
 ``_attach`` (``primer/session/timeline.py``) looked a delegated record up by ``(delegate_parent_run_id, delegate_tool_call_id)``: the delegating call's RAW provider id, last call
-winning. Two fan-out siblings (graph nodes ``A`` and ``B``) whose providers synthesise ``call_0`` both delegate under it at the same time, so both runs nested under the call written
-last. The recorder stamps ``delegate_node_id`` on a run's records now (the node whose agent made the call, the ``node_id`` the parent's call row carries) and the timeline looks the call up
+winning. Two fan-out siblings whose providers synthesise ``call_0`` both delegate under it at the same time, so
+both runs nested under the call written
+last. The recorder stamps ``delegate_node_id`` on a run's records now and the timeline looks the call up
 by it too, falling back to the old key for a record without the field.
 """
 

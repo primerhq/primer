@@ -1,14 +1,11 @@
-"""The canvas changes ride the next instruction ``wake_session`` writes (pivot P5, Task 12; plan Decision 9).
+"""The canvas changes ride the next instruction ``wake_session`` writes.
 
-A silent canvas event (a Select change, an audio event, a link open) does not wake the agent. ``wake_session`` adds the ones the agent
-has not read to any instruction it writes, a typed message, a realized steer or a canvas click, as a second text part: the
-``<canvas_changes>`` digest. The USER_INPUT record gets ``payload.canvas_digest`` (the events without what the user entered: the lead's
-ruling 1 on S5), and the wake marks read what it handed the agent and nothing else (audit G8-07, the lead's ruling on #795): the
-digest's lines and the click it delivers. An event the digest leaves out stays unread: one past the ten lines, and a click still queued,
-which reaches the agent as its own block later.
+A silent canvas event does not wake the agent. ``wake_session`` adds the ones the agent has not read to any
+instruction it writes, as a second text part: the ``<canvas_changes>`` digest. The wake marks read what it handed
+the agent and nothing else.
 
-A canvas never fails a wake: a digest that cannot be read, or read marks that cannot be written, are logged and
-the wake lands as it would without a canvas.
+A canvas never fails a wake: a digest that cannot be read, or read marks that cannot be written, are logged and the
+wake lands as it would without a canvas.
 """
 
 from __future__ import annotations
@@ -94,7 +91,8 @@ async def _deliver(w: World, event) -> str:
 
 
 def _slot_texts(w: World) -> list[list[str]]:
-    """The text of every instruction the slot was handed: the instruction, then each extra part."""
+    """The text of every instruction the slot was handed: the instruction, then each extra
+    part."""
     return [[text, *(part.text for part in parts)] for text, parts in w.registry.workspace("ws-1").slots["s1"].appended]
 
 
@@ -110,7 +108,7 @@ async def _unread(w: World) -> list[str]:
     return [event.id for event in (await w.canvas("s1")).unseen_events()]
 
 
-# ---- the digest ----------------------------------------------------------------------------------------------------------------------
+# ---- the digest ------------------------------------------------------------------------------------------------------
 
 
 async def test_the_digest_rides_the_next_user_input() -> None:
@@ -173,13 +171,14 @@ async def test_the_delivered_click_is_not_repeated_in_the_digest() -> None:
 
 
 async def test_a_woken_click_is_marked_read() -> None:
-    """A later canvas_get or canvas_wait does not return the delivered click as unread."""
+    """A later canvas_get or canvas_wait does not return the delivered click as
+    unread."""
     w = await _world()
     assert await _deliver(w, await _click(w)) == DELIVERY_WOKEN
     assert await _unread(w) == [] and (await w.canvas("s1")).seen_event_seq == 1
 
 
-# ---- what the digest leaves out stays unread -----------------------------------------------------------------------------
+# ---- what the digest leaves out stays unread -------------------------------------------------------------------------
 
 
 async def test_events_past_the_digest_lines_stay_unread() -> None:
@@ -202,10 +201,10 @@ async def test_events_past_the_digest_lines_stay_unread() -> None:
 
 
 async def test_the_digest_lists_only_silent_events() -> None:
-    """The lead's ruling 2 (a) on #892 round 2: a click reaches the agent as its own block, never as a digest line, whether it is queued,
-    not delivered yet, or was only recorded (a session that could not take it): the agent reads those with canvas_get."""
+    """A click reaches the agent as its own block, never as a digest line, whether it is queued, not delivered yet, or
+    was only recorded: the agent reads those with canvas_get."""
     w = await _world()
-    await _click(w)                                               # recorded, not delivered (yet)
+    await _click(w)                                               # recorded, not delivered
     await _change(w)
     await w.service.record_event(session_id="s1", workspace_id="ws-1", element="viz", kind="emit", name="pick", by="alice")
 
@@ -216,7 +215,8 @@ async def test_the_digest_lists_only_silent_events() -> None:
 
 
 async def test_a_queued_click_is_left_out_of_the_digest_and_stays_unread() -> None:
-    """It reaches the agent as its own block when the queue is realized; listing it in a digest first would deliver it twice."""
+    """It reaches the agent as its own block when the queue is realized; listing it in a digest first would deliver
+    it twice."""
     w = await _world(turn_status="running", status=SessionStatus.RUNNING)
     assert await _deliver(w, await _click(w)) == DELIVERY_QUEUED
     await _change(w)
@@ -232,17 +232,18 @@ async def test_an_event_read_ahead_by_a_wait_is_not_listed() -> None:
     w = await _world()
     await _change(w)
     await _click(w, "stop")
-    await w.service.mark_events_seen("s1", [2])                    # a canvas_wait on stop took e2 and left e1 unread
+    await w.service.mark_events_seen("s1", [2])                    # a canvas_wait on stop took e2
     await _wake(w)
     assert _slot_texts(w)[0][1].splitlines()[1:-1] == ['e1 genre change value="Lo-fi" by="alice"']
     assert await _unread(w) == [] and (await w.canvas("s1")).seen_event_seq == 2
 
 
-# ---- a canvas never fails a wake ---------------------------------------------------------------------------------
+# ---- a canvas never fails a wake ------------------------------------------------------------------------------------
 
 
 class _Raising:
-    """A canvas storage whose every read and write raises: the database the canvas lives in is down."""
+    """A canvas storage whose every read and write raises: the database the canvas lives in is
+    down."""
 
     def __init__(self, inner: Any) -> None:
         self._inner = inner
@@ -289,7 +290,7 @@ async def test_failing_read_marks_never_block_a_wake(caplog, monkeypatch) -> Non
 
 
 class _Hanging:
-    """A canvas storage whose ``method`` never answers (a database that took the connection and went quiet); the rest is the real one."""
+    """A canvas storage whose ``method`` never answers; the rest is the real one."""
 
     def __init__(self, inner: Any, method: str) -> None:
         self._inner, self._method = inner, method
@@ -309,7 +310,7 @@ def test_the_canvas_reads_of_a_wake_are_bounded_at_two_seconds() -> None:
 
 
 async def test_a_hanging_canvas_read_does_not_hold_the_wake(caplog, monkeypatch) -> None:
-    """The lead's ruling 6 on #892 round 2: the digest's read is bounded (2 s, shortened here); a timeout is logged once and skipped."""
+    """The digest's read is bounded (2 s, shortened here); a timeout is logged once and skipped."""
     from primer.session import enqueue
 
     monkeypatch.setattr(enqueue, "_CANVAS_TIMEOUT_S", 0.2)
@@ -348,11 +349,12 @@ async def test_hanging_read_marks_do_not_hold_the_wake(caplog, monkeypatch) -> N
     assert await _unread(w) == ["e1"]
 
 
-# ---- a click that is queued after all keeps its event ----------------------------------------------------------------------------------
+# ---- a click that is queued after all keeps its event ----------------------------------------------------------------
 
 
 async def test_a_click_that_finds_a_turn_armed_under_the_lock_is_queued_with_its_event() -> None:
-    """The routing read happens before the lifecycle lock; a wake that armed the turn in between makes this click a queued steer."""
+    """The routing read happens before the lifecycle lock; a wake that armed the turn in between makes this click a
+    queued steer."""
     w = await _world()
     click = await _click(w)
     await w.sessions.update((await w.sessions.get("s1")).model_copy(update={"turn_status": "claimable"}))
@@ -369,8 +371,8 @@ async def test_a_click_that_finds_a_turn_armed_under_the_lock_is_queued_with_its
 
 @pytest.mark.parametrize("pause", ["pause_requested", "paused"])
 async def test_a_queued_click_waits_out_a_pause_with_its_event(pause: str) -> None:
-    """A realized click is a replay (human_intent=False): a pause that landed since leaves it where it is in the queue, with its event,
-    and it stays unread until it is realized."""
+    """A realized click is a replay (human_intent=False): a pause that landed since leaves it where it is in the
+    queue, with its event."""
     w = await _world(turn_status="running", status=SessionStatus.RUNNING)
     assert await _deliver(w, await _click(w)) == DELIVERY_QUEUED
     [queued] = w.sp.get_storage(PendingSessionMessage)._data.values()
@@ -387,8 +389,9 @@ async def test_a_queued_click_waits_out_a_pause_with_its_event(pause: str) -> No
 
 @pytest.mark.parametrize("pause", ["pause_requested", "paused"])
 async def test_the_pause_hold_keeps_a_held_click_s_event(pause: str) -> None:
-    """The lead's ruling 8 on #892 round 2: a routed wake carrying a canvas click that no person stands behind now (a replay) is held by a
-    pause; the message the hold queues keeps the click in its attribution, so the realize hands it back and marks it read then."""
+    """A routed wake carrying a canvas click that no person stands behind (a replay) is held by a pause; the message
+    the hold queues keeps the click in its attribution, so the realize hands it back and marks it read
+    then."""
     fields = {"pause_requested": True, "turn_status": "running"} if pause == "pause_requested" else {"status": SessionStatus.PAUSED}
     w = await _world(**fields)
     click = await _click(w)

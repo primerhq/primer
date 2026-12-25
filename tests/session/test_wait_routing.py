@@ -1,21 +1,10 @@
 """The wake routes fire waits, and a sweeper expires and retries them.
 
-Task 3 of the non-blocking-waits plan. Every route that wakes a park today
-also fires the matching waiting ``SessionWait`` rows: the bus listener and
-the event log's flip sink (by key), the session-wake sink of
-``wait_for_event`` (before the park-state checks would call the event
-over), the timers and the timeouts (the ``WaitSweeper``), the
-``parked_session`` trigger subscriber (by the subscription id in the
-wait's resume metadata), the deterministic wake-on-write (the paths of
-``watch:`` waits) and the MCP task bridge (the tasks of ``mcp_task:``
-waits). A wait fires once; a delivery that lands (woken or queued) is
-recorded; a session that is gone ends its undelivered waits ``cancelled``
-with a note; deleting or cancelling a session drops its waits.
+Every route that wakes a park also fires the matching waiting ``SessionWait`` rows. A wait fires once; a delivery that
+lands is recorded; a gone session ends its undelivered waits ``cancelled``; deleting or cancelling a session drops its
+waits.
 
-The storage is parametrized over SQLite and Postgres (the one test
-database, through ``tests/pg_gate.py``); the wake side is the suite's
-fakes, so a delivery is observable in the fake workspace's recorded
-instructions.
+The storage is parametrized over SQLite and Postgres (the one test database, through ``tests/pg_gate.py``).
 """
 
 from __future__ import annotations
@@ -86,16 +75,16 @@ _SEEN_PAYLOADS: list[Any] = []
 
 
 def _route_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
-    """The resume hook the routing tests use: it records the payload the
-    route handed it and answers the tool's own result."""
+    """The resume hook the routing tests use: records the payload the route handed it and answers the tool's own
+    result."""
     _SEEN_PAYLOADS.append(payload)
     return ToolCallResult(output=HOOK_RESULT)
 
 
 register_resume_hook(TOOL, _route_hook)
 
-# A hook whose output carries the payload it was given: a delivery that
-# re-ran it with payload None would be visible in the message text.
+    # A hook whose output carries the payload it was given: a delivery that re-ran it with payload None would show in
+    # the message text.
 ORIG_TOOL = "test_wait_orig_tool"
 
 
@@ -105,8 +94,8 @@ def _orig_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallRes
 
 register_resume_hook(ORIG_TOOL, _orig_hook)
 
-# A hook with a run counter: two racing fires of one wait must run it
-# exactly once (the conditional write is the single-winner gate).
+    # A hook with a run counter: two racing fires of one wait must run it exactly once (the conditional write is the
+    # single-winner gate).
 CONC_TOOL = "test_wait_conc_tool"
 CONC_RUNS: list[Any] = []
 
@@ -119,18 +108,16 @@ def _conc_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallRes
 register_resume_hook(CONC_TOOL, _conc_hook)
 
 
-# The Postgres parameter runs against the one shared test database, and the
-# sweeper scans every row of it: two xdist workers ticking at once would race
-# each other's fires and deliveries (a fresh fire is retried, a due wait
-# stolen). Hold this lock for the test's duration - the e2e suite's
-# heavy-test lock, the same shape - so the workers take turns.
+    # The Postgres parameter runs against the one shared test database, and the sweeper scans every row of it: two
+    # xdist workers ticking at once would race each other. Hold this lock for the test's duration so the workers take
+    # turns.
 _PG_LOCK_PATH = "/tmp/primer-test-wait-routing-pg.lock"
 
 
 @pytest_asyncio.fixture(params=["sqlite", pytest.param("postgres", marks=postgres_marks("the wait routing tests"))])
 async def world(request: pytest.FixtureRequest, tmp_path: Path) -> Any:
-    """A real storage provider (SQLite file, or the one test Postgres
-    database) with the suite's wake-side fakes."""
+    """A real storage provider (SQLite file, or the one test Postgres database) with the suite's wake-side
+    fakes."""
     lock = None
     if request.param == "postgres":
         import fcntl
@@ -194,8 +181,8 @@ def _instructions(world: World, sid: str) -> list[str]:
 
 
 async def _pending(world: World, sid: str) -> list[Any]:
-    # Filtered by session: the Postgres test database is shared, and the
-    # drain table outlives these tests' sessions.
+    # Filtered by session: the Postgres test database is shared, and the drain table outlives these tests'
+    # sessions.
     predicate = Predicate(
         left=FieldRef(name="session_id"), op=Op.EQ, right=Value(value=sid),
     )
@@ -212,12 +199,8 @@ async def _wait_row(world: World, wait_id: str) -> Any:
 async def _appended_event(store: Any, after_id: int, event_type: str) -> Any:
     """The one ``event_type`` event appended after ``after_id``.
 
-    Never ``read_after(0, ...)``: the Postgres parameter runs against the one shared test database (the
-    ``world`` fixture above), so a read from id 0 pages through every event every other test already
-    appended there before this one runs, and a fixed-size page can miss this test's own event past it (a
-    reused local database happens to have few enough prior events for it to still land in the page; CI's
-    run of the whole ``-m postgres`` suite does not). Read from a watermark taken right before the append
-    instead, and fail with a clear message rather than ``next()``'s bare ``StopIteration``.
+    Read from a watermark taken right before the append: a read from id 0 pages through every other test's events on
+    the one shared test database.
     """
     events = await store.read_after(after_id, limit=50)
     for event in events:
@@ -231,10 +214,8 @@ async def _appended_event(store: Any, after_id: int, event_type: str) -> Any:
 async def _wait_for_state(
     world: World, wait_id: str, states: set[str], *, delivered: bool = False, timeout: float = 10.0,
 ) -> Any:
-    """Poll until the wait row reaches one of ``states`` (and, when
-    ``delivered``, its delivery has landed). The fire and the delivery are
-    two writes: on a networked store the second lags the first, so a poll
-    that stops at the state alone would race it."""
+    """Poll until the wait row reaches one of ``states`` (and, when ``delivered``, its delivery has landed). The fire
+    and the delivery are two writes: the second lags the first."""
     row: Any = None
     for _ in range(int(timeout / 0.05)):
         row = await _wait_row(world, wait_id)
@@ -250,14 +231,13 @@ async def _wait_for_state(
     )
 
 
-# --- the bus listener and the flip sink (by key) ---------------------------------
+# --- the bus listener and the flip sink (by key) -------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_bus_event_fires_the_wait(world: World) -> None:
-    """A bus event on a wait's key fires the wait, as it flips the park:
-    one message carrying the hook's result, the bus payload as the hook's
-    payload."""
+    """A bus event on a wait's key fires the wait, as it flips the park: one message carrying the hook's
+    result."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -286,9 +266,8 @@ async def test_a_bus_event_fires_the_wait(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_logged_session_wake_fires_it(world: World) -> None:
-    """The durable half of a wake: a session.wake row in the event log,
-    replayed by the dispatcher's flip sink, fires the wait, as it flips
-    the park (the volatile publish may have been lost)."""
+    """The wait_for_event path: the sink's session detached its yield, so it has a wait instead of a park. The event
+    fires the wait on the sink's key and completes the one-shot subscription."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -311,11 +290,8 @@ async def test_a_logged_session_wake_fires_it(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription(world: World) -> None:
-    """The wait_for_event path: the sink's session detached its yield, so
-    it has a wait instead of a park. The event fires the wait on the
-    sink's key and completes the one-shot subscription BEFORE the
-    park-state checks would call the event over (or a failure) and
-    collect the subscription with no delivery."""
+    """A timer wait whose deadline is due fires with an empty payload, as the timer
+    scheduler wakes a timer park."""
     sid = await _seed(world)
     key = f"evwait:{sid}:c1"
     wait = await create_wait(
@@ -341,15 +317,13 @@ async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription
     assert await world.sp.get_storage(EventSubscription).get("sub-ws") is None, "the one-shot is complete"
 
 
-# --- the sweeper: timers, timeouts, retries --------------------------------------
+# --- the sweeper: timers, timeouts, retries ------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_due_timer_wait_fires(world: World) -> None:
-    """A timer wait whose deadline is due fires with an empty payload, as
-    the timer scheduler wakes a timer park: the sleep hook computes the
-    elapsed from the row's parked_at stamp, so a row created seconds
-    earlier reports an elapsed above 0."""
+    """A timer wait whose deadline is due fires with an empty payload, as the timer
+    scheduler wakes a timer park."""
     from primer.toolset import misc  # noqa: F401 - registers the sleep resume hook
 
     sid = await _seed(world)
@@ -376,8 +350,7 @@ async def test_a_due_timer_wait_fires(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_wait_past_its_deadline_times_out(world: World) -> None:
-    """A non-timer wait past its deadline times out: the timed-out wording
-    and the timed_out state, through the wait's own resume hook."""
+    """A non-timer wait past its deadline times out: the timed-out wording and the timed_out state."""
     sid = await _seed(world)
     now = datetime.now(UTC) - timedelta(seconds=2)
     wait = await create_wait(
@@ -393,8 +366,8 @@ async def test_a_wait_past_its_deadline_times_out(world: World) -> None:
 
 
 class _DeadRegistry:
-    """The workspace registry of a process that is still coming up: every
-    lookup fails, so a delivery made through it cannot land."""
+    """The workspace registry of a process still coming up: every lookup fails, so a delivery made through it cannot
+    land."""
 
     def workspace(self, workspace_id: str) -> Any:
         raise RuntimeError("registry down")
@@ -411,10 +384,8 @@ class _DeadRegistry:
 
 @pytest.mark.asyncio
 async def test_an_undelivered_wait_is_retried_once_after_a_restart(world: World) -> None:
-    """Review Focus 3: the process dies after a wait fired but before its
-    message landed (a ``fired`` row with ``delivered`` False is the
-    record). After the restart a fresh sweeper retries it: one delivery,
-    no duplicate."""
+    """The process dies after a wait fired but before its message landed (a ``fired`` row with ``delivered`` False is
+    the record). After the restart a fresh sweeper retries it."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -430,9 +401,7 @@ async def test_an_undelivered_wait_is_retried_once_after_a_restart(world: World)
     assert row.state == "fired" and row.delivered is False, "the record: fired, not delivered"
     assert _instructions(world, sid) == []
 
-    # The restart: a fresh sweeper with healthy deps and no retry grace (the
-    # fire is moments old; the production grace only keeps a slow in-flight
-    # delivery from being doubled by the next sweep).
+    # The restart: a fresh sweeper with healthy deps and no retry grace.
     sweeper = WaitSweeper(wait_deps=_deps(world), retry_grace_seconds=0.0)
     await sweeper._tick()
     row = await _wait_row(world, wait.id)
@@ -443,11 +412,8 @@ async def test_an_undelivered_wait_is_retried_once_after_a_restart(world: World)
 
 @pytest.mark.asyncio
 async def test_a_retried_delivery_carries_the_original_result(world: World) -> None:
-    """Pi's review of Task 3: a fired wait whose delivery failed (the wake
-    side raised) is retried after the restart with the result the hook made
-    for the ORIGINAL event payload. The result is stored on the row in the
-    flip, and the retry delivers it - never a re-run of the hook, which
-    would answer a payload=None result."""
+    """A fired wait whose delivery failed is retried after the restart with the result the hook made for the
+    ORIGINAL event payload."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -478,10 +444,8 @@ async def test_a_retried_delivery_carries_the_original_result(world: World) -> N
 
 @pytest.mark.asyncio
 async def test_two_concurrent_fires_run_the_hook_exactly_once(world: World) -> None:
-    """The conditional write is the only single-winner gate: two wake
-    routes firing the same wait at once run the resume hook exactly once
-    (a Python-toolset or MCP resume runs user code), fire the wait once,
-    and the winning write stores the raw payload on the row."""
+    """The conditional write is the only single-winner gate: two wake routes firing the same wait at once run the
+    resume hook exactly once."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -504,18 +468,13 @@ async def test_two_concurrent_fires_run_the_hook_exactly_once(world: World) -> N
     assert len(_instructions(world, sid)) == 1
 
 
-# --- the trigger, the file watcher and the MCP bridge -----------------------------
+# --- the trigger, the file watcher and the MCP bridge -----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_trigger_fire_fires_a_subscribe_to_trigger_wait(world: World) -> None:
-    """A subscribe_to_trigger wait (detached instead of parked) fires on
-    the trigger's fire, matched by the subscription id in the wait's
-    resume metadata, before the park lookup: no park exists to look up.
-    The fire's refusals (reach, a gone owner, the rank floor) apply as on
-    the park path; the one-shot subscription is consumed. A system owner
-    reaches every workspace without a query, so no workspace row is
-    seeded (the shared Postgres test database keeps other tests' rows)."""
+    """A subscribe_to_trigger wait (detached instead of parked) fires on the trigger's fire, matched by the
+    subscription id in the wait's resume metadata, before the park lookup: no park exists."""
     sid = await _seed(world)
     sub = Subscription(
         owner=PrincipalRef.system(),
@@ -556,10 +515,8 @@ async def test_a_trigger_fire_fires_a_subscribe_to_trigger_wait(world: World) ->
 
 @pytest.mark.asyncio
 async def test_a_file_change_fires_a_watch_files_wait(world: World) -> None:
-    """A deterministic wake-on-write (a REST or MCP write to a workspace
-    file) notifies the paths of a waiting watch: wait, on the same publish
-    path as a park's: the change batch lands on the wait's key and the
-    listener's key hook fires it."""
+    """A deterministic wake-on-write (a REST or MCP write to a workspace file) notifies the paths of a waiting watch:
+    the change batch lands on the wait's key and the listener's key hook fires it."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -596,9 +553,8 @@ async def test_a_file_change_fires_a_watch_files_wait(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_an_mcp_task_completion_fires_its_wait(world: World) -> None:
-    """A detached MCP task call stores a mcp_task: wait; the bridge polls
-    its task like a park's and, on completion, publishes on the wait's
-    key: the listener's key hook fires the wait with the task's result."""
+    """A detached MCP task call stores a mcp_task: wait; the bridge polls its task like a park's and, on completion,
+    publishes on the wait's key."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -635,14 +591,13 @@ async def test_an_mcp_task_completion_fires_its_wait(world: World) -> None:
         await bus.aclose()
 
 
-# --- the delivery edges (Review Focus 1 and 2) ------------------------------------
+# --- the delivery edges ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_a_wait_firing_mid_turn_is_taken_at_the_next_round(world: World) -> None:
-    """Review Focus 1: a wait fires while its session's turn is running:
-    the message is not a second turn, it is queued and taken at the next
-    round; the wait is delivered (a queued delivery is a landed one)."""
+    """A wait fires while its session's turn is running: the message is queued and taken at the next round; the wait
+    is delivered."""
     sid = await _seed(world, status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -660,9 +615,8 @@ async def test_a_wait_firing_mid_turn_is_taken_at_the_next_round(world: World) -
 
 @pytest.mark.asyncio
 async def test_two_waits_firing_together_both_arrive(world: World) -> None:
-    """Review Focus 2: two waits of one idle session fire in the same
-    instant (one sweeper tick): one turn starts, the other message waits
-    its turn; both waits are delivered."""
+    """Two waits of one idle session fire in the same instant (one sweeper tick): one turn starts, the other message
+    waits its turn; both waits are delivered."""
     sid = await _seed(world)
     now = datetime.now(UTC) - timedelta(seconds=2)
     first = await create_wait(
@@ -686,15 +640,13 @@ async def test_two_waits_firing_together_both_arrive(world: World) -> None:
     assert row.turn_status in ("arming", "claimable", "running"), "the first delivery armed a turn"
 
 
-# --- deleting and cancelling a session drops its waits ----------------------------
+# --- deleting and cancelling a session drops its waits ----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_deleting_or_cancelling_a_session_drops_its_waits(world: World) -> None:
-    """Deleting a session deletes its waits: the shared cleanup removes
-    every wait row, in whatever state. An operator's cancel cancels the
-    session's waiting waits with the reason; a fired wait keeps its
-    record (its delivery is refused by the wake and ends it)."""
+    """Deleting a session deletes its waits: the shared cleanup removes every wait row. An operator's cancel cancels
+    the session's waiting waits with the reason; a fired wait keeps its record."""
     sid = await _seed(world)
     fired = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",

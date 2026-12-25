@@ -1,15 +1,12 @@
 """Queued messages are never stranded or lost.
 
-A message that waits in a session's pending queue is realized at a turn boundary. Two holes:
+A message that waits in a session's pending queue is realized at a turn boundary. The session-messaging sweep
+(``SessionMessagingSweeper``, leader-elected, at boot and then periodically) realizes the queue head of every
+session at rest that has one, through the same ``realize_next_pending`` a boundary uses, and the realize deletes a
+row only after its wake landed.
 
-* a session can come to rest with messages queued and no boundary to come (the worker died between the turn's terminal write and its drain, a
-  realize whose wake failed), and nothing re-drove the queue until a later message arrived, which then ran first;
-* the realize deleted the queued row BEFORE its wake, so a crash or a failed write in between lost the message.
-
-The session-messaging sweep (``SessionMessagingSweeper``, leader-elected, at boot and then periodically) realizes the queue head of every session at
-rest that has one, through the same ``realize_next_pending`` a boundary uses, and the realize deletes a row only after its wake landed. These tests
-drive the real sweep, realize, wake and drain checkpoint over the in-memory world of ``tests/session/_peer_fakes.py`` (the suite's storage, whose
-``patch_if`` honours its predicate); every body is bounded by ``asyncio.timeout``.
+These tests drive the real sweep, realize, wake and drain checkpoint over the in-memory world of
+``tests/session/_peer_fakes.py``; every body is bounded by ``asyncio.timeout``.
 """
 
 from __future__ import annotations
@@ -35,7 +32,8 @@ BOUND_S = 15.0
 
 
 class _Engine(FakeEngine):
-    """The world's claim engine, plus the one lookup the sweep makes: which sessions have a SESSION lease row."""
+    """The world's claim engine, plus the one lookup the sweep makes: which sessions have a SESSION lease
+    row."""
 
     def __init__(self, leased: set[str] | None = None) -> None:
         super().__init__()
@@ -47,7 +45,7 @@ class _Engine(FakeEngine):
 
 
 class _BrokenWorkspace(FakeWorkspace):
-    """A workspace whose message log refuses writes until ``healed`` (a runtime connection that dropped, a disk that filled)."""
+    """A workspace whose message log refuses writes until ``healed``."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -90,12 +88,12 @@ def _user_inputs(world: World, sid: str = "ses-b") -> list[str]:
     return [r["payload"]["text"] for r in records(world, sid) if r["kind"] == "user_input"]
 
 
-# ---- the realize deletes a queued message only after its wake landed ---------------------------------------------------------------------
+# ---- the realize deletes a queued message only after its wake landed -------------------------------------------------
 
 
 async def test_a_drain_whose_wake_does_not_land_keeps_the_message_queued_and_the_turn_idle():
-    """The drain checkpoint realizes the queue head into a workspace that refuses the write. On main the row was deleted first and the message
-    lost; now it stays queued, and the turn the wake armed for it is given back, so the session is not left armed with nothing to answer."""
+    """The drain checkpoint realizes the queue head into a workspace that refuses the write: the row stays queued, and
+    the turn the wake armed for it is given back."""
     async with asyncio.timeout(BOUND_S):
         world = _world()
         broken = _BrokenWorkspace()
@@ -115,7 +113,8 @@ async def test_a_drain_whose_wake_does_not_land_keeps_the_message_queued_and_the
 
 
 async def test_the_sweep_delivers_a_message_whose_drain_failed_once_the_workspace_takes_writes_again():
-    """Both halves together: the failed drain left the message queued, and the next sweep delivers it, once."""
+    """Both halves together: the failed drain left the message queued, and the next sweep delivers it,
+    once."""
     async with asyncio.timeout(BOUND_S):
         world = _world()
         broken = _BrokenWorkspace()
@@ -135,12 +134,12 @@ async def test_the_sweep_delivers_a_message_whose_drain_failed_once_the_workspac
         assert (await world.sessions.get("ses-b")).turn_status == "claimable"
 
 
-# ---- the sweep ------------------------------------------------------------------------------------------------------------------------------
+# ---- the sweep -------------------------------------------------------------------------------------------------------
 
 
 async def test_the_sweep_realizes_the_queue_head_of_a_session_at_rest_that_nothing_else_will():
-    """A session came to rest with two messages queued and no boundary to come: the sweep starts its next turn with the OLDER one (one per tick,
-    as a checkpoint does); the turn it starts drains the rest. A second tick finds the turn armed and writes nothing."""
+    """A session came to rest with two messages queued and no boundary to come: the sweep starts its next turn with
+    the OLDER one; the turn it starts drains the rest."""
     async with asyncio.timeout(BOUND_S):
         world = _world()
         await seed_session(world, sid="ses-b", turn_no=3, created_at=T0)
@@ -160,8 +159,8 @@ async def test_the_sweep_realizes_the_queue_head_of_a_session_at_rest_that_nothi
 
 
 async def test_the_sweep_leaves_a_session_a_turn_holds():
-    """A SESSION lease row means a turn is running, queued or awaiting reclaim, and that turn's own boundary drains the queue: the sweep never
-    races it, whatever the row's flags say."""
+    """A SESSION lease row means a turn is running, queued or awaiting reclaim: the sweep never races it, whatever the
+    row's flags say."""
     async with asyncio.timeout(BOUND_S):
         world = _world(leased={"ses-b"})
         await seed_session(world, sid="ses-b", turn_no=1, created_at=T0)
@@ -187,9 +186,8 @@ async def test_the_sweep_leaves_a_session_that_is_not_at_rest(fields):
 
         assert await _sweeper(world)._tick() == 0
         assert records(world, "ses-b") == [] and await _pending(world) == ["waits"]
-        # A claimable row is already durable work. The sweeper repairs its
-        # missing SESSION lease immediately, but still leaves the queued
-        # follow-up for that turn's own terminal checkpoint.
+        # A claimable row is already durable work. The sweeper repairs its missing SESSION lease immediately, but
+        # still leaves the queued follow-up for that turn's own terminal checkpoint.
         expected = ["ses-b"] if fields.get("turn_status") == "claimable" else []
         assert world.scheduler.enqueued == expected
 
@@ -210,7 +208,8 @@ async def test_the_sweep_drops_the_queue_of_a_session_that_no_longer_exists():
 
 
 async def test_the_sweep_without_a_claim_engine_does_nothing():
-    """Without the engine it cannot tell a session a turn holds from one at rest, so it leaves every queue alone."""
+    """Without the engine it cannot tell a session a turn holds from one at rest, so it leaves every queue
+    alone."""
     async with asyncio.timeout(BOUND_S):
         world = _world()
         await seed_session(world, sid="ses-b", turn_no=1, created_at=T0)
@@ -244,12 +243,11 @@ async def test_one_bad_session_does_not_stop_the_sweep(monkeypatch):
         assert await _pending(world, "ses-a") == ["for ses-a"]
 
 
-# ---- one owner process ---------------------------------------------------------------------------------------------------------------------
+# ---- one owner process -----------------------------------------------------------------------------------------------
 
 
 def test_the_sweep_is_leader_elected_under_its_own_role_and_started_at_boot():
-    """Never two sweepers racing: the task runs only while its process holds ``ROLE_SESSION_MESSAGING_SWEEPER`` (the coordinator's leader
-    election, the same machinery as every other sweeper), and the lifespan starts it with the elector."""
+    """Never two sweepers racing: the task runs only while its process holds ``ROLE_SESSION_MESSAGING_SWEEPER``."""
     from primer.api import _app_lifespan
 
     assert SessionMessagingSweeper.role == ROLE_SESSION_MESSAGING_SWEEPER

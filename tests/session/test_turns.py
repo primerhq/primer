@@ -1,7 +1,6 @@
-"""A STEER record sits inside the open turn (mid-turn steering, plan Task 1).
+"""A STEER record sits inside the open turn.
 
-Spec docs/superpowers/specs/2026-12-09-mid-turn-steering-design.md section
-5.4. STEER is neither a USER_INPUT nor a terminal, so the turn counting and
+STEER is neither a USER_INPUT nor a terminal, so the turn counting and
 the window scanner need no change; an unknown kind falls inside the open
 window. These tests pin that the counting and the scanner agree on a log
 whose turn carries a steer record.

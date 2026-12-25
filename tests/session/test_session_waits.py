@@ -1,19 +1,11 @@
 """The stored wait: its model, its one-shot firing and its message delivery.
 
-Task 1 of the non-blocking-waits plan. A wait is a ``SessionWait`` row: the
-event keys, the resume metadata, the deadline and the state of a wait that
-returned at once instead of parking the turn. ``create_wait`` stores one from
-a tool's ``Yielded``; ``fire_wait`` fires it exactly once (one conditional
-write ``waiting -> fired|timed_out``), runs the tool's resume hook the way the
-park resume does, and delivers the result as a machine message through
-``deliver_steer``; a delivery the wake path refuses (a cancelled session, an
-end that is not restartable) ends the wait ``cancelled`` with the reason and
-is never retried, any other failure leaves ``delivered`` False for the retry.
+A wait is a ``SessionWait`` row. ``create_wait`` stores one from a tool's ``Yielded``; ``fire_wait`` fires it
+exactly once (one conditional write ``waiting -> fired|timed_out``), runs the tool's resume hook the way the park
+resume does, and delivers the result as a machine message through ``deliver_steer``; a delivery the wake path refuses
+ends the wait ``cancelled`` with the reason and is never retried.
 
-The storage is parametrized over SQLite and Postgres (the one test database,
-through ``tests/pg_gate.py``); the wake side (scheduler, claim engine,
-workspace registry, bus) is the suite's fakes, so a delivery is observable in
-the fake workspace's recorded instructions.
+The storage is parametrized over SQLite and Postgres (the one test database, through ``tests/pg_gate.py``).
 """
 
 from __future__ import annotations
@@ -59,9 +51,8 @@ from tests.session._peer_fakes import (
 TOOL = "test_wait_probe_tool"
 HOOK_RESULT = '{"ok": 1}'
 
-#: The resolver test's hook, registered once at module level (the registry
-#: refuses a DIFFERENT hook under one name, and the parametrized storages run
-#: in one process).
+#: The resolver test's hook, registered once at module level (the registry refuses a DIFFERENT hook under one
+#: name).
 RESOLVER_TOOL = "test_wait_resolver_tool"
 _RESOLVER_SEEN: list[Any] = []
 
@@ -72,9 +63,7 @@ async def _deps_resolver(toolset_id: str) -> Any:
 
 
 async def _awaiting_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
-    """The resolver test's hook: it resolves through the context's resolver
-    and delivers what it resolved to (fire_wait awaits the hook's
-    coroutine)."""
+    """The resolver test's hook: it resolves through the context's resolver and delivers what it resolved to."""
     resolved = await context.resolve_provider("toolset-xyz")
     return ToolCallResult(output=str(resolved))
 
@@ -89,9 +78,8 @@ def _stub_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallRes
 
 register_resume_hook(TOOL, _stub_hook)
 
-#: The elapsed-stamp test's hook, registered once at module level (like the
-#: resolver's): it reports how long the wait waited, from the parked_at_iso
-#: stamp the park resume way (primer/toolset/misc.py's sleep_resume).
+#: The elapsed-stamp test's hook, registered once at module level (like the resolver's): it reports how long the
+#: wait waited, from the parked_at_iso stamp.
 ELAPSED_TOOL = "test_wait_elapsed_tool"
 
 
@@ -119,8 +107,8 @@ def _yielded(**over: Any) -> Yielded:
 
 @pytest_asyncio.fixture(params=["sqlite", pytest.param("postgres", marks=postgres_marks("the session wait tests"))])
 async def world(request: pytest.FixtureRequest, tmp_path: Path) -> Any:
-    """A real storage provider (SQLite file, or the one test Postgres database)
-    with the suite's wake-side fakes."""
+    """A real storage provider (SQLite file, or the one test Postgres database) with the suite's wake-side
+    fakes."""
     if request.param == "sqlite":
         sp: Any = SqliteStorageProvider(SqliteConfig(path=tmp_path / "waits.sqlite"))
     else:
@@ -167,9 +155,8 @@ def _instructions(world: World, sid: str) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_create_wait_stores_the_keys_deadline_and_description(world: World) -> None:
-    """The wait carries the yielded keys (event_keys, or the single key), the
-    deadline its timeout gives it, and a one-line description built from the
-    tool and its resume metadata."""
+    """The wait carries the yielded keys (event_keys, or the single key), the deadline its timeout gives it, and a
+    one-line description built from the tool and its resume metadata."""
     sid = await _seed(world)
     now = datetime.now(UTC)
     wait = await create_wait(
@@ -184,8 +171,7 @@ async def test_create_wait_stores_the_keys_deadline_and_description(world: World
     assert wait.state == "waiting" and wait.delivered is False and wait.fired_at is None
     assert (wait.deadline - now).total_seconds() == pytest.approx(120.0, abs=1.0)
     assert wait.on and TOOL in wait.on, "the description names the tool"
-    # The stored metadata carries the park stamp (parked_at_iso), the way
-    # every park writes it, so the resume hook computes elapsed time.
+    # The stored metadata carries the park stamp (parked_at_iso), so the resume hook computes elapsed time.
     stored_row = await world.sp.get_storage(type(wait)).get(wait.id)
     assert stored_row.resume_metadata["parked_at_iso"] == now.isoformat()
     # A wait without its own timeout takes the cap.
@@ -226,9 +212,8 @@ def test_wait_call_result_is_the_spec_shape() -> None:
 
 @pytest.mark.asyncio
 async def test_fire_runs_the_resume_hook_and_delivers_once(world: World) -> None:
-    """Two firings of the same wait deliver ONE message: the first wins the
-    conditional write, the second is a no-op. The message is the machine
-    message the plan words, carrying the resume hook's result."""
+    """Two firings of the same wait deliver ONE message: the first wins the conditional write, the second is a
+    no-op."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -254,8 +239,7 @@ async def test_fire_runs_the_resume_hook_and_delivers_once(world: World) -> None
 
 @pytest.mark.asyncio
 async def test_a_timeout_fires_with_the_timeout_wording(world: World) -> None:
-    """A timed-out wait fires with the timed-out message; the state is
-    timed_out and the message says so."""
+    """A timed-out wait fires with the timed-out message; the state is timed_out."""
     from primer.model.yield_ import YieldTimeout
 
     sid = await _seed(world)
@@ -273,9 +257,8 @@ async def test_a_timeout_fires_with_the_timeout_wording(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_cancelled_session_is_not_reopened(world: World) -> None:
-    """A wait whose session an operator cancelled is never delivered to: the
-    wake refuses it, the wait ends ``cancelled`` with the reason, nothing is
-    sent and nothing is retried."""
+    """A wait whose session an operator cancelled is never delivered to: the wake refuses it, the wait ends
+    ``cancelled`` with the reason."""
     sid = await _seed(world, status=SessionStatus.ENDED)
     row = await world.sessions.get(sid)
     row.ended_reason = "cancelled"
@@ -294,8 +277,8 @@ async def test_a_cancelled_session_is_not_reopened(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_a_completed_session_is_reopened_and_delivered(world: World) -> None:
-    """An event wakes an ended session whatever its restartable end: the
-    message is delivered and the wait's delivery recorded."""
+    """An event wakes an ended session whatever its restartable end: the message is delivered and the wait's
+    delivery recorded."""
     sid = await _seed(world, status=SessionStatus.ENDED)
     row = await world.sessions.get(sid)
     row.ended_reason = "completed"
@@ -315,9 +298,8 @@ async def test_a_completed_session_is_reopened_and_delivered(world: World) -> No
 
 @pytest.mark.asyncio
 async def test_an_event_for_a_deleted_session_is_harmless(world: World) -> None:
-    """The session row is gone (deleted): the wait still fires (its row is the
-    record) and the delivery fails softly - no crash, no retry storm; Task 3's
-    sweeper sees delivered=False and the delete path drops the wait."""
+    """The session row is gone (deleted): the wait still fires and the delivery fails softly - no crash, no retry
+    storm."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -335,8 +317,8 @@ async def test_an_event_for_a_deleted_session_is_harmless(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_cancel_wait_refuses_another_sessions_wait(world: World) -> None:
-    """An unknown id and another session's wait answer not-found; a wait that
-    is not waiting answers conflict."""
+    """An unknown id and another session's wait answer not-found; a wait that is not waiting answers
+    conflict."""
     sid = await _seed(world)
     other = await _seed(world)
     wait = await create_wait(
@@ -355,9 +337,8 @@ async def test_cancel_wait_refuses_another_sessions_wait(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_drop_session_waits_cancels_only_waiting(world: World) -> None:
-    """A session's end drops its waits: the waiting ones are cancelled with
-    the reason; the fired ones (already delivered, or mid-delivery) are left
-    as their record."""
+    """A session's end drops its waits: the waiting ones are cancelled with the reason; the fired ones are left as
+    their record."""
     sid = await _seed(world)
     waiting = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -397,11 +378,8 @@ async def test_list_waits_filters_by_state(world: World) -> None:
 
 @pytest.mark.asyncio
 async def test_fire_waits_for_key_queries_by_key_and_finds_every_match(world: World) -> None:
-    """A firing moves rows out of the waiting filter, so paging the whole
-    waiting set by offset while firing inside the loop skips rows: the query
-    is the key (state == waiting AND event_keys CONTAINS the key), the matches
-    are collected first, then fired. 250 waiting waits on one key and 50 on
-    another: one event fires exactly the 250 and leaves the other key's."""
+    """A firing moves rows out of the waiting filter, so paging the whole waiting set by offset while firing inside
+    the loop skips rows: the matches are collected first, then fired."""
     sid = await _seed(world)
     for i in range(250):
         await create_wait(
@@ -423,10 +401,8 @@ async def test_fire_waits_for_key_queries_by_key_and_finds_every_match(world: Wo
 
 @pytest.mark.asyncio
 async def test_fire_passes_the_deps_resolver_to_the_resume_hook(world: World) -> None:
-    """Python-toolset and MCP yielding tools resolve their provider through
-    ResumeContext.resolve_provider: fire_wait hands the wait's deps resolver
-    to the hook (the None a plan-only WaitDeps could offer would break those
-    kinds)."""
+    """Python-toolset and MCP yielding tools resolve their provider through ResumeContext.resolve_provider:
+    fire_wait hands the wait's deps resolver to the hook."""
     _RESOLVER_SEEN.clear()
     sid = await _seed(world)
     wait = await create_wait(
@@ -456,10 +432,8 @@ async def test_fire_passes_the_deps_resolver_to_the_resume_hook(world: World) ->
 
 @pytest.mark.asyncio
 async def test_a_direct_second_fire_of_the_same_wait_is_a_no_op(world: World) -> None:
-    """fire_wait on an already-fired wait loses the conditional write: it
-    answers False and delivers nothing. The key query alone would hide this
-    (it excludes the fired row before fire_wait runs): two wake routes that
-    both collected the same waiting wait rely on the write itself."""
+    """fire_wait on an already-fired wait loses the conditional write: it answers False and delivers
+    nothing."""
     sid = await _seed(world)
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -474,9 +448,8 @@ async def test_a_direct_second_fire_of_the_same_wait_is_a_no_op(world: World) ->
 
 @pytest.mark.asyncio
 async def test_a_wait_hook_sees_the_elapsed_time_from_the_park_stamp(world: World) -> None:
-    """A sleep-style hook firing on a wait created N seconds earlier reports
-    the elapsed time (from the parked_at_iso stamp the park resume way), not
-    the 0.0 its defensive .get would fall back to without the stamp."""
+    """A sleep-style hook firing on a wait created N seconds earlier reports the elapsed time (from the
+    parked_at_iso stamp)."""
     sid = await _seed(world)
     created = datetime.now(UTC) - timedelta(seconds=30)
     wait = await create_wait(

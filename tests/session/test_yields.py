@@ -151,9 +151,7 @@ async def test_respond_accepts_resumable_state(fake_storage_provider):
     assert len(bus.published) == 1
 
 
-# ---------------------------------------------------------------------------
 # tool_wait_event_key (01a0518b review, mixed-park wake seam)
-# ---------------------------------------------------------------------------
 
 
 def test_tool_wait_event_key_chat_workspace_surface() -> None:
@@ -250,9 +248,7 @@ def test_tool_wait_event_key_raises_on_a_malformed_id() -> None:
             tool_wait_event_key("s1", scoped_task_id=bad)
 
 
-# ---------------------------------------------------------------------------
 # _dispatch_key_for: the resume_event_payloads leaf key
-# ---------------------------------------------------------------------------
 
 
 def test_dispatch_key_for_a_tool_wait_key_is_the_key_itself() -> None:
@@ -277,7 +273,7 @@ async def test_a_tool_wait_wake_and_a_human_gate_reply_with_the_same_tail_keep_t
 ) -> None:
     """A human gate on node ``5`` with tool_call_id ``a:b`` and a tool_wait batch of node ``a:b`` in turn 5 both have
     the tail ``5:a:b``. Stripping both to the tail made one leaf, and the second write overwrote the human reply
-    (mutation N69: ``_dispatch_key_for`` keeps stripping the ``tool_wait:<sid>:`` prefix)."""
+(mutation N69: ``_dispatch_key_for`` keeps stripping the ``tool_wait:<sid>:`` prefix)."""
     from primer.session.yields import durably_mark_session_resumable
 
     gate_key = "tool_approval:se-1:5:a:b"

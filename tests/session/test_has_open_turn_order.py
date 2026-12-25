@@ -1,9 +1,8 @@
 """``has_open_turn`` reads its window in ORDER: a terminal that comes before the first open input closes nothing.
 
-It used to compare two totals, inputs against terminals, so a terminal at the front of the window (the claim adapter's release marker is written at
-the very seq the failure exit moved the drain cursor to) cancelled out an input that arrived after it and the window read as closed while that input
-was unanswered. The last test builds the window with the production writers instead of a hand-made log: a turn that fails, the release of that
-failed turn, then a message to the failed session (which reopens it).
+It used to compare two totals, inputs against terminals, so a terminal at the front of the window
+cancelled out an input that arrived after it and the window read as closed while that input
+was unanswered. The last test builds the window with the production writers instead of a hand-made log.
 """
 
 from __future__ import annotations
@@ -56,7 +55,7 @@ def test_the_totals_are_still_reported_as_totals():
     assert (tc.open_user_inputs, tc.terminals, tc.max_seen_seq) == (1, 1, 2)
 
 
-# ---- the production writers -------------------------------------------------------------------------------------------------------------------
+# ---- the production writers ------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

@@ -1,9 +1,7 @@
 """Verifies the five turn-log hooks fire on the right dispatch paths.
 
-Each hook must land BEFORE the existing message-record write so the
-operator's UI sees the structured turn-log on the same WS poll. The
-failed hook replaces the dispatch's generic 'unexpected executor error'
-string with a real ProblemDetails envelope.
+Each hook must land BEFORE the existing message-record write so the operator's UI sees the structured turn-log on
+the same WS poll. The failed hook replaces the dispatch's generic error string with a real ProblemDetails envelope.
 """
 
 from __future__ import annotations
@@ -162,10 +160,7 @@ async def test_failed_carries_problem_details(
 async def test_failed_message_record_carries_problem_details(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """The messages.jsonl ERROR record now carries the same structured
-    error info as the turn-log event -- no more generic
-    'unexpected executor error' string. Operators on the Messages tab
-    see exception type/title/detail/status without having to switch."""
+    """The messages.jsonl ERROR record carries the same structured error info as the turn-log event."""
     import json
 
     sess = await _seed_session(fake_storage_provider)
@@ -198,10 +193,8 @@ async def test_failed_message_record_carries_problem_details(
 async def test_failed_message_record_carries_no_traceback(
     fake_workspace_io, fake_event_bus, fake_storage_provider, caplog,
 ):
-    """The ERROR record is served to every reader of the session (GET
-    /v1/sessions/{sid}/messages, the tap). It carries the exception type,
-    message and an error_id; the traceback (server file paths,
-    internals) stays in the server log under that error_id."""
+    """The ERROR record is served to every reader of the session. It carries the exception type, message and an
+    error_id; the traceback stays in the server log under that error_id."""
     import json
     import logging
 
@@ -231,8 +224,7 @@ async def test_failed_message_record_carries_no_traceback(
     failed = next(e for e in writer.events if e.kind == TurnLogKind.FAILED)
     assert failed.error.extensions["error_id"] == error_id
     assert "traceback" not in failed.error.extensions
-    # The server log keeps the traceback, findable by that id: exactly
-    # one record with the traceback attached.
+    # The server log keeps the traceback, findable by that id.
     with_tb = [
         r for r in caplog.records
         if r.exc_info and isinstance(r.exc_info[1], RuntimeError)
@@ -272,8 +264,8 @@ async def test_yielded_event_fires_before_park(
 async def test_cancelled_event_fires(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """A long-running stream + a mid-stream cancel signal lands a CANCELLED
-    turn-log event after the existing CANCELLED message record write."""
+    """A long-running stream + a mid-stream cancel signal lands a CANCELLED turn-log event after the existing
+    CANCELLED message record write."""
     sess = await _seed_session(fake_storage_provider)
 
     async def _slow_invoke():
@@ -329,8 +321,8 @@ async def test_resumed_fires_before_started_when_parked(
 async def test_yielded_tool_approval_maps_to_approval_kind(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """Real tool-approval yields land with event_key prefix
-    'tool_approval:...'; the turn-log yield_kind must be 'approval'."""
+    """Real tool-approval yields land with event_key prefix 'tool_approval:...'; the turn-log yield_kind must be
+    'approval'."""
     sess = await _seed_session(fake_storage_provider)
     yielded = Yielded(
         tool_name="_approval",
@@ -371,9 +363,8 @@ async def test_yielded_timer_maps_to_subscribe_to_trigger(
 async def test_default_writer_is_noop_when_factory_not_supplied(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """Backwards compat: an old SessionDispatchDeps construction (no
-    turn_log_writer_factory kwarg) defaults to NoopTurnLogWriter so the
-    dispatch runs end-to-end without complaint."""
+    """Backwards compat: an old SessionDispatchDeps construction (no turn_log_writer_factory kwarg) defaults to
+    NoopTurnLogWriter."""
     sess = await _seed_session(fake_storage_provider)
     executor = _FakeExecutor([
         Done(stop_reason="stop", raw_reason="stop"),
@@ -393,19 +384,14 @@ async def test_default_writer_is_noop_when_factory_not_supplied(
     assert outcome.success
 
 
-# ---------------------------------------------------------------------------
-# agent_phase (01a04d91-a7a0, PHASE 1 of the execution-lifecycle revamp)
-# ---------------------------------------------------------------------------
+# agent_phase
 
 
 @pytest.mark.asyncio
 async def test_phase_sequence_thinking_responding_waiting(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """A plain text-only turn (no tool call) must record the phase
-    sequence thinking -> responding -> waiting - "thinking" is written at
-    turn start (before any StreamEvent arrives), "responding" the instant
-    the first TextDelta arrives, "waiting" on Done."""
+    """A plain text-only turn (no tool call) must record the phase sequence thinking -> responding -> waiting."""
     sess = await _seed_session(fake_storage_provider)
     executor = _FakeExecutor([
         TextDelta(text="hi", index=0),
@@ -429,8 +415,7 @@ async def test_phase_sequence_thinking_responding_waiting(
 
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     row = await storage.get(sess.id)
-    # The row is cleared back to None by the same finally that clears
-    # turn_status to idle - agent_phase is scoped to "while running".
+    # The row is cleared back to None by the same finally that clears turn_status to idle.
     assert row.agent_phase is None
     assert row.agent_phase_turn_no is None
     assert row.agent_phase_stamped_at is None
@@ -440,10 +425,8 @@ async def test_phase_sequence_thinking_responding_waiting(
 async def test_phase_sequence_with_tool_call_visits_executing(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """A tool-calling turn must visit "executing" for the tool call and
-    return to "thinking" once it ends (about to re-request a completion
-    with the tool result), before the eventual "responding" + "waiting"
-    of the final answer."""
+    """A tool-calling turn must visit "executing" for the tool call and return to "thinking" once it
+    ends."""
     from primer.model.chat import ReasoningDelta, ToolCallEnd, ToolCallStart
 
     sess = await _seed_session(fake_storage_provider)
@@ -463,8 +446,7 @@ async def test_phase_sequence_with_tool_call_visits_executing(
     assert outcome.success
 
     phases = [e.phase for e in writer.events if e.kind == TurnLogKind.PHASE]
-    # "thinking" at start is not re-emitted for the ReasoningDelta (no
-    # change from the initial value) - only genuine transitions land.
+    # "thinking" at start is not re-emitted for the ReasoningDelta: only genuine transitions land.
     assert phases == ["thinking", "executing", "thinking", "responding", "waiting"]
 
 
@@ -472,9 +454,7 @@ async def test_phase_sequence_with_tool_call_visits_executing(
 async def test_phase_visible_on_the_row_mid_stream(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """A client polling the row mid-turn (not just the tap/audit trail)
-    must see the CURRENT phase - this is the field a refresh can recover
-    from without any live-frame dependency."""
+    """A client polling the row mid-turn must see the CURRENT phase."""
     gate = asyncio.Event()
 
     class _BlockedExecutor:
@@ -507,11 +487,9 @@ async def test_phase_visible_on_the_row_mid_stream(
 async def test_phase_transitions_to_waiting_on_park(
     fake_workspace_io, fake_event_bus, fake_storage_provider,
 ):
-    """YieldToWorker is a Python exception, never a StreamEvent, so
-    infer_agent_phase never sees it directly - the park branch must emit
-    its own explicit "waiting" transition rather than silently leaving
-    whatever phase was active (e.g. "executing") to just vanish into the
-    finally block's reset-to-None with no audit trail of why."""
+    """YieldToWorker is a Python exception, never a StreamEvent, so infer_agent_phase never sees it directly: the
+    park branch must emit its own explicit "waiting" transition.
+"""
     yielded = Yielded(tool_name="ask_user", event_key="ask_user:s1:tc1")
     park = YieldToWorker(yielded, tool_call_id="tc1")
     sess = await _seed_session(fake_storage_provider)

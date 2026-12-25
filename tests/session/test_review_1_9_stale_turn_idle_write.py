@@ -1,18 +1,13 @@
-"""Review 2026-11-23 finding 1.9: a stale turn must not idle-write over the new owner's row.
+"""A stale turn must not idle-write over the new owner's row.
 
 When the heartbeat loop confirms a lease was taken, it hard-cancels the running turn with
-``CANCEL_REASON_PREEMPTED``. The turn's streaming exit re-raises that cancellation (the
-session no longer belongs to this worker), but the streaming phase's ``finally`` used to
-write ``turn_status`` back to "idle" on the way out regardless. The peer that now holds the
-session is mid-turn and has JUST stamped the row "running" with its own ``turn_started_at``,
-so the stale turn's idle write wipes the new owner's stamp: the peer's turn runs invisibly
-(a reader of the row sees "idle") and a wake that arms the next turn can be stomped back to
-idle and stranded.
+``CANCEL_REASON_PREEMPTED``. The turn's streaming exit re-raises that cancellation, but the
+streaming phase's ``finally`` must NOT write ``turn_status`` back to "idle": the peer that now
+holds the session has JUST stamped the row "running", and the stale write wipes the new
+owner's stamp.
 
-Fixed (review 2026-11-23, 1.9): the non-user-cancel re-raise sets ``unlanded_cancel`` and the
-finally skips its idle write - the row is left exactly as the new owner stamped it. The pool's
-drain-cut path relies on the same flag: a drain must leave ``turn_status`` as a crash leaves
-it (review 2026-11-23, 1.1).
+The non-user-cancel re-raise sets ``unlanded_cancel`` and the finally skips its idle write.
+The pool's drain-cut path relies on the same flag.
 """
 
 from __future__ import annotations

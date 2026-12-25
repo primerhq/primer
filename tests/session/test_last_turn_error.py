@@ -1,12 +1,10 @@
 """``WorkspaceSession.last_turn_error``: the row says its last turn failed.
 
-A failed turn ends the session today, so the row says ``ended / failed`` and nothing more is needed. The next slice lets a retryable model error leave an
-interactive session RESTING instead, and a resting row has no ``ended_reason``: ``last_turn_error {code, at}`` is how it still says that the turn it rests
-after failed (the console's failed-turn indicator reads it, and so does the stuck-session sweeper, which must not take a first turn that failed and rests for
-one that never started). This slice adds the field and its writers; the failure exit still ends the session.
+A resting row has no ``ended_reason``: ``last_turn_error {code, at}`` is how it still says that the turn it rests after
+failed (the console's failed-turn indicator reads it, and so does the stuck-session sweeper).
 
-Written by the failure exit with ONE field-scoped ``patch_if`` (before the status transition, so no reader sees a resting row without it), cleared by the
-running flip of the next turn (the same ``patch_if`` that already clears ``workspace_refusal``) and by a reopen.
+Written by the failure exit with ONE field-scoped ``patch_if`` (before the status transition, so no reader sees a
+resting row without it), cleared by the running flip of the next turn and by a reopen.
 """
 
 from __future__ import annotations

@@ -1,10 +1,10 @@
-"""The park and resume tails build a failed tool result outside ``ToolExecutionManager.execute``; none of them may carry a credential (security ticket 01a11fbc-d6de, #676 review round 1).
+"""The park and resume tails build a failed tool result outside ``ToolExecutionManager.execute``; none of them may
+carry a credential.
 
-``ToolExecutionManager.execute`` masks the credentials in a failed call's text, but the resume coordinators build their error results themselves: the approved
-``call_tool`` re-dispatch, the ``resume failed`` syntheses, the resume-hook error outputs (``mcp_task_resume``, ``python_tool_resume``). Those reach the model
-(``inject_resume_messages``) and the served TOOL_RESULT record (a graph agent node's ``messages.jsonl`` is git-committed) raw. The choke point is therefore the
-MODEL, not the call sites: a ``ToolResultPart`` with ``error=True`` masks the credentials in its ``output`` when it is built (every construction, a rehydrated
-parked message and a ``ToolCallTask.result_state`` included), and ``WorkspaceMessageWriter.append`` masks an error TOOL_RESULT record written as a dict.
+``ToolExecutionManager.execute`` masks the credentials in a failed call's text, but the resume coordinators build their
+error results themselves. The choke point is therefore the MODEL, not the call sites: a ``ToolResultPart`` with
+``error=True`` masks the credentials in its ``output`` when it is built, and ``WorkspaceMessageWriter.append`` masks an
+error TOOL_RESULT record written as a dict.
 
 A SUCCESSFUL result is deliberately not touched: a presigned URL the user asked a tool for must come back intact.
 """
@@ -78,7 +78,7 @@ _CALL = ToolCallPart(id="c1", name="http_request", arguments={})
 _VIA = {"toolset_id": "remote_mcp", "principal": None}
 
 
-# ---- the model choke point ---------------------------------------------------------------------------------------------------------------------
+# ---- the model choke point -------------------------------------------------------------------------------------------
 
 
 def test_a_failed_result_masks_its_credentials_when_it_is_built() -> None:
@@ -118,7 +118,7 @@ def test_a_failed_result_that_is_json_stays_json() -> None:
     assert _clean(out) and json.loads(out)["error_type"] == "provider-error"
 
 
-# ---- the resume tails ----------------------------------------------------------------------------------------------------------------------------
+# ---- the resume tails ------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

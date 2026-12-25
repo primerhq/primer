@@ -52,7 +52,7 @@ async def test_final_text_reads_the_tail_of_a_2mb_log():
     assert ws.bytes_read <= 64 * 1024, ws.bytes_read
 
 
-# --- the open-turn window (count_turn_state / has_open_turn from the drain cursor) -----------------------------------------------------------
+# --- the open-turn window (count_turn_state / has_open_turn from the drain cursor) ------------------------------------
 
 class _Shim:
     """The worker IO shim's read surface over one log."""
@@ -111,7 +111,7 @@ async def test_the_open_turn_check_reads_the_tail_of_a_2mb_log():
     assert shim.ws.bytes_read <= 64 * 1024, shim.ws.bytes_read
 
 
-# --- usage: the sidecar fold -----------------------------------------------------------------------------------------------------------------
+# --- usage: the sidecar fold ------------------------------------------------------------------------------------------
 
 def _usage_logs() -> dict[str, list[str]]:
     base, seq = log(6)
