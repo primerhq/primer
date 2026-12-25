@@ -255,6 +255,7 @@ async def reconcile_terminal_tool_wait_parks(
     if source == "periodic" and cursor is None:
         await _end_jobs_of_gone_sessions(storage_provider, engine)
     # Ids only, so one row that cannot be read does not fail the page it is on.
+    # shortcut: every matching id is read for each page; a keyset query of ids once parked rounds number in the thousands.
     found = await session_storage.find_ids(_terminal_tool_wait_candidate_predicate())
     ids = sorted(session_id for session_id, _access in found if cursor is None or session_id > cursor)
     page = ids[:RECONCILE_PAGE_SIZE]
