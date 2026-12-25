@@ -1,45 +1,8 @@
-"""MCP toolset OAuth sign-ins, one per person for a browser sign-in (plan 07, Tasks 7 and 8; design 12.3 to 12.6; access-control plan P5 Task 2).
+"""MCP toolset OAuth sign-ins; :class:`ToolsetOAuthService` is the only code that starts, finishes, uses or ends one.
 
-A browser (``authorization_code``) sign-in belongs to ONE person: its tokens are keyed by (toolset, user) and a call or a listing sends only the token
-of the person it acts for (:func:`primer.access.person.person_for_tool`). A call that acts for nobody (an unattributed run, a background listing) gets
-no browser token: it answers sign-in required and never falls back to another person's row or the shared one. A client-credentials sign-in is one
-shared row per toolset, used by every caller, and so is any sign-in of the system person of an auth-disabled install (today's behaviour there).
-:class:`OAuthTarget` carries the toolset AND the person, and its ``key`` names the row (:func:`primer.toolset.oauth.store.token_key`, the bare
-toolset id for a shared row, ``None`` for a browser sign-in with nobody to act for). :class:`ToolsetOAuthService` (one per server process) is the
-only code that starts, finishes, uses or ends one:
-
-* **Browser sign-in** (``authorization_code``). :meth:`~ToolsetOAuthService.start_sign_in` discovers the authorization server
-  (:mod:`primer.toolset.oauth.protocol`), refuses one without PKCE S256, picks the client (the toolset's static client, else its earlier registration
-  when the issuer and redirect URI still match, else a new dynamic registration; the registration is per toolset, never per person, and only a caller
-  with FULL on the toolset may replace one that exists, review finding 1), stores a pending
-  sign-in naming the person (the PKCE verifier sealed, single use, ten minutes) and returns the authorize URL. The pending sign-in is bound to the
-  browser that started it: it keeps the digest of a nonce that browser holds as an HttpOnly cookie, and :meth:`~ToolsetOAuthService.complete_sign_in`
-  takes it back by its ``state`` only with that nonce, exchanges the code and writes the token row of the person the pending sign-in names. A callback
-  whose state is unknown, used, expired or another toolset's, or that comes from another browser, ends as ``invalid_state``; one the provider declined
-  as ``access_denied``; one for a toolset whose URL or OAuth settings changed since the start as ``settings_changed``; a refused or failed code exchange
-  as ``exchange_failed``. None of them writes a token.
-* **Client credentials**. :meth:`~ToolsetOAuthService.connect_client_credentials` exchanges the toolset's client id and secret at once, at the
-  configured token endpoint or the discovered one, into the shared row.
-* **Disconnect** ends one person's sign-in (the shared row for client credentials): their pending sign-ins, then a revocation of the refresh token
-  (else the access token) where the server advertises RFC 7009 revocation, best effort, and the token row whatever the answer. Other people's sign-ins
-  are left alone. :meth:`~ToolsetOAuthService.forget` removes everything stored for a toolset, every person's sign-in included (its deletion, a change of
-  its settings).
-* **Status** (:meth:`~ToolsetOAuthService.status`) says, for one person, ``connected``, ``needs_sign_in`` or ``error`` with the reason and expiry, or
-  ``not_applicable`` for a toolset without OAuth. It never carries a token.
-* **Using the token** (:meth:`~ToolsetOAuthService.access_token`, :meth:`~ToolsetOAuthService.refresh_after_401`). A token that expires within
-  :data:`REFRESH_SKEW`, or that the MCP server rejected, is refreshed under a LEASE on its own row: the process that wins a compare-and-set on the row's
-  version and lease exchanges the refresh token, and the others wait for its answer (reading the row every :data:`LEASE_POLL_S`, for at most
-  :data:`LEASE_WAIT_S`), so a rotating refresh token is spent once and every process ends with the new one. Lease, fence and the in-process lock are
-  per row, so two people refreshing the same toolset never wait on or write each other's row. Every write of the lease holder is fenced by the version
-  it leased and its own lease token, so a reconnect, a disconnect or the takeover of a dead lease is never overwritten. A refused refresh signs the row
-  out; a token endpoint that cannot be reached keeps the tokens and marks the state ``error``. The exchange runs to its end even when its caller is
-  cancelled, so a Stop never loses a refresh token the server already rotated. A process whose encryption key cannot open the stored sign-in fails its
-  own call (:data:`KEY_CHANGED`) with an ERROR line and changes nothing: the other processes keep the tokens (lead ruling on audit G4-10).
-
-The tokens are bound to the settings they were obtained for: :func:`config_fingerprint` hashes the URL and the OAuth settings, and a toolset whose
-settings no longer hash to the stored value has no usable sign-in, so a token is never sent to a URL it was not issued for.
-
-Nothing here logs a token, a code, a PKCE verifier, a ``state`` or a client secret: log lines name the toolset, HTTP statuses and RFC 6749 error codes.
+A browser sign-in belongs to ONE person and never falls back to another's or the shared row; client credentials are
+shared. Tokens are bound to :func:`config_fingerprint`; refreshes run under a lease with fenced writes. Never log a
+token, code, PKCE verifier, ``state`` or client secret (name the toolset, statuses and RFC 6749 codes).
 """
 
 from __future__ import annotations
@@ -114,7 +77,7 @@ HTTP_TIMEOUT_S = 10.0
 
 #: A token that expires within this is refreshed before it is used.
 REFRESH_SKEW = timedelta(seconds=60)
-#: The bound on one whole token call made under the refresh lease (the HTTP client's timeout applies to each phase of a call, not to the whole).
+#: Bounds one whole token call under the lease (the HTTP client's timeout applies per phase, not to the whole call).
 TOKEN_CALL_TIMEOUT_S = HTTP_TIMEOUT_S
 #: How long a refresh lease holds: three whole token calls, so a holder that is alive never loses its lease in the middle of one.
 LEASE_TTL = timedelta(seconds=30)
@@ -139,8 +102,9 @@ _R = TypeVar("_R")
 
 
 def _calls_for(target: OAuthTarget) -> AbstractContextManager[None]:
-    """The OAuth calls made for ``target``: its MCP host, and a token endpoint it configures, are reached directly; any other host the server
-    names passes the private-destination guard (:mod:`primer.toolset.oauth.egress`, audit G4-08)."""
+    """OAuth calls for ``target``: its MCP host and configured token endpoint are reached directly; any other host the
+    server names passes the private-destination guard (:mod:`primer.toolset.oauth.egress`).
+    """
     oauth = target.oauth
     return egress.calls_for(target.server_url, oauth.token_endpoint if oauth.grant == "client_credentials" else None)
 
@@ -156,9 +120,6 @@ def _for_its_target(method: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitab
     return run
 
 
-# ---- what a toolset says about its sign-in -------------------------------------------------------------------------------------------------------------------------------
-
-
 def _http_config(toolset: Toolset | None) -> HttpConfig | None:
     """The http config of an http or sse MCP toolset, else ``None``."""
     if toolset is None or toolset.provider != ToolsetProviderType.MCP:
@@ -171,13 +132,10 @@ def _http_config(toolset: Toolset | None) -> HttpConfig | None:
 
 @dataclass(frozen=True, repr=False)
 class OAuthTarget:
-    """What the service needs of a toolset that signs in with OAuth, for one person: its id, server URL, OAuth settings, extra headers, and which token
-    row is theirs.
+    """A toolset's OAuth sign-in for one person. ``headers`` holds plaintext values, so ``repr`` shows only the ids.
 
-    ``headers`` holds the toolset's header VALUES in plaintext (sent with the discovery probe), with any ``Authorization`` left out, so the ``repr`` shows
-    the toolset id and the user only. ``user_id`` is the person a browser sign-in belongs to (``None`` for a shared row). ``key`` is the token row's id:
-    the bare toolset id for client credentials and for the system person, :func:`~primer.toolset.oauth.store.token_key` for a person's browser sign-in,
-    and ``None`` for a browser sign-in with nobody to act for, which has no row and so no token.
+    ``key`` is the token row: the toolset id for client credentials and the system person, ``token_key`` for a person,
+    and ``None`` for a browser sign-in with nobody to act for (no row, no token).
     """
 
     toolset_id: str
@@ -214,8 +172,7 @@ class OAuthTarget:
 
 
 def config_fingerprint(target: OAuthTarget) -> str:
-    """The SHA-256 hex of what the tokens are obtained for: the URL, the grant, the scopes (sorted), the static client id, the resource, the token endpoint
-    and the client name. The client secret is not part of it: a new secret for the same client keeps the sign-in."""
+    """SHA-256 of what tokens are obtained for. The client secret is not part of it: a new secret keeps the sign-in."""
     oauth = target.oauth
     facts = {
         "url": target.server_url,
@@ -262,9 +219,6 @@ def _client_credentials_scopes(target: OAuthTarget, row: McpOAuthTokenSet) -> li
     return row.scope.split() if row.scope else []
 
 
-# ---- what the service answers --------------------------------------------------------------------------------------------------------------------------------------------
-
-
 class ToolsetAuthStatus(BaseModel):
     """A toolset's sign-in, as the API and the agents see it. Never holds a token or a secret."""
 
@@ -303,17 +257,14 @@ class SignInStart(BaseModel):
 
 
 class SignInError(Exception):
-    """A browser sign-in did not complete. ``code`` says why: ``invalid_state`` (unknown, used, expired or another toolset's state, or a browser that did
-    not start the sign-in), ``access_denied`` (declined at the provider), ``exchange_failed`` (the provider refused or could not exchange the code) or
-    ``settings_changed`` (the toolset was edited, removed or lost its OAuth settings during the sign-in). No token was written."""
+    """A browser sign-in did not complete; no token was written. ``code``: ``invalid_state`` (unknown, used, expired or
+    foreign state or browser), ``access_denied``, ``exchange_failed`` or ``settings_changed`` (the toolset changed).
+    """
 
     def __init__(self, code: SignInErrorCode, toolset_id: str) -> None:
         super().__init__(f"the sign-in of the MCP toolset {toolset_id} did not complete: {code}")
         self.code: SignInErrorCode = code
         self.toolset_id = toolset_id
-
-
-# ---- the service ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
 class ToolsetOAuthService:
@@ -331,12 +282,12 @@ class ToolsetOAuthService:
         auth_enabled: bool = True,
     ) -> None:
         self._sp = storage_provider
-        #: ``config.auth.enabled``: only an auth-disabled install hands the system person the shared browser row (review finding 2).
+        #: ``config.auth.enabled``: only an auth-disabled install hands the system person the shared browser row.
         self._auth_enabled = auth_enabled
         self._store = McpOAuthStore(storage_provider, secret_box)
         self._public_url = public_url.rstrip("/") if public_url else None
         self._owns_http = http is None
-        # The service's own client routes each request by its host (audit G4-08): one handed in (a test's) is used as it is.
+        # The service's own client routes each request by its host; one handed in (a test's) is used as it is.
         self._http = http if http is not None else egress.oauth_http_client(timeout=HTTP_TIMEOUT_S)
         self._clock = clock
         self._owner_id = owner_id or f"{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(3)}"
@@ -357,38 +308,25 @@ class ToolsetOAuthService:
         if self._owns_http:
             await self._http.aclose()
 
-    # ---- the redirect URI -----------------------------------------------------------------------------------------------------------------------------------------------
-
     def redirect_uri(self, toolset_id: str, *, request_base_url: str | None) -> str:
-        """``{public URL}/v1/toolsets/{toolset id}/oauth/callback``: the deployment's public URL when it is set, else the base URL of the request that
-        starts the sign-in. Raises :class:`~primer.model.except_.ConfigError` when neither is known."""
+        """The callback URL on the public URL, else the request base URL; ``ConfigError`` when neither is known."""
         base = self._public_url or (request_base_url or "").rstrip("/")
         if not base:
             raise ConfigError("the deployment's public URL is unknown, so no OAuth redirect URI can be built: set PRIMER_PUBLIC_URL")
         return f"{base}/v1/toolsets/{quote(toolset_id, safe='')}/oauth/callback"
 
-    # ---- browser sign-in ------------------------------------------------------------------------------------------------------------------------------------------------
-
     @_for_its_target
     async def start_sign_in(
         self, target: OAuthTarget, *, redirect_uri: str, started_by: str | None, browser_binding: str, may_reregister: bool = False,
     ) -> SignInStart:
-        """Start a browser sign-in of ``target``: the authorize URL to open, valid for :data:`PENDING_TTL`.
+        """Start a browser sign-in: the authorize URL, valid for :data:`PENDING_TTL`.
 
-        ``may_reregister`` says the caller may replace the toolset's client registration (FULL on the toolset, or an admin). A new registration
-        replaces the one every person's tokens name, so their next refresh fails and signs them out (review finding 1). Without it, a start that
-        would replace an existing registration raises :class:`~primer.model.except_.ConflictError` (naming the registered origin when the redirect
-        URI differs); the first registration of a toolset is anyone's. With ``PRIMER_PUBLIC_URL`` set the redirect URI is the deployment's, so only
-        a moved public URL re-registers for anyone; an unreadable registration or a changed issuer is refused all the same (GX-13).
-
-        ``browser_binding`` is a nonce only the browser that starts the sign-in holds (the route sets it as an HttpOnly cookie on the start answer);
-        the pending sign-in keeps its digest, and :meth:`complete_sign_in` takes it back only with the same nonce (audit G4-01). The ``state`` in the
-        authorize URL is therefore not enough to finish the sign-in: an authorize URL that leaks (a browser history, a shared link, a provider-side
-        log) and is completed in another browser, with another account at the provider, connects nothing.
-
-        Raises :class:`~primer.model.except_.BadRequestError` when the toolset uses client credentials, the authorization server cannot be discovered,
-        does not advertise PKCE S256, has no authorization endpoint, or (without a configured client) refuses a registration; and
-        :class:`~primer.model.except_.NetworkError` when it cannot be reached.
+        Without ``may_reregister`` (FULL or admin), replacing an existing client registration, which signs everyone out,
+        raises ``ConflictError``; the first one is anyone's. With ``PRIMER_PUBLIC_URL`` a moved URL re-registers for
+        anyone, but an unreadable registration or a changed issuer is still refused. ``browser_binding`` is a nonce only
+        this browser holds (a cookie): the ``state`` alone cannot finish the sign-in, so a leaked authorize URL connects
+        nothing. Raises ``BadRequestError`` (client credentials, undiscoverable, no PKCE S256, no endpoint, refused
+        registration) or ``NetworkError``.
         """
         if target.oauth.grant != "authorization_code":
             raise BadRequestError(f"the MCP toolset {target.toolset_id} signs in with client credentials, so it connects without a browser sign-in")
@@ -447,16 +385,12 @@ class ToolsetOAuthService:
         browser_binding: str | None,
         caller: Person | None = None,
     ) -> ToolsetAuthStatus:
-        """Finish the browser sign-in that the provider's redirect for ``toolset_id`` carries: exchange the code and store the tokens.
+        """Finish a browser sign-in: exchange the code and store the tokens for the person who started it.
 
-        ``toolset`` is the toolset as it is NOW (``None`` when it no longer exists). ``browser_binding`` is the nonce the callback's browser presents
-        (the cookie the start answer set): a missing one, or one the sign-in was not started with, is ``invalid_state`` and leaves the pending sign-in
-        to the browser that started it. Raises :class:`SignInError`; every failure leaves the stored tokens as they were, and once the binding matched
-        the state is spent whatever the outcome.
-
-        The tokens become the sign-in of the person who started it, and only when that person still exists, is enabled and a full user, and may
-        still use the toolset (access-control P5 Decision 5); ``caller`` is the person signed in on the callback's request, if any, and a callback
-        that arrives with ANOTHER person signed in connects nobody. Each refusal is ``invalid_state``.
+        ``toolset`` is as it is NOW (``None`` when gone). A missing or foreign ``browser_binding`` leaves the pending
+        sign-in to its browser; once it matched, the state is spent. The person must still be enabled, full and allowed
+        the toolset, and no other person may be signed in on the callback. Raises :class:`SignInError`; no failure
+        changes the stored tokens.
         """
         now = self._clock()
         pending = await self._store.take_pending(state, now=now, browser_binding=browser_binding) if state and browser_binding else None
@@ -528,9 +462,10 @@ class ToolsetOAuthService:
         return self._status_from(target, stored, now=now)
 
     async def _may_complete(self, pending: McpOAuthPendingSignIn, caller: Person | None) -> bool:
-        """Whether the callback of ``pending`` may write its person's row (Decision 5): the person still exists, is enabled and full, and may use
-        the toolset; and no other person is signed in on the callback's request. A pending sign-in that names nobody is the system person's, and
-        completes only while auth is disabled."""
+        """Whether the callback may write its person's row: that person still exists, is enabled and full and may
+        use the toolset, and no one else is signed in on the request. A sign-in naming nobody completes only
+        while auth is disabled.
+        """
         user_id = pending.user_id
         if caller is not None and caller.user_id is not None and caller.user_id != user_id:
             return False
@@ -538,13 +473,12 @@ class ToolsetOAuthService:
             return not self._auth_enabled
         return await user_may_use_toolset(self._sp, user_id, pending.toolset_id)
 
-    # ---- client credentials ---------------------------------------------------------------------------------------------------------------------------------------------
-
     @_for_its_target
     async def connect_client_credentials(self, target: OAuthTarget, *, connected_by: str | None) -> ToolsetAuthStatus:
-        """Connect a client-credentials toolset at once: exchange its client id and secret at its token endpoint (the configured one, else the
-        discovered one) and store the token. Raises :class:`~primer.model.except_.BadRequestError` when the token endpoint refuses the credentials
-        (nothing is stored), or for a toolset that does not use client credentials."""
+        """Exchange client id and secret at the configured or discovered token endpoint and store the
+        token; ``BadRequestError`` when the endpoint refuses (nothing stored) or the toolset does not
+        use client credentials.
+        """
         oauth = target.oauth
         static = oauth.static_client
         secret = _static_secret(target, static.client_id) if static is not None else None
@@ -590,14 +524,10 @@ class ToolsetOAuthService:
         logger.info("MCP toolset %s: connected with client credentials", target.toolset_id)
         return self._status_from(target, stored, now=now)
 
-    # ---- disconnect and forget ------------------------------------------------------------------------------------------------------------------------------------------
-
     async def disconnect(self, toolset: Toolset, person: Person) -> ToolsetAuthStatus:
-        """End ``person``'s sign-in of the toolset (the shared row for client credentials): drop their pending sign-ins, revoke it where the server
-        supports revocation (best effort), then delete their tokens whatever the answer. Other people's sign-ins are left alone.
-
-        The pending sign-ins go first (audit G4-06): a Reconnect left open on the provider's page would otherwise stay valid for its ten minutes, and
-        completing it after the Disconnect would connect the toolset again.
+        """End ``person``'s sign-in (the shared row for client credentials), leaving others alone: pending sign-ins
+        first, then a best-effort revocation and the tokens. Pending ones go first, or an open Reconnect would
+        connect the toolset again.
         """
         assert toolset.id is not None
         target = OAuthTarget.from_toolset(toolset, person)
@@ -618,8 +548,6 @@ class ToolsetOAuthService:
         """Remove everything stored for the toolset: every person's tokens and the shared ones, its registered client and its pending sign-ins."""
         await self._store.forget(toolset_id)
 
-    # ---- status ---------------------------------------------------------------------------------------------------------------------------------------------------------
-
     async def status(self, toolset: Toolset, person: Person, *, redirect_uri: str | None = None) -> ToolsetAuthStatus:
         """``person``'s sign-in status of the toolset, the shared one for client credentials (see :class:`ToolsetAuthStatus`). ``redirect_uri`` is
         shown for a browser sign-in."""
@@ -632,9 +560,10 @@ class ToolsetOAuthService:
         return self._status_from(target, await self._row(target), now=self._clock(), redirect_uri=redirect_uri)
 
     async def _row(self, target: OAuthTarget) -> McpOAuthTokenSet | None:
-        """The token row of ``target``'s person (the shared row for client credentials, and for the system person of an auth-disabled install);
-        ``None`` when there is none, when it names another pair, or when the target acts for nobody. With auth enabled the system person (a
-        system-owned trigger's fire, a session made while auth was off) acts for nobody on a browser sign-in (review finding 2)."""
+        """The person's token row (shared for client credentials and, auth disabled, for the system
+        person), or ``None``: no row, another pair's, or nobody to act for (with auth on, the system person
+        on a browser sign-in).
+        """
         if target.key is None or (self._auth_enabled and target.per_user and target.user_id is None):
             return None
         return await self._store.get_tokens(target.key, toolset_id=target.toolset_id, user_id=target.user_id)
@@ -661,15 +590,13 @@ class ToolsetOAuthService:
             return ToolsetAuthStatus(**base, state="needs_sign_in", reason=EXPIRED_NO_REFRESH)
         return ToolsetAuthStatus(**base, state="connected", expires_at=row.expires_at, scope=row.scope)
 
-    # ---- using the token ------------------------------------------------------------------------------------------------------------------------------------------------
-
     @_for_its_target
     async def access_token(self, target: OAuthTarget) -> str:
-        """The access token to send to ``target``'s MCP server, refreshed first when it expires within :data:`REFRESH_SKEW`.
+        """The access token for the MCP server, refreshed first when it expires within :data:`REFRESH_SKEW`.
 
-        Raises :class:`~primer.model.mcp_oauth.McpSignInRequiredError` when the toolset has no usable sign-in (never connected, its settings changed,
-        signed out) or this process's key cannot read it (:data:`KEY_CHANGED`, the row left as it is), and :class:`~primer.model.except_.ProviderError`
-        for a failure that may pass (the token endpoint cannot be reached, another process holds the lease for too long), which keeps the tokens.
+        Raises ``McpSignInRequiredError`` without a usable sign-in (or one this process's key cannot read; the
+        row is kept), and ``ProviderError`` for a failure that may pass (unreachable endpoint, lease held too
+        long), keeping the tokens.
         """
         row = self._require_usable(target, await self._row(target))
         access = self._readable_access(target, row)
@@ -685,9 +612,10 @@ class ToolsetOAuthService:
 
     @_for_its_target
     async def refresh_after_401(self, target: OAuthTarget, *, rejected: str, www_authenticate: str | None) -> str:
-        """A replacement for the access token ``rejected``, which the MCP server answered with 401: the stored token when another caller or process
-        already replaced it, else a forced refresh (whatever the stored expiry says). A browser sign-in without a refresh token is signed out with
-        :data:`TOKEN_REJECTED`. Raises like :meth:`access_token`."""
+        """A replacement for ``rejected`` (answered 401): the token another caller stored, else a forced refresh.
+
+        A browser sign-in without a refresh token is signed out (:data:`TOKEN_REJECTED`). Raises like :meth:`access_token`.
+        """
         row = self._require_usable(target, await self._row(target))
         access = self._readable_access(target, row)
         if row.state == "connected" and access and access != rejected:
@@ -700,14 +628,10 @@ class ToolsetOAuthService:
         return await self._refresh(target, observed=row, forced=True)
 
     async def sign_out_rejected(self, target: OAuthTarget, *, rejected: str) -> None:
-        """The MCP server rejected ``rejected`` as well: the token a 401 had just been answered with (the second 401 of one request, audit G4-11).
+        """A just-refreshed token was rejected too (the second 401 of one request): a browser sign-in is signed out.
 
-        A freshly refreshed token that the server will not take either means the sign-in no longer works for this server (another audience, a
-        consent withdrawn on the resource side), so a browser sign-in is signed out with :data:`TOKEN_REJECTED`: its status stops saying connected,
-        and the next call fails at once instead of spending another refresh token. A client-credentials sign-in can recover without a person (the
-        same rule as a refused refresh): its row is marked ``error`` with :data:`TOKEN_REJECTED` and only the access token is dropped, so the next
-        call makes a fresh exchange. The write is fenced on the version that holds ``rejected`` (and on its lease as read): a reconnect, or a newer
-        token another caller or process stored meanwhile, is left alone. A row this process cannot read is left alone too (:data:`KEY_CHANGED`).
+        Client credentials can recover, so only the access token is dropped and the row marked ``error``. Fenced on the
+        row as read, so a reconnect or a newer token is left alone, as is a row this process cannot read.
         """
         row = await self._row(target)
         if row is None or row.state != "connected" or row.config_fingerprint != config_fingerprint(target):
@@ -730,11 +654,11 @@ class ToolsetOAuthService:
             logger.warning("MCP toolset %s: %s The next call exchanges the client credentials again.", target.toolset_id, TOKEN_REJECTED)
 
     async def _refresh(self, target: OAuthTarget, *, observed: McpOAuthTokenSet, forced: bool) -> str:
-        """Refresh the token set ``observed`` was read from, or take the token another caller or process stored meanwhile.
+        """Refresh the token set ``observed`` came from, or take the token someone else stored meanwhile.
 
-        Under this process's lock of the row (one per person for a browser sign-in), until :data:`LEASE_WAIT_S` has passed: read the row; a connected, fresh token is returned (for a
-        FORCED refresh only a newer version than the observed one: the observed token was rejected, whatever its expiry says); a free or expired lease is
-        taken by compare-and-set on the version and the lease as read, and the winner exchanges; anyone else polls every :data:`LEASE_POLL_S`.
+        Under this process's row lock, until :data:`LEASE_WAIT_S`: return a connected fresh token (a forced
+        refresh only a newer version); else take a free or expired lease by compare-and-set and exchange; else
+        poll every :data:`LEASE_POLL_S`.
         """
         assert target.key is not None
         async with self._lock_for(target.key):
@@ -769,14 +693,12 @@ class ToolsetOAuthService:
         return await self._exchange_and_store(target, won, owner=owner, forced=forced)
 
     async def _exchange_and_store(self, target: OAuthTarget, won: McpOAuthTokenSet, *, owner: str, forced: bool) -> str:
-        """Holding the lease of ``won``: exchange its refresh token (or its client credentials) and store the answer.
+        """Holding ``won``'s lease, exchange and store. Every write is fenced on the leased version AND this lease's
+        token, so a reconnect, disconnect or takeover is never overwritten (then a newer connected token is the answer).
 
-        Every write is fenced by the version that was leased AND this lease's token, so a reconnect, a disconnect or a process that took over a dead lease
-        is never overwritten; a write that does not apply re-reads, and a newer connected token stored meanwhile is the answer. A success stores the new
-        access token, the new refresh token only when the answer carries one (else the old one is kept), and bumps the version. A refusal signs the
-        toolset out (``needs_sign_in``; ``error`` for client credentials, which can recover without a person) and raises
-        :class:`~primer.model.mcp_oauth.McpSignInRequiredError`. A token endpoint that cannot be reached, or does not answer within
-        :data:`TOKEN_CALL_TIMEOUT_S`, keeps the tokens, marks the state ``error`` and raises :class:`~primer.model.except_.ProviderError`.
+        An answer without a refresh token keeps the old one. A refusal signs out (``error`` for client
+        credentials) and raises ``McpSignInRequiredError``; an unreachable or slow endpoint keeps the tokens and
+        raises ``ProviderError``.
         """
         toolset_id, key = target.toolset_id, won.id
         fence = {"version": [raw_generation(won, "version")], "refresh_lease_owner": [owner]}
@@ -785,8 +707,8 @@ class ToolsetOAuthService:
                                            method=won.token_endpoint_auth_method)
             refresh_token = self._store.unseal(won.refresh_token_enc)
         except SecretBoxError:
-            # Lead ruling on audit G4-10: this process's key cannot open what another process sealed. Only this call fails; the shared tokens stay
-            # for the processes that can open them, and the lease this process took is given back untouched otherwise.
+            # This process's key cannot open what another sealed: fail only this call and hand the lease
+            # back, tokens kept for others.
             await self._store.patch_tokens(key, {"refresh_lease_until": None, "refresh_lease_owner": None}, where={"refresh_lease_owner": [owner]})
             self._key_differs(toolset_id)
             raise target.sign_in_required(KEY_CHANGED) from None
@@ -846,8 +768,9 @@ class ToolsetOAuthService:
         *,
         state: Literal["needs_sign_in", "error"],
     ) -> str:
-        """Drop the tokens of ``won`` with ``reason`` and raise :class:`~primer.model.mcp_oauth.McpSignInRequiredError`; when the row moved on
-        meanwhile, a newer connected token stored by someone else is the answer instead."""
+        """Drop ``won``'s tokens with ``reason`` and raise ``McpSignInRequiredError``, unless the row moved on: then
+        return the newer connected token.
+        """
         patch = {"access_token_enc": None, "refresh_token_enc": None, "state": state, "reason": reason, "version": won.version + 1,
                  "refresh_lease_until": None, "refresh_lease_owner": None}
         if await self._store.patch_tokens(won.id, patch, where=fence) is None:
@@ -859,8 +782,9 @@ class ToolsetOAuthService:
         raise target.sign_in_required(reason)
 
     async def _kept_after_outage(self, target: OAuthTarget, won: McpOAuthTokenSet, owner: str, detail: str) -> str:
-        """The token endpoint could not answer: keep the tokens, mark the state ``error``, release the lease and raise a temporary
-        :class:`~primer.model.except_.ProviderError`; when the row moved on meanwhile, a newer connected token is the answer instead."""
+        """The endpoint could not answer: keep the tokens, mark ``error``, release the lease and raise
+        ``ProviderError``, unless a newer connected token was stored meanwhile.
+        """
         reason = f"The authorization server could not be reached: {detail}"
         kept = await self._store.patch_tokens(
             won.id,
@@ -883,8 +807,9 @@ class ToolsetOAuthService:
 
     @staticmethod
     def _require_usable(target: OAuthTarget, row: McpOAuthTokenSet | None) -> McpOAuthTokenSet:
-        """``row`` when the toolset can use it; else :class:`~primer.model.mcp_oauth.McpSignInRequiredError`: no row, settings that no longer hash to
-        the row's fingerprint (the token is never sent to a URL it was not issued for), or a signed-out row."""
+        """``row`` when usable, else ``McpSignInRequiredError``: no row, changed settings (a token is never sent to a
+        URL it was not issued for) or signed out.
+        """
         if row is None:
             raise target.sign_in_required(NOT_CONNECTED)
         if row.config_fingerprint != config_fingerprint(target):
@@ -894,12 +819,8 @@ class ToolsetOAuthService:
         return row
 
     def _readable_access(self, target: OAuthTarget, row: McpOAuthTokenSet) -> str | None:
-        """The row's access token. One the current key cannot open fails THIS call with :data:`KEY_CHANGED` and leaves the row as it is.
-
-        Lead ruling on audit G4-10: the row is shared by every process, and a process whose key differs (a worker with another or no
-        ``PRIMER_ENCRYPTION_KEY``, a rolling deploy that introduces the key, the loser of a fresh database's session-secret race) used to wipe the
-        tokens for all of them on first use, and again after every reconnect. Now it fails alone and says so in an ERROR line; only an admin
-        Disconnect or Reconnect replaces the row.
+        """The row's access token. One the current key cannot open fails THIS call (:data:`KEY_CHANGED`) and keeps the
+        row, which every process shares; only an admin Disconnect or Reconnect replaces it.
         """
         try:
             return self._store.unseal(row.access_token_enc)
@@ -927,9 +848,9 @@ class ToolsetOAuthService:
             logger.warning("MCP toolset %s lost its sign-in: %s", target.toolset_id, reason)
 
     async def _shielded(self, work: Coroutine[Any, Any, str | None]) -> str | None:
-        """Run ``work`` (a lease and its exchange) to its end even when the caller is cancelled: an exchange the token endpoint already answered with a
-        rotated refresh token must be stored, or the next refresh would spend a dead token and sign the toolset out. The caller's cancellation still
-        propagates at once; the work's outcome is in the store."""
+        """Run a lease and exchange to its end even if the caller is cancelled: a rotated refresh token left unstored
+        would be spent dead next time and sign the toolset out. The cancellation still propagates at once.
+        """
         task = asyncio.create_task(work)
         self._inflight.add(task)
         task.add_done_callback(self._settled)
@@ -947,17 +868,15 @@ class ToolsetOAuthService:
             lock = self._locks[key] = asyncio.Lock()
         return lock
 
-    # ---- helpers --------------------------------------------------------------------------------------------------------------------------------------------------------
-
     async def _discover(self, target: OAuthTarget) -> Discovery:
         challenge = await protocol.probe_challenge(target.server_url, headers=target.headers, http=self._http)
         return await protocol.discover(target.server_url, www_authenticate=challenge, http=self._http, resource_uri=target.oauth.resource_uri)
 
     @staticmethod
     def _require_resource_on_the_server(target: OAuthTarget) -> None:
-        """Refuse a ``resource_uri`` that is not the MCP server's URL or a parent of it on its origin (audit G4-07, review L6 of #852): every write
-        refuses one (:func:`primer.toolset.toolset_checks.check_oauth_resource_uri`), and this keeps a row stored before that rule from starting a
-        sign-in."""
+        """Refuse a ``resource_uri`` that is not the MCP server URL or a parent on its origin; a row stored before the
+        write-time check must not start a sign-in.
+        """
         resource = target.oauth.resource_uri
         if resource is not None and (origin_of(resource)[0] != "url" or not protocol.is_resource_of(resource, target.server_url)):
             raise BadRequestError(
@@ -986,8 +905,9 @@ class ToolsetOAuthService:
     async def _sign_in_client(
         self, target: OAuthTarget, found: Discovery, *, redirect_uri: str, now: datetime, may_reregister: bool,
     ) -> tuple[ClientAuth, ClientSource]:
-        """The client a browser sign-in uses: the toolset's static client, else its registration when the issuer and redirect URI still match (and it
-        can be read), else a new dynamic registration, which replaces the old one (refused to a caller who may not, see :meth:`start_sign_in`)."""
+        """The browser client: the static one, else the registration (same issuer and redirect URI, readable), else a
+        new dynamic one that replaces it (refused to a caller who may not, see :meth:`start_sign_in`).
+        """
         metadata = found.metadata
         static = target.oauth.static_client
         if static is not None:
@@ -1000,8 +920,8 @@ class ToolsetOAuthService:
                 logger.warning("MCP toolset %s: its client registration cannot be read with the current encryption key; registering again", target.toolset_id)
             else:
                 return protocol.client_auth_for(metadata, registered.client_id, secret), "registered"
-        # With PRIMER_PUBLIC_URL the redirect is the deployment's, so a moved one is the operator's and re-registers; an unreadable client (a
-        # process with another key) or a changed issuer still needs someone who may sign everyone out (GX-13).
+        # A moved PRIMER_PUBLIC_URL is the operator's and re-registers; an unreadable client or a changed issuer needs
+        # someone who may sign everyone out.
         if registered is not None and not may_reregister and (self._public_url is None or registered.redirect_uri == redirect_uri):
             if registered.redirect_uri != redirect_uri:
                 parts = urlsplit(registered.redirect_uri)
@@ -1035,8 +955,9 @@ class ToolsetOAuthService:
         source: ClientSource,
         method: ClientAuthMethod | None,
     ) -> ClientAuth:
-        """How a stored sign-in's client authenticates now: a static client with the toolset's current secret, a registered one with the secret its
-        registration holds (raises :class:`~primer.common.secret_box.SecretBoxError` when that cannot be read)."""
+        """A stored sign-in's client auth now: the toolset's current static secret, or the registration's
+        (``SecretBoxError`` if unreadable).
+        """
         if source == "static":
             return _client_auth(client_id, _static_secret(target, client_id), method)
         registered = await self._store.get_client(toolset_id)
@@ -1044,8 +965,9 @@ class ToolsetOAuthService:
         return _client_auth(client_id, secret, method)
 
     async def _revoke(self, target: OAuthTarget, row: McpOAuthTokenSet) -> bool:
-        """Revoke the row's refresh token, else its access token, where the server advertised revocation. Best effort: ``False`` for anything but a
-        2xx, and when the tokens or the client secret cannot be read."""
+        """Revoke the refresh (else access) token where advertised; best effort, ``False`` unless 2xx or if
+        secrets are unreadable.
+        """
         if not row.revocation_endpoint:
             return False
         try:

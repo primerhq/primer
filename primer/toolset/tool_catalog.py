@@ -1,28 +1,7 @@
-"""One catalog of every tool an agent can call (pivot P1, task 5).
+"""One catalog of every tool an agent can call: the built-in toolsets, the session file tools and the client tool.
 
-The platform has three kinds of agent-callable tool and, until now, no single place that lists them:
-
-* the tools of the eleven built-in toolsets (``primer.api.registries.provider_registry.RESERVED_TOOLSET_IDS``), run by ``system__call_tool`` from a
-  ``(toolset_id, tool_name)`` pair;
-* the seven SESSION file tools (``workspace__ls``, ``read``, ``write``, ``edit``, ``glob``, ``grep``, ``exec``): one set per workspace session, never a
-  registry's, always on for an agent bound to a workspace;
-* the CLIENT tool (``client__open_file``): the console's per-turn grant.
-
-The last two are called DIRECTLY by their scoped id. ``call_tool`` resolves a toolset through the ``ProviderRegistry``, which has no ``workspace`` or
-``client`` provider (they exist per session and per turn), so it cannot reach them: :data:`DIRECT_CALL_TOOLSETS`. What a page or a tool says about "how to
-call this tool" follows from that split (:attr:`ToolEntry.via_call_tool`).
-
-:class:`ToolEntry` is a tool plus what a reader needs that its descriptor does not say: the role that may run it, whether it pauses the turn, whether it
-needs a workspace, and the approval gate that SHIPS on it. The shipped gate is :func:`default_gate`: a tool's LIVE gate is a row an operator edits, so a
-versioned page cannot state it and ``system__describe_tool`` asks the ``ApprovalResolver`` instead.
-
-Two kinds of reader build on it. :func:`collect_tool_entries` lists a set of providers in one go (meant for the built-in toolsets, which are in-process and
-never block, so it sets no clock of its own). :func:`find_tool_entry` and :func:`list_toolset_entries` look one tool or one toolset up through the
-registry, for a run in flight (``system__describe_tool``): a user-made toolset can sit behind an unreachable MCP server, so that listing is bounded, and an OAuth
-consent request is the caller's to handle, not an answer of "not found".
-
-Imports are light on purpose (``primer.toolset.crud`` is imported inside :func:`default_gate`): ``primer.toolset._system_crud`` builds ``describe_tool`` on
-this module, and ``crud`` imports ``_system_crud``.
+The session and client tools are called by scoped id, not through ``call_tool`` (:data:`DIRECT_CALL_TOOLSETS`). ``crud``
+is imported only inside :func:`default_gate`: ``_system_crud`` builds ``describe_tool`` on this module.
 """
 
 from __future__ import annotations
@@ -64,10 +43,8 @@ _SESSION_TOOL_CLASSES = (
 
 @dataclass(frozen=True)
 class ToolEntry:
-    """One agent-callable tool, with the facts a reader needs besides its descriptor.
-
-    ``tool`` is the descriptor as its provider lists it (``tool.id`` is the bare wire name, the ``tool_name`` of a ``call_tool``). ``default_gate`` is the approval
-    gate that ships on the tool (``"required"`` or ``"policy"``), or ``None``; see :func:`default_gate`.
+    """One agent-callable tool plus what its descriptor does not say; ``tool.id`` is the bare ``tool_name`` of a
+    ``call_tool``, ``default_gate`` the gate that SHIPS on it (:func:`default_gate`).
     """
 
     toolset_id: str
@@ -89,11 +66,8 @@ class ToolEntry:
 
 
 def session_tool_descriptors() -> list[Tool]:
-    """The seven session file tools as descriptors, sorted by id: bare ids, ``toolset_id="workspace"``, role user, workspace required.
-
-    Built through the same registry lookup the tool manager uses when a session starts (``resolve_description``: the registry doc when the tool
-    has one, else the tool class's description and examples), with the same Stop and preview declarations and the argument model's schema, so the
-    catalog and the model read one description.
+    """The seven session file tools, sorted by id, described through the lookup the tool manager uses
+    (``resolve_description``), so the catalog and the model read one description.
     """
     from primer.toolset.tool_docs import resolve_description
 
@@ -130,16 +104,10 @@ async def client_tool_descriptors() -> list[Tool]:
 
 
 def default_gate(toolset_id: str, tool_name: str) -> str | None:
-    """The approval gate that ships on a tool, as its approval type: ``"required"`` or ``"policy"`` (a Rego condition) for a default-gated tool, ``None`` for
-    every other.
+    """The gate that SHIPS on a tool (``"required"`` or ``"policy"``, a Rego condition), or ``None``.
 
-    ``ensure_crud_approval_policies`` (``primer/bootstrap/seed.py``) writes one policy per tool of ``DEFAULT_GATED_TOOLS``, the gate ``crud.shipped_gate`` names: an
-    unconditional one for the ``crud`` writes (the read ``list_python_tools`` ships ungated), the other doors to the same writes (``CRUD_TWINS``: the system tools that create, update and delete agents and graphs,
-    and the trigger toolset's create, update and delete), the tool approval policy writes; a Rego one for the system
-    toolset's ``create_toolset`` and ``update_toolset``, which gates a body that runs code on the server host (``admin_gates``). Nothing else is gated by default: every
-    shipped row is seeded ``enabled=False`` and parks a call only while an operator has it on.
-    An operator can enable or retune any of them, add others, and gate any tool, so this is what a fresh install stores and not what a running one enforces: the live
-    answer is the ``ApprovalResolver``'s (``system__describe_tool`` returns it).
+    Every shipped row is seeded disabled, and an operator can enable, retune or add gates: this is what a fresh install
+    stores, and the live answer is the ``ApprovalResolver``'s (``system__describe_tool``).
     """
     from primer.toolset.crud import shipped_gate
 
@@ -179,10 +147,10 @@ async def _client_entries() -> list[ToolEntry]:
 
 
 async def collect_tool_entries(toolset_providers: Mapping[str, ToolsetProvider]) -> list[ToolEntry]:
-    """Every tool of every provider in ``toolset_providers`` (keyed by toolset id), plus the session and client tools, sorted by scoped id.
+    """Every tool of every provider, plus the session and client tools, sorted by scoped id.
 
-    A provider whose ``list_tools`` raises is skipped whole (a half-listed toolset would document tools the next build drops) with one WARNING that names it: one broken
-    toolset must not hide the others.
+    A provider whose ``list_tools`` raises is skipped whole with a WARNING: a half listing would drop tools from the
+    next build, and one broken toolset must not hide the others.
     """
     entries: list[ToolEntry] = []
     for toolset_id, provider in toolset_providers.items():
@@ -200,15 +168,11 @@ async def collect_tool_entries(toolset_providers: Mapping[str, ToolsetProvider])
 async def list_toolset_entries(
     provider_registry: "ProviderRegistry", toolset_id: str, *, principal: str | None = None,
 ) -> list[ToolEntry]:
-    """Every tool of ONE toolset, for a run in flight.
+    """Every tool of ONE toolset, for a run in flight; other than session and client, listed under ``LIST_TIMEOUT_S``.
 
-    The session and client scopes answer from their static descriptors. Any other id is resolved through ``provider_registry`` and listed under the
-    ``LIST_TIMEOUT_S`` clock, as ``principal`` (the run's own, for a toolset that keeps per-user state such as an OAuth token cache; ``None`` is anonymous).
-
-    Raises :class:`NotFoundError` for an unknown toolset and for that only (the registry's answer; a "not found" from the listing itself is reported as a
-    :class:`ProviderError`), and :class:`ProviderError` for a toolset that does not list in time or fails with a bare exception. Any other :class:`PrimerError`
-    from the registry or the listing propagates as it is, and so does :class:`AuthRequiredError`: the consent URL it carries is for the person, so the caller
-    must not read it as "no such tool".
+    ``NotFoundError`` means an unknown toolset only; a listing that times out or fails is ``ProviderError``, and
+    ``AuthRequiredError`` propagates (its consent URL is for the person, so it is not "no such tool"). ``principal`` is
+    the run's own, for a toolset with per-user state.
     """
     if toolset_id == SESSION_TOOLSET_ID:
         return _session_entries()
@@ -231,10 +195,8 @@ async def list_toolset_entries(
 async def find_tool_entry(
     provider_registry: "ProviderRegistry", toolset_id: str, tool_name: str, *, principal: str | None = None,
 ) -> ToolEntry | None:
-    """The entry of tool ``tool_name`` in toolset ``toolset_id``, or ``None`` when there is none.
-
-    ``None`` covers an unknown toolset, an unknown tool, and a toolset that cannot be listed (the last logged at WARNING). :class:`AuthRequiredError` is not
-    folded into that: it propagates (see :func:`list_toolset_entries`). The session and client scopes are found without a registry.
+    """The entry of ``tool_name`` in ``toolset_id``, or ``None`` (unknown, or a listing that fails, logged);
+    ``AuthRequiredError`` propagates.
     """
     try:
         entries = await list_toolset_entries(provider_registry, toolset_id, principal=principal)
@@ -249,11 +211,7 @@ async def find_tool_entry(
 
 
 def _first_sentence(text: str) -> str:
-    """The first sentence of a tool's description (the ``search_tools`` summary).
-
-    A rendered description opens with the purpose, which is one sentence: the cut is the first period followed by a space or a line break (purpose and
-    when are joined with a blank line, not a space).
-    """
+    """The first sentence of a rendered description: up to the first period followed by a space or a line break."""
     text = (text or "").strip()
     for i, char in enumerate(text):
         if char == "." and i + 1 < len(text) and text[i + 1] in " \n":
@@ -267,11 +225,8 @@ def _query_words(query: str) -> list[str]:
 
 
 def _score_entry(entry: ToolEntry, words: list[str]) -> int:
-    """One entry's score for the query words (zero means the entry is dropped).
-
-    A word found in the full call name ``<toolset>__<tool>`` split on ``_`` scores 3, a word found among the description's words scores 1; a word longer
-    than three letters is also tried with one trailing ``s`` removed, so ``agents`` finds a ``create_agent`` part. A word scores at most once per field,
-    whatever how many of its forms match.
+    """One entry's score for the query words (zero drops it): a word in the call name's ``_`` parts scores 3, in the
+    description 1, once per field; a word over three letters is also tried without its trailing ``s``.
     """
     name_parts = frozenset(part for part in entry.scoped_id.lower().split("_") if part)
     description_words = frozenset(_query_words(entry.tool.description or ""))
@@ -291,12 +246,10 @@ async def search_tool_entries(
     provider_registry: "ProviderRegistry",
     query: str,
 ) -> list[ToolEntry]:
-    """The catalogue entries the query scores above zero, best score first (``system__search_tools``).
+    """The entries scoring above zero for the query, best first, ties by call name (``system__search_tools``).
 
-    The query words (see :func:`_query_words`) are matched against each entry's full call name ``<toolset>__<tool>`` split on ``_`` (weight 3) and its
-    description (weight 1); the sum over the query words is the entry's score, entries that score zero are dropped, and ties sort by the scoped call
-    name. The catalogue is the one the wiki's reference pages document: the providers of every built-in toolset the install keeps on (the boot's own
-    ``builtin_toolset_providers`` seam, as the wiki build resolves it) plus the session and client scopes.
+    The catalogue is the built-in toolsets the install keeps on plus the session and client
+    scopes, as the wiki documents.
     """
     from primer.bootstrap.seed import builtin_toolset_providers
 
@@ -313,10 +266,8 @@ async def search_tool_entries(
 
 
 def search_tool_document(entry: ToolEntry) -> dict[str, Any]:
-    """One ``search_tools`` result row (the keys are a contract, as for ``describe_tool``).
-
-    ``tool`` is the scoped call name and ``summary`` the first sentence of the tool's description. Every tool is listed, whatever the caller's role:
-    ``required_role`` says the role it needs, and ``call_tool`` refuses one above the run's role.
+    """One ``search_tools`` result row; the keys are a contract. Every tool is listed whatever the caller's role:
+    ``call_tool`` refuses one above the run's role.
     """
     return {
         "tool": entry.scoped_id,

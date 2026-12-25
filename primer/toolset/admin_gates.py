@@ -1,37 +1,8 @@
-"""The default approval gates on the admin-tier platform writes (ticket 01a16a29, the admin half of audit G6-1).
+"""Shipped approval gates, seeded disabled, on admin-tier writes: policy, toolset, internal collections, diagnostics.
 
-#851 gates every door to the agent, graph and trigger writes (:mod:`primer.toolset.crud`: the crud tools and ``CRUD_TWINS``). A gate binds
-whatever the run's role, but the writes below had none, so a run at an admin's rank (the seeded primer's main session usually runs at its
-creator's) walked around the approval system:
-
-* :data:`POLICY_WRITES`: create, update and delete of a tool approval policy (the system toolset is the only one with them). A model could delete
-  or relax the very gate that protects a write, then make the write.
-* :data:`HOST_CODE_TOOLSET_WRITES`: the system toolset's ``create_toolset`` and ``update_toolset``, gated when the BODY is a python toolset (its
-  source runs on the server host) or a stdio MCP toolset (it launches a command there): the twin of ``crud::create_python_toolset``, which is gated.
-
-:data:`ADMIN_GATES` maps each to the gate a fresh install ships: ``required``, except the two toolset writes, whose gate is the Rego policy
-:data:`HOST_CODE_TOOLSET_POLICY`. The shipped rows are seeded ``enabled=False`` (no tool is approval-gated by default; an operator enables
-the row when they want the gate, on the Approvals page or with ``system__update_tool_approval_policy``, and gets the tuned gate). Each is decided by an admin only (``approvers`` = ``primer.session.approvers.ADMIN_ONLY_SPEC``, through
-``crud.shipped_approvers``): a person who may not make the write, or a chat-platform user primer cannot identify, cannot approve it. ``bootstrap/seed.py`` seeds them with the crud gates (``crud.DEFAULT_GATED_TOOLS`` lists every default gate).
-The internal-collections writes are generated route tools: the generated half of the seed carries them at app build. Like every policy they gate
-model-initiated calls: the tool manager, ``system__call_tool`` and the MCP endpoint, which has no
-park and refuses a gated call - the wire carries the fixed ``tool_unavailable`` error, and the ``approval_required`` refusal reason is the audit and event
-detail, never on the wire. A person acting over REST is not gated.
-
-The toolset gate: a Rego policy that is an allowlist
------------------------------------------------------
-The gate reads the body of the call, and lets it through only when ``arguments.entity`` is EXACTLY an http or sse MCP toolset
-(``provider == "mcp"`` and ``config.transport`` ``"http"`` or ``"sse"``) or an internal one (``provider == "internal"``). Everything else parks:
-python, stdio, and any body the policy does not recognise (a provider or transport in another case or missing, a body that is not an object, a
-provider type added later). The handler parses the same body with ``Toolset.model_validate``, which takes the enum values exactly and has no
-aliases, so a body the gate lets through is one the handler either refuses or stores as a toolset that runs nothing on the host: no spelling of
-python or stdio passes (``tests/toolset/test_admin_run_gates.py`` pins it on a corpus of spellings). The condition reads only the body, never the
-stored row: an update that turns an http toolset into a stdio or python one parks, and one that turns a stdio toolset into an http one does not
-(it starts nothing). The key is the system toolset's, under every spelling of its id (``ApprovalResolver.find`` reads ``_system`` as ``system``).
-
-A Rego row, not a check in the gate: the condition stays visible and editable where the operator manages every other gate (to gate every
-toolset write, replace it with a ``required`` policy), and the three gate sites run it unchanged. If the Rego engine cannot run, the gate fails
-closed and every toolset write parks.
+A gate an admin-run model can delete is no gate. The two toolset writes are gated by a Rego allowlist over the call body
+(:data:`HOST_CODE_TOOLSET_POLICY`) that fails closed. Gates bind model-initiated calls (the MCP endpoint refuses a gated
+call, it cannot park), not a person over REST, and only an admin may approve.
 """
 
 from __future__ import annotations
@@ -48,7 +19,7 @@ if TYPE_CHECKING:
     from primer.toolset.internal import ToolHandler
 
 
-# The toolsets' ids, spelled out: this module is imported by the toolsets it names (the completeness test pins them against the live builds).
+# Toolset ids spelled out: the toolsets named here import this module (a test pins them against the live builds).
 _SYSTEM = "system"
 _INTERNAL_COLLECTIONS = "internal_collections"
 _DIAGNOSTICS = "diagnostics"
@@ -66,20 +37,15 @@ HOST_CODE_TOOLSET_WRITES: tuple[tuple[str, str], ...] = (
     (_SYSTEM, "update_toolset"),
 )
 
-#: The internal-collections subsystem writes (Tools Universal M4, carried as generated route tools): the config write, the deactivation
-#: and the bootstrap. Each vectorises or rewrites the platform's own document corpus - platform administration a run at an admin's rank must not make ungated.
-#: They are generated mutators (the generated half of ``crud.DEFAULT_GATED_TOOLS`` joins the seed at app build).
+#: Internal-collections writes (generated route tools): each rewrites the platform's own corpus.
 INTERNAL_COLLECTIONS_WRITES: tuple[tuple[str, str], ...] = (
     (_INTERNAL_COLLECTIONS, "put_config"),
     (_INTERNAL_COLLECTIONS, "delete_config"),
     (_INTERNAL_COLLECTIONS, "bootstrap"),
 )
 
-#: The self-repair diagnostics writes (spec 5.8): they change the installed code,
-#: restart the process, open remote code, or rewrite the stored remote choice -
-#: platform self-modification a run at an admin's rank must not make ungated.
-#: ``copy_installation`` is a write (it writes into a workspace through the
-#: workspace registry's file API), so it is gated with the rest.
+#: Self-repair diagnostics writes: they change installed code, restart, open remote code or rewrite the remote choice
+#: (``copy_installation`` writes into a workspace).
 DIAGNOSTICS_WRITES: tuple[tuple[str, str], ...] = (
     (_DIAGNOSTICS, "apply_patch"),
     (_DIAGNOSTICS, "revert_patch"),
@@ -90,7 +56,8 @@ DIAGNOSTICS_WRITES: tuple[tuple[str, str], ...] = (
     (_DIAGNOSTICS, "copy_installation"),
 )
 
-#: The shipped gate on ``system::create_toolset`` and ``system::update_toolset`` (see the module docstring).
+#: The shipped gate on the two toolset writes. It reads only the call body, never the stored row: an allowlist, so any
+#: other spelling or shape of provider or transport parks (a test pins it on a corpus of spellings).
 HOST_CODE_TOOLSET_POLICY = """package primer.tool_approval
 
 # Shipped on system::create_toolset and system::update_toolset (ticket 01a16a29). A python toolset runs its source on the server
@@ -122,10 +89,9 @@ ADMIN_GATES: Mapping[tuple[str, str], RequiredApprovalConfig | PolicyApprovalCon
 })
 
 
-# What the approval card of each may show (design note 01a11cd3-66b0): what is created, changed or removed, and the code a person approves (review
-# of #860, R860-4 and R860-5): a policy's Rego source (code, rarely a secret) and a stdio toolset's command. Withheld, as on the crud cards: the free
-# text that can hold a pasted secret (a judge prompt, a stdio env, a toolset's URL and headers) and a python source, whose card draws its fingerprint
-# instead. "Show all" on the card still returns the whole call to whoever may decide it.
+# What each card may show: what is created, changed or removed, and the code approved (a policy's Rego, a stdio
+# command). Withheld: free text that can hold a pasted secret (judge prompt, stdio env, URL, headers) and python source
+# (its fingerprint is drawn instead). "Show all" still returns the whole call to whoever may decide it.
 _POLICY_PREVIEW = (
     "entity.id", "entity.toolset_id", "entity.tool_name", "entity.enabled", "entity.approval.type", "entity.approval.policy", "entity.timeout_seconds",
     "entity.approvers",
@@ -142,11 +108,8 @@ PREVIEW_ARGS: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
     (_SYSTEM, "update_toolset"): ("id", *_TOOLSET_PREVIEW),
 })
 
-# What each card draws FIRST (``Tool.preview_lead``), before its one-line preview cuts a long entity, and never cut itself: what the person
-# decides on. A policy write leads with whether the gate is on, its type and its Rego (and, on an update, whether each changes the stored policy:
-# a call that disables or neutralises a gate never reads like a no-op; review of #860, R2-1); a toolset write with its stdio command and the
-# fingerprint of its python source, which the allowlist withholds (``sha256 <12 hex>, <N> lines``, computed when the call parks).
-# Every text, list or object value carries its fingerprint.
+# What each card draws FIRST and never cuts: a policy's enabled flag, type and Rego (and whether an update changes them,
+# so disabling a gate never reads like a no-op); a toolset's stdio command and python source fingerprint.
 _POLICY_LEAD = ("entity.enabled", "entity.approval.type", "entity.approval.policy")
 _TOOLSET_LEAD = ("entity.config.config.command", "entity.config.source")
 PREVIEW_LEAD: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
@@ -158,8 +121,9 @@ PREVIEW_LEAD: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
 
 
 def apply_admin_gate_previews(toolset_id: str, registry: "dict[str, tuple[Tool, ToolHandler]]") -> None:
-    """Give each admin-gated tool of ``toolset_id`` in ``registry`` the approval card :data:`PREVIEW_ARGS` and :data:`PREVIEW_LEAD` declare,
-    checked against its schema."""
+    """Set each admin-gated tool's approval card (:data:`PREVIEW_ARGS`, :data:`PREVIEW_LEAD`),
+    checked against its schema.
+    """
     for (owner, bare), paths in PREVIEW_ARGS.items():
         if owner != toolset_id or bare not in registry:
             continue

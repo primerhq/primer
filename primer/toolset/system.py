@@ -1,91 +1,7 @@
-"""Built-in ``system`` toolset — exposes the full REST surface as agent tools.
+"""Built-in ``system`` toolset: the whole REST surface as agent tools.
 
-The system toolset is **immutable** (its provider instance is constructed
-once at app startup and lives for the process lifetime) and **reserved**
-(its toolset id ``system`` short-circuits the normal ``Toolset`` row
-lookup in :class:`primer.api.registries.ProviderRegistry`). It dogfoods
-the entire primer REST API to agents so they can self-administer the
-configuration that drives them.
-
-Tool catalog
-------------
-
-Per-entity CRUD set (15 entities × 6 tools = 90 tools) for:
-    llm_provider, model_profile, embedding_provider,
-    cross_encoder_provider, toolset, agent, graph, collection,
-    document, graph_thread, semantic_search_provider,
-    artifact_storage_provider, tool_approval_policy,
-    channel_provider, channel
-
-Plus entity-specific operations, grouped here by purpose rather than as
-an exhaustive count (some tools depend on optional build dependencies):
-* ``fetch_llm_provider_models``, ``fetch_embedding_provider_models``,
-  ``fetch_cross_encoder_provider_models`` — live model lists.
-* ``check_huggingface_models`` - look Hugging Face Hub models up with a token
-  before a Hugging Face embedding or cross-encoder provider is registered
-  (stores nothing; :mod:`primer.common.hf_hub`).
-* ``test_embedding_provider``, ``test_cross_encoder_provider`` - test a draft
-  provider before it is created (the models an openai or gemini server lists,
-  or the Hub check of a Hugging Face one); they store nothing.
-* ``list_toolset_tools`` — enumerate the tools a toolset exposes.
-* ``call_tool`` — meta-dispatch: invoke any tool from any toolset.
-* ``describe_tool`` - one tool's schema, role, live approval gate and a call example.
-* ``search_tools`` - rank the whole tool catalogue for a few query words (the discovery first step).
-* Collection extras — ``list_collection_documents``,
-  ``find_collection_documents_by_meta``, ``search_collection``,
-  ``refresh_collection``.
-* Document extras - ``get_document_content``, ``put_document``,
-  ``list_documents``, ``move_document`` (all path-addressed; bodies live
-  in the content store).
-* ``get_/set_web_search_active_config``, ``get_/set_web_fetch_active_config`` -
-  the deployment's web search and web fetch choice.
-* Provider probes, artifact-store operations, entity-access tools, memory
-  tools, canvas settings, model-profile choices, wiki read/search, reply and
-  channel bindings, agent delegation and binding switches, and the yielding
-  ``ask_user`` / ``wait_for_event`` tools.
-* Workspace-backed document-content and prime-instruction reset tools when a
-  workspace registry is supplied.
-
-``search_collection`` runs real semantic search over
-a collection's indexed document contents (same embedder + vector-store
-path the console / ``POST /v1/collections/{id}/search`` route uses).
-``refresh_collection`` is stubbed with ``is_error=True`` until the
-SearchService ingestion pipeline lands.
-
-Cascade invalidation
---------------------
-
-Mutations on rows backed by a cached adapter (LLMProvider,
-EmbeddingProvider, CrossEncoderProvider, Toolset, VectorStoreConfig)
-invoke the matching ``invalidate_*`` on the registry so the next
-read/call rebuilds the adapter from the new row.
-
-Module layout
--------------
-
-This module is a thin facade over the decomposed implementation:
-
-* :mod:`primer.toolset._system_common` - shared error wrappers,
-  argument models, and the page/order-by parsers.
-* :mod:`primer.toolset._system_crud` - the generic CRUD-tool factory
-  (``_crud_tools_for``), its example-body hint table, and the
-  entity-specific extra builders (fetch_models, toolset list/call_tool,
-  collection, document).
-* :mod:`primer.toolset._system_tools` - the hand-written ``ask_user``
-  tool (model, resume hook, handler).
-* :mod:`primer.toolset._system_web` - the four web search / web fetch
-  active-config tools (they run the PUT routes' check and write).
-* :mod:`primer.toolset._system_egress` - the two egress allowlist tools
-  (the set runs the PUT route's check and write).
-* :mod:`primer.toolset._system_probes` - the tools that probe a provider
-  before it is registered and store nothing (the Hugging Face Hub check and
-  the draft tests of embedding and cross-encoder providers).
-
-``build_system_toolset`` (below) wires those into one provider and adds
-the bespoke tools that close over its per-build dependencies
-(reply-binding, channel-binding, invoke_agent, switch_to_agent,
-ask_user). Everything historically imported as
-``from primer.toolset.system import X`` is re-exported here unchanged.
+Immutable, and its reserved id ``system`` skips the ``Toolset`` row lookup in ``ProviderRegistry``.
+``build_system_toolset`` wires the ``_system_*`` modules; what was once imported from here is still re-exported.
 """
 
 from __future__ import annotations
@@ -302,11 +218,6 @@ if TYPE_CHECKING:
     from primer.toolset.oauth.service import ToolsetOAuthService
 
 
-# ===========================================================================
-# reset_prime_instructions
-# ===========================================================================
-
-
 class _ResetPrimeInstructionsArgs(BaseModel):
     """No arguments: the file is always ``agents.md`` in the default workspace and the text is always the shipped one."""
 
@@ -325,9 +236,8 @@ def _make_reset_prime_instructions_handler(
             _ResetPrimeInstructionsArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
-        # The tool writes into prime, so the caller's person must hold full on the default workspace (prime) (access-control P2 T6: a
-        # session's reach no longer decides this, and a no-calling-session call is checked as the token's user). Refused before
-        # anything is resolved or written.
+        # The tool writes into prime, so the caller's person needs full on the default workspace, checked before
+        # anything is resolved or written (a call with no session is checked as the token's user).
         from primer.bootstrap.prime import resolve_default_workspace_id
 
         prime_id = await resolve_default_workspace_id(storage_provider)
@@ -355,11 +265,6 @@ def _make_reset_prime_instructions_handler(
     return _handler
 
 
-# ===========================================================================
-# Build the toolset
-# ===========================================================================
-
-
 def build_system_toolset(
     *,
     storage_provider: "StorageProvider",
@@ -376,29 +281,13 @@ def build_system_toolset(
     secret_provider: "SecretProvider | None" = None,
     secret_box: "SecretBox | None" = None,
 ) -> InternalToolsetProvider:
-    """Construct the immutable ``_system`` toolset.
+    """Construct the immutable ``_system`` toolset; mutations drop the registries' cached
+    adapters as the REST routers do.
 
-    Wires every CRUD set, entity-specific extras, and meta tools into
-    a single :class:`InternalToolsetProvider`. Mutation cascades are
-    threaded into the provider/vector-store registries so the system
-    toolset stays consistent with the REST routers.
-
-    ``approval_resolver`` is the app-level :class:`ApprovalResolver` when
-    the caller has one (the API lifespan does); the meta-dispatch gate
-    shares its cache so an operator ``/invalidate`` takes effect here
-    too. ``None`` builds a private resolver (standalone/test builders).
-
-    ``artifact_storage_registry`` is the process's :class:`ArtifactStorageRegistry`. An update or a delete of an artifact-storage provider calls
-    its ``invalidate``, which publishes on the invalidation bus the lifespan bound it to, so the cached store is dropped in every process (a tool runs
-    in whichever process executes the session). ``None`` (standalone/test builders) leaves the cache alone.
-
-    ``web_registries`` lazily returns the process's ``(web search, web fetch)`` provider registries. The lifespan constructs them after this
-    toolset, and the secret-write hooks run at tool-call time, so a getter is the shape: it is evaluated only when a secret write drops caches.
-    ``None`` (standalone/test builders) drops nothing for the web kinds.
-
-    ``mcp_oauth`` is the process-wide shared sign-in service. An accepted URL or OAuth settings change through ``update_toolset``, and every
-    ``delete_toolset``, forget that toolset's sign-in, matching the REST update and delete paths. ``None`` leaves standalone builders without OAuth
-    state.
+    ``approval_resolver`` is the app's own, so ``/invalidate`` reaches the meta-dispatch gate (``None`` builds a private
+    one). ``artifact_storage_registry.invalidate`` publishes on the invalidation bus, so every process drops the cached
+    store. ``web_registries`` is a getter (those registries are built after this toolset); ``mcp_oauth`` forgets a
+    toolset's sign-in on a URL or OAuth change and on delete. ``None`` (standalone builders) leaves that part alone.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {}
 
@@ -416,9 +305,8 @@ def build_system_toolset(
         await provider_registry.invalidate_toolset(eid)
 
     async def _toolset_pre_delete(existing: Toolset) -> Any:
-        # The shared OAuth sign-in (its tokens, its registered client and its pending sign-ins) is forgotten BEFORE the row goes (audit G4-02;
-        # review L3 of #852), so a toolset created again under this id is never connected on the sign-in of the one deleted here. A forget that
-        # fails is reported and leaves the toolset in place, rather than a deleted toolset whose tokens outlive it.
+        # The shared OAuth sign-in is forgotten BEFORE the row goes, so a toolset recreated under this id is never
+        # signed in on it. A forget that fails is reported and the toolset stays.
         if mcp_oauth is None or not existing.id:
             return None
         try:
@@ -451,16 +339,15 @@ def build_system_toolset(
             await channel_registry.changed(InvalidationTopic.CHANNEL_PROVIDER, eid)
 
     async def _inv_policy(_eid: str) -> None:
-        # The gate's cached verdicts are stale in every process once a policy row changes (GS-28); ``approval_resolver`` is set below.
+        # A policy change stales the gate's cached verdicts in every process; ``approval_resolver`` is set below.
         await approval_resolver.invalidate_everywhere()
 
     async def _inv_mp(eid: str) -> None:
-        # The ModelProfile REST router drops the profile's cached AggregatedLLM on every update and delete (a no-op when
-        # it was never cached), so the next resolve rebuilds it from the row's current members and routing policy.
+        # The profile's cached AggregatedLLM is dropped (a no-op if never cached), so the next
+        # resolve reads the new members.
         await provider_registry.invalidate_aggregated_llm(eid)
 
-    # ---- Guards the REST routers carry (task 01a111d1, D5 phase 1) ------
-    # Imported here, not at module level: the registries import toolsets, so a module-level import would be a cycle.
+    # Guards the REST routers carry. Imported here: the registries import toolsets, so a module-level import is a cycle.
     from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
     from primer.api.registries.provider_registry import (
         RESERVED_CROSS_ENCODER_IDS,
@@ -498,7 +385,7 @@ def build_system_toolset(
         ),
         "semantic_search_provider": CrudGuards(
             kind="semantic_search_provider", reserved_create_ids=RESERVED_SSP_IDS, reserved_delete_ids=RESERVED_SSP_IDS,
-            validate=ssp_save_violation,        # the HNSW settings pgvector refuses (GI-22)
+            validate=ssp_save_violation,        # the HNSW settings pgvector refuses
         ),
         "artifact_storage_provider": CrudGuards(
             kind="artifact_storage_provider", reserved_delete_ids=frozenset({DEFAULT_ARTIFACT_PROVIDER_ID}),
@@ -508,9 +395,7 @@ def build_system_toolset(
         ),
     }
 
-    # ---- Pre-write validators the REST routers run (task 01a111d1, D5 phase 2b) ----
-    # The checks are shared functions over (entity, storage_provider); the router hooks call the same ones. They run after the guards
-    # and before the write, and a refusal is a typed tool error.
+    # Pre-write checks shared with the REST routers: after the guards, before the write, refused as a typed tool error.
     async def _tool_schema_of(toolset_id: str, tool_name: str):
         return await find_tool_schema(provider_registry, toolset_id, tool_name)
 
@@ -536,19 +421,16 @@ def build_system_toolset(
         check_toolset_on_create(entity)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)  # a name that resolves internal, below admin (the REST route does the same)
-            # A credential field (an MCP header, a stdio env value, an OAuth client secret) may only
-            # name a secret the saver can use (spec 5.2); the REST create door runs the same check.
+            # A credential field may only name a secret the saver can use (the REST create door checks the same).
             await check_secret_references(entity, person=person, provider=secret_provider)
-            # A reference entering the row records the saver as its accountable person (spec 5.4).
+            # A reference entering the row records the saver as accountable.
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _toolset_pre_update(entity: Toolset, existing: Toolset, *, person: Any = None) -> None:
         check_toolset_on_update(entity, existing)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)
-            # The handler restored the served masks before this ran (the REST twin does the same), so
-            # the check judges the value that will be stored (spec 5.2); the referrer stamp (spec 5.4)
-            # diffs that restored value against the stored row the same way.
+            # The served masks are already restored, so this and the referrer stamp judge the value that will be stored.
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
         if mcp_oauth is not None and oauth_settings_changed(entity, existing):
@@ -565,10 +447,8 @@ def build_system_toolset(
 
     async def _channel_pre_create(entity: Channel, *, person: Any = None) -> None:
         await check_channel_on_create(entity, storage_provider=storage_provider, person=person)
-        # The spec 2 door the Channel row stands on too: a credential field may only name a secret the
-        # saver can use. The row carries no SecretStr field today (the credentials live on the
-        # ChannelProvider row), so this walks nothing - checked regardless, as the REST door is -
-        # and the referrer stamp (spec 5.4) walks the same no-op.
+        # Checked as the REST door does, though the row has no SecretStr field today (credentials are
+        # on the ChannelProvider).
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
@@ -593,11 +473,8 @@ def build_system_toolset(
         prepare_secret_write(entity, existing, box=secret_box)
         await check_secret_name(entity, storage_provider=storage_provider, ignore_id=entity.id)
 
-    # Spec 5.7: a secret write drops the cached build of every row that references it (the same
-    # registries the REST router drops). The pre-write checks capture the name(s) the write stores or
-    # loses (a rename keeps both; on a delete the row is gone before the post-write hook runs), and
-    # the post-write hooks run the drop through the shared invalidation, the tool surface's twin of
-    # the router's.
+    # A secret write drops the cached build of every row that names it. The pre-write checks record the names (a rename
+    # keeps both; on delete the row is gone before the post-write hook runs) for the post-write hooks, as REST does.
     _pending_secret_names: dict[str, set[str]] = {}
 
     async def _secret_pre_update_capturing(entity: Secret, existing: Secret) -> None:
@@ -644,10 +521,9 @@ def build_system_toolset(
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _channel_provider_pre_update(entity: ChannelProvider, existing: ChannelProvider, *, person: Any = None) -> None:
-        # The update handler has already restored the served masks (preserve_masked_secrets); this judges the restored value (audit G2-01).
+        # The update handler has already restored the served masks, so this judges the restored value.
         check_channel_provider_secrets(entity)
-        # On the restored value (spec 5.2): a token field may only name a secret the saver can use,
-        # and the referrer stamp (spec 5.4) diffs it against the stored row.
+        # Judged on the restored value; the referrer stamp diffs it against the stored row.
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
@@ -661,8 +537,8 @@ def build_system_toolset(
         check_wiki_layout_reserved(entity)
         check_collection_next_fire(entity)
         await check_collection_search_use(entity, storage_provider=storage_provider, person=person)
-        # The platform arms the schedule pointer from the source, as the REST create door does,
-        # and drops a client-set source state (fix round 1, M1): the state is platform-managed.
+        # The platform arms the schedule pointer from the source and drops a client-set source state,
+        # as the REST create does.
         arm_collection_next_fire(entity)
         strip_source_state(entity)
 
@@ -672,10 +548,9 @@ def build_system_toolset(
         check_collection_system_flag(entity, existing)
         check_wiki_layout_reserved(entity)
         check_collection_search_unchanged(entity, existing)
-        # Re-arm the schedule pointer when the update sets or changes the refresh period, null it when
-        # the schedule or source goes away, and keep the armed pointer otherwise (a whole-row update that
-        # omits the field must not null it), as the REST update door does. The stored source state is
-        # kept the same way (fix round 1, M1): a client-set copy is not written.
+        # Re-arm the pointer when the refresh period is set or changes, null it when the schedule or source goes,
+        # else keep it (a whole-row update that omits it must not null it). The stored source state is kept too,
+        # as the REST update does.
         arm_collection_next_fire(entity, existing)
         strip_source_state(entity, existing)
 
@@ -690,14 +565,11 @@ def build_system_toolset(
     _graph_pre_update.takes_person = True  # type: ignore[attr-defined]
 
     async def _artifact_provider_pre_create(entity: ArtifactStorageProvider, *, person: Any = None) -> None:
-        # The reserved default must name a kind the factory can build, on a create (its row went missing) as on an update; the REST route
-        # runs the same function (ticket 01a1226f). The location (a filesystem root and its marker) is prepared last, as the REST route does,
-        # so a refused write prepares nothing.
+        # The reserved default must name a kind the factory can build. The location is prepared last, so a refused write
+        # prepares nothing (both as in the REST route).
         check_artifact_provider_write(entity)
         if person is not None:
-            # An S3 access key or secret key may only name a secret the saver can use (spec 5.2), before
-            # the location is prepared, so a refused write prepares nothing; the referrer stamp
-            # (spec 5.4) records the saver when a reference enters the row.
+            # A credential may only name a secret the saver can use, checked before the location is prepared.
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
         await prepare_artifact_provider(entity)
@@ -705,9 +577,7 @@ def build_system_toolset(
     async def _artifact_provider_pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, *, person: Any = None) -> None:
         check_artifact_provider_write(entity)
         if person is not None:
-            # The handler restored the served masks before this ran (spec 5.2): on the value that will
-            # be stored, before the write moves any store holding artifacts; the referrer stamp
-            # (spec 5.4) diffs that restored value against the stored row.
+            # On the restored value, before the write moves any store that holds artifacts.
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
         await check_artifact_provider_update(storage_provider, entity, existing)
@@ -716,10 +586,8 @@ def build_system_toolset(
     _artifact_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
     _artifact_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
 
-    # The provider-config rows the REST routers guard the same way (spec 5.2): a credential field (an
-    # API key, a token) may only name a secret the saver can use. The update closures run after the
-    # handler restored the served masks, so they judge the value that will be stored. The referrer
-    # stamp (spec 5.4) records the saver when a reference enters or changes in the row.
+    # The other provider-config rows: a credential field may only name a secret the saver can use. Update hooks run
+    # after the masks are restored; the referrer stamp records who put a reference in the row.
     async def _llm_provider_pre_create(entity: LLMProvider, *, person: Any = None) -> None:
         if person is not None:
             await check_secret_references(entity, person=person, provider=secret_provider)
@@ -760,14 +628,12 @@ def build_system_toolset(
     pre_checks_by_label: dict[str, tuple[Any, Any]] = {
         "collection": (_collection_pre_create, _collection_pre_update),
         "graph": (_graph_pre_create, _graph_pre_update),
-        # The agent's profile and toolset references are looked up before the write, as the REST route does (A-09); the builder's
-        # ``crud`` toolset takes the same pair from the same function. The registry resolves the in-process built-in tool lists, so a
-        # scoped tool id whose tool name its toolset does not list is refused here too (exec2-01f).
+        # References are looked up before the write, as the REST route does, with the pair the ``crud`` toolset uses; a
+        # scoped tool id its toolset does not list is refused.
         "agent": agent_pre_checks(storage_provider, provider_registry),
         "tool_approval_policy": (_policy_pre_create, _policy_pre_update),
         "toolset": (_toolset_pre_create, _toolset_pre_update),
         "model_profile": (_profile_pre_create, _profile_pre_update),
-        # The provider-config rows (spec 5.2): a credential field may only name a secret the saver can use.
         "llm_provider": (_llm_provider_pre_create, _llm_provider_pre_update),
         "embedding_provider": (_embedding_provider_pre_create, _embedding_provider_pre_update),
         "cross_encoder_provider": (_cross_encoder_pre_create, _cross_encoder_pre_update),
@@ -777,19 +643,9 @@ def build_system_toolset(
         "secret": (_secret_pre_create, _secret_pre_update_capturing),
     }
 
-    # ---- CRUD sets ----------------------------------------------------
-    # Note: VectorStoreConfig was removed from this set when vector
-    # store configuration moved into AppConfig (it is no longer a
-    # storage row).
-    # required_role per §6.2: provider config rows (LLM/embedding/
-    # cross-encoder/semantic-search/artifact-storage/channel-provider),
-    # tool-approval policies -> admin; user-facing feature entities
-    # (agents, graphs, collections/documents, threads, toolsets,
-    # channels, and the toolset row itself) -> user. ``owned`` (the
-    # last element) turns on the access-control enforcement the REST
-    # ``owned=True`` routers apply to the five owned entities.
-    # The infrastructure rows that carry a use grant (access-control P4 Task 3): created private, edited without resetting it, shared
-    # through ``set_entity_access`` by admins only.
+    # required_role: provider config rows and tool-approval policies -> admin; user-facing entities (agents, graphs,
+    # collections, documents, threads, toolsets, channels) -> user. ``owned`` (last element) turns on the access checks
+    # of the REST owned routers. Grantable rows are created private, edits keep the grant, and only admins share them.
     _GRANTABLE_LABELS = frozenset({
         "llm_provider", "model_profile", "embedding_provider", "cross_encoder_provider", "semantic_search_provider", "channel_provider",
     })
@@ -811,10 +667,8 @@ def build_system_toolset(
         ("tool_approval_policy", "tool_approval_policies", ToolApprovalPolicy, None, _inv_policy, _inv_policy, "admin", False),
         ("channel_provider", "channel_providers", ChannelProvider, _channel_provider_changed, _channel_provider_changed, _channel_provider_changed, "admin", False),
         ("channel", "channels", Channel, _channel_changed, _channel_changed, _channel_changed, "user", True),
-        # A secret is user-owned like a channel; its value is write-only (the pre-write
-        # checks seal it and no read returns it), so the surface is list/create/update/
-        # delete only: get and find are the REST router's generated route tools, which
-        # serve the masked row (task 1.3).
+        # A secret's value is write-only: list/create/update/delete here; get and find are the
+        # REST route tools (masked).
         ("secret", "secrets", Secret, None, _secret_updated, _secret_deleted, "user", True),
     ]
     channel_refresh_note = (
@@ -822,10 +676,8 @@ def build_system_toolset(
         "A successful write confirms the stored row; a platform connection may still be starting or retrying."
     )
     cache_notes_by_label = dict.fromkeys(("channel", "channel_provider"), channel_refresh_note)
-    # A consequence of deleting a row that the agent reads in the delete descriptor before it acts (ADM-13). The tool still deletes: setup
-    # completeness is derived live, so removing the seeded primer reopens setup, and a restart or the seed route restores it
-    # (the lead ruled: no refusal, the same facts as the console's prompt). The wording avoids "restart": test_system_cache_caveats uses
-    # that word to prove the warm-adapter caveat is absent from delete_agent.
+    # What a delete does, read by the agent before it acts (the tool still deletes). Do not write "restart" here:
+    # test_system_cache_caveats uses that word to prove delete_agent has no warm-adapter caveat.
     from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 
     delete_notes_by_label: dict[str, str] = {
@@ -861,18 +713,16 @@ def build_system_toolset(
             "forgotten first; if that fails the delete answers ``type=storage-error`` and the toolset stays."
         ),
     }
-    # The writes that need an admin CALLER although the tool's static required_role is lower (architecture review A-02, security
-    # sweep AUTHZ-01 / SEC-02): a stdio MCP toolset launches a command on the server host, a python toolset runs its source there,
-    # and repointing a toolset while its secrets are sent back masked would carry them to the new endpoint. The tool manager's
-    # floor compares only the static role, so the handler checks the run's identity; a call with no identity (the MCP endpoint)
-    # is refused. The rule is the one the REST router applies.
+    # Writes that need an admin CALLER though the static role is lower: a stdio MCP or python toolset runs code on the
+    # server host, and repointing a toolset while sending masked secrets back would carry them to the new endpoint. The
+    # handler checks the run's identity (no identity, as on the MCP endpoint, is refused); REST applies the same rule.
     admin_writes_by_label: dict[str, Any] = {"toolset": toolset_admin_reason}
 
     # Rules about what a write may set, for the create and update descriptors (the agent reads them before it writes).
     write_notes_by_label: dict[str, str] = {
         "agent": AGENT_WRITE_NOTE,
-        # The router probes an http / sse MCP endpoint on create only (``_toolset_on_pre_create``, skipped under ``?allow_unreachable``); a PUT
-        # does not, and a tool never does: it runs inside an agent turn (ticket 01a16f1d item 9; pinned in tests/toolset/test_system_validators.py).
+        # REST probes an http / sse endpoint on create only; a tool never does, it runs inside an
+        # agent turn (pinned by test).
         "toolset": (
             "Unlike the REST create route (``POST /v1/toolsets``), this tool does not check that an http or sse MCP server is reachable "
             "before saving: a toolset whose server does not answer is stored, and the failure shows when its tools are listed or called."
@@ -886,9 +736,8 @@ def build_system_toolset(
         ),
     }
 
-    # What REST does in the collection router's on_pre_delete (ticket 01a1131f "F"): the documents, their content rows and the vector
-    # namespace go before the row, through the same function, which also stops an in-flight backfill under the per-collection lock before
-    # it drops. With no semantic-search registry in this toolset (search off) there is no vector side to drop.
+    # As REST's collection pre-delete: documents, content and the vector namespace go before the row, via the same
+    # function (it stops an in-flight backfill first). With search off there is no vector side.
     async def _collection_pre_delete(existing: Collection) -> Any:
         if existing.system:
             # Read-only through every path (REST's 403, the document tools' forbidden); it is regenerated from platform state, and the
@@ -910,8 +759,8 @@ def build_system_toolset(
         "secret": _secret_pre_delete_capturing,
         "toolset": _toolset_pre_delete,
     }
-    # A document inherits its collection's access (P3 Decision 6): get needs read on its collection, a write full, and the
-    # lists only reach the collections the caller can read. The create/update/delete tools are replaced further down.
+    # A document inherits its collection's access: read to get or list, full to write. The write
+    # tools are replaced below.
     from primer.toolset._collection_access import collection_for, readable_documents
 
     _collection_rows = storage_provider.get_storage(Collection)
@@ -971,18 +820,16 @@ def build_system_toolset(
             list_filter=list_filter,
         )
         if label == "secret":
-            # The value is never a read payload (spec 2.1): the tool surface is
-            # list/create/update/delete; the REST get and find stand on their
-            # own as the generated route tools that serve the masked row.
+            # get and find are the REST route tools, which serve the masked row.
             tools.pop("get_secret", None)
             tools.pop("find_secrets", None)
         registry.update(tools)
-    # The agent and graph writes here ship a gate, seeded disabled like the crud tools they twin (audit G6-1), so their approval cards show what the crud
-    # tools' cards show. Function-local: primer.toolset.crud builds on this package's modules.
+    # The agent and graph writes ship seeded-disabled gates like their crud twins, so both show the same approval card.
+    # Function-local: primer.toolset.crud builds on this package's modules.
     from primer.toolset.crud import apply_twin_previews
 
     apply_twin_previews(SYSTEM_TOOLSET_ID, registry)
-    # The policy and toolset writes ship a seeded-disabled gate too (ticket 01a16a29): their cards name the row and, for a toolset, what kind it is.
+    # The policy and toolset writes ship a seeded-disabled gate too.
     from primer.toolset.admin_gates import apply_admin_gate_previews
 
     apply_admin_gate_previews(SYSTEM_TOOLSET_ID, registry)
@@ -1044,11 +891,10 @@ def build_system_toolset(
     _channel_storage = storage_provider.get_storage(Channel)
 
     async def _workspace_out_of_access(ctx: ToolContext | None, workspace_id: str) -> ToolCallResult | None:
-        """The answer to a reply-binding call on a workspace the caller's person does not hold full on, else ``None`` (access-control P2 T6).
+        """The refusal when the caller's person lacks full access on the workspace, else ``None``.
 
-        Reply binding is a full-level act (access-control plan T6): a person with no level on the workspace gets the not-found of a workspace
-        that does not exist, and a level below full gets forbidden, asked BEFORE the workspace and the channel are looked up, so an existing
-        workspace and an unknown one answer alike, whatever the channel id.
+        Asked before the workspace and channel are looked up, so a hidden and an unknown workspace answer alike
+        (not-found); a level below full gets forbidden.
         """
         level = await workspace_level(storage_provider, person_for_tool(ctx), workspace_id)
         if level is None:
@@ -1073,15 +919,15 @@ def build_system_toolset(
                 f"Workspace {args.workspace_id!r} does not exist",
                 error_type="not-found",
             )
-        # The binding reads the channel it names and uses its provider: a channel the caller holds no level on, or on a provider they may
-        # not use, answers exactly like a missing one, in the missing-channel words (access spec 9; P4 Task 6).
+        # A channel the caller holds no level on, or whose provider they may not use, answers
+        # exactly like a missing one.
         if await channel_for_binding(storage_provider, person_for_tool(ctx), args.channel_id) is None:
             return _err(
                 f"Channel {args.channel_id!r} does not exist",
                 error_type="not-found",
             )
         try:
-            # The binding only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since.
+            # Write the binding only: a whole-row write from this read would undo a phase another writer moved.
             await write_workspace_fields(
                 _workspace_storage, ws, {"reply_binding": WorkspaceChannelLink(channel_id=args.channel_id, anchor=args.anchor)},
             )
@@ -1130,7 +976,7 @@ def build_system_toolset(
                 error_type="not-found",
             )
         try:
-            # The binding only (round 2 of #917): a whole-row write of the row as read put back a phase another writer had moved since.
+            # Write the binding only: a whole-row write from this read would undo a phase another writer moved.
             await write_workspace_fields(_workspace_storage, ws, {"reply_binding": None})
         except NotFoundError:
             return _err(f"Workspace {args.workspace_id!r} does not exist", error_type="not-found")
@@ -1148,11 +994,8 @@ def build_system_toolset(
         _clear_reply_binding_handler,
     )
 
-    # ---- Inbound channel-binding (Subscription) tools ----------------
-    # A "binding" is a Subscription on a ``channel`` trigger: a normalized
-    # event matcher -> platform action. These delegate to the same
-    # primer.trigger.service mutation path the REST router uses, so the
-    # toolset stays a thin wrapper.
+    # A channel binding is a Subscription on a ``channel`` trigger; these go through
+    # primer.trigger.service, as REST does.
     class _CreateChannelBindingArgs(BaseModel):
         trigger_id: str = Field(
             ..., min_length=1, description="Id of the channel trigger to bind to."
@@ -1204,10 +1047,8 @@ def build_system_toolset(
         except ValidationError as exc:
             return _err_from_validation(exc)
         try:
-            # The service create path is kind-agnostic, so the wrapper enforces the
-            # documented precondition: a binding only makes sense on a channel
-            # trigger, checked before anything is stored.
-            # A binding is a subscription: read on the trigger to see it, full to add one (access P3, decision 3).
+            # The service create is kind-agnostic, so check here, before anything is stored, that the trigger is a
+            # channel trigger. Read on a trigger sees its bindings; full adds one.
             trigger = await get_trigger(
                 trigger_id=args.trigger_id, person=person_for_tool(ctx), deps=_binding_deps()
             )
@@ -1217,7 +1058,7 @@ def build_system_toolset(
                     f"not a {trigger.config.kind} trigger",
                     error_type="validation-error",
                 )
-            # The channel the trigger fires from must be readable by the binder (access P3, decision 5).
+            # The channel the trigger fires from must be readable by the binder.
             await require_channel_trigger_access(storage_provider, person_for_tool(ctx), trigger.config)
             sub = await create_subscription(
                 trigger_id=args.trigger_id,
@@ -1228,9 +1069,8 @@ def build_system_toolset(
                 parallelism=args.parallelism,
                 description=args.description,
                 enabled=args.enabled,
-                # Same identity rule as trigger subscriptions: the explicit
-                # run owns it, or the direct MCP actor when no run exists.
-                # Delegated/unattributed calls still record no owner.
+                # As for trigger subscriptions: the run owns it, else the direct MCP actor;
+                # delegated calls record no owner.
                 owner=_caller(ctx),
                 # The saving person's full target access is checked here
                 # and the saved owner's access is checked again on fire.
@@ -1243,14 +1083,12 @@ def build_system_toolset(
         except EventMatcherPatternError as exc:
             return _err(str(exc), error_type="validation-error")
         except ParkedSessionOnlyFromYield as exc:
-            # The service refuses a parked_session config on every public create
-            # path (those rows are only created via the subscribe_to_trigger
-            # yielding tool); answer it by name instead of letting it escape.
+            # parked_session rows are only created by subscribe_to_trigger; answer that refusal by name.
             return _err(f"config: {exc}", error_type="validation-error")
         except SubscriptionTargetNotFound as exc:
             return _err(str(exc), error_type="not-found")
         except ReplyTargetChannelNotFound as exc:
-            # An explicit reply_target that names no channel: the same not-found as set_reply_binding (round 2 of #932, item 3).
+            # An explicit reply_target that names no channel: the same not-found as set_reply_binding.
             return _err(str(exc), error_type="not-found")
         except ReplyTargetAnchorInvalid as exc:
             return _err(str(exc), error_type="validation-error")
@@ -1283,16 +1121,16 @@ def build_system_toolset(
         except ValidationError as exc:
             return _err_from_validation(exc)
         deps = _binding_deps()
-        # Read on the trigger (access P3, decision 3): a trigger the caller cannot read answers as an unknown one.
+        # Read on the trigger: a trigger the caller cannot read answers as an unknown one.
         try:
             await get_trigger(trigger_id=args.trigger_id, person=person_for_tool(ctx), deps=deps)
         except TriggerNotFound as exc:
             return _err(str(exc), error_type="trigger_not_found")
-        # A binding targeting a workspace the caller cannot fully access is left out (ticket 01a16c22).
+        # Bindings targeting a workspace the caller cannot fully access are left out.
         items = await list_subscriptions(
             trigger_id=args.trigger_id, person=person_for_tool(ctx), reach=caller_scope(ctx), deps=deps,
         )
-        # A non-manager sees only the owner's display and role (A-20), as trigger__list_subscriptions does.
+        # A non-manager sees only the owner's display and role, as trigger__list_subscriptions does.
         caller = _caller(ctx)
         return _ok([await view_for(s, caller, storage_provider) for s in items])
 
@@ -1325,9 +1163,9 @@ def build_system_toolset(
             await delete_subscription(
                 trigger_id=args.trigger_id,
                 subscription_id=args.subscription_id,
-                # Out of the caller's reach answers as an unknown binding and deletes nothing (ticket 01a16c22).
+                # Out of the caller's reach answers as an unknown binding and deletes nothing.
                 reach=caller_scope(ctx),
-                # Full on the trigger (access P3, decision 3).
+                # Full on the trigger.
                 person=person_for_tool(ctx),
                 deps=_binding_deps(),
             )
@@ -1349,12 +1187,8 @@ def build_system_toolset(
         _delete_channel_binding_handler,
     )
 
-    # ---- Provider-specific fetch_models ------------------------------
-    # LLM adapters intentionally have no list_models method: registered
-    # models live in ModelProfile rows. Reuse the saved-provider REST probe,
-    # which reads the unredacted stored config and queries the upstream
-    # catalogue. Embedders and cross-encoders still own models on their rows
-    # and list them through their adapters.
+    # LLM adapters have no list_models (models live in ModelProfile rows): the saved-provider REST probe reads the
+    # stored config and queries upstream. Embedders and cross-encoders list theirs through their adapters.
     async def _fetch_saved_llm_models(provider_id: str) -> dict[str, Any]:
         from primer.api.routers.providers import discover_saved_llm_models
 
@@ -1381,25 +1215,17 @@ def build_system_toolset(
         )
         registry[name] = entry
 
-    # ---- Provider probes: check a provider's models before it exists ---
-    # They read no storage and no registry (nothing is stored), so they carry no per-build dependency.
-    # The draft configs' ${secret:NAME} references resolve as the call's acting person (spec 2.4), with the process's secret provider.
+    # Probes store nothing; the draft configs' ${secret:NAME} references resolve as the acting person.
     registry.update(probe_tools(secret_provider=secret_provider))
     registry.update(artifact_store_tools(storage_provider=storage_provider))
-    # Sharing (access control, Phase 1): the twins of GET / PUT /v1/{plural}/{id}/access and GET /v1/users/lookup.
+    # Sharing: the twins of GET / PUT /v1/{plural}/{id}/access and GET /v1/users/lookup.
     registry.update(access_tools(storage_provider=storage_provider))
-    # The canvas settings (pivot P5): the tool twins of GET / PUT /v1/canvas_settings, admin-only. Not in the canvas toolset, which keeps the
-    # design's three tools.
+    # Twins of GET / PUT /v1/canvas_settings (admin), not in the canvas toolset, which keeps its three tools.
     registry.update(canvas_settings_tools(storage_provider))
 
-    # ---- Toolset extras ---------------------------------------------
-    # call_tool's meta-dispatch path enforces the same approval gate the
-    # agent loop applies; without a resolver a gated tool invoked via
-    # system__call_tool would run unguarded. Callers with an app-level
-    # ApprovalResolver MUST pass it in (01a06610): the operator-facing
-    # /tool_approval_policies/invalidate endpoint clears only that
-    # instance, so a private one here would keep serving stale verdicts
-    # for its full cache TTL after an explicit invalidate.
+    # call_tool applies the agent loop's approval gate, so a resolver is always built. Callers with an app-level
+    # one MUST pass it: /tool_approval_policies/invalidate clears only that instance, so a private one keeps
+    # stale verdicts for its TTL.
     if approval_resolver is None:
         approval_resolver = ApprovalResolver(
             storage=storage_provider.get_storage(ToolApprovalPolicy),
@@ -1421,9 +1247,7 @@ def build_system_toolset(
     # it reads the same catalogue describe_tool reads, so no second provider path.
     name, entry = _search_tools_tool(provider_registry)
     registry[name] = entry
-    # wiki_read and wiki_search read and search the platform wiki (the system
-    # collection, task 11): user-role and non-pausing, part of the core kit
-    # (primer/toolset/core_kit.py).
+    # wiki_read and wiki_search read the system collection; user-role, non-pausing, part of the core kit.
     name, entry = _wiki_read_tool(storage_provider)
     registry[name] = entry
     name, entry = _wiki_search_tool(provider_registry)
@@ -1455,15 +1279,13 @@ def build_system_toolset(
             ),
         )
     )
-    # The deployment's web search and web fetch choice: the tool twins of GET / PUT /v1/web_search_active_config and
-    # /v1/web_fetch_active_config. A set runs the PUT route's check and write; it leaves the services' cache to its 5 s TTL.
+    # Web search / web fetch choice: twins of the active-config GET / PUT routes; a set leaves the services' 5 s cache.
     registry.update(web_active_config_tools(storage_provider=storage_provider))
-    # The egress allowlist setting (the stored half of the guard's allowlist, beside the env
-    # baseline): the tool twins of GET / PUT /v1/egress_policy. A set runs the PUT route's check
-    # and write; it leaves the guard's process-wide state to every process's 5 s refresh.
+    # Egress allowlist (the stored half, beside the env baseline): twins of GET / PUT /v1/egress_policy; each
+    # process refreshes within 5 s.
     registry.update(egress_policy_tools(storage_provider=storage_provider))
-    # The profiles an agent may name, for a caller below admin: the tool twin of GET /v1/model_profiles/choices (audit G3-02). The
-    # generic model_profile CRUD tools above stay admin-only.
+    # Profiles a caller below admin may name (twin of GET /v1/model_profiles/choices); the CRUD
+    # tools above stay admin-only.
     registry.update(model_profile_choices_tools(storage_provider=storage_provider))
 
     # ---- Dynamic invocation: invoke_agent ----------------------------
@@ -1474,11 +1296,11 @@ def build_system_toolset(
         )
 
     async def _workspace_instructions_of(ctx: ToolContext | None) -> str | None:
-        """The agents.md of the workspace the calling run is in, for the subagent it starts.
+        """The calling run's workspace ``agents.md`` for the subagent it starts (a tool argument
+        never names a workspace).
 
-        ``None`` outside a workspace (a chat, a call with no context), when the toolset was built without a
-        workspace registry, or when the lookup fails: the subagent then runs without the file rather than not at all.
-        The workspace is the calling run's own (``ctx.workspace_id``); a tool argument never names one.
+        ``None`` outside a workspace, without a workspace registry, or when the lookup fails: the
+        subagent then runs without it.
         """
         workspace_id = getattr(ctx, "workspace_id", None)
         if workspace_id is None or workspace_registry is None:
@@ -1518,11 +1340,8 @@ def build_system_toolset(
                     workspace_id=getattr(ctx, "workspace_id", None),
                     chat_id=getattr(ctx, "chat_id", None),
                     invoke_tool_call_id=getattr(ctx, "tool_call_id", None),
-                    # No ctx (the MCP endpoint hands handlers none) means no
-                    # known caller: the subagent ranks as an ordinary user.
-                    # Left None, run_subagent's builder would fall back to the
-                    # system principal, which clears every admin floor for a
-                    # role=user MCP caller (security review A-20).
+                    # No ctx (the MCP endpoint) means an unknown caller, ranked as an ordinary user: left None,
+                    # run_subagent would use the system principal, which clears every admin floor.
                     identity=(
                         getattr(ctx, "initiated_by", None)
                         or PrincipalRef.unattributed()
@@ -1540,18 +1359,15 @@ def build_system_toolset(
             # The model profile of the sub-agent is not usable by the person this run acts as: the call fails, not the parent session.
             return _err(exc.message, error_type="forbidden")
         except ToolTurnCapReached as exc:
-            # 01a1095e: the subagent stopped at its own max_tool_turns. Its last text is not a result: the call is an
-            # error, and the text it had so far travels in the body for the parent model to use or discard.
+            # A subagent stopped at its max_tool_turns: its last text is not a result, so error,
+            # with the text in the body.
             return ToolCallResult(output=json.dumps(exc.result_body()), is_error=True)
         except TurnWallClockReached as exc:
             # The subagent stopped at its own max_turn_seconds between rounds: same rule as the tool-turn cap
             # above (the call is an error, the text so far travels in the body).
             return ToolCallResult(output=json.dumps(exc.result_body()), is_error=True)
         except TurnStreamFailure as exc:
-            # 01a070d6: without this, a subagent whose LLM connection
-            # failed returned "" as if it had legitimately said nothing -
-            # the parent agent saw a SUCCESSFUL tool result with no signal
-            # anywhere that the subagent's LLM call actually failed.
+            # A failed LLM stream must be an error: returning "" reads to the parent as a successful empty answer.
             return _err(
                 f"subagent {args.agent_id!r} LLM stream failed: "
                 f"{redact_credentials(exc.error.message)}",
@@ -1581,14 +1397,8 @@ def build_system_toolset(
     async def _switch_to_agent_handler(
         arguments: dict[str, Any], *, ctx: ToolContext,
     ) -> ToolCallResult:
-        """Hand the conversation to another agent.
-
-        Kept as the agent-facing name for this capability, delegating to
-        the session binding switch. It used to be chat-only and to yield
-        into the chat dispatch loop; with chats gone that loop no longer
-        exists, so the yield would have parked a session nobody resumes.
-        The behaviour it named is unchanged: the rest of THIS
-        conversation runs under the new agent, from the next turn.
+        """Hand the conversation to another agent: the agent-facing name for a session binding
+        switch, from the next turn.
         """
         try:
             args = _SwitchToAgentArgs.model_validate(arguments)
@@ -1609,9 +1419,7 @@ def build_system_toolset(
             toolset_id=toolset_id,
             args_schema=_SwitchToAgentArgs.model_json_schema(),
             yields=False,
-            # must be explicit: tests/mcp/test_required_role_completeness.py.
-            # It became exposable when the port dropped the chat-era yield,
-            # so it needs the same role its switch_binding twin declares.
+            # Explicit, as for its switch_binding twin (tests/mcp/test_required_role_completeness.py).
             required_role="user",
         ),
         _switch_to_agent_handler,
@@ -1656,10 +1464,8 @@ def build_system_toolset(
             return _err("kind 'graph' requires graph_id",
                         error_type="bad-request")
 
-        # Verified before the request is stored: a queued switch to a
-        # target that does not exist would fail at the checkpoint, long
-        # after the agent that asked for it could react.
-        # The calling run's person must be able to read the target (read = see it, run it): unreadable answers like missing.
+        # Checked before the request is stored: a switch to a missing target would fail at the checkpoint, long after
+        # the agent could react. An unreadable target answers like a missing one (read = see it, run it).
         switcher = person_for_tool(ctx)
         if args.kind == "graph":
             target = await storage_provider.get_storage(Graph).get(args.graph_id)
@@ -1672,12 +1478,8 @@ def build_system_toolset(
                 return _err(f"agent {args.agent_id!r} does not exist",
                             error_type="not-found")
 
-        # The profile the switch would apply is checked here too, before the
-        # request is stored: a queued switch to a profile the person cannot
-        # use would fail at the checkpoint, long after the agent that asked
-        # for it could react. The REST switch route runs this same gate, and
-        # an unknown and an unusable profile answer the same missing-row
-        # not-found, so existence is never leaked.
+        # The profile is checked before the request is stored too, as the REST switch route does; unknown and unusable
+        # profiles answer the same not-found, so existence is never leaked.
         if args.profile_id is not None:
             from primer.model_profile.resolver import require_named_profile
             try:
@@ -1686,8 +1488,8 @@ def build_system_toolset(
                 return _err_from_primer(exc, error_type="not-found")
 
         sessions = storage_provider.get_storage(WorkspaceSession)
-        # As the REST twin (AG-M13): the queued switch ALONE, under the lifecycle lock, fenced on the turn_status and last_seq
-        # read inside it. A whole-row write from this mid-turn read erased a Stop, a Cancel or a seq a steer reserved in between.
+        # As the REST twin: write the queued switch alone, under the lifecycle lock, fenced on turn_status and last_seq;
+        # a whole-row write from this mid-turn read would erase a Stop, a Cancel or a reserved seq.
         async with session_lifecycle_lock().acquire(ctx.session_id):
             row = await sessions.get(ctx.session_id)
             if row is None:
@@ -1738,7 +1540,7 @@ def build_system_toolset(
             toolset_id=toolset_id,
             args_schema=_AskUserArgs.model_json_schema(),
             yields=True,
-            # Declared, not the fail-closed admin default: the tool manager's RBAC floor refused it to every user-role run (pivot P1).
+            # Declared: the fail-closed admin default refused it to every user-role run.
             required_role="user",
         ),
         _ask_user_handler,
@@ -1757,16 +1559,14 @@ def build_system_toolset(
             args_schema=_WaitForEventArgs.model_json_schema(),
             yields=True,
             requires_workspace=True,
-            # Declared, not the fail-closed admin default (pivot P1). A run whose principal is not an admin waits only on the kinds
-            # GET /v1/events shows a non-admin: the handler applies the feed's own rule (primer.events.visibility).
+            # Declared, not the admin default; a non-admin run waits only on the kinds GET /v1/events shows a non-admin.
             required_role="user",
         ),
         make_wait_for_event_handler(storage_provider),
     )
 
-    # ---- reset_prime_instructions (admin; prime's shipped agents.md) --
-    # The tool twin of POST /v1/setup/reset_prime_instructions (pivot P2 task 10). Wired only with the workspace layer,
-    # but NOT workspace-only: an admin calls it over MCP (no calling session) as well as from a session in prime.
+    # reset_prime_instructions (admin): twin of POST /v1/setup/reset_prime_instructions. Needs the workspace layer, but
+    # is not workspace-only (an admin also calls it over MCP).
     if workspace_registry is not None:
         registry["reset_prime_instructions"] = (
             make_tool(
@@ -1785,13 +1585,8 @@ def build_system_toolset(
             ),
         )
 
-    # ---- session waits (non-blocking waits, Task 5) -------------------
-    # The tool twins of the waits routes (GET /v1/sessions/{id}/waits, POST
-    # /v1/sessions/{id}/waits/{wait_id}/cancel): the same rule (full on the
-    # session's workspace, the yields cancel gate), the same answers (a
-    # not-owned or unknown wait is not-found, a non-waiting wait is a
-    # conflict). cancel_wait takes no session argument: it acts on the
-    # calling session's waits only, as the route's URL scopes it.
+    # Tool twins of the waits routes, with their rule (full on the session's workspace) and answers. cancel_wait takes
+    # no session argument: like the route's URL it acts on the calling session's waits only.
     class _ListWaitsArgs(BaseModel):
         session_id: str | None = Field(
             default=None,
@@ -1829,7 +1624,7 @@ def build_system_toolset(
                 error_type="bad-request",
             )
         try:
-            # The same gate as the route (the yields cancel rule, P2 Task 3).
+            # The same gate as the route.
             await require_session(storage_provider, person_for_tool(ctx), session_id, AccessLevel.FULL)
         except NotFoundError as exc:
             return _err(str(exc), error_type="not-found")
@@ -1893,19 +1688,14 @@ def build_system_toolset(
         toolset_id,
     )
 
-
     provider = InternalToolsetProvider(toolset_id=toolset_id, registry=registry)
-    # The resolver the call_tool/invoke_agent closures captured -- exposed
-    # so wiring can be asserted (app.state.approval_resolver must be this
-    # same object for the /invalidate endpoint to reach meta-dispatch).
+    # Exposed so wiring can be asserted: app.state.approval_resolver must be this object for
+    # /invalidate to reach call_tool.
     provider.approval_resolver = approval_resolver
     return provider
 
 
-# Register the ask_user yielding-tool resume hook at import time. The
-# worker's resume path looks up hooks by the BARE tool name from this
-# central registry - the bare name is unchanged by the move from misc
-# to system, so the key stays "ask_user".
+# The worker's resume path looks hooks up by the BARE tool name, so the key is "ask_user".
 from primer.worker.yield_resume_registry import register_resume_hook  # noqa: E402
 
 register_resume_hook("ask_user", ask_user_resume)

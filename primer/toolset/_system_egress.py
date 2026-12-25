@@ -1,23 +1,9 @@
-"""The ``system`` tools that read and set the egress allowlist setting.
+"""The ``system`` tools that read and set the egress allowlist, twins of ``GET`` / ``PUT /v1/egress_policy``.
 
-Two tools, the twins of ``GET`` / ``PUT /v1/egress_policy`` (``primer/api/routers/egress.py``):
-
-* ``get_egress_policy`` returns the stored ``allow`` list (empty until a set stores one; the env
-  baseline ``AppConfig.egress_allow`` is the separate read-only half and is not in the row);
-* ``set_egress_policy`` replaces the stored ``allow`` list. It runs the PUT route's own check and
-  write (``primer/common/egress_policy.py``), so a set refuses what the route refuses, in the
-  route's words (a 422 that names the bad entry), and stores nothing then.
-
-``required_role="admin"``, as the routes (``primer/api/_app_routes.py`` mounts the router behind the
-admin dependency). A user-role run is refused by the role floor and nothing is written.
-
-Unlike the route, a set does not apply the new list to its own process's guard at once: the guard's
-state is process-wide and a tool may run in another process (a worker in the k3s split), so every
-process picks the change up when its copy is refreshed, within the lifespan refresh task's 5
-seconds. The set description says so.
-
-Storages are resolved inside the handlers, not when the toolset is built: tests and the docs checks
-build the toolset over fakes.
+A get returns the stored list only (``AppConfig.egress_allow`` is a separate read-only half). A set runs the PUT route's
+own check and write (refused: nothing stored) and is admin only, by the role floor. It does not apply the list to its
+own process's guard at once (a tool may run in another one): each process picks it up within the lifespan refresh task's
+5 seconds. Storages are resolved in the handlers.
 """
 
 from __future__ import annotations

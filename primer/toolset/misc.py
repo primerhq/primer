@@ -1,31 +1,6 @@
-"""Built-in ``misc`` toolset — small portable utilities for agents.
+"""Built-in ``misc`` toolset: cheap helpers (time, inform_user, uuid, hash, safe arithmetic), built once at app startup.
 
-Catch-all for cheap, side-effect-free helpers that LLMs often want but
-can't reliably compute themselves: current time, controlled pacing,
-stable id generation, content hashing, and arithmetic. Like
-``system`` and ``workspaces``, ``misc`` is reserved (its toolset id
-short-circuits the normal ``Toolset`` row lookup in
-:class:`primer.api.registries.ProviderRegistry`) and built once at
-app startup.
-
-Tool catalog
-------------
-
-* ``get_datetime`` — current date/time as ISO 8601 + Unix epoch.
-  Optional ``timezone`` (IANA name, default UTC).
-* ``inform_user`` - push a one-way status message to the operator
-  (non-yielding); returns ``{delivered_to}``.
-* ``uuid_v4`` — generate one or more random UUIDs. Agents should
-  reach for this whenever they need a stable identifier rather than
-  fabricating one (LLM-generated "random" strings are low-entropy).
-* ``hash`` — hex digest of a string under sha256/sha1/md5. Useful
-  for content-addressing and dedup checks.
-* ``calculate`` — safe arithmetic expression evaluator. Supports
-  +, -, *, /, //, %, **, parentheses, unary +/-, an allowlist of
-  math functions (abs, round, min, max, pow, sqrt, log, log2, log10,
-  exp, sin, cos, tan, asin, acos, atan, floor, ceil), and the
-  constants pi, e, tau. NOT a Python eval — no attribute access,
-  no comprehensions, no string ops, no imports.
+Also holds ``sleep``'s handler and resume hook. ``calculate`` is an allowlisted AST walk, never a Python eval.
 """
 
 from __future__ import annotations
@@ -57,22 +32,11 @@ logger = logging.getLogger(__name__)
 MISC_TOOLSET_ID = "misc"
 
 
-# ===========================================================================
-# Helpers - uniform OK / error wrapping (``_ok`` / ``_err`` are the shared
-# toolset result builders, imported above from ``primer.toolset._helpers``).
-# ===========================================================================
-
-
 def _err_from_validation(exc: ValidationError) -> ToolCallResult:
     return _err(
         "argument validation failed: " + json.dumps(without_input(exc.errors()), default=str),
         error_type="validation-error",
     )
-
-
-# ===========================================================================
-# get_datetime
-# ===========================================================================
 
 
 class _GetDatetimeArgs(BaseModel):
@@ -118,18 +82,6 @@ async def _get_datetime_handler(arguments: dict[str, Any]) -> ToolCallResult:
     )
 
 
-# ===========================================================================
-# sleep — first yielding tool (M1 of the yielding-tools feature).
-# See docs/superpowers/specs/2026-05-22-yielding-tools-design.md §8.1.
-#
-# Returns a Yielded sentinel; the worker parks the session and the
-# timer scheduler (M2) republishes on parked_until expiry. Resume
-# synthesises the elapsed time from parked_at. The cap moves to the
-# global yield timeout (default 60 min) — sleep no longer enforces
-# its own 300s ceiling.
-# ===========================================================================
-
-
 class _SleepArgs(BaseModel):
     """How long to pause the calling agent's turn for."""
 
@@ -158,23 +110,11 @@ def sleep_resume(
     event_payload: Any,
     ctx: "ResumeContext",
 ) -> ToolCallResult:
-    """Resume hook for sleep — synthesise elapsed-seconds.
-
-    Sleep's event payload is empty (the timer scheduler just fires);
-    the resume hook reads ``requested_seconds`` from the metadata and
-    computes elapsed from the parked_at timestamp the worker injected.
-    On YieldCancelled the elapsed time is similarly computed; the
-    tool result reports both ``cancelled`` and the actual elapsed
-    seconds so the agent can decide whether to redo the wait.
-
-    The runtime imports this lazily (via the registry) so M1's
-    sleep migration doesn't create a cycle between misc.py and the
-    worker yield_runtime module.
+    """The elapsed seconds of a woken sleep, from ``parked_at_iso`` the worker adds on resume; a
+    cancel is reported too.
     """
     from primer.model.yield_ import YieldCancelled  # local: avoid cycle.
     requested = float(yield_metadata.get("requested_seconds", 0.0))
-    # Worker injects parked_at_iso into yield_metadata on resume —
-    # see worker/yield_runtime.py for the convention.
     parked_at_iso = yield_metadata.get("parked_at_iso")
     elapsed = 0.0
     if parked_at_iso:
@@ -200,15 +140,12 @@ async def _sleep_handler(
     except ValidationError as exc:
         return _err_from_validation(exc)
 
-    # Zero-second sleeps short-circuit: no point parking, no event
-    # to wait for. Return the result directly so the LLM loop
-    # continues without crossing the worker boundary.
+    # Zero seconds: return at once, there is no event to wait for.
     if args.seconds == 0.0:
         return _ok({"requested_seconds": 0.0, "elapsed_seconds": 0.0})
 
-    # mode hold (the default): wait INSIDE the call - hold the turn and its
-    # worker slot - and return. Capped (decision 2): a longer hold blocks
-    # the person exactly as a park does, so it is refused with the way out.
+    # hold (the default) waits inside the call, holding the turn and its worker slot; a longer hold blocks like a park,
+    # so it is refused with the way out.
     if args.mode == "hold":
         if args.seconds > 60.0:
             return _err(
@@ -220,20 +157,16 @@ async def _sleep_handler(
         await asyncio.sleep(args.seconds)
         return _ok({"requested_seconds": args.seconds, "elapsed_seconds": args.seconds})
 
-    # mode wake: the detached wait - the Yielded below, and the engine's
-    # detach (Task 2) answers the call at once and the result arrives as a
-    # message when the timer fires.
+    # mode wake: the Yielded below; the engine detaches it, so the call answers at once and the
+    # result arrives as a message.
 
-    # Inside a graph node the key carries the node (two concurrent siblings can share a raw provider id), as ``ask_user``'s does. Lazy import:
-    # primer.graph imports the toolsets transitively at package-init time.
+    # In a graph node the key carries the node (siblings can share a raw provider id). Lazy import: primer.graph imports
+    # the toolsets at package init.
     from primer.graph._node_identity import current_graph_node_id
 
     node_scope = current_graph_node_id()
 
-    # The Yielded sentinel; the provider stamps tool_name onto it
-    # and raises YieldToWorker. The worker writes parked_state with
-    # the rehydrated parked_at_iso so the resume hook can compute
-    # elapsed.
+    # The provider stamps tool_name and raises YieldToWorker; the resume hook computes elapsed from parked_at_iso.
     return Yielded(
         tool_name="",  # filled in by the provider; placeholder
         event_key=timer_event_key(ctx, node_scope),
@@ -242,16 +175,6 @@ async def _sleep_handler(
             "requested_seconds": args.seconds,
         },
     )
-
-
-# ===========================================================================
-# inform_user — non-yielding one-way message to the operator.
-#
-# Unlike ask_user (which parks the turn awaiting a reply), inform_user
-# relays a one-way status update via ctx.inform and returns
-# immediately. The handler returns ToolCallResult ONLY (no Yielded),
-# so the provider classifies it non-yielding.
-# ===========================================================================
 
 
 class _InformUserArgs(BaseModel):
@@ -281,9 +204,8 @@ async def _inform_user_handler(
     *,
     ctx: ToolContext | None = None,
 ) -> ToolCallResult:
-    # ctx is optional + None-safe: inform_user is non-yielding and thus
-    # MCP-eligible, where the provider dispatches with ctx=None. No context
-    # means no delivery channel, so it degrades to delivered_to: 0.
+    # ctx is None over MCP: nothing can deliver, so delivered_to is 0. The handler returns only a ToolCallResult, so the
+    # provider classifies the tool as non-yielding.
     try:
         args = _InformUserArgs.model_validate(arguments)
     except ValidationError as exc:
@@ -298,11 +220,6 @@ async def _inform_user_handler(
     else:
         delivered = await sink(args.message)
     return _ok({"delivered_to": int(delivered)})
-
-
-# ===========================================================================
-# uuid_v4
-# ===========================================================================
 
 
 class _UuidV4Args(BaseModel):
@@ -326,11 +243,6 @@ async def _uuid_v4_handler(arguments: dict[str, Any]) -> ToolCallResult:
         return _err_from_validation(exc)
     uuids = [str(uuid.uuid4()) for _ in range(args.count)]
     return _ok({"uuids": uuids})
-
-
-# ===========================================================================
-# hash
-# ===========================================================================
 
 
 class _HashArgs(BaseModel):
@@ -363,18 +275,13 @@ async def _hash_handler(arguments: dict[str, Any]) -> ToolCallResult:
     return _ok({"algorithm": args.algorithm, "hex_digest": digest})
 
 
-# ===========================================================================
-# calculate — safe arithmetic expression evaluator
-# ===========================================================================
-
-
-# Python's int-to-str limit: a larger integer cannot be written into the JSON answer, so it is refused, and a power is refused before it is computed.
+# Python's int-to-str limit: a larger integer cannot go into the JSON answer; a power is refused before it is computed.
 _MAX_INT_DIGITS = 4300
 _TOO_LARGE = f"result too large: an integer over {_MAX_INT_DIGITS} digits"
 
 
 def _pow(base: Any, exp: Any, *mod: Any) -> Any:
-    """``pow`` that refuses an integer power over :data:`_MAX_INT_DIGITS` digits instead of burning the loop computing it (AG-L4)."""
+    """``pow`` that refuses an integer power over :data:`_MAX_INT_DIGITS` digits instead of burning the loop on it."""
     if not mod and type(base) is int and type(exp) is int and exp > 0 and abs(base) > 1 and exp * math.log10(abs(base)) > _MAX_INT_DIGITS:
         raise ValueError(_TOO_LARGE)
     return pow(base, exp, *mod)
@@ -412,10 +319,9 @@ _CONSTANTS: dict[str, float] = {
 
 
 def _safe_eval(node: ast.AST) -> Any:
-    """Walk a single expression node, allowing only arithmetic +
-    allowlisted function calls. Raises ``ValueError`` on anything
-    outside the allowlist (attribute access, subscript, comprehension,
-    string ops, etc.)."""
+    """Evaluate one node: only arithmetic and allowlisted calls; anything else (attributes, subscripts, strings)
+    raises ``ValueError``.
+    """
     if isinstance(node, ast.Expression):
         return _safe_eval(node.body)
     if isinstance(node, ast.Constant):
@@ -518,20 +424,10 @@ async def _calculate_handler(arguments: dict[str, Any]) -> ToolCallResult:
         return _err(_TOO_LARGE, error_type="bad-request")
 
 
-# ===========================================================================
-# Build the toolset
-# ===========================================================================
-
-
 def build_misc_toolset(
     *, toolset_id: str = MISC_TOOLSET_ID,
 ) -> InternalToolsetProvider:
-    """Construct the immutable ``_misc`` toolset.
-
-    Stateless — takes no registries. The tools depend only on the
-    standard library, so this can be built unconditionally at app
-    startup with no other wiring.
-    """
+    """Construct the immutable ``misc`` toolset; it takes no registries, so it can always be built."""
     registry: dict[str, tuple[Tool, ToolHandler]] = {
         "get_datetime": (
             make_tool(
@@ -590,9 +486,7 @@ def build_misc_toolset(
     return InternalToolsetProvider(toolset_id=toolset_id, registry=registry)
 
 
-# Register yielding-tool resume hooks at import time. The worker's
-# resume path looks up hooks by tool name from this central
-# registry — see primer/worker/yield_resume_registry.py.
+# The worker's resume path looks hooks up by tool name (primer/worker/yield_resume_registry.py).
 from primer.worker.yield_resume_registry import register_resume_hook  # noqa: E402
 
 register_resume_hook("sleep", sleep_resume)

@@ -1,24 +1,7 @@
-"""Shared result helpers for the internal toolset handlers.
+"""Result helpers shared by the internal toolsets: :func:`err`, and two ``ok`` variants, :func:`ok_json` and the
+model-aware :func:`to_json` / :func:`ok`.
 
-Every internal toolset turns a Python payload (or an error) into a
-:class:`primer.model.chat.ToolCallResult` the agent loop can hand back to
-the model. Two shapes recur across every toolset module:
-
-* :func:`err` -- a uniform error envelope ``{"type", "message"}`` with
-  ``is_error=True``. Byte-identical in every toolset, so it lives here.
-* an ``ok`` family that JSON-encodes a success payload with
-  ``is_error=False``. Two variants exist because some toolsets emit only
-  plain JSON values while others emit Pydantic models / lists of models:
-
-  - :func:`ok_json` -- ``json.dumps(payload, default=str)``. For toolsets
-    whose payloads are already plain JSON-compatible values.
-  - :func:`to_json` / :func:`ok` -- model-aware: a :class:`BaseModel`
-    serialises via ``model_dump_json()``, a list serialises each element
-    (models via ``model_dump(mode="json")``), everything else falls back
-    to ``json.dumps(..., default=str)``.
-
-Both ``ok`` variants are preserved exactly as they were inlined per
-module so the wire output of every tool is unchanged.
+Both ``ok`` variants are kept as each module had inlined them, so no tool's wire output changes.
 """
 
 from __future__ import annotations
@@ -45,11 +28,8 @@ def ok_json(payload: Any) -> ToolCallResult:
 
 
 def to_json(payload: Any) -> str:
-    """Serialise a payload that may be a Pydantic model or list of models.
-
-    A :class:`BaseModel` serialises via ``model_dump_json()``; a list
-    serialises each element (models via ``model_dump(mode="json")``);
-    everything else falls back to ``json.dumps(..., default=str)``.
+    """Serialise a payload: a :class:`BaseModel`, or a list holding some, in its JSON form; anything else with
+    ``json.dumps(..., default=str)``.
     """
     if isinstance(payload, BaseModel):
         return payload.model_dump_json()

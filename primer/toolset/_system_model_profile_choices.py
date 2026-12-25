@@ -1,12 +1,10 @@
-"""``system::list_model_profile_choices``: the tool twin of ``GET /v1/model_profiles/choices`` (audit G3-02).
+"""``system::list_model_profile_choices``, the tool twin of ``GET /v1/model_profiles/choices``: the profiles
+the calling person may use.
 
-The profile tools (``list_model_profiles``, ``get_model_profile`` and the writes) are admin-only, as their REST router, because a profile is
-provider configuration. A user-role agent may still create or edit an agent (``create_agent`` / ``update_agent`` are user tier), and an agent
-must name a profile in ``model.profile_id``, so this user-tier tool lists the profiles the calling person may use (a use grant, or public; an admin all of them) by id, description, kind and context length, sorted by
-id and paged like the other list tools, and nothing of the provider, the model name, the members or the config. It reads the rows through
-:func:`primer.model_profile.choices.list_model_profile_choices`, the function the route answers from.
-
-The storage is resolved inside the handler, not when the toolset is built: tests and the docs checks build the toolset over fakes.
+User tier, because a user-role agent must name a profile to create an agent while the profile tools are admin only.
+It lists what a use grant or "public" admits (an admin: all) by id, description, kind and context length, sorted by
+id and paged, never the provider, model name, members or config. Storage is resolved in the handler (tests build
+the toolset over fakes).
 """
 
 from __future__ import annotations

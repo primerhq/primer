@@ -1,4 +1,4 @@
-"""System tools for reading and changing who an entity is shared with, and finding users to share with (spec 6.2, 9).
+"""System tools for reading and changing who an entity is shared with, and finding users to share with.
 
 The tool twins of ``GET`` / ``PUT /v1/{plural}/{id}/access`` and ``GET /v1/users/lookup``: they call the same
 :mod:`primer.access.service` functions the routes call, so the two doors enforce identical rules.
@@ -64,7 +64,7 @@ _KINDS: dict[str, tuple[type, str, bool]] = {
     "channel_provider": (ChannelProvider, "ChannelProvider", False),
 }
 
-#: Grantable infrastructure (access-control P4 Task 3): shared by use grants only (no owners, every grant ``read``), changed by admins.
+#: Grantable infrastructure: shared by use grants only (no owners, every grant ``read``), changed by admins.
 _USE_ONLY = frozenset({
     "model_profile", "llm_provider", "embedding_provider", "cross_encoder_provider", "semantic_search_provider",
     "workspace_provider", "channel_provider",

@@ -1,21 +1,8 @@
-"""``wait_for_event``: park the agent's turn on the platform event log.
+"""``wait_for_event``: park the agent's turn until an event on the platform log passes a filter.
 
-The handler creates a one-shot :class:`EventSubscription` with a
-``session_wake`` sink and yields; the leader-elected dispatcher
-matches the next event that passes the filter, publishes the park's
-event key on the wake bus with the event envelope as payload, and the
-normal yield-resume machinery delivers it as the tool result.
-
-Missed-event safety: the subscription's cursor is pinned to the log
-head at CREATE time, so anything appended after this call is
-considered even if it lands before the worker finishes writing the
-park row (the dispatcher holds delivery until the park is visible).
-On timeout or cancel the orphaned subscription is garbage-collected
-by the dispatcher the next time a matching event arrives and the
-session is no longer parked on the key, or waits on it under ANOTHER
-subscription (a later ``wait_for_event`` under the same tool_call_id:
-the park's entry names the subscription that tool call created, and
-the orphan delivers nothing into it).
+The subscription's cursor is pinned to the log head when it is created, so nothing appended later is missed; the
+dispatcher holds delivery until the park is visible, and later collects an orphaned subscription (a timed-out,
+cancelled or superseded wait).
 """
 
 from __future__ import annotations
@@ -107,24 +94,13 @@ _NOT_ADMIN = "this run's principal is not an admin, so "
 
 
 def _non_admin_refusal(ctx: ToolContext, args: _WaitForEventArgs) -> str | None:
-    """Why this run may not make this wait (the ``forbidden`` message), or ``None``: always ``None`` for an admin.
+    """Why this run may not make this wait (the ``forbidden`` message), or ``None``; always ``None`` for an admin.
 
-    The tool is role user (pivot P1). A run whose principal is not an admin (``run_principal`` under the role floor's own predicate: a
-    context with no initiator is not an admin, the system principal is) is held to these limits, checked in this order:
-
-    * the kinds: the event that wakes the wait becomes the run's tool result, so it may wait only on what ``GET /v1/events`` shows a
-      non-admin (``primer.events.visibility``, the feed's own rule; a glob that could match a hidden kind is refused too);
-    * no ``expr``: the dispatcher evaluates the rego module server-side; every expr is also checked separately for references to the
-      host ``opa`` package, including for an admin;
-    * no ``regex`` field matcher: patterns run in the shared, leader-elected dispatcher loop, so a catastrophic one stalls every
-      subscription. ``eq`` and ``prefix`` stay open;
-    * a scope on a canvas wait: a ``canvas.*`` event carries what a user entered (a value, Html emit data, who did it), so a wait whose
-      kinds can match one must name the run's OWN workspace or session with an ``eq`` matcher on ``workspace_id`` or ``session_id``
-      (audit G8-08); without it, or with another workspace's or session's id, a user-role run would wake on a canvas that is not its own;
-    * no matcher on the input of a canvas event: the event that wakes a wait reaches the run without its ``value`` and ``data``
-      (``primer.events.visibility.INPUT_KEYS``; the default workspace is shared, so a workspace-scoped wait can wake on another user's
-      click), and an ``eq`` or ``prefix`` matcher on them (or on the whole payload) would tell the run what was entered by whether it
-      wakes (``reads_input``). An admin's matchers are not limited.
+    A non-admin (``run_principal`` under the role floor: no initiator is not an admin, the system principal is) may
+    wait only on kinds ``GET /v1/events`` shows it, and may pass no ``expr`` and no ``regex`` matcher (they run in the
+    shared dispatcher loop, where one bad pattern stalls every subscription). A wait that can match ``canvas.*`` must
+    name the run's OWN workspace or session with ``eq``, and may not match on what a user entered (``reads_input``):
+    whether it wakes would reveal it.
     """
     if _role_allows(run_principal(ctx), "admin"):
         return None
@@ -183,12 +159,9 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         refusal = _non_admin_refusal(ctx, args)
         if refusal is not None:
             return _err(refusal, error_type="forbidden")
-        # A wait whose only wake is one session's end, matched on a session
-        # that cannot end, would park until its timeout for nothing: refuse
-        # it here, naming the event that CAN wake it. The session is read
-        # through the caller's person (a missing one, or one the caller may
-        # not read, is left to today's behaviour: the dispatcher re-checks
-        # access at delivery).
+        # A wait for only one session's end, on a session that cannot end, would just run out its timeout: refuse it,
+        # naming the event that can wake it. A session the caller may not read is not refused here (the dispatcher
+        # re-checks access at delivery).
         if args.event_types == ["session.ended"]:
             target = next(
                 (m.value for m in args.fields or [] if m.path == "session_id" and m.op == "eq" and m.value),
@@ -224,13 +197,9 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                         error_type="validation-error",
                     )
 
-        # A non-admin's subscription is pinned to workspaces the run's
-        # person can read (access-control Phase 2, Task 7): an existing
-        # eq matcher on workspace_id must name one, otherwise the run's
-        # own workspace is pinned. Workspace-less events (session.wake
-        # among them) then never match, because a missing path never
-        # matches; the dispatcher re-checks the level at delivery, so a
-        # revoked grant stops the wake there.
+        # A non-admin's subscription is pinned to a workspace the run's person can read: its own ``eq`` matcher on
+        # ``workspace_id``, else the run's workspace. Events with no workspace then never match, and the dispatcher
+        # re-checks the level at delivery, so a revoked grant stops the wake.
         fields = list(args.fields or [])
         if not _role_allows(run_principal(ctx), "admin"):
             pin = next(
@@ -251,8 +220,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     FieldMatcher(path="workspace_id", op="eq", value=ctx.workspace_id)
                 )
             elif await workspace_level(storage_provider, person_for_tool(ctx), pin.value) is None:
-                # A missing workspace and one the person holds no level on
-                # answer alike: the refusal names no existence (spec 9).
+                # A missing workspace and an unreadable one answer alike: the refusal reveals no existence.
                 return _err(
                     _NOT_ADMIN + "it may only wait on events from workspaces it can read; "
                     "the workspace this wait names is not readable by this run",
@@ -261,7 +229,8 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
 
         from primer.graph._node_identity import current_graph_node_id      # lazy: primer.graph imports the toolsets at package init
 
-        event_key = scoped_event_key("evwait", ctx, current_graph_node_id())     # fan-out siblings may share a raw tool_call_id (GS-33)
+        # fan-out siblings may share a raw tool_call_id
+        event_key = scoped_event_key("evwait", ctx, current_graph_node_id())
         _remember_storage(storage_provider)
         subscription = EventSubscription(
             description=(
@@ -281,8 +250,8 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         subs = storage_provider.get_storage(EventSubscription)
         created = await subs.create(subscription)
         store = storage_provider.get_event_store()
-        # Pin the cursor at the stable head (see primer.events.stable_head): everything after this call is in scope, nothing before it replays,
-        # and an event whose transaction commits a moment later with a lower id is not skipped (GS-34).
+        # Pin the cursor at the stable head: nothing earlier replays, and an event that commits late with a
+        # lower id is not skipped.
         await store.set_cursor(created.id, await stable_head(store))
         return Yielded(
             tool_name="",  # stamped by the provider
@@ -304,16 +273,8 @@ def wait_for_event_resume(
 ) -> ToolCallResult:
     """Format the woken park's result.
 
-    The dispatcher delivered the full event envelope as the bus
-    payload, with stored secrets masked (``redact_payload``, the same
-    masking GET /v1/events applies) and a canvas.event's ``value`` and
-    ``data`` already removed, whoever waits (the input never leaves the
-    session it belongs to; ``primer.events.visibility``); synthetic
-    YieldTimeout / YieldCancelled payloads surface
-    as {timed_out} / {cancelled}. The one-shot subscription is deleted
-    by the dispatcher on delivery; a timed-out or cancelled park's
-    subscription is garbage-collected by the dispatcher later, so the
-    hook stays storage-free (module-level, one registration).
+    The payload is the event envelope, already masked and without a canvas event's input, or a synthetic YieldTimeout /
+    YieldCancelled (``timed_out`` / ``cancelled``). No storage here: the hook is module-level.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout
 
@@ -328,10 +289,8 @@ def wait_for_event_resume(
             "cancelled": True,
             "cancel_reason": event_payload.reason,
         })
-    # The dispatcher already publishes a redacted envelope without a
-    # canvas.event's input; mask and remove again here so the agent's
-    # transcript never holds a stored secret (SEC-04) or another session's
-    # input (audit G8-08) even if a wake reaches this hook by another path.
+    # Masked and stripped again, so the transcript never holds a stored secret or another session's input, even
+    # from a wake by another path.
     if isinstance(event_payload, dict) and "payload" in event_payload:
         event_payload = {
             **event_payload,
@@ -344,8 +303,8 @@ def wait_for_event_resume(
 
 from primer.worker.yield_resume_registry import ResumeContext, register_resume_hook  # noqa: E402
 
-# The resume hook is module-level and gets no provider, so the storage a wait's subscription lives in is remembered when a handler is built (one in
-# process; a test that builds several uses the last).
+# The resume hook gets no provider, so building a handler remembers the storage here (one per process; a test that
+# builds several uses the last).
 _storage_provider: "StorageProvider | None" = None
 
 
@@ -355,10 +314,10 @@ def _remember_storage(storage_provider: "StorageProvider") -> None:
 
 
 async def _resume_and_clean_up(yield_metadata: dict[str, Any], event_payload: Any, rctx: ResumeContext) -> ToolCallResult:
-    """:func:`wait_for_event_resume`, then, for a park that timed out or was cancelled, delete the subscription (and cursor) it left behind.
+    """:func:`wait_for_event_resume`, then delete the subscription and cursor a timed-out or cancelled wait left behind.
 
-    The dispatcher deletes a one-shot when it delivers; a wait nothing ever matches would otherwise stay in the list it reads on every tick
-    (GS-13). Best effort: a failed delete is logged, never a failed resume.
+    Best effort (a failed delete is logged, never a failed resume); without it the dispatcher would read an
+    unmatched one-shot on every tick.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout
 

@@ -1,19 +1,10 @@
-"""``collections`` internal toolset - navigate and edit document trees.
+"""The ``collections`` toolset: list, read, search and edit document trees. Always registered, as reading and
+editing need no embedder.
 
-Always registered: a collection is a text wiki first, so listing,
-reading, searching and editing need no embedder, no vector store and no
-indexing pass. One ``search`` tool covers the whole capability ladder:
-mode auto resolves to the best rung the collection offers (semantic when
-its index is ready, else the backend's built-in full-text), the result
-states ``mode_used``, and an explicit ask for an unavailable rung fails
-naming the modes that are available.
-
-Navigation ergonomics are the contract here: a miss reports the siblings
-it did find, and every write refuses a system-owned collection.
-
-Every tool acts with the caller's access (access-control plan P3,
-Decision 6): reads need read on the collection, writes need full, and a
-collection the caller cannot read answers like a missing one.
+``search`` in mode ``auto`` takes the best rung the collection offers and states ``mode_used``; asking for an
+unavailable one fails naming the rest. A miss reports the siblings it found, a write refuses a system-owned
+collection, and every tool acts with the caller's access: reads need read, writes full, and an unreadable collection
+answers like a missing one.
 """
 
 from __future__ import annotations
@@ -129,12 +120,8 @@ def build_collections_toolset(
     semantic_search_registry=None,
 ) -> InternalToolsetProvider:
     """Build the always-on collections navigation toolset."""
-    # Writes through this toolset reach the vector store the same way the
-    # REST document routes do. Without these hooks an agent could add or
-    # edit a document in a search-enabled collection and leave it
-    # unsearchable, with nothing to say so: indexing is best-effort, so
-    # the write succeeded either way. The registries are optional only
-    # because the tests that exercise pure navigation build without them.
+    # The hooks the REST document routes use: without them a write to a search-enabled collection leaves it
+    # unsearchable, silently (indexing is best effort). The registries are optional only for the pure-navigation tests.
     indexer = unindexer = rewriter = None
     if semantic_search_registry is not None:
         unindexer = make_document_unindexer(

@@ -1,42 +1,8 @@
-"""``workspace_ext`` reserved internal toolset - workspace-session-only yields.
+"""The reserved ``workspace_ext`` toolset: yielding, context-heavy tools that exist only inside a workspace session.
 
-This toolset groups the context-heavy, workspace-oriented yielding tools
-that an agent should only ever see while running inside a **workspace
-session**. It is reserved (its id ``workspace_ext`` short-circuits the
-normal :class:`~primer.model.provider.Toolset` row lookup in
-:class:`primer.api.registries.ProviderRegistry`) and built once at app
-startup.
-
-It is also **special**: although an agent can bind ``workspace_ext`` on
-its Tools tab like any other toolset, its tools are registered into the
-agent's live tool context ONLY when the agent runs in a workspace
-session. When the same agent is invoked on a CHAT, the
-``workspace_ext`` tools are filtered out at the resolution choke point
-(:meth:`primer.agent.tool_manager.ToolExecutionManager.list_tools`) so
-they never enter the chat's context window. This is the whole point:
-keep these high-token, session-bound tools out of chat context.
-
-Tool catalog (5 tools, all yielding)
-------------------------------------
-
-* ``sleep``                - pause the turn for a fixed duration
-  (moved from ``misc``).
-* ``watch_files``          - park until a watched workspace path changes
-  (moved from ``workspaces``).
-* ``invoke_graph``         - run a child graph inside this session
-  (moved from ``workspaces``).
-* ``subscribe_to_trigger`` - park the session until a trigger fires
-  (moved from ``trigger``).
-* ``subscribe_to_channel_event`` - park the session until a matching
-  channel event fires (moved from ``trigger``).
-
-The BARE tool ids are unchanged by the move - only the scoped id
-(``toolset_id__bare``) changes (e.g. ``misc__sleep`` ->
-``workspace_ext__sleep``). Yield event keys, resume hooks, and the chat
-soft-yield set are all keyed on the bare name and are therefore
-untouched. The handlers, argument models, and resume hooks continue to
-live in their original modules; this module only re-homes the tool
-descriptors under the new toolset id.
+An agent may bind it like any toolset, but :meth:`primer.agent.tool_manager.ToolExecutionManager.list_tools` filters its
+tools out on a chat. Only the scoped id differs from where each tool came from: event keys, resume hooks and the chat
+soft-yield set key on the bare name.
 """
 
 from __future__ import annotations
@@ -48,9 +14,7 @@ from primer.model.chat import Tool
 from primer.toolset._describe import make_tool
 from primer.toolset.internal import InternalToolsetProvider, ToolHandler
 
-# Handlers + argument models are reused verbatim from their original
-# modules. Moving a tool between toolsets changes only the scoped id; the
-# handler, arg schema, yield event key, and resume hook stay put.
+# Handlers and argument models are the original modules'; only the descriptors live under this toolset id.
 from primer.toolset.misc import _SleepArgs, _sleep_handler
 from primer.toolset.workspaces import (
     _InvokeGraphArgs,
@@ -81,12 +45,8 @@ def build_workspace_ext_toolset(
     storage_provider: "StorageProvider",
     toolset_id: str = WORKSPACE_EXT_TOOLSET_ID,
 ) -> InternalToolsetProvider:
-    """Construct the immutable ``workspace_ext`` toolset.
-
-    ``storage_provider`` is required only by the ``subscribe_to_trigger``
-    handler (it writes the one-shot ``parked_session`` Subscription row);
-    the other three handlers read everything they need from the
-    :class:`~primer.model.yield_.ToolContext` at call time.
+    """Build the ``workspace_ext`` toolset. Only ``subscribe_to_trigger`` needs ``storage_provider`` (it writes
+    the Subscription row).
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {
         "sleep": (

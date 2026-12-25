@@ -1,23 +1,8 @@
-"""In-process tool source backed by a static registry.
+"""In-process tool source over a static registry of ``Tool`` descriptors and async handlers: no
+server, no transport, no auth.
 
-Suitable for tools the application implements itself -- no remote server,
-no transport, no auth. The registry maps each tool's wire name to a
-:class:`primer.model.chat.Tool` descriptor (the schema the LLM sees) and
-an async handler that executes the call.
-
-Handlers may yield. A handler that returns a :class:`Yielded` instance
-instead of a :class:`ToolCallResult` signals that the calling agent's
-turn should be parked until the named event fires. The provider
-recognises the sentinel, stamps the registered tool name into it (so
-the resume path can look it up from the parked-state blob alone), and
-re-raises as :class:`YieldToWorker` for the worker pool to catch.
-
-Handlers that need their own ``tool_call_id`` / ``session_id`` /
-``workspace_id`` (every yielding handler does) declare a keyword
-argument ``ctx: ToolContext``. The provider inspects each handler's
-signature at registration time and only injects the context when the
-parameter is declared, so legacy handlers (no ``ctx``) keep working
-unchanged.
+A handler may return :class:`Yielded` to park the turn; it must then declare ``ctx: ToolContext``, which only
+handlers that name it receive.
 """
 
 from __future__ import annotations
@@ -36,12 +21,8 @@ from primer.model.yield_ import ToolContext, YieldToWorker, Yielded
 logger = logging.getLogger(__name__)
 
 
-# Two handler shapes coexist:
-#   * Legacy: ``(arguments)`` only — returns ToolCallResult.
-#   * Yielding: ``(arguments, ctx=ToolContext)`` — returns
-#     ToolCallResult OR Yielded.
-# The provider supports both; introspection on the handler's signature
-# picks the right call shape at dispatch time.
+# A handler takes ``(arguments)``, or ``(arguments, ctx=ToolContext)`` to yield; the provider reads
+# the signature to choose.
 ToolHandler = Callable[..., Awaitable[ToolCallResult | Yielded]]
 """Async function that executes one tool call.
 
@@ -67,18 +48,10 @@ class InternalToolsetProvider(ToolsetProvider):
         # Defensive copy -- caller mutations after construction must not
         # alter the provider's view.
         self._registry: dict[str, tuple[Tool, ToolHandler]] = dict(registry)
-        # Cache: does each handler accept a ToolContext via `ctx`?
-        # Computed once at registration time so dispatch doesn't pay
-        # the introspection cost per call. A True entry tells
-        # dispatch to inject the context kwarg.
+        # Which handlers take ``ctx``, computed once so dispatch pays no introspection per call.
         self._handler_takes_ctx: dict[str, bool] = {}
-        # Cache: which tools yield (park the turn) and which require a
-        # live workspace. Both are declared explicitly at the ``make_tool``
-        # call site via the ``yields`` / ``requires_workspace`` flags (which
-        # replaced the old handler source/annotation introspection - see
-        # :func:`primer.toolset._describe.make_tool`). Surfaced via
-        # :meth:`is_yielding` and :meth:`requires_workspace`; the MCP server
-        # endpoint uses them to filter the exposable tool set.
+        # From ``make_tool``'s ``yields`` and ``requires_workspace``; the MCP endpoint filters the
+        # tools it exposes on them.
         self._yielding_names: set[str] = set()
         self._workspace_names: set[str] = set()
         self._required_roles: dict[str, str] = {}
@@ -97,29 +70,16 @@ class InternalToolsetProvider(ToolsetProvider):
                 self._required_roles[name] = tool.required_role
 
     def is_yielding(self, tool_name: str) -> bool:
-        """Return True iff ``tool_name`` can yield (park the agent turn).
-
-        Read at construction time from the tool's explicit ``yields``
-        flag (declared at the ``make_tool`` call site). Unknown names
-        return ``False``.
-        """
+        """Whether ``tool_name`` can park the turn (its ``yields`` flag); unknown names are ``False``."""
         return tool_name in self._yielding_names
 
     def requires_workspace(self, tool_name: str) -> bool:
-        """Return True iff ``tool_name`` needs a live workspace.
-
-        Read at construction time from the tool's explicit
-        ``requires_workspace`` flag (declared at the ``make_tool`` call
-        site). Unknown names return ``False``.
-        """
+        """Whether ``tool_name`` needs a live workspace; unknown names are ``False``."""
         return tool_name in self._workspace_names
 
     def required_role(self, tool_name: str) -> str:
-        """RBAC role required to invoke ``tool_name`` over MCP.
-
-        Read at construction from the tool's explicit ``required_role``
-        flag. Fail-closed: an undeclared or unknown tool returns
-        ``"admin"`` so a new reserved tool can never be a silent hole.
+        """The role needed to call ``tool_name`` over MCP. Fail closed: an undeclared or unknown
+        tool needs ``admin``.
         """
         return self._required_roles.get(tool_name, "admin")
 
@@ -140,15 +100,10 @@ class InternalToolsetProvider(ToolsetProvider):
         principal: str | None = None,
         ctx: ToolContext | None = None,
     ) -> ToolCallResult:
-        """Dispatch ``tool_name`` with ``arguments``.
+        """Dispatch ``tool_name``; ``ctx`` goes only to a handler that declares it.
 
-        Yielding handlers see the optional ``ctx`` if their signature
-        declares it; non-yielding handlers are called with arguments
-        only. If a handler returns a :class:`Yielded` sentinel, the
-        provider stamps the registered tool name onto it (so the
-        resume path doesn't need to walk the LLM message history)
-        and raises :class:`YieldToWorker` for the worker pool to
-        catch.
+        A :class:`Yielded` result is stamped with the registered name, so resume needs no message history, and raised as
+        :class:`YieldToWorker`. Raises :class:`UnsupportedContentError` for an unknown name.
         """
         del principal  # explicitly ignored
         entry = self._registry.get(tool_name)
@@ -168,19 +123,13 @@ class InternalToolsetProvider(ToolsetProvider):
             result = await handler(arguments)
 
         if isinstance(result, Yielded):
-            # Tools don't set tool_name themselves — stamp the
-            # registered name so the resume path can look up the
-            # handler from the parked-state blob alone.
             stamped = Yielded(
                 tool_name=tool_name,
                 event_key=result.event_key,
                 timeout=result.timeout,
                 resume_metadata=result.resume_metadata,
             )
-            # tool_call_id is required to form unique event keys;
-            # if the handler didn't have ctx (legacy signature)
-            # there's nothing to yield with — that's a programming
-            # bug, not a runtime condition, so fail loud.
+            # No ``ctx`` means no tool_call_id to key the event on: a programming bug, so fail loud.
             if ctx is None:
                 raise ConfigError(
                     f"tool {tool_name!r} returned Yielded but its "
@@ -192,17 +141,10 @@ class InternalToolsetProvider(ToolsetProvider):
 
 
 def _handler_takes_ctx(handler: ToolHandler) -> bool:
-    """Introspect a handler to see if it declares ``ctx``.
-
-    Returns True if the handler's signature has a parameter named
-    ``ctx`` (any kind: keyword-only, positional-or-keyword, etc.).
-    Used at registration time to decide whether to inject the
-    :class:`ToolContext` at call time.
-    """
+    """Whether the handler's signature names a ``ctx`` parameter."""
     try:
         sig = inspect.signature(handler)
     except (TypeError, ValueError):
-        # Some C-backed callables don't expose a signature — treat
-        # them as legacy (no ctx).
+        # Some C-backed callables expose no signature: treat them as taking no ctx.
         return False
     return "ctx" in sig.parameters

@@ -63,8 +63,8 @@ def _annotation_to_schema(node: ast.expr, param: str) -> dict[str, Any]:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         left = _annotation_to_schema(node.left, param)
         right = _annotation_to_schema(node.right, param)
-        # `X | None` is the common case: keep X's shape and add "null" to its type rather than emitting an anyOf the model has to reason
-        # about. Not OpenAPI's `nullable`, which Draft 2020-12 (what make_tool validates examples with) ignores (GX-10).
+        # `X | None` is the common case: keep X's shape and add "null" to its type rather than an anyOf the model must
+        # reason about. Not OpenAPI's `nullable`, which Draft 2020-12 (what make_tool validates examples with) ignores.
         if {"type": "null"} in (left, right):
             other = left if right == {"type": "null"} else right
             if isinstance(other.get("type"), str):
@@ -79,8 +79,9 @@ def _annotation_to_schema(node: ast.expr, param: str) -> dict[str, Any]:
 
 
 def _literal_default(node: ast.expr, param: str) -> Any:
-    """The default's value, read without running the module; a name or a call is a :class:`SchemaError` naming ``param`` (GX-9), never a bare
-    ``ValueError`` that leaves registration as a 500."""
+    """The default's value, read without running the module; a name or a call is a :class:`SchemaError` naming
+    ``param``, never a bare ``ValueError`` that leaves registration as a 500.
+    """
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError) as exc:

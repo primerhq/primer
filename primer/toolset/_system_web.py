@@ -1,21 +1,10 @@
-"""The ``system`` tools that read and set where web searches and page fetches go.
+"""The ``system`` tools that read and set where web searches and page fetches go, twins of the two
+``*_active_config`` routes.
 
-Four tools, the twins of ``GET`` / ``PUT /v1/web_search_active_config`` and ``/v1/web_fetch_active_config``:
-
-* ``get_web_search_active_config`` / ``get_web_fetch_active_config`` return the stored ``config`` and ``providers``: the first 200
-  provider rows by id, as ``{id, provider_type}``, which are the ids a set may name;
-* ``set_web_search_active_config`` / ``set_web_fetch_active_config`` replace the stored ``config``. They run the PUT routes' own
-  check and write (``primer/web_search/active_config.py``, ``primer/web_fetch/active_config.py``), so a set refuses what the route
-  refuses, in the route's words, and stores nothing then.
-
-``required_role="admin"``, as the routes (``primer/api/_app_routes.py`` mounts them behind the admin dependency). A set is one row
-write, so it keeps the ``make_tool`` default and a Stop may cancel it.
-
-Unlike the routes, a set does not drop the services' active-config cache. That cache lives in each process and a tool may run in
-another one (a worker in the k3s split), so every process picks the new choice up when its copy expires, within the services'
-``cache_ttl_seconds`` (5 s, ``WebSearchService`` / ``WebFetchService``). The set descriptions say so.
-
-Storages are resolved inside the handlers, not when the toolset is built: tests and the docs checks build the toolset over fakes.
+A get returns the stored config and the first 200 provider rows by id. A set runs the PUT route's own check and write
+(refused: nothing stored), is admin only and, unlike the route, drops no cache (a tool may run in another process): each
+process picks the choice up within ``cache_ttl_seconds`` (5 s). A set is one row write, so a Stop may cancel it.
+Storages are resolved in the handlers (tests build the toolset over fakes).
 """
 
 from __future__ import annotations

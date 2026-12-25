@@ -1,7 +1,7 @@
 """The server-defined client (browser) toolset: notifying UI actions.
 
 The vocabulary is defined HERE and versioned with the console; no schema
-ever travels from the browser (S3 spec decision 6). Every tool in it is
+ever travels from the browser. Every tool in it is
 NOTIFYING: the runner answers the call itself and the attached clients
 execute it best-effort off the workspace tap, so an agent can act on the
 UI without ever being able to hang on it.

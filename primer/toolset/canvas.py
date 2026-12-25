@@ -1,21 +1,7 @@
-"""``canvas`` reserved internal toolset: draw on the session's canvas and read what the user did there (pivot P5, Tasks 9 and 10; design 8.3).
+"""``canvas`` reserved toolset: the agent's door to :class:`~primer.canvas.service.CanvasService`.
 
-Tool catalog (3 tools)
-----------------------
-
-* ``canvas_get``   - the canvas as a Canvas Lang program (or the stored JSON), the values the user set and the events since the last read.
-* ``canvas_apply`` - one atomic batch of Canvas Lang statements (or JSON ops); every bad line is reported with its signature, and a batch
-  with any error applies nothing.
-* ``canvas_wait``  - PAUSES the turn until the user acts on the canvas: a one-shot ``EventSubscription`` on ``canvas.event``, parked like
-  ``wait_for_event``; it returns at once when a matching event arrived since the agent's last read. An id that names no element is refused
-  first, as in ``canvas_get``, so a typo never parks.
-
-All three act on the CALLING session's canvas (``ToolContext.session_id``), so they are role ``user``, need a workspace session (they are
-dropped from chat tool contexts and are not exposable over MCP), and have no argument that names another session. ``canvas_apply`` is not
-interruptible (the snapshot write, then the record and the announcement); the other two are.
-
-The state, its rules and its announcements live in :class:`primer.canvas.service.CanvasService`; this module is the agent's door to it:
-argument models, the error shapes an agent can act on, and the descriptions (copied character for character from the plan).
+Its tools act on the CALLING session's canvas, so they are role ``user``, need a workspace session, name no session and
+are not exposed over MCP. ``canvas_wait`` PAUSES the turn until the user acts.
 """
 
 from __future__ import annotations
@@ -71,27 +57,22 @@ logger = logging.getLogger(__name__)
 
 CANVAS_TOOLSET_ID = "canvas"
 
-#: An element id as the JSON schema states it (``primer.canvas.lang.IDENT_RE`` without its Python-only ``\Z`` anchor; a test pins that
-#: the two accept the same words).
+#: An id as the JSON schema states it (``primer.canvas.lang.IDENT_RE`` without ``\Z``; a test pins
+#: they accept the same).
 ID_PATTERN = r"^[a-z][a-z0-9_]{0,31}$"
 _MAX_IDS = 50
-#: Every kind once is 8 (``primer.model.canvas.CANVAS_EVENT_KINDS``); each one is an alternation in the stored filter (audit G8-10).
+#: Every kind once (``CANVAS_EVENT_KINDS``); each is one alternation in the stored filter.
 _MAX_KINDS = 8
 
 _NO_SESSION = "the canvas belongs to a workspace session; this call has none"
 
 _ElementId = Annotated[str, Field(pattern=ID_PATTERN)]
-#: Every kind of event a canvas element sends (``primer.model.canvas.CANVAS_EVENT_KINDS``; a test pins that they are the same).
+#: Every kind a canvas element sends; a test pins them to ``CANVAS_EVENT_KINDS``.
 _EventKind = Literal["click", "change", "emit", "set_value", "play", "pause", "ended", "open"]
 
 
-# ===========================================================================
-# Results
-# ===========================================================================
-
-
 def _dump(payload: Any) -> str:
-    """JSON for the model: readable (a canvas in any language is not escaped to \\uXXXX, which costs tokens) and never fails on a stray type."""
+    """JSON for the model: readable (non-ASCII is not escaped, which costs tokens) and never fails on a stray type."""
     return json.dumps(payload, ensure_ascii=False, default=str)
 
 
@@ -128,11 +109,7 @@ def _refused(errors: list[LangError] | tuple[LangError, ...], rev: int) -> ToolC
 
 
 def _unknown_ids(ids: Sequence[str], elements: Mapping[str, Any]) -> ToolCallResult | None:
-    """The refusal for ids that name no element of the canvas, or ``None`` when every id is there (``canvas_get`` and ``canvas_wait``
-    judge their ``ids`` alike).
-
-    Every unknown id is named, once and in the order it was given, so one reply is enough to fix all the typos.
-    """
+    """The refusal naming every id that is not on the canvas (once, in order), or ``None``."""
     missing = list(dict.fromkeys(element_id for element_id in ids if element_id not in elements))
     if not missing:
         return None
@@ -141,10 +118,8 @@ def _unknown_ids(ids: Sequence[str], elements: Mapping[str, Any]) -> ToolCallRes
 
 
 def _why_it_cannot_end(element_id: str, element: Mapping[str, Any] | None, elements: Mapping[str, Any], kinds: Sequence[str]) -> str | None:
-    """Why an event of ``element`` can never end a wait for ``kinds`` (no kinds: an event that wakes the agent), or ``None`` when one can.
-
-    The sends rule (``primer.canvas.wait.canvas_wait_element_reason``), plus the states a canvas can be left in: an id that names no
-    element, and an element that is disabled, or sits in a disabled container (a user cannot act on it, so no event of it will ever come).
+    """Why an event of ``element`` can never end a wait for ``kinds``, or ``None`` when one can: the element is missing,
+    disabled (itself or a container above) or sends no event the wait takes.
     """
     if element is None:
         return f"'{element_id}' is not on the canvas"
@@ -155,10 +130,7 @@ def _why_it_cannot_end(element_id: str, element: Mapping[str, Any] | None, eleme
 
 
 def _never_ends(ids: Sequence[str], kinds: Sequence[str], elements: Mapping[str, Any]) -> ToolCallResult | None:
-    """The refusal for a wait no event can ever end (audit G8-09), or ``None``: a wait on an empty canvas, on a disabled element (or one
-    under a disabled container), on an element that sends no event the wait takes (a Column, a Button for ``change``, a Select without
-    ``kinds``), or, without ``ids``, on a canvas where nothing can end the wait. Every named id is judged, as ``_unknown_ids`` judges them,
-    so one reply fixes them all. The same rule a canvas write re-runs for a parked wait (``primer.canvas.service``)."""
+    """The refusal for a wait no event can ever end, or ``None``; a canvas write re-runs this rule for a parked wait."""
     if not any(element_id != ROOT_ID for element_id in elements):
         return _error("validation-error", "the canvas is empty, so nothing on it can end the wait; draw on it with canvas_apply first")
     if ids:
@@ -181,11 +153,6 @@ def _never_ends(ids: Sequence[str], kinds: Sequence[str], elements: Mapping[str,
         return _error("validation-error", "this wait could never end: " + "; ".join(problems))
     wanted = " or ".join(kinds) + " events" if kinds else "an event that wakes you (a Button click or an Html emit)"
     return _error("validation-error", f"this wait could never end: nothing on the canvas sends {wanted}")
-
-
-# ===========================================================================
-# Arguments
-# ===========================================================================
 
 
 class _CanvasGetArgs(BaseModel):
@@ -262,11 +229,6 @@ class _CanvasWaitArgs(BaseModel):
         return list(dict.fromkeys(kinds)) if kinds is not None else None
 
 
-# ===========================================================================
-# canvas_get
-# ===========================================================================
-
-
 def _make_canvas_get(service: CanvasService):
     async def _canvas_get(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult:
         scope = _scope(ctx)
@@ -282,9 +244,8 @@ def _make_canvas_get(service: CanvasService):
         refused = _unknown_ids(args.ids or [], state.elements)
         if refused is not None:
             return refused
-        # The events are read from the same row as the canvas, so the program and its event list describe one moment. At most
-        # MAX_EVENT_LINES are shown (and, in the program, the rest counted); only those are marked seen, so the others are still
-        # "since your last read" the next time and no event is ever hidden from the agent for good.
+        # One row gives canvas and events, so they describe one moment. Only the shown events are marked seen: the rest
+        # stay unread for next time, so none is ever hidden from the agent.
         unseen = row.unseen_events()
         shown = unseen[:MAX_EVENT_LINES]
         if args.format == "json":
@@ -317,11 +278,6 @@ def _make_canvas_get(service: CanvasService):
         return _ok(result)
 
     return _canvas_get
-
-
-# ===========================================================================
-# canvas_apply
-# ===========================================================================
 
 
 def _make_canvas_apply(service: CanvasService):
@@ -379,11 +335,6 @@ def _make_canvas_apply(service: CanvasService):
     return _canvas_apply
 
 
-# ===========================================================================
-# canvas_wait
-# ===========================================================================
-
-
 def _make_canvas_wait(service: CanvasService, storage_provider: "StorageProvider"):
     async def _canvas_wait(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult | Yielded:
         scope = _scope(ctx)
@@ -396,16 +347,14 @@ def _make_canvas_wait(service: CanvasService, storage_provider: "StorageProvider
         session_id, workspace_id = scope
         ids, kinds = list(args.ids or []), list(args.kinds or [])
         meta = {"ids": ids, "kinds": kinds}
-        # Inside a graph node the key carries the node (two concurrent siblings of one superstep can share a raw provider id), as
-        # ``ask_user``'s and ``sleep``'s do. Lazy import: primer.graph imports the toolsets transitively at package-init time.
+        # In a graph node the key carries the node: sibling nodes of one superstep can share a raw provider id. Lazy
+        # import: primer.graph imports the toolsets at package init.
         from primer.graph._node_identity import current_graph_node_id
 
         event_key = canvas_wait_event_key(ctx, current_graph_node_id())
 
-        # The cursor is pinned FIRST, then the canvas is checked for events the agent has not read (#790 review). The other order
-        # leaves a gap: a click recorded after the check and before the pin is in the log before the cursor, so the subscription
-        # never sees it, and the check never did. In this order an event is either already in the canvas when it is checked, or is
-        # emitted after the pin and so reaches the subscription; the dispatcher holds a delivery until the park is visible.
+        # Pin the cursor FIRST, then check the canvas for unread events: an event is then on the canvas already, or
+        # emitted after the pin and so reaches the subscription. The other order loses a click in between.
         subscriptions = storage_provider.get_storage(EventSubscription)
         created = await subscriptions.create(
             EventSubscription(
@@ -422,8 +371,7 @@ def _make_canvas_wait(service: CanvasService, storage_provider: "StorageProvider
         except Exception:
             await _discard(storage_provider, created.id)
             raise
-        # An id that names no element would match no event and the wait would sit until its timeout: refuse it, as canvas_get does,
-        # before any unread event is taken. The canvas read above (after the pin) judges the ids too, so the wait still reads once.
+        # An id that names no element would never match: refuse it before any unread event is taken.
         refused = _unknown_ids(ids, row.elements)
         if refused is not None:
             await _discard(storage_provider, created.id)
@@ -433,8 +381,7 @@ def _make_canvas_wait(service: CanvasService, storage_provider: "StorageProvider
             await _discard(storage_provider, created.id)
             await consume_events(service, storage_provider, session_id, waiting)
             return _ok({"events": waiting, "values": row.values, "rev": row.rev})
-        # A wait nothing on the canvas can end would park for up to timeout_s (audit G8-09): refuse it instead. Judged after the
-        # unread events, so an event already there (from an element since replaced) still ends a wait at once.
+        # Refuse a wait nothing can end; judged after the unread events, so one already there still ends the wait.
         dead = _never_ends(ids, kinds, row.elements)
         if dead is not None:
             await _discard(storage_provider, created.id)
@@ -455,10 +402,8 @@ def _make_canvas_wait(service: CanvasService, storage_provider: "StorageProvider
 
 
 async def _discard(storage_provider: "StorageProvider", subscription_id: str) -> None:
-    """Delete a wait's subscription and its cursor when nothing will deliver to it. Best effort: the dispatcher collects an orphan anyway.
-
-    The two deletes are tried apart (a cursor is worth removing even when the subscription is already gone), and a subscription that is
-    already gone is not a problem: the dispatcher deletes a one-shot when it delivers.
+    """Delete a wait's subscription and cursor when nothing will deliver to it, best effort and tried apart: an already
+    deleted subscription is fine (a delivery deletes its one-shot), and the dispatcher collects orphans.
     """
     try:
         await storage_provider.get_storage(EventSubscription).delete(subscription_id)
@@ -473,16 +418,11 @@ async def _discard(storage_provider: "StorageProvider", subscription_id: str) ->
 
 
 async def canvas_wait_resume(meta: dict[str, Any], payload: Any, rctx: ResumeContext) -> ToolCallResult:
-    """Format the result of a woken ``canvas_wait`` park.
+    """Format a woken ``canvas_wait`` park: the event, a timeout, a cancel or ``ended: unanswerable``.
 
-    ``payload`` is the event envelope the dispatcher published (the ``canvas.event`` itself is its ``payload`` key, and the result lists
-    it under ``events``), a synthetic timeout or cancel, or the service's unanswerable wake (a canvas write removed the wait's way out;
-    the result is ``{"ended": "unanswerable", "reason": <code>, "ids"}`` and the subscription is discarded, as on timeout).
-
-    With ``rctx.resolve_provider`` the result also carries the canvas's ``rev`` and ``values`` as they are now. The event that ended the
-    wait is marked seen and its queued copy is dropped (a click that arrived while the turn was running was queued as a steer), so the
-    agent gets the click once. A timeout or a cancel removes the wait's subscription, which nothing will deliver to. Without the
-    registry the result is the event alone. A canvas that cannot be read never fails the resume: the wake is the answer.
+    With ``rctx.resolve_provider`` it adds the canvas's current ``rev`` and ``values``, marks the waking event seen and
+    drops its queued copy, so the agent gets it once. A timeout, cancel or unanswerable wake removes the subscription. A
+    canvas that cannot be read never fails the resume: the wake is the answer.
     """
     service, storage_provider = await _resolve_canvas(rctx)
     row = None
@@ -495,8 +435,7 @@ async def canvas_wait_resume(meta: dict[str, Any], payload: Any, rctx: ResumeCon
         else:
             state = {"rev": row.rev if row is not None else 0, "values": row.values if row is not None else {}}
     if isinstance(payload, (YieldTimeout, YieldCancelled)):
-        # Nothing will ever deliver to this wait's subscription (a delivery deletes its one-shot): remove it now instead of leaving it for
-        # the dispatcher to collect the next time an event of the session passes, so a wait on a quiet element leaves nothing behind.
+        # Nothing will deliver to this subscription: remove it now, or a wait on a quiet element leaves it behind.
         stale = meta.get("subscription_id") if isinstance(meta, dict) else None
         if storage_provider is not None and isinstance(stale, str):
             await _discard(storage_provider, stale)
@@ -505,8 +444,7 @@ async def canvas_wait_resume(meta: dict[str, Any], payload: Any, rctx: ResumeCon
         return _ok({"cancelled": True, "cancel_reason": payload.reason})
     unanswerable = payload.get("unanswerable") if isinstance(payload, dict) else None
     if isinstance(unanswerable, dict):
-        # A canvas write left the wait with nothing able to end it (stop-waiting, Task 1): the service woke it with the reason and the
-        # ids that block it. Nothing will ever deliver to this wait's subscription now: remove it, as on timeout.
+        # A canvas write left nothing able to end the wait and woke it with why. Remove the subscription, as on timeout.
         stale = meta.get("subscription_id") if isinstance(meta, dict) else None
         if storage_provider is not None and isinstance(stale, str):
             await _discard(storage_provider, stale)
@@ -544,17 +482,8 @@ async def _resolve_canvas(rctx: ResumeContext) -> tuple[CanvasService | None, An
 register_resume_hook(CANVAS_WAIT_TOOL, canvas_wait_resume)
 
 
-# ===========================================================================
-# The toolset
-# ===========================================================================
-
-
 class CanvasToolsetProvider(InternalToolsetProvider):
-    """The ``canvas`` toolset. ``service`` is the canvas service its tools act through; ``storage_provider`` is the storage behind it.
-
-    Both are public so a resume hook, which reaches the toolset through the registry, can read the canvas and the session's queue
-    without a second path to the same storage.
-    """
+    """The ``canvas`` toolset; ``service`` and ``storage_provider`` are public so a resume hook can reach them."""
 
     def __init__(
         self,
@@ -576,11 +505,8 @@ def build_canvas_toolset(
     workspace_registry: Any = None,
     toolset_id: str = CANVAS_TOOLSET_ID,
 ) -> CanvasToolsetProvider:
-    """Construct the immutable ``canvas`` toolset.
-
-    ``event_bus`` publishes the canvas frame on the session's delta channel and the record ticks; ``workspace_registry`` lets an
-    operator's batch write its record into the session log. Both are optional (a bare or test build has neither): the canvas is
-    written, announced on the platform event log and read just the same.
+    """Construct the immutable ``canvas`` toolset. ``event_bus`` and ``workspace_registry`` are optional: without them a
+    batch is still written, announced on the event log and read.
     """
     service = CanvasService(storage_provider, event_bus=event_bus, workspace_registry=workspace_registry)
     registry: dict[str, tuple[Tool, ToolHandler]] = {

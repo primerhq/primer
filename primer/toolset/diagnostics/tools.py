@@ -1,12 +1,8 @@
-"""Handlers for the built-in ``diagnostics`` toolset (spec 5.1 to 5.5).
+"""Handlers for the built-in ``diagnostics`` toolset: the process's own logs, metrics and spans, installation facts,
+patches and GitHub actions.
 
-The tools read the process's own recent logs, metrics and spans from the
-in-memory buffers (``primer.observability``), the installation facts and
-the verified-patch store (``primer.diagnostics``), and drive the GitHub
-remote actions (``primer.diagnostics.github``). Collaborators (config,
-storage, workspace registry, patch store) are captured at build time;
-the process-wide buffers and the github module are read through module
-globals, so tests intercept them.
+Collaborators (config, storage, workspace registry, patch store) are captured at build time; the process-wide buffers
+and the github module are read through module globals, so tests intercept them.
 """
 
 from __future__ import annotations
@@ -53,9 +49,8 @@ TOOLSET_ID = "diagnostics"
 _LIMIT_CAP = 1000
 _DEFAULT_LIMIT = 200
 
-#: The most of the log file the include_file scan reads at once (review A,
-#: Minor 2): a seek from the end capped at this many bytes, so a large
-#: unrotated log costs a fixed 8 MiB, not its whole size.
+#: The most of the log file the include_file scan reads at once: a seek from the end capped here, so a large unrotated
+#: log costs a fixed 8 MiB.
 _MAX_FILE_SCAN_BYTES = 8 * 1024 * 1024
 
 _NO_ARGS_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
@@ -172,12 +167,10 @@ class _CopyInstallationArgs(BaseModel):
 
 
 def _redact(value: Any) -> Any:
-    """Every string in ``value`` through the span mask (review T2).
+    """Every string in ``value`` through the span mask.
 
-    The buffers already store redacted text, and the github module redacts
-    its own bodies, but the tool surface masks once more on the way out:
-    a secret the process logged after the buffer's mask (or a config value
-    like the tracing endpoint) still cannot leave the server here.
+    The buffers and the github module redact already, but the tool surface masks once more, so a secret logged after the
+    buffer's mask (or a config value such as the tracing endpoint) cannot leave the server here.
     """
     if isinstance(value, str):
         return redact_text(value)
@@ -193,12 +186,10 @@ def _ok(payload: Any) -> ToolCallResult:
 
 
 def err(message: str, *, error_type: str = "tool-error") -> ToolCallResult:
-    """The toolset's error result: the message through the mask on the way out.
+    """The toolset's error result, its message through the mask.
 
-    The failure branches embed exception text (``str(exc)``); a storage
-    error that prints a DSN or a git remote URL with embedded credentials
-    would leak through it, so the whole surface redacts in this one place
-    instead of per branch (review T7, Minor 2).
+    Failure branches embed ``str(exc)``, and a storage error that prints a DSN or a git remote URL with credentials
+    would leak, so the surface redacts in this one place.
     """
     return _raw_err(redact_text(message), error_type=error_type)
 
@@ -268,15 +259,10 @@ def _file_records(
     since: datetime | None,
     cap: int,
 ) -> list[dict[str, Any]]:
-    """The log file's older lines, shaped like the buffer's records.
+    """The log file's older lines, shaped like the buffer's records, newest first.
 
-    ``stop_after`` is the buffer's oldest record time: file lines at or
-    after it are already buffered, so the scan skips them (no duplicates).
-    The file is one JSON line per record (the ``_JsonFormatter`` layout);
-    torn or rotated lines are skipped. Newest first. Only the file's last
-    ``_MAX_FILE_SCAN_BYTES`` bytes are read (review A, Minor 2), so a line
-    older than that tail is out of reach; a torn first line of the tail is
-    skipped the way any torn line is.
+    Lines at or after ``stop_after`` (the buffer's oldest record) are skipped as already buffered, as are torn or
+    rotated lines. Only the file's last ``_MAX_FILE_SCAN_BYTES`` bytes are read, so an older line is out of reach.
     """
     try:
         size = path.stat().st_size
@@ -519,8 +505,7 @@ def _revert_patch(patch_store: PatchStore) -> ToolHandler:
         try:
             record = await asyncio.to_thread(patch_store.revert, patch_id)
         except PatchRefused as exc:
-            # The same shapes the self_repair route maps (Task 6), on the
-            # refusal's kind: an unknown id is a 404-shaped error, a
+            # The shapes the self_repair route maps, by the refusal's kind: an unknown id is a 404-shaped error, a
             # changed or not-live file a 409-shaped one.
             if exc.kind == "not_found":
                 return err(str(exc), error_type="not-found")
@@ -710,13 +695,10 @@ def build_diagnostics_toolset(
     workspace_registry: Any,
     patch_store: PatchStore,
 ) -> InternalToolsetProvider:
-    """Construct the always-on ``diagnostics`` toolset.
+    """Construct the always-on ``diagnostics`` toolset; every tool is admin-only and the read tools are read_only.
 
-    Every tool is admin-only (spec 5.8); the read tools are read_only.
-    ``patch_store`` is the lifespan's ``app.state.self_repair_patch_store``
-    (one store for the routes and the tools); ``workspace_registry`` lets
-    ``copy_installation`` write into local, Docker and Kubernetes
-    workspaces alike.
+    ``patch_store`` is the lifespan's ``app.state.self_repair_patch_store`` (one store for the routes and the tools);
+    ``workspace_registry`` lets ``copy_installation`` write into local, Docker and Kubernetes workspaces alike.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {
         "installation": (

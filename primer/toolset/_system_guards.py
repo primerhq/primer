@@ -1,24 +1,8 @@
-"""Guards the system CRUD tools share with the REST routers (task 01a111d1, D5 phase 1).
+"""Guards the system CRUD tools share with the REST routers: managed rows are read-only, reserved ids cannot be created
+or deleted, and a referenced row cannot be deleted. Each check returns a refusal or ``None``.
 
-``make_crud_router`` attaches declarative guards to every REST router: managed rows are read-only, reserved bootstrap ids
-cannot be created or deleted, and a row another entity still references cannot be deleted. The system toolset's generic
-``create_/update_/delete_<entity>`` tools re-implemented the six verbs with none of them, so an agent could write what REST
-refuses. :class:`CrudGuards` is the per-entity declaration the tool factory (:func:`primer.toolset._system_crud._crud_tools_for`)
-consumes; the checks below return a ready ``ToolCallResult`` refusal, or ``None`` to carry on. The answers mirror REST:
-
-==========================  ===============================  =====================
-check                       REST                             tool ``error_type``
-==========================  ===============================  =====================
-create sets the managed id  422 ``managed_field_set``        ``bad-request``
-create a reserved id        409 ``reserved_id``              ``conflict``
-update a reserved id        403 ``reserved_id_protected``    ``forbidden``
-update / delete managed     409 ``managed_entity``           ``conflict``
-delete a reserved id        403 ``reserved_id_protected``    ``forbidden``
-delete a referenced row     409 ``in_use_by``                ``conflict``
-==========================  ===============================  =====================
-
-One check is STRICTER than REST on purpose: an update that sets the managed field on a row that has none is refused too
-(REST only looks at the stored row), because a tool must not claim a row for its manager.
+One is STRICTER than REST on purpose: an update that SETS the managed field on a row without one is refused, as a
+tool must not claim a row.
 """
 
 from __future__ import annotations
@@ -47,10 +31,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ToolReference:
-    """A child kind that blocks the deletion of its parent while any row of it references the parent's id.
-
-    Mirrors :class:`primer.api.routers._references.ReferenceCheck`, with the child's model class in place of a Request-taking
-    storage callable (a tool has no Request).
+    """A child kind that blocks its parent's deletion while a row references it: REST's ``ReferenceCheck``, with a model
+    class in place of its storage callable (a tool has no Request).
     """
 
     child_kind: str
@@ -76,8 +58,8 @@ class CrudGuards:
     reserved_update_ids: frozenset[str] = frozenset()
     reserved_delete_ids: frozenset[str] = frozenset()
     references: tuple[ToolReference, ...] = field(default_factory=tuple)
-    # Delete blocks that are not a child row: ``async (storage_provider, entity) -> refusal sentence | None``, run after ``references``
-    # (the REST router's ``on_pre_delete`` hook, which runs after its reference blocks).
+    # Delete blocks that are not a child row: ``async (storage_provider, entity) -> refusal | None``, run after
+    # ``references``, as REST does.
     delete_blockers: tuple[Callable[[Any, Any], Awaitable[str | None]], ...] = field(default_factory=tuple)
     # A save-time check on the body: ``(entity) -> refusal sentence | None``, run on create and on update (the REST router's pre-save hook).
     validate: Callable[[Any], str | None] | None = None
@@ -103,8 +85,8 @@ def _refuse_invalid(guards: CrudGuards, entity: Any) -> ToolCallResult | None:
 
 
 def refuse_update(guards: CrudGuards, entity: Any, existing: Any) -> ToolCallResult | None:
-    # Reserved rows are re-created from config on boot, so changing one desyncs the runtime from the bootstrap defaults (REST
-    # 403 for workspace providers and templates; the provider routers allow updating a reserved row, so they declare none).
+    # Reserved rows are re-created from config on boot, so changing one desyncs the runtime. (Provider routers allow
+    # it: they declare no ids.)
     if existing.id in guards.reserved_update_ids:
         return _err(f"id {existing.id!r} is a reserved {guards.kind} and cannot be updated", error_type="forbidden")
     managed = guards.managed_by_field
@@ -170,20 +152,18 @@ async def refuse_delete_if_referenced(
 
 
 async def _default_agent_blocker(storage_provider: Any, existing: Any) -> str | None:
-    """The system default agent cannot be deleted while it is the default, except the seeded primer agent (the REST route's
-    ``_agent_pre_delete`` asks the same function)."""
+    """Refuse to delete the current default agent, except the seeded primer agent (the REST route
+    asks the same function).
+    """
     # Function-local: ``primer.bootstrap`` imports the toolset layer, so a module-level import here would be a cycle.
     from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
 
     return await default_agent_refusal(storage_provider, existing.id, exempt=RESERVED_PRIMER_AGENT)
 
 
-# The managed-row declarations for the two entities whose generic create/update tools are exposed by MORE than one toolset: the system
-# toolset's table and the ``crud`` (builder) toolset's re-homed descriptors. One definition each, because the factory's default is
-# no guards, so every caller has to pass them (a structural test requires ``guards=`` on every call of ``_crud_tools_for``).
-#
-# What blocks their DELETE (a graph, a live session, a trigger subscription) is declared once in :mod:`primer.storage.references` and the
-# REST routers build their checks from the same lists, so the tool and the route cannot disagree about what blocks.
+# The two entities whose tools more than one toolset exposes. The tool factory defaults to NO guards, so every caller
+# of ``_crud_tools_for`` passes ``guards=`` (a test requires it). Delete blocks come from
+# :mod:`primer.storage.references`, as the routers' do.
 AGENT_GUARDS = CrudGuards(
     kind="agent",
     references=tuple(ToolReference.from_spec(s) for s in AGENT_REFERENCES),
@@ -195,14 +175,10 @@ GRAPH_GUARDS = CrudGuards(
 
 
 def toolset_guards() -> CrudGuards:
-    """The Toolset declaration, shared by the system toolset's table and the python-toolset tools (``create_python_toolset``,
-    ``update_python_toolset_source``), which write Toolset rows directly.
+    """The Toolset declaration, shared by the system toolset's table and the python-toolset tools, which write Toolset
+    rows directly. Its reserved ids are the REST create hook's, so the two cannot drift.
 
-    A function, not a constant: the reserved ids live in ``provider_registry``, whose module imports toolsets, so importing it
-    at module level here would be a cycle (the same reason ``system.py`` imports its constants inside the builder).
-
-    The reserved set is every id a stored row may not take (the registry's built-in providers and the tool-manager scopes): the
-    same set the toolset REST create hook refuses, so the tool and the route cannot drift.
+    A function, not a constant: ``provider_registry`` imports toolsets, so a module-level import is a cycle.
     """
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_ROW_IDS
 

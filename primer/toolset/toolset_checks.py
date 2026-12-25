@@ -1,19 +1,7 @@
-"""Pre-write checks for :class:`~primer.model.provider.Toolset`, shared by the REST router and the system tools (task 01a111d1, D5
-phase 2b).
+"""Pre-write checks for a ``Toolset``, shared by the REST router and the system tools so the two surfaces agree.
 
-Moved out of ``primer/api/routers/providers.py``: a python toolset's source must register (registration is where a bad tool must
-fail; calling time is too late, an agent mid-turn should never be the thing that discovers a docstring is missing), and its
-``source_version`` is SERVER-owned. The router's hooks re-raise the exact ``HTTPException`` they always raised; the system
-``create_`` / ``update_toolset`` tools answer ``validation-error``.
-
-Also here: :func:`toolset_admin_reason`, the one rule for which toolset writes only an admin may make (architecture review A-02;
-security sweep AUTHZ-01, SSRF-02, SEC-02). Both writers apply it: the router's pre-write hooks (``require_admin``) and the system CRUD tools (the caller's
-``ToolContext``), so the two surfaces cannot disagree about it.
-
-Deliberately NOT here: the router's reachability probe for http / sse MCP toolsets, which runs on create only (``POST``; an 8 s
-outbound call, bypassed by ``?allow_unreachable``; a ``PUT`` does not probe). A tool runs inside an agent turn, so it does not probe;
-the difference is documented in rest-api.md and in the ``create_toolset`` / ``update_toolset`` descriptions (the toolset write note in
-``primer/toolset/system.py``), and pinned by ``tests/toolset/test_system_validators.py``.
+:func:`toolset_admin_reason` is the one rule for which writes only an admin may make. The router's http / sse
+reachability probe is NOT here: a tool runs inside an agent turn and does not probe.
 """
 
 from __future__ import annotations
@@ -29,9 +17,8 @@ from primer.model.provider import HttpConfig, Toolset, ToolsetProviderType, Tran
 
 
 def check_python_toolset(entity: Toolset) -> None:
-    """Reject a python toolset whose source cannot produce tools.
-
-    The error carries ``field`` and ``lineno`` so a console can point at the offending line.
+    """Reject a python toolset whose source cannot register (finding out at call time is too late); it names
+    ``field`` and ``lineno``.
     """
     from primer.toolset.python_runner.registration import RegistrationError, register_module
 
@@ -45,12 +32,8 @@ def check_python_toolset(entity: Toolset) -> None:
 
 
 def own_python_source_version(entity: Toolset, existing: Toolset | None) -> None:
-    """Make ``source_version`` server-owned on an update (mutates ``entity``).
-
-    The client's version is advisory. If two operators edit concurrently they both send the version they read, and a parked resume
-    could not tell which code it was about to run. The server bumps instead, so the number always moves when the source does, and
-    stays put when it does not. An update that turns another toolset into a python one has no prior version to bump, so it starts
-    at the first version, whatever the client sends.
+    """Make ``source_version`` server-owned (mutates ``entity``): it moves exactly when the source does, so a parked
+    resume can tell which code it runs. A toolset that becomes python starts at 1.
     """
     if existing is not None and existing.provider != ToolsetProviderType.PYTHON:
         entity.config.source_version = 1
@@ -69,9 +52,10 @@ def launches_a_command(entity: Toolset) -> bool:
 
 
 def targets_an_internal_address(entity: Toolset) -> bool:
-    """True for an http / sse MCP toolset whose URL writes an internal address out (a loopback, link-local, private or metadata IP literal, or
-    ``localhost``): the server would POST to a host inside the network on create and on every listing (SSRF). A name that RESOLVES internal is
-    refused at connect time (:class:`primer.toolset.mcp.McpToolsetProvider`); ``PRIMER_EGRESS_ALLOW`` opts internal servers back in for both."""
+    """True for an http / sse MCP toolset whose URL writes an internal address out (IP literal or ``localhost``), an
+    SSRF risk on create and listing. A name that RESOLVES internal is caught at connect time;
+    ``PRIMER_EGRESS_ALLOW`` opts in.
+    """
     config = entity.config
     if entity.provider != ToolsetProviderType.MCP or getattr(config, "transport", None) not in (TransportType.HTTP, TransportType.SSE):
         return False
@@ -80,16 +64,12 @@ def targets_an_internal_address(entity: Toolset) -> bool:
 
 
 async def check_mcp_url_resolves_public(entity: Toolset, person) -> None:
-    """Refuse a write by a caller below admin that points an http / sse MCP toolset at a NAME which resolves to an internal address.
+    """Refuse a below-admin write that points an http / sse MCP toolset at a name resolving to an internal address.
 
-    The literal rule (:func:`targets_an_internal_address`, in :func:`toolset_admin_reason`) cannot see a name. Without this, a FULL grantee of an
-    admin-owned toolset could repoint it at ``mcp.sneaky.example`` that resolves to ``10.0.0.5``: the toolset's author is an admin, so
-    :func:`primer.toolset.mcp_egress.author_is_trusted` trusts it and neither guard fires. So a non-admin's save resolves the host once (bounded,
-    off the loop, ``PRIMER_EGRESS_ALLOW`` honoured) and is refused with the same reason when ANY answer is internal; a failed lookup refuses
-    nothing, and an admin's save is never resolved. Active DNS rebinding against an admin-owned toolset edited by a grantee remains (the name
-    can be re-bound after this snapshot): acceptable because it needs a hostile grantee the admin chose, the attacker's DNS and an admin-owned toolset,
-    and every toolset a non-admin owns is guarded at connect time. ``person`` is anything with ``is_admin`` (a request's or a tool run's person).
-    Raises :class:`EntityCheckError` (``forbidden``, code ``forbidden_role``).
+    :func:`targets_an_internal_address` cannot see a name, and an admin-authored toolset is trusted at connect
+    time, so this resolves the host once (bounded, off the loop; a failed lookup refuses nothing; admins are
+    never resolved). It is a save-time check only. ``person`` is anything with ``is_admin``. Raises
+    ``EntityCheckError`` (``forbidden_role``).
     """
     if person.is_admin or entity.provider != ToolsetProviderType.MCP:
         return
@@ -107,8 +87,9 @@ def runs_python(entity: Toolset) -> bool:
 
 
 def _endpoint(entity: Toolset) -> tuple[str, str | None, str | None] | None:
-    """Where an http / sse MCP toolset sends its stored secrets: the URL and the OAuth resource and token endpoints.
-    ``None`` for any other toolset."""
+    """Where an http / sse MCP toolset sends its stored secrets (URL, OAuth resource and token
+    endpoints), else ``None``.
+    """
     config = getattr(entity.config, "config", None)
     if entity.provider != ToolsetProviderType.MCP or not isinstance(config, HttpConfig):
         return None
@@ -119,13 +100,11 @@ def _endpoint(entity: Toolset) -> tuple[str, str | None, str | None] | None:
 
 
 def repoints_stored_secrets(entity: Toolset, existing: Toolset) -> bool:
-    """True when an update changes a toolset's endpoint while a secret it sends back masked would be restored from ``existing``, or is refused.
+    """True when an update moves a toolset's endpoint while a secret sent back masked would be
+    restored from ``existing``.
 
-    :func:`~primer.model.common.preserve_masked_secrets` swaps a served mask back for the stored value, so without this check a
-    caller who never saw the headers / OAuth client secret could move them to a server of its choosing by editing only the URL.
-    It now REFUSES a mask under another origin (scheme, host, port) for every caller, an admin included, and a URL password mask
-    it cannot restore: the refusal counts as a repoint here (the check answers; the write itself is refused with the reason). Restore BEFORE
-    comparing the endpoint: a same-origin url mask round-trips to the stored url, so it is not a move (the str flavour, ticket 01a1294c).
+    Else a caller who never saw a secret could send it elsewhere by editing only the URL. The mask is restored before
+    the endpoints are compared (same origin is not a move); one that cannot be restored counts as a repoint.
     """
     restored = entity.model_copy(deep=True)
     try:
@@ -139,10 +118,9 @@ def repoints_stored_secrets(entity: Toolset, existing: Toolset) -> bool:
 
 
 def oauth_settings_changed(entity: Toolset, existing: Toolset) -> bool:
-    """Whether an update changes the URL or OAuth block of an existing OAuth MCP toolset.
-
-    Served masks are restored on a deep copy before comparing. A mask that cannot be restored counts as changed, so the role check fails closed while the
-    write path still returns its precise validation refusal. Headers and the HTTP/SSE transport are deliberately outside this comparison.
+    """Whether an update changes the URL or OAuth block of an OAuth MCP toolset (headers and transport are
+    not compared). A mask that cannot be restored counts as changed (fail closed); the write path still
+    gives its own refusal.
     """
     existing_config = getattr(existing.config, "config", None)
     if (
@@ -187,15 +165,11 @@ _OAUTH_REASON = (
 
 
 def toolset_admin_reason(entity: Toolset, existing: Toolset | None = None) -> str | None:
-    """Why writing ``entity`` (over ``existing``, on an update) is reserved to an admin, or ``None`` when any caller may write it.
+    """Why writing ``entity`` over ``existing`` is reserved to an admin, or ``None`` when any caller may.
 
-    A stdio toolset runs a command of the caller's choosing on the server host the first time it is probed or called, and a python
-    toolset runs its source there; both are system configuration, not authoring (provider rows are admin-only for the same reason).
-    Either side counts: a user may not turn an http toolset into a stdio or python one, nor edit one they did not create (even to
-    point it at http). An update that changes the URL or the OAuth endpoints while a secret is sent back masked would carry the
-    stored secret to the new endpoint, so it is admin-only too; re-entering the secrets lifts it. Every other write stays
-    user-tier, and a delete launches nothing, so it is not gated. An http / sse toolset whose URL writes an internal address out is admin-only
-    as well (SSRF); an admin may still configure an internal server.
+    Admin only: a stdio or python toolset on either side (code runs on the server host), an internal-address
+    URL (SSRF), a URL or OAuth endpoint change that would carry stored secrets, and new OAuth sign-in
+    settings. A delete is not gated.
     """
     if launches_a_command(entity) or (existing is not None and launches_a_command(existing)):
         return _STDIO_REASON
@@ -210,8 +184,7 @@ def toolset_admin_reason(entity: Toolset, existing: Toolset | None = None) -> st
     return None
 
 
-#: Where a toolset's OAuth resource indicator sits in a toolset body: a refusal names it (REST: the ``loc`` of the 422 under ``body``; the tools: the
-#: field before the message).
+#: The body path of the OAuth resource indicator; a refusal names it.
 RESOURCE_URI_FIELD = "config.config.oauth.resource_uri"
 RESOURCE_URI_PROBLEM = (
     "oauth.resource_uri must be the MCP server's url or a parent of it on the same origin (scheme, host and port), such as the origin itself: "
@@ -221,15 +194,10 @@ RESOURCE_URI_PROBLEM = (
 
 
 def check_oauth_resource_uri(entity: Toolset) -> None:
-    """Refuse an http / sse MCP toolset whose ``oauth.resource_uri`` is not its ``url`` or a parent of it on the same origin (audit G4-07; review L6
-    of #852).
+    """Refuse an ``oauth.resource_uri`` that is not the MCP server's URL or a parent of it on its origin.
 
-    The RFC 8707 resource indicator says what the authorization server mints the token for, and the token then goes to the MCP URL. A resource on
-    another origin, or on another path of this one (a sibling server), would ask for a token meant for another server and send it to this one (and a
-    protected-resource document is accepted when it names the configured resource, :func:`primer.toolset.oauth.protocol.discover`). The rule is the
-    one that document is held to (:func:`primer.toolset.oauth.protocol.is_resource_of`): the server's own URL in any equivalent spelling, or a
-    parent of it on its origin (scheme, host and port after the normalisation a client does); a value that is not a URL never is. Raises
-    :class:`~primer.common.entity_checks.EntityCheckError` (``validation``, field :data:`RESOURCE_URI_FIELD`).
+    The token is minted for the resource and sent to the MCP URL, so any other resource would ask for another server's
+    token. Raises ``EntityCheckError`` (``validation``, field :data:`RESOURCE_URI_FIELD`).
     """
     from primer.toolset.oauth.protocol import is_resource_of  # noqa: PLC0415 - the OAuth client pulls in the MCP SDK
 
@@ -243,8 +211,8 @@ def check_oauth_resource_uri(entity: Toolset) -> None:
         raise EntityCheckError("validation", RESOURCE_URI_PROBLEM, code="invalid_resource_uri", field=RESOURCE_URI_FIELD)
 
 
-# A new toolset's id: every tool goes out as ``<toolset_id>__<tool>``, and OpenAI and Anthropic refuse a tool name outside [a-zA-Z0-9_-]{1,64}.
-# 48 characters leaves 14 for ``__`` and the tool's own name. Existing toolsets keep the ids they have (GI-20).
+# A tool goes out as ``<toolset_id>__<tool>`` and providers refuse names outside [a-zA-Z0-9_-]{1,64}: 48 leaves 14 for
+# the rest. Existing toolsets keep their ids.
 TOOLSET_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
 
 
@@ -261,7 +229,7 @@ def check_new_toolset_id(entity: Toolset) -> None:
 
 
 def check_toolset_on_create(entity: Toolset) -> None:
-    """The create-time checks a tool can run: the id's shape, an OAuth resource indicator on the server's origin, and a python toolset's source must register."""
+    """The create-time checks a tool can run: id shape, OAuth resource indicator and python source."""
     check_new_toolset_id(entity)
     check_oauth_resource_uri(entity)
     if entity.provider == ToolsetProviderType.PYTHON:
@@ -269,8 +237,9 @@ def check_toolset_on_create(entity: Toolset) -> None:
 
 
 def check_toolset_on_update(entity: Toolset, existing: Toolset) -> None:
-    """The update-time checks, in the router's order: an OAuth resource indicator on the server's origin; for a python toolset, the source must
-    register, then ``source_version`` is set by the server."""
+    """The update-time checks in the router's order; a python source registers, then the server
+    sets ``source_version``.
+    """
     check_oauth_resource_uri(entity)
     if entity.provider != ToolsetProviderType.PYTHON:
         return

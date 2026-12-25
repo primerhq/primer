@@ -15,19 +15,12 @@ logger = logging.getLogger(__name__)
 
 
 class McpBearerAuth(httpx2.Auth):
-    """Attach the target's token (its person's, or the shared one) and retry one rejected request after refresh.
+    """Attach the target's token (its person's, or the shared one) and retry one rejected request after a refresh.
 
-    The MCP SDK runs requests in its own task group and can swallow an
-    exception raised by an auth flow. Refresh failures are therefore recorded
-    on this object and the original 401 is returned. The provider inspects the
-    record after the transport closes and raises the domain error itself.
-
-    When the server rejects the refreshed token as well, the toolset is signed
-    out (:meth:`ToolsetOAuthService.sign_out_rejected`, fenced on the version
-    that holds that token), so its status stops saying connected and the next
-    call does not spend another refresh token (audit G4-11). A client-credentials
-    toolset is marked ``error`` instead and this call fails as a temporary
-    provider error: the next call exchanges the credentials again.
+    The MCP SDK can swallow an exception raised here, so a refresh failure is recorded on this object (the original 401
+    is returned) and the provider raises it after the transport closes. A rejected refreshed token signs the toolset out
+    (fenced on that token's version), so no next call spends another refresh token. A client-credentials toolset is
+    marked ``error`` instead, and the next call exchanges the credentials again.
     """
 
     requires_request_body = True

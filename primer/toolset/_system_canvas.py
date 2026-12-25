@@ -1,8 +1,8 @@
-"""The canvas settings, as system tools (pivot P5, Task 15; plan Decision 14).
+"""The canvas settings as system tools, the twins of ``GET`` / ``PUT /v1/canvas_settings`` and
+admin-only like the routes.
 
-The tool twins of ``GET`` and ``PUT /v1/canvas_settings``, admin-only like the routes: ``get_canvas_settings`` reads the one settings
-row (or the defaults), ``update_canvas_settings`` changes the fields it is given and keeps the others. They live in the ``system``
-toolset, not in ``canvas``, which keeps the design's three tools.
+``get_canvas_settings`` reads the one settings row (or the defaults); ``update_canvas_settings`` changes the fields it
+is given and keeps the others. They live in ``system`` so ``canvas`` keeps its three tools.
 """
 
 from __future__ import annotations
