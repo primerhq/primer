@@ -1,37 +1,12 @@
-"""Workspace-backed graph executor.
-
-State persistence is git-versioned through the workspace's
-:class:`primer.workspace.state.StateRepo`. Every turn end (each
-superstep + the final ENDED transition) commits the updated graph
-state to the workspace's ``.state/`` repo via
-:meth:`StateRepo.commit_arbitrary`. Callers can inspect the history
-with standard git tooling::
-
-    git -C .state log -- graphs/<gsid>/
-    git -C .state log --grep='X-Primer-Graph: <gsid>'
-
-Per-node message histories live at::
-
-    .state/graphs/<gsid>/nodes/<node_id>/messages.jsonl
-
-Graph-level state at::
-
-    .state/graphs/<gsid>/state.json
-
-If a :class:`AgentSession` is supplied via ``workspace_session``,
-EVERY agent in the graph is augmented before invocation:
-
-* the session's :attr:`AgentSession.system_prompt_fragment` is
-  appended to the agent's ``system_prompt`` (so the LLM sees
-  workspace-tool documentation), followed by the workspace's
-  ``agents.md`` when the caller passes it as ``workspace_instructions``
-  (see :mod:`primer.workspace.instructions`),
-* the session's workspace tools are composed into each per-node
-  :class:`ToolExecutionManager` (so the LLM can actually call
-  ``read``, ``write``, ``exec``, etc).
-
-When ``workspace_session`` is omitted the executor still works as
-a plain git-backed graph runner without workspace integration.
+"""Workspace-backed graph executor. State persistence is git-versioned through the workspace's
+:class:`primer.workspace.state.StateRepo`. Every turn end (each superstep + the final ENDED transition) commits the
+updated graph state to the workspace's ``.state/`` repo via :meth:`StateRepo.commit_arbitrary`. Per-node message
+histories live at ``.state/graphs/<gsid>/nodes/<node_id>/messages.jsonl``; graph-level state at
+``.state/graphs/<gsid>/state.json``. If an :class:`AgentSession` is supplied via ``workspace_session``, EVERY agent in
+the graph is augmented before invocation: the session's :attr:`AgentSession.system_prompt_fragment` is appended to the
+agent's ``system_prompt``, followed by the workspace's ``agents.md`` when the caller passes it as
+``workspace_instructions``, and the session's workspace tools are composed into each per-node
+:class:`ToolExecutionManager`.
 """
 
 from __future__ import annotations
@@ -89,19 +64,11 @@ _TRAILER_OP = "X-Primer-Op"
 
 
 class WorkspaceGraphExecutor(_BaseGraphExecutor):
-    """Workspace-backed graph executor with git-versioned state.
-
-    Per-node message histories AND graph-level state are persisted
-    under ``<state_repo.path>/graphs/<graph_session_id>/`` and
-    committed to the state repo on every superstep boundary.
-
-    Optional workspace augmentation: pass ``workspace_session`` to
-    have every agent in the graph receive the session's
-    ``system_prompt_fragment`` + workspace tools, and
-    ``workspace_instructions`` (the text of the workspace's ``agents.md``,
-    read by the caller for this run) to have each of them follow it.
-    ``session_base_prompt`` (Wiki First W4) is the session's launch-time
-    base prompt, prepended ahead of every node agent's own prompt.
+    """Workspace-backed graph executor with git-versioned state. Per-node message histories AND graph-level state are
+    persisted under ``<state_repo.path>/graphs/<graph_session_id>/`` and committed to the state repo on every superstep
+    boundary. Optional workspace augmentation: pass ``workspace_session`` to have every agent in the graph receive the
+    session's ``system_prompt_fragment`` + workspace tools, and ``workspace_instructions`` (the text of the workspace's
+    ``agents.md``, read by the caller for this run) to have each of them follow it.
     """
 
     def __init__(
@@ -204,32 +171,21 @@ provider_registry: Any | None = None,
         # no access check (tests only).
         self._provider_registry = provider_registry
 
-        # Per-superstep commit batching: node-turn message writes accumulate
-        # here (rel_path -> cumulative file content) and are flushed in the
-        # next ``_save_state`` so an N-node superstep is ONE commit, not N+1.
-        # Every park / boundary / terminal exit calls ``_save_state`` before
-        # handing off, so a buffered write is never stranded. ``_turn_tags``
-        # records the node#iteration pairs folded into the next commit so the
-        # batched commit message keeps per-node attribution.
+        # Per-superstep commit batching: node-turn message writes accumulate here (rel_path -> cumulative file content)
+        # and are flushed in the next ``_save_state`` so an N-node superstep is ONE commit, not N+1. Every park /
+        # boundary / terminal exit calls ``_save_state`` before handing off, so a buffered write is never stranded.
         self._pending_node_writes: dict[str, str] = {}
         self._pending_node_turn_tags: list[str] = []
         # The body of the last state.json this executor committed: a cut save
         # (_save_cancelled) re-commits it marked cancelled (lane K2 round 1).
         self._last_saved_payload: dict[str, Any] | None = None
 
-        # Turn-log writers: bypass the git-backed state_repo.commit
-        # path and write directly to .state/graphs/<gsid>/turns.jsonl
-        # (graph-level) and .state/graphs/<gsid>/nodes/<nid>/turns.jsonl
-        # (per-node). Turn logs are observability data — high write rate,
-        # no audit-trail value, so they live outside the git history.
-        #
-        # LocalStateRepo exposes a ``path`` attribute (a ``pathlib.Path``
-        # pointing at the on-host .state directory); the writers below do
-        # direct file I/O through it. SandboxStateRepo (container/k8s)
-        # only exposes ``state_path`` (a remote path string) — direct
-        # host-side file I/O is not applicable. For sandbox backends we
-        # fall back to NoopTurnLogWriter; the functional state (commits,
-        # session files) still lands correctly via state_repo.commit.
+        # Turn-log writers: bypass the git-backed state_repo.commit path and write directly to
+        # .state/graphs/<gsid>/turns.jsonl (graph-level) and .state/graphs/<gsid>/nodes/<nid>/turns.jsonl (per-node).
+        # Turn logs are observability data - high write rate, no audit-trail value, so they live outside the git
+        # history. LocalStateRepo exposes a ``path`` attribute pointing at the on-host .state directory; the writers
+        # below do direct file I/O through it. SandboxStateRepo (container/k8s) only exposes ``state_path`` (a remote
+        # path string), so for sandbox backends we fall back to NoopTurnLogWriter.
         from primer.observability.turn_log_writer import NoopTurnLogWriter
 
         _local_path: Path | None = getattr(state_repo, "path", None)
@@ -329,13 +285,10 @@ provider_registry: Any | None = None,
 
     @property
     def state_root(self) -> Path | None:
-        """Absolute path to the per-graph state subtree, or None for sandbox repos.
-
-        Read-only convenience: ``<state_repo.path>/graphs/<gsid>`` for
-        :class:`~primer.workspace.local.state.LocalStateRepo` backends.
-        Returns ``None`` for :class:`~primer.workspace.sandbox.state.SandboxStateRepo`
-        (container/k8s) backends where the state lives inside the container.
-        Tests that only run against local workspaces may still assert on this.
+        """Absolute path to the per-graph state subtree, or None for sandbox repos. Read-only convenience:
+        ``<state_repo.path>/graphs/<gsid>`` for :class:`~primer.workspace.local.state.LocalStateRepo` backends. Returns
+        ``None`` for :class:`~primer.workspace.sandbox.state.SandboxStateRepo` (container/k8s) backends where the state
+        lives inside the container.
         """
         local_path: Path | None = getattr(self._state_repo, "path", None)
         if local_path is None:
@@ -353,10 +306,9 @@ provider_registry: Any | None = None,
     ) -> Callable[[str], Awaitable["Agent"]]:
         """Append the workspace's ``system_prompt_fragment``, then its agents.md, to every agent.
 
-        The fragment needs the holder session; the instructions are the workspace's and do not, so a legacy
-        graph session without a holder still has its agents follow them. ``session_base_prompt`` (Wiki First
-        W4) is the session's launch-time base prompt: it comes FIRST, ahead of the agent's own prompt, for
-        every node agent.
+        The fragment needs the holder session; the instructions are the workspace's and do not, so a legacy graph
+        session without a holder still has its agents follow them. ``session_base_prompt`` is the session's launch-time
+        base prompt: it comes FIRST, ahead of the agent's own prompt, for every node agent.
         """
         if (
             workspace_session is None
@@ -425,17 +377,11 @@ provider_registry: Any | None = None,
         self,
         messages: list[Message],
     ) -> AsyncIterator[StreamEvent]:
-        """Stream graph execution events.
-
-        Spec §4.3 — when ``graph_input`` was supplied at construction
-        time (typically by the worker reading
-        ``session.metadata['graph_input']``), it seeds
-        :attr:`GraphContext.initial_input` instead of ``messages``. The
-        Begin node materialises its NodeOutput from that value;
-        callers that pass a non-empty ``messages`` list when
-        ``graph_input`` is also set get the metadata value (metadata
-        wins — this is the documented precedence in spec §4.2:
-        ``graph_input`` is preferred over ``initial_instructions``).
+        """Stream graph execution events. When ``graph_input`` was supplied at construction time (typically by the
+        worker reading ``session.metadata['graph_input']``), it seeds :attr:`GraphContext.initial_input` instead of
+        ``messages``. The Begin node materialises its NodeOutput from that value; callers that pass a non-empty
+        ``messages`` list when ``graph_input`` is also set get the metadata value (metadata wins: ``graph_input`` is
+        preferred over ``initial_instructions``).
         """
         await self._ensure_artifact_dir()
         if self._graph_input is not None:
@@ -456,27 +402,14 @@ provider_registry: Any | None = None,
         *,
         bypass_approval: bool = False,
     ) -> ToolResultPart:
-        """Dispatch a ToolCall node via the workspace's ``ToolExecutionManager``.
-
-        Spec B §2.3 step 2. Builds a :class:`ToolCallPart` and forwards to
-        :meth:`ToolExecutionManager.execute`. Its id is the one the calling
-        node wrote its ``tool_call`` row under (``current_toolcall_id``), a
-        fresh uuid for a caller outside a node's dispatch.
-
-        ``bypass_approval`` is threaded through to the manager so the
-        resume path (Phase 6 Task 6.3) can re-dispatch a previously
-        yielded ToolCall without re-firing the approval gate.
-
-        ``self._tool_manager`` is the manager the worker passes in when
-        building this executor. When absent, we build a manager lazily
-        from ``self._workspace_session``. The node's ``tool_id`` is a
-        scoped id (``toolset__bare``); when it names a non-workspace
-        toolset and a ``toolset_resolver`` is wired, that toolset's
-        provider is resolved and registered so internal-toolset tools
-        (``web__web_search``, ``system__...``) dispatch -- otherwise the
-        manager only carries workspace tools. When neither a manager nor
-        a workspace_session is available the call raises so the ToolCall
-        fails with ``tool_execution_failed`` rather than hanging.
+        """Dispatch a ToolCall node via the workspace's ``ToolExecutionManager``. Builds a :class:`ToolCallPart` and
+        forwards to :meth:`ToolExecutionManager.execute`. Its id is the one the calling node wrote its ``tool_call`` row
+        under (``current_toolcall_id``), a fresh uuid for a caller outside a node's dispatch. ``bypass_approval`` is
+        threaded through to the manager so the resume path can re-dispatch a previously yielded ToolCall without
+        re-firing the approval gate. The node's ``tool_id`` is a scoped id (``toolset__bare``); when it names a
+        non-workspace toolset and a ``toolset_resolver`` is wired, that toolset's provider is resolved and registered so
+        internal-toolset tools dispatch. When neither a manager nor a workspace_session is available the call raises so
+        the ToolCall fails with ``tool_execution_failed`` rather than hanging.
         """
         import uuid
         from primer.model.chat import ToolCallPart
@@ -565,28 +498,13 @@ provider_registry: Any | None = None,
         arguments: dict[str, Any],
         inner_call: dict[str, Any] | None = None,
     ) -> ToolResultPart:
-        """Resume-path dispatch with ``bypass_approval=True``.
-
-        Spec B §2.3 step 3 / Phase 6 Task 6.3. After operator approval,
-        the resume path drains pending ToolCalls by routing through this
-        hook so the underlying :class:`ToolExecutionManager` skips its
-        approval gate and runs the tool directly.
-
-        ``inner_call`` is given when the approved gate was raised from inside
-        the node's dispatch and gates an INNER call (ticket 01a1247f-b4de, see
-        ``_approved_inner_call``): that call is run instead, as the agent path
-        does with a park's ``original_call``. A park that carries
-        ``via_call_tool`` (``call_tool`` gating the tool it was asked to run) is
-        dispatched through the toolset provider that owns it, resolved with the
-        ``toolset_resolver`` the worker wires (this executor holds no provider
-        registry and the worker passes it no manager), which is where that
-        handler would have sent it, and as that handler would have run it: with
-        this node's context and the inner tool's role checked again
-        (:meth:`_dispatch_via_call_tool`); any other inner call goes through the
-        manager with ``bypass_approval=True``, which skips that call's own gate.
-        It runs under the fresh id this resume's dispatch was given
-        (``current_toolcall_id``), so a gate raised inside it still has a key of
-        its own.
+        """Resume-path dispatch with ``bypass_approval=True``. After operator approval, the resume path drains pending
+        ToolCalls by routing through this hook so the underlying :class:`ToolExecutionManager` skips its approval gate
+        and runs the tool directly. ``inner_call`` is given when the approved gate was raised from inside the node's
+        dispatch and gates an INNER call (see ``_approved_inner_call``): that call is run instead, as the agent path
+        does with a park's ``original_call``. A park that carries ``via_call_tool`` is dispatched through the toolset
+        provider that owns it, resolved with the ``toolset_resolver`` the worker wires, and as that handler would have
+        run it: with this node's context and the inner tool's role checked again (:meth:`_dispatch_via_call_tool`).
         """
         if inner_call is None:
             return await self._dispatch_toolcall(
@@ -608,13 +526,15 @@ provider_registry: Any | None = None,
     async def _dispatch_via_call_tool(
         self, node: "_ToolCallNode", call: "ToolCallPart", via: dict[str, Any],
     ) -> ToolResultPart:
-        """Run the inner call of an approved ``call_tool`` park through the toolset provider that owns it (``via['toolset_id']``), as the ``call_tool`` handler would have after its own gate.
-
-        The provider comes from the ``toolset_resolver`` the worker wires. It is run by the helper the handler uses (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`), with the context the node's
-        own manager builds for a call of this run (``context_for(call.id, principal=self._principal)``: the workspace session, the run's identity, and the principal string the first dispatch gave
-        it), so a tool that needs them works and the inner tool's ``required_role`` is checked against the run's identity again. A principal stored with the park (one from before pivot P1 holds a
-        model's choice) is never read. Fails closed to an error result when there is no resolver, no such toolset or the call raises; a further gate or pause raised inside the provider
-        (``YieldToWorker``) is not swallowed, so the two-phase park in the resume loop can re-park on it.
+        """Run the inner call of an approved ``call_tool`` park through the toolset provider that owns it
+        (``via['toolset_id']``), as the ``call_tool`` handler would have after its own gate. The provider comes from the
+        ``toolset_resolver`` the worker wires. It is run by the helper the handler uses
+        (:func:`primer.agent.inner_dispatch.dispatch_inner_tool`), with the context the node's own manager builds for a
+        call of this run (``context_for(call.id, principal=self._principal)``), so a tool that needs them works and the
+        inner tool's ``required_role`` is checked against the run's identity again. A principal stored with the park is
+        never read. Fails closed to an error result when there is no resolver, no such toolset or the call raises; a
+        further gate or pause raised inside the provider (``YieldToWorker``) is not swallowed, so the two-phase park in
+        the resume loop can re-park on it.
         """
         toolset_id = via.get("toolset_id")
         if self._toolset_resolver is None or not toolset_id:
@@ -665,18 +585,12 @@ provider_registry: Any | None = None,
         *,
         context_edits: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Buffer a node's appended jsonl; the next ``_save_state`` commits it.
-
-        Node turns within a superstep are folded into that superstep's single
-        state commit (one commit per superstep instead of N+1). Callers grep
-        history per node via ``git log -- graphs/<gsid>/nodes/<node_id>/``
-        as before; the commit message lists the node#iteration turns it
-        carries (``X-Primer-Graph-Node-Turns``).
-
-        Reads the existing content from the pending buffer first (a prior
-        turn for the same node this superstep) then from the repo via
-        :meth:`StateRepo.read_state_file`, so it works on both local and
-        sandbox (container/k8s) backends.
+        """Buffer a node's appended jsonl; the next ``_save_state`` commits it. Node turns within a superstep are folded
+        into that superstep's single state commit (one commit per superstep instead of N+1). Callers grep history per
+        node via ``git log -- graphs/<gsid>/nodes/<node_id>/`` as before; the commit message lists the node#iteration
+        turns it carries (``X-Primer-Graph-Node-Turns``). Reads the existing content from the pending buffer first then
+        from the repo via :meth:`StateRepo.read_state_file`, so it works on both local and sandbox (container/k8s)
+        backends.
         """
         rel_path = self._state_rel(f"nodes/{node_id}/messages.jsonl")
 
@@ -724,11 +638,9 @@ provider_registry: Any | None = None,
     ) -> dict[str, Any]:
         """The ``state.json`` body: the run's state at this commit, and everything a reclaim needs to continue it.
 
-        Review 2026-11-23 6.2 and lane K2 round 1: ``run_id`` (whose run this is; a resume
-        requires it to match), ``ready_set`` (what runs next, at ``iteration``), the settled
-        nodes' outputs (history stripped), the initial input, the fan-out bookkeeping and the
-        loop's sticky flags. ``self._context`` is the object the superstep loop mutates, so it
-        is current at every save site.
+        ``run_id`` (whose run this is; a resume requires it to match), ``ready_set`` (what runs next, at ``iteration``),
+        the settled nodes' outputs (history stripped), the initial input, the fan-out bookkeeping and the loop's sticky
+        flags. ``self._context`` is the object the superstep loop mutates, so it is current at every save site.
         """
         payload: dict[str, Any] = {
             "run_id": self._run_id,
@@ -778,12 +690,9 @@ provider_registry: Any | None = None,
         ended_reason: str | None = None,
         ended_detail: str | None = None,
     ) -> None:
-        """Write graph-level state.json AND git-commit it.
-
-        A cut save (``_save_cancelled``) commits the run as of its last
-        commit, marked ENDED/cancelled, and none of the cut superstep's
-        buffered node turns: what a hard crash at the same point leaves,
-        so a reclaim re-runs the cut superstep whole (lane K2 round 1).
+        """Write graph-level state.json AND git-commit it. A cut save (``_save_cancelled``) commits the run as of its
+        last commit, marked ENDED/cancelled, and none of the cut superstep's buffered node turns: what a hard crash at
+        the same point leaves, so a reclaim re-runs the cut superstep whole (lane K2 round 1).
         """
         rel_state = self._state_rel("state.json")
         cut = self._saving_cut
@@ -885,16 +794,12 @@ provider_registry: Any | None = None,
         *,
         instance_suffix: str = "",
     ) -> "WorkspaceGraphExecutor":
-        """Build a child executor with its own state subtree.
-
-        Child uses ``<parent_gsid>__<parent_node_id><instance_suffix>`` as its
-        graph_session_id so its files live at
-        ``graphs/<parent_gsid>__<node_id><instance_suffix>/`` and commits stay
-        attributable. ``instance_suffix`` (e.g. ``"[0]"``) keeps concurrent
-        fan-out instances of the same node in SEPARATE state subtrees instead
-        of clobbering one shared ``state.json`` / ``nodes/`` tree. ``::`` is
-        avoided in the path because Windows treats colons specially in NTFS
-        streams.
+        """Build a child executor with its own state subtree. Child uses
+        ``<parent_gsid>__<parent_node_id><instance_suffix>`` as its graph_session_id so its files live at
+        ``graphs/<parent_gsid>__<node_id><instance_suffix>/`` and commits stay attributable. ``instance_suffix`` (e.g.
+        ``"[0]"``) keeps concurrent fan-out instances of the same node in SEPARATE state subtrees instead of clobbering
+        one shared ``state.json`` / ``nodes/`` tree. ``::`` is avoided in the path because Windows treats colons
+        specially in NTFS streams.
         """
         sub_gsid = f"{self._graph_session_id}__{parent_node.id}{instance_suffix}"
         child = WorkspaceGraphExecutor(
@@ -928,25 +833,16 @@ provider_registry: Any | None = None,
             # reasoning as a nested subagent call (see run_agent_turn's
             # own turn_no docstring).
             turn_no=self._turn_no,
-            # 7a gate review: tool_calls_as_claims_enabled is deliberately
-            # HARDCODED OFF for subgraph children, NOT inherited - a
-            # subgraph child's ToolWaitPark propagates out of its own
-            # invoke() (via _stream_subgraph_node's `async for` /
-            # `await`) into the PARENT's _stream_node's OWN `except
-            # ToolWaitPark` arm, where `node` is the _GraphNodeRef
-            # dispatching the SUBGRAPH, not an _AgentNodeRef - the arm's
-            # `isinstance(node, _AgentNodeRef)` guard raises "structurally
-            # impossible" RuntimeError from INSIDE the except block. That
-            # RuntimeError propagates out of _stream_node uncaught by any
-            # sibling except clause, killing the asyncio.Task before it
-            # ever queues a _NodeDone - the superstep's `while done_count
-            # < len(tasks)` consumer then blocks forever waiting for a
-            # sentinel that will never arrive. Scope-cut, same class as
-            # the nested-subagent turn's own exclusion above: real
-            # subgraph support needs the parent's OWN dispatch to
-            # recognize a re-raised child ToolWaitPark and thread its
-            # batch through as belonging to the SUBGRAPH node, not fail
-            # closed here first. Tracked as a follow-up, not built now.
+            # tool_calls_as_claims_enabled is deliberately HARDCODED OFF for subgraph children, NOT inherited - a
+            # subgraph child's ToolWaitPark propagates out of its own invoke() (via _stream_subgraph_node's `async for`
+            # / `await`) into the PARENT's _stream_node's OWN `except ToolWaitPark` arm, where `node` is the
+            # _GraphNodeRef dispatching the SUBGRAPH, not an _AgentNodeRef - the arm's `isinstance(node, _AgentNodeRef)`
+            # guard raises "structurally impossible" RuntimeError from INSIDE the except block. That RuntimeError
+            # propagates out of _stream_node uncaught by any sibling except clause, killing the asyncio.Task before it
+            # ever queues a _NodeDone - the superstep's `while done_count < len(tasks)` consumer then blocks forever
+            # waiting for a sentinel that will never arrive. Scope-cut: real subgraph support needs the parent's OWN
+            # dispatch to recognize a re-raised child ToolWaitPark and thread its batch through as belonging to the
+            # SUBGRAPH node, not fail closed here first.
             tool_calls_as_claims_enabled=False,
         )
         # bind_coalesce_state (boundary d) is post-construction, not a
@@ -959,12 +855,10 @@ provider_registry: Any | None = None,
     # ---- Public helpers --------------------------------------------------
 
     async def _ensure_artifact_dir(self) -> None:
-        """Best-effort create ``<workspace_root>/artifacts/<gsid>/``.
-
-        Local repos only: the workspace root is the ``.state`` repo's parent.
-        Sandbox/container repos expose no local path (``getattr`` returns None)
-        and rely on create-on-write (the workspace write tool mkdirs parents).
-        Never fatal -- a failure here must not abort the graph.
+        """Best-effort create ``<workspace_root>/artifacts/<gsid>/``. Local repos only: the workspace root is the
+        ``.state`` repo's parent. Sandbox/container repos expose no local path (``getattr`` returns None) and rely on
+        create-on-write (the workspace write tool mkdirs parents). Never fatal -- a failure here must not abort the
+        graph.
         """
         state_path: Path | None = getattr(self._state_repo, "path", None)
         if state_path is None:
@@ -1029,11 +923,9 @@ provider_registry: Any | None = None,
         return root / "nodes" / node_id / "messages.jsonl"
 
     def _state_rel(self, filename: str) -> str:
-        """Return a state-repo-relative path for ``filename`` under the graph dir.
-
-        Always returns ``graphs/<graph_session_id>/<filename>`` regardless of
-        the backend type. Works for both :class:`~primer.workspace.local.state.
-        LocalStateRepo` (host-FS) and :class:`~primer.workspace.sandbox.state.
+        """Return a state-repo-relative path for ``filename`` under the graph dir. Always returns
+        ``graphs/<graph_session_id>/<filename>`` regardless of the backend type. Works for both
+        :class:`~primer.workspace.local.state. LocalStateRepo` (host-FS) and :class:`~primer.workspace.sandbox.state.
         SandboxStateRepo` (container/k8s).
         """
         return f"graphs/{self._graph_session_id}/{filename}"
