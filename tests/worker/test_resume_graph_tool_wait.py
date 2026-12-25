@@ -192,10 +192,9 @@ async def test_resume_graph_tool_wait_partial_wake_reparks_on_remaining_node(
 
 
 @pytest.mark.asyncio
-async def test_resume_graph_tool_wait_fails_when_nothing_ready(monkeypatch) -> None:
-    """A structural surprise: the session woke, but no node's batch is
-    actually fully terminal - fail-closed, mirroring the agent-only
-    path's own posture for a missing/non-terminal task."""
+@pytest.mark.parametrize("job_exists", [True, False])
+async def test_a_graph_round_with_no_batch_ready_waits_on_unless_a_job_row_is_gone(monkeypatch, job_exists) -> None:
+    """A reply to a job wakes the session while its jobs are still open: the round parks again. A missing row fails it."""
     ex = await _mk_parallel_executor()
     _patch_run_agent_turn(monkeypatch, {"agent-a": _tool_wait_park("A", "1")})
     with pytest.raises(ToolWaitPark) as excinfo:
@@ -204,10 +203,10 @@ async def test_resume_graph_tool_wait_fails_when_nothing_ready(monkeypatch) -> N
     graph_checkpoint = excinfo.value.graph_checkpoint
 
     storage = _StorageProvider()
-    task_storage = storage.get_storage(ToolCallTask)
-    await task_storage.create(_make_parked_batch(
-        "A:tool:0:1", state=ToolCallTaskState.QUEUED, output="",
-    ))
+    if job_exists:
+        await storage.get_storage(ToolCallTask).create(_make_parked_batch(
+            "A:tool:0:1", state=ToolCallTaskState.QUEUED, output="",
+        ))
 
     pool = _FakePool(
         storage=storage, workspace_io=_FakeWorkspaceIO(),
@@ -218,11 +217,16 @@ async def test_resume_graph_tool_wait_fails_when_nothing_ready(monkeypatch) -> N
         event_key="tool_wait:A:tool:0:1", llm_messages=[], turn_no=0,
         started_at=_now(), graph_checkpoint=graph_checkpoint,
     )
+    session = _session()
 
-    outcome = await resume_graph_tool_wait(pool, _session(), parked)
+    outcome = await resume_graph_tool_wait(pool, session, parked)
 
-    assert outcome == "ENDED:failed"
-    assert pool.end_session_calls == ["failed"]
+    if job_exists:
+        assert isinstance(outcome, ReleaseOutcome) and outcome.park is not None
+        assert outcome.park.parked_at == session.parked_at
+        assert pool.end_session_calls == []
+    else:
+        assert (outcome, pool.end_session_calls) == ("ENDED:failed", ["failed"])
 
 
 # ===========================================================================
