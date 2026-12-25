@@ -120,27 +120,17 @@ class WorkerConfig(BaseModel):
         ),
     )
     tool_calls_as_claims_enabled: bool = Field(
-        default=False,
+        default=True,
         description=(
-            "Rounds of agent sessions and of a graph's agent nodes can run as jobs: "
-            "a batch with at least one claimable call takes the claims path only when "
-            "two of its calls may overlap and they are not both read-only, and no call is run by the client. It then "
-            "creates a ToolCallTask for each claimable call, which runs after the "
-            "calls it must follow, and a born-terminal row for each notifying sibling. "
-            "A call that waits (an approval, an answer, a timer) keeps its gate on its row and is answered like any other gate. "
-            "Any other batch runs inside the turn, read-only ones side by side. An "
-            "all-notifying batch stays in-process and creates no ToolCallTask rows. The "
-            "session wakes after the mixed batch becomes terminal. Default OFF. The rounds of a subagent or of a child "
-            "graph run inside the turn. Exact boot and leader-periodic reconciliation repairs "
-            "marked terminal-batch wake loss. A round's park has no deadline; "
-            "pre-marker rows retain the 3600-second park-timeout compatibility boundary "
-            "they were stored with. "
-            "Enabling the flag selects the task-materialisation seam and the reserved "
-            "TOOL_CALL claim slice (see "
-            "tool_call_reserved_concurrency, derived when unset). A "
-            "deployment with more than one worker process must use docker or "
-            "kubernetes workspaces: the local-provider workspace write lock "
-            "is in-process only."
+            "The tool calls of one message can run as jobs: each call is stored on its own, runs on a job slot of "
+            "any worker, keeps its result when another one fails, and can wait for an approval or an answer without "
+            "holding back the calls that have nothing to do with it. A round becomes jobs only when two of its calls "
+            "may overlap and they are not both read-only, and none of them is run by the client; any other round runs "
+            "inside the turn, read-only calls side by side. The rounds of a subagent or of a child graph run inside "
+            "the turn. Jobs have their own slots (tool_call_reserved_concurrency), on top of concurrency. A "
+            "deployment with more than one worker process must use docker or kubernetes workspaces: the "
+            "local-provider workspace write lock is in-process only. ON by default; false runs every round inside "
+            "the turn."
         ),
     )
 
@@ -158,27 +148,9 @@ class WorkerConfig(BaseModel):
         ge=1,
         le=127,
         description=(
-            "Reserves pool slots for tool-call claims. "
-            "None (default) = no reservation; ClaimKind.TOOL_CALL shares "
-            "the single general pool exactly like every other kind does "
-            "today. A value carves this many slots EXCLUSIVELY out of "
-            "concurrency for TOOL_CALL claims: the pool loop then calls "
-            "claim_due up to twice per iteration (kinds=[everything but "
-            "TOOL_CALL] for the remaining concurrency - reserve slots, "
-            "kinds=[TOOL_CALL] for the reserve, the latter only while a "
-            "TOOL_CALL handler is registered) so a burst of tool-call "
-            "tasks cannot starve session/trigger claiming, or "
-            "vice versa - the starvation risk identified in the 7a "
-            "ground-truth remap (a worker holding a pool slot for a "
-            "delegate-tool task can block on an untimed provider-slot "
-            "acquire). Only meaningful when "
-            "tool_calls_as_claims_enabled=True; ignored otherwise (the pool "
-            "selects the reserved loop only when the flag is on). When the "
-            "flag is on and this is unset it is DERIVED as "
-            "max(1, concurrency // 2) (and stays unset when concurrency is "
-            "1). The reserve is an EXCLUSIVE cap: with concurrency 3 the "
-            "derived reserve is 1, so one tool task runs at a time per "
-            "worker."
+            "Worker slots for jobs (see tool_calls_as_claims_enabled), on top of concurrency: sessions, triggers "
+            "and the rest keep all of concurrency, and neither side can take the other's slots. Unset, it is "
+            "max(1, concurrency // 2). Only used while that switch is on."
         ),
     )
 
@@ -200,34 +172,16 @@ class WorkerConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _derive_tool_call_reserve_when_the_flag_is_on(self) -> "WorkerConfig":
-        """With the flag on the reserved TOOL_CALL slice is the whole mechanism, so derive it.
-
-        ``max(1, concurrency // 2)``, never leaving fewer than one general slot: with
-        ``concurrency == 1`` nothing is derived (the unreserved loop runs). An explicit value is
-        kept as given; the next validator rejects one that would leave no general slot.
-        """
-        if (
-            self.tool_calls_as_claims_enabled
-            and self.tool_call_reserved_concurrency is None
-            and self.concurrency > 1
-        ):
+    def _derive_the_job_slots(self) -> "WorkerConfig":
+        if self.tool_calls_as_claims_enabled and self.tool_call_reserved_concurrency is None:
             self.tool_call_reserved_concurrency = max(1, self.concurrency // 2)
         return self
 
-    @model_validator(mode="after")
-    def _tool_call_reserve_leaves_general_capacity(self) -> "WorkerConfig":
-        if (
-            self.tool_call_reserved_concurrency is not None
-            and self.tool_call_reserved_concurrency >= self.concurrency
-        ):
-            raise ValueError(
-                f"tool_call_reserved_concurrency "
-                f"({self.tool_call_reserved_concurrency}) must be < "
-                f"concurrency ({self.concurrency}) - at least one slot "
-                "must remain for session/trigger claiming"
-            )
-        return self
+    @property
+    def capacity(self) -> int:
+        """Slots of one worker: ``concurrency``, plus the jobs' own while the switch is on."""
+        jobs = self.tool_call_reserved_concurrency if self.tool_calls_as_claims_enabled else None
+        return self.concurrency + (jobs or 0)
 
 
 class SchedulerProviderType(str, Enum):
