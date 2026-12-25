@@ -76,3 +76,9 @@ def test_no_schema_is_left_unreferenced(document: dict) -> None:
     text = json.dumps(document)
     orphans = [n for n in document["components"]["schemas"] if f'#/components/schemas/{n}"' not in text]
     assert not orphans, sorted(orphans)
+
+
+def test_two_reads_of_the_document_are_byte_identical(shared_client: httpx.Client) -> None:
+    first, second = shared_client.get("/v1/openapi.json"), shared_client.get("/v1/openapi.json")
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    assert first.content == second.content

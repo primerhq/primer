@@ -10,13 +10,18 @@ from tests._support.problem_answers import problem, secured
 _SESSION = "/v1/workspaces/any-wid/sessions/any-sid"
 
 
-def _row(row_id: str, method: str, path: str, *allow: str):
+def _row(row_id: str, method: str, path: str, *allow: str, headers: dict[str, str] | None = None):
     """``allow``: at least one of these is in Allow (the header lists only the first route that matches the path)."""
-    return pytest.param(method, path, set(allow), id=row_id)
+    return pytest.param(method, path, set(allow), headers or {}, id=row_id)
 
 
 _ROWS = [
     _row("post-health", "POST", "/v1/health", "GET"),
+    # A browser preflight: there is no CORS support, so it is just another method the route lacks.
+    _row(
+        "options-health-preflight", "OPTIONS", "/v1/health", "GET",
+        headers={"origin": "https://example.com", "access-control-request-method": "GET"},
+    ),
     _row("patch-llm-providers", "PATCH", "/v1/llm_providers", "GET", "POST"),
     _row("patch-llm-provider", "PATCH", "/v1/llm_providers/no-such-row", "GET"),
     _row("delete-llm-providers", "DELETE", "/v1/llm_providers", "GET", "POST"),
@@ -53,11 +58,11 @@ _ROWS = [
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method,path,allow", _ROWS)
+@pytest.mark.parametrize("method,path,allow,headers", _ROWS)
 async def test_the_route_refuses_the_method(
-    client: httpx.AsyncClient, method: str, path: str, allow: set[str],
+    client: httpx.AsyncClient, method: str, path: str, allow: set[str], headers: dict[str, str],
 ) -> None:
-    resp = await client.request(method, path)
+    resp = await client.request(method, path, headers=headers)
     assert resp.status_code == 405, resp.text
     named = {verb.strip() for verb in resp.headers["allow"].split(",")}
     assert named & allow and method not in named, resp.headers["allow"]

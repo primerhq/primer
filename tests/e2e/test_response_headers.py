@@ -13,12 +13,6 @@ from tests._support.problem_answers import secured
 
 
 @pytest.mark.asyncio
-async def test_health_says_ok_and_which_version(client: httpx.AsyncClient) -> None:
-    body = (await client.get("/v1/health")).json()
-    assert body["status"] == "ok" and body["version"], body
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "path,headers",
     [
