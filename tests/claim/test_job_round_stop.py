@@ -91,8 +91,15 @@ async def test_a_stop_of_a_round_is_recorded_and_wakes_it(parked: _Round, status
 
 
 async def test_a_resume_wakes_a_round_the_pause_kept_parked(parked: _Round) -> None:  # noqa: F811
-    await _set(parked, status=SessionStatus.PAUSED)
+    for number in (0, 1):
+        await parked.jobs.create(parked.task(number, state=ToolCallTaskState.DONE))
+    await _set(parked, status=SessionStatus.PAUSED, parked_tool_batches=True)
     engine = _Leases()
+    refused = await verify_and_mark_batch_resumable(
+        session_id=parked.session_id, session_storage=parked.sessions, task_storage=parked.jobs,
+        engine=_Engine(), source="hook",
+    )
+    assert refused == "lifecycle"  # the last job ended while paused: nothing woke the round then
 
     await resume_session(
         workspace_id="ws-answers", session_id=parked.session_id, sessions=parked.sessions, scheduler=engine,
