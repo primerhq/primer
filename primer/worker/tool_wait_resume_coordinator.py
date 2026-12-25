@@ -196,7 +196,7 @@ async def resume_engine_tool_wait(
     """
     from primer.int.claim import ReleaseOutcome
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-    from primer.session.task_gates import forward_task_wakes, park_round_again
+    from primer.session.task_gates import forward_task_wakes, park_again
 
     parked = _parked_round(session)
     if parked is None or pool._storage is None:
@@ -223,7 +223,7 @@ async def resume_engine_tool_wait(
         return await pool._end_session(session, reason="failed")
 
     if any(task.state not in (ToolCallTaskState.DONE, ToolCallTaskState.FAILED) for task in tasks):
-        return park_round_again(session, handed=handed)
+        return park_again(session, handed=handed)
 
     if not await _give_results_to_turn(pool, session, parked, tasks):
         return await pool._end_session(session, reason="failed")
@@ -369,7 +369,7 @@ async def resume_graph_tool_wait(
     results into ready node(s) and continue").
     """
     from primer.model.tool_call_task import ToolCallTask
-    from primer.session.task_gates import park_round_again
+    from primer.session.task_gates import park_again
     from primer.worker.graph_resume import resume_graph_from_checkpoint
     from primer.worker.graph_resume_coordinator import end_graph
 
@@ -398,7 +398,7 @@ async def resume_graph_tool_wait(
                     sid, task_id,
                 )
                 return await end_graph(pool, session, reason="failed")
-        return park_round_again(session, handed=handed)
+        return park_again(session, handed=handed)
 
     workspace = await pool._load_workspace_for_persist(session.workspace_id)
     try:

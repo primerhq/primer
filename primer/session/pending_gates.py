@@ -56,7 +56,7 @@ from typing import Any
 from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import gate_id_of, parse_wait_deadline, wake_gate_id_of
 from primer.session.gate_token import gate_token_matches
-from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs
 from primer.session.yields import _tool_call_id_for
 
 
@@ -93,10 +93,10 @@ def enumerate_pending_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
 
     Returns ``[]`` for an unparked/empty blob.
     """
-    return [*_park_gates(blob), *(dict(entry) for entry in blob.get(PENDING_TASK_GATES) or [])]
+    return [*park_gates(blob), *(dict(entry) for entry in blob.get(PENDING_TASK_GATES) or [])]
 
 
-def _park_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
+def park_gates(blob: dict[str, Any]) -> list[dict[str, Any]]:
     """The entries of the park itself, not of the jobs it waits for."""
     checkpoint = blob.get("graph_checkpoint")
     if checkpoint:
@@ -142,15 +142,18 @@ def gate_parked_at(session: Any, gate: dict[str, Any]) -> str | None:
 def as_single_park(
     blob: dict[str, Any], *, tool_call_id: str, gate_id: str | None, kind: str | None = None,
 ) -> dict[str, Any] | None:
-    """The gate of a round of jobs that a request names, in the shape of a classic single park's blob.
+    """The gate of a tool job that a request names, in the shape of a classic single park's blob.
 
     The entry under ``gate_id`` when one carries it, else the first under ``tool_call_id`` (the caller's own fence then
-    refuses a ``gate_id`` that is no longer pending). ``None`` when no job waits on that call.
+    refuses a ``gate_id`` that is no longer pending). ``blob`` itself for a graph park's own gate (or none). ``None``
+    when ``blob`` is a round's park and no job waits on that call.
     """
     gate = resolve_pending_gate(blob, tool_call_id=tool_call_id, kind=kind, gate_id=gate_id)
     gate = gate or resolve_pending_gate(blob, tool_call_id=tool_call_id, kind=kind)
     if gate is None:
-        return None
+        return None if is_tool_wait_park(blob) else blob
+    if "task_id" not in gate:
+        return blob
     return {
         "tool_call_id": gate["tool_call_id"],
         "yielded": {
@@ -181,7 +184,7 @@ def pending_key_deadlines(session: Any) -> dict[str, datetime]:
         deadline = parse_wait_deadline(entry.get("deadline"))
         if key in waited and deadline is not None:
             out[key] = min(deadline, out.get(key, deadline))
-    if session.parked_event_key and session.parked_until is not None and not is_tool_wait_park(blob):
+    if session.parked_event_key and session.parked_until is not None and not park_has_jobs(blob):
         out.setdefault(session.parked_event_key, session.parked_until)
     return out
 
@@ -337,6 +340,7 @@ __all__ = [
     "gate_is_decided",
     "gate_parked_at",
     "matching_pending_gates",
+    "park_gates",
     "pending_entries",
     "resolve_pending_gate",
     "undecided_pending_gates",

@@ -167,6 +167,9 @@ class NoopClaimEngine:
     async def upsert(self, kind, entity_id: str, **kwargs) -> None:
         return None
 
+    async def mark_resumable(self, kind, entity_id: str, **kwargs) -> None:
+        return None
+
 
 class DrainTapPool:
     def __init__(self, *, workspace_io, storage) -> None:

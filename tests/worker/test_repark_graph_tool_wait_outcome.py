@@ -9,13 +9,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+
 from primer.model.chat import ToolResultPart
 from primer.model.workspace_session import (
     AgentSessionBinding, SessionStatus, WorkspaceSession,
 )
-from primer.model.yield_ import ToolWaitPark
+from primer.model.yield_ import ToolWaitPark, Yielded, YieldToWorker
 from primer.worker.graph_resume_coordinator import repark_graph_outcome
-from primer.worker.yield_runtime import ToolWaitParkedState
+from primer.worker.yield_runtime import ParkedState, ToolWaitParkedState
 
 
 def _session(turn_no: int = 0) -> WorkspaceSession:
@@ -123,9 +125,6 @@ def test_dispatches_to_yield_builder_for_yieldtoworker() -> None:
     """The dispatcher's OTHER branch - a co-pending human gate still
     produces the classic ParkedState/Yielded shape, not the tool_wait
     one, proving isinstance() picks the right builder both ways."""
-    from primer.model.yield_ import Yielded, YieldToWorker
-    from primer.worker.yield_runtime import ParkedState
-
     session = _session()
     repark = YieldToWorker(
         Yielded(tool_name="_approval", event_key="ask_user:B:tc-b"),
@@ -138,6 +137,23 @@ def test_dispatches_to_yield_builder_for_yieldtoworker() -> None:
     assert outcome.park.parked_event_key == "ask_user:B:tc-b"
     parked_state = ParkedState.from_jsonable(outcome.park.parked_state)
     assert parked_state.tool_call_id == "tc-b"
+
+
+@pytest.mark.parametrize("event_keys", [["ask_user:B:tc-b"], None])
+def test_a_gate_repark_keeps_the_wake_key_of_each_batch_still_running(event_keys) -> None:
+    """A batch's key that the park does not list is refused when its jobs end, so the round would never be resumed."""
+    repark = YieldToWorker(
+        Yielded(tool_name="_approval", event_key="ask_user:B:tc-b", event_keys=event_keys), tool_call_id="tc-b",
+    )
+    repark.graph_checkpoint = {
+        "pending_agent_yields": [{"node_id": "B", "tool_call_id": "tc-b"}],
+        "pending_tool_waits": [{"node_id": "A", "outstanding_task_ids": ["gs-1/A:tool:0:1"], "notifying_results": []}],
+    }
+
+    outcome = repark_graph_outcome(None, _session(), repark)
+
+    assert outcome.park.parked_event_keys == [*(event_keys or []), "tool_wait:gs-1:0:A"]
+    assert outcome.park.parked_event_key == "ask_user:B:tc-b"
 
 
 def test_the_flat_lists_keep_the_form_each_entry_stores_a_legacy_park_stays_findable() -> None:
@@ -229,8 +245,6 @@ def test_a_malformed_batch_drops_only_its_own_key_and_the_park_is_still_written(
 def test_a_repark_whose_every_batch_is_malformed_raises_instead_of_parking_with_no_wake_key() -> None:
     """A park with no wake key has no timeout backstop either: it is never written. The builder raises the turn
     invariant, and the resume ends the session failed (below)."""
-    import pytest
-
     from primer.session.persistence import TurnInvariantError
 
     with pytest.raises(TurnInvariantError, match="no wake key"):
@@ -312,9 +326,7 @@ async def test_the_tool_wait_resume_ends_the_session_failed_when_its_repark_has_
 
 async def test_the_gate_resume_ends_the_session_failed_when_its_repark_has_no_wake_key(monkeypatch) -> None:
     import primer.worker.graph_resume as graph_resume
-    from primer.model.yield_ import Yielded
     from primer.worker.graph_resume_coordinator import resume_graph_engine
-    from primer.worker.yield_runtime import ParkedState
 
     monkeypatch.setattr(
         graph_resume, "resume_graph_from_checkpoint", _drain_returning(_malformed_repark(("B", ["gs-1/B:tool:03:1"]))),

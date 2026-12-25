@@ -216,6 +216,9 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
     stranded until some LATER unrelated reply happens to drain it.
     """
     from primer.model.tool_call_task import ToolCallTask
+    from primer.session.pending_gates import park_gates
+    from primer.session.task_gates import forward_task_wakes, park_again
+    from primer.session.tool_wait_batches import park_has_jobs
     from primer.worker.graph_resume import resume_graph_from_checkpoint
     from primer.worker.tool_wait_resume_coordinator import (
         persist_resume_tool_result_records,
@@ -235,6 +238,21 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
             " ending failed", sid,
         )
         return await end_graph(pool, session, reason="failed")
+
+    # A park that also waits for jobs: their replies go to them first. ``own`` is then the only keys the graph itself may
+    # be answered on, and with nothing for it and no finished batch the park is written again without running it.
+    raw_state = session.parked_state or {}
+    own: set[str] | None = None
+    if task_storage is not None and park_has_jobs(raw_state):
+        handed = await forward_task_wakes(session, task_storage, engine=pool._engine)
+        own = {gate["event_key"] for gate in park_gates(raw_state)}
+        replied = {entry.get("event_key") for entry in (raw_state.get("resume_event_payloads") or {}).values()}
+        if not replied & own:
+            ready, _tasks = await resolve_ready_graph_tool_waits(
+                task_storage, parked.graph_checkpoint.get("pending_tool_waits") or [],
+            )
+            if not ready:
+                return park_again(session, handed=handed)
 
     resume_payload = classify_resume_payload(parked, parked_at=session.parked_at)
     workspace = await pool._load_workspace_for_persist(session.workspace_id)
@@ -270,7 +288,6 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
     # YieldTimeout / YieldCancelled). A single-event park uses the singular
     # path (resumed_tcid from the fired key, or None for the legacy
     # drain-all).
-    raw_state = session.parked_state or {}
     payloads_map = raw_state.get("resume_event_payloads")
     ck = parked.graph_checkpoint
     wake_only = False           # True when nothing a human decided arrived (only a tool_wait batch's wake): see below
@@ -306,7 +323,7 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
         for dict_key, entry in payloads_map.items():
             entry = entry or {}
             event_key = entry.get("event_key", "")
-            if event_key.startswith("tool_wait:"):
+            if event_key.startswith("tool_wait:") or (own is not None and event_key not in own):
                 continue
             if event_key not in kept or dict_key == _dispatch_key_for(
                 event_key, session_id=sid,
@@ -617,6 +634,32 @@ def _drained_reply_keys(session) -> frozenset[str]:
     return frozenset((getattr(session, "parked_state", None) or {}).get("resume_event_payloads") or {})
 
 
+def _batch_wake_keys(session_id: str, graph_checkpoint: dict | None) -> list[str]:
+    """The wake key of each tool batch a graph still waits for (a malformed one is logged, counted and left out)."""
+    from primer.session.yields import tool_wait_event_key_or_none
+
+    keys = [
+        tool_wait_event_key_or_none(
+            session_id,
+            scoped_task_id=[*pw["outstanding_task_ids"], *(sid for sid, _ in pw["notifying_results"])][0],
+            site="repark",
+        )
+        for pw in (graph_checkpoint or {}).get("pending_tool_waits") or []
+    ]
+    return [key for key in keys if key is not None]
+
+
+def _gate_park_keys(session_id: str, graph_checkpoint: dict | None, yielded_keys: list[str]) -> list[str]:
+    """Every key a graph's gate re-park waits on: the yield's own, each gate of the checkpoint, each running tool batch.
+
+    A key the park does not list is refused, so whatever it names could never wake the graph again."""
+    from primer.session.pending_gates import park_gates
+
+    gates = [gate["event_key"] for gate in park_gates({"graph_checkpoint": graph_checkpoint})]
+    keys = [*yielded_keys, *gates, *_batch_wake_keys(session_id, graph_checkpoint)]
+    return list(dict.fromkeys(key for key in keys if key))
+
+
 def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, ay, outcome):
     """Re-park a GRAPH SESSION whose node's nested subagent re-yielded.
 
@@ -635,6 +678,7 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
     new_ck = checkpoint_with_reparked_agent_yield(
         checkpoint, ay, outcome, now=now
     )
+    event_keys = _gate_park_keys(session.id, new_ck, leaf.event_keys or [leaf.event_key])
 
     timeout = leaf.timeout if leaf.timeout is not None else 3600.0
     parked_state = ParkedState(
@@ -659,7 +703,7 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
         park=ParkRequest(
             parked_state=parked_state.to_jsonable(),
             parked_event_key=leaf.event_key,
-            parked_event_keys=getattr(leaf, "event_keys", None),
+            parked_event_keys=event_keys,
             parked_until=now + timedelta(seconds=timeout),
             parked_at=now,
             drained_reply_keys=_drained_reply_keys(session),
@@ -876,6 +920,8 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
 
     now = datetime.now(timezone.utc)
     timeout = repark.yielded.timeout if repark.yielded.timeout is not None else 3600.0
+    yielded = repark.yielded
+    event_keys = _gate_park_keys(session.id, repark.graph_checkpoint, yielded.event_keys or [yielded.event_key])
     parked_state = ParkedState(
         yielded=repark.yielded,
         llm_messages=[],
@@ -892,8 +938,8 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
         drop_lease=True,
         park=ParkRequest(
             parked_state=parked_state.to_jsonable(),
-            parked_event_key=repark.yielded.event_key,
-            parked_event_keys=repark.yielded.event_keys,
+            parked_event_key=yielded.event_key,
+            parked_event_keys=event_keys,
             parked_until=now + timedelta(seconds=timeout),
             parked_at=now,
             drained_reply_keys=_drained_reply_keys(session),
@@ -928,25 +974,12 @@ def _repark_graph_tool_wait_outcome(session, repark, *, node_tool_call_seq=None)
     from primer.int.claim import ParkRequest, ReleaseOutcome
     from primer.model.tool_call_task import tool_call_task_id
     from primer.session.persistence import TurnInvariantError
-    from primer.session.yields import tool_wait_event_key_or_none
     from primer.worker.yield_runtime import ToolWaitParkedState
 
     graph_checkpoint = repark.graph_checkpoint
     pending_tool_waits = list((graph_checkpoint or {}).get("pending_tool_waits") or [])
-    # Each batch's key from the first id of the entry (a malformed one is logged, counted and left out); a park
-    # with no wake key at all is never written (no parked_event_key means no timeout backstop either).
-    candidate_keys = [
-        tool_wait_event_key_or_none(
-            session.id,
-            scoped_task_id=(
-                list(pw["outstanding_task_ids"])
-                + [sid for sid, _ in pw["notifying_results"]]
-            )[0],
-            site="repark",
-        )
-        for pw in pending_tool_waits
-    ]
-    wake_keys = [key for key in candidate_keys if key is not None]
+    # A park with no wake key at all is never written (no parked_event_key means no timeout backstop either).
+    wake_keys = _batch_wake_keys(session.id, graph_checkpoint)
     if pending_tool_waits and not wake_keys:
         raise TurnInvariantError(
             f"session {session.id} graph re-park has no wake key: no pending batch's task id parses as a "

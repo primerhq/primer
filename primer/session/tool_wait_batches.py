@@ -45,6 +45,11 @@ def is_tool_wait_park(blob: Any) -> bool:
     return isinstance(blob, Mapping) and blob.get("kind") == _TOOL_WAIT_KIND
 
 
+def park_has_jobs(blob: Any) -> bool:
+    """Whether ``blob`` waits for tool jobs: a round of them, or a graph's classic park beside rounds of its nodes."""
+    return is_tool_wait_park(blob) or bool(batches_referenced_by_park(blob))
+
+
 @dataclass(frozen=True)
 class BatchRef:
     """One batch a park references.
@@ -344,6 +349,7 @@ __all__ = [
     "StrictBatchRef",
     "batches_referenced_by_park",
     "is_tool_wait_park",
+    "park_has_jobs",
     "strict_batches_referenced_by_park",
     "task_is_live_for_session",
 ]

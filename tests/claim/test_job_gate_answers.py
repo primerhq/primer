@@ -1,5 +1,6 @@
 """Gates of jobs under concurrency: two answers at once, two jobs with one inner call id, and jobs that move while
-their session resumes. Each in both orders of events, on the in-memory storage and on Postgres."""
+their session resumes. Each in both orders of events, on the in-memory storage and on Postgres, on a round's park and
+on a graph's park that holds a gate of its own beside the round."""
 
 from __future__ import annotations
 
@@ -17,11 +18,11 @@ from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.principal import PrincipalRef
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import Yielded, gate_scoped, wait_key
 from primer.session.pending_gates import enumerate_pending_gates
 from primer.session.responder_attribution import classic_gate_responder_decision
-from primer.session.task_gates import forward_task_wakes, job_gate_blob, park_round_again, project_task_gates
+from primer.session.task_gates import forward_task_wakes, job_gate_blob, park_again, project_task_gates
 from primer.session.yields import durably_mark_session_resumable, leaf_key_for, tool_wait_event_key
 from primer.storage.postgres import PostgresStorageProvider
 from primer.worker.job_gates import job_scope
@@ -31,6 +32,7 @@ from tests.pg_gate import postgres_marks, require_postgres_url
 from tests.storage.test_system_state import _parse_postgres_url
 
 _WHAT = "the job gate answer tests"
+_OWN_SECONDS = 3600  # the graph's own gate: due after the jobs' gates
 NOW = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
 PERSON = PrincipalRef(type="user", id="u1", display="u1", source="local", user_id="u1")
 
@@ -53,10 +55,59 @@ class _Round:
     jobs: Any
     session_id: str
     job_ids: list[str]
+    own_gate: bool  # a graph's park: node y asks an approval of its own beside the round of node x
 
     @property
     def round_key(self) -> str:
         return tool_wait_event_key(self.session_id, scoped_task_id=self.job_ids[0])
+
+    @property
+    def classic_key(self) -> str:
+        return f"tool_approval:{self.session_id}:y:c1"
+
+    @property
+    def park_keys(self) -> list[str]:
+        """The keys the park waits on by itself, without any job's gate."""
+        return [self.classic_key, self.round_key] if self.own_gate else [self.round_key]
+
+    async def park(self) -> None:
+        """Write the session parked: on the round, or on node y's approval with the round beside it."""
+        if not self.own_gate:
+            state = ToolWaitParkedState(
+                outstanding_task_ids=self.job_ids, notifying_task_ids=[], event_key=self.round_key,
+                llm_messages=[], turn_no=0, started_at=NOW,
+            ).to_jsonable()
+            binding: Any = AgentSessionBinding(agent_id="agent-1")
+            key, keys, until = self.round_key, None, None
+        else:
+            due = (NOW + timedelta(seconds=_OWN_SECONDS)).isoformat()
+            checkpoint = {
+                "pending_toolcalls": [{
+                    "node_id": "y", "tool_call_id": "c1", "tool_name": "_approval", "deadline": due,
+                    "parked_event_key": self.classic_key, "resume_metadata": {"gate_id": "gy"},
+                }],
+                "pending_agent_yields": [],
+                "pending_tool_waits": [{"node_id": "x", "outstanding_task_ids": self.job_ids, "notifying_results": []}],
+            }
+            state = ParkedState(
+                yielded=Yielded(tool_name="_approval", event_key=self.classic_key, event_keys=[self.classic_key]),
+                llm_messages=[], turn_no=0, started_at=NOW, tool_call_id="c1", graph_checkpoint=checkpoint,
+            ).to_jsonable()
+            binding = GraphSessionBinding(graph_id="g-1")
+            key, keys, until = self.classic_key, self.park_keys, NOW + timedelta(seconds=_OWN_SECONDS)
+        await self.sessions.create(WorkspaceSession(
+            id=self.session_id, workspace_id="ws-answers", binding=binding, status=SessionStatus.RUNNING,
+            created_at=NOW, turn_no=0, parked_status="parked", parked_state=state, parked_event_key=key,
+            parked_event_keys=keys, parked_until=until, parked_at=NOW,
+        ))
+
+    async def listed_jobs(self) -> list[str]:
+        """The jobs whose gate the session lists; the park's own gate is listed beside them."""
+        entries = enumerate_pending_gates((await self.row()).parked_state)
+        assert [entry["event_key"] for entry in entries if "task_id" not in entry] == (
+            [self.classic_key] if self.own_gate else []
+        )
+        return [entry["task_id"] for entry in entries if "task_id" in entry]
 
     async def row(self) -> WorkspaceSession:
         return await self.sessions.get(self.session_id)
@@ -106,12 +157,17 @@ class _Round:
     async def park_again(self, read: WorkspaceSession, handed: frozenset[str]) -> None:
         """The resume that read ``read`` found jobs still open and releases."""
         await SessionClaimAdapter(session_storage=self.sessions, task_storage=self.jobs).on_release(
-            None, self.session_id, outcome=park_round_again(read, handed=handed),
+            None, self.session_id, outcome=park_again(read, handed=handed),
         )
 
 
+@pytest.fixture(params=[False, True], ids=["round park", "graph park with its own gate"])
+def own_gate(request: pytest.FixtureRequest) -> bool:
+    return request.param
+
+
 @pytest_asyncio.fixture(params=["memory", pytest.param("postgres", marks=postgres_marks(_WHAT))])
-async def parked(request: pytest.FixtureRequest) -> AsyncIterator[_Round]:
+async def parked(request: pytest.FixtureRequest, own_gate: bool) -> AsyncIterator[_Round]:
     provider: Any = _FakeStorageProvider()
     if request.param == "postgres":
         provider = PostgresStorageProvider(_parse_postgres_url(require_postgres_url(_WHAT)))
@@ -119,17 +175,9 @@ async def parked(request: pytest.FixtureRequest) -> AsyncIterator[_Round]:
     session_id = f"sess-answers-{uuid4().hex[:12]}"
     world = _Round(
         sessions=provider.get_storage(WorkspaceSession), jobs=provider.get_storage(ToolCallTask),
-        session_id=session_id, job_ids=[f"{session_id}/x:tool:0:1", f"{session_id}/x:tool:0:2"],
+        session_id=session_id, job_ids=[f"{session_id}/x:tool:0:1", f"{session_id}/x:tool:0:2"], own_gate=own_gate,
     )
-    state = ToolWaitParkedState(
-        outstanding_task_ids=world.job_ids, notifying_task_ids=[], event_key=world.round_key,
-        llm_messages=[], turn_no=0, started_at=NOW,
-    ).to_jsonable()
-    await world.sessions.create(WorkspaceSession(
-        id=session_id, workspace_id="ws-answers", binding=AgentSessionBinding(agent_id="agent-1"),
-        status=SessionStatus.RUNNING, created_at=NOW, turn_no=0, parked_status="parked", parked_state=state,
-        parked_event_key=world.round_key, parked_at=NOW,
-    ))
+    await world.park()
     try:
         yield world
     finally:
@@ -165,7 +213,7 @@ async def test_two_answers_from_one_read_are_both_applied_once(parked: _Round, o
     await parked.park_again(row, handed)
     row = await parked.row()
     assert row.parked_status == "parked" and "resume_event_payloads" not in row.parked_state
-    assert enumerate_pending_gates(row.parked_state) == []
+    assert await parked.listed_jobs() == []
 
 
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["first job first", "second job first"])
@@ -187,8 +235,7 @@ async def test_each_answer_reaches_its_own_job_although_both_calls_have_one_id(
         assert (job.state, list(job.wakes)) == (ToolCallTaskState.QUEUED, [leaf_key_for(parked.key(number))])
         if other is not None:
             assert (await parked.jobs.get(parked.job_ids[other])).state is ToolCallTaskState.GATED
-            listed = enumerate_pending_gates((await parked.row()).parked_state)
-            assert [entry["task_id"] for entry in listed] == [parked.job_ids[other]]
+            assert await parked.listed_jobs() == [parked.job_ids[other]]
 
 
 @pytest.mark.parametrize("job_first", [True, False], ids=["asks before the park", "asks after the park"])
@@ -220,8 +267,8 @@ async def test_a_job_that_asks_while_the_session_resumes_is_listed(parked: _Roun
 
     row = await parked.row()
     assert row.parked_status == "parked"
-    assert [entry["task_id"] for entry in enumerate_pending_gates(row.parked_state)] == [parked.job_ids[1]]
-    assert row.parked_event_keys == [parked.round_key, parked.key(1)]
+    assert await parked.listed_jobs() == [parked.job_ids[1]]
+    assert row.parked_event_keys == [*parked.park_keys, parked.key(1)]
 
 
 @pytest.mark.parametrize("before_park", [True, False], ids=["finishes before the park", "finishes after the park"])
@@ -243,3 +290,35 @@ async def test_a_job_that_finishes_while_the_session_resumes_wakes_it_again(park
     row = await parked.row()
     assert row.parked_status == "resumable"
     assert parked.round_key in row.parked_state["resume_event_payloads"]
+
+
+@pytest.mark.parametrize("own_gate", [True], ids=["graph park with its own gate"])
+async def test_the_parks_own_reply_stays_for_its_resume_and_a_jobs_goes_to_the_job(parked: _Round) -> None:
+    await parked.gate_job(0)
+    await project_task_gates(parked.sessions, parked.jobs, parked.session_id)
+    row = await parked.row()
+    assert row.parked_until == NOW + timedelta(seconds=600)  # the earliest open gate: the job's
+    assert row.parked_event_keys == [*parked.park_keys, parked.key(0)]
+
+    assert await durably_mark_session_resumable(
+        row, event_key=parked.classic_key, payload={"decision": "approved"}, session_storage=parked.sessions, engine=None,
+    )
+    await parked.answer(await parked.row(), 0)
+    read = await parked.row()
+    handed = await forward_task_wakes(read, parked.jobs)
+    assert handed == {leaf_key_for(parked.key(0))}
+    await parked.park_again(read, handed)
+
+    row = await parked.row()
+    assert row.parked_status == "resumable"
+    assert [r["event_key"] for r in row.parked_state["resume_event_payloads"].values()] == [parked.classic_key]
+    assert row.parked_until == NOW + timedelta(seconds=_OWN_SECONDS)
+
+
+@pytest.mark.parametrize("own_gate", [True], ids=["graph park with its own gate"])
+async def test_a_pause_of_a_graph_park_with_jobs_keeps_the_turn(parked: _Round) -> None:
+    """A job belongs to its turn by ``turn_no``: a pause that moved it on would leave every job of the round stale."""
+    await SessionClaimAdapter(session_storage=parked.sessions, task_storage=parked.jobs).on_release(
+        None, parked.session_id, outcome=ReleaseOutcome(success=True, drop_lease=True, preserve_park=True),
+    )
+    assert (await parked.row()).turn_no == 0

@@ -11,7 +11,7 @@ from primer.int.storage import Storage
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.workspace_session import SessionStatus
 from primer.model.workspace_refusal import WorkspaceRefusedError
-from primer.session.tool_wait_batches import is_tool_wait_park, strict_batches_referenced_by_park
+from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs, strict_batches_referenced_by_park
 from primer.storage import raw_generation
 
 if TYPE_CHECKING:
@@ -238,7 +238,7 @@ class SessionClaimAdapter(ClaimAdapter):
                 )
             else:
                 await self._repark_carrying_replies(entity_id, sess, conn, owned, p)
-            if self._task_storage is not None and is_tool_wait_park(p.parked_state):
+            if self._task_storage is not None and park_has_jobs(p.parked_state):
                 # Lazy: the session package reaches back into the claim package.
                 from primer.session.task_gates import project_task_gates
 
@@ -251,14 +251,14 @@ class SessionClaimAdapter(ClaimAdapter):
         # parked_state intact) so a later /resume can replay the hook. The
         # pause completion still counts as a turn, so bump turn_no /
         # last_turn_at on success, mirroring the non-park branch; a failed
-        # one writes nothing at all (nothing else is owned here). A round of
-        # jobs is matched to its turn by turn_no, so its pause does not bump it.
+        # one writes nothing at all (nothing else is owned here). A job is
+        # matched to its turn by turn_no, so a park with jobs does not bump it.
         if outcome.preserve_park:
             if outcome.success:
                 # A pause may overtake recovery of a park whose first release rolled back. The pause wins, so its
                 # successful release retires that stash while preserving any already-committed park columns.
                 await self._patch_owned(
-                    entity_id, sess, conn, {"pending_park": None}, bump=not is_tool_wait_park(sess.parked_state),
+                    entity_id, sess, conn, {"pending_park": None}, bump=not park_has_jobs(sess.parked_state),
                 )
             return
 
@@ -301,8 +301,8 @@ class SessionClaimAdapter(ClaimAdapter):
         while the resume runs, into ``resume_event_payloads``. Writing the new ``parked_state`` whole erased it, and the dropped lease left
         nothing to run it. Every entry the resume did NOT read (``park.drained_reply_keys``) whose key the new park still waits on is
         carried onto it, and the row is ``resumable`` (the pool re-arms its lease after the release). An entry the resume read is never
-        carried, even when a node re-parks under the same key: that answer was given to the previous question. A round of jobs keeps
-        every unread entry: its new park names only the round's own keys, and the jobs' keys are listed after it is written.
+        carried, even when a node re-parks under the same key: that answer was given to the previous question. A park with jobs keeps
+        every unread entry: its new park names only its own keys, and the jobs' keys are listed after it is written.
 
         Fenced on the last reply the read saw (``parked_state.resume_event_key``): every reply that lands writes its own key there, and a
         multi-event park takes one reply per key, so a reply that lands between this read and the write fails the fence; the row is
@@ -310,6 +310,7 @@ class SessionClaimAdapter(ClaimAdapter):
         """
         keys = set(park.parked_event_keys or [park.parked_event_key])
         round_of_jobs = is_tool_wait_park(park.parked_state)
+        with_jobs = park_has_jobs(park.parked_state)
         for attempt in range(2):
             lifecycle = self._park_release_lifecycle_fence(entity_id, sess)
             state = sess.parked_state or {}
@@ -317,7 +318,7 @@ class SessionClaimAdapter(ClaimAdapter):
             kept = {
                 leaf: entry for leaf, entry in (state.get("resume_event_payloads") or {}).items()
                 if leaf not in drained and isinstance(entry, dict)
-                and (round_of_jobs or entry.get("event_key") in keys)
+                and (with_jobs or entry.get("event_key") in keys)
             }
             patch = dict(owned)
             if kept or (round_of_jobs and sess.interrupt_requested):
