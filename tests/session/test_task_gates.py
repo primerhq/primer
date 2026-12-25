@@ -113,6 +113,15 @@ async def test_the_gated_jobs_of_the_turn_are_listed_on_the_session_row():
     }, "each gate is due at its own deadline, and the round's own key never is"
 
 
+async def test_a_gate_of_a_graph_nodes_job_is_listed_under_that_node():
+    task_id = f"{SESSION_ID}/writer[2]:tool:0:1"
+    sessions, jobs = await _stores(_session(), _task(task_id, gate=_gate(task_id)))
+
+    await project_task_gates(sessions, jobs, SESSION_ID)
+
+    assert [e["node_id"] for e in enumerate_pending_gates((await sessions.get(SESSION_ID)).parked_state)] == ["writer[2]"]
+
+
 async def test_a_job_that_is_no_longer_gated_leaves_the_list():
     sessions, jobs = await _stores(_session(), _task(IDS[0], gate=_gate(IDS[0])))
     await project_task_gates(sessions, jobs, SESSION_ID)
