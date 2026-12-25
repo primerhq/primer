@@ -5,18 +5,14 @@ connection and never answers. That must not end every turn of every agent that u
 ``ToolsetProvider.lists_remotely`` is listed here instead, each toolset bounded at :data:`TURN_TOOLSET_LIST_TIMEOUT_S`,
 and one that cannot list is LEFT OUT of the turn. The model is told in the system message of the prompt it is sent
 (:func:`with_system_notice`; the notice is never persisted), in a fixed vocabulary only (:data:`NOTICE_STATES`: needs
-sign-in, unreachable, timed out, failed), because the system message outranks everything else the model reads and the
-reason a listing fails can be the server's own text. Cancellation is the reason for the shape of
-:func:`list_remote_toolset`. Each listing runs in its OWN task and is awaited with ``asyncio.wait``, which does not
-raise when the listing fails and raises ``CancelledError`` only when the CALLING task is cancelled. So:
+sign-in, unreachable, timed out, failed). Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each
+listing runs in its OWN task and is awaited with ``asyncio.wait``, which does not raise when the listing fails and
+raises ``CancelledError`` only when the CALLING task is cancelled. So:
 
 * A cancellation that belongs to the caller is never turned into "this toolset is unavailable". The listing is cancelled
-  with it, given a moment to close its connection, and the ``CancelledError`` goes on. ``uncancel()`` is never called,
-  so an enclosing ``asyncio.timeout`` (the Stop scope) keeps its own count and still converts the cancel it raised.
-* A cancellation that belongs to the listing stays in the listing. The MCP SDK runs anyio task groups, and the stdio
-  handshake absorbs the cancels its scope leaks; run in the caller's task either would eat or leave behind a cancel that
-  is the caller's. In its own task they are contained, and a listing that ends cancelled without the caller being
-  cancelled is simply a toolset that could not list.
+  with it, given a moment to close its connection, and the ``CancelledError`` goes on.
+* A cancellation that belongs to the listing stays in the listing. In its own task they are contained, and a listing
+  that ends cancelled without the caller being cancelled is simply a toolset that could not list.
 """
 
 from __future__ import annotations
