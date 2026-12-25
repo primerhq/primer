@@ -1,17 +1,11 @@
 """Process-local fan-out of session ticks to per-workspace subscribers.
 
-:class:`WorkspaceTapRouter` consumes ``session:{sid}:tick`` events from the broadcast event bus and fans them out to
-subscribers keyed by *workspace*: resolving each session's ``workspace_id`` through a cached ``sid -> wid`` lookup
-against the session store. It owns the sole ``session:*:tick`` bus subscription; the durable per-session log is the
-source of truth, so a tick is only a "there is new data up to seq N" pointer.
+:class:`WorkspaceTapRouter` owns the only ``session:*:tick`` bus subscription and finds each session's workspace through
+a cached lookup. :meth:`start` spawns the consume task and :meth:`aclose` cancels it; an SSE handler closes its
+subscription on disconnect.
 
-Lifecycle: constructed with the bus + the ``Storage[WorkspaceSession]`` handle, stashed on ``app.state``; :meth:`start`
-spawns the consume task, :meth:`aclose` cancels it; SSE handlers call :meth:`subscribe(workspace_id)` and ``aclose()``
-it on disconnect.
-
-Overflow policy: each subscriber gets a *bounded* queue. On overflow we **drop the oldest** queued tick rather than
-blocking the consume loop or dropping the newest. A dropped tick is safe: it is only a "new data up to seq N" pointer,
-and the SSE reader catches up from the durable log via its cursor.
+A subscriber's queue is bounded and drops the OLDEST tick when full. That is safe: a tick only says "new data up to seq
+N", and the reader catches up from the durable log.
 """
 
 from __future__ import annotations

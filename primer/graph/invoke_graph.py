@@ -17,15 +17,10 @@ from primer.model.chat import Message, TextPart
 class ChildGraphFailed(Exception):
     """The invoked child graph ended ``failed``: the invoking agent gets an ERROR result, not an empty output.
 
-    Raised by :func:`run_invoke_graph` and :func:`resume_invoke_graph` when the child's stream carried a terminal
-    ``_GraphErrorEvent`` and the child did not re-park. Each caller turns it into the error result its own surface
-    delivers: the ``invoke_graph`` tool handler (``ToolCallResult``) for a first run, ``GraphFrame.resume_leaf`` and
-    ``GraphFrame.resume`` (``ToolResultPart``) for a resume. :meth:`result_json` is the one body they all deliver.
-
-    An approval REFUSAL (the operator said no, the reply was unreadable, the gate timed out or was cancelled) has the
-    shape the flat agent-session approval gate delivers (``yield_runtime._resume_tool_approval``), so a model reads
-    the same text for the same refusal wherever the gate sits. Any other failure (a tool crash, a routing error, a
-    failed fan-in) is ``{"error": <code>, "message", "node_id"}``.
+    Raised by :func:`run_invoke_graph` and :func:`resume_invoke_graph` for a child that did not park again. Each caller
+    wraps :meth:`result_json`, the one body they all deliver. A refused approval has the shape of the agent session's
+    own gate (``yield_runtime._resume_tool_approval``), so a model reads the same text wherever the gate sits; any other
+    failure is ``{"error": <code>, "message", "node_id"}``.
     """
 
     def __init__(self, *, code: str, message: str, node_id: str | None, tool_name: str | None = None) -> None:
@@ -60,19 +55,12 @@ class ChildGraphFailed(Exception):
 
 
 def failure_without_an_event(child: Any) -> ChildGraphFailed | None:
-    """The failure of a child whose run ended ``failed`` although its stream carried no ``_GraphErrorEvent``, else
-    ``None``.
+    """The failure of a child that ended ``failed`` without a ``_GraphErrorEvent``, else ``None``.
 
-    The main loop ends a run ``failed`` and yields no error event in two cases: an un-suppressed node failure whose
-    exception carries no ``ended_detail`` (any agent node's exception other than a stream failure or the tool-turn cap:
-    an agent resolver for a deleted agent, a bad profile, a nested subgraph failure) and an edge that cannot be
-    evaluated (a router that is not registered, one that names a node that does not exist). The caller decided a failure
-    ONLY by the event, so the invoking agent received ``{"output": ""}`` with ``error=False``. This reads what the
-    executor itself recorded, as ``_stream_subgraph_node`` does for a subgraph node: ``_last_ended_reason``, the text of
-    the edge failure, else the first failed node and its error.
-
-    The code is the executor's ``_last_ended_detail`` when it has one, else ``edge_config_error`` for an edge and
-    ``node_failed`` for a node. A child that is not an executor is never a failure here.
+    The main loop yields no error event for a node failure without an ``ended_detail`` or for an edge that cannot be
+    evaluated, and the caller would hand the agent an empty success. So this reads what the executor recorded: the edge
+    failure's text, else the first failed node and its error. The code is ``_last_ended_detail``, else
+    ``edge_config_error`` or ``node_failed``. A child that is not an executor is never a failure here.
     """
     from primer.model.graph import FAILED_ENDED_REASONS, NodeRuntimeStatus
 
@@ -126,28 +114,16 @@ async def run_invoke_graph(
     services: GraphInvocationServices,
     tool_call_id: str,
 ) -> str:
-    """Run ``graph_id`` to completion inside the session, namespaced under ``<graph_session_id>__invoke_<run key>`` (the
-    call's run identity; the provider's tool call id when the call happens outside a graph node), and return its output
-    text.
+    """Run ``graph_id`` to completion inside the session and return its output text. The child's state is under
+    ``<graph_session_id>__invoke_<run key>``: the call's run identity, or the provider's call id outside a graph node.
 
-    When the child graph hits a HITL gate it raises a ``YieldToWorker`` carrying its OWN leaf (an ``_approval`` /
-    ``ask_user`` / ... gate). The descent pushes a :class:`~primer.worker.frames.GraphFrame` (carrying the child's
-    identity + checkpoint) onto that yield's ``frames`` stack and re-raises the child's real leaf unchanged, so the
-    worker parks the AGENT session and routes the eventual resume through the generic continuation walk
-    (``GraphFrame.resume_leaf``) rather than the legacy ``tool_name=='invoke_graph'`` switch. The frame carries two
-    distinct ids: ``tool_call_id`` (the AGENT's invoke_graph call id, the caller-result id) and ``node_tcid`` (the child
-    graph's parked-node id, the resumed_tcid).
+    A gate in the child raises a ``YieldToWorker`` with its OWN leaf. A :class:`~primer.worker.frames.GraphFrame` (the
+    child's identity and checkpoint) goes on the yield's ``frames`` and the leaf is raised on unchanged, so the AGENT
+    session parks and the resume walks back through ``GraphFrame.resume_leaf``. ``tool_call_id`` is the agent's
+    invoke_graph call, ``node_tcid`` the child's parked node.
 
-    Two output channels are honoured so the returned text matches what the session log records for the same graph:
-
-    * ``_GraphEndOutputEvent.text`` - the canonical final output a graph executor emits when its End node fires. This is
-      the real path a ``WorkspaceGraphExecutor`` takes, so it is preferred when present.
-    * Raw ``text-delta`` stream events - mirrors ``_stream_subgraph_node``'s duck-typed accumulation. Used as a fallback
-      when no end-output event is observed (e.g. a stub or a node-level text stream).
-
-    A child that ends ``failed`` (its stream carries a terminal ``_GraphErrorEvent``, or, when no event came, the
-    executor's own outcome: :func:`failure_without_an_event`) raises :class:`ChildGraphFailed`: its output is not the
-    graph's result, and returning it would hand the agent an empty success.
+    The text is the End node's ``_GraphEndOutputEvent``, else the collected text deltas. A child that ends ``failed``
+    raises :class:`ChildGraphFailed`: returning its output would hand the agent an empty success.
     """
     # Imported lazily: these runtime dataclasses live in primer.graph.base,
     # which pulls in jinja2 + jsonschema. Keeping the import local avoids
@@ -173,11 +149,10 @@ async def run_invoke_graph(
         except (ValueError, RecursionError):  # not JSON (or nested past the parser): the string itself is checked
             checked = graph_input
         await validate_graph_input(checked, begin.input_schema)
-    # the child's graph-session id (its ``graphs/<gsid>`` state subtree) is keyed by the SAME run identity the child's
-    # run gets, never by the provider's tool call id alone: Ollama and Gemini synthesise ``call_{idx}`` per response, so
-    # a repeated id used to hand one call's child session to another. A reclaimed node execution derives the same key
-    # (the same child resumes); a different execution a different one (a fresh child). The key is path-safe: node ids
-    # inside it carry no ``/`` (they are path segments themselves), so the replacement is injective.
+    # The child's graph-session id is keyed by the run identity, never by the provider's tool call id alone: some
+    # providers number the calls of each response, so a repeated id would hand one call's child session to another. A
+    # reclaimed node execution derives the same key (the same child resumes), another execution another one. Node ids
+    # carry no ``/``, so the replacement keeps keys distinct.
     node_run = current_node_run()
     bound_run_id: str | None = (
         node_run.next_call_run_id() if node_run is not None else None
@@ -246,31 +221,20 @@ async def resume_invoke_graph(
     *, child, checkpoint, payload, resumed_tcid=None, resumed_event_key=None, resumed_gate_id=None, agent_tool_result=None,
     resumed_agent_entry=None, resume_session_id=None, resolve_provider=None,
 ):
-    """Resume a parked child graph from its checkpoint, returning ``(output_text, repark)``. ``output_text`` is the
-    graph's final text once it drains to completion (None if it re-parked first); ``repark`` is the child's re-park
-    YieldToWorker if another gate is still pending, else None. A child that ends ``failed`` instead (a refused gate, a
-    tool crash, a routing error, or, with no event, an agent node that raised or an edge that could not be evaluated:
-    :func:`failure_without_an_event`) raises :class:`ChildGraphFailed`.
+    """Resume a parked child graph from its checkpoint; returns ``(output_text, repark)``, one of them ``None``. A child
+    that ends ``failed`` raises :class:`ChildGraphFailed`.
 
-    Mirrors graph_resume.resume_graph_from_checkpoint's rejection handling but also collects the
-    ``_GraphEndOutputEvent`` output text.
-
-    ``resumed_event_key`` is the event key of the child's gate that was answered (the leaf's own): two siblings of the
-    child's superstep can share the raw ``resumed_tcid``, and only the key says which of them this reply is for.
-
-    ``resumed_gate_id`` is the gate the decision named, read from the RAW wake (the ``payload`` here is the classified
-    one, which no longer carries it): two siblings can share the key, and a gated inner call runs with the approval
-    bypassed, so the child resumes only the entry of THAT gate.
-
-    ``resumed_agent_entry`` is the exact serialized pending agent entry an outer continuation already resolved. It
-    prevents the child executor from also applying that completed result to a same-key sibling. Ordinary graph resumes
-    pass none and retain their existing key/id/gate selection.
-
-    ``payload`` also reaches the child as ``toolcall_payload``: a value-yielding ``tool_call`` node inside the child
-    (``ask_user``, a python toolset's tool) takes the operator's reply from it, and so does an agent node's own approval
-    gate (the node's manager runs the approved call, or the model reads the rejection); a ToolCall node's approval gate
-    ignores it. ``resume_session_id`` and ``resolve_provider`` are the session being resumed and the provider registry's
-    ``get_toolset``, for the ``ResumeContext`` that node's resume hook receives.
+    * ``resumed_event_key`` is the key of the gate that was answered: siblings can share the raw ``resumed_tcid``.
+    * ``resumed_gate_id`` is the gate the decision named, from the RAW wake (``payload`` no longer has it). Siblings can
+      share
+    the key too, and the approved call runs with the approval bypassed, so only THAT gate's entry is resumed.
+    * ``resumed_agent_entry`` is the pending agent entry an outer continuation already resolved, so its result is not
+      also
+    given to a same-key sibling.
+    * ``payload`` also reaches the child as ``toolcall_payload``: a value-yielding ``tool_call`` node takes the reply
+      from
+    it, and so does an agent node's own gate; a ToolCall node's approval gate ignores it.
+    * ``resume_session_id`` and ``resolve_provider`` are for the ``ResumeContext`` of that node's resume hook.
     """
     from primer.graph.base import _GraphEndOutputEvent, _GraphErrorEvent, _ToolApprovalRejected
     from primer.model.yield_ import YieldToWorker

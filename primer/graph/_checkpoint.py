@@ -186,16 +186,11 @@ class _CheckpointMixin:
         return max(0.0, (earliest - now).total_seconds())
 
     def _build_pending_tool_wait_park(self) -> "ToolWaitPark":
-        """Build the flattened ``ToolWaitPark`` for the current pending set - used ONLY when ``_pending_tool_waits`` is
-        non-empty and BOTH ``_pending_toolcalls``/``_pending_agent_yields`` are empty. A co-pending human gate always
-        takes the classic ``_build_pending_park_yield`` path instead - that path's ``snapshot_state()`` call already
-        carries this SAME ``pending_tool_waits`` list along for the mixed case.
+        """Build the ``ToolWaitPark`` of all pending nodes, used ONLY when nothing but tool waits is pending: with a
+        human gate beside them the classic park is taken, whose snapshot carries the same ``pending_tool_waits``.
 
-        Flattened across every pending node - no structural change to
-        ``ToolWaitPark.outstanding_task_ids``/``notifying_results`` needed: each scoped id already self-describes its
-        own node via the ``node_id:tool:turn_no:seq`` format, so per-node grouping isn't lost by combining them into one
-        batch. ``llm_messages`` stays empty here - a graph resume rebuilds each node's own continuation from ITS OWN
-        entry's ``llm_messages`` inside ``graph_checkpoint['pending_tool_waits']``.
+        The nodes' ids are one flat batch, because a scoped id names its own node. ``llm_messages`` stays empty: a
+        resume rebuilds each node's continuation from ITS entry in ``graph_checkpoint['pending_tool_waits']``.
         """
         outstanding: list[str] = []
         notifying: list[tuple[str, ToolResultPart]] = []
@@ -239,27 +234,17 @@ class _CheckpointMixin:
     def snapshot_state(self) -> dict[str, Any]:
         """Serialise the executor's mid-flight state into a JSON-compatible dict.
 
-        Used by :meth:`invoke` when a ToolCall node yields for approval - the worker persists this payload onto the
-        session's parked state, and a fresh executor calls :meth:`restore_state` on the resume path to reconstruct the
-        world before draining the pending ToolCalls.
+        The worker stores it in the session's parked state, and a fresh executor's :meth:`restore_state` reads it on
+        resume. Fields whose reason is not in their name:
 
-        Fields:
-
-        * ``context`` - :class:`GraphContext` via ``model_dump(mode="json")``.
-        * ``ready_set`` - the sorted list of node ids the outer loop was about to run when the yield fired (so resume
-          can re-enter the superstep loop at the same point).
-        * ``node_states`` - per-node :class:`NodeRuntimeState`, json-dumped.
-        * ``fanout_instances`` - synthesized_id to instance dict.
-        * ``fanout_target_expected_count`` - target_id to expected count.
-        * ``instance_to_spec`` - synthesized_id to ``{"fanout_node_id": ..., "spec": <FanOutSpec.model_dump>}``.
-        * ``fanout_drain_state`` - drain_key to drain_state dict.
-        * ``pending_toolcalls`` - list of pending ToolCall dicts.
+        * ``ready_set`` - the node ids the loop was about to run, so resume re-enters the superstep at the same point.
         * ``max_iter_routed`` - the ``on_max_iterations`` reroute already fired.
-        * ``pending_ended_reason`` / ``pending_ended_detail`` - a sticky, un-suppressed node failure discovered before a
-          park, so the eventual terminal outcome doesn't silently downgrade to "completed" once the park resolves.
-          ``None`` when no failure has been discovered yet.
-        * ``run_id`` - the executor's run identity at the park. The resumed run binds it, so its state saves stay keyed
-          to the run that parked and a later ``invoke()`` of the same child does not start fresh.
+        * ``pending_ended_reason`` / ``pending_ended_detail`` - a node failure found before the park, so the outcome is
+          not
+        "completed" once the park resolves.
+        * ``run_id`` - the run that parked. The resumed run binds it, so its saves stay keyed to it and a later
+          ``invoke()`` of
+        the same child does not start fresh.
         """
         self._order_pending()
         ctx_payload: dict[str, Any] | None = None

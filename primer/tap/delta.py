@@ -1,23 +1,13 @@
-"""Ephemeral delta frames + per-part_id micro-batching for the tap.
+"""Ephemeral delta frames for the tap, micro-batched per part_id.
 
-Deltas are the live content path the durable log deliberately omits: ``translate_stream_event`` coalesces ``TextDelta``
-/ ``ReasoningDelta`` / ``ToolCallDelta`` into ONE record per call, so ``messages.jsonl`` has no tokens until the buffer
-flushes. This module emits small, id-keyed ``part_start`` / ``*_delta`` / ``part_end`` frames over the event bus so a
-client can render a part as it forms, then reconciles the accumulated live part to the durable record (same ``part_id``)
-when it arrives.
+The durable log has ONE record per call and no tokens before its buffer flushes. These id-keyed ``part_start``,
+``*_delta`` and ``part_end`` frames let a client show a part as it forms and replace it when the durable record with the
+same ``part_id`` arrives. They are never written to ``messages.jsonl`` and never move the cursor: a reconnect reads the
+durable log. A failed publish is swallowed.
 
-* **Ephemeral**: never written to ``messages.jsonl``, never read by ``read_session_since``, never advanced by the tap
-  cursor. A reconnect re-derives from the durable log, not from deltas.
-* **Best-effort**: a bus publish failure is swallowed; the UI falls back to final-record behaviour.
-* **Id-keyed**: every frame carries ``part_id``; the client accumulates deltas per part and replaces the part when the
-  durable record arrives.
-
-Sync/async split (load-bearing): ``translate_stream_event`` is synchronous, so the buffer splits into a sync half
-(``on_delta`` / ``close``) and an async half (``flush`` / ``aclose``). The worker starts a periodic flush timer and
-calls :meth:`aclose` at turn end.
-
-The bus channel is ``session:{sid}:delta``, distinct from the ``session:{sid}:tick`` pointer. PostgresEventBus carries
-it across pods, InMemoryEventBus within a process, one path either way.
+``translate_stream_event`` is synchronous, so the buffer has a sync half (``on_delta``, ``close``) and an async half
+(``flush``, ``aclose``); the worker runs a flush timer and calls :meth:`aclose` at turn end. The bus channel is
+``session:{sid}:delta``, beside the ``session:{sid}:tick`` pointer.
 """
 
 from __future__ import annotations
@@ -200,17 +190,12 @@ def part_id(node_id: str | None, kind: str, turn_no: int) -> str:
 
 
 def scoped_tool_call_id(node_id: str | None, turn_no: int, seq: int) -> str:
-    """Stable, collision-proof id for one tool call within a turn.
+    """Stable id for one tool call within a turn: :func:`part_id`'s node, kind and turn, plus a 1-based ``seq`` per node
+    and turn that the caller keeps.
 
-    Same node/kind/turn-scoping as :func:`part_id`, plus a per-node per-turn ``seq`` (1-based, caller-maintained) since
-    a single node can make several tool calls in one turn; ``part_id`` alone would collide them onto one part.
-
-    Originally minted only by the log/tap coalescing layer (primer/session/persistence.py). The dispatch seam needs the
-    SAME id at the ``ToolCallTask.id`` scope (the seam qualifies it with the session, the approval-gate ``event_key``,
-    resume matching): raw provider call ids collide across fan-out siblings and multi-round turns. Extracted here as the
-    single source of truth so both layers mint byte-identical ids: they consume the same ordered stream of
-    ``ToolCallStart`` events per node per turn, so an independently-maintained ``seq`` counter incremented in that order
-    lines up between the two callers.
+    The single source for the log and for the dispatch (``ToolCallTask.id``, the approval ``event_key``, resume
+    matching), because raw provider call ids collide across fan-out siblings and rounds. Both callers read the same
+    ordered ``ToolCallStart`` events, so their counters line up.
     """
     return f"{node_id or 'x'}:{KIND_TOOL}:{turn_no}:{seq}"
 

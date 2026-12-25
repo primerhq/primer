@@ -324,23 +324,17 @@ async def read_session_since(
     since: datetime | None = None,
     tail_limit: int | None = None,
 ) -> tuple[list[TapEvent], int]:
-    """Incrementally read one session's log from logical byte ``from_offset``.
+    """Incrementally read one session's log from logical byte ``from_offset``; returns ``(events, next_offset)``, or
+    ``([], from_offset)`` for a missing log.
 
-    A FIRST read (``from_offset == 0``) of a session with a resume point (``after_seq > 0``, or ``since``) does not read
-    from byte 0: it reads a window from the end of the log, doubling it until the window's first record is at or before
-    the resume point (every later record is then inside it), so a long session costs the size of what is new, not its
-    history. ``tail_limit`` is the backfill's form of the same: the window covers the ``tail_limit`` most recent records
-    (at most ``BACKFILL_MAX_BYTES``) and only those are returned. When the newest record alone exceeds the cap, the
-    window ends before it. A window of more than 128 KB is parsed on a worker thread.
+    A FIRST read (``from_offset == 0``) with a resume point (``after_seq`` or ``since``) reads a window from the end of
+    the log and doubles it until its first record is at or before that point, so a long session costs the size of what
+    is new. ``tail_limit`` does the same for the most recent records, at most ``BACKFILL_MAX_BYTES``. A window of more
+    than 128 KB is parsed on a worker thread.
 
-    Parses only COMPLETE lines from ``from_offset``. A trailing partial line is NOT consumed; the returned offset points
-    before it, so the next tick re-reads that fragment once it is whole.
-
-    The per-event ``cursor`` string is a stable placeholder (``"<session_id>:<seq>"``): the SSE loop OVERWRITES the
-    cursor on each frame with the encoded :class:`~primer.tap.cursor.TapCursor` token before transmission; a single
-    session's offset cannot encode the multi-session cursor alone.
-
-    Returns ``(events, next_offset)``; a missing log yields ``([], from_offset)``.
+    Only COMPLETE lines are consumed; the offset stays before a trailing partial one. An event's ``cursor`` is a
+    placeholder: the SSE loop overwrites it with the encoded :class:`~primer.tap.cursor.TapCursor`, which covers all
+    sessions.
     """
     # Only the bytes the log gained since the last tick. Subscribers of one workspace at the same offset ask for the
     # same bytes in the same tick: one read serves them (single flight; nothing is kept once it lands, so the next tick
@@ -450,31 +444,19 @@ async def read_batch(
     limit: int,
     drained_at: datetime | None = None,
 ) -> tuple[list[TapEvent], "TapCursor"]:
-    """Drain up to ``limit`` events across all in-scope sessions since *cursor*.
+    """Drain up to ``limit`` events of all in-scope sessions since *cursor*; returns ``(events, cursor)``, the cursor
+    mutated.
 
-    The byte offset is trusted: the log only ever grows, so consumed bytes never shift, and every record past the offset
-    is new whatever its number (tool jobs in another process can land a lower number after a higher one). Only a session
-    the cursor holds no offset for is filtered by ``seq > cursor.resume_seq(session.id)``.
+    Every record past a session's offset is new whatever its number, since tool jobs of another process can land a lower
+    one later; ``seq`` filters only a session without an offset. The cursor also moves past records the selector drops,
+    and its offset is just past the LAST CONSUMED line, also when ``limit`` cuts a session.
 
-    For each complete record that is new by that rule: mapped via :func:`record_to_tap_event` and filtered via
-    :func:`event_matches`; ``cursor.advance(session.id, seq)`` so filtered-out records are never re-offered;
-    ``cursor.advance_offset(session.id, offset)`` points just past the LAST CONSUMED complete line (when ``limit`` cuts
-    a session mid-file the offset reflects only the lines consumed, so the next drain resumes exactly right).
+    Sessions are visited newest first, and only until ``limit`` is filled; the older ones wait for the next drain.
 
-    Visit order is newest-first (sessions by ``last_turn_at``, falling back to ``created_at``, ties by id), records by
-    ascending ``seq``: the drain reads logs only until ``limit`` events are filled, so sessions older than the fill are
-    skipped entirely (their cursors untouched; the next drain picks them up).
-
-    The token's watermark: when ``drained_at`` (the caller's clock) is given, the drain is WORKSPACE-WIDE and read EVERY
-    in-scope session to the end of its log (``limit`` cut no session), ``cursor.drained_as_of`` moves to it (max-wins)
-    and the ENDED sessions the drain fully drained leave the token. A scoped drain's completeness never moves the
-    watermark: its scope is a subset of the workspace, and a later, broader drain on the same token must not skip the
-    sessions the scoped one never read. The watermark also gates a skip: a session ABSENT from the cursor that is ENDED
-    with ``ended_at`` at or before ``drained_as_of`` is not even read. A reopen (``ENDED -> CREATED``) lifts the skip,
-    and the session is read again from the start.
-
-    The same per-event ``cursor`` placeholder convention as :func:`read_session_since` applies. Returns ``(events,
-    cursor)``: the mutated cursor reflects every consumed record; a missing log contributes no events.
+    The watermark: ``cursor.drained_as_of`` moves to ``drained_at`` only when the drain is WORKSPACE-WIDE and no session
+    was cut, and the ENDED sessions it drained leave the token. A scoped drain never moves it, or a broader one would
+    skip sessions the scoped one never read. A session ABSENT from the cursor that ended at or before the watermark is
+    not read; a reopen lifts that, and it is read from the start.
     """
     sessions = await _resolve_sessions(
         storage_or_provider, workspace_id=workspace_id, selector=selector,
