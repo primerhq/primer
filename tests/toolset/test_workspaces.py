@@ -18,7 +18,7 @@ import pytest
 from primer.model.access import Access
 from primer.api.registries import WorkspaceRegistry
 from primer.mcp.server import current_actor
-from primer.model.except_ import ConflictError, NotFoundError
+from primer.model.except_ import ConflictError, NotFoundError, PrimerError
 from primer.model.storage import CursorPageResponse, OffsetPage, OffsetPageResponse
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
 from primer.session.title import TITLE_MAX_CHARS
@@ -942,6 +942,20 @@ class TestSubResourceHandlers:
         assert gone.is_error
         kept = await toolset.call(tool_name="get_workspace", arguments={"id": seeded})
         assert not kept.is_error
+
+    @pytest.mark.asyncio
+    async def test_delete_workspace_reports_a_provider_failure(
+        self, toolset, seeded, workspace_registry, monkeypatch
+    ) -> None:
+        async def _fail(*_args, **_kwargs):
+            raise PrimerError("the provider cannot be resolved")
+
+        monkeypatch.setattr(workspace_registry, "destroy", _fail)
+
+        result = await toolset.call(tool_name="delete_workspace", arguments={"id": seeded})
+
+        assert result.is_error
+        assert json.loads(result.output)["type"] == "backend-error"
 
     @pytest.mark.asyncio
     async def test_delete_workspace_description_names_the_forbidden_refusal(self, toolset) -> None:
