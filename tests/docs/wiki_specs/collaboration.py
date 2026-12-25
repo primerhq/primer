@@ -32,7 +32,8 @@ SPECS = (
              + scoped("workspace_ext", "invoke_graph"),
              related=("collaboration/coordinator-pattern", "sessions/messaging-other-sessions",
                       "triggers/subscriptions", "agents/invoke-an-agent", "triggers/waiting-for-events"),
+             # a refused approval ends a child graph but only a sub-agent's parked call
              must=("hop limit", "steer_outranks_fire", "scope of this page is open",
-                   "fails the child graph", "parked call"),
+                   "fails the child graph", "error result of the sub-agent's parked call", "final text successfully"),
              max_chars=9000),
 )
