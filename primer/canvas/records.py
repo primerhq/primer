@@ -1,23 +1,15 @@
-"""Writing a canvas record into the session's message log.
+"""Writing a canvas record into the session's ``messages.jsonl``, which has ONE writer at a time per session.
 
-A ``canvas_op`` or ``canvas_event`` record is appended to the session's ``messages.jsonl``, which has ONE writer at a
-time per session, and who that is depends on whether a turn is running:
+* **Inside a turn** the record goes through the turn's own writer (the delegation recorder on a contextvar), so it takes
+the next seq of the turn's counter.
+* **Outside a turn** it RESERVES the next seq on the session row first, guarded on no turn running, and is appended at
+that seq. Both are ONE section under the session's lifecycle lock, so concurrent records land in the order of their
+seqs.
+* **While a turn runs and the caller is not it** nothing is written: the turn writes ``last_seq`` back only when it
+  ends,
+so a reserved seq would be one it has used. The canvas row and the event log still have the batch or the event.
 
-* **Inside a turn** (an agent applies a batch from a tool call) the turn's own writer owns the seqs. The record goes
-  through it, reached through the delegation recorder the dispatch publishes on a contextvar, so it takes the next seq
-  of the turn's counter and lands in order.
-* **Outside a turn** (an operator's batch, a clear, a user's click) the record RESERVES the next seq on the session row
-  first (``primer.session.seq_reservation.reserve_seq``), guarded on the turn not running, and is then appended at that
-  seq. The guard is the point: a turn's writer writes ``last_seq`` back only at its exits, so a seq reserved while a
-  turn is running would be one the turn has already numbered. The reservation and the append are ONE section under the
-  session's lifecycle lock, so two concurrent records land in the file in the order their reservations took their seqs:
-  a record that landed after a later one would be skipped by the tap's seq filter.
-* **While a turn is running and the caller is not the turn** nothing is written. The batch or the event is still in the
-  canvas row and in the platform event log, and a silent event reaches the agent in the next digest, so only the
-  transcript line is skipped.
-
-A record is advisory: a canvas that has been written must not fail because its transcript line could not be, so
-:func:`append_canvas_record` never raises. It logs a WARNING and returns ``None``.
+A record is advisory: :func:`append_canvas_record` never raises, it logs a WARNING and returns ``None``.
 """
 
 from __future__ import annotations

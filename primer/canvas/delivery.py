@@ -1,29 +1,15 @@
-"""Delivering a user's canvas interaction to the agent, by the state of its session.
+"""Delivering a user's canvas interaction to the agent, by the state of its session (docs/dev/subsystems/canvas.md).
 
-The canvas events route records an interaction (``CanvasService.record_event``) and then hands it here. What happens
-next depends on the session, read fresh:
+``CanvasService.record_event`` recorded it first. With the session read fresh, the answer is:
 
-* ENDED (or gone): ``recorded``.
-* parked on a ``canvas_wait`` the event matches, or a ``canvas_wait`` the flip made resumable with THIS event as its
-  answer: ``wait`` (the event dispatcher resumes the wait; here only its ``canvas_event`` record is written). A wait
-  being resumed with another answer does not take it.
-* a silent event: ``recorded``, with a ``canvas_event`` record (skipped while a turn runs). It reaches the agent in the
-  next digest or ``canvas_get``.
-* a waking event the agent has already read: ``recorded``, nothing written. It was delivered.
-* a waking event while a turn is open, or parked on anything else: ``queued``, as a steer whose text is the
-  ``<canvas_event>`` block. The park is untouched, so a click never answers a gate.
-* else: ``woken``, the block as the session's next instruction (``human_intent=True``, so it resumes a paused session as
-  a typed message does). A wake the session refuses is ``recorded``.
+* ``recorded``: the session is ended, the agent has already read the event, or it is silent (the next digest has it).
+* ``wait``: the session is parked on a ``canvas_wait`` it matches, or that this event has just made resumable.
+* ``queued``: a turn is open, or the park is on anything else. The park is untouched, so a click never answers a gate.
+* ``woken``: the block is the next instruction (``human_intent=True``, so it resumes a paused session as typing does).
 
-**What the user entered never leaves the session.** A click's ``value`` and an Html emit's ``data`` are in the TEXT the
-session's own agent reads, the ``<canvas_event>`` block and the ``<canvas_changes>`` digest, and nowhere else: every
-structured copy is the event without those two keys, through ``primer.events.visibility.payload_without_input``.
-
-**Read marks.** ``wake_session`` marks read the events it hands the agent and no other: the click it delivers and the
-digest's lines. The digest lists only silent events, so a click reaches the agent once, as its own block. An event the
-digest leaves out stays unread.
-
-Session core reaches this module lazily, and a canvas failure never fails a wake.
+A click's ``value`` and an emit's ``data`` are in the text the session's own agent reads and nowhere else: every
+structured copy goes through ``primer.events.visibility.payload_without_input``. ``wake_session`` marks read only what
+it hands the agent. A canvas failure never fails a wake.
 """
 
 from __future__ import annotations
@@ -276,9 +262,8 @@ async def canvas_digest_for(storage_provider: Any, session_id: str, *, exclude_e
     """The digest of ``session_id``'s unread SILENT canvas events, or ``None`` when it has no canvas or nothing to list.
 
     Only silent events are listed: a waking one reaches the agent as its own block, and listing it here too would
-    deliver it twice. One that was only recorded is read with ``canvas_get``. ``exclude_event_id`` (the click this wake
-    delivers) is never listed either. The events left out stay unread, and so do the ones past
-    :data:`~primer.canvas.blocks.MAX_DIGEST_LINES`.
+    deliver it twice. ``exclude_event_id`` (the click this wake delivers) is never listed either. The events left out
+    stay unread, and so do the ones past :data:`~primer.canvas.blocks.MAX_DIGEST_LINES`.
     """
     row = await storage_provider.get_storage(SessionCanvas).get(session_id)
     if row is None:

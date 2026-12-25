@@ -1,21 +1,12 @@
-"""Capability URLs for the workspace files a canvas shows.
+"""Capability URLs for the workspace files a canvas shows (``file:<path>`` of an Image or Audio element).
 
-An Image or Audio element may show a workspace file (``file:<path>``). The frame is sandboxed into an opaque origin, so
-its requests carry no cookie and cannot use the authenticated file routes: ``GET .../canvas`` mints one URL per
-referenced file, of the form ``/canvas/sessions/<id>/files/<token>``, and the URL is the credential:
+The frame has an opaque origin, so its requests carry no cookie: ``GET .../canvas`` mints a URL per referenced file and
+the URL is the credential. Its token signs the session id and the path under :data:`FILE_TOKEN_SALT`, is stamped with
+the start of its :data:`FILE_URL_WINDOW_S` window (one URL per file and window) and is refused 900 seconds after it.
 
-* **unguessable**: the token is ``itsdangerous.URLSafeTimedSerializer`` over the session id and the path, signed with
-  the install's session secret under its own salt (:data:`FILE_TOKEN_SALT`);
-* **scoped**: the route serves it only under the session the token names, only while an Image or Audio element
-  references the path (:func:`referenced_files`), and only from that session's workspace;
-* **expiring**: a token is stamped with the start of its :data:`FILE_URL_WINDOW_S` (5-minute) window, so every URL of
-  one file minted in one window is the same URL (the browser's cache hits); it is refused 900 seconds after that window
-  began, so a URL lives 600 to 900 seconds;
-* **never outside the workspace**: a path with an absolute, empty, ``.`` or ``..`` segment is refused before the
-  workspace is asked (:func:`safe_relative_path`), the resolver refuses an escape, and reserved trees (``.state``,
-  ``.tmp``) are refused.
-
-Only the media types of :data:`MEDIA_TYPES` are served, at most :data:`MAX_FILE_BYTES`, with no Range support (v1).
+The route serves it only under that session, from that session's workspace, and while an element references the path
+(:func:`referenced_files`). A path with an absolute, empty, ``.`` or ``..`` segment is refused before the workspace is
+asked, and so are the reserved trees. Only :data:`MEDIA_TYPES`, at most :data:`MAX_FILE_BYTES`, no Range support.
 """
 
 from __future__ import annotations

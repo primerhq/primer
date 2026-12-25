@@ -1,37 +1,15 @@
 """The canvas service: apply a batch, record a user's interaction, keep the row fenced.
 
-Every write to a ``SessionCanvas`` goes through this class and is ONE field-scoped ``patch_if`` fenced on the counters
-that were read (the first write of a session is a ``create``): an event on ``rev`` and ``event_seq``, a batch on ``rev``
-and ``value_seq``. A writer that lost the race reads the fresh row and decides again, up to five times, then raises
-``ConflictError``. So an API pod recording a click and a worker applying an agent's batch both land, ``rev`` and
-``event_seq`` only ever increase, and no value is lost; nothing here ever writes the whole row.
+Every write to a ``SessionCanvas`` goes through this class and is ONE ``patch_if`` fenced on the counters that were read
+(the first is a ``create``), never the whole row. A writer that lost the race reads again and decides again, up to five
+times, then raises ``ConflictError``. A refused batch or event writes nothing and announces nothing.
 
-**A batch is fenced on ``rev`` and ``value_seq``, not on ``event_seq``.** A batch writes ``rev``, ``elements``,
-``values``, ``value_set_by`` and ``updated_at``; an event writes the ring and its counters, and ``values`` only when it
-sets a value, which moves ``value_seq`` (and ``rev`` too, unless it is an audio event's play state). So an event that
-sets no value can land between a batch's read and its write without failing it: a user, or an Html element calling
-``setValue(1)`` in a loop, can no longer starve an agent's batch through its five attempts. An event that did set a
-value moved ``rev`` or ``value_seq``, so the batch reads again and keeps it. Events between themselves stay fenced on
-``event_seq``, which numbers them.
+A batch is fenced on ``rev`` and ``value_seq``, not on ``event_seq``, so events that set no value cannot starve it;
+events are fenced on ``event_seq``. Both waking and other events are capped per minute and session.
 
-**Events that do not wake the agent are capped** at :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE` a session,
-as waking ones are at ``CanvasSettings.max_waking_events_per_minute``; past either the event is refused and nothing is
-written.
-
-After the write, and best effort (a canvas that has been written never fails because its announcement could not be
-made):
-
-* the transcript record (``primer.canvas.records``);
-* the platform event (``canvas.updated`` for a batch, ``canvas.event`` for an interaction);
-* the ``canvas`` frame on the session's delta channel, so a console refetches the snapshot;
-* the unanswerable wake of the session's parked ``canvas_wait``, when the write has left it with nothing able to end it.
-
-A refused batch or a refused event writes nothing and announces nothing.
-
-The workspace an announcement is made in is the one the canvas row names (``SessionCanvas.workspace_id``), never the
-caller's: the non-admin event feed is read per workspace, and the record is appended through the workspace's own log, so
-a caller's idea of the workspace must not move where a session's canvas speaks. The caller's ``workspace_id`` only names
-the workspace of a canvas that does not exist yet, and is the row's from then on.
+After the write, best effort: the transcript record, the platform event, the ``canvas`` frame on the delta channel and
+the wake of a ``canvas_wait`` that can no longer be answered. They name the workspace of the canvas row, never the
+caller's, which counts only for a canvas that does not exist yet.
 """
 
 from __future__ import annotations
@@ -656,14 +634,12 @@ class CanvasService:
         await publish_canvas_frame(self._bus.publish, session_id=session_id, rev=written.rev, event_seq=written.event_seq)
 
     async def _end_parked_wait_that_can_no_longer_end(self, session_id: str, written: SessionCanvas) -> None:
-        """A parked ``canvas_wait`` that this write has made unanswerable: wake it at once.
+        """Wake a parked ``canvas_wait`` that this write has made unanswerable.
 
-        The session's parked entries are judged against the state the write left (``canvas_wait_blocker``; a batch that
-        disables and re-enables in one leaves nothing to wake). On a blocker the row is flipped to resumable holding the
-        unanswerable payload, and the payload is published on the wait's event key through the same wake the cancel
-        route makes: the durable flip first, so the wake is not lost when the bus listener is down (the flip is guarded
-        on the park it read, so a wait that has already ended keeps its own decision), then the session.wake event and
-        the bus publish. Best effort and alone: a wake that could not be made is logged, and the wait keeps its timeout.
+        The entries are judged against the state the write left. The durable flip to resumable comes first, guarded on
+        the park it read, so the wake is not lost while the bus listener is down and an ended wait keeps its own
+        decision; then the session.wake event and the bus publish. Best effort: a failed wake is logged, and the wait
+        keeps its timeout.
         """
         sessions = self._sp.get_storage(WorkspaceSession)
         sess = await sessions.get(session_id)
@@ -709,15 +685,14 @@ class CanvasService:
     ) -> CanvasEvent | None:
         """Validate a user's interaction, write it to the canvas and announce it.
 
-        The server decides everything that matters: the element must exist and be available, the kind must be one it
-        sends, the value must fit, a waking event must be within the per-minute limit and any other event within
-        :data:`~primer.model.canvas.MAX_SILENT_EVENTS_PER_MINUTE`, and the label comes from the element, never from the
-        caller. Raises ``CanvasEventRefused`` (nothing is written) or ``ConflictError`` (other writers kept getting in
-        first). A ``client_event_id`` among the canvas's last :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS` returns
-        that event unchanged (or ``None`` when the ring no longer holds it): a retried POST records once.
+        The server decides: the element exists and is available, sends that kind and takes that value, the per-minute
+        limit holds, and the label is the element's, never the caller's. Raises ``CanvasEventRefused`` (nothing is
+        written) or ``ConflictError`` (the race was lost too often). A ``client_event_id`` among the last
+        :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS` returns that event unchanged, or ``None`` when the ring has
+        dropped it, so a retried POST records once.
 
-        A ``change`` or ``set_value`` that sets a different value moves ``rev``; a click, an emit, an audio event or a
-        link open moves only ``event_seq``. The fields a kind does not use are dropped, not stored.
+        A ``change`` or ``set_value`` that sets a different value moves ``rev``; every other kind moves only
+        ``event_seq``.
         """
         recorded = await self.record_event_or_repeat(
             session_id=session_id, workspace_id=workspace_id, element=element, kind=kind, by=by, value=value, name=name, data=data,
@@ -742,9 +717,8 @@ class CanvasService:
         """:meth:`record_event`, and whether THIS call recorded the event (:class:`RecordedEvent`).
 
         A retried POST is recognised by its ``client_event_id`` among the canvas's last
-        :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS`, kept apart from the event ring, so a short ring
-        (``max_events``) that has dropped the event does not turn the retry into a second event. Nothing is written for
-        a repeat.
+        :data:`~primer.model.canvas.MAX_CLIENT_EVENT_IDS`, kept apart from the event ring, so a short ring that has
+        dropped the event does not turn the retry into a second event. Nothing is written for a repeat.
         """
         store = self._store()
         for _ in range(_ATTEMPTS):

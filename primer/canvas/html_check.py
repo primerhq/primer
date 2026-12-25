@@ -1,38 +1,14 @@
-"""Syntax-check the scripts inside an Html element's body.
+"""Syntax-check the scripts inside an Html element's body, so a typo is a precise error and not a blank frame.
 
-An agent's Html body may carry scripts. At ``canvas_apply`` time they are checked so a typo comes back as a precise
-error instead of a blank frame:
+V8 compiles a classic inline script and never runs it; an external one must be https and from one of four CDNs. It
+blocks, so call it with ``asyncio.to_thread``. A failure of the engine is a problem in the result, never an exception.
 
-* a classic inline script is compiled by V8 and never run: the source reaches the engine as a string argument to ``new
-  Function(s)``, which parses the body and does not call it, and V8 refuses a body that tries to close the function
-  early. V8 reports no position inside the script, so a problem names the script by its number in the document.
-* an external script must be https and come from one of four CDNs. The check does not know which kind a script is, so it
-  judges each of ``src``, ``href`` and ``xlink:href`` that is present. The frame's CSP is what enforces that in the
-  browser; this gives the agent the error early.
+An EARLY WARNING for the agent, not a gate: the frame's CSP is the only control in the browser, and an inline script
+this check does not see still runs. It fails closed: a body with more ``<script`` than the scripts the parser found is
+refused, also when the word stands in text, a comment or a JS string.
 
-Call it off the event loop (``await asyncio.to_thread(check_html_scripts, html)``): it blocks until V8 has answered. On
-a thread with a running loop the engine is made on a worker thread, because mini-racer would refuse a timeout there.
-Whatever goes wrong with the engine is a problem in the result ("could not be checked"), never an exception: the check
-fails closed.
-
-This is an EARLY WARNING for the agent, not a gate. The frame's CSP, inherited by every Html ``srcdoc`` frame, is the
-only control in the browser. That CSP allows ``'unsafe-inline'``, so anything this check does not see and that is inline
-RUNS; only external loads are held to the CSP's hosts.
-
-How the scripts are found. ``html.parser`` reads the body with scripting ON, as the frame does. It has no
-foreign-content rules (inside ``<svg>``, what a ``<style>``, ``<iframe>``, ``<xmp>``, ``<textarea>`` or ``<title>``
-holds is markup to a browser and text here), it ends a script at its first ``</script>`` where a browser in the
-double-escaped state does not, and it reads ``<script/>`` as empty where a browser runs what follows. So such a tag is
-not counted as a script it read, and the check fails closed: when the body holds more ``<script`` (in any case) than the
-scripts the parser found, it is refused, because a browser may run what the check cannot see. That also refuses the word
-in text, a comment, an attribute or a JS string; the agent splits it (``'<scr' + 'ipt'``).
-
-Known limits. ``new Function`` accepts a top-level ``return`` that a classic script rejects. Module scripts and data
-blocks (``type=module``, ``application/json``, ``importmap`` ...) are not compiled. The check cannot see event-handler
-attributes, ``javascript:`` URLs, ``import`` in an inline module, a script inside a nested ``<iframe srcdoc>`` written
-with character references, or a whole document encoded in a ``data:`` URL.
-
-Pure: no I/O besides the throwaway engine.
+Known limits: ``new Function`` accepts a top-level ``return``; module scripts, data blocks, event-handler attributes,
+``javascript:`` URLs and scripts of a nested ``<iframe srcdoc>`` are not checked.
 """
 
 from __future__ import annotations
@@ -44,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-#: Where an Html element's external scripts may come from. The frame CSP (Task 13) reads this.
+#: Where an Html element's external scripts may come from. The frame CSP reads this.
 SCRIPT_HOSTS: tuple[str, ...] = ("cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh")
 
 _ALLOWED_TEXT = f"{', '.join(SCRIPT_HOSTS[:-1])} and {SCRIPT_HOSTS[-1]}"
@@ -84,7 +60,8 @@ class _Scripts(HTMLParser):
 
     def __init__(self) -> None:
         try:
-            # Scripting ON, as in the frame: <noscript> is raw text (audit G8-06). A Python without the flag still fails closed on the count.
+            # Scripting ON, as in the frame: <noscript> is raw text. A Python without the flag still fails closed on the
+            # count.
             super().__init__(convert_charrefs=True, scripting=True)
         except TypeError:  # pragma: no cover - CPython before the flag
             super().__init__(convert_charrefs=True)

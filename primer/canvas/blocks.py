@@ -1,23 +1,12 @@
-"""The text a canvas event reaches the agent as.
+"""The text a canvas event reaches the agent as (docs/dev/subsystems/canvas.md). Pure: no I/O.
 
-Two blocks, each the agent's own input in its own session and nothing else:
+* :func:`canvas_event_block` is the instruction a waking event becomes: what the user did and their current values.
+* :func:`canvas_changes_block` is the digest of the silent changes not read yet, at most :data:`MAX_DIGEST_LINES`.
 
-* :func:`canvas_event_block` is the instruction a waking event (a Button click, an Html emit) becomes, whether it wakes
-  an idle session at once or waits in the session's queue of steers: ``<canvas_event ...>`` with the event's attributes,
-  then what the user did (the value, the emit's name and data, the playback position) and the user's current values,
-  then ``</canvas_event>``.
-* :func:`canvas_changes_block` is the digest ``wake_session`` adds to an instruction: the silent changes the agent has
-  not read yet, one line each, at most :data:`MAX_DIGEST_LINES`.
-
-What the user ENTERED (a value, an emit's data) is in these texts and only in these texts: every structured copy of the
-event (the queued steer's attribution, the USER_INPUT's ``payload.canvas_event``, the digest's payload, a
-``canvas_event`` record) is the event without its ``value`` and ``data``.
-
-Nothing a user typed or an agent wrote can close a block or start a line in it: every string is written as a JSON
-string, so a newline in it is ``\\n``, and every ``<`` in a line of a block is written ``\\u003c`` and every U+2028,
-U+2029 and U+0085 (which JSON leaves raw) as its escape (both lines and attributes are made only of ids the canvas
-validated, numbers and such strings, so the only ``<`` a block holds are its own two tags). The copy is exact. Pure: no
-I/O.
+What the user ENTERED (a value, an emit's data) is in these texts and only there: every structured copy of the event
+goes without its ``value`` and ``data``. Nothing a user or an agent wrote can close a block or start a line in it: a
+string is written as a JSON string, with ``<`` as ``\u003c`` and U+2028, U+2029 and U+0085 (which JSON leaves raw)
+escaped.
 """
 
 from __future__ import annotations
@@ -33,7 +22,7 @@ from primer.model.canvas import MAX_EMIT_DATA_BYTES, CanvasEvent
 
 #: The most characters of the ``values:`` line of an event block; past it the rest are counted.
 MAX_VALUES_LINE_CHARS = 2000
-#: The most events a digest lists one per line; past it the rest are counted (and stay unread: audit G8-07).
+#: The most events a digest lists one per line; past it the rest are counted (and stay unread).
 MAX_DIGEST_LINES = 10
 #: The most characters of one digest line, after shielding; a longer one is cut with ``...(truncated)``, so a digest is
 #: at most ten such lines and its frame however big the events are.

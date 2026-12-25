@@ -838,17 +838,14 @@ def apply_batch(
     unit: Literal["line", "op"] = "line",
     script_check: Callable[[str], list[str]] | None = None,
 ) -> BatchResult:
-    """Apply ``statements`` to ``state`` as one all-or-nothing batch.
+    """Apply ``statements`` to ``state`` as one all-or-nothing batch; ``state`` is never mutated and ``rev`` is the
+    caller's.
 
-    Statements apply in order to a working copy; children references are resolved at the end, so a container may name an
-    element defined later. When any statement is wrong the result carries every error and ``state=None``; the
-    whole-canvas rules (reachability, one parent, cycles, limits) are judged only for a batch whose statements were all
-    sound, so one bad line does not drown the agent in follow-on errors. ``state`` is never mutated and ``rev`` is left
-    to the caller. ``script_check(html)`` returns problems with an Html body's scripts; each becomes a warning on the
-    Html statement's line (the check is an early warning for the agent, never a gate).
-
-    A batch of more than ``MAX_BATCH_STATEMENTS`` statements is refused before any of them is looked at (the parser and
-    the ops validator refuse it earlier still; this holds for any caller that builds statements itself).
+    Children are resolved at the end, so a container may name an element defined later. When any statement is wrong the
+    result carries every error and ``state=None``; the whole-canvas rules (reachability, one parent, cycles, limits) are
+    judged only when all statements are sound, so one bad line brings no follow-on errors. ``script_check(html)``
+    returns problems with an Html body's scripts, each a warning on its line and never a gate. More than
+    ``MAX_BATCH_STATEMENTS`` statements are refused before any is looked at.
     """
     if len(statements) > MAX_BATCH_STATEMENTS:
         noun = "statements" if unit == "line" else "ops"
