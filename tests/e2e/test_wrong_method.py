@@ -18,6 +18,13 @@ def _row(row_id: str, method: str, path: str, *allow: str):
 _ROWS = [
     _row("post-health", "POST", "/v1/health", "GET"),
     _row("patch-llm-providers", "PATCH", "/v1/llm_providers", "GET", "POST"),
+    _row("patch-llm-provider", "PATCH", "/v1/llm_providers/no-such-row", "GET"),
+    _row("delete-llm-providers", "DELETE", "/v1/llm_providers", "GET", "POST"),
+    _row("patch-toolsets", "PATCH", "/v1/toolsets", "GET", "POST"),
+    _row("delete-collections", "DELETE", "/v1/collections", "GET", "POST"),
+    _row("delete-sessions", "DELETE", "/v1/sessions", "GET"),
+    _row("patch-workers", "PATCH", "/v1/workers", "GET"),
+    _row("delete-openapi", "DELETE", "/v1/openapi.json", "GET"),
     _row("patch-cross-encoder-providers", "PATCH", "/v1/cross_encoder_providers", "GET", "POST"),
     _row("patch-workspace-providers", "PATCH", "/v1/workspace_providers", "GET", "POST"),
     _row("patch-embedding-providers", "PATCH", "/v1/embedding_providers", "GET", "POST"),
