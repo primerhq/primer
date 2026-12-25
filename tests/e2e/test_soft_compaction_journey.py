@@ -6,17 +6,16 @@ part of the prompt (the workspace system prompt plus the offered tools) is about
 5,000 tokens. The soft trigger sits at 0.3, i.e. 7,372 estimated tokens; the hard
 trigger keeps its default 0.9, i.e. 22,118.
 
-The agent's first turn reads a file sized so the turn's SECOND call lands just
-UNDER the soft line (the file's length is calibrated from a real run, see the
-blob comment below), so it goes out with no note. The current turn's messages
-carry anchors from the call they appear in (compaction anchors task 1), so that
-same call renders the read call at [#1] and the big result at [#2] (N = 1: the
-seeded instruction took anchor 0 when the turn started).
+The agent's first turn reads a file sized so the turn's SECOND call lands
+UNDER the soft line (see the comment above ``_BLOB``), so it goes out with no
+note. The current turn's messages carry anchors from the call they appear in, so
+that same call renders the read call at [#1] and the big result at [#2] (N = 1:
+the seeded instruction took anchor 0 when the turn started).
 
 The turn's messages persist at the turn's end: the read call 1, the big result
 2, the final text 3, and the steer (which starts the second turn) 4. The
-steer's first call is back OVER the soft line (the final text and the steer
-push it over), so it goes out with the warning note as the LAST user message.
+steer's first call is back OVER the soft line (the long steer pushes it over),
+so it goes out with the warning note as the LAST user message.
 The script keys the delete on the result's CONTENT plus that note (content the
 mock can see on both, and the only last-user message the turn-1 calls lack)
 rather than on the anchored prefix: the current turn renders the prefix too
@@ -55,22 +54,16 @@ from tests._support.runs import (
     wait_completed,
 )
 
-# The blob is sized so the turn's SECOND call lands just under the soft line
-# (7,372) while the first call of the second turn (the second call's prompt
-# plus the final text and the steer) lands just over it: the note, a trailing
-# user message, is then the only last-user message the turn-1 calls lack and
-# the delete rule's discriminator. Calibrated from a real run against the
-# live e2e server (the note's "used" figure is the guard's exact estimate;
-# the z-count below puts the second call at 7,327 estimated tokens, about 45
-# under the line, and the steer's first call at 7,418, about 46 over). When
-# the session prompt grows, take the same number of characters off here.
-_BLOB = "filler-" + "z" * 8_140
+# The turn's SECOND call lands about 500 estimated tokens UNDER the soft line (7,372), and the long steer puts the first
+# call of the second turn about 500 OVER it, so only that call carries the note, the delete rule's discriminator. The
+# margins leave room for the session prompt and the tool texts to change; four characters count as one token.
+_BLOB = "filler-" + "z" * 7_500
 _INSTRUCTIONS = "read big.txt and answer when done"
 _STEER = (
     "the file is read, now tell me the exact size of the file you just read, "
     "in characters, and put the number on its own line so it is easy to check "
     "later; the size of that file is the one fact this whole exercise exists "
-    "to pin down, so state it plainly and say nothing else"
+    "to pin down, so state it plainly and say nothing else " + "y" * 3_640
 )
 _FINAL = f"the file is {len(_BLOB)} characters"
 _CTX_DELETE_ANSWER = "deleted #"  # the guard's delete answer starts with "deleted #<anchors>"
