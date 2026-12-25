@@ -41,7 +41,9 @@ def _world() -> tuple[_FakeStorageProvider, InMemoryClaimEngine]:
     provider = _FakeStorageProvider()
     engine = InMemoryClaimEngine(adapters={
         ClaimKind.SESSION: SessionClaimAdapter(session_storage=provider.get_storage(WorkspaceSession)),
-        ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=provider.get_storage(ToolCallTask)),
+        ClaimKind.TOOL_CALL: ToolCallClaimAdapter(
+            task_storage=provider.get_storage(ToolCallTask), session_storage=provider.get_storage(WorkspaceSession),
+        ),
     })
     return provider, engine
 

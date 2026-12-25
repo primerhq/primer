@@ -309,7 +309,7 @@ async def _end_jobs_of_gone_sessions(storage_provider: "StorageProvider", engine
     cursor: str | None = None
     while True:
         page = await task_storage.find(query, CursorPage(cursor=cursor, length=RECONCILE_PAGE_SIZE))
-        owners.update(job.session_id for job in page.items)
+        owners |= {job.session_id for job in page.items}
         if page.next_cursor is None or page.next_cursor == cursor:
             break
         cursor = page.next_cursor

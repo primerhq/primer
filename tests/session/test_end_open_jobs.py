@@ -11,6 +11,7 @@ from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.end_jobs import end_open_jobs
 from tests.conftest import _FakeStorageProvider
 
@@ -147,7 +148,13 @@ async def test_a_job_deleted_meanwhile_is_skipped(monkeypatch):
 async def test_the_lease_of_a_job_no_worker_runs_is_dropped():
     waiting, running = _job(1), _job(2, state="running", claim_token="t", started_at=NOW)
     provider, storage = await _jobs(waiting, running)
-    engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=storage)})
+    sessions = provider.get_storage(WorkspaceSession)  # a lease takes its priority from the session
+    await sessions.create(WorkspaceSession(
+        id=SESSION_ID, workspace_id="w", binding=AgentSessionBinding(agent_id="a"), status=SessionStatus.RUNNING,
+        created_at=NOW,
+    ))
+    adapter = ToolCallClaimAdapter(task_storage=storage, session_storage=sessions)
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: adapter})
     for job in (waiting, running):
         await engine.upsert(ClaimKind.TOOL_CALL, job.id)
 
