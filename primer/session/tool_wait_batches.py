@@ -2,28 +2,24 @@
 
 :func:`batches_referenced_by_park` is THE answer to "which batches does this park hold, and which task ids are in them":
 the executor liveness check, wake hook, resolver, strict terminal-wake reconciler and timeout step all build on this
-contract. The modules that read the blob's batch keys themselves on main are a frozen allowlist in a hygiene test
-(``tests/session/test_tool_wait_batch_readers.py``) that fails any new reader; later PRs shrink the list as they move
-those readers here.
+contract. The modules that read the blob's batch keys themselves are a frozen allowlist in a hygiene test that fails any
+new reader.
 
 A BATCH is one group of tool-call tasks parked together:
 
-* a graph park holds one batch per node, as the entries of ``graph_checkpoint['pending_tool_waits']``. That is true of
-  the classic ``ParkedState`` blob of a MIXED park (a human gate beside the batches; it has no top-level ``kind``) and
-  of the pure tool_wait blob's own ``graph_checkpoint``. An entry stores ``outstanding_task_ids`` and
-  ``notifying_results`` (``[id, result]`` pairs, the id first).
+* a graph park holds one batch per node, as the entries of ``graph_checkpoint['pending_tool_waits']``, that is true of
+  the classic ``ParkedState`` blob of a MIXED park (a human gate beside the batches) and of the pure tool_wait blob's
+  own ``graph_checkpoint``;
 * the agent surface holds ONE batch: the top-level ``outstanding_task_ids`` / ``notifying_task_ids`` of a tool_wait blob
   (``kind == "tool_wait"``) that has NO ``graph_checkpoint``.
 
-A pure graph tool_wait blob ALSO carries top-level lists, flattened across its nodes (``ToolWaitPark`` is flattened by
-the graph executor). Whenever a ``graph_checkpoint`` is present they are a projection of its entries, not a batch, and
-are ignored: read as one, "the batch's first id" would give one node's key to every node's tasks.
+A pure graph tool_wait blob ALSO carries top-level lists, flattened across its nodes. Whenever a ``graph_checkpoint`` is
+present they are a projection of its entries, not a batch, and are ignored: read as one, "the batch's first id" would
+give one node's key to every node's tasks.
 
-The key of a batch is its first STORED id, ``outstanding[0]``, else ``notifying[0]``, exactly as the blob holds it
-(session-qualified since S1b, bare in a park written before that). The helper is pure and parser-free: it never splits
-an id (the membership question needs no session id), so a caller that wants a wake key derives it from the key it got
-here. It never raises on a malformed blob: a value of the wrong type contributes nothing, so a broken entry hides
-neither its well-formed siblings nor the rest of the park.
+The key of a batch is its first STORED id, ``outstanding[0]``, else ``notifying[0]``, exactly as the blob holds it. The
+helper is pure and parser-free: it never splits an id. It never raises on a malformed blob: a value of the wrong type
+contributes nothing, so a broken entry hides neither its well-formed siblings nor the rest of the park.
 """
 
 from __future__ import annotations
@@ -286,43 +282,30 @@ def strict_batches_referenced_by_park(blob: Any) -> StrictBatchParseResult:
 
 
 def task_is_live_for_session(task, session) -> "tuple[bool, str]":
-    """Whether a non-terminal ``ToolCallTask`` row is still live for its owning
-    session row - the one liveness rule the executor's two consumers share.
+    """Whether a non-terminal ``ToolCallTask`` row is still live for its owning session row - the one liveness rule the
+    executor's two consumers share.
 
-    Both the executor's step-1 check (``primer.worker.engine_handlers.run_engine_tool_call``)
-    and the boot sweep (``primer.api._app_lifespan_phases.sweep_orphaned_tool_call_tasks``)
-    must apply the SAME keep/void rule, so it lives here, next to the membership
-    helper it is built from, and neither consumer re-derives it. The second
-    element of the returned pair is the reason a void writes to the row's
-    ``last_error`` (empty when live).
+    Both the executor's step-1 check and the boot sweep must apply the SAME keep/void rule, so it lives here, next to
+    the membership helper it is built from, and neither consumer re-derives it. The second element of the returned pair
+    is the reason a void writes to the row's ``last_error`` (empty when live).
 
-    Duck-typed on purpose (this module stays import-free): ``task`` needs
-    ``id``/``turn_no``, ``session`` needs ``status``/``cancel_requested``/
-    ``parked_state``/``turn_no`` (the ``WorkspaceSession`` and ``ToolCallTask``
-    rows).
+    Duck-typed on purpose (this module stays import-free): ``task`` needs ``id``/``turn_no``, ``session`` needs
+    ``status``/``cancel_requested``/``parked_state``/``turn_no``.
 
     LIVE (the row keeps; the tool may run):
 
-    * the session carries a park blob and one of that park's tool_wait batches
-      references the task's id - the membership test above; a park of any other
-      kind carries no tool_wait batch and so references no task;
-    * the session carries no park blob at all and the task belongs to the
-      session's CURRENT turn: a crashed mid-turn replay re-emits a
-      byte-identical batch (the same scoped ids, the row's own record_seq
-      invariant) and its park has not applied yet, so a QUEUED row of the
-      current turn must survive until the replay's park names it - voiding it
-      here would orphan the replay's own batch.
+    * the session carries a park blob and one of that park's tool_wait batches references the task's id - the membership
+      test above; a park of any other kind carries no tool_wait batch and so references no task;
+    * the session carries no park blob at all and the task belongs to the session's CURRENT turn: a crashed mid-turn
+      replay re-emits a byte-identical batch and its park has not applied yet, so a QUEUED row of the current turn must
+      survive until the replay's park names it.
 
     DEAD (void: terminal FAILED, never queued again, the tool never runs):
 
     * the session row is missing;
-    * the session is ENDED or has a cancel request pending (a dead session's
-      park can never resolve, and its tasks would otherwise outlive it);
-    * the session's park references no batch with the id (the non-byte-identical
-      crash-retry orphan: the re-run emitted a DIFFERENT batch and this id
-      nothing references again);
-    * the session carries no park and the task is from an older turn (anomaly:
-      the turn moved on without the park naming it).
+    * the session is ENDED or has a cancel request pending (a dead session's park can never resolve);
+    * the session's park references no batch with the id (the non-byte-identical crash-retry orphan);
+    * the session carries no park and the task is from an older turn (an anomaly).
     """
     if session is None:
         return False, "the owning session row is missing"

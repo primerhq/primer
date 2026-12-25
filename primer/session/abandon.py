@@ -1,18 +1,14 @@
 """Closing a session's open gate without answering it.
 
-A parked session is waiting on a human. Sometimes that wait has to end
-without an answer: the binding is being switched away from the agent
-that raised the gate, or the turn is being cancelled outright.
+A parked session is waiting on a human. Sometimes that wait has to end without an answer: the binding is being switched
+away from the agent that raised the gate, or the turn is being cancelled outright.
 
-This is one helper rather than three call sites because the ORDER is an
-invariant. The log must never carry an unpaired tool_use, so a synthetic
-rejected tool_result is written first, then the terminal that closes the
-turn. Ported from chat's chokepoint, which exists for the same reason.
+The ORDER is an invariant. The log must never carry an unpaired tool_use, so a synthetic rejected tool_result is written
+first, then the terminal that closes the turn.
 
-Clearing parked_state as well as parked_status matters just as much: a
-stale parked_session subscription that fires afterwards must find no
-park to resume, so it skips and self-deletes rather than reviving a turn
-that has already been closed cancelled.
+Clearing parked_state as well as parked_status matters just as much: a stale parked_session subscription that fires
+afterwards must find no park to resume, so it skips and self-deletes rather than reviving a turn that has already been
+closed cancelled.
 """
 
 from __future__ import annotations
@@ -83,13 +79,10 @@ async def abandon_session_gate(
         workspace_io=workspace_io, session_id=row.id, start_seq=row.last_seq, lease=sessions, shared=True,
     )
     now = datetime.now(UTC)
-    # The pairing record comes first: a terminal written before it would
-    # leave a tool_use no result ever answers. Payload shape MUST match
-    # the live-turn write (primer/session/persistence.py's
-    # _ExecutorToolResult handler: call_id/output/error) - timeline.py's
-    # TOOL_CALL pairing looks up ``payload["call_id"]`` specifically, so
-    # the old {id, name, result} shape here silently never closed its
-    # TOOL_CALL in the trace/timeline (01a05350).
+    # The pairing record comes first: a terminal written before it would leave a tool_use no result ever answers.
+    # Payload shape MUST match the live-turn write (primer/session/persistence.py's _ExecutorToolResult handler:
+    # call_id/output/error) - timeline.py's TOOL_CALL pairing looks up ``payload["call_id"]`` specifically, so a
+    # different shape here silently never closes its TOOL_CALL in the trace/timeline.
     await writer.append(SessionMessageRecord(
         seq=1,  # overwritten by the writer's monotonic counter
         kind=SessionMessageKind.TOOL_RESULT,
