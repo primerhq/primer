@@ -826,9 +826,11 @@ async def _workspace_template_pre_update(entity, existing, request: Request) -> 
     _check_template_privilege(entity, existing, request)
     await _check_template_provider_use(entity, existing, request)
     await _refuse_unreadable_document_mounts(entity, request)
-    # The password of a url file source and the env values are served masked, and PUT is a full replace, so a client that sends the served body back keeps the stored ones: an
-    # admin's password for the same scheme, host, port and user, a user's only for the whole unchanged URL (any other change that carries the mask is a 422 and nothing is stored). After the
-    # 403s: a caller who may not write the template never learns what a mask could be restored to.
+    # The password of a url file source and the env values are served masked, and PUT is a full replace, so a
+    # client that sends the served body back keeps the stored ones: an admin's password for the same scheme,
+    # host, port and user, a user's only for the whole unchanged URL (any other change that carries the mask
+    # is a 422 and nothing is stored). After the 403s: a caller who may not write the template never learns
+    # what a mask could be restored to.
     restore_template_secrets(entity, existing, admin=_caller_is_admin(request))
 
 

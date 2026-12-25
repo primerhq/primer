@@ -176,9 +176,10 @@ async def stop_process_group(proc: asyncio.subprocess.Process, *, grace_s: float
     """SIGTERM the group ``proc`` leads, give it ``grace_s`` to go, SIGKILL what is left, wait for it, close the pipes.
 
     On Windows ``proc``'s job is ended instead. Elsewhere ``proc`` must have been started with :data:`NEW_SESSION`. The
-    wait is on ``proc.returncode`` and the group, NOT ``proc.wait()``: a process that left the group can hold the pipes
-    open for as long as it lives. A CANCEL that arrives while it is waiting does not wait it out: the SIGKILL goes out
-    in the ``finally`` and the cancel propagates.
+    first signal is sent at once and the SIGKILL goes out in a ``finally``, so the caller's write lock is released when
+    the SIGKILL has been SENT, not when the group is confirmed gone. The wait is on ``proc.returncode`` and the group,
+    NOT ``proc.wait()``: a process that left the group can hold the pipes open for as long as it lives. A CANCEL that
+    arrives while it is waiting does not wait it out: the SIGKILL goes out in the ``finally`` and the cancel propagates.
 
     "No member left" means no LIVE member: a ZOMBIE does not count, because the runtime is PID 1 and orphans are never
     reaped.

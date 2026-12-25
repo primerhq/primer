@@ -553,7 +553,8 @@ class AgentSession:
         self._binding = agent_binding
         self._state = state_repo
         self._log_cache = None  # the session's MessageLogCache, made on first use (see ``log_view``)
-        #: Write this session's log by appending the new lines. ``None`` follows ``WorkerConfig.session_log_append_only``.
+        #: Write this session's log by appending the new lines. ``None`` follows
+        #: ``WorkerConfig.session_log_append_only``.
         self.session_log_append_only: bool | None = None
         self._cache = truncation_store
         self._tools: list["WorkspaceTool"] = list(workspace_tools)

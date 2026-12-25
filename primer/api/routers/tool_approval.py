@@ -539,8 +539,8 @@ def make_tool_approval_ops_router() -> APIRouter:
             blob, tool_call_id=body.tool_call_id, kind="_approval", gate_id=body.gate_id,
         )
         if gate is None:
-            # The call id is pending but not under the gate the card named => the card is stale (the gate it showed was replaced by
-            # a later one under the same provider id). Refused before anything moves.
+            # The call id is pending but not under the gate the card named => the card is stale (the gate
+            # it showed was replaced by a later one under the same provider id). Refused before anything moves.
             if body.gate_id is not None and resolve_pending_gate(
                 blob, tool_call_id=body.tool_call_id, kind="_approval",
             ) is not None:
