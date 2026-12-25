@@ -149,7 +149,8 @@ DOCS: dict[str, ToolDoc] = {
             "cascade: its documents, their content and its vector chunks "
             "go first (the vector namespace is dropped, then the "
             "documents, then the row). If the vector store cannot be "
-            "reached the delete is refused and nothing is changed."
+            "reached the delete is refused and nothing is changed; turn "
+            "the collection's search off first to delete it anyway."
         ),
         returns="`{deleted: true, id}`.",
         errors=(

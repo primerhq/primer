@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping, Set
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from primer.agent.agent_checks import AGENT_WRITE_NOTE, agent_pre_checks, check_graph_node_profiles
+from primer.agent.agent_checks import agent_pre_checks, check_graph_node_profiles
 from primer.common.preview_paths import missing_paths
 from primer.model.agent import Agent
 from primer.model.chat import Tool
@@ -243,7 +243,6 @@ def build_crud_toolset(
             guards=guards,
             pre_create=pre_create,
             pre_update=pre_update,
-            write_note=AGENT_WRITE_NOTE if label == "agent" else None,
             owned=True,
         )
         for bare in (f"create_{label}", f"update_{label}"):

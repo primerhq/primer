@@ -31,7 +31,7 @@ def test_factory_returns_the_three_tools_scoped_to_the_requested_toolset() -> No
 
 
 def test_factory_preserves_the_role_gates() -> None:
-    built = build_python_toolset_tools(storage_provider=_SP(), toolset_id="system")
+    built = build_python_toolset_tools(storage_provider=_SP(), toolset_id="crud")
     assert built["create_python_toolset"][0].required_role == "admin"
     assert built["update_python_toolset_source"][0].required_role == "admin"
     assert built["list_python_tools"][0].required_role == "user"

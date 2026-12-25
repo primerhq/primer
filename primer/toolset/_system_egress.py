@@ -12,12 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import PrimerError
 from primer.toolset._describe import make_tool
-from primer.toolset._helpers import err as _err, ok as _ok
+from primer.toolset._helpers import ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_primer, _err_from_validation
-from primer.toolset.tool_docs import inline_unless_documented
 from primer.common import egress_policy
 
 if TYPE_CHECKING:
@@ -77,17 +76,6 @@ def egress_policy_tools(*, storage_provider: StorageProvider) -> dict[str, tuple
             make_tool(
                 id="get_egress_policy",
                 toolset_id=SYSTEM_TOOLSET_ID,
-                **inline_unless_documented(
-                    SYSTEM_TOOLSET_ID,
-                    "get_egress_policy",
-                    purpose="Read the egress allowlist setting: the stored list of internal targets the agent web tools may reach.",
-                    when=(
-                        "Use when you need the stored half of the egress allowlist, and before ``set_egress_policy``: it "
-                        "returns the stored ``allow`` list (empty until a set stores one). The env baseline "
-                        "(``AppConfig.egress_allow``) is the separate read-only half and is not in the row. Admin role."
-                    ),
-                    examples=[ToolExample(args={}, returns='{"allow":["100.64.0.0/10","registry.internal"]}')]
-                ),
                 args_schema=_GetEgressPolicyArgs.model_json_schema(),
                 required_role="admin",
             ),
@@ -97,27 +85,6 @@ def egress_policy_tools(*, storage_provider: StorageProvider) -> dict[str, tuple
             make_tool(
                 id="set_egress_policy",
                 toolset_id=SYSTEM_TOOLSET_ID,
-                **inline_unless_documented(
-                    SYSTEM_TOOLSET_ID,
-                    "set_egress_policy",
-                    purpose="Replace the egress allowlist setting: the stored list of internal targets the agent web tools may reach.",
-                    when=(
-                        "Use when you are asked to allow (or disallow) internal addresses for the agent web tools "
-                        "(``http_request``, ``web_fetch``'s local adapter, ``download``) without a restart. Send ``allow`` "
-                        "as the whole new list (each entry a CIDR, a single IP or an exact host name). A floor entry "
-                        "(one covering 169.254.0.0/16 or fe80::/10, its IPv4-mapped forms included, or a metadata "
-                        "host name) or an unparseable entry returns ``type=validation-error`` naming it and stores "
-                        "nothing. Admin role. Returns the stored ``allow`` list. It takes effect in every server "
-                        "process within 5 seconds: each process refreshes the setting every 5 seconds and this tool "
-                        "does not apply it in its own process."
-                    ),
-                    examples=[
-                        ToolExample(
-                            args={"allow": ["100.64.0.0/10", "registry.internal"]},
-                            returns='{"allow":["100.64.0.0/10","registry.internal"]}',
-                        )
-                    ],
-                ),
                 args_schema=_SetEgressPolicyArgs.model_json_schema(),
                 required_role="admin",
                 preview_args=("allow",),

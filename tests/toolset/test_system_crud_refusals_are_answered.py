@@ -14,12 +14,20 @@ from pydantic import SecretStr
 
 from primer.model.common import Identifiable
 from primer.model.except_ import ValidationError as PrimerValidationError
+from primer.toolset import _describe
 from primer.toolset._system_crud import _crud_tools_for
+from primer.toolset.tool_docs import ToolDoc
 
 
 class _Widget(Identifiable):
     _id_prefix = "widget"
     token: SecretStr | None = None
+
+
+@pytest.fixture(autouse=True)
+def _a_doc_for_every_widget_tool(monkeypatch):
+    doc = ToolDoc(purpose="Handle a widget.", when="Use when testing.", returns="the row", errors=(), examples=())
+    monkeypatch.setattr(_describe, "doc_for", lambda toolset_id, tool_id: doc)
 
 
 def _tools(storage_provider, **options):
@@ -39,7 +47,7 @@ async def _call(tools, name: str, arguments: dict):
 async def test_update_answers_a_refusal_raised_by_admin_when(fake_storage_provider) -> None:
     storage = fake_storage_provider.get_storage(_Widget)
     await storage.create(_Widget(id="w-1", token="stored-secret-value"))
-    tools = _tools(fake_storage_provider, admin_when=_refuses, admin_note="admin only")
+    tools = _tools(fake_storage_provider, admin_when=_refuses)
 
     result, body = await _call(tools, "update_widget", {"id": "w-1", "entity": {"id": "w-1", "token": "another"}})
 

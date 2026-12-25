@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from primer.access.person import person_for_tool
 from primer.access.policy import level_of, readable_parent_filter
-from primer.agent.agent_checks import AGENT_WRITE_NOTE, agent_pre_checks, check_graph_node_profiles
+from primer.agent.agent_checks import agent_pre_checks, check_graph_node_profiles
 from primer.agent.approval import ApprovalResolver
 from primer.agent.approval_checks import check_policy
 from primer.authz import ProfileUnusable
@@ -31,7 +31,7 @@ from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
 from primer.common.log import redact_credentials
-from primer.model.chat import Tool, ToolCallResult, ToolExample, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
+from primer.model.chat import Tool, ToolCallResult, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
 from primer.toolset._describe import make_tool
 from primer.toolset._system_access import access_tools
 from primer.toolset._system_artifact import artifact_store_tools
@@ -85,14 +85,12 @@ from primer.model.workspace import (
     Workspace,
     WorkspaceChannelLink,
 )
-from primer.model.yield_ import ToolContext, Yielded
+from primer.model.yield_ import ToolContext
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.waits import cancel_wait, list_waits
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS, CrudGuards, ToolReference, toolset_guards
 from primer.storage.references import MODEL_PROFILE_GRAPH_REFERENCE
 from primer.artifact.checks import (
-    ARTIFACT_DEFAULT_WRITE_NOTE,
-    ARTIFACT_DELETE_NOTE,
     check_artifact_provider_delete,
     check_artifact_provider_update,
     check_artifact_provider_write,
@@ -104,7 +102,6 @@ from primer.secret.checks import check_secret_name
 from primer.secret.invalidation import invalidate_secret_builds
 from primer.secret.references import check_secret_references, secret_referrer_after_write
 from primer.knowledge.checks import (
-    RESERVED_COLLECTION_ID_PREFIX,
     arm_collection_next_fire,
     check_collection_id,
     check_collection_next_fire,
@@ -115,7 +112,6 @@ from primer.knowledge.checks import (
     check_wiki_layout_reserved,
     strip_source_state,
 )
-from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
 from primer.knowledge.lifecycle import purge_collection
 from primer.toolset.toolset_checks import (
     check_mcp_url_resolves_public,
@@ -133,45 +129,23 @@ from primer.workspace.row_writes import write_workspace_fields
 from primer.toolset._system_common import (
     SYSTEM_TOOLSET_ID,
     logger,
-    _DeleteByIdArgs,
     _err_from_primer,
     _err_from_validation,
-    _FindArgs,
-    _GetByIdArgs,
-    _PaginationArgs,
-    _parse_order_by,
-    _parse_page,
 )
 
 # Re-exported CRUD generators + entity extras.
 from primer.toolset._system_crud import (
-    _CallToolArgs,
-    _CollectionDocumentsListArgs,
-    _CollectionFindByMetaArgs,
-    _CollectionIdArgs,
-    _CollectionSearchArgs,
-    _create_schema,
     _crud_tools_for,
     _document_extras,
     _document_service_factory,
     _document_tree_factory,
-    _EntityHint,
-    _ENTITY_HINTS,
     _fetch_models_tool,
-    _GetDocumentArgs,
-    _hint,
-    _ListDocumentsArgs,
     _list_toolset_tools_tool,
     _toolset_auth_status_tool,
     _call_tool_tool,
     _describe_tool_tool,
     _search_tools_tool,
     _collection_extras,
-    _MoveDocumentArgs,
-    _ProviderIdArgs,
-    _PutDocumentArgs,
-    _ToolsetIdArgs,
-    _update_schema,
 )
 
 # Provider probes (the Hugging Face Hub check, the draft tests).
@@ -190,20 +164,6 @@ from primer.toolset._system_wiki import (
     _wiki_read_tool,
     _wiki_search_tool,
 )
-
-
-# Told to the agent in the create / update descriptors of the entities in ``admin_writes_by_label`` (and used as the refusal message).
-_ADMIN_WRITE_NOTES: dict[str, str] = {
-    "toolset": (
-        "Creating or changing an MCP toolset on the ``stdio`` transport (it launches a command on the server host) or a python "
-        "toolset (its source runs on the server host) requires the admin role, whatever this tool's own role; so does changing a "
-        "toolset's URL or OAuth endpoints while sending a secret back masked (re-enter the secrets instead; even an admin keeps a "
-        "stored secret only for the same origin (scheme, host and port), else ``type=validation-error``). When the run was not "
-        "started by an admin, or carries no identity (a call through the MCP endpoint), it returns ``type=forbidden`` and nothing "
-        "is stored. Changing the URL or OAuth settings of a toolset that signs in with OAuth also requires an admin, and an accepted "
-        "change signs it out until an admin connects it again. Other http and sse toolset writes are unaffected."
-    ),
-}
 
 
 if TYPE_CHECKING:
@@ -671,70 +631,10 @@ def build_system_toolset(
         # REST route tools (masked).
         ("secret", "secrets", Secret, None, _secret_updated, _secret_deleted, "user", True),
     ]
-    channel_refresh_note = (
-        "The API process that owns inbound reconciles listeners from the saved channel and provider configuration. "
-        "A successful write confirms the stored row; a platform connection may still be starting or retrying."
-    )
-    cache_notes_by_label = dict.fromkeys(("channel", "channel_provider"), channel_refresh_note)
-    # What a delete does, read by the agent before it acts (the tool still deletes). Do not write "restart" here:
-    # test_system_cache_caveats uses that word to prove delete_agent has no warm-adapter caveat.
-    from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT
-
-    delete_notes_by_label: dict[str, str] = {
-        "artifact_storage_provider": ARTIFACT_DELETE_NOTE,
-        "collection": (
-            "Deleting a collection also deletes its documents, their content and its vector chunks (the vector namespace is dropped first, "
-            "then the documents, then the collection). If the vector store cannot be reached the delete is refused with ``type=provider-error`` "
-            "and nothing is changed; disable the collection's search first (DELETE /v1/collections/{id}/search always works) to delete it anyway. "
-            "A system collection cannot be deleted (``type=forbidden``). If something keeps adding documents while it runs, the delete is "
-            "refused with ``type=conflict``: stop the writer and delete again. After a delete fails part-way, search on the collection returns "
-            "nothing until you retry (its vectors are dropped first); the documents that remain are intact and deleting again finishes the job."
-        ),
-        "agent": (
-            f"Deleting the seeded ``{RESERVED_PRIMER_AGENT}`` agent marks the install as not set up: "
-            "from their next page load admins see the Finish setup screen and every other user waits on a setup screen until the agent is back. "
-            "``POST /v1/setup/seed`` (Re-run seed, on the Finish setup screen or in the Setup card's menu on System > Dashboard), "
-            "or the next server start, re-creates it with its default "
-            "definition, not your edits. That delete is allowed. Any agent delete is refused (``type=conflict``, ``in_use_by``) while "
-            "a graph's agent node, a session that is not ended or a trigger subscription still names the agent: remove or end those first. "
-            f"It is also refused while the agent is the system default agent (the one a session created without a binding runs), "
-            f"except the seeded ``{RESERVED_PRIMER_AGENT}``. No route or tool sets the default, so another agent is the default only if it "
-            f"was written to the database directly; ``POST /v1/setup/seed`` (or the next server start) resets the default to "
-            f"``{RESERVED_PRIMER_AGENT}``, and then the delete goes through."
-        ),
-        "graph": (
-            "The delete is refused (``type=conflict``, ``in_use_by``) while another graph's sub-graph node, a session that is not ended "
-            "or a trigger subscription still names the graph: remove or end those first. A graph that names itself does not block "
-            "its own delete."
-        ),
-        "toolset": (
-            "Deleting a toolset that signs in with OAuth also forgets its shared sign-in (its tokens, its registered client and any sign-in "
-            "still pending), as the REST delete does: a toolset created again under the same id needs an admin to connect it. The sign-in is "
-            "forgotten first; if that fails the delete answers ``type=storage-error`` and the toolset stays."
-        ),
-    }
     # Writes that need an admin CALLER though the static role is lower: a stdio MCP or python toolset runs code on the
     # server host, and repointing a toolset while sending masked secrets back would carry them to the new endpoint. The
     # handler checks the run's identity (no identity, as on the MCP endpoint, is refused); REST applies the same rule.
     admin_writes_by_label: dict[str, Any] = {"toolset": toolset_admin_reason}
-
-    # Rules about what a write may set, for the create and update descriptors (the agent reads them before it writes).
-    write_notes_by_label: dict[str, str] = {
-        "agent": AGENT_WRITE_NOTE,
-        # REST probes an http / sse endpoint on create only; a tool never does, it runs inside an
-        # agent turn (pinned by test).
-        "toolset": (
-            "Unlike the REST create route (``POST /v1/toolsets``), this tool does not check that an http or sse MCP server is reachable "
-            "before saving: a toolset whose server does not answer is stored, and the failure shows when its tools are listed or called."
-        ),
-        "artifact_storage_provider": ARTIFACT_DEFAULT_WRITE_NOTE,
-        "collection": (
-            "The ``system`` flag belongs to the platform: a create that sets it and an update that changes it return ``type=forbidden`` "
-            "and nothing is stored. When you replace a row, send back the stored value; leaving the field out counts as ``false``. "
-            f"A new collection's ``id`` may not start with ``{RESERVED_COLLECTION_ID_PREFIX}`` or be ``{SYSTEM_COLLECTION_ID}``: those ids are "
-            "reserved for the platform, and the create returns ``type=validation-error`` naming ``id`` and stores nothing."
-        ),
-    }
 
     # As REST's collection pre-delete: documents, content and the vector namespace go before the row, via the same
     # function (it stops an in-flight backfill first). With search off there is no vector side.
@@ -794,7 +694,7 @@ def build_system_toolset(
     for label, plural, cls, on_c, on_u, on_d, role, owned in crud_specs:
         pre_create, pre_update = pre_checks_by_label.get(label, (None, None))
         row_guard, list_filter = inherited_by_label.get(label, (None, None))
-        tools = _crud_tools_for(
+        registry.update(_crud_tools_for(
             entity_label=label,
             entity_label_plural=plural,
             model_cls=cls,
@@ -808,22 +708,13 @@ def build_system_toolset(
             guards=guards_by_label.get(label),
             pre_create=pre_create,
             pre_update=pre_update,
-            cache_note=cache_notes_by_label.get(label),
-            durable_refresh=label in cache_notes_by_label,
+            durable_refresh=label in ("channel", "channel_provider"),
             admin_when=admin_writes_by_label.get(label),
-            admin_note=_ADMIN_WRITE_NOTES.get(label),
-            delete_note=delete_notes_by_label.get(label),
-            write_note=write_notes_by_label.get(label),
             pre_delete=pre_deletes_by_label.get(label),
-
             row_guard=row_guard,
             list_filter=list_filter,
-        )
-        if label == "secret":
-            # get and find are the REST route tools, which serve the masked row.
-            tools.pop("get_secret", None)
-            tools.pop("find_secrets", None)
-        registry.update(tools)
+            readable=label != "secret",
+        ))
     # The agent and graph writes ship seeded-disabled gates like their crud twins, so both show the same approval card.
     # Function-local: primer.toolset.crud builds on this package's modules.
     from primer.toolset.crud import apply_twin_previews
@@ -1203,7 +1094,6 @@ def build_system_toolset(
         pretty="LLM",
         registry=provider_registry,
         fetch_models=_fetch_saved_llm_models,
-        registered_models="model-profile rows registered for the provider",
     )
     registry[name] = entry
     for label, pretty, method in (

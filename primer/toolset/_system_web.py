@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from primer.model.chat import Tool, ToolCallResult, ToolExample
+from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import PrimerError
 from primer.model.storage import OffsetPage, OrderBy
 from primer.model.web_fetch import (
@@ -33,7 +33,6 @@ from primer.model.web_search import (
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID, _err_from_primer, _err_from_validation
-from primer.toolset.tool_docs import inline_unless_documented
 from primer.web_fetch import active_config as _fetch_config
 from primer.web_search import active_config as _search_config
 
@@ -76,12 +75,6 @@ class _Setting:
 
     stem: str  # the tool ids are get_<stem>_active_config and set_<stem>_active_config
     setting: str  # "web search": the unavailable message
-    get_purpose: str
-    get_when: str
-    get_returns: str
-    set_purpose: str
-    set_when: str
-    set_example: ToolExample
     set_args: type[BaseModel]
     provider_model: type[BaseModel]
     active_model: type[BaseModel]
@@ -91,43 +84,9 @@ class _Setting:
     save_active_config: Callable[..., Awaitable[Any]]
 
 
-def _get_when(*, setting: str, set_tool: str, listed: str, agent_tool: str) -> str:
-    return (
-        f"Use when you need the deployment's current {setting} choice, and before ``{set_tool}``: it returns the stored ``config`` "
-        "(``{mode: single, provider_id}``, or ``{mode: aggregated, provider_ids}`` tried in that order) and ``providers``, "
-        f"the {listed} that exist (``id`` and ``provider_type``, the first 200 by id), which are the ids the set tool may name. "
-        f"One choice per deployment: it answers every agent's ``{agent_tool}`` calls. Admin role. ``type=unavailable`` means the "
-        "setting is missing (the server creates it at startup; check the server logs)."
-    )
-
-
-def _set_when(*, noun: str, agent_tool: str, existing: str, get_tool: str) -> str:
-    return (
-        f"Use when you are asked to change which {noun} answers ``{agent_tool}`` calls. Send ``config`` as "
-        "``{mode: single, provider_id}`` or ``{mode: aggregated, provider_ids}`` (tried in that order; a repeated id is kept once). "
-        f"Every id must be an existing {existing}: read them with ``{get_tool}``. An unknown id or an empty list returns "
-        "``type=validation-error`` and stores nothing. Admin role. Returns the stored ``config``. It takes effect in every server "
-        "process within 5 seconds: each process caches the setting for up to 5 seconds and this tool does not clear that cache."
-    )
-
-
 _SEARCH = _Setting(
     stem="web_search",
     setting="web search",
-    get_purpose="Read where web searches go: one provider (single mode) or an ordered list tried in turn (aggregated mode).",
-    get_when=_get_when(
-        setting="web search", set_tool="set_web_search_active_config", listed="web search providers", agent_tool="web_search",
-    ),
-    get_returns='``{config: {mode: "single", provider_id: "DuckDuckGo"}, providers: [{id: "DuckDuckGo", provider_type: "duckduckgo"}]}``',
-    set_purpose="Choose where web searches go: one provider, or an ordered list where the next provider is tried when one fails.",
-    set_when=_set_when(
-        noun="provider", agent_tool="web_search", existing="web search provider", get_tool="get_web_search_active_config",
-    ),
-    set_example=ToolExample(
-        args={"config": {"mode": "aggregated", "provider_ids": ["tavily-1", "DuckDuckGo"]}},
-        returns="``{config: <the stored config>}``",
-        note="tavily-1 first, DuckDuckGo when it fails",
-    ),
     set_args=_SetWebSearchActiveConfigArgs,
     provider_model=WebSearchProvider,
     active_model=ActiveWebSearchConfig,
@@ -140,18 +99,6 @@ _SEARCH = _Setting(
 _FETCH = _Setting(
     stem="web_fetch",
     setting="web fetch",
-    get_purpose="Read where page fetches go: one fetcher (single mode) or an ordered list tried in turn (aggregated mode).",
-    get_when=_get_when(setting="web fetch", set_tool="set_web_fetch_active_config", listed="fetchers", agent_tool="web_fetch"),
-    get_returns='``{config: {mode: "single", provider_id: "local"}, providers: [{id: "local", provider_type: "local"}]}``',
-    set_purpose=(
-        "Choose where page fetches go: one fetcher, or an ordered list where the next fetcher is tried when one fails or returns "
-        "too little text."
-    ),
-    set_when=_set_when(noun="fetcher", agent_tool="web_fetch", existing="fetcher", get_tool="get_web_fetch_active_config"),
-    set_example=ToolExample(
-        args={"config": {"mode": "single", "provider_id": "local"}},
-        returns='``{config: {mode: "single", provider_id: "local"}}``',
-    ),
     set_args=_SetWebFetchActiveConfigArgs,
     provider_model=WebFetchProvider,
     active_model=ActiveWebFetchConfig,
@@ -212,13 +159,6 @@ def web_active_config_tools(*, storage_provider: StorageProvider) -> dict[str, t
             make_tool(
                 id=get_id,
                 toolset_id=SYSTEM_TOOLSET_ID,
-                **inline_unless_documented(
-                    SYSTEM_TOOLSET_ID,
-                    get_id,
-                    purpose=spec.get_purpose,
-                    when=spec.get_when,
-                    examples=[ToolExample(args={}, returns=spec.get_returns)],
-                ),
                 args_schema=_GetActiveConfigArgs.model_json_schema(),
                 required_role="admin",
             ),
@@ -228,13 +168,6 @@ def web_active_config_tools(*, storage_provider: StorageProvider) -> dict[str, t
             make_tool(
                 id=set_id,
                 toolset_id=SYSTEM_TOOLSET_ID,
-                **inline_unless_documented(
-                    SYSTEM_TOOLSET_ID,
-                    set_id,
-                    purpose=spec.set_purpose,
-                    when=spec.set_when,
-                    examples=[spec.set_example],
-                ),
                 args_schema=spec.set_args.model_json_schema(),
                 required_role="admin",
                 preview_args=("config",),
