@@ -61,9 +61,9 @@ class FakeRegistry:
     """One :class:`FakeWorkspace` per workspace id. ``phase`` is what every workspace row reports (a ``workspace_lost`` session reopens
     only when it reads ``running``).
 
-    A workspace is removed the way a delete removes it: ``remove(id)`` takes the row away, and
-    ``destroying`` holds the ids a caller may hand it.
-    destroy is running for, where the runtime is already gone and the row is still there (``is_being_destroyed``)."""
+    A workspace is removed the way a delete removes it: ``remove(id)`` takes the row away, and ``destroying``
+    holds the ids a destroy is running for, where the runtime is already gone and the row is still there
+    (``is_being_destroyed``)."""
 
     def __init__(self, *, phase: str = "ready") -> None:
         self.workspaces: dict[str, FakeWorkspace] = {}

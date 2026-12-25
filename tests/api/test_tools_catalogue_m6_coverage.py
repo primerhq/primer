@@ -131,20 +131,8 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
-    # 375 operations / 128 curated after the harnesses removal, 377/130
-    # after the git-collection sync and push routes, 385/134 (235 generated)
-    # after the secrets routes, 390/137 (235 generated, 18 skips) after the
-    # self-repair routes became curated and console-only, 391/137 (235
-    # generated, 19 skips) after the secrets references read route, 392/137
-    # (236 generated, 19 skips) after the graph node thread read route, 394/137
-    # (238 generated, 19 skips) after the egress policy routes, 396/137
-    # (240 generated, 19 skips) after the waits routes (non-blocking waits,
-    # 396/138 (239 generated, 19 skips) after PATCH
-    # /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design),
-    # 399/139 (239 generated, 21 skips) after the three remote-machine admin
-    # routes (remote workspace provider), 400/139 (22 skips) after the
-    # leftover delete.
+    # 400 operations: 239 generated from the OpenAPI spec, 139 curated,
+    # 22 skipped (the routes a non-admin picker never sees, listed above).
     assert body["coverage_counts"] == {"operations": 400, "generated": 239, "curated": 139, "skip": 22}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"

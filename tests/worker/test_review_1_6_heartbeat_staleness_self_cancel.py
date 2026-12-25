@@ -175,7 +175,7 @@ async def test_a_failing_heartbeat_past_the_lease_ttl_bound_cancels_the_turn_loc
 async def test_the_staleness_check_cancels_only_scopes_older_than_the_bound():
     """``_cancel_stale_scopes`` is the failure path's only act: a fresh stamp is left
     alone, a scope that already returned its lease or was cancelled is not pushed
-    again, and only a stamp older than ``lease_ttl - heartbeat_interval / 8`` fires
+    again, and only a stamp older than ``lease_ttl - heartbeat_interval / 8`` fires it.
     """
     pool = WorkerPool(
         config=WorkerConfig(**_CONFIG),

@@ -323,7 +323,7 @@ async def test_cancel_pending_external_held_at_its_write_while_a_result_complete
 async def test_apply_tool_results_held_at_its_row_write_does_not_overwrite_a_row_that_left_pending(
     provider, monkeypatch,
 ) -> None:
-    """``apply_tool_results`'s row write is the guarded helper: held at its ``completed`` write while a cancel of
+    """``apply_tool_results``'s row write is the guarded helper: held at its ``completed`` write while a cancel of
     the same call lands, it leaves the cancel's status and result on the row. The park took the result before the row
     write, so the call still counts as applied."""
     sessions = provider.get_storage(WorkspaceSession)

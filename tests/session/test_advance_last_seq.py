@@ -3,9 +3,8 @@ get + whole-document update.
 
 A whole-document write from a snapshot erases a writer that moved the row between the read and
 the write: the "advance-only" row could go DOWN.
-The standard is a ``patch_if`` of the one field, fenced on the value the caller read; a
-rejected fence re-reads and retries.
-and decides again.
+The standard is a ``patch_if`` of the one field, fenced on the value the caller read; a rejected fence
+re-reads and decides again.
 
 The race is injected the way it happens: another writer advances the row right after the code under test has read it.
 """

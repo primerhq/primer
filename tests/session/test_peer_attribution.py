@@ -592,12 +592,10 @@ async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not
 
 @pytest.mark.parametrize("turn_status", ["running", "claimable"])
 async def test_an_ended_target_whose_turn_status_still_reads_open_is_reopened_not_queued(turn_status):
-    """The ``_end_session`` window again, with a switch queued on the parked session.
-
-    A steer that lands between the ENDED write and the guard reopens the session itself, so the guard no longer holds:
-    the switch is not applied and stays queued. The turn that answers the steer therefore runs under the OUTGOING
-    binding.
-    """
+    """The pool ends a session before the release clears its flags, so an ENDED row can still read ``running``.
+    A steer reopens it (which resets the flag) instead of queueing behind a turn that is over: queued, it would
+    never be delivered. The session ended as ``failed`` (it used to be ``cancelled``): a peer message does not
+    reopen a cancelled one, and is not queued behind its stale flag either."""
 
     world = make_world()
     await seed_session(

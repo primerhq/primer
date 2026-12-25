@@ -1,8 +1,7 @@
 """A record that takes ``last_seq + 1`` writes ``last_seq`` back, so the next writer on the row does not reuse its seq.
 
-A writer that leaves the row at ``last_seq`` lets the next writer seed the same seq: two
-records in ``messages.jsonl`` with one seq.
-seq, which every seq-keyed reader can lose one of.
+A writer that leaves the row at ``last_seq`` lets the next writer seed the same seq: two records in
+``messages.jsonl`` with one seq, which every seq-keyed reader can lose one of.
 
 Every test drives the production writers and then asks two things of the log: no seq repeats, and the row's ``last_seq`` is
 the highest seq in it.
