@@ -7,10 +7,9 @@ per kind (delayed/scheduled/webhook/channel) with a subscription, a
 channel + provider, a
 Python toolset, a non-system collection + document, a graph (with a
 bound run session), a minted API token, an SSO/OIDC provider, and a
-disabled + a non-admin user. Originally written for the uiv2 mockup-vs-
-actual reconciliation pass (01a06494); promoted here (01a064cd) because
-the staging need — a live stack with every "empty state" view populated
-— recurs for any UI/visual work, not just that one pass.
+disabled + a non-admin user. Promoted here because the staging need
+- a live stack with every "empty state" view populated - recurs for any
+UI/visual work.
 
 Run against a live local e2e-style bringup (scripts/e2e/bringup.sh).
 Self-contained: registers its own admin user, starts an in-process
@@ -352,14 +351,10 @@ async def seed(api: Api) -> dict[str, Any]:
     summary["setup_complete"] = setup_result.get("setup_complete")
     summary["setup_missing"] = setup_result.get("setup_missing")
 
-    # tools: [] means genuinely NO extra tools (Agent.tools' own
-    # docstring: "Empty list means the agent has NO tools registered").
-    # Workspace tools (workspace__write/workspace__read) are auto-
-    # composed onto any workspace-bound session regardless of this list,
-    # so the approval agents don't need an entry - but misc__uuid_v4 and
-    # system__ask_user are NOT workspace tools and must be listed
-    # explicitly or the scripted tool call the mock LLM emits would
-    # never be offered to begin with.
+    # tools: [] means genuinely NO extra tools. Workspace tools are auto-composed onto any workspace-bound session
+    # regardless of this list, so the approval agents don't need an entry - but misc__uuid_v4 and system__ask_user are
+    # NOT workspace tools and must be listed explicitly or the scripted tool call the mock LLM emits would never be
+    # offered to begin with.
     agent_tools = {
         "chat": ["misc__uuid_v4"],
         "ask-user": ["system__ask_user"],
@@ -417,15 +412,9 @@ async def seed(api: Api) -> dict[str, Any]:
     summary["all_template_ids"] = template_ids
 
     # ---- Approval policy -----------------------------------------------
-    # timeout_seconds=None falls back to the 60-minute global yield cap
-    # (primer/toolset/_system_tools.py) rather than a short fixed window:
-    # the 'pending' scenario below is deliberately left undecided so its
-    # screenshot/inspection shows a genuinely parked session, and a run
-    # of this script (plus whatever work happens around it) can easily
-    # outlast a short timeout - a short fixed timeout here previously
-    # let the session end with an APIConnectionError once the in-process
-    # mock LLM (tied to THIS script's own lifetime) was long gone.
-    # approved/rejected/cancelled resolve within seconds regardless, so
+    # timeout_seconds=None falls back to the 60-minute global yield cap (primer/toolset/_system_tools.py): the 'pending'
+    # scenario below is deliberately left undecided so its screenshot shows a genuinely parked session, and a run of
+    # this script can easily outlast a short timeout. approved/rejected/cancelled resolve within seconds regardless, so
     # the long fallback doesn't change their behaviour.
     policy_id = "staged-approval-policy"
     await api.create_singleton("/v1/tool_approval_policies", {

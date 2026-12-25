@@ -1,35 +1,15 @@
 """The two homepage story recordings, driven through the console.
 
-Story A ("Set it once. It keeps working."): the primer agent sets up the
-morning GitHub digest and its watch, with a daily scheduled trigger; the
-story fires the trigger with the console's fire-now control and ends open
-on the digest. Story B ("Two agents argue. You get the answer."): the
-primer agent sets up a researcher and critic graph with a json_path
-router back edge and max_iterations, started nightly by a scheduled
-trigger; the story fires it and ends open on the approved report.
+Story A ("Set it once. It keeps working."): the primer agent sets up the morning GitHub digest and its watch, with a
+daily scheduled trigger; the story fires the trigger with the console's fire-now control and ends open on the digest.
+Story B ("Two agents argue. You get the answer."): the primer agent sets up a researcher and critic graph, started
+nightly by a scheduled trigger; the story fires it and ends open on the approved report.
 
-  uv run python -m scripts.docs.stories record {a|b} --server URL --out DIR [--state FILE]
-
-The runner (capture_media.record) opens the default workspace's main
-session; the ask goes to the primer agent there. Each ask asks for a
-FRESH session per fire, so the run session is a row the fired trigger
-creates, and the runner opens the run the fire started, reading its id
-from the fire_now response's artefact_id ({fired_session}), because the
-agent may have run a newer unrelated session during setup and the newest
-session row is not authoritative. The story fires the trigger its
-trigger_match names (the newest trigger whose slug or name holds the
-match, story A the digest and story B the nightly report, because the
-agent may also build a newer second trigger such as a watch), and it
-fails naming the slugs seen when none matches. Both asks also state the
-time zone (UTC) and the delivery (the session's final answer in the
-console) up front, so the recording run never parks on an agent question
-(the first live run parked on exactly these). The turn signal is the
-session doc's always-visible state chip (nv-session-state-chip): Running
-while a turn is in flight, Ready or Ended once it has settled (an agent
-run rests Ready, a graph run ends Ended). The fire may settle before the
-goto lands (a fast run ends in well under a minute), so the wait accepts
-Running, Ready or Ended, and the settle step then holds the take on
-Ready or Ended.
+The runner opens the default workspace's main session; each ask asks for a FRESH session per fire, and the runner opens
+the run the fire started, reading its id from the fire_now response's artefact_id, because the newest session row is not
+authoritative. The story fires the trigger its trigger_match names, and fails naming the slugs seen when none matches.
+Both asks state the time zone (UTC) and the delivery up front, so the recording run never parks on an agent question.
+The turn signal is the session doc's state chip: Running while a turn is in flight, Ready or Ended once it has settled.
 """
 from __future__ import annotations
 
@@ -74,16 +54,11 @@ CHIP = "nv-session-state-chip"  # the always-visible state chip of the session d
 
 
 def _story_steps(ask: str) -> list[Step]:
-    """The shape both stories share: ask the primer agent in the main
-    session (the runner opens it); wait the setup turn; fire the trigger
-    the agent named; open the run the fire started and wait it out; end
-    open on that run, in the workspace it lives in. The fired run is the
-    session the fire_now response names ({fired_session}), not the
-    newest session (the agent may have run a newer unrelated session
-    during setup). The run settles to Ready (an agent run rests) or
-    Ended (a graph run ends completed); the settle step accepts both, and
-    the live-state step before it accepts Running too, because the fire
-    may have settled before the goto lands.
+    """The shape both stories share: ask the primer agent in the main session (the runner opens it); wait the setup
+    turn; fire the trigger the agent named; open the run the fire started and wait it out; end open on that run. The
+    fired run is the session the fire_now response names ({fired_session}), not the newest session. The run settles to
+    Ready or Ended; the settle step accepts both, and the live-state step before it accepts Running too, because the
+    fire may have settled before the goto lands.
     """
     return [
         Step(kind="ask_primer", text=ask),

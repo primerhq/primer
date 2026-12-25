@@ -1,27 +1,9 @@
 """Capture the docs site's media from a live console.
 
-Replaces the fixtures harness (the offline JSX bundle capture): the site's
-screenshots are shot from a signed-in browser against a pinned primer
-instance after the story recordings ran, so every view holds real data, in
-light and dark, and is regenerated each release.
-
-  uv run python -m scripts.docs.capture_media shots --server URL --out DIR [--state FILE]
-  uv run python -m scripts.docs.capture_media encode WEBM --name NAME --out DIR
-
-`shots` captures the SHOTS list (one light and one dark WebP per shot); a
-shot's path and wait_for may name {wid} (the default workspace) and {main}
-(its main session), resolved from the signed-in console. `encode` runs the
-four ffmpeg commands (MP4, WebM, GIF, poster) for one story recording;
-`speed` re-times one recording so it lands on a target duration with a
-label burned in (the label is rendered with Pillow and overlaid, because
-this ffmpeg build has no drawtext). Story steps (record) may also name
-{fired_session}, {fired_ws}, {newest_trigger} and {match_trigger}: the
-session the story's fire started and the workspace it lives in (read from
-the fire_now response's artefact_id, not the newest session, because the
-agent may have run a newer unrelated session during setup), the newest
-scheduled trigger created after the story started, and the newest trigger
-whose slug or name holds the story's `trigger_match` (the trigger the
-story fires).
+The screenshots are shot from a signed-in browser against a pinned primer instance after the story recordings ran, so
+every view holds real data, in light and dark, and is regenerated each release. `shots` captures the SHOTS list;
+`encode` runs the four ffmpeg commands for one story recording; `speed` re-times one recording with a label burned in.
+Story steps (record) may also name {fired_session}, {fired_ws}, {newest_trigger} and {match_trigger}.
 """
 from __future__ import annotations
 
@@ -40,7 +22,7 @@ from playwright.async_api import Page, async_playwright, expect
 
 app = typer.Typer(add_completion=False, help="Capture the docs site's media from a live console.")
 
-# The recordings use the compact console window (the spec crops to it); the
+# The recordings use the compact console window; the
 # docs screenshots are desktop-sized.
 RECORD_VIEWPORT = {"width": 960, "height": 600}
 SHOT_VIEWPORT = {"width": 1280, "height": 800}
@@ -71,28 +53,12 @@ class Shot:
 class Step:
     """One driven console action of a story recording.
 
-    kind names the action; text is the ask_primer prompt, or a substring a
-    wait must find in its element's text (a label that changes, like the
-    session state chip); texts is a set of labels a wait accepts (the run's
-    live-state step accepts Running, Ready or Ended, whichever the chip
-    shows, because the fire may have settled before the goto lands; the
-    settle step accepts Ready or Ended, whichever the run settles to);
-    selector is a data-testid (wait, click and
-    open_result; fire_now with no selector takes the first trigger's
-    fire-now control) or, for goto, the console URL fragment to open;
-    timeout_s bounds waits and clicks (0 takes the default). A selector
-    may name {wid}, {main}, {fired_session}, {fired_ws}, {newest_trigger}
-    and {match_trigger}, read per step from the signed-in console.
-    {fired_session} is the session the story's fire_now step started, read
-    from the fire_now response's artefact_id (the dispatcher names the
-    session it created there; the newest session row is not authoritative,
-    because the agent may have run a newer unrelated session during setup);
-    {fired_ws} is the workspace that session lives in (the agent may keep
-    the run in a workspace of its own, so {fired_ws} is that workspace's
-    id, not {wid}). {newest_trigger} is the newest scheduled trigger
-    created after the story started, else the newest scheduled trigger.
-    {match_trigger} is the newest trigger whose slug or name holds the
-    story's trigger_match, the trigger the story fires.
+    kind names the action; text is the ask_primer prompt, or a substring a wait must find in its element's text; texts
+    is a set of labels a wait accepts; selector is a data-testid or, for goto, the console URL fragment to open;
+    timeout_s bounds waits and clicks (0 takes the default). A selector may name {wid}, {main}, {fired_session},
+    {fired_ws}, {newest_trigger} and {match_trigger}, read per step from the signed-in console. {fired_session} is the
+    session the story's fire_now step started, read from the fire_now response's artefact_id; the newest session row is
+    not authoritative, because the agent may have run a newer unrelated session during setup.
     """
 
     kind: Literal["ask_primer", "wait", "click", "fire_now", "open_result", "goto"]
@@ -118,15 +84,10 @@ class Story:
     trigger_match: str = ""
 
 
-# The console views the docs show: the console home, the four pillars (the
-# homepage and /docs/) plus one per guide where the guide needs its own
-# console surface. The scheduled and webhook guides share the triggers view;
-# the models and knowledge guides reuse the pillar shots. The models pillar
-# shot opens the Agent runtimes class of the providers overlay (the take's
-# runtime sits under that class; the default LLM class lists nothing for the
-# take's person, and the all-classes view is not used because it shows local
-# paths), and the people pillar shot expects a pending ask_user (a parked
-# question) to be meaningful.
+# The console views the docs show. The models pillar shot opens the Agent
+# runtimes class of the providers overlay (the all-classes view is not used
+# because it shows local paths), and the people pillar shot expects a pending
+# ask_user (a parked question) to be meaningful.
 def _shot(name: str, path: str, wait_for: str = ROOT_TESTID) -> Shot:
     return Shot(name=name, path=path, wait_for=wait_for, clip=None)
 
@@ -425,16 +386,10 @@ async def record(story: Story, server: str, out_dir: Path,
                  color_scheme: Literal["dark", "light"] = "dark") -> Path:
     """Drive the story in a recording context; returns the saved WebM path.
 
-    The story runs in the default workspace's main session (opened
-    before the first step). The ask goes to the primer agent there, and
-    the trigger it builds fires the story's run session; the fire_now
-    step reads the started session from the fire's own response, so the
-    story opens the run the fire started, not merely the newest session.
-    The context's color scheme defaults to dark, because the docs site
-    defaults to dark and a light clip would look wrong in it. A step that
-    fails still saves the take (the partial WebM lands at the same path)
-    and the error names the failing step, because a failed run is the
-    footage most worth inspecting.
+    The story runs in the default workspace's main session. The fire_now step reads the started session from the fire's
+    own response, so the story opens the run the fire started, not merely the newest session. The context's color scheme
+    defaults to dark, because the docs site defaults to dark. A step that fails still saves the take and the error names
+    the failing step, because a failed run is the footage most worth inspecting.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
