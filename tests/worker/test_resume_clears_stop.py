@@ -6,9 +6,9 @@ first poll of the turn that runs after the resume). A later explicit human actio
 Stop, so resuming a park clears ``interrupt_requested``.
 
 The clear sits at the single place the pool turns a resumable park into a resume, BEFORE a handler is
-selected, so it covers every kind of park (an approval or an answer on an agent session, a tool_wait
-batch, and the graph variants of both, which share the two handlers). The /interrupt route refuses a
-Stop on a parked session, so the flag can only be on the row through a race with the park itself.
+selected, so it covers an approval or an answer on an agent or a graph session. The /interrupt route refuses
+such a Stop, so the flag can only be on the row through a race with the park itself. A round of tool jobs is
+the exception: a Stop is taken there, the flag stays, and the round is ended instead of resumed.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import primer.toolset.misc  # noqa: F401  (registers the ask_user resume hook)
 from primer.int.claim import ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
 from primer.model.workspace_session import WorkspaceSession
+from primer.worker import tool_wait_resume_coordinator
 from tests.conftest import _FakeStorageProvider
 from tests.worker.test_engine_session_resume import (
     _async_return,
@@ -66,22 +67,10 @@ async def test_an_approved_or_answered_park_resumes_without_the_old_stop(monkeyp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "handler, blob",
-    [
-        pytest.param("_resume_engine_session", None, id="approval-or-answer-agent-and-graph"),
-        pytest.param(
-            "_resume_engine_tool_wait",
-            {"kind": "tool_wait", "outstanding_task_ids": ["t1"], "event_key": "tool_wait:t1"},
-            id="tool-wait-agent-and-graph",
-        ),
-    ],
-)
-async def test_the_flag_is_cleared_before_any_resume_handler_runs(monkeypatch, handler, blob):
-    sid = f"sess-resume-{handler}"
+async def test_the_flag_is_cleared_before_the_resume_handler_runs(monkeypatch):
+    sid = "sess-resume-handler"
     pool, engine, sessions = await _parked_with_a_stop(
         sid, tool_name="ask_user", tool_call_id="tc", resume_event_payload={"response": "x"},
-        parked_state_blob=blob,
     )
     seen: dict = {}
 
@@ -89,8 +78,28 @@ async def test_the_flag_is_cleared_before_any_resume_handler_runs(monkeypatch, h
         seen["flag_when_the_handler_ran"] = (await sessions.get(sid)).interrupt_requested
         return ReleaseOutcome(success=True, drop_lease=False)
 
-    monkeypatch.setattr(pool, handler, handler_stub)
+    monkeypatch.setattr(pool, "_resume_engine_session", handler_stub)
 
     await pool._run_engine_session(await _claim_session(engine, sid))
 
     assert seen == {"flag_when_the_handler_ran": False}
+
+
+@pytest.mark.asyncio
+async def test_a_stop_of_a_round_of_jobs_is_kept_and_ends_the_round(monkeypatch):
+    sid = "sess-resume-round"
+    pool, engine, sessions = await _parked_with_a_stop(
+        sid, tool_name="ask_user", tool_call_id="tc", resume_event_payload={"response": "x"},
+        parked_state_blob={"kind": "tool_wait", "outstanding_task_ids": ["t1"], "event_key": "tool_wait:t1"},
+    )
+    seen: dict = {}
+
+    async def stop_round(_pool, _deps, session_row):
+        seen["flag_when_the_round_was_ended"] = (await sessions.get(sid)).interrupt_requested
+        return ReleaseOutcome(success=True, drop_lease=False)
+
+    monkeypatch.setattr(tool_wait_resume_coordinator, "stop_round", stop_round)
+
+    await pool._run_engine_session(await _claim_session(engine, sid))
+
+    assert seen == {"flag_when_the_round_was_ended": True}

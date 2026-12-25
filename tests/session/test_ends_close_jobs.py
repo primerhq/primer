@@ -54,7 +54,8 @@ ENDED_JOBS = [(ToolCallTaskState.FAILED, _STOPPED_REFUSAL), (ToolCallTaskState.D
 @pytest.mark.asyncio
 async def test_a_turn_that_ends_the_session_ends_its_open_jobs_and_drops_their_leases():
     sp, session, jobs = await _world()
-    engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=jobs)})
+    adapter = ToolCallClaimAdapter(task_storage=jobs, session_storage=sp.get_storage(WorkspaceSession))
+    engine = InMemoryClaimEngine(adapters={ClaimKind.TOOL_CALL: adapter})
     await engine.upsert(ClaimKind.TOOL_CALL, _job(1).id)
     deps = SimpleNamespace(storage_provider=sp, event_bus=None, claim_engine=engine)
 
