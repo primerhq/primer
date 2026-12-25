@@ -298,15 +298,16 @@ class LocalPtySession:
             if proc.returncode is None:
                 # SIGHUP is what an interactive shell honours. killpg ONLY once the child leads its own group (pgid ==
                 # pid): before its setsid it still shares OUR group, and killpg would signal this whole process.
+                # os.kill, not proc.send_signal: that one collects a shell that just ended, and asyncio reports 255.
                 try:
                     pgid = os.getpgid(proc.pid)
                     if pgid == proc.pid:
                         os.killpg(pgid, signal.SIGHUP)
                     else:
-                        proc.send_signal(signal.SIGHUP)
+                        os.kill(proc.pid, signal.SIGHUP)
                 except (ProcessLookupError, PermissionError, OSError):
                     try:
-                        proc.send_signal(signal.SIGHUP)
+                        os.kill(proc.pid, signal.SIGHUP)
                     except ProcessLookupError:
                         pass
                 try:

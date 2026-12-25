@@ -228,15 +228,16 @@ class PtySession:
         # killpg(getpgid(child)) would SIGHUP this whole process (it killed
         # pytest-xdist workers intermittently when terminate() raced the
         # child's setsid).
+        # os.kill, not proc.send_signal: that one collects a shell that just ended, and asyncio reports 255.
         try:
             pgid = os.getpgid(self.proc.pid)
             if pgid == self.proc.pid:
                 os.killpg(pgid, signal.SIGHUP)
             else:
-                self.proc.send_signal(signal.SIGHUP)
+                os.kill(self.proc.pid, signal.SIGHUP)
         except (ProcessLookupError, PermissionError, OSError):
             try:
-                self.proc.send_signal(signal.SIGHUP)
+                os.kill(self.proc.pid, signal.SIGHUP)
             except ProcessLookupError:
                 pass
 

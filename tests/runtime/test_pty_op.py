@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -24,7 +26,8 @@ pytestmark = pytest.mark.skipif(
     reason="PTY ops require a POSIX/Linux pseudo-terminal",
 )
 
-from primer_runtime.pty_op import PtyRegistry, start_pty
+from primer.workspace.local.pty_host import LocalPtySession
+from primer_runtime.pty_op import PtyRegistry, PtySession, start_pty
 
 
 async def _wait_for(pred, timeout: float = 5.0) -> None:
@@ -322,3 +325,24 @@ async def test_pty_cancel_all_terminates(tmp_path: Path) -> None:
     # cancel_all() (WS-close path) terminates the session task.
     registry.cancel_all()
     await _wait_for(lambda: registry.get(3) is None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session", ["machine", "local"])
+async def test_a_shell_that_already_ended_keeps_its_exit_status(session: str, tmp_path: Path, monkeypatch) -> None:
+    """Closing a terminal whose shell has ended, before asyncio noticed, does not lose the status."""
+    proc = await asyncio.create_subprocess_exec("sleep", "60", start_new_session=True)
+    os.kill(proc.pid, signal.SIGKILL)
+    os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)  # it has ended, and nobody has collected it
+
+    def no_group(pid: int) -> int:  # what macOS answers for a process that has ended
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "getpgid", no_group)
+    if session == "machine":
+        PtySession(1, -1, proc).terminate()
+    else:
+        local = LocalPtySession(root=tmp_path)
+        local._proc = proc
+        await local.close()
+    assert await proc.wait() == -signal.SIGKILL
