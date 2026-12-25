@@ -928,10 +928,14 @@ function applyDurableRecord(
   commitDurable(handle, [rec]);
 }
 
-// Whether the session's polled/pushed row says the turn is done.
+// Whether the session's polled/pushed row says the turn is done. An idle row
+// whose phase is "executing" is not: its tool calls run as jobs.
 function rowSaysIdle(handle: SessionStoreHandle): boolean {
   const s = handle.store.getState();
-  return s.turnStatus === "idle" || s.sessionStatus === "ended";
+  return (
+    (s.turnStatus === "idle" && s.agentPhase !== "executing") ||
+    s.sessionStatus === "ended"
+  );
 }
 
 // The fields of a session row the live indicator reads. Loose on purpose:
@@ -956,12 +960,17 @@ export function syncSessionRow(
   const turnStatus = row.turn_status ?? null;
   const sessionStatus = row.status ?? null;
   const turnNo = typeof row.turn_no === "number" ? row.turn_no : state.turnNo;
+  // A session waiting on tool calls that run as jobs holds no turn: its
+  // "executing" phase is still live.
+  const jobsRunning = turnStatus === "idle" && row.agent_phase === "executing";
   const activeFromRow =
     sessionStatus !== "ended" &&
     (turnStatus === "running" ||
       turnStatus === "claimable" ||
-      turnStatus === "arming");
-  const idleFromRow = sessionStatus === "ended" || turnStatus === "idle";
+      turnStatus === "arming" ||
+      jobsRunning);
+  const idleFromRow =
+    sessionStatus === "ended" || (turnStatus === "idle" && !jobsRunning);
 
   const patch: Partial<SessionStoreState> = {};
   if (idleFromRow) {

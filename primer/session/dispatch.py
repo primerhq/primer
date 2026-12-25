@@ -1172,8 +1172,9 @@ async def run_one_session_turn(
             yield_kind="tool_wait",
             event_key=tool_wait.event_key,
         ))
-        if _agent_phase != "waiting":
-            _agent_phase = "waiting"
+        # The round's jobs run now, until one of them waits for an answer (the park's release then says so).
+        if _agent_phase != "executing":
+            _agent_phase = "executing"
             await _write_agent_phase(
                 session_storage, session_id, session.turn_no, _agent_phase,
             )
