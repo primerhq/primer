@@ -1,35 +1,15 @@
-"""Shared single-turn agent loop.
+"""Shared single-turn agent loop: the inner LLM and tool-dispatch loop of both the agent executor (chat / workspace) and
+the graph executor (per node).
 
-Extracts the inner LLM + tool-dispatch loop from
-:class:`_BaseAgentExecutor` so both the agent executor (chat /
-workspace) and the graph executor (per-node invocation) share the
-same logic. Keeps the project's agent-loop semantics consistent
-no matter which entry point invoked the agent.
+Each ``llm.stream`` call gets the prompt, ``response_format``, the manager's tool catalogue and the profile's config;
+toolsets the manager left out of the turn are named in a notice on the system message of the SENT prompt only, never
+persisted. Every event is yielded live. Tool calls are dispatched through the manager, answered as
+``_ExecutorToolResult`` events and appended for the next call; the loop ends on a non-tool stop or a stream with nothing
+convertible. Messages go into the caller's ``messages_out``.
 
-Behaviour:
-
-* Calls ``llm.stream(...)`` with the supplied prompt, ``response_format``,
-  the tool catalogue from the supplied :class:`ToolExecutionManager`, and
-  the resolved profile's config (reasoning, extended) translated for the
-  adapter's wire.
-  Toolsets the manager left out of the turn (an MCP toolset that could not
-  list its tools) are named, with the reason, in a notice added to the system
-  message of the prompt that is SENT; the notice is never kept or persisted.
-* Yields every event live (no buffering at this layer).
-* When the assistant emits :class:`ToolCallPart`s, dispatches each via
-  the manager, synthesises an :class:`ExtendedEvent(_ExecutorToolResult)`
-  for taps, and re-arms the LLM call with the tool-result messages
-  appended.
-* Loops until the assistant produces a non-tool stop OR the LLM stream
-  yields no convertible events (empty / error stream).
-* Writes the assistant + tool-result messages into the caller-provided
-  ``messages_out`` list (mutated in place).
-* A call that asks to park (``YieldToWorker``) leaves in the middle of its
-  round: the client actions and results of the calls that finished before it
-  are yielded first (as a finished batch yields them), the park exception
-  carries those results and the calls after it (``completed_results``,
-  ``remaining_calls``), and the round is NOT appended to ``messages_out``:
-  the resume answers every call of it (``primer.agent.parked_round``).
+A call that asks to park (``YieldToWorker``) leaves mid-round: the finished calls' client actions and results are
+yielded first, the park carries them and the calls after it, and the round is NOT appended to ``messages_out``; the
+resume answers every call of it (``primer.agent.parked_round``).
 """
 
 from __future__ import annotations
@@ -95,34 +75,27 @@ logger = logging.getLogger(__name__)
 _STOPPED_REFUSAL = "not run: stopped by user"
 # ... and when the round it asked for is the one that hit ``max_tool_turns``.
 _TOOL_CAP_REFUSAL = "not executed: tool-turn cap reached"
-# ... and when a Stop landed while the call was RUNNING and it has no result to report: it asked to park, or it was
-# cancelled (or abandoned) by the Stop (slice B1). It started and never reported a result, so it cannot say "not
-# run". One wording for all three. (The calls that finished before it keep their real results.)
+# ... and when a Stop landed while the call was RUNNING and it has no result to report: it asked to park, or the Stop
+# cancelled or abandoned it. It started and never reported a result, so it cannot say "not run". One wording for all
+# three. (The calls that finished before it keep their real results.)
 _PARK_STOPPED_REFUSAL = "interrupted: stopped by user (the call may have run, and its result was not recorded)"
-# ... and when the call's streamed argument JSON was truncated or malformed: the adapter's ``{}``
-# fallback is the model's cut-off arguments, not empty arguments, so the tool is answered instead
-# of run on them (finding 2.5). The model is told what happened so it resends a complete call.
+# ... and when the call's streamed argument JSON was truncated or malformed: the adapter's ``{}`` is the model's cut-off
+# arguments, not empty ones, so the tool is answered, not run on them, and the model resends a complete call.
 _INVALID_ARGS_REFUSAL = (
     "not run: your tool call's arguments were truncated or malformed and could "
     "not be parsed as a JSON object. Send the complete arguments and retry the call."
 )
-# The note the model gets on the round at ``max_tool_turns - 1`` - the last round whose tool
-# calls are executed (the cap round's calls are answered, not run): told the turn ends after the
-# next round, it commits to an answer instead of being cut off mid-search. Neutral wording by
-# design - it must read as a turn mechanic to any model, whatever the task.
+# The note on the round at ``max_tool_turns - 1``, the last whose calls run: it commits the model to an answer instead
+# of being cut off. Neutral wording by design: a turn mechanic, whatever the task.
 TOOL_TURN_TAIL_NOTE = (
     "This is the last round on which your tool calls will be executed: tool calls requested after this round "
     "will not be executed, and the turn will end. Commit to your final answer with the evidence you have "
     "gathered so far, or make one last tool call now so you can answer on the next round."
 )
-# The turn-continuation notice: sent on the outgoing prompt of the model call that FOLLOWS a round
-# in which the model ended the turn with a final message (no tool calls) on an autonomous turn whose
-# Agent.turn_continuation_steps budget has a step left. It asks the model for the task's completion
-# condition and the in-conversation evidence that it is met, before the turn may stand ended. Neutral
-# wording by design, in the same class as TOOL_TURN_TAIL_NOTE: it names no tests, builds, verifiers
-# or files, and it asks for evidence IN THIS CONVERSATION - so the model re-runs its own commands and
-# re-reads its own outputs (the tools it already has) instead of hunting for external grading
-# material.
+# The turn-continuation notice, sent on the model call that FOLLOWS a final message (no tool calls) of an autonomous
+# turn with a ``turn_continuation_steps`` step left: it asks for the task's completion condition and in-conversation
+# evidence that it is met. Neutral by design (it names no tests, builds or files), so the model re-runs its own commands
+# instead of hunting for external grading material.
 TURN_CONTINUATION_NOTICE = (
     "Your last message would end the turn. Before it can stand, answer: what completion condition does "
     "the task you were given require? What evidence in this conversation establishes that the condition "
@@ -133,17 +106,11 @@ TURN_CONTINUATION_NOTICE = (
 
 
 def _arguments_invalid(call: ToolCallPart, buffered: Sequence[StreamEvent]) -> bool:
-    """Whether the raw argument fragments of ``call`` fail to parse as the JSON object the
-    adapter settled on (``{}``).
+    """Whether the raw argument fragments of ``call`` fail to parse as the JSON object the adapter settled on (``{}``).
 
-    A call with no fragments at all is trusted: empty arguments legitimately stream no
-    fragments, and the adapter parses ``{}`` for them. A BLANK joined stream is valid in
-    the same way (review 2026-11-23, 2.5 round 1): Anthropic's documented stream shape
-    for a no-argument tool call is a single ``partial_json: ""`` fragment, and the
-    adapters settle it on ``{}`` the same way (``raw or "{}"``, see
-    :func:`primer.llm._openai_common.parse_tool_arguments`). The double-decode mirrors
-    that helper so the loop agrees with what the adapter accepted (a string holding a
-    JSON object decodes once more).
+    No fragments, or a blank joined stream (Anthropic sends one empty ``partial_json`` fragment for a no-argument call),
+    is trusted. The double-decode mirrors :func:`primer.llm._openai_common.parse_tool_arguments`, so the loop agrees
+    with what the adapter accepted.
     """
     fragments = [
         ev.arguments_delta
@@ -168,19 +135,13 @@ def _answer_undispatched(
     *,
     results: Mapping[str, ToolResultPart] | None = None,
 ) -> Iterator[ExtendedEvent]:
-    """Answer every call of a round the loop is NOT going to run with a synthetic ERROR result.
+    """Answer every call of a round the loop is NOT going to run with a synthetic ERROR result (``results`` for the
+    calls with an answer of their own, else ``text``).
 
-    ``results`` gives the answer for the calls that have one of their own (a notifying call that already ran keeps
-    its real result; a call that was running when a Stop ended its park says so); every other call gets ``text``.
-
-    A tool call that no result answers leaves the persisted history invalid for the provider (Anthropic
-    400s every later request, OpenAI Chat Completions rejects an assistant ``tool_calls`` no tool message
-    follows), so a turn that ends without dispatching a round must still answer it. This does BOTH halves
-    so a caller cannot do one and forget the other: it appends the one ``tool`` message to ``messages_out``
-    (the model's history; first, before any event is yielded, so closing the generator early cannot leave
-    the history unpaired) and yields an ``_ExecutorToolResult`` event per call (the durable log). Callers
-    iterate it and yield what it yields: ``for ev in _answer_undispatched(...): yield ev``. An error
-    result, rather than dropping the call, keeps the model told that it asked and was refused.
+    An unanswered tool call leaves the history invalid for the provider (Anthropic 400s every later request, OpenAI
+    rejects it), so this appends the ``tool`` message to ``messages_out`` FIRST, before any event, so closing the
+    generator early cannot unpair it, and yields an ``_ExecutorToolResult`` per call (the durable log). Callers must
+    yield what it yields.
     """
     own = results or {}
     parts = [own.get(call.id) or ToolResultPart(id=call.id, output=text, error=True) for call in tool_calls]
@@ -200,15 +161,11 @@ def _answer_a_stopped_park(
 ) -> Iterator[ExtendedEvent]:
     """Answer the round whose dispatch ended in a park that a Stop has since made pointless.
 
-    The client actions the batch already delivered go out first (tool_call -> client_action -> tool_result, as in the
-    normal path). For a ``tool_wait`` batch the notifying calls already RAN and keep their real results, and the
-    claimable ones never started. For an in-process park the dispatch stamped the exception with the position of the
-    call that asked to wait and the results of the calls that had finished before it
-    (:func:`_dispatch_tool_calls`): those keep their REAL results, the call that asked to wait is answered "may have
-    run" (it was running and may have had effects it never reported), and the calls after it never started. The
-    position, not ``park.tool_call_id``, finds the yielding call: for a nested yield (invoke_agent, invoke_graph) that
-    id is the INNER call's raw provider id, which restarts every stream and can equal an earlier outer id. With no
-    stamp every call is answered "may have run": never "not run" for a call that might have run.
+    Delivered client actions go out first. A ``tool_wait`` batch keeps its notifying calls' real results. An in-process
+    park keeps the results of the finished calls (stamped by :func:`_dispatch_tool_calls`), answers the waiting one "may
+    have run" and the later ones as never started. The waiting one is found by position, not ``park.tool_call_id``,
+    which for a nested yield is the inner call's raw id and can equal an outer one. With no stamp every call is "may
+    have run": never "not run" for one that might have.
     """
     for action in client_actions:
         yield ExtendedEvent(extended=action)
@@ -229,15 +186,11 @@ def _answer_a_stopped_park(
 def _report_finished_before_park(
     park: YieldToWorker, client_actions: "list[_ClientAction]",
 ) -> Iterator[ExtendedEvent]:
-    """The events of the calls a round finished before the call that asked to park (ticket 01a15327).
+    """The events of the calls a round finished before the call that asked to park: their client actions first, then one
+    ``tool_result`` each, as a finished batch reports them.
 
-    The batch reports its calls only once it has run them all, so a park in the middle of a round used to drop what had
-    finished: a delivered notifying call's client action never went out and no result of an earlier call was ever
-    recorded. They are reported as the park leaves, as a finished batch reports them: the client actions first, then one
-    ``tool_result`` per finished call (``park.completed_results``, stamped by :func:`_dispatch_tool_calls`), in the
-    round's order. Nothing is appended to ``messages_out``: the round is not answered yet, the park carries the finished
-    results and the calls after the one that parked (``primer.agent.parked_round``), and the resume answers the whole
-    round in one ``tool`` message.
+    The batch otherwise reports only once it has run everything, so a mid-round park would lose them. Nothing goes into
+    ``messages_out``: the park carries the round and the resume answers it in one ``tool`` message.
     """
     for action in client_actions:
         yield ExtendedEvent(extended=action)
@@ -250,17 +203,9 @@ def _report_finished_before_park(
 class PromptGuard(Protocol):
     """The seam through which a caller may reduce the prompt before each model call.
 
-    ``run_agent_turn`` calls :meth:`before_call` with the accumulated prompt and
-    the tool catalogue immediately before EVERY ``llm.stream`` call (the first
-    one included) and sends what it returns; it calls :meth:`after_call` with the
-    call's ``Usage`` (``None`` when the provider reported none) once the call has
-    finished. The guard sees and returns only the OUTGOING prompt: ``messages_out``
-    (what the caller persists and what a park stamps onto its exception) is never
-    touched, so a reduction is ephemeral and the durable record stays raw.
-
-    The loop owns no policy: a guard that reduces nothing is the default (no guard
-    at all), and later slices supply the implementation. Keep this surface small;
-    it is the one place the loop knows a guard exists.
+    :meth:`before_call` gets the accumulated prompt and tool catalogue before EVERY ``llm.stream`` and its result is
+    sent; :meth:`after_call` gets the call's ``Usage`` (or ``None``). Only the OUTGOING prompt changes: ``messages_out``
+    is never touched, so a reduction is ephemeral and the record stays raw. The loop owns no policy.
     """
 
     async def before_call(
@@ -273,14 +218,9 @@ class PromptGuard(Protocol):
 class SteerSource(Protocol):
     """The seam through which a caller hands the turn loop queued messages.
 
-    ``run_agent_turn`` calls :meth:`take` at the top of every round (the first
-    one included), after the Stop and wall-clock checks and before the prompt
-    is hydrated and guarded, and appends what it returns to the prompt and to
-    ``messages_out``. A caller that binds no source (``take_steers=None``)
-    never calls it, and the loop's behaviour is byte-identical to a loop with
-    no such seam. :meth:`settle` is the caller's own hook (the source's rows
-    leave the queue once the turn persists its messages); the loop does not
-    call it.
+    :meth:`take` is called at the top of every round, after the Stop and wall-clock checks and before hydration and the
+    guard, and what it returns is appended to the prompt and ``messages_out``. :meth:`settle` is the caller's own hook,
+    not called by the loop.
     """
 
     async def take(self) -> list[Message]: ...
@@ -300,13 +240,9 @@ _ANCHOR_PARTIAL = re.compile(r"^\s*\[?\#?\d*\]?\s*$")
 class _AnchorStreamStripper:
     """Strip an echoed leading or trailing anchor from the streamed text of a soft-compaction turn.
 
-    Per text part: while the whole text so far could still grow into a
-    leading anchor it is held back, then one leading strip is applied (the
-    same two strips :func:`primer.agent.context_edits.strip_anchor` applies
-    to the stored message); the trailing decision holds the last few
-    characters (an anchor in the making, at most :data:`_ANCHOR_SPAN_MAX`)
-    until the part is done, then applies one trailing strip. An anchor in
-    the middle of a reply is left alone.
+    Per text part, the text is held while it could still grow into a leading anchor, then one strip is applied; the last
+    :data:`_ANCHOR_SPAN_MAX` characters are held until the part is done, then one trailing strip. It matches
+    :func:`primer.agent.context_edits.strip_anchor`; an anchor mid-reply stays.
     """
 
     def __init__(self) -> None:
@@ -357,18 +293,13 @@ def _observe_llm_call(
     usage: "Usage | None",
     status: str,
 ) -> float:
-    """Record one model call against the per-profile instruments.
+    """Record one model call against the per-profile instruments; returns the elapsed seconds.
 
-    This loop is the ONE model-call seam every executor shares (the base
-    agent executor, the graph agent node and the subagent runner all call
-    run_agent_turn), so instrumenting here counts every call exactly once.
-    Returns the elapsed seconds so the caller can reuse them.
+    This is the ONE model-call seam every executor shares, so each call is counted once.
     """
     elapsed = time.monotonic() - t0
-    # llm_model.provider_id is None for an aggregated profile (01a067c4);
-    # prometheus_client tolerates None (coerces to the literal string
-    # "None") but that defeats the label's purpose, so fall back to the
-    # profile id, same as the trace-row display consumers.
+    # ``llm_model.provider_id`` is None for an aggregated profile; prometheus_client would label it the literal "None",
+    # so fall back to the profile id, as the trace-row display consumers do.
     _metrics.llm_calls_total.labels(
         llm_model.provider_id or llm_model.profile_id, llm_model.profile_id, status,
     ).inc()
@@ -390,14 +321,11 @@ def _observe_prompt_estimate(
     prompt: list[Message],
     tools: list["Tool"],
 ) -> int | None:
-    """Compare the provider's count of the prompt it was sent with our heuristic estimate of it.
+    """Record ``usage.input_tokens / estimate`` on ``llm_prompt_estimate_ratio`` and return the estimate; a call with no
+    usage gives ``None``, records nothing (not a zero) and does not walk the prompt.
 
-    Returns the estimate and records ``usage.input_tokens / estimate`` on ``llm_prompt_estimate_ratio`` for a
-    call that came back with usage; returns ``None`` and records NOTHING (not a zero) for one that did not,
-    and does not even pass over the prompt then. The estimate is the figure the compaction trigger computes
-    (the same per-part heuristic over the system prompt, the history and the tool schemas), taken from the
-    prompt as SENT: after a guard reduced it, hydrated, whatever the provider actually received. Provider
-    usage is free, so this costs one local pass over the prompt and no counting; it changes no decision.
+    The estimate is the compaction trigger's heuristic over the prompt as SENT (after the guard), one local pass that
+    changes no decision.
     """
     if usage is None or not usage.input_tokens:
         return None
@@ -472,267 +400,73 @@ async def run_agent_turn(
     autonomous: bool = False,
     continuations_out: "list[int] | None" = None,
 ) -> AsyncIterator[StreamEvent]:
-    """Run one full agent turn with tool dispatch; stream events live.
+    """Run one full agent turn with tool dispatch, streaming events live.
 
-    Parameters
-    ----------
-    agent
-        The agent definition (used for ``temperature``).
-    llm, llm_model
-        LLM client + model resolved by the caller. Every call of the turn
-        sends ``llm_model.config`` (the profile's reasoning level and
-        ``extended`` knobs) translated for ``llm``'s wire and model, as
-        ``stream(extended=...)``; a provider that refuses those settings at
-        stream open gets the call once more without them
-        (:func:`primer.llm._reasoning.profile_stream`). A missing or empty
-        config sends no ``extended`` at all.
-    tool_manager
-        Source of the tool catalogue + dispatch surface. Pass an
-        empty :class:`ToolExecutionManager` if the agent should run
-        without tools. Its ``unavailable_toolsets()`` (when it has the
-        method) is read before every model call: the toolsets it names
-        are told to the model in the system message of the outgoing prompt
-        only, never in ``prompt`` or ``messages_out``.
-    prompt
-        The full prompt at turn start: typically
-        ``[system?, *history, *new_user_messages]``.
-    response_format
-        Optional JSON Schema (or Pydantic class) forwarded to
-        ``llm.stream``.
-    principal
-        Forwarded to every :meth:`ToolExecutionManager.execute` call
-        for OAuth-aware MCP toolsets.
-    messages_out
-        Optional caller-provided list. The helper appends every
-        message produced during the turn (assistant message + tool-
-        result messages) to it, in order.
-    artifact_storage
-        When given, every part with an ``artifact_id`` (image/document
-        attachments, MCP tool-result media) is resolved to inline
-        ``data`` immediately before each ``llm.stream`` call -- an
-        adapter only ever reads ``data``/``url``/``file_id``, never
-        ``artifact_id``. Re-run every tool round so media a tool
-        produces mid-turn is hydrated too, not just the turn's
-        starting prompt. ``None`` (the default) is a no-op: callers
-        that never resolve a store keep today's behaviour exactly.
-    turn_no
-        The enclosing session turn's own turn number (01a0518b), read
-        by the tool-dispatch seam to scope any ``ToolCallTask`` rows it
-        creates when ``tool_calls_as_claims`` is enabled -- see
-        ``_dispatch_tool_calls``. A NESTED subagent call
-        (``system__invoke_agent``) threads the SAME value through
-        unchanged rather than minting its own: it belongs to the outer
-        turn, not a fresh one, and scoping it differently would orphan
-        its own tool-call scoped ids from the record they need to pair
-        against. ``None`` (the default) is a no-op for callers that
-        haven't opted into the feature.
-    tool_calls_as_claims_enabled
-        Whether the tool-dispatch seam should mint independently-claimable
-        ``ToolCallTask`` rows for this turn's batch instead of dispatching
-        in-process (01a0518b). TOP-LEVEL ONLY, deliberately: unlike
-        ``turn_no`` (pure bookkeeping, ambiguity-free to inherit), this
-        flag ARMS machinery -- specifically a ``tool_wait`` park, which is
-        SESSION-anchored (``parked_state``, the re-arm event, the resume
-        coordinator all key off a session row). A nested subagent turn
-        (``system__invoke_agent``) has no session row of its own to park
-        on, so it is NEVER passed this flag -- ``run_subagent`` /
-        ``resume_subagent`` don't even accept it as a parameter, the same
-        deliberate scope-cut class as ``artifact_storage``'s own cut for
-        that exact surface. A nested batch always dispatches in-process,
-        regardless of the enclosing turn's own setting. ``False`` (the
-        default) is today's in-process behaviour, unchanged.
-    resolve_scoped_call
-        Maps a call's RAW provider id (``ToolCallPart.id``, e.g.
-        ``"call_0"`` -- the only id the dispatch layer has ever had) to
-        ``(scoped_call_id, record_seq)`` -- the ``node:tool:turn_no:seq``
-        id the durable ``TOOL_CALL`` record actually carries, and that
-        record's own ``messages.jsonl`` seq (01a0518b). The tool-dispatch
-        seam cannot construct a ``ToolCallTask`` (or park state
-        referencing one) without it: the scoped id does not otherwise
-        reach this layer at all (see the 01a0518b ground-truth remap),
-        and it must be the SAME string the transcript's own TOOL_CALL
-        record carries or the two are never joinable. A successful
-        return is also the proof this call's record is durable
-        (flushed, not just appended) -- see ``dispatch.py``'s
-        ``except ToolWaitPark`` branch and the CoalesceState
-        ``tool_call_record_seq`` map it reads from; a caller must never
-        raise ``ToolWaitPark`` for a call this failed to resolve.
-        A NON-``None`` resolver is required for the notifying/claimable
-        split to ever fire, even when ``tool_calls_as_claims_enabled``
-        is True -- see ``_dispatch_tool_calls``'s own gate; ``None``
-        (the default) falls through to today's in-process behaviour
-        unchanged. Nested subagent calls never receive one, matching
-        the flag's own scope-cut. A PURE lookup -- no ordering
-        side-effect belongs inside it (see ``await_dispatch_barrier``
-        below for where a surface's own ordering concern goes instead).
-    await_dispatch_barrier
-        Optional, additive (01a0518b, graph-surface boundary): awaited
-        ONCE per batch, before any call of the batch is resolved or run:
-        at the top of ``_dispatch_as_claims`` on the claims path, and
-        before the in-process loop otherwise (ticket 01a11cca: a tool that
-        delegates writes the records of its run to the log straight away,
-        so the batch's own TOOL_CALL rows have to be in the log first, or
-        the run's records precede the call that started them and no
-        reader can nest them). The chat/workspace surface is a single
-        pull-chain (no concurrent producer -- events are consumed the
-        instant they're yielded), so ``resolve_scoped_call`` alone is
-        always safe there and this stays ``None``. The graph surface's
-        live fan-out is NOT a pull-chain: concurrent sibling node tasks
-        share one queue, so a node's own tool-dispatch code can race
-        ahead of the drainer that populates the very state
-        ``resolve_scoped_call`` reads. A graph node binds this to
-        ``primer.graph._node_refs.await_tool_dispatch_barrier`` (already
-        built for this purpose) so every event IT queued before dispatch
-        ran is guaranteed drained first. Once per BATCH, not once per
-        call: the whole batch was queued before dispatch runs, so one
-        barrier covers every call in it, and it is a pure ordering
-        concern -- not a durability proof, unlike ``resolve_scoped_call``
-        -- so it must never be folded into that callable's own contract.
+    Parameters:
 
-    tools
-        The tool catalogue to offer the model, already fetched by the caller.
-        ``None`` (the default) fetches it from ``tool_manager.list_tools`` at the
-        top of the turn, exactly as before, inside the ``interrupt`` scope: a Stop
-        during that listing ends the turn like any other. A caller that needs the
-        catalogue itself (to size the prompt before the turn starts) fetches it
-        once and passes it here so the loop does not fetch it a second time.
-    budget
-        Optional :class:`PromptGuard`; see its docstring. ``None`` (the default)
-        sends every prompt exactly as the loop built it.
-    take_steers
-        Optional callable returning the messages to deliver now (empty when
-        there are none); see :class:`SteerSource`. The loop takes them at the
-        top of every round, after the Stop and wall-clock checks and before
-        the prompt is hydrated and guarded, and appends them to ``prompt`` and
-        ``messages_out``. ``None`` (the default) keeps today's behaviour
-        exactly; the callable is never called and no path changes. Only the
-        top-level workspace session turn passes one; nested subagent runs
-        never do.
-    initial_tool_round
-        Tool rounds this turn has already spent in earlier attempts (default 0).
-        A replay after a context overflow starts with the rounds the rejected attempt
-        completed already in its history, and passes how many, so
-        ``agent.max_tool_turns`` bounds the TURN and not each attempt.
-    interrupt
-        Optional Stop signal (the session dispatch sets it). The loop races it
-        against every wait for the model's next event, so a model that has not
-        produced its first token is stoppable too (see
-        :func:`primer.agent.interrupt.interruptible`), and against the listing of
-        the tools when the loop makes it itself (``tools`` not given). When it
-        fires the turn ends CLEANLY (no exception), after the provider stream is
-        closed.
-        A call that is already RUNNING is stopped too (slice B1): it runs as its
-        own task (:func:`primer.agent.stoppable_call.run_stoppable`) and an
-        interruptible call is cancelled (its cleanup, an exec's process-group
-        kill, runs before the answer), while one the tool declares not
-        interruptible (a file write) is waited for, a few seconds, and keeps its
-        real result. A call that finishes first, or in the same wake-up as the
-        Stop, always keeps its real result; one with none to give is answered
-        ``interrupted: stopped by user ...`` (yielded and appended, so the log
-        stays paired), and the turn ends before the next model call.
-        The calls of the same batch that have not STARTED do not run: the batch
-        is run one call after another, and once the Stop is set each remaining
-        call is answered with a synthetic ``not run: stopped by user`` error
-        result in place of its real one. A Stop that has landed BEFORE a round's
-        batch starts runs none of it, answered the same way (appended to
-        ``messages_out`` and yielded), so the history stays valid for the next
-        request. Only the call that is RUNNING when the Stop lands can ask to
-        park (a timer yield, an approval or answer gate, or a ``tool_wait``
-        park). A park that waits on no human decision is ended as a Stop: the
-        loop catches the park exception while the event is set, answers the
-        round (the calls that finished before the one that asked to wait keep
-        their real results, which the dispatch stamps on the exception as it
-        leaves; the call that asked to wait, found by its position in the batch
-        and not by its id, says ``interrupted: stopped by user ...``; the later
-        ones ``not run: stopped by user``; a ``tool_wait`` batch keeps its
-        notifying calls' real results), appends to ``interrupted_out``, hands
-        the park to ``stopped_park_out`` and returns. A park that asks a PERSON (see
-        :data:`primer.model.yield_.YIELD_KIND_PREFIXES`) still parks and the
-        Stop is dropped: what they answer later wins. Whenever the park goes
-        ahead (no Stop, or a park that asks a person), what the round finished
-        before the call that asked to wait is yielded first, as a finished
-        batch would yield it, and the park leaves with the round stamped on it
-        for its resume (``primer.agent.parked_round``). Calls later in the batch
-        are refused once the Stop is set, so they can neither park nor deliver
-        a client action. A Cancel
-        sets the same event and is treated the same way (the dispatch then ends
-        the session instead of resting it). ``None`` (the default) changes
-        nothing.
-    interrupted_out
-        Optional caller-provided list; ``True`` is appended when the turn ended
-        because ``interrupt`` fired (the same output-parameter shape as
-        ``messages_out``). ``messages_out`` then holds only COMPLETED rounds: the
-        interrupted round's partial assistant text is never appended, so it never
-        reaches the model's history.
-    stopped_park_out
-        Optional caller-provided list; the park exception is appended when a Stop
-        ended a park (see ``interrupt``). The dispatch needs it: what the park's
-        tool had already created (an external tool's pending call row) is cleaned
-        up by the cancelled exit, which only the dispatch can reach.
-    stopped_calls_out
-        Optional caller-provided list; each tool call the Stop CANCELLED or
-        ABANDONED (it had no result to give, so it was answered ``interrupted``)
-        is appended. Like ``stopped_park_out`` the dispatch needs it: a call
-        cancelled after its tool wrote something before it could yield (an
-        external tool's pending call row) never reaches the yield, so the
-        park-keyed cleanup alone would miss it.
-    capped_out
-        Optional caller-provided list; ``True`` is appended when the turn ended
-        because the model asked for another tool round at ``agent.max_tool_turns``
-        (the round that REACHES the cap is answered with ``not executed``
-        results, not run). The model's last event was still ``Done(tool_use)``,
-        so without this a caller cannot tell a cap trip from a turn that is
-        mid-chain. A Stop that lands on the same round wins and is reported
-        through ``interrupted_out`` only.
-    intercept_context_overflow
-        When True, a call whose stream is ONLY a fatal ``Error`` that classifies as a context
-        overflow (:func:`primer.common.context_overflow.is_context_overflow_error`: Ollama and Gemini
-        yield the provider's 400 instead of raising it) is not yielded: the ``llm_call`` telemetry
-        still is (the call did fail), then :class:`~primer.model.chat.TurnStreamOverflow` is raised.
-        "Only" means no assistant CONTENT: events that are not content (``Usage``, say) may come
-        before the ``Error`` and have been yielded as usual. For a caller that recovers from an
-        overflow: the yielded ``Error`` is a terminal record, and a turn that recovers must not carry
-        one before its real end. A stream that streamed content
-        before the error is not intercepted (that content is already out): it fails as a
-        :class:`~primer.model.chat.TurnStreamFailure`, ``Error`` yielded, as before. ``False`` (the
-        default) changes nothing.
-    autonomous
-        Whether the session that owns this turn is self-driving. Only an autonomous turn gets the
-        turn-continuation gate (:attr:`Agent.turn_continuation_steps`): when the model ends the turn
-        with a final message (no tool calls) and steps remain, the loop makes one more model call in
-        the SAME turn, with the outgoing-only notice :data:`TURN_CONTINUATION_NOTICE` riding its
-        prompt, asking for the task's completion condition and the in-conversation evidence that it
-        is met. Interactive turns (a user is present, and the model ending the turn is the correct
-        thing) are never gated. ``False`` (the default) changes nothing for every caller.
-    continuations_out
-        Optional caller-provided list; the number of continuation steps the turn spent is appended
-        once, on the turn's model-stop exit (0 when the gate never fired) - the same output-parameter
-        shape as ``interrupted_out``. A turn that ends without reaching that exit - the tool-round
-        cap, the wall-clock cap between rounds, an error, a context-overflow intercept - appends
-        nothing: those exits own their own attribution. A Stop that lands, or the wall-clock
-        deadline crossed on the final-message round, does not withhold the append; it only stops the
-        gate from spending a further step, so the count reports the steps spent up to that point
-        (0 when none).
+    * ``agent``: the definition (for ``temperature``).
+    * ``llm``, ``llm_model``: every call sends ``llm_model.config`` (reasoning, ``extended``) translated for the wire,
+      as ``stream(extended=...)``; a provider that refuses those settings at stream open gets the call once more without
+      them (:func:`primer.llm._reasoning.profile_stream`); an empty config sends no ``extended``.
+    * ``tool_manager``: catalogue and dispatch; an empty :class:`ToolExecutionManager` runs without tools. Its
+      ``unavailable_toolsets()`` is read before every model call and named in the system message of the OUTGOING prompt
+      only.
+    * ``prompt``: ``[system?, *history, *new_user_messages]``. ``response_format``: forwarded to ``llm.stream``.
+      ``principal``: forwarded to every tool call (OAuth-aware MCP toolsets). ``messages_out``: optional list; every
+      assistant and tool-result message is appended in order.
+    * ``artifact_storage``: resolves every ``artifact_id`` part to inline ``data`` before EVERY ``llm.stream`` call
+      (adapters read ``data``/``url``/``file_id`` only); ``None`` is a no-op.
+    * ``turn_no``: the session turn's number, scoping the ``ToolCallTask`` rows. A nested ``system__invoke_agent``
+      threads the SAME value, as it belongs to the outer turn; a new one would orphan its scoped ids.
+    * ``tool_calls_as_claims_enabled``: TOP-LEVEL ONLY. It arms a session-anchored ``tool_wait`` park, so a nested
+      subagent (no session row) is never passed it and always dispatches in-process.
+    * ``resolve_scoped_call``: raw provider id to ``(scoped_call_id, record_seq)`` of the call's durable TOOL_CALL
+      record, the SAME id the record carries. A PURE lookup; a successful return proves the record is flushed, so
+      ``ToolWaitPark`` must never be raised for a call it failed to resolve. With ``None`` (and in every nested run)
+      nothing becomes a job.
+    * ``await_dispatch_barrier``: awaited ONCE per batch, before any call is resolved or run: a tool that delegates
+      writes its run's records at once, so the batch's TOOL_CALL rows must be in the log first. Graph surface only
+      (``primer.graph._node_refs.await_tool_dispatch_barrier``), where sibling nodes share one queue and dispatch can
+      race the drainer that fills the state ``resolve_scoped_call`` reads. It orders, it does not prove durability, so
+      never fold it into ``resolve_scoped_call``.
+    * ``tools``: an already fetched catalogue; ``None`` fetches it inside the ``interrupt`` scope. ``budget``: a
+      :class:`PromptGuard`. ``take_steers``: taken at the top of every round (:class:`SteerSource`); only the top-level
+      workspace session turn passes one.
+    * ``initial_tool_round``: rounds earlier attempts of this turn spent, so ``agent.max_tool_turns`` bounds the TURN,
+      not each attempt.
+    * ``interrupt``: the Stop signal (a Cancel sets it too; the dispatch then ends the session). It ends the turn
+      CLEANLY, raced against every wait for the model and against the tool listing. A running call is cancelled if
+      interruptible, else waited for a few seconds, keeping its real result; one with none answers ``interrupted:
+      stopped by user ...`` and unstarted calls ``not run: stopped by user``. A park that waits on no person is ended as
+      a Stop (the loop answers the round and hands the park to ``stopped_park_out``); a park that asks a PERSON
+      (:data:`primer.model.yield_.YIELD_KIND_PREFIXES`) still parks and the Stop is dropped.
+    * ``interrupted_out``: gets ``True`` when ``interrupt`` ended the turn; ``messages_out`` then holds only COMPLETED
+      rounds, never the partial assistant text.
+    * ``stopped_park_out``, ``stopped_calls_out``: the park a Stop ended, and each call it cancelled or abandoned, so
+      the dispatch can clean up what their tools had created (a pending external tool call row).
+    * ``capped_out``: ``True`` when the model asked for a tool round at ``agent.max_tool_turns`` (those calls answer
+      ``not executed``); a Stop on the same round is reported through ``interrupted_out`` only.
+    * ``intercept_context_overflow``: a stream that is ONLY a fatal ``Error`` classified as a context overflow
+      (non-content events may precede it) raises :class:`~primer.model.chat.TurnStreamOverflow` instead of yielding it
+      (the ``llm_call`` telemetry is still yielded). A stream that streamed content first fails as a
+      ``TurnStreamFailure``.
+    * ``autonomous``: only an autonomous turn gets the turn-continuation gate (``Agent.turn_continuation_steps``): a
+      final message with steps left makes one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on
+      the outgoing prompt. Interactive turns are never gated.
+    * ``continuations_out``: the steps spent, appended once on the model-stop exit (0 if none); the cap, deadline, error
+      and overflow exits append nothing.
 
-    Raises
-    ------
-    primer.model.except_.AuthRequiredError
-        Propagated from a tool dispatch -- callers handle this
-        (chat: terminal stream Error; workspace: WAITING transition;
-        graph: per-node FAILED).
-    primer.model.chat.TurnStreamOverflow
-        With ``intercept_context_overflow``: the stream was only a fatal context-overflow ``Error``
-        (a :class:`~primer.model.chat.TurnStreamFailure` subclass, so a handler of those catches it).
-    primer.model.chat.TurnStreamFailure
-        The LLM stream ended in a terminal :class:`Error` for this call
-        (e.g. a connect failure), whether or not it produced any
-        assistant content first (01a070d6). Callers must not treat an
-        unraised return from this generator as success without checking
-        for this -- see each caller's own handling.
+    Raises:
+
+    * :class:`~primer.model.except_.AuthRequiredError` from a tool dispatch (chat: terminal Error; workspace: WAITING;
+      graph: node FAILED).
+    * :class:`~primer.model.chat.TurnStreamOverflow`, a ``TurnStreamFailure`` subclass.
+    * :class:`~primer.model.chat.TurnStreamFailure`: the stream ended in a terminal ``Error``, content or not; a caller
+      must not treat an unraised return as success without checking.
     """
     if tools is None:
-        # A remote toolset can take up to its bound to list (primer.agent.tool_listing): the listing is inside the Stop scope too,
-        # so a Stop that lands during it, or before the turn began, ends the turn before a listing starts or a model call is made.
+        # The remote-toolset listing is inside the Stop scope, so a Stop during it, or before the turn began, ends the
+        # turn before a listing or a model call starts.
         try:
             async with interruptible(interrupt):
                 tools = await tool_manager.list_tools(principal=principal)
@@ -740,29 +474,19 @@ async def run_agent_turn(
             if interrupted_out is not None:
                 interrupted_out.append(True)
             return
-    # The profile's own settings, translated once for this adapter's wire and
-    # model and sent with every call of the turn; empty when the profile asks
-    # for none.
+    # The profile's settings, translated once for this adapter's wire and model; empty when it asks for none.
     profile_knobs = profile_extended(
         llm, getattr(llm_model, "config", None), model=llm_model.model_name,
     )
-    # An agent with soft compaction on: its echoed anchors are stripped from
-    # the model's output (streamed text, kept prompt and messages_out alike).
-    # Off by default: without the setting nothing below differs from today.
+    # Soft compaction only: echoed anchors are stripped from the model's output. Off by default.
     _soft = getattr(agent, "soft_compaction", None) is not None
 
     tool_round = initial_tool_round
-    # The turn-continuation gate's budget (Agent.turn_continuation_steps): on an
-    # autonomous turn, and on a chat that has run a tool round
-    # (``autonomous or tool_round > 0``), the model's final message may be
-    # asked to justify the completion condition this many times before the
-    # turn may end. Measured once per run of the turn, like ``turn_deadline``:
-    # a park/resume re-entry starts a fresh run with a fresh budget.
+    # The turn-continuation budget (``Agent.turn_continuation_steps``), on an autonomous turn or a chat that has run a
+    # tool round. Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a fresh one.
     turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
     continuations_fired = 0
-    # The tool-round count the last fired check saw: the exhausted mark
-    # (``continuation_exhausted``) needs tool work AFTER the last check, so
-    # a plain reply to it ends the turn on the model's own stop reason.
+    # The tool-round count at the last fired check: ``continuation_exhausted`` needs tool work AFTER it.
     tool_round_at_last_check = 0
     # Set when the gate just spent a step: the next model call's outgoing prompt carries
     # TURN_CONTINUATION_NOTICE (outgoing copy only, like the two notices below).
@@ -783,11 +507,8 @@ async def run_agent_turn(
                 interrupted_out.append(True)
             return
         if turn_deadline is not None and time.monotonic() >= turn_deadline:
-            # The turn's wall-clock cap is reached between rounds: end here, before
-            # spending a model call on the next round. Like the Stop above, the turn
-            # ends without a new terminal (whatever the last round delivered stands);
-            # the flag carries the attribution. A round already in flight is the one
-            # bounded round the turn may overshoot the deadline by.
+            # The wall-clock cap is checked between rounds: end here, without a new terminal, before spending a model
+            # call; the flag carries the attribution. A round in flight may overshoot it by one.
             if wall_capped_out is not None:
                 wall_capped_out.append(True)
             logger.warning(
@@ -797,13 +518,9 @@ async def run_agent_turn(
             )
             return
         if take_steers is not None:
-            # A message queued while the turn runs reaches the model at the next
-            # round boundary, after the Stop and wall-clock checks (a Stop wins,
-            # the message stays queued) and before hydration and the guard, so
-            # the guard sees and numbers it like any other message. The loop
-            # only APPENDS, so the delivered message keeps its identity across
-            # calls and an anchor an edit planned before the delivery named
-            # still resolves to the same message.
+            # A message queued mid-turn reaches the model at the next round boundary, after the Stop and wall-clock
+            # checks (a Stop wins, it stays queued) and before hydration and the guard. The loop only APPENDS, so a
+            # delivered message keeps its identity and an anchor an edit planned against it still resolves.
             delivered = await take_steers()
             if delivered:
                 prompt = prompt + delivered
@@ -812,9 +529,8 @@ async def run_agent_turn(
         if artifact_storage is not None:
             prompt = await hydrate_prompt_parts(artifact_storage, prompt)
         if budget is not None:
-            # The loop's own ``prompt`` stays the unreduced accumulation: a guard
-            # that prunes must re-derive (or re-apply a recorded set) on every
-            # call, never rely on this variable carrying its previous output.
+            # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never rely
+            # on this variable holding its previous output.
             send_prompt = await budget.before_call(prompt, tools=tools)
             # Unreduced messages keep their identity through a guard, so "sent unchanged" is decidable.
             guard_state = (
@@ -824,45 +540,27 @@ async def run_agent_turn(
         else:
             send_prompt = prompt
             guard_state = "none"
-        # An MCP toolset that could not list its tools was left out of ``tools``; the model is told so (design 20 Q4). Added
-        # to the OUTGOING copy only, after the guard has judged the real prompt: ``prompt`` (what the next round extends)
-        # and ``messages_out`` (what is persisted) never carry it, because it describes this turn's catalogue and the next
-        # turn lists again. Read through ``getattr``: a duck-typed manager without the method sends the prompt as it was.
+        # An MCP toolset that could not list is named to the model in the OUTGOING copy only, after the guard judged the
+        # real prompt: ``prompt`` and ``messages_out`` never carry it, as it describes this turn's catalogue.
+        # ``getattr``: a duck-typed manager without the method sends the prompt unchanged.
         unavailable_toolsets = getattr(tool_manager, "unavailable_toolsets", None)
         if unavailable_toolsets is not None:
             send_prompt = with_system_notice(send_prompt, unavailable_toolsets_notice(unavailable_toolsets()))
-        # The budget-tail note. On the round at ``max_tool_turns - 1`` - the last round whose tool
-        # calls are executed (the cap round's calls are answered, not run) - the model is told the turn
-        # ends after the next round, so a capped turn can end on its answer instead of being cut off
-        # mid-search. Outgoing copy only, like the toolset notice above: the prompt the turn keeps and
-        # the messages it persist never carry it, and it rides this round's own call (no extra call).
-        # A turn without a cap, or one that ends earlier, never sees it.
+        # On the round at ``max_tool_turns - 1`` the model is told the turn ends after the next round, so a capped turn
+        # can end on an answer. Outgoing copy only, like the toolset notice above: the kept prompt and messages never
+        # carry it, and it costs no extra call.
         if agent.max_tool_turns is not None and tool_round + 1 == agent.max_tool_turns - 1:
             send_prompt = with_system_notice(send_prompt, TOOL_TURN_TAIL_NOTE)
-        # The turn-continuation notice: the previous round ended on the model's final message and
-        # the gate spent a step to continue (below), so this round's outgoing prompt asks the model
-        # for the completion condition and the in-conversation evidence before the turn may end.
-        # It rides as a trailing USER message, not in the system message: the prompt otherwise ends
-        # on the model's own final assistant message, which the agent-runtime providers refuse
-        # ("history must end with a user or tool message") and which a chat API would read as a
-        # prefill to continue rather than a question to answer. Outgoing copy only, exactly like
-        # the two notices above and the soft-compaction note: the prompt the turn keeps and the
-        # messages it persist never carry it, and a reasoning-only retry of this round re-sends the
-        # same prompt with it. When the soft-compaction guard already appended its note this round,
-        # the notice joins that same trailing user message, so the call never ends on two user
-        # messages in a row.
+        # A continuation step was spent, so ask for the completion condition as a trailing USER message: otherwise the
+        # prompt ends on the model's own assistant message, which agent-runtime providers refuse and a chat API reads as
+        # a prefill. Outgoing copy only, kept on a reasoning-only retry; it joins the soft-compaction note if there is
+        # one, never two user messages.
         if continuation_round_pending:
             send_prompt = with_closing_user_notice(send_prompt, TURN_CONTINUATION_NOTICE)
             continuation_round_pending = False
-        # A reasoning-only or empty round (the stream ended cleanly with no
-        # convertible content) is re-invoked on the SAME round - same
-        # send_prompt, same tools - up to ``reasoning_only_retries`` times before
-        # the turn fails. A retried attempt must leave no trace in the turn log
-        # (no half round, no duplicate Done), so the round's events are buffered
-        # instead of yielded live and delivered only once the round's outcome is
-        # known: a good round delivers them, a round that finally fails delivers
-        # the last attempt's, a retried attempt's are dropped. Hard errors and
-        # intercepted overflows never retry.
+        # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to
+        # ``reasoning_only_retries`` times. A retried attempt must leave no trace in the log, so the round's events are
+        # buffered and delivered once its outcome is known. Hard errors and intercepted overflows never retry.
         reasoning_only_retries = max(0, int(getattr(agent, "reasoning_only_retries", 0)))
         for retry_attempt in range(1 + reasoning_only_retries):
             # A fresh attempt: this call's events and terminal start clean, so a
@@ -882,9 +580,7 @@ async def run_agent_turn(
                 max_output_tokens=agent.max_output_tokens,
                 response_format=response_format,
                 tools=tools,
-                # A tool_choice is meaningless with no tools, and on Anthropic the
-                # response_format emulation rejects an explicit one (finding 2.2):
-                # the turn with a schema and no tools used to die with ConfigError.
+                # No ``tool_choice`` without tools: Anthropic's response_format emulation rejects an explicit one.
                 tool_choice="auto" if tools else None,
             )
             stream_it = stream.__aiter__()
@@ -900,14 +596,10 @@ async def run_agent_turn(
                     except Interrupted:
                         if held_done is None:
                             raise
-                        # The terminal event is already in, so the round is COMPLETE and only the
-                        # end of the stream is left to drain. A Stop here must not discard it
-                        # (that would drop a tool call the model had finished asking for), and a
-                        # provider that never closes the stream must not hold the Stop for the
-                        # stall timeout: close it and treat it as the end of the stream. The
-                        # completed round is KEPT, but its tool calls are not run: the Stop is
-                        # already set, so the check after the stream answers each call
-                        # ``not run: stopped by user`` and ends the turn before the next model call.
+                        # The terminal event is in, so the round is COMPLETE and only the end of the stream is left. A
+                        # Stop must neither discard it (a finished tool call would be dropped) nor wait out the stall
+                        # timeout on a provider that never closes: close and treat it as the end. The round is KEPT; the
+                        # check after the stream answers each call ``not run: stopped by user``.
                         aclose = getattr(stream_it, "aclose", None)
                         if aclose is not None:
                             with contextlib.suppress(Exception):
@@ -917,23 +609,15 @@ async def run_agent_turn(
                     if isinstance(event, Usage):
                         call_usage = event
                     if isinstance(event, (Done, Error)) and held_done is None:
-                        # Held so the llm_call event below reaches consumers
-                        # FIRST: the record it becomes must land inside this
-                        # turn's seq window, and a DONE record closes that
-                        # window (primer/session/timeline.py). Error is a
-                        # terminal too - letting it through closed the window
-                        # before the telemetry landed, so every errored
-                        # turn's trace came up empty (live finding
-                        # 2026-08-25). ``buffered`` keeps the original order
-                        # for output_to_message.
+                        # Held so the llm_call event reaches consumers FIRST: its record must land inside the turn's seq
+                        # window, and a DONE or Error record closes it (primer/session/timeline.py), so an errored turn
+                        # would have an empty trace. ``buffered`` keeps the original order for output_to_message.
                         held_done = event
                         continue
                     if isinstance(event, (TextDelta, ToolCallStart, ToolCallDelta, ToolCallEnd)):
-                        # Content streams live as before: consumers reacting to the model's
-                        # words (the UI, a run closed mid-stream) must not wait for the round.
-                        # A soft-compaction agent's echoed anchors are stripped on the way
-                        # out (at most a few characters are held back per part); the kept
-                        # prompt and messages_out are stripped where the message is built.
+                        # Content streams live, so consumers reacting to the model's words do not wait for the round.
+                        # Echoed anchors are stripped on the way out here; the kept prompt and ``messages_out`` are
+                        # stripped where the message is built.
                         if stripper is not None and isinstance(event, TextDelta):
                             emitted = stripper.feed(event.index, event.text)
                             if emitted:
@@ -947,13 +631,9 @@ async def run_agent_turn(
                         # stays out of the turn log.
                         pending.append(event)
             except Interrupted:
-                # Stop landed while waiting for the model (its first event, or between
-                # chunks). Counted like any call (a stream that was cut short is
-                # not an "ok" and not lost), but no ``llm_call`` record is produced:
-                # like a stream that raises, an interrupted one has no Done to precede.
-                # The round's non-content events were deferred, not yet yielded: deliver
-                # them so a Stop still shows what the model had produced, as the live
-                # yield did (the terminal Done/Error stay held, not yielded).
+                # A Stop landed while waiting for the model. Counted like any call, but no ``llm_call`` record: an
+                # interrupted stream has no Done to precede. Deliver the deferred non-content events, so a Stop still
+                # shows what the model produced (the terminal Done/Error stay held).
                 if stripper is not None:
                     for index, tail in stripper.finalize():
                         yield TextDelta(index=index, text=tail)
@@ -1036,12 +716,10 @@ async def run_agent_turn(
                     status=call_status,
                 )
             )
-            # Decided BEFORE the round's ``Done`` is delivered, so the durable ``done`` record of the round that trips the
-            # cap says so (the model's own ``tool_use`` stays in ``raw_reason``) instead of reading as a mid-chain tool
-            # round. The order is the one the checks below use: a Stop that already landed beats the cap (the ``llm_call``
-            # event above is the last suspension point a Stop can land in before this decision). The capped round's ``Done``
-            # is delivered AFTER the refusal results (the cap branch below): the ``done`` closes the turn's window
-            # (``closes_turn``), and the results belong inside it.
+            # Decided BEFORE the round's ``Done`` is delivered, so the durable record of the round that trips the cap
+            # says so (``raw_reason`` keeps the model's). A Stop that landed beats the cap. The capped ``Done`` is
+            # delivered AFTER the refusal results (the cap branch below): ``closes_turn`` closes the window, and the
+            # results belong inside it.
             will_cap = (
                 not intercepted
                 and no_content is None
@@ -1056,17 +734,10 @@ async def run_agent_turn(
             if will_cap and isinstance(held_done, Done):
                 capped_done = held_done.model_copy(update={"stop_reason": "tool_turn_cap"})
 
-            # The turn-continuation gate, decided BEFORE the round's ``Done`` is delivered, the
-            # same way as the cap above (a durable ``done`` record cannot be rewritten afterwards):
-            # on a turn the check runs on - an autonomous turn, or a chat that has run a tool
-            # round - a round that ends the turn with a final message (no tool
-            # calls) either CONTINUES the turn with one more model call (a step of
-            # ``Agent.turn_continuation_steps`` remains, no Stop landed, the wall-clock deadline
-            # was not crossed - the same rule as the reasoning-only retry above) or, once the
-            # steps are spent, ends it with the terminal record saying the gate ran. The mark
-            # needs tool work after the last check (``tool_round >
-            # tool_round_at_last_check``): a plain reply to the last check ends the turn on the
-            # model's own stop reason.
+            # The turn-continuation gate, decided BEFORE the ``Done`` is delivered (a durable ``done`` cannot be
+            # rewritten): a final message either CONTINUES with one more call (a step remains, no Stop, deadline not
+            # crossed) or, once the steps are spent and tool work followed the last check, ends with the terminal record
+            # saying the gate ran.
             will_continue_turn = (
                 (autonomous or tool_round > 0)
                 and turn_continuation_steps > 0
@@ -1134,11 +805,9 @@ async def run_agent_turn(
                         rounds_completed=tool_round,
                     ) from exc
                 if isinstance(held_done, Error):
-                    # 01a070d6: an error-only stream (e.g. an LLM connect
-                    # failure) used to end here quietly - the ERROR record
-                    # already yielded above is durable, but nothing told the
-                    # caller the TURN failed, so every caller read this as an
-                    # ordinary empty completion. A hard error is never retried.
+                    # An error-only stream (an LLM connect failure) must fail the turn: the ERROR record yielded above
+                    # is durable, but without this every caller reads an ordinary empty completion. A hard error is
+                    # never retried.
                     if held_done is not None:
                         yield held_done
                     raise TurnStreamFailure(
@@ -1184,24 +853,17 @@ async def run_agent_turn(
                         reasoning_only_retries, exc,
                     )
                     continue
-                # Empty stream, no error: the LLM legitimately produced
-                # nothing. The last attempt's events were delivered just
-                # above, so the turn log (and a watching user) sees what
-                # the model did; the orchestrator would otherwise treat
-                # the turn as a quiet success and tight-loop the LLM.
-                # Log enough to make the situation diagnosable from
-                # production logs.
+                # Empty stream with no error: the model produced nothing. The last attempt's events were delivered
+                # above; without this the orchestrator would treat it as a quiet success and tight-loop the LLM, so log
+                # enough to diagnose it.
                 logger.warning(
                     "agent loop: LLM stream produced no assistant message; "
                     "ending turn without persisting (event_count=%d, error=%s)",
                     len(buffered), exc,
                 )
-                # D-A3-03: this is a failure, not a quiet empty success. A
-                # reasoning model that burns its output thinking (the default
-                # converter drops ReasoningDelta) or one that simply said
-                # nothing used to end the turn with the session looking
-                # healthy; fail it the way the sibling branches above do, and
-                # the existing failure exit stamps last_turn_error.
+                # A failure, not a quiet empty success: a reasoning model that burns its output thinking (the default
+                # converter drops ReasoningDelta), or one that says nothing, must not leave the session looking healthy.
+                # The failure exit stamps ``last_turn_error``.
                 if held_done is not None:
                     yield held_done
                 raise TurnStreamFailure(
@@ -1222,13 +884,8 @@ async def run_agent_turn(
                 messages_out.append(assistant_msg)
 
             if isinstance(held_done, Error):
-                # 01a070d6: partial-content-then-error. output_to_message only
-                # raises on ZERO convertible content, so any TextDelta before
-                # the terminal error lets this succeed with a truncated-but-
-                # normal-looking assistant message - worse than the empty
-                # case, since it reads as a complete answer rather than an
-                # obviously-empty one. The ERROR record is already durable;
-                # this is what tells the turn itself it failed.
+                # Partial content then error: ``output_to_message`` raises only on ZERO content, so a truncated message
+                # would read as a complete answer. This is what fails the turn.
                 raise TurnStreamFailure(
                     held_done,
                     partial_messages=[assistant_msg],
@@ -1242,15 +899,9 @@ async def run_agent_turn(
             p for p in assistant_msg.parts if isinstance(p, ToolCallPart)
         ]
         if not tool_calls:
-            # The turn-continuation gate: on a turn the check runs on (an
-            # autonomous turn, or a chat that has run a tool round) whose
-            # ``turn_continuation_steps`` budget has a step left, the model's final message
-            # is NOT allowed to end the turn yet - the loop makes one more model call in this
-            # SAME turn (the notice above rides its outgoing prompt, never the persisted
-            # history) asking the model to justify the completion condition first. A step is a
-            # normal round: the assistant message it extends the prompt with is this one, and
-            # every cap, the deadline and a Stop still bound what follows (decided above,
-            # where a landed Stop or a crossed deadline keeps ``will_continue_turn`` false).
+            # The turn-continuation gate: with a ``turn_continuation_steps`` step left, the final message does not end
+            # the turn yet; one more call in the SAME turn asks the model to justify the completion condition first (the
+            # notice rides the outgoing prompt only). Caps, the deadline and a Stop still bound it (decided above).
             if will_continue_turn:
                 continuations_fired += 1
                 continuation_round_pending = True
@@ -1271,16 +922,12 @@ async def run_agent_turn(
                 yield exhausted_done
             return
 
-        # ``and not will_cap`` is DEFENSIVE ONLY and is not covered by a test: nothing suspends between the decision
-        # above and this check (the capped ``Done`` is delivered from inside the cap branch, after it), so a Stop
-        # cannot land in between and the guard never changes the outcome. It keeps the record (``tool_turn_cap``) and
-        # ``capped_out`` / ``interrupted_out`` in agreement if a suspension point is ever added there.
+        # ``and not will_cap`` is DEFENSIVE ONLY and untested: nothing suspends between the decision above and this
+        # check. It keeps the record and ``capped_out`` / ``interrupted_out`` in agreement if a suspension point is ever
+        # added.
         if interrupt is not None and interrupt.is_set() and not will_cap:
-            # A Stop that landed as the model finished (or while its terminal event was draining). The
-            # model already asked for these calls, but the user has since said stop: running a
-            # destructive one now would make Stop a lie. None of the round runs; each call is answered so
-            # the history stays valid for the next request. A call that has already STARTED is another
-            # matter (see ``_dispatch_tool_calls``): this only covers a Stop that lands before the batch begins.
+            # A Stop that landed as the model finished: none of the round runs, and each call is answered so the history
+            # stays valid. A call already STARTED is another matter (``_dispatch_tool_calls``).
             for answer_event in _answer_undispatched(tool_calls, _STOPPED_REFUSAL, messages_out):
                 yield answer_event
             if interrupted_out is not None:
@@ -1297,12 +944,9 @@ async def run_agent_turn(
                 "(agent_id=%s, max_tool_turns=%s, tool_round=%d)",
                 getattr(agent, "id", None), agent.max_tool_turns, tool_round,
             )
-            # The assistant message with these tool calls is already in messages_out and
-            # will be persisted. Left unanswered it makes every later request invalid
-            # (Anthropic and OpenAI chat both reject a tool_use / tool_calls with no
-            # tool_result after it) and nothing recovers it. Answer each call with an
-            # error result instead of dropping it: the model is told its call was not
-            # run, and the same result is yielded so the durable log stays paired too.
+            # These tool calls are already in ``messages_out`` and will be persisted. Left unanswered they make every
+            # later request invalid (Anthropic and OpenAI reject a call with no result), so answer each with an error
+            # result, yielded too so the durable log stays paired.
             for answer_event in _answer_undispatched(tool_calls, _TOOL_CAP_REFUSAL, messages_out):
                 yield answer_event
             if capped_out is not None:
@@ -1311,11 +955,9 @@ async def run_agent_turn(
                 yield capped_done
             return
 
-        # A call whose streamed argument JSON was truncated or malformed must NOT run on the
-        # adapter's ``{}`` fallback (finding 2.5): the model gets an error result naming the
-        # parse failure and resends a complete call, instead of a tool acting on arguments
-        # it never sent. The Stop and cap branches above already answered the whole round,
-        # so only the round that is about to dispatch reaches this filter.
+        # A call with truncated or malformed argument JSON must NOT run on the adapter's ``{}``: the model gets an error
+        # naming the parse failure. The Stop and cap branches above already answered the whole round, so only a round
+        # about to dispatch reaches this filter.
         round_calls = list(tool_calls)  # the round's call order, for the merged tool message below
         invalid_calls = [call for call in tool_calls if _arguments_invalid(call, buffered)]
         invalid_by_id = {
@@ -1326,10 +968,9 @@ async def run_agent_turn(
             for answer_event in _answer_undispatched(invalid_calls, _INVALID_ARGS_REFUSAL, messages_out):
                 yield answer_event
             tool_calls = [call for call in tool_calls if call.id not in invalid_by_id]
-            # A round whose calls are ALL malformed does not end the turn (review 2026-11-23,
-            # 2.5 round 1): the refusal tells the model to resend a complete call, and the
-            # round already counts toward max_tool_turns. The loop continues with an empty
-            # batch; the merged refusal message below is what the next prompt carries.
+            # A round whose calls are ALL malformed does not end the turn: the refusal asks the model to resend a
+            # complete call, and the round already counts toward ``max_tool_turns``. The loop continues with an empty
+            # batch.
 
         client_actions: list[_ClientAction] = []
         try:
@@ -1345,12 +986,9 @@ async def run_agent_turn(
                 stopped_calls_out=stopped_calls_out,
             )
         except (YieldToWorker, ToolWaitPark) as park:
-            # A Stop that landed while the call that asks to wait was running (it can raise its park in the same
-            # wake-up as the Stop, before a cancel reaches it) would be dropped by parking: the console then
-            # offers no Stop, and the timer later runs the work
-            # the user tried to stop. A park that waits on no human decision ends the turn as a Stop instead: the
-            # round is answered, so the history stays valid, and the caller sees the interruption exactly as for
-            # a Stop before the batch. A park that asks a person still parks (what they answer later wins).
+            # A Stop that landed while the call that asks to wait was running would be dropped by parking: no Stop would
+            # be offered, and a timer would later run the stopped work. So a park that waits on no human ends the turn
+            # as a Stop, with the round answered; a park that asks a person still parks.
             if (
                 interrupt is None
                 or not interrupt.is_set()
@@ -1373,22 +1011,13 @@ async def run_agent_turn(
         # reads tool_call -> client_action -> tool_result, matching the
         # notifying contract (deliver, then answer).
         if invalid_by_id:
-            # The refusals ride in the SAME tool message the dispatched results
-            # form (one message, call order), in the persisted history and the
-            # next prompt alike: the assistant message's calls are answered in
-            # the order they were made, and no id is answered twice (review
-            # 2026-11-23, 2.5 round 1: the refusal used to reach only
-            # messages_out, so the next model call saw an assistant message
-            # with every call and a tool result for the valid ones only, which
-            # Anthropic answers with 400 and OpenAI chat rejects).
+            # The refusals ride in the SAME tool message as the dispatched results (one message, call order), in the
+            # history and the next prompt: every call is answered once, in order. A refusal only in ``messages_out``
+            # left the next call with unanswered tool calls, which Anthropic and OpenAI chat reject.
             if messages_out is not None:
-                # _answer_undispatched appended the refusals as their own tool
-                # message above. On a completed batch that would answer them
-                # twice once the merged message lands, so it is replaced; on a
-                # round that PARKS the merge never runs and the separate
-                # message is what the persisted history keeps (the park carries
-                # no answer of its own for the refused calls, and the resume's
-                # tool message holds only the round's dispatched answers).
+                # _answer_undispatched appended the refusals as their own tool message above. A completed batch replaces
+                # it with the merged one; a round that PARKS never merges, so the separate message is what persists (the
+                # resume's tool message holds only the dispatched answers).
                 messages_out.pop()
             dispatch_by_id = {
                 part.id: part
@@ -1433,23 +1062,10 @@ async def run_agent_turn(
 def _partition_notifying(
     calls: list[ToolCallPart], tool_manager: ToolExecutionManager,
 ) -> tuple[list[ToolCallPart], list[ToolCallPart]]:
-    """Split a tool-call batch into ``(notifying, claimable)``.
+    """Split a tool-call batch into ``(notifying, claimable)``, each in the original order.
 
-    Each subset keeps its calls in their original relative order from
-    ``calls``.
-
-    01a0518b: the eventual tool-dispatch seam needs exactly this
-    partition to know which calls in a batch it may ever schedule as
-    independent ``ToolCallTask`` rows (``claimable``) versus which it
-    must always answer inline, regardless of ``tool_calls_as_claims`` -
-    a notifying call (S3 spec section 3: the runner answers it itself
-    with a synthetic success, the park machinery is never entered) has
-    nothing to park ON in the first place, so routing it through the
-    claim machinery would be pure overhead for zero behavioural
-    difference. Extracted as its own pure function, ahead of
-    ``_dispatch_tool_calls`` actually consuming it, so the partition
-    logic is independently testable before the dispatch loop itself is
-    rewritten to branch on it.
+    A notifying call is answered inline by the runner with a synthetic success, so it has nothing to park on and never
+    becomes a ``ToolCallTask``, whatever ``tool_calls_as_claims`` says.
     """
     notifying: list[ToolCallPart] = []
     claimable: list[ToolCallPart] = []
@@ -1478,36 +1094,20 @@ async def _dispatch_tool_calls(
     interrupt: "asyncio.Event | None" = None,
     stopped_calls_out: "list[ToolCallPart] | None" = None,
 ) -> list[Message]:
-    """Dispatch tool calls; return tool-role messages to feed back to the LLM.
+    """Dispatch tool calls and return the tool-role messages to feed back to the LLM.
 
-    AuthRequiredError propagates so the caller can react. All other
-    :class:`PrimerError` instances are converted to
-    ``ToolResultPart(error=True)`` by the manager itself; the
-    defensive catch here is belt-and-braces for adapter bugs.
+    AuthRequiredError propagates; the manager turns other :class:`PrimerError` into ``ToolResultPart(error=True)``.
+    In-process calls run one after another and ``interrupt`` is checked before each: once set, unstarted calls answer
+    ``not run: stopped by user``; a running one is handled by :func:`primer.agent.stoppable_call.run_stoppable` (a park
+    it raises leaves through the exception, see ``run_agent_turn``). The claims path has no per-call check.
 
-    In the in-process loop the calls run one after another, and ``interrupt`` (the Stop
-    signal) is checked before each one: once the Stop is set every call that has NOT
-    started is answered ``not run: stopped by user`` instead of running, so a Stop pressed
-    during call 1 does not see calls 2..N execute. The batch is still answered in full, in
-    order, so the history stays paired. A call that is RUNNING when the Stop lands is
-    handled by :func:`primer.agent.stoppable_call.run_stoppable` (slice B1): it is
-    cancelled, or waited for if its tool is not interruptible, or it keeps its real result
-    if it finishes first; a call with no result to give is answered ``interrupted: stopped
-    by user ...``. The claims path
-    (:func:`_dispatch_as_claims`) parks the batch and is not covered by this per-call check. A park raised by the
-    call that was RUNNING when the Stop landed leaves through the exception: ``run_agent_turn`` ends it as a Stop
-    (see its ``interrupt`` parameter).
+    With ``tool_calls_as_claims_enabled``, claimable calls that may become jobs (:func:`_may_become_jobs`) and are worth
+    it (:func:`primer.agent.job_plan.plan_jobs`: two may overlap and one changes something) go to
+    :func:`_dispatch_as_claims`, which raises :class:`~primer.model.yield_.ToolWaitPark`. Otherwise the round runs in
+    the turn; with the switch on, an all read-only round runs side by side.
 
-    When ``tool_calls_as_claims_enabled``, the round's claimable calls (see :func:`_partition_notifying`) may run as
-    jobs (:func:`_may_become_jobs`) and it is worth it (:func:`primer.agent.job_plan.plan_jobs`: two may overlap and one
-    of them changes something), routes to :func:`_dispatch_as_claims` instead, which never returns normally -- it raises
-    :class:`~primer.model.yield_.ToolWaitPark`. Otherwise the round runs in the turn; with the switch on, a round of only
-    read-only calls runs side by side.
-
-    ``await_dispatch_barrier`` (graph surface only, ``None`` elsewhere) is awaited ONCE per batch before the in-process loop runs a call:
-    the graph's drainer writes a node's ToolCallStart/ToolCallEnd asynchronously, and a tool that delegates writes its run's records
-    itself, so without the wait a run's records could land before the call row that started it. The claims path awaits it inside
-    :func:`_dispatch_as_claims` instead (never both).
+    ``await_dispatch_barrier`` (graph only) is awaited once per batch before the in-process loop; the claims path awaits
+    it inside :func:`_dispatch_as_claims`, never both.
     """
     if tool_calls_as_claims_enabled and resolve_scoped_call is not None:
         notifying_calls, claimable_calls = _partition_notifying(calls, tool_manager)
@@ -1558,9 +1158,8 @@ async def _dispatch_tool_calls(
                     arguments=dict(call.arguments or {}),
                 )
             )
-            # Notifying class (S3 spec section 3): the runner answers the
-            # call itself with a successful synthetic tool_result and keeps
-            # looping. The park machinery is never entered.
+            # Notifying: the runner answers the call with a synthetic success and keeps looping; the park machinery is
+            # never entered.
             result_parts.append(
                 await tool_manager.deliver_notifying(call, principal=principal)
             )
@@ -1569,11 +1168,9 @@ async def _dispatch_tool_calls(
             if interrupt is None:
                 rp = await tool_manager.execute(call, principal=principal)
             else:
-                # Its own task, raced against the Stop (see primer.agent.stoppable_call): an interruptible call is
-                # cancelled, one that is not is waited for, and a call that finishes keeps its real result. None
-                # means the Stop fired and the call has none to give: the same "interrupted" answer a Stop at a
-                # park gets. A call it gives up on is abandoned through its CallScope (what it and every subagent it
-                # started still emit is dropped by the delegation recorder), on the Stop path and on a hard Cancel.
+                # Its own task, raced against the Stop (primer.agent.stoppable_call). None means the Stop fired and the
+                # call has no result: it gets the "interrupted" answer. A call given up on is abandoned through its
+                # CallScope (its and its subagents' later output is dropped), on the Stop path and on a hard Cancel.
                 result = await run_stoppable(
                     lambda: tool_manager.execute(call, principal=principal),
                     interrupt=interrupt,
@@ -1588,11 +1185,9 @@ async def _dispatch_tool_calls(
         except AuthRequiredError:
             raise
         except YieldToWorker as park:
-            # Say where in this batch the call asked to wait, what had finished before it and which calls come after
-            # it, as the exception leaves (a Stop that ends the park answers the round from these; a park keeps the
-            # finished results and the calls after it, so its resume answers every call of the round:
-            # ``primer.agent.parked_round``). The outermost batch stamps last, so a nested yield carries the OUTER
-            # position, not the subagent's.
+            # Stamp where the call asked to wait, what had finished and which calls come after, as the exception leaves:
+            # a Stop answers the round from these and a resume answers every call. The outermost batch stamps last, so a
+            # nested yield carries the OUTER position.
             park.batch_index = index
             park.completed_results = list(result_parts)
             park.remaining_calls = list(calls[index + 1:])
@@ -1613,12 +1208,12 @@ async def _dispatch_parallel(
     interrupt: "asyncio.Event | None",
     stopped_calls_out: "list[ToolCallPart] | None",
 ) -> list[Message]:
-    """Run a batch of calls that :meth:`ToolExecutionManager.is_parallel_safe` approved at the same time; answer in call order (L9).
+    """Run a batch of calls that :meth:`ToolExecutionManager.is_parallel_safe` approved concurrently; answer in call
+    order.
 
-    Each call is its own task, raced against the Stop exactly as a serial call is (:func:`run_stoppable`), so a Stop cancels the ones still
-    running and every call is answered: finished calls keep their real results, the others the same "interrupted" answer. A
-    :class:`PrimerError` becomes that call's error result (as in the serial loop); an :class:`AuthRequiredError` (or anything else) cancels
-    the siblings and propagates. No call here can park, so there is no park stamping.
+    Each call is its own task raced against the Stop like a serial one: finished calls keep their results and the
+    cancelled ones get the same "interrupted" answer. A :class:`PrimerError` becomes that call's error result; anything
+    else cancels the siblings and propagates. No call here can park.
     """
 
     async def run_one(call: ToolCallPart) -> tuple[ToolResultPart, bool]:
@@ -1667,40 +1262,14 @@ async def _dispatch_as_claims(
     after: "list[tuple[int, ...]] | None" = None,
     repeatable: "list[bool] | None" = None,
 ) -> list[Message]:
-    """Answer notifying calls inline, then park the claimable batch.
+    """Answer notifying calls inline, then park the claimable batch; never returns, always raises
+    :class:`~primer.model.yield_.ToolWaitPark`.
 
-    ``after`` and ``repeatable`` are per claimable call, in order (:func:`primer.agent.job_plan.plan_jobs` and the
-    call's read-only flag); the park carries them by scoped id.
-
-    Never returns normally -- always raises
-    :class:`~primer.model.yield_.ToolWaitPark`. ``notifying_calls`` are
-    answered synchronously first (S3 spec section 3, unchanged from the
-    in-process path: they have nothing to park on), but since raising
-    discards this function's own return value, their results ride on
-    the exception's ``notifying_results`` field rather than a normal
-    ``[Message]`` return -- see ``ToolWaitPark``'s own docstring for why
-    that keeps "every sibling ``ToolCallTask`` row" the single
-    reassembly truth instead of a second, parallel one.
-
-    01a0518b: ``resolve_scoped_call`` is called for EVERY call in this
-    batch, notifying and claimable alike -- not just to learn the
-    scoped id, but because a successful return is itself the "this
-    call's TOOL_CALL record is durable" proof (see
-    ``run_agent_turn``'s own docstring on the parameter). This function
-    intentionally does nothing with the ``record_seq`` half of the
-    pair beyond that check: the ``except ToolWaitPark`` handler that
-    actually constructs ``ToolCallTask`` rows already has direct
-    ``_CoalesceState`` access and re-derives it there, so nothing here
-    needs to carry it across the exception boundary too.
-
-    ``await_dispatch_barrier`` (graph surface only) is awaited ONCE
-    here (and, on the in-process path, once in ``_dispatch_tool_calls``;
-    never both), before resolving ANY call in the batch -- notifying and
-    claimable alike need the drainer caught up, and the whole batch was
-    already queued before this function ever runs, so one await covers
-    it (see ``run_agent_turn``'s own docstring for the full reasoning
-    on why this is separate from ``resolve_scoped_call``'s pure-lookup
-    contract).
+    ``after`` and ``repeatable`` are per claimable call (:func:`primer.agent.job_plan.plan_jobs`, the read-only flag);
+    the park carries them by scoped id. The notifying results ride on the exception's ``notifying_results``, so "every
+    sibling ``ToolCallTask`` row" stays the one reassembly truth. ``resolve_scoped_call`` is called for EVERY call: a
+    success proves its TOOL_CALL record is durable. ``await_dispatch_barrier`` is awaited once, before any call is
+    resolved.
     """
     if await_dispatch_barrier is not None:
         await await_dispatch_barrier()
