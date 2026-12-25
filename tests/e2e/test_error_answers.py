@@ -45,6 +45,8 @@ _ROWS = [
     _row("unknown-agent", "GET", "/v1/agents/no-such-agent", _NOT_FOUND),
     _row("unknown-llm-provider", "GET", "/v1/llm_providers/no-such-provider", _NOT_FOUND),
     _row("singular-collection-path", "GET", "/v1/llm_provider/anything", _NOT_FOUND),
+    _row("no-swagger-at-the-root", "GET", "/docs", _NOT_FOUND),
+    _row("no-redoc-at-the-root", "GET", "/redoc", _NOT_FOUND),
     _row("agents-find-is-an-id-on-get", "GET", "/v1/agents/find", _NOT_FOUND),
     _row("models-of-unknown-embedder", "GET", "/v1/embedding_providers/no-such-provider/models", _NOT_FOUND),
     _row("empty-provider-body", "POST", "/v1/llm_providers", _INVALID, json={}),
