@@ -18,8 +18,8 @@ _MAX_ENTRIES = 1_000
 
 
 def _basename(path: str) -> str:
-    # The real runtime returns absolute entry paths, FakeSandbox basenames: take the basename, or the root is anchored
-    # twice.
+    # The real runtime returns absolute entry paths and a runtime may answer basenames: take the basename, or the root
+    # is anchored twice.
     return path.rsplit("/", 1)[-1]
 
 

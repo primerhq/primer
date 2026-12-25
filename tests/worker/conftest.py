@@ -14,8 +14,8 @@ from collections.abc import AsyncIterator
 import pytest_asyncio
 from fastapi import FastAPI
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
+from tests._support.app import create_test_app
 
 from tests.conftest import _FakeStorageProvider
 

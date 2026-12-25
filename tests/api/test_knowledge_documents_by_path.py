@@ -20,7 +20,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.model.collection import (
     Collection,
@@ -34,6 +33,7 @@ from primer.model.provider import (
 )
 from primer.storage.factory import StorageProviderFactory
 from tests._support.api_rows import documents_url as _docs_url
+from tests._support.app import create_test_app
 
 
 _SSP_BODY = {

@@ -107,7 +107,7 @@ def live_providers() -> dict[str, ToolsetProvider]:
     reserved union from that registry, leaving out a toolset the install switched off on purpose exactly
     as at boot. Shared and cached: read them, do not change them.
     """
-    from primer.api.app import create_test_app
+    from tests._support.app import create_test_app
     from primer.api.registries import ProviderRegistry
     from primer.bootstrap.seed import builtin_toolset_providers
     from tests.conftest import _FakeStorageProvider

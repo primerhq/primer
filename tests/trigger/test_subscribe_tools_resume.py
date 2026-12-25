@@ -25,7 +25,6 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.listener import YieldEventListener
@@ -52,6 +51,7 @@ from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ParkedState, stamp_parked_at
 from tests._support.clock import utc_now as _now
 from tests._support.fake_engines import NoopPersist as _NoopPersist
+from tests._support.app import create_test_app
 
 SID, CALL, WS = "sess-sub", "call-sub-1", "ws-1"
 TRIGGER, CHANNEL_TRIGGER = "tr-sub", "tr-chan"

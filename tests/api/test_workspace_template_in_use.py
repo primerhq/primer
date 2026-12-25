@@ -16,7 +16,6 @@ import pytest
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.auth.passwords import hash_password
 from primer.model.access import Access
@@ -38,6 +37,7 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from tests.api.test_workspaces import _FakeBackend, _SP
+from tests._support.app import create_test_app
 
 _KINDS = {
     "local": ("loc", "tpl-loc"),

@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from primer.api.app import create_test_app
 from primer.api.config import AppConfig
 from primer.api.registries.provider_registry import _build_default_toolset_factory
 from primer.model.provider import Toolset
 from primer.toolset.mcp import McpToolsetProvider
 from primer.toolset.oauth.service import ToolsetOAuthService
 from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401
+from tests._support.app import create_test_app
 
 
 def _toolset() -> Toolset:

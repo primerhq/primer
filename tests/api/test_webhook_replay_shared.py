@@ -197,7 +197,7 @@ async def test_a_timestamped_request_accepted_by_replica_a_is_refused_by_replica
     from pydantic import SecretStr
 
     import httpx
-    from primer.api.app import create_test_app
+    from tests._support.app import create_test_app
     from primer.api.registries import ProviderRegistry
     from primer.model.trigger import WebhookTriggerConfig
     from primer.trigger.service import ServiceDeps, create_trigger

@@ -129,7 +129,7 @@ The file at the root (`agents.md`, else `AGENTS.md`) is prompt text for every ag
 
 ## 10. Testing patterns
 
-`FakeSandbox` (`primer/workspace/sandbox/fake.py`) is the seam for sandbox tests. `tests/workspace/` holds the backends and tools; the Docker and live-cluster tests skip without a daemon, the `docker` extra or a kubeconfig.
+`FakeSandbox` (`tests/_support/fake_sandbox.py`) is the seam for sandbox tests. `tests/workspace/` holds the backends and tools; the Docker and live-cluster tests skip without a daemon, the `docker` extra or a kubeconfig.
 
 ## 11. Historical decisions
 

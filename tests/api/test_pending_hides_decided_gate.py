@@ -20,7 +20,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.model.access import Access
 from primer.model.provider import SqliteConfig
@@ -29,6 +28,7 @@ from primer.model.workspace_session import AgentSessionBinding, SessionStatus, W
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.api.test_gate_fence import G1, G2, _approval_session, _ask_user_session, _graph_two_gate_session
 from tests.api.test_gate_fence_round2 import _graph_ask_user_session
+from tests._support.app import create_test_app
 
 
 @pytest_asyncio.fixture

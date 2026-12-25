@@ -20,10 +20,10 @@ from primer.model.agent import Agent, AgentModel
 from primer.model.principal import PrincipalRef
 from primer.model.workspace import ContainerTemplateConfig, WorkspaceRuntimeMeta, WorkspaceTemplate
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
 from primer.workspace.session_factory import SessionFactoryDeps, create_session, ensure_agent_slot
 from tests._support.off_golden import open_session
+from tests._support.fake_sandbox import FakeSandbox
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git CLI not available on PATH")
 

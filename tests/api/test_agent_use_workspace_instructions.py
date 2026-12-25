@@ -17,12 +17,12 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.model.agent import Agent
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
 from tests._support.agent_check_rows import agent_body, profile_row
+from tests._support.app import create_test_app
 
 
 @pytest_asyncio.fixture

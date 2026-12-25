@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import (
     ProviderRegistry,
     WorkspaceRegistry,
@@ -30,6 +29,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from tests._support.app import create_test_app
 
 PAGE = "runbooks/plan-a-large-task"
 PAGE_BODY = (

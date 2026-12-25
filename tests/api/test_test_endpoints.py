@@ -15,12 +15,12 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.coordinator.in_memory import InMemoryRateLimiter
 from primer.int.coordinator import Coordinator, InvalidationBus, LeaderElector
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from tests.conftest import _FakeStorageProvider
+from tests._support.app import create_test_app
 
 
 # ---------------------------------------------------------------------------

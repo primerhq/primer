@@ -123,7 +123,7 @@ def _walk_routes(routes: Any, prefix: str = "", inherited: frozenset[str] = froz
 
 @pytest.fixture(scope="module")
 def routes():
-    from primer.api.app import create_test_app
+    from tests._support.app import create_test_app
     from primer.api.registries import ProviderRegistry
     from tests.conftest import _FakeStorageProvider
 

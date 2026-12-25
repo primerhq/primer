@@ -15,10 +15,10 @@ import pytest
 from starlette.testclient import TestClient as SyncTestClient
 from starlette.websockets import WebSocketDisconnect
 
-from primer.api.app import create_test_app
 from primer.api.routers.terminal import workspace_terminal_ws
 from primer.model.user import User
 from tests.api.test_terminal import _login, _StubRegistry
+from tests._support.app import create_test_app
 
 _LINUX = sys.platform == "linux" and hasattr(__import__("os"), "openpty")
 

@@ -28,9 +28,9 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from primer.workspace.local.workspace import LocalWorkspace
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
 from tests.api.test_workspace_state_reads_guarded import _app
+from tests._support.fake_sandbox import FakeSandbox
 
 def reserved_tree_for(ws, path):
     # Imported per call so the red run fails per test, not at collection.

@@ -49,7 +49,7 @@ def test_no_caller_passes_a_session_or_agent_id_as_a_lock_key():
     for rel in (
         "local/tools/write.py",
         "local/tools/exec_.py",
-        "sandbox/fake.py",
+        "../../tests/_support/fake_sandbox.py",
     ):
         for line in _read(rel).splitlines():
             if "hold_write(" in line or "hold_paths(" in line:

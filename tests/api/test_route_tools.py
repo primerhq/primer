@@ -27,7 +27,7 @@ from primer.access.acting import acting_as, acting_person
 from primer.access.person import Person
 from primer.auth.tokens import sign_session
 from primer.api.config import AppConfig
-from primer.api.app import create_app, create_test_app
+from primer.api.app import create_app
 from primer.api.deps import require_admin, require_user
 from primer.api.errors import register_error_handlers
 from primer.api.middleware.auth import AuthMiddleware
@@ -48,6 +48,7 @@ from primer.toolset import crud as crud_toolset
 from primer.toolset._system_guards import AGENT_GUARDS
 from primer.toolset.tool_catalog import collect_tool_entries
 from tests.conftest import _FakeStorageProvider
+from tests._support.app import create_test_app
 
 
 def test_argument_schema_derives_path_query_header_file_alias_union_and_defs() -> None:

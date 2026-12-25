@@ -43,7 +43,7 @@ from primer.runner.settings import ContainerPolicy, RunnerSettings
 from primer.runner.workspaces import _KIND_DRIVERS, MachineWorkspaces, WorkspaceRecord
 from primer.workspace.container.backend import ContainerWorkspaceBackend
 from primer.workspace.runtime.adapter import ContainerRuntimeAdapter
-from primer.workspace.sandbox.fake import FakeSandbox
+from tests._support.fake_sandbox import FakeSandbox
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None,

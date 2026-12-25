@@ -20,9 +20,9 @@ import pytest
 from primer.int.sandbox import Sandbox
 from primer.model.workspace import KubernetesTemplateConfig, WorkspaceTemplate
 from primer.workspace.container.backend import ContainerWorkspaceBackend
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
 from tests.workspace.container.test_container_backend import _config, _FakeAdapter, _template
+from tests._support.fake_sandbox import FakeSandbox
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git CLI not available on PATH (SandboxStateRepo needs it)",

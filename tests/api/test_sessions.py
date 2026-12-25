@@ -20,11 +20,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import (
     ProviderRegistry,
     WorkspaceRegistry,
 )
+from tests._support.app import create_test_app
 
 
 def _runtime_meta():

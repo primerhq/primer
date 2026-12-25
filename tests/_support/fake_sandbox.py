@@ -1,8 +1,4 @@
-"""An in-process :class:`Sandbox` for tests and single-process dev, backed by a host folder (``/workspace/...`` maps
-into it).
-
-Not coverage-gated, like ``InMemoryScheduler``.
-"""
+"""An in-process :class:`Sandbox` for tests, backed by a host folder (``/workspace/...`` maps into it)."""
 
 from __future__ import annotations
 

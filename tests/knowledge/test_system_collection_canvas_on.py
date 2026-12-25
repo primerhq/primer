@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.bootstrap.seed import builtin_toolset_providers
 from primer.canvas.settings import write_canvas_settings
@@ -22,6 +21,7 @@ from primer.knowledge.tree import DocumentTreeService
 from primer.knowledge.wiki.stamp import read_stamp
 from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
 from tests.docs._live_toolsets import built_in_providers
+from tests._support.app import create_test_app
 
 _VERSION = "9.0.0"
 _CANVAS_PAGES = "reference/tools/canvas"

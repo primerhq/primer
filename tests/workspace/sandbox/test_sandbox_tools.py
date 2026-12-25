@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import (
     SandboxEdit,
     SandboxExec,
@@ -19,6 +18,7 @@ from primer.workspace.sandbox.tools import (
     SandboxWrite,
 )
 from primer.workspace.tool import ToolCallContext
+from tests._support.fake_sandbox import FakeSandbox
 
 
 class _StubSession:

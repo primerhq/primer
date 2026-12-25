@@ -14,9 +14,9 @@ import pytest
 
 import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.workspace.local.tools import GrepArgs
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import SandboxGrep
 from tests._support.tool_contexts import was_read_true as _was_read_true
+from tests._support.fake_sandbox import FakeSandbox
 
 _CTX = SimpleNamespace(session=SimpleNamespace(was_read=_was_read_true, mark_read=lambda p: None))
 

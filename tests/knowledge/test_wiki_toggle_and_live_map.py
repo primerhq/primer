@@ -51,7 +51,7 @@ def test_the_rolling_deploy_rules_still_refuse():
 
 
 async def test_canvas_tools_off_then_on_again_brings_the_canvas_pages_back(sp) -> None:  # noqa: F811
-    from primer.api.app import create_test_app
+    from tests._support.app import create_test_app
     from primer.api.registries import ProviderRegistry
     from primer.bootstrap.seed import builtin_toolset_providers
     from primer.canvas.settings import write_canvas_settings

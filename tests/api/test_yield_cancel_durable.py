@@ -14,11 +14,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from primer.api.app import create_test_app
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.listener import YieldEventListener
 from primer.model.external_tool import ExternalToolCall
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from tests._support.app import create_test_app
 
 
 def _parked(session_id: str, tool_name: str, *, meta: dict | None = None) -> WorkspaceSession:

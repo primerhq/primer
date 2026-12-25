@@ -8,7 +8,6 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import WorkspaceRegistry
 from primer.model.agent import Agent, AgentModel
 from primer.model.external_tool import ExternalToolCall
@@ -19,6 +18,7 @@ from primer.model.workspace_session import (
 )
 from primer.model.yield_ import WAKE_ENTRY_KEY, WAKE_PARK_KEY
 from tests.api.test_workspaces import _FakeBackend, _SP, _provider, _template
+from tests._support.app import create_test_app
 
 DEF = {
     "name": "lookup_customer",

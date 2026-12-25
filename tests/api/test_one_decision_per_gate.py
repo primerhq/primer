@@ -27,7 +27,6 @@ import pytest_asyncio
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.passwords import hash_password
 from primer.claim.adapters.sessions import SessionClaimAdapter
@@ -54,6 +53,7 @@ from tests.api.test_gate_fence import _ask_user_session
 from tests.graph.test_toolcall_dispatch import _InMemoryStorage
 from tests.worker.test_approval_record_resume import _approval_session, _FakeToolManager, _RecordingExecutor
 from tests.worker.test_tool_call_node_resume_answers_its_call import _call_id, _graph
+from tests._support.app import create_test_app
 
 WID = "ws-one"
 G = "c" * 32

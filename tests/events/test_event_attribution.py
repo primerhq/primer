@@ -19,7 +19,6 @@ from httpx import ASGITransport
 from primer.access.acting import acting_as
 from primer.access.person import Person
 from primer.agent.tool_manager import ToolExecutionManager, invoke_one
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.auth.api_tokens import extract_prefix, hash_token, mint_plaintext
 from primer.events.recorder import EventRecorder, actor_of
@@ -32,6 +31,7 @@ from primer.model.provider import SqliteConfig, Toolset
 from primer.model.storage import OffsetPage
 from primer.model.user import User
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.app import create_test_app
 
 
 class EvAttrRow(Identifiable):

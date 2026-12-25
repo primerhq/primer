@@ -19,7 +19,6 @@ from httpx import ASGITransport
 aiodocker = pytest.importorskip("aiodocker")
 
 from primer.model.access import Access
-from primer.api.app import create_test_app  # noqa: E402
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry  # noqa: E402
 from primer.model.storage import OffsetPage  # noqa: E402
 from primer.model.workspace import (  # noqa: E402
@@ -38,6 +37,7 @@ from primer.workspace.runtime.docker import DockerRuntimeAdapter  # noqa: E402
 from tests._support.caller import caller  # noqa: E402
 from tests.api.test_workspaces import _SP  # noqa: E402
 from tests.workspace.test_docker_create_sandbox_rolls_back import _FakeDocker  # noqa: E402
+from tests._support.app import create_test_app
 
 _TOO_MANY_CPUS = "Range of CPUs is from 0.01 to 16.00, as there are only 16 CPUs available"
 _REFUSED = f"Docker refused this size: {_TOO_MANY_CPUS}."

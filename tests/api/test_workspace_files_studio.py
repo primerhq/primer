@@ -18,7 +18,6 @@ import pytest
 from httpx import ASGITransport
 from pydantic import SecretStr
 
-from primer.api.app import create_test_app
 from primer.api.registries import WorkspaceRegistry
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.storage import OffsetPage, OffsetPageResponse
@@ -31,6 +30,7 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from tests.conftest import _eval_predicate
+from tests._support.app import create_test_app
 
 
 # ===========================================================================

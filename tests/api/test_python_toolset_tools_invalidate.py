@@ -92,7 +92,7 @@ def test_every_build_crud_toolset_call_in_the_app_wiring_passes_the_registry() -
     keyword on both calls, so dropping it from either one cannot pass unnoticed (the API test above exercises the factory only)."""
     root = Path(primer.api.__file__).parent
     callers: dict[str, bool] = {}
-    for path in sorted(root.glob("*.py")):
+    for path in [*sorted(root.glob("*.py")), Path(__file__).parents[1] / "_support" / "app.py"]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "build_crud_toolset":
                 callers[path.name] = any(keyword.arg == "provider_registry" for keyword in node.keywords)

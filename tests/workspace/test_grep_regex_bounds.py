@@ -16,8 +16,8 @@ import pytest
 import primer.workspace.local.tools.grep as grep_module
 from primer.model.except_ import BadRequestError
 from primer.workspace.local.tools.grep import Grep, GrepArgs
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import SandboxGrep
+from tests._support.fake_sandbox import FakeSandbox
 
 HOSTILE = r"(a|aa)+$"  # exponential in both engines; about 5 s under stdlib re on this line
 HOSTILE_LINE = "a" * 36 + "!"

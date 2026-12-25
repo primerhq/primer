@@ -451,8 +451,8 @@ class SandboxWorkspace(Workspace):
             out.sort(key=lambda fe: fe.path)
             return out
         for fs in await self._sandbox.list_dir(target):
-            # The real runtime returns absolute entry paths and FakeSandbox basenames: take the basename, or the root is
-            # anchored twice.
+            # The real runtime returns absolute entry paths and a runtime may answer basenames: take the basename,
+            # or the root is anchored twice.
             name = fs.path.rsplit("/", 1)[-1]
             child = f"{target}/{name}"
             out.append(self._file_entry_from_stat(fs, child))

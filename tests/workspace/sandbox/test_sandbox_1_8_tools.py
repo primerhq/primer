@@ -23,7 +23,6 @@ from primer.model.except_ import BadRequestError
 from primer.workspace.local.tools import EditArgs, GlobArgs, GrepArgs, ReadArgs
 from primer.workspace.runtime.protocol import ErrorCode
 from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools import (
     SandboxEdit,
     SandboxGlob,
@@ -32,6 +31,7 @@ from primer.workspace.sandbox.tools import (
 )
 from primer.workspace.sandbox.tools._common import resolve_sandbox_path
 from primer.workspace.tool import ToolCallContext
+from tests._support.fake_sandbox import FakeSandbox
 
 import primer.workspace.sandbox.tools.read as read_mod
 

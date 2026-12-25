@@ -20,7 +20,6 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from primer.api.app import create_test_app
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.listener import YieldEventListener
 from primer.claim.adapters.sessions import SessionClaimAdapter
@@ -33,6 +32,7 @@ from primer.model.workspace_session import (
     SessionStatus,
 )
 from primer.model.yield_ import WAKE_ENTRY_KEY, WAKE_PARK_KEY
+from tests._support.app import create_test_app
 
 
 @pytest.fixture

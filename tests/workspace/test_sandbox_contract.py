@@ -6,7 +6,7 @@ assertions.
 
 Current fixtures
 ----------------
-* ``fake_sandbox``  — :class:`~primer.workspace.sandbox.fake.FakeSandbox`
+* ``fake_sandbox``: :class:`~tests._support.fake_sandbox.FakeSandbox`
   backed by a host ``tmp_path``; no network, no containers.
 
 * ``ws_sandbox``    — :class:`~primer.workspace.runtime.ws_sandbox.WSSandbox`
@@ -44,7 +44,7 @@ from primer.runner import streams
 from primer.workspace.remote.pieces import PieceSocket
 from primer.workspace.runtime.runtime_client import RuntimeClient
 from primer.workspace.runtime.ws_sandbox import WSSandbox
-from primer.workspace.sandbox.fake import FakeSandbox
+from tests._support.fake_sandbox import FakeSandbox
 
 
 # ---------------------------------------------------------------------------

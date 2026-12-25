@@ -119,7 +119,7 @@ async def test_sandbox_workspace_carries_supplied_runtime_meta(tmp_path) -> None
         ContainerTemplateConfig,
         WorkspaceTemplate,
     )
-    from primer.workspace.sandbox.fake import FakeSandbox
+    from tests._support.fake_sandbox import FakeSandbox
     from primer.workspace.sandbox.workspace import SandboxWorkspace
 
     template = WorkspaceTemplate(

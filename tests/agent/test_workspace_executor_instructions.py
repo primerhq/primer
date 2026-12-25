@@ -31,9 +31,9 @@ from primer.workspace.instructions import (
     workspace_instructions_part,
 )
 from primer.workspace.local.workspace import LocalWorkspace
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.workspace import SandboxWorkspace
 from tests.agent.test_workspace_executor import _agent, _build_session, _drain, _FakeLLM, _model
+from tests._support.fake_sandbox import FakeSandbox
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None,

@@ -16,13 +16,13 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport
 
-from primer.api.app import create_test_app
 from primer.api.registries import ProviderRegistry
 from primer.model.provider import SqliteConfig
 from primer.model.providers.embedding import EmbeddingProvider
 from primer.model.providers.llm import LLMProvider
 from primer.model.providers.speech import SpeechToTextProvider, TextToSpeechProvider
 from primer.storage.sqlite import SqliteStorageProvider
+from tests._support.app import create_test_app
 
 MASK = "**********"
 PROXY = "http://svc:s3cr3t@proxy.local:8080/v1"

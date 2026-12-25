@@ -18,8 +18,8 @@ from primer.model.except_ import BadRequestError
 
 import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.workspace.local.tools import Read, ReadArgs
-from primer.workspace.sandbox.fake import FakeSandbox
 from primer.workspace.sandbox.tools.read import SandboxRead
+from tests._support.fake_sandbox import FakeSandbox
 
 
 def _ctx() -> SimpleNamespace:

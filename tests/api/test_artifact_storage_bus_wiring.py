@@ -122,7 +122,7 @@ def test_the_lifespan_hands_the_registry_to_the_system_toolset():
     assert "artifact_storage_registry=artifact_storage_registry" in call
 
 
-@pytest.mark.parametrize("path", ["primer/api/_app_lifespan.py", "primer/api/app.py"])
+@pytest.mark.parametrize("path", ["primer/api/_app_lifespan.py", "tests/_support/app.py"])
 def test_the_registry_is_built_before_the_system_toolset_that_takes_it(path):
     """The toolset is built with the registry, so the registry has to exist first (the test app builds both too)."""
     src = (ROOT / path).read_text(encoding="utf-8")
