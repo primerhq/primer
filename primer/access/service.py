@@ -1,7 +1,5 @@
-"""Read and change who an entity is shared with, and find users to share with (access-control spec 6.2, 9).
-
-The REST routes (:mod:`primer.api.routers.access`) and the system tools call these same functions, so the two doors can
-never enforce different rules (spec anti-goal 2).
+"""Read and change who an entity is shared with. The REST routes and the system tools call these same functions, so both
+enforce the same rules.
 """
 
 from __future__ import annotations
@@ -101,10 +99,10 @@ def _view(access: Access, refs: dict[str, UserRef], level: AccessLevel | None) -
 async def get_access_view(
     storage: Storage[Any], users: Storage[User], entity_id: str, person: Person, *, what: str, use_only: bool = False
 ) -> AccessView:
-    """The sharing of ``entity_id``; needs read access (no access answers not found).
+    """The sharing of ``entity_id``; needs read (no access answers not found).
 
-    For grantable infrastructure (``use_only``) a non-admin gets only ``your_level`` and ``public``: no owners, no grants, so a colleague's
-    use grant cannot be enumerated. Admins see everything.
+    On infrastructure (``use_only``) a non-admin sees only ``your_level`` and ``public``, so a colleague's use grant
+    cannot be enumerated.
     """
     row = await _load(storage, entity_id, what)
     level = require(person, row.access, AccessLevel.READ, what=what)
@@ -125,11 +123,10 @@ async def set_access(
     allow_public_tools: bool = False,
     use_only: bool = False,
 ) -> AccessView:
-    """Replace the sharing of ``entity_id``; owners only. Writes the ``access`` block alone, guarded on its ``rev``.
+    """Replace the sharing of ``entity_id`` (owners only), writing ``access`` alone, guarded on its ``rev``.
 
-    ``use_only`` is the shape of grantable infrastructure (a model profile, a provider; spec 6.1): no owners, only ``read`` grants (meaning
-    *use*), no per-tool flags. Admins hold ``owner`` by role, so ``require(..., OWNER)`` leaves the edit to them alone; a grantee reads the
-    view and anyone else answers not found.
+    ``use_only`` (infrastructure) allows only ``read`` grants, meaning use: no owners and no tool flags, and only admins
+    can edit it.
     """
     row = await _load(storage, entity_id, what)
     require(person, row.access, AccessLevel.OWNER, what=what)
@@ -148,8 +145,8 @@ async def set_access(
         raise ValidationError("an entity needs at least one owner")
     if update.public_tools and not allow_public_tools:
         raise ValidationError(f"{what} has no tools to make public")
-    # Only the people this update ADDS are validated: the remaining owners can still re-share a row that names a user since demoted, disabled or deleted
-    # (dropping them is their call). A new owner or grantee who is restricted, disabled or missing is refused.
+    # Only the people this update ADDS are validated (a restricted, disabled or missing one is refused), so the
+    # remaining owners can still re-share a row that names a user disabled since.
     already = {*current.owners, *current.grants}
     refs: dict[str, UserRef] = {}
     for uid in dict.fromkeys([*owners, *update.grants]):
@@ -200,11 +197,8 @@ async def lookup_users(users: Storage[User], person: Person, q: str, limit: int 
 
 
 async def lookup_user_names(users: Storage[User], person: Person, ids: list[str]) -> list[UserRef]:
-    """The usernames of the given ids (the console's badges name owners and grantees): one query, unknown ids absent.
-
-    Disabled and restricted users ARE resolved (an owner may have been demoted or the account locked; the console must
-    still name them), unlike :func:`lookup_users`, which offers only shareable accounts. The answer is id and username
-    only, never the role or the rest of the account. Full users only.
+    """Usernames of the given ids, restricted and disabled users included (badges must still name them). Id and username
+    only, and for full users only.
     """
     if not person.is_full_user:
         raise AccessDeniedError("looking up user names needs a full account")
@@ -237,12 +231,10 @@ __all__ = [
 async def update_keeping_access(
     storage: Storage[Any], entity: Any, existing: Any, *, what: str, keep: tuple[str, ...] = (),
 ) -> Any:
-    """Write every field of ``entity`` except ``access`` (and the ``keep`` fields), guarded on the stored sharing's ``rev``.
+    """Write every field but ``access`` (and ``keep``) in one ``patch_if`` fenced on ``access.rev``.
 
-    An update keeps the row's sharing as stored; a blind whole-row write from the snapshot ``existing`` would put back a grant
-    an owner revoked between the read and the write. One ``patch_if`` of every other field, fenced on ``access.rev``: a sharing
-    change in the gap answers ``ConflictError`` (409) and nothing is written. Same storage event as an update (CRUD ``updated``).
-    ``keep`` names fields another writer owns (a trigger fire's bookkeeping): they stay as stored.
+    A whole-row write from ``existing`` could restore a grant revoked meanwhile. A sharing change in the gap is a 409
+    and writes nothing. ``keep`` names fields another writer owns.
     """
     dumped = dump_for_storage(entity)
     patch = {key: value for key, value in dumped.items() if key not in ("id", "access", *keep)}

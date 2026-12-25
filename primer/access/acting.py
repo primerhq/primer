@@ -1,11 +1,8 @@
-"""The acting person: who the current request, listing or tool call acts for (access-control plan P5 Task 1; spec 6.3, 6.4).
+"""The acting person: who the current request, listing or tool call acts for.
 
-One ContextVar, set by the auth middleware for every authenticated request (REST, WebSocket, MCP: the user, the owner of a bearer token, the system
-person when auth is disabled) and by the tool manager around every listing and call of a run, from the run's own ``initiated_by``, so a task that
-inherited a request's person never leaks it into a run. Two readers: the MCP OAuth token pick (through
-:func:`primer.access.person.person_for_tool` with no ``ToolContext``) and the event writers, which label an event with :func:`actor_label`.
-
-A leaf module: it imports nothing from primer at runtime, so the storage layer can read it.
+One ContextVar, set by the auth middleware for every authenticated request (REST, WebSocket, MCP) and by the tool
+manager around each listing and call of a run, from the run's ``initiated_by``, so a request's person never leaks into a
+run. A leaf module: it imports nothing from primer at runtime, so the storage layer can read it.
 """
 
 from __future__ import annotations

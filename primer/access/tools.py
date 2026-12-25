@@ -1,7 +1,7 @@
-"""Which tools of which toolsets a person may use (access-control spec 6.9; plan P4 Task 2).
+"""Which tools of which toolsets a person may use; :func:`toolset_use` reads a turn's toolset rows in one batch.
 
-``toolset_use`` answers for a whole turn's toolsets with ONE batched read of the toolset rows. A toolset with no row is open to every full user only when it is a built-in or a reserved scope id; a stored toolset whose row is gone (deleted) has no tools to use. A row the person holds a level on gives every tool. Otherwise only the tools the row marks public (``public_tools``) are usable, so a row with
-none usable is closed. Admins short-circuit with no read.
+A toolset with no row is open to every full user only when built-in or a reserved scope id; a deleted stored toolset has
+no tools. A level on the row gives every tool, otherwise only its ``public_tools`` are usable. Admins need no read.
 """
 
 from __future__ import annotations

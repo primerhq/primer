@@ -1,12 +1,7 @@
-"""Access on workspaces and their sessions (access-control spec 6.2, 6.7; plan P2 Task 1).
+"""Access on workspaces and their sessions; a session inherits its workspace's level.
 
-``workspace_level`` resolves a person's level on one workspace row;
-``require_workspace`` and ``require_session`` enforce a minimum level with
-the Phase 1 answers (a missing row, or a row the person holds no level on,
-answers exactly like a missing one; an insufficient level answers
-``AccessDeniedError``). ``readable_workspace_ids`` is the id set a person's
-cross-workspace list queries filter on (``None`` for admins: no filter). A
-session inherits the level of the workspace it lives in.
+No level answers like a missing row, too low a level ``AccessDeniedError``. ``readable_workspace_ids`` is the filter of
+cross-workspace lists (``None`` for admins).
 """
 
 from __future__ import annotations
@@ -35,12 +30,7 @@ async def workspace_level(
     person: Person,
     workspace_id: str,
 ) -> AccessLevel | None:
-    """The level ``person`` holds on the workspace, or ``None``.
-
-    ``None`` when the row is missing or the person holds no level on it
-    (spec 9: an out-of-access workspace is indistinguishable from a
-    missing one).
-    """
+    """The level on the workspace, or ``None`` when the row is missing or the person holds none (indistinguishable)."""
     row = await _workspace(sp, workspace_id)
     if row is None:
         return None
@@ -53,11 +43,8 @@ async def require_workspace(
     workspace_id: str,
     need: AccessLevel,
 ) -> Workspace:
-    """Enforce that ``person`` holds at least ``need`` on the workspace.
-
-    A missing id and an id the person holds no level on answer the same
-    ``NotFoundError`` (the missing-row text); a level below ``need``
-    answers ``AccessDeniedError`` (Phase 1 ``require``). Returns the row.
+    """Require ``need`` on the workspace and return its row. A missing row and no level answer the same
+    ``NotFoundError``, too low a level ``AccessDeniedError``.
     """
     what = f"Workspace {workspace_id!r}"
     row = await _workspace(sp, workspace_id)
@@ -68,11 +55,10 @@ async def require_workspace(
 
 
 class WorkspaceAccessWatch:
-    """The re-check of a connection that outlives its connect-time :func:`require_workspace` (the tap, the terminal; final access review F8).
+    """The re-check of a connection that outlives its connect-time :func:`require_workspace` (tap, terminal).
 
-    :meth:`check` raises what :func:`require_workspace` raises for the same person and level. Each call re-reads the row (one primary-key
-    get, so a revoke on any process is seen at the next call) and re-judges the level only when its ``access.rev`` moved. Admins pass
-    without a read, as at connect.
+    :meth:`check` re-reads the row each call, so a revoke on any process is seen at the next one. Admins pass without a
+    read.
     """
 
     def __init__(self, sp: "StorageProvider", person: Person, workspace_id: str, need: AccessLevel) -> None:
@@ -102,12 +88,8 @@ async def require_session(
     session_id: str,
     need: AccessLevel,
 ) -> WorkspaceSession:
-    """Enforce that ``person`` holds at least ``need`` on the session's workspace.
-
-    A session inherits the access of the workspace it lives in, and the
-    refusal answers with the SESSION's missing-row text (spec 9): an
-    unreadable workspace must be indistinguishable from a missing session
-    id. Returns the session row.
+    """Require ``need`` on the session's workspace and return the session row. A refusal reads as the SESSION
+    missing.
     """
     what = f"Session {session_id!r}"
     session = await sp.get_storage(WorkspaceSession).get(session_id)
@@ -128,12 +110,7 @@ async def readable_workspace_ids(
     person: Person,
     need: AccessLevel = AccessLevel.READ,
 ) -> list[str] | None:
-    """The ids of the workspaces ``person`` holds at least ``need`` on.
-
-    ``None`` for admins (they see everything: no filter). Otherwise the
-    ids from a ``visible_predicate`` find over ``Workspace``, kept only
-    while the held level reaches ``need`` (public rows count as read).
-    """
+    """Ids of the workspaces ``person`` holds at least ``need`` on (public counts as read), or ``None`` for admins."""
     return await readable_ids(sp.get_storage(Workspace), person, need)
 
 
@@ -144,11 +121,11 @@ async def scope_to_readable_workspaces(
     *,
     field: str = "workspace_id",
 ) -> tuple[bool, Predicate | None]:
-    """``(nothing_readable, predicate)`` for a cross-workspace list: ``predicate`` ANDed with ``field IN <readable workspace ids>``.
+    """``(nothing_readable, predicate)`` for a cross-workspace list, with ``field IN <readable ids>`` ANDed in (admins:
+    unchanged).
 
-    Admins get ``predicate`` back unchanged (``None`` when they passed none: no filter). A person who reads no workspace gets
-    ``(True, ...)``: the caller answers an empty page without a query. The filter is part of the query, so a page and its total are
-    counted over what the person may read (plan P2 Task 5; a post-filter would leak the others' count and starve the window).
+    ``True`` means answer an empty page without a query. The filter is in the query, so pages and totals count only what
+    the person may read.
     """
     from primer.model.storage import FieldRef, IdsOf, OffsetPage, Value
 
