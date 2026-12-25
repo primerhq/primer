@@ -208,7 +208,7 @@ class TestOpenRouter:
 
 
 # One id per row of the tables the mapping indexes, plus the no-control and
-# unknown rows (spec section 4, plan review focus 2).
+# unknown rows.
 _EFFORT_MODELS = [
     "o3", "gpt-5-codex", "gpt-5", "gpt-5.1", "gpt-6", "gpt-5-pro",
     "gpt-4o", "o1-mini", "my-deployment",

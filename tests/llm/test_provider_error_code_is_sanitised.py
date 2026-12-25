@@ -1,13 +1,10 @@
-"""A provider-controlled error ``code`` is a short identifier or nothing (security ticket 01a11fbc-ffea).
+"""A provider-controlled error ``code`` is a short identifier or nothing.
 
-The OpenResponses ``error`` event's ``code`` and the OpenAI SDK exception's ``code`` (the body's ``error.code``) were passed through whole: unbounded, and
-with any character the provider chose. They reach the ERROR record, ``TurnStreamFailure.ended_detail_code`` and the session's ``ended_detail``,
-``last_turn_error.code``, the ``session.turn_failed`` payload and, for a graph, the ``X-Primer-Graph-Ended-Detail`` git trailer, whose line is
-``f"{key}: {value}"``: a code holding a newline injected trailer lines the history parser reads. A code now survives only when it matches
-``[A-Za-z0-9_.:-]{1,64}`` (what every real provider and every code of ours looks like), else it becomes the fixed sentinel ``provider_error``. NOT
-``None``: a code that IS set and that nobody classified ENDS an interactive session and is only config-eligible for aggregated failover, while ``None``
-makes the callers classify the failure by its class (a forged code on a 5xx would then REST the session and fail over under the strict policy: the rule
-a hostile code is judged by must not flip). An empty code is no code. The rule is in two places every code passes: ``Error.code`` and ``PrimerError.code``.
+The OpenResponses ``error`` event's ``code`` and the OpenAI SDK exception's ``code`` were passed through whole: unbounded, and with any character the
+provider chose. They reach the ERROR record, ``TurnStreamFailure.ended_detail_code``, the session's ``ended_detail``, ``last_turn_error.code``, the
+``session.turn_failed`` payload and, for a graph, the ``X-Primer-Graph-Ended-Detail`` git trailer. A code now survives only when it matches
+``[A-Za-z0-9_.:-]{1,64}``, else it becomes the fixed sentinel ``provider_error``. The rule is in two places every code passes: ``Error.code`` and
+``PrimerError.code``.
 """
 
 from __future__ import annotations

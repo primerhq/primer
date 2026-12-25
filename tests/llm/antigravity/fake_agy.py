@@ -1,39 +1,12 @@
-"""Shared agy CLI test double (the antigravity plan, task 4).
+"""Shared agy CLI test double.
 
-A stand-in for the operator's ``agy`` binary. The :func:`fake_agy` fixture
-wraps this file in a ``#!/bin/sh`` executor; tests point ``binary_path`` at
-the wrapper. Later antigravity tasks (and the E2E tests) reuse the same
-double.
+A stand-in for the operator's ``agy`` binary. The :func:`fake_agy` fixture wraps this file in a
+``#!/bin/sh`` executor; tests point ``binary_path`` at the wrapper.
 
-The surfaces it speaks:
-
-- ``--version`` -> prints ``agy version $FAKE_AGY_VERSION`` (default
-  ``1.5.20``) shaped like the real CLI's line;
-- ``models`` -> ``FAKE_AGY_LOGGED_IN`` (``1``/``0``, default ``1``) or
-  ``FAKE_AGY_NOT_LOGGED_IN`` (``1``) selects the outcome: logged in writes
-  the real CLI's stderr line WITH a fake email (deliberate account noise
-  that primer must never leak) and prints ``$FAKE_AGY_MODELS`` (a
-  ``agy models``-shaped table, default: two realistic rows) to stdout;
-  logged out writes the error to stderr and exits 1;
-- step mode (any ``-p`` argument) -> reads ONE line from stdin (the step's
-  structured tail, parsed as JSON; ``None`` when empty), inspects the
-  staging it was spawned in (the ``.gemini`` files under ``$HOME``, the
-  step's ``agent.md`` and ``hooks.json`` under the working directory, and
-  the bridge's ``mcp_config.json``) and streams the ``stream-json`` events
-  named by ``FAKE_AGY_FIXTURE`` (a JSONL file) or ``FAKE_AGY_FIXTURE_SEQ``
-  (a comma-separated list consumed one fixture per invocation, counting
-  through a ``.count`` file next to ``FAKE_AGY_RECORD`` or the first
-  fixture, just like ``fake_codex.py``). Without a fixture it streams a
-  default simple turn (an ``OK`` ``text_delta`` and a ``SUCCESS`` result,
-  both carrying the step's usage).
-
-With ``FAKE_AGY_RECORD`` set, the double APPENDS one JSON line per step run
-(BEFORE any fixture line goes to stdout) recording ``argv``, ``pid`` (this
-process, so a test that kills the step can prove the child is gone),
-``gemini_home_files``, ``agent_markdown``, ``hooks_json``, ``mcp_config``
-and ``user_line``.
+It speaks ``--version``, ``models`` and step mode. With ``FAKE_AGY_RECORD`` set it appends one
+JSON line per step run recording argv, pid, gemini_home_files, agent_markdown, hooks_json,
+mcp_config and user_line.
 """
-
 from __future__ import annotations
 
 import json

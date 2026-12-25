@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 2.11: GeminiLLM.aclose must close the ASYNC client
+"""GeminiLLM.aclose must close the ASYNC client
 pool (``client.aio``) that every stream call uses, not just the sync client.
 
 The adapter streams through ``client.aio.models.generate_content_stream``;

@@ -261,18 +261,13 @@ class TestExhaustedRetryWording:
     async def test_auth_and_bad_request_coded_terminal_error_is_not_replayed(
         self, code: str,
     ) -> None:
-        """This is the sharper half of the auth-exclusion fix -
-        not just "don't fail over to another pool member" (aggregated.py)
-        but "don't retry the SAME bad credentials against the SAME
-        provider". Before AuthenticationError/BadRequestError carried a
-        real code, a lazily-classified 401/400 (ollama, google-genai -
-        see aggregated.py's docstring for why those two SDKs yield rather
-        than raise it) had code=None, which _RETRYABLE_CODES treats as
-        transport-retryable - so stream_with_retry would replay the exact
-        same request against the exact same endpoint up to max_retries
-        times. "auth_error"/"bad_request" are deliberately absent from
-        _RETRYABLE_CODES, so this must NOT replay - a single attempt,
-        the terminal error forwarded as-is."""
+        """Don't retry the SAME bad credentials against the SAME provider.
+
+        Before AuthenticationError/BadRequestError carried a real code, a
+        lazily-classified 401/400 had code=None, which _RETRYABLE_CODES treats
+        as transport-retryable - so stream_with_retry would replay the exact
+        same request up to max_retries times. "auth_error"/"bad_request" are
+        deliberately absent from _RETRYABLE_CODES, so this must NOT replay."""
         open_stream, attempts = _make_source([
             [ChatError(message="rejected", fatal=True, code=code)],
             _ok_events(),

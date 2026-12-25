@@ -3,10 +3,8 @@
 The loop stops a waiting model by cancelling ``stream.__anext__()`` from an ``interruptible`` scope
 (``primer.agent.interrupt``). That is only safe if cancelling a provider stream mid-wait is clean:
 the HTTP connection must close, the concurrency slot must be returned, and nothing may be left
-behind to fail later (a task nobody retrieves, an anyio cancel scope exited in the wrong task, an
-OpenTelemetry context token reset in the wrong context). The unit tests fake the stream; this one
-does not: the real adapter, the real SDK, a real socket, and a server that accepts the request and
-never writes a byte (what a cold model load looks like).
+behind to fail later. The unit tests fake the stream; this one does not: the real adapter, the real
+SDK, a real socket, and a server that accepts the request and never writes a byte.
 
 Loopback only (tests/llm's network guard allows it). ``max_concurrency=1`` so a leaked slot shows up
 as a second request that never reaches the server.

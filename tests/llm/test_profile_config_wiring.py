@@ -126,7 +126,7 @@ class TestEachAdapterTranslatesForItsOwnWire:
         ("gpt-4o", ReasoningLevel.LOW, {}),  # does not reason: no effort at all
         ("gpt-4.1", ReasoningLevel.HIGH, {}),
         ("gpt-5-chat-latest", ReasoningLevel.OFF, {}),
-        # o1-mini and o1-preview reason but take no effort (ticket 01a16b64 R1: the request around it is still fitted).
+        # o1-mini and o1-preview reason but take no effort (the request around it is still fitted).
         ("o1-mini", ReasoningLevel.HIGH, {}),
         ("o1-preview", ReasoningLevel.OFF, {}),
         ("o3", ReasoningLevel.OFF, {"reasoning_effort": "low"}),
@@ -1130,7 +1130,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
         assert len(hits) == 1
         assert "temperature, top_p dropped" in hits[0].getMessage()
 
-    # Ticket 01a16b64 R1: o1-mini and o1-preview take no ``reasoning_effort`` (none is sent, whatever the profile's level), but
+    # o1-mini and o1-preview take no ``reasoning_effort`` (none is sent, whatever the profile's level), but
     # they are reasoning models all the same: like the rest of the o-series they refuse ``max_tokens``, ``temperature`` and ``top_p``.
     @pytest.mark.parametrize("model", ["o1-mini", "o1-preview", "o1-mini-2024-09-12"])
     @pytest.mark.parametrize("level", [ReasoningLevel.LOW, ReasoningLevel.OFF, None])
@@ -1146,7 +1146,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
         body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), cfg, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096)
 
-    # Ticket 01a16b64 R2 (lead ruling: keep the safe drop): gpt-5.1 to 5.x default to the effort ``none``, the one effort at which
+    # gpt-5.1 to 5.x default to the effort ``none``, the one effort at which
     # they take the sampling knobs, but a call that sends no effort does not rely on that default: the knobs are dropped, as for every
     # other reasoning family. A profile that wants them sets its reasoning to off, which sends ``none`` and keeps them.
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
@@ -1159,7 +1159,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
         body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), None, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096)
 
-    # Ticket 01a16b64 R3: the sampling knobs are kept at the effort ``none`` only on the models that HAVE a true ``none`` (gpt-5.1 to
+    # The sampling knobs are kept at the effort ``none`` only on the models that HAVE a true ``none`` (gpt-5.1 to
     # 5.x). The other reasoning families have no such effort and refuse the knobs at every effort, so a ``none`` that reaches them
     # (from a profile's ``extended``) does not keep them.
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])

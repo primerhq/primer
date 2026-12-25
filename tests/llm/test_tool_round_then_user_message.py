@@ -1,13 +1,9 @@
 """``[assistant tool_use, tool result, user]`` is what a failed turn leaves in the history and a new user message follows.
 
-The overflow recovery persists the completed tool rounds of a turn that ended in failure (so the next turn does
-not run them again), and the user's next message then lands right after them. The adapters must turn that
-shape into a request the provider accepts: the tool_use answered by the very next message, the result carrying
-the call's id (and, for Gemini, its name), and the user's text after it, not between them.
-
-The lower half pins the mid-turn steering shape from the same file: a ``system`` message first and the
-steering text as the user message AFTER the completed tool round. Every wire format carries the result and
-then the user text, in that order, with no merge and no loss.
+The overflow recovery persists the completed tool rounds of a turn that ended in failure, and the user's
+next message then lands right after them. The adapters must turn that shape into a request the provider
+accepts: the tool_use answered by the very next message, the result carrying the call's id, and the user's
+text after it, not between them.
 """
 
 from __future__ import annotations

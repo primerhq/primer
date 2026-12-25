@@ -1,4 +1,4 @@
-"""The OpenResponses ``error`` event reaches the stream with the provider's configured key and URL credentials masked (security ticket 01a11f35-ad20).
+"""The OpenResponses ``error`` event reaches the stream with the provider's configured key and URL credentials masked.
 
 An in-stream EXCEPTION goes through ``describe_failure``; the ``error`` EVENT carries the provider's own text and used to reach the record untouched.
 The adapter masks what only it can see (the configured key, Bearer and Basic tokens) with ``scrubbed_event_text``; the record writer then redacts the

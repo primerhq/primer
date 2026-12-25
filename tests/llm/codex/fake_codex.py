@@ -1,45 +1,12 @@
-"""Shared codex CLI test double (the codex plan, task 5).
+"""Shared codex CLI test double.
 
-A stand-in for the operator's ``codex`` binary. The :func:`fake_codex`
-fixture wraps this file in a ``#!/bin/sh`` executor; tests point
-``binary_path`` at the wrapper. Later codex tasks reuse the same double.
+A stand-in for the operator's ``codex`` binary. The :func:`fake_codex` fixture wraps this file in a
+``#!/bin/sh`` executor; tests point ``binary_path`` at the wrapper.
 
-The surfaces it speaks:
-
-- ``--version`` -> prints ``codex-cli $FAKE_CODEX_VERSION`` (default
-  ``0.171.0``) shaped like the real CLI's line;
-- ``login status`` -> ``FAKE_CODEX_LOGGED_IN`` (``1``/``0``, default ``1``):
-  logged in prints the real CLI's stderr line WITH a fake email (which must
-  never leak into primer's responses); logged out prints ``Not logged in``
-  and exits 1;
-- ``app-server ...`` -> speaks the JSON-RPC app-server contract over stdio:
-  answers ``initialize`` / ``model/list`` / ``thread/start`` /
-  ``thread/inject_items`` / ``turn/start``; at ``turn/start`` it first echoes
-  every recorded inject item as a ``rawResponseItem/completed`` notification
-  (matching the real app-server with ``experimentalRawEvents: True``, where
-  the historical ``function_call`` items carry no ``"status":
-  "completed"``) and then streams the JSONL fixture named by
-  ``FAKE_CODEX_FIXTURE`` (or ``FAKE_CODEX_FIXTURE_SEQ``, a
-  comma-separated list consumed one fixture per invocation, counting through
-  a ``.count`` file next to ``FAKE_CODEX_RECORD``, just like
-  ``fake_claude.py``). Without a fixture it streams a default simple turn
-  (an ``OK`` ``item/agentMessage/delta``, a ``rawResponse/completed`` and a
-  ``turn/completed``). The double also writes a sample
-  ``models_cache.json`` into ``$CODEX_HOME`` (if missing), so a probe or a
-  step reads its context windows from it.
-
-With ``FAKE_CODEX_RECORD`` set, the double APPENDS one JSON line per
-``app-server`` run (at ``turn/start`` time, BEFORE any fixture line goes to
-stdout) recording ``argv``, ``codex_home_files`` (every file the staging
-``CODEX_HOME`` holds), ``catalog_json`` (the sanitised catalog
-``config.toml`` points at, if any), ``thread_start``, ``inject_items`` and
-``turn_start`` (plus ``pid``: this process, so a test that kills the step
-can prove the child is gone). A fixture that emits an ``item/tool/call``
-ServerRequest (a request with an ``id``) leaves the double WAITING on stdin
-after the stream: the real app-server waits for the answer to the tool
-request, and the adapter answers with the group kill.
+It speaks ``--version``, ``login status`` and the JSON-RPC app-server contract over stdio.
+With ``FAKE_CODEX_RECORD`` set it appends one JSON line per run recording argv, codex_home_files,
+catalog_json, thread_start, inject_items and turn_start (plus pid).
 """
-
 from __future__ import annotations
 
 import json

@@ -1,4 +1,4 @@
-"""runtime_status: the state of the claude CLI on the host (the claude_code plan, task 2).
+"""runtime_status: the state of the claude CLI on the host.
 
 Only the four facts a worker can check locally are produced: installed, version,
 logged in and meets-minimum. The CLI's auth output carries account details

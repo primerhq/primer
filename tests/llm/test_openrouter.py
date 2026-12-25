@@ -412,7 +412,7 @@ class TestDiscoverHelper:
         assert row.get("context_length") is None
         assert row.get("input_price_per_million") is None
         assert row.get("output_price_per_million") is None
-        # modality has a default of "text" per spec §6.2
+        # modality has a default of "text"
         assert row.get("modality") == "text"
 
     @pytest.mark.asyncio
@@ -422,7 +422,7 @@ class TestDiscoverHelper:
 
         OpenRouter's most common Fetch-Models failure mode is a bad
         API key, which returns 401. The helper calls raise_for_status,
-        so callers see httpx.HTTPStatusError. The Phase 4 REST route
+        so callers see httpx.HTTPStatusError. The REST route
         wraps this into a structured response.
         """
         respx.get(f"{OPENROUTER_BASE_URL}/models").mock(

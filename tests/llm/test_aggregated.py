@@ -161,7 +161,7 @@ async def test_connect_raise_fails_over_to_next_member():
 async def test_first_event_error_fails_over_no_tokens_emitted():
     # Realistic: real classifiers still emit code=None for a network or
     # auth failure that surfaces as a YIELDED fatal Error (anthropic_errors.py,
-    # ollama.py) - rate-limit and server errors got a real code in 01a08598,
+    # ollama.py) - rate-limit and server errors got a real code,
     # so this null-code case now represents network/auth specifically, not
     # rate-limit. code=None is eligible under either policy either way.
     bad = _FakeLLM(events=[ChatError(fatal=True, code=None, message="429")])
@@ -201,7 +201,7 @@ async def test_first_event_rate_limit_and_server_error_fail_over_under_transient
     """rate_limit and server_error must stay failover-eligible
     under the STRICT TRANSIENT policy (not just the default TRANSIENT_
     AND_CONFIG) - identically to the null-code case they replace. This
-    is the exact regression 01a082f3's network_error fix had to avoid
+    is the exact regression the network_error fix had to avoid
     for aggregated.py; same proof, same reason, for these two codes."""
     for code in ("rate_limit", "server_error"):
         bad = _FakeLLM(events=[ChatError(fatal=True, code=code, message="failed")])
@@ -528,7 +528,7 @@ def test_yielded_eligibility_rate_limit_and_server_error_match_the_null_code_cas
 
 
 def test_yielded_eligibility_auth_and_bad_request_are_config_only():
-    """01a08598 auth-exclusion fix: unlike network/rate-limit/server,
+    """Auth-exclusion fix: unlike network/rate-limit/server,
     "auth_error" and "bad_request" must NOT be eligible under plain
     TRANSIENT - only under TRANSIENT_AND_CONFIG. This is what closes the
     gap the trace found: before giving AuthenticationError/BadRequestError
@@ -572,7 +572,7 @@ async def test_round_robin_cursor_is_concurrency_safe():
     assert all(len(calls) == 1 for calls in records.values())
 
 
-# --- MID_STREAM failover mode (Task 4: regression-pin, expected to pass) ---
+# --- MID_STREAM failover mode (regression-pin, expected to pass) ---
 
 
 @pytest.mark.asyncio
