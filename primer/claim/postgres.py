@@ -1,42 +1,14 @@
 """Postgres-backed :class:`ClaimEngine`.
 
-SQL notes
----------
-*upsert*: The ``ON CONFLICT (kind, entity_id) DO UPDATE`` target is a
-schema-qualified table (e.g. ``"primer"."leases"``).  Within the
-``DO UPDATE SET`` clause Postgres allows referencing the *existing*
-row by the **unqualified** table name (``leases.next_attempt_at``).
-We avoid that ambiguity entirely by aliasing the insert target with
-``AS le`` and using ``le.next_attempt_at`` for the existing row.
-``EXCLUDED.next_attempt_at`` refers to the *proposed* value from the
-INSERT (i.e. ``COALESCE($4, now())``).
-
-*claim_due*: delegates to :func:`primer.claim.sql.build_claim_query`,
-which composes one CTE per adapter via UNION ALL and then drives a
-single ``UPDATE … RETURNING``.  The query is built once at engine
-construction time.
-
-*heartbeat*: uses ``UNNEST($1::text[], $2::text[])`` to bulk-match
-``(kind, entity_id)`` pairs and only touches rows owned by the
-caller (``claimed_by = $3``).  Returns the confirmed pairs.
-
-*release*: runs inside a single Postgres transaction so the lease
-mutation and the adapter's ``on_release`` entity-side update are
-atomic.  ``drop_lease=True`` → DELETE; otherwise clears claim fields,
-resets ``next_attempt_at`` from ``requeue_after``, bumps
-``attempt_count`` / ``last_error`` on failure.
-
-*mark_resumable*: ``INSERT … ON CONFLICT DO UPDATE`` that sets
-priority and resets ``next_attempt_at = now()``, then notifies the
-``claim_ready`` channel.  Uses the ``AS le`` alias trick (same as
-upsert).
-
-*watch_ready*: acquires a **dedicated** connection from the pool and
-keeps it for the generator's lifetime.  The ``claim_ready`` listener
-callback calls ``queue.put_nowait(payload)`` — asyncpg invokes the
-callback from within the event-loop read loop, so ``put_nowait`` is
-safe without ``call_soon_threadsafe``.  A lost connection surfaces as a
-``ListenConnectionLost`` out of the generator (see :meth:`PostgresClaimEngine.watch_ready`).
+* upsert and mark_resumable alias the insert target ``AS le``, so ``DO UPDATE SET`` can name the existing row
+  (``EXCLUDED`` is the proposed one), and notify ``claim_ready``.
+* claim_due runs the query of :func:`primer.claim.sql.build_claim_query`, built once at construction.
+* heartbeat bulk-matches ``(kind, entity_id)`` pairs with ``UNNEST``, touches only rows whose ``claimed_by`` is the
+  caller and gives back the confirmed pairs.
+* release runs in one transaction, so the lease mutation and the adapter's ``on_release`` write are atomic:
+  ``drop_lease`` deletes, else the claim fields are cleared, ``next_attempt_at`` set from ``requeue_after`` and
+  ``attempt_count`` / ``last_error`` bumped on failure.
+* watch_ready holds a dedicated connection for the generator's lifetime; a lost one raises ``ListenConnectionLost``.
 """
 
 from __future__ import annotations
@@ -65,16 +37,9 @@ logger = logging.getLogger(__name__)
 class PostgresClaimEngine(ClaimEngine):
     """Postgres-backed claim engine.
 
-    Parameters
-    ----------
-    storage_provider:
-        An initialised :class:`~primer.storage.postgres.PostgresStorageProvider`.
-        Must expose ``.pool`` (asyncpg pool) and ``.leases_table``
-        (schema-qualified name) and ``.schema`` (bare schema name).
-    adapters:
-        Mapping of :class:`ClaimKind` → :class:`ClaimAdapter` instances.
-        Adapters whose eligibility SQL references their entity table are
-        included in the ``claim_due`` CTE composition.
+    ``storage_provider`` is an initialised PostgresStorageProvider with ``.pool``, ``.leases_table`` (schema-qualified)
+    and ``.schema``; ``adapters`` maps each :class:`ClaimKind` to its :class:`ClaimAdapter`, whose eligibility SQL joins
+    into ``claim_due``.
     """
 
     def __init__(
@@ -87,11 +52,9 @@ class PostgresClaimEngine(ClaimEngine):
         self._storage = storage_provider
         self._adapters = adapters
         self._table = storage_provider.leases_table
-        # Lease TTL (seconds) fed into the claim_due + heartbeat SQL intervals.
-        # Defaults to 60s for a standalone engine; the worker pool overrides it
-        # from WorkerConfig.lease_ttl_seconds at start() so the
-        # lease_ttl >= 2*heartbeat validator actually governs the engine
-        # (arch review A-I1).
+        # Lease TTL (seconds) fed into the claim_due + heartbeat SQL intervals. Defaults to 60s standalone; the worker
+        # pool overrides it from WorkerConfig.lease_ttl_seconds at start(), so the lease_ttl >= 2*heartbeat validator
+        # governs the engine.
         self.lease_ttl_seconds = lease_ttl_seconds
         # Build once; claim_due uses it on every call (the common,
         # unfiltered case - kinds=None).
@@ -100,15 +63,8 @@ class PostgresClaimEngine(ClaimEngine):
             self._table,
             schema=storage_provider.schema,
         )
-        # Phase 3 stage 7a (01a0518b) pool-class separation: claim_due's
-        # optional kinds filter needs a DIFFERENT compiled query (a
-        # different CTE/UNION subset), not a runtime WHERE clause bolted
-        # onto the shared one - so cache one compiled query per distinct
-        # kind-subset actually requested, keyed by frozenset(kinds).
-        # Real callers only ever ask for a small, fixed number of
-        # subsets (e.g. "everything but TOOL_CALL" / "TOOL_CALL only"),
-        # so this cache never grows unbounded. Seeded with the
-        # already-built unfiltered query for the None key.
+        # The ``kinds`` filter of ``claim_due`` needs a different compiled query (a different CTE subset), so one is
+        # cached per requested kind set, seeded with the unfiltered one for None; callers ask for few sets.
         self._claim_query_cache: dict[frozenset[ClaimKind] | None, str] = {
             None: self._claim_query,
         }
@@ -154,12 +110,9 @@ class PostgresClaimEngine(ClaimEngine):
     async def _ensure_entity_tables(self, conn: Any) -> None:
         for table in self._entity_tables:
             qualified = self._qualified_entity(table)
-            # Each statement is its own autocommit transaction. A peer's
-            # background CREATE INDEX CONCURRENTLY on the same table (lane N's
-            # index builder) can deadlock this DDL while holding the table
-            # lock: the helper retries it in a fresh transaction, and a peer
-            # racing the same object is swallowed by it (see
-            # primer.storage._ddl).
+            # Each statement is its own autocommit transaction. A peer's background CREATE INDEX CONCURRENTLY on the
+            # same table can deadlock this DDL while holding the table lock: the helper retries it in a fresh
+            # transaction and swallows a peer racing the same object (see primer.storage._ddl).
             await execute_create_idempotent(
                 conn,
                 f"CREATE TABLE IF NOT EXISTS {qualified} ("
@@ -278,22 +231,12 @@ class PostgresClaimEngine(ClaimEngine):
     async def prune_dead_leases(self, kind: ClaimKind) -> int:
         """Delete the unheld lease rows of ``kind`` whose entity is missing or finished.
 
-        One statement. "Finished" is the adapter's :meth:`~primer.int.claim.ClaimAdapter.dead_lease_sql`;
-        "missing" is a LEFT JOIN miss against the entity table. A kind whose adapter defines no predicate
-        is not pruned at all, so the missing-entity rule cannot delete a lease whose entity this engine
-        has no business judging. A held lease (claimed and unexpired) is never touched.
-
-        The candidates come from ONE join of the leases to the entity table (a hash join on a large
-        table; the earlier form hashed the entity table twice, once per OR'd sub-select, 420 ms against
-        105 ms on 60k tasks and 85k leases), and the outer DELETE re-states the held-lease predicate so
-        that, under READ COMMITTED, a heartbeat that extends a lapsed lease while this statement waits on
-        the row lock is re-evaluated and the lease survives.
-
-        The entity table is read under the statement's own snapshot: an entity reset from finished to
-        queued by a concurrent writer inside that window loses its lease row. Nothing restores it today
-        (a planned reconciler rule that re-arms a QUEUED task with no lease row is not built), but no
-        production writer resets a finished task to queued either: the adapter's retry branch only
-        requeues a live one.
+        One statement. "Finished" is the adapter's :meth:`~primer.int.claim.ClaimAdapter.dead_lease_sql`; "missing" is a
+        LEFT JOIN miss. A kind with no predicate is not pruned, and a held lease is never touched: the DELETE re-states
+        that predicate, so under READ COMMITTED a heartbeat that extends a lapsed lease while this waits on the row lock
+        keeps it. The entity table is read under the statement's snapshot, so a finished entity reset to queued
+        concurrently loses its lease and nothing restores it today; no production writer does that (the retry branch
+        only requeues a live task).
         """
         adapter = self._adapters.get(kind)
         dead = adapter.dead_lease_sql() if adapter is not None else None
@@ -321,9 +264,8 @@ class PostgresClaimEngine(ClaimEngine):
     async def has_live_lease(self, kind: ClaimKind, entity_id: str) -> bool:
         """Whether a worker holds an unexpired lease on (kind, entity_id) right now.
 
-        ``expires_at`` is pushed forward by every heartbeat, so this stays true for as
-        long as the worker is alive and false within one lease TTL of it dying — which
-        is exactly the line the stuck-session sweeper needs to draw.
+        ``expires_at`` is pushed forward by every heartbeat, so this stays true for as long as the worker is alive and
+        false within one lease TTL of it dying, which is exactly the line the stuck-session sweeper needs to draw.
         """
         async with self._storage.pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -342,12 +284,8 @@ class PostgresClaimEngine(ClaimEngine):
         self, worker_id: str, *, max_count: int, kinds: list[ClaimKind] | None = None,
         max_work_priority: int | None = None,
     ) -> list[Lease]:
-        """Atomically claim up to *max_count* due leases.
-
-        Uses the pre-compiled UNION ALL CTE query that joins each
-        adapter's entity table for eligibility filtering. ``kinds``
-        (default None = every registered kind) selects a differently
-        -scoped compiled query via :meth:`_claim_query_for`.
+        """Atomically claim up to *max_count* due leases; ``kinds`` (None: every registered kind) selects a narrower
+        compiled query (:meth:`_claim_query_for`).
         """
         if max_work_priority is not None:
             validate_work_priority(max_work_priority)
@@ -414,14 +352,10 @@ class PostgresClaimEngine(ClaimEngine):
         worker_id: str,
         kind_ids: list[tuple[ClaimKind, str]],
     ) -> list[tuple[ClaimKind, str]]:
-        """Refresh the TTL for every (kind, entity_id) pair we own.
+        """Refresh the TTL of every ``(kind, entity_id)`` pair we own, in one ``UNNEST`` round trip.
 
-        Uses ``UNNEST`` to pass all pairs in one round-trip.  Only rows
-        whose ``claimed_by`` matches ``worker_id`` are touched; the
-        ``RETURNING`` clause reports which rows were actually updated so
-        the caller knows which pairs were confirmed.
-
-        Returns an empty list immediately when ``kind_ids`` is empty.
+        Only rows whose ``claimed_by`` is ``worker_id`` are touched, and the pairs given back are the confirmed ones. An
+        empty ``kind_ids`` does nothing.
         """
         if not kind_ids:
             return []
@@ -446,20 +380,11 @@ class PostgresClaimEngine(ClaimEngine):
     # ------------------------------------------------------------------
 
     async def release(self, lease: Lease, *, outcome: ReleaseOutcome) -> None:
-        """Release a lease, optionally calling the adapter's on_release hook.
+        """Release a lease, calling the adapter's ``on_release`` in the same transaction, so entity and lease state
+        change atomically.
 
-        Both the lease mutation and the adapter's ``on_release`` call
-        run inside a single Postgres transaction so entity-state and
-        lease-state changes are atomic.
-
-        Parameters
-        ----------
-        lease:
-            The lease returned by :meth:`claim_due`.
-        outcome:
-            Controls whether to drop the row (``drop_lease=True``) or
-            reset it for re-queuing, and carries success / error
-            metadata used to update ``attempt_count`` / ``last_error``.
+        ``outcome`` says whether to drop the row (``drop_lease``) or reset it for re-queuing, and carries the success
+        and error data for ``attempt_count`` / ``last_error``.
         """
         requeue_secs = (
             outcome.requeue_after.total_seconds()
@@ -517,10 +442,8 @@ class PostgresClaimEngine(ClaimEngine):
                     wake_signal = await adapter.on_release(
                         conn, lease.entity_id, outcome=outcome,
                     )
-        # 01a0518b review: fired ONLY after the `async with conn.transaction()`
-        # block above has exited (committed) - see PostReleaseWake's own
-        # docstring for why an adapter can't call the eventual wake code
-        # from inside that transaction.
+        # Fired ONLY after the ``async with conn.transaction()`` block above has exited (committed): an adapter cannot
+        # call the wake code from inside that transaction (see PostReleaseWake).
         if wake_signal is not None and self._post_release_hook is not None:
             await self._post_release_hook(wake_signal)
 
@@ -531,19 +454,10 @@ class PostgresClaimEngine(ClaimEngine):
     async def mark_resumable(
         self, kind: ClaimKind, entity_id: str, *, priority: int = CLAIM_PRIORITY_RESUME,
     ) -> None:
-        """Upsert a lease as resumable (low priority) and broadcast a notification.
+        """Upsert a lease as resumable (low priority) and ``pg_notify('claim_ready', ...)`` the watchers.
 
-        If a row already exists its ``priority_score`` is lowered to
-        ``priority`` and ``next_attempt_at`` is reset to ``now()`` so
-        the row becomes immediately claimable.  If no row exists a new
-        one is inserted with the given priority.
-
-        ``AS le`` aliases the INSERT target so ``DO UPDATE SET`` can
-        reference the existing row via ``le.*`` to avoid ambiguity with
-        schema-qualified names.
-
-        After the upsert a ``pg_notify('claim_ready', ...)`` wakes any
-        :meth:`watch_ready` consumers.
+        An existing row gets ``priority_score`` lowered to ``priority`` and ``next_attempt_at`` reset to ``now()``, so
+        it is claimable at once; a missing one is inserted.
         """
         await self._arm_priority(kind, entity_id, priority=priority, resume=True)
 
@@ -552,26 +466,13 @@ class PostgresClaimEngine(ClaimEngine):
     # ------------------------------------------------------------------
 
     async def watch_ready(self) -> AsyncIterator[tuple[ClaimKind, str]]:  # type: ignore[override]
-        """Yield (ClaimKind, entity_id) tuples as they arrive via LISTEN/NOTIFY.
+        """Yield ``(ClaimKind, entity_id)`` tuples as they arrive via LISTEN/NOTIFY, on a dedicated connection (LISTEN
+        is per connection) that closing the generator releases.
 
-        Opens a **dedicated** connection from the pool and keeps it for
-        the generator's lifetime (LISTEN is per-connection state in
-        Postgres).  The asyncpg listener callback is invoked from within
-        the event-loop's read loop, so ``queue.put_nowait`` is safe
-        without ``loop.call_soon_threadsafe``.
-
-        The generator cleans up by removing the listener and releasing
-        the connection when it is closed (``aclose()`` or the enclosing
-        ``async for`` exits).
-
-        If the server connection is lost (a Postgres restart or failover, a
-        network blip) the generator raises :class:`ListenConnectionLost` once
-        every wake received before the loss has been yielded. asyncpg never raises
-        into the NOTIFY queue itself, so without that the watcher would park on
-        a dead connection forever. The caller re-subscribes by calling
-        ``watch_ready()`` again (``WorkerPool._engine_bus_loop`` does); wakes
-        sent in the meantime are lost, which only costs the claim loop's poll
-        interval because ``claim_ready`` is a hint, not the record of a claim.
+        A lost connection raises :class:`ListenConnectionLost` once every wake received before it has been yielded
+        (asyncpg never raises into the queue, so the watcher would otherwise park on a dead connection). The caller
+        calls ``watch_ready()`` again; wakes sent meanwhile are lost, which costs only a poll interval because
+        ``claim_ready`` is a hint, not the record of a claim.
         """
         queue: asyncio.Queue[str | None] = asyncio.Queue()
 

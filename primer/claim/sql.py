@@ -1,15 +1,8 @@
 """SQL builder for the Postgres claim-due query.
 
-:func:`build_claim_query` composes one CTE per registered adapter
-(each CTE filters the ``leases`` table + JOINs the entity table for
-eligibility), unions them with ``UNION ALL``, then drives a single
-``UPDATE … RETURNING`` to atomically claim all rows.
-
-The returned SQL uses numbered bind parameters ($1–$3, optionally $4):
-  $1  max_count  (integer)
-  $2  worker_id  (text)
-  $3  ttl_seconds (text, e.g. ``"60"``)
-  $4  optional priority ceiling
+:func:`build_claim_query` composes one CTE per adapter (filtering ``leases`` and JOINing the entity table for
+eligibility), unions them and drives one ``UPDATE ... RETURNING`` that claims the rows atomically. Binds: $1 max_count,
+$2 worker_id, $3 ttl_seconds (text, e.g. ``"60"``), $4 an optional priority ceiling.
 """
 
 from __future__ import annotations
@@ -23,18 +16,10 @@ def build_claim_query(
     *,
     schema: str | None = None,
 ) -> str:
-    """Compose CTEs + UNION ALL + final UPDATE returning claimed leases.
+    """Compose the CTEs, the UNION ALL and the final claiming UPDATE.
 
-    Parameters
-    ----------
-    adapters:
-        Mapping of ClaimKind → ClaimAdapter instances.
-    leases_table:
-        Schema-qualified table reference, e.g. ``'"primer"."leases"'``.
-    schema:
-        Optional schema name used to qualify entity tables in JOINs.
-        When None, entity tables are referenced without schema prefix
-        (works only when Postgres search_path includes the schema).
+    ``leases_table`` is schema-qualified (``'"primer"."leases"'``); ``schema`` qualifies entity tables in the JOINs, and
+    None needs the search_path to hold the schema.
     """
     order_prefix = "work_priority, "
     qualified_prefix = "l.work_priority, "
@@ -42,15 +27,9 @@ def build_claim_query(
     empty_ceiling = "AND $4::integer IS NULL "
     returned_priority = "l.work_priority"
     if not adapters:
-        # No adapters → produce a valid but no-op UPDATE that always
-        # returns zero rows. This keeps claim_due safe when called with
-        # an empty adapter registry.
-        #
-        # It must still reference $1: claim_due always binds all three
-        # parameters, and Postgres cannot infer a type for a bound
-        # parameter that appears nowhere in the statement (asyncpg raises
-        # IndeterminateDatatypeError). The LIMIT gives $1 its integer type
-        # and costs nothing on a WHERE FALSE scan.
+        # No adapters: a valid no-op UPDATE that returns no rows. It must still reference $1, because claim_due binds
+        # all three parameters and Postgres cannot type a bound parameter that appears nowhere (asyncpg raises
+        # IndeterminateDatatypeError); the LIMIT gives $1 its type.
         return (
             f"WITH all_cand AS ("
             f"  SELECT kind, entity_id, priority_score, next_attempt_at "

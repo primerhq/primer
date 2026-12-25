@@ -1,15 +1,8 @@
-"""Read a ToolCallTask's own durable TOOL_CALL record, by record_seq, and the TOOL_RESULT written for it.
+"""Read a ToolCallTask's durable TOOL_CALL record, by ``record_seq``, and the TOOL_RESULT written for it.
 
-Phase 3 stage 7a (docs/superpowers/2026-08-29-phase3-execution-topology-design.md,
-01a0518b). ``ToolCallTask`` is deliberately ref-only (Q1): it never
-carries the tool call's own name/arguments inline, only
-``record_seq`` — a pointer to the durable ``TOOL_CALL`` record in the
-session's ``messages.jsonl`` that actually has them (see
-``ToolCallTask.record_seq``'s own docstring for the ordering invariant
-this backs: a task cannot be constructed with a real ``record_seq``
-until its ``TOOL_CALL`` record is already durable, so a claiming
-worker must never be able to observe a task whose record doesn't
-exist yet). This module is the read side of that pointer.
+``ToolCallTask`` is ref-only: it never carries the call's name or arguments, only ``record_seq``, a pointer into the
+session's ``messages.jsonl``. A task cannot be built with a real ``record_seq`` before that record is durable, so a
+claiming worker must never see a task whose record does not exist.
 """
 
 from __future__ import annotations
@@ -26,28 +19,20 @@ if TYPE_CHECKING:
 
 
 class ToolCallRecordMismatch(RuntimeError):
-    """Raised when a task's record_seq pointer does not resolve cleanly.
-
-    Any of: the log is missing, no record exists at ``record_seq``, the
-    record at that seq is not a ``TOOL_CALL``, or its ``payload['id']``
-    does not match the task's own scoped call id. Every one of these means the
-    "record durable before task claimable" ordering invariant broke
-    somewhere upstream — a bug worth surfacing loudly, never a case to
-    silently paper over with a fallback scan for "the right" record.
+    """Raised when a task's ``record_seq`` does not resolve: no log, no record there, not a ``TOOL_CALL``, or its
+    ``payload['id']`` is not the task's scoped call id. Each means "record durable before task claimable" broke
+    upstream: surface it loudly, never scan for a substitute.
     """
 
 
 async def read_tool_call_record(
     workspace_io: "_WorkspaceReadIO", task: "ToolCallTask",
 ) -> SessionMessageRecord:
-    """Read + verify the TOOL_CALL record ``task.record_seq`` points at.
+    """Read and verify the TOOL_CALL record ``task.record_seq`` points at.
 
-    Raises :class:`ToolCallRecordMismatch` (never returns ``None``,
-    never falls back to scanning for a plausible substitute) if the
-    record is missing, isn't a TOOL_CALL, or its id doesn't match
-    ``task.scoped_call_id`` (the transcript's id, the task id without its
-    session qualification): ruling (01a0518b): "fail loudly on mismatch...
-    a mismatch means the ordering invariant broke and we want to know."
+    Raises :class:`ToolCallRecordMismatch` (never ``None``, never a scan for a substitute) if it is missing, not a
+    TOOL_CALL, or its id is not ``task.scoped_call_id`` (the transcript's id, the task id without its session
+    qualification).
     """
     record = await read_record_by_seq(
         workspace_io, session_id=task.session_id, seq=task.record_seq,

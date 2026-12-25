@@ -49,10 +49,10 @@ def _utc_now() -> datetime:
 
 
 def _as_utc(value: datetime) -> datetime:
-    """A naive time is read as UTC, as Postgres's ``::timestamptz`` reads it under a UTC session (ticket 01a16e79).
+    """A naive time is read as UTC, as Postgres's ``::timestamptz`` reads it under a UTC session.
 
-    One lease armed with a naive ``next_attempt_at`` used to make every ``claim_due`` raise (naive against aware), so a
-    single row stopped every claim of every kind.
+    Without this, one lease armed with a naive ``next_attempt_at`` makes every ``claim_due`` raise (naive against
+    aware), so a single row stops every claim of every kind.
     """
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
@@ -60,13 +60,10 @@ def _as_utc(value: datetime) -> datetime:
 class InMemoryClaimEngine(ClaimEngine):
     """A single-process ``ClaimEngine`` over a dict of lease rows (no row locks, no transactions).
 
-    ``claim_due`` applies the same rule as the Postgres claim query: a lease is claimed only when it is due AND its kind's
-    adapter says the entity is eligible (``ClaimAdapter.is_eligible``, the in-process twin of ``eligibility_sql``).
-
-    ``clock`` is what every lease timestamp is read from (claim, heartbeat and expiry stamps, the expiry
-    checks, ``next_attempt_at``); it defaults to the wall clock, ``datetime.now(UTC)``. A test that drives
-    the pool on a virtual-time event loop passes a clock derived from that loop's time, so a lease's expiry
-    is decided on the same timeline as the pool's own timers.
+    ``claim_due`` applies the Postgres rule: a lease is claimed only when it is due AND its adapter says the entity is
+    eligible (``ClaimAdapter.is_eligible``). ``clock`` supplies every lease timestamp and defaults to
+    ``datetime.now(UTC)``; a test on a virtual-time loop passes a clock from that loop's time, so expiry is decided on
+    the pool's own timeline.
     """
 
     def __init__(
@@ -85,11 +82,9 @@ class InMemoryClaimEngine(ClaimEngine):
         self._read_errors_logged: dict[tuple[ClaimKind, str], set[type[BaseException]]] = {}
         self._wake = asyncio.Event()
         self._notify_queue: asyncio.Queue[tuple[ClaimKind, str]] = asyncio.Queue()
-        # How long a claimed lease is valid before it is considered expired
-        # and reclaimable. Defaults to 60s for a standalone engine; the worker
-        # pool overrides it from WorkerConfig.lease_ttl_seconds at start() so
-        # the lease_ttl >= 2*heartbeat validator actually governs the engine
-        # (arch review A-I1).
+        # How long a claimed lease is valid before it expires and is reclaimable. Defaults to 60s standalone; the worker
+        # pool overrides it from WorkerConfig.lease_ttl_seconds at start(), so the lease_ttl >= 2*heartbeat validator
+        # governs the engine.
         self.lease_ttl_seconds = lease_ttl_seconds
 
     async def upsert(
@@ -193,12 +188,11 @@ class InMemoryClaimEngine(ClaimEngine):
     async def _eligible(self, row: _LeaseRow, now: datetime) -> bool:
         """The entity half of the claim query: the kind's :meth:`~primer.int.claim.ClaimAdapter.is_eligible`.
 
-        A kind with no adapter stays claimable (this engine never required one). A failed read or decode of the entity
-        (:class:`~primer.int.claim.EligibilityReadError`) skips the lease for this claim only, so one unreadable row cannot
-        stop every other claim; the next poll asks again. It is counted every time
-        (``claim_eligibility_read_errors_total{kind}``) and logged once per row and error type, with its traceback, until a
-        read of that row succeeds. Anything else the adapter raises (an ``AttributeError`` or ``TypeError`` is a bug in the
-        adapter, not an unreadable row) propagates out of ``claim_due``.
+        A kind with no adapter stays claimable. A failed read or decode
+        (:class:`~primer.int.claim.EligibilityReadError`) skips that lease for this claim only, so one unreadable row
+        cannot stop every claim; it is counted every time (``claim_eligibility_read_errors_total{kind}``) and logged
+        once per row and error type until a read succeeds. Anything else the adapter raises is a bug and propagates out
+        of ``claim_due``.
         """
         adapter = self._adapters.get(row.kind)
         if adapter is None:
@@ -229,19 +223,13 @@ class InMemoryClaimEngine(ClaimEngine):
     ) -> list[Lease]:
         """Claim up to ``max_count`` leases that are due AND whose kind says their entity is eligible.
 
-        The same rule as the Postgres claim query (``primer.claim.sql``): a lease row must be unclaimed or expired with
-        ``next_attempt_at`` reached, and its entity must pass the kind's eligibility (here
-        :meth:`~primer.int.claim.ClaimAdapter.is_eligible`, the twin of the ``eligibility_sql`` the query joins in), so a
-        released lease whose entity is not due (a parked session, a trigger before its tick,
-        a finished tool call) is not claimed again. Eligibility is decided before ``max_count`` is applied, in
-        ``(work priority, priority_score, next_attempt_at)`` order, as the query's per-kind
-        filter runs before its ``LIMIT``.
-
-        Reading an entity awaits, and another claim or a release can run meanwhile, so each row is checked again after its
-        read, with no await between that check and the stamp: it must still be this engine's row, unwritten since candidate
-        selection (its ``generation`` also fences changes while an earlier candidate's read awaited), and
-        still due. The decision is made at ``now``, the claim's start; the stamps (``claimed_at``, ``expires_at``) are read
-        from the clock when they are written.
+        The Postgres rule (``primer.claim.sql``): a row unclaimed or expired, ``next_attempt_at`` reached, entity
+        eligible, so a released lease whose entity is not due (a parked session, a trigger before its tick, a finished
+        tool call) is not claimed again. Eligibility is decided before ``max_count``, in ``(work priority,
+        priority_score, next_attempt_at)`` order. Reading an entity awaits, so each row is checked again after its read,
+        with no await before the stamp: still this engine's row, unwritten since candidate selection (``generation``)
+        and still due. Decisions use ``now``, the claim's start; ``claimed_at`` and ``expires_at`` are read from the
+        clock when written.
         """
         if max_work_priority is not None:
             validate_work_priority(max_work_priority)
@@ -334,18 +322,10 @@ class InMemoryClaimEngine(ClaimEngine):
                 lease.kind.value, lease.entity_id, lease.claimed_by,
             )
             return
-        # Run the adapter's on_release hook (which clears the entity's park
-        # columns) BEFORE releasing the claim, then reset the lease's claim
-        # fields. Postgres does both inside a single transaction so a
-        # concurrent claim never observes a freed lease whose entity row is
-        # still 'resumable'. The in-memory engine has no transaction, so we
-        # preserve the same invariant by ordering: while ``claimed_by`` is
-        # still set, ``claim_due`` cannot re-claim this lease, so the
-        # on_release entity-state write (e.g. parked_status -> None) is
-        # guaranteed to land before the lease becomes claimable again. The
-        # previous order (reset claim fields first, then await on_release)
-        # opened a window where a resumable session was re-claimed and its
-        # resume hook ran twice, double-executing an approved tool.
+        # Run ``on_release`` (which clears the entity's park columns) BEFORE resetting the claim fields: Postgres does
+        # both in one transaction, and without one ``claimed_by`` keeps ``claim_due`` away until the entity write has
+        # landed. Resetting first would let a resumable session be re-claimed and its resume hook run twice, executing
+        # an approved tool twice.
         adapter = self._adapters.get(lease.kind)
         wake_signal = None
         if adapter is not None and not outcome.entity_noop:
@@ -377,11 +357,8 @@ class InMemoryClaimEngine(ClaimEngine):
                 row.attempt_count = 0
                 row.last_error = None
             self._wake.set()
-        # 01a0518b review: no real transaction here (everything above is
-        # synchronous in-process), so "post-commit" degrades to "post
-        # mutation" - call the hook only once this lease's own state is
-        # fully settled, mirroring PostgresClaimEngine's own ordering
-        # (outside its conn.transaction() block).
+        # No real transaction here (everything above is synchronous in-process), so "post-commit" means post mutation:
+        # call the hook only once this lease's own state is settled, mirroring PostgresClaimEngine's ordering.
         if wake_signal is not None and self._post_release_hook is not None:
             await self._post_release_hook(wake_signal)
 

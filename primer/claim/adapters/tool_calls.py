@@ -1,17 +1,14 @@
 """ClaimAdapter for ClaimKind.TOOL_CALL: what a job's release does.
 
-The park handlers (``primer.session.dispatch`` and ``primer.session.persistence``) create the ToolCallTask
-rows and their leases; ``on_release`` is the gate, terminal and retry bookkeeping and the last-sibling wake.
+The park handlers (``primer.session.dispatch`` and ``primer.session.persistence``) create the ToolCallTask rows and
+their leases; ``on_release`` is the gate, terminal and retry bookkeeping and the last-sibling wake. Every ``on_release``
+branch is ONE field-scoped ``Storage.patch_if``, fenced on the row still QUEUED or RUNNING and carrying the releaser's
+per-claim ``claim_token``: a release whose claim was cancelled, deleted or taken over writes and wakes nothing, and one
+with no token never matches.
 
-Every ``on_release`` branch is ONE field-scoped ``Storage.patch_if``, fenced on the row still
-being QUEUED or RUNNING and still carrying the releaser's per-claim ``claim_token``. A release
-whose claim was cancelled, deleted or taken over underneath it writes nothing and wakes nothing,
-and a release with no token never matches.
-
-``run_engine_tool_call`` (``primer/worker/engine_handlers.py``) claims and runs the jobs of an agent's
-round, in a session or in a graph node. A gated job is queued again by the hand-over of its reply
-(``primer.session.task_gates.forward_task_wakes``).
-See "Tool-call claims" in docs/dev/architecture/claim-machine.md.
+``run_engine_tool_call`` (``primer/worker/engine_handlers.py``) runs the jobs; a gated job is queued again by the
+hand-over of its reply (``primer.session.task_gates.forward_task_wakes``). See "Tool-call claims" in
+docs/dev/architecture/claim-machine.md.
 """
 
 from __future__ import annotations
@@ -85,22 +82,16 @@ class ToolCallClaimAdapter(ClaimAdapter):
     def eligibility_sql(self, *, schema: str | None = None) -> str:
         """A job may be claimed when it is unfinished, every job before it has ended and its session's park lists it.
 
-        ``state`` lives inside the entity's JSONB ``data`` column, not a top-level column (matches every other adapter:
-        a bare ``e.state`` raises UndefinedColumnError on Postgres and breaks the WHOLE claim loop, not just this kind).
+        ``state`` lives in JSONB ``data``: a bare ``e.state`` raises UndefinedColumnError on Postgres and breaks the
+        WHOLE claim loop. GATED (unanswered) and finished jobs are never claimed; RUNNING stays eligible, so a dead
+        worker's expired lease is claimed again (a live one is held off by the ``claimed_by`` guard in sql.py).
+        ``after``: a job waits for every job it names; a FAILED one counts as ended, a missing row does not.
 
-        GATED (an unanswered approval) and the finished states are never claimed. RUNNING stays eligible: a live lease
-        already makes it unclaimable through the ``claimed_by`` guard in sql.py, so it matters only for the expired
-        lease of a dead worker, which must be claimed again.
-
-        ``after``: a job waits for every job it names; one that FAILED counts as ended, a missing row does not.
-
-        The park: the same membership as ``task_is_live_for_session`` (``batches_referenced_by_park``). A job's row and
-        lease are written before the park that lists it, and in a graph resume the session still carries the previous
-        park then, so "parked" alone is not enough. A job of a session that is gone, ended, being cancelled or past the
-        job's turn is claimed too, only so that the runner voids it: no tool runs then. Notifying jobs are written
-        done, so only the outstanding ids matter.
-
-        The CASE leaves the park (a graph checkpoint can be large) unread until the job is otherwise ready.
+        The park: the membership of ``task_is_live_for_session``. A job's row and lease are written before the park that
+        lists it, and in a graph resume the session still carries the previous park then, so "parked" alone is not
+        enough. A job of a session that is gone, ended, being cancelled or past the job's turn is claimed only so the
+        runner voids it. Notifying jobs are written done, so only the outstanding ids matter. The CASE leaves the park
+        (a graph checkpoint can be large) unread until the job is otherwise ready.
         """
         prefix = f'"{schema}".' if schema else ""
         tasks, sessions = f'{prefix}"toolcalltask"', f'{prefix}"sessions"'
@@ -264,16 +255,10 @@ class ToolCallClaimAdapter(ClaimAdapter):
                 await project_task_gates(self._session_storage, self._storage, updated.session_id, conn=conn)
             return None
 
-        # Terminal branch: the caller has already decided this task is
-        # done (whether the underlying tool call itself succeeded or
-        # failed is caller's call, encoded in outcome.success; this row
-        # only needs a cheap, queryable summary of which happened). The
-        # tool's result travels in result_state, which the resume
-        # coordinator turns into the TOOL_RESULT record. The intended
-        # caller is the claim executor (primer.worker.engine_handlers.
-        # run_engine_tool_call): its poison path (the retry cap) writes
-        # the synthesized error result_state here, so the coordinator
-        # shows the model a tool_result for the failed tool_use.
+        # Terminal branch: the caller decided the task is done; success only gives a cheap summary, and the result
+        # travels in result_state, which the resume coordinator turns into the TOOL_RESULT record. The claim executor's
+        # retry-cap path writes a synthesized error result_state here, so the model is shown a tool_result for the
+        # failed tool_use.
         if outcome.drop_lease:
             patch = {
                 "state": (
@@ -290,18 +275,10 @@ class ToolCallClaimAdapter(ClaimAdapter):
                 return None
             return self._last_sibling_wake_signal(updated)
 
-        # Retryable branch: not gated, not terminal - a transient failure
-        # (reclaim, worker crash), a drain requeue or an explicit requeue. Reset to QUEUED
-        # so the next claim (this worker or another) picks it up again;
-        # the engine's own lease.attempt_count is the authoritative retry
-        # counter for the LEASE (see WorkerConfig.max_attempts); the row's ``attempts`` counts
-        # unclean executions and arrives, when it changes, through ``entity_update``.
-        # result_state is also cleared here: a task reaching this branch
-        # was RUNNING (a live lease existed and either expired or the
-        # caller explicitly requeued it) - any result_state already
-        # written by that attempt is from a run that never reached a
-        # clean release and must not survive into the next attempt as
-        # if it were authoritative.
+        # Retryable branch (reclaim, crash, drain or explicit requeue): reset to QUEUED for the next claim. The lease's
+        # attempt_count is the retry counter for the LEASE (WorkerConfig.max_attempts); the row's ``attempts`` counts
+        # unclean executions and arrives through ``entity_update``. result_state is cleared: what a RUNNING attempt
+        # wrote never reached a clean release and must not survive as authoritative.
         patch = {
             "state": ToolCallTaskState.QUEUED.value,
             "started_at": None,
@@ -330,15 +307,12 @@ class ToolCallClaimAdapter(ClaimAdapter):
     ) -> "PostReleaseWake | None":
         """Fail the task terminally because its handler's release was invalid.
 
-        Fenced like every other write (live state AND the claim token), so a stale or token-less release still
-        writes nothing, and a token no backend can store is refused here too (the ``_InvalidEntityUpdate`` this write
-        raises then leaves ``on_release``). The engine then drops the lease (gated and terminal outcomes) or requeues one whose task is
-        now FAILED. Neither engine claims that lease again: the eligibility filter excludes a failed task on Postgres,
-        and its twin ``is_eligible`` does on the in-memory engine (before ticket 01a16e79 that engine applied no
-        eligibility and claimed it again at once). ``prune_dead_leases`` removes the lease
-        once something calls it (the reconciler rule that does is planned, not built), so until then it is an inert row.
-        ``exc.reason`` becomes the task's ``last_error``, which is what the model is shown for a failed task with no
-        result; ``exc.detail`` is logged only.
+        Fenced like every other write (live state AND the claim token), so a stale or token-less release writes nothing,
+        and an unstorable token is refused too (that error leaves ``on_release``). The engine drops the lease or
+        requeues one whose task is now FAILED; neither engine claims it again, as the eligibility filter excludes a
+        failed task. ``prune_dead_leases`` removes it once something calls it (nothing does in production yet), so until
+        then it is inert. ``exc.reason`` becomes ``last_error``, which the model is shown for a failed task with no
+        result; ``exc.detail`` is only logged.
         """
         token = outcome.claim_token
         if token is None:
@@ -381,22 +355,13 @@ class ToolCallClaimAdapter(ClaimAdapter):
     ) -> ToolCallTask | None:
         """One fenced ``patch_if``; a rejected or missing row logs and returns ``None``.
 
-        ``handler_values`` are the keys the HANDLER supplied through ``entity_update``. When the write leaves the document
-        unreadable (a pydantic ``ValidationError``: ``attempts=-1``, a ``result_state`` that is not an object) AND the
-        handler supplied values, the handler's values are the cause and the release is rejected as invalid; with none
-        supplied the cause is a corrupt stored row, which is not the handler's doing and propagates as before.
-
-        A ``PatchValueError`` is about a value this write supplies, never the stored row, and every value here that is
-        not a constant of this adapter came from the handler's ``ReleaseOutcome`` (``entity_update``, ``last_error``,
-        the park, and the ``claim_token`` in the fence): a value no backend can store (a lone surrogate, a non-finite
-        number) is refused before any I/O and raised as ``_InvalidEntityUpdate`` whether or not ``handler_values`` is
-        empty. A value JSON has no form for (an arbitrary object, bytes that are not UTF-8) fails earlier, in
-        ``to_jsonable_python``, and is raised as ``_InvalidEntityUpdate`` the same way. ``on_release`` then fails the task
-        (``_fail_rejected``), EXCEPT when the unstorable value is the claim
-        token: ``_fail_rejected`` fences on the same token, its write is refused too, and the ``_InvalidEntityUpdate``
-        raises out of ``on_release`` (the release fails, the row is left as it was, and the lease stays claimed until
-        it expires). Any OTHER ``PatchSpecError`` (an unknown field, a malformed ``where``) is a spec this adapter built
-        wrongly: a bug, which propagates instead of being blamed on the handler.
+        ``handler_values`` are the keys the HANDLER passed as ``entity_update``. A write that leaves the document
+        unreadable is the handler's fault when it supplied values (rejected as invalid), else a corrupt stored row,
+        which propagates. A ``PatchValueError`` is always about a value this write supplies (all non-constants come from
+        the handler's ``ReleaseOutcome``), so it raises ``_InvalidEntityUpdate``, as a value with no JSON form does.
+        ``on_release`` then fails the task (``_fail_rejected``), EXCEPT for an unstorable claim token: that write's
+        fence refuses it too, so the release fails and the lease stays claimed until it expires. Any other
+        ``PatchSpecError`` is this adapter's bug and propagates.
         """
         try:
             encoded = to_jsonable_python(patch)
@@ -436,26 +401,12 @@ class ToolCallClaimAdapter(ClaimAdapter):
     def _last_sibling_wake_signal(self, task: ToolCallTask) -> "PostReleaseWake | None":
         """Ask the post-commit hook to re-check a terminal tool-wait batch.
 
-        Returns a :class:`~primer.int.claim.PostReleaseWake` signal for
-        the ENGINE to act on AFTER this release's own transaction commits
-        (01a0518b review hazard fix) - this method itself never touches
-        the session row or calls worker-layer code; see that class's own
-        docstring for why the split exists.
-
-        ``task.batch_task_ids`` is empty for a ToolCallTask that never
-        went through the claim-based dispatch seam (defensive - none
-        exist in production yet, but a bare adapter unit test might
-        construct one directly) - a no-op, exactly as if this task were
-        never part of a batch at all.
-
-        The signal carries every sibling id as a post-commit precondition.
-        The factory hook reads those rows without this transaction's
-        connection and wakes only when all are terminal. Returning a
-        candidate for every terminal release is what closes the READ
-        COMMITTED last-two race: whichever release commits last sees the
-        other's committed state. If both hooks see the completed batch,
-        the session's guarded ``parked -> resumable`` write keeps the wake
-        idempotent.
+        Returns a :class:`~primer.int.claim.PostReleaseWake` for the ENGINE to act on AFTER this release commits; this
+        method never touches the session row or worker code. An empty ``batch_task_ids`` (a task that never went through
+        the dispatch seam) is a no-op. The signal carries every sibling id: the factory hook reads those rows without
+        this transaction's connection and wakes only when all are terminal. Signalling on every terminal release closes
+        the READ COMMITTED last-two race (whichever commits last sees the other), and the guarded ``parked ->
+        resumable`` write keeps the wake idempotent.
         """
         if not task.batch_task_ids or self._storage is None:
             return None
