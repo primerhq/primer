@@ -331,3 +331,27 @@ async def test_resume_agent_node_threads_node_qualified_resolver_no_barrier(
     assert resolver is not None
     assert resolver("call-x") == ("A:tool:0:9", 3)
     assert captured["tool_calls_as_claims_enabled"] is True
+
+
+# ===========================================================================
+# tool_manager_for_node - what a tool job of an agent node runs with
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_a_tool_job_gets_the_manager_of_its_nodes_agent() -> None:
+    """A fan-out copy (``A[1]``) is its node ``A``; a node the graph does not have is an error, never a default."""
+    asked: list[str] = []
+
+    async def tool_manager_resolver(agent):
+        asked.append(agent.id)
+        return "the manager of x"
+
+    executor = await _mk_executor(_graph(), _SimpleLLM())
+    executor._tool_manager_resolver = tool_manager_resolver  # noqa: SLF001
+
+    assert await executor.tool_manager_for_node("A") == "the manager of x"
+    assert await executor.tool_manager_for_node("A[1]") == "the manager of x"
+    assert asked == ["x", "x"]
+    with pytest.raises(KeyError):
+        await executor.tool_manager_for_node("B")
