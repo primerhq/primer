@@ -1,16 +1,13 @@
-"""Which environment variable names a workspace create accepts (lead ruling 17 of plan 08, FINAL from the review of #789).
+"""Which environment variable names a workspace create accepts.
 
-A name is accepted when Kubernetes accepts it, which is ``IsEnvVarName`` in ``k8s.io/apimachinery/pkg/util/validation`` exactly: it
-matches ``^[-._a-zA-Z][-._a-zA-Z0-9]*$`` and it is not ``.``, not ``..`` and does not start with ``..`` (``hasChDirPrefix``). On top
-of that it is at most 256 characters. That is wider than a POSIX name on purpose: ``my-var`` and ``a.b`` are valid on Kubernetes
-(and on Docker and the local backend), and a stored template that has one must keep creating workspaces, the boot's default
-workspace included. The first version of the rule was POSIX-only and turned such a template into a 422 on every create; those
-tests are flipped here.
+A name is accepted when Kubernetes accepts it: ``IsEnvVarName`` in ``k8s.io/apimachinery/pkg/util/validation`` exactly,
+matching ``^[-._a-zA-Z][-._a-zA-Z0-9]*$`` and not ``.``, not ``..``, not starting with ``..``, plus a 256-character
+limit. That is wider than a POSIX name on purpose: ``my-var`` and ``a.b`` are valid on Kubernetes, and a stored template
+that has one must keep creating workspaces.
 
-``1BAD``, ``a b``, ``A=B``, an empty name, ``café`` and a name over 256 characters were accepted and came back as a generic 500 after
-the create had been rolled back, when the cluster refused the manifest. The platform-owned names
-``PRIMER_RUNTIME_TOKEN``, ``RUNTIME_TOKEN`` and ``WORKSPACE_ROOT`` were overwritten or dropped, so a person who set one saw
-nothing. All of them are a 422 now that names the variable, raised before any backend runs.
+Names Kubernetes refuses, or that are over the length limit, are a 422 that names the variable, raised before any
+backend runs. ``1BAD``, ``a b``, ``A=B``, an empty name, ``café`` and a name over 256 characters used to be a generic
+500. The platform-owned names ``PRIMER_RUNTIME_TOKEN``, ``RUNTIME_TOKEN`` and ``WORKSPACE_ROOT`` are refused.
 """
 
 from __future__ import annotations
@@ -215,7 +212,7 @@ def test_a_refused_name_is_shown_escaped_so_it_cannot_split_a_log_line(name):
     message = exc.value.message
     assert message.isascii() and message.isprintable(), message
     assert message.count("overrides.env.") == 1 and message.count("sets env.") == 1
-    # The loc keeps the name as it was sent, a lone surrogate as its JSON escape (it has no UTF-8 encoding, ticket 01a1506c)
+    # The loc keeps the name as it was sent, a lone surrogate as its JSON escape (it has no UTF-8 encoding)
     assert exc.value.problem_extensions["errors"][0]["loc"][-1] == re.sub(
         r"[\ud800-\udfff]", lambda m: f"\\u{ord(m.group(0)):04x}", name
     )

@@ -1,28 +1,13 @@
-"""Review 2026-11-23 finding 7.1: a graph Begin ``input_schema`` regex must not
-run unbounded on the event loop at session create.
+"""A graph Begin ``input_schema`` regex must not run unbounded on the event loop at session create.
 
-``start_workspace_session`` pre-validates ``graph_input`` against the Begin
-node's author-supplied ``input_schema``. That validation now runs bounded and
-OFF the event loop (``primer.common.bounded_jsonschema.validate_bounded_off_loop``,
-the same validator a node's ``output_schema`` uses, in a worker thread whose
-``regex`` engine releases the GIL while it matches). A pattern with unbounded
-backtracking (``^(a|aa)+$``) can no longer hold this replica's loop -- every
-request, SSE tap and lease heartbeat on it -- for minutes; a schema that
-cannot be checked in time is refused with a clear 4xx, not a hang.
+``start_workspace_session`` pre-validates ``graph_input`` against the Begin node's author-supplied ``input_schema``.
+That validation runs bounded and OFF the event loop (``validate_bounded_off_loop``, in a worker thread whose ``regex``
+engine releases the GIL). A pattern with unbounded backtracking can no longer hold this replica's loop for minutes; a
+schema that cannot be checked in time is refused with a 4xx, not a hang.
 
-Round 1 (reviewer): the stall input is 40 a's plus a 'b'. With it, the stdlib
-``re`` engine (what the unfixed code ran, on the loop) takes about 12 s here
-to give up (36 a's: about 2 s, 44 a's: about 88 s), while the bounded
-validator's ``regex`` engine is stopped at the 1 s matching budget, so both
-directions are decisive on any runner: unfixed code stalls the loop for 12 s
-or more (red), the fixed code answers its timeout 422 within about 1 s with
-the loop free (green). The round-0 input (32 a's) was fragile both ways: the
-``regex`` engine took 0.62 s against the 1 s budget (a slow CI runner would
-make the fixed code time out where the old test expected the plain refusal)
-and the stdlib took 0.25 s against the 0.2 s threshold (a fast runner would
-pass unfixed code). The message-shape test therefore uses a short input the
-engine settles instantly, and the timeout and unusable-pattern 422 mappings
-each get their own test.
+The stall input is 40 a's plus a 'b': the stdlib ``re`` engine takes about 12 s to give up, the bounded validator stops
+at the 1 s budget. The message-shape test uses a short input; the timeout and unusable-pattern 422 mappings each get
+their own test.
 """
 
 from __future__ import annotations
@@ -56,14 +41,9 @@ from tests.workspace.test_session_factory import (
     _seed_workspace,
 )
 
-# 40 a's + a 'b': the stdlib `re` engine (the unfixed code ran it on the
-# loop) takes about 12.8 s here to give up, while the bounded validator's
-# `regex` engine is stopped at the 1 s matching budget, so the fixed code
-# answers in about 1 s with the loop free. 32 a's -- the round-0 input --
-# was fragile both ways: the `regex` engine took 0.62 s against the 1 s
-# budget (a slow CI runner would time out where a plain refusal was
-# expected) and the stdlib took 0.25 s against the 0.2 s threshold (a fast
-# runner would pass unfixed code).
+# 40 a's + a 'b': the stdlib `re` engine takes about 12.8 s to give up, while the bounded validator's `regex` engine is
+# stopped at the 1 s matching budget, so the fixed code answers in about 1 s with the loop free. A shorter input was
+# fragile both ways: the engines' timings sat too close to their budgets for a decisive result on any runner.
 _STALL_INPUT = {"q": "a" * 40 + "b"}
 
 # A short non-matching input: the engine settles it instantly on any

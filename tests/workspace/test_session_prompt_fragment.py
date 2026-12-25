@@ -1,4 +1,4 @@
-"""The workspace system prompt fragment tells the agent how to reach other sessions (pivot P3, plan task 8; design 6.2).
+"""The workspace system prompt fragment tells the agent how to reach other sessions.
 
 Every session agent gets the fragment; the two sentences it adds name the two messaging tools, the file-over-message rule, and how to read a
 peer message's ``[from session <id> (agent <agent_id>)]`` prefix (it is the other session's agent, not the user). The fragment is a function of

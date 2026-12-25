@@ -1,14 +1,12 @@
 """The k8s backend waits for the runtime in a Running pod to start listening.
 
-A pod is ``Running`` as soon as its container has STARTED, which is before the runtime process listens. ``create`` and
-``_reattach`` waited for the pod phase and then connected ONCE, so the first real ``materialise`` on k3s died with
-``connect refused :5959`` and the next attempt (a few seconds later) worked. The Docker adapter does not have the race: it polls
-the runtime's ready marker before it connects. Here the connect itself is retried, with a FRESH client per attempt (a failed
-``connect`` leaves its aiohttp session, and after a hello timeout maybe a half-open socket, behind) and a bound.
+A pod is ``Running`` as soon as its container has STARTED, before the runtime process listens. ``create`` and
+``_reattach`` waited for the pod phase and then connected ONCE, so the first real ``materialise`` died with ``connect
+refused :5959``. Here the connect itself is retried, with a FRESH client per attempt and a bound.
 
-What is retried is only "the runtime is not serving yet": a refused or dropped connection, a hello that timed out, and the
-gateway answering 404/502/503/504 for a backend it has not programmed or reached yet. Anything else (a 401/403, a protocol
-error) fails at once, on the first attempt, with its own error.
+What is retried is only "the runtime is not serving yet": a refused or dropped connection, a hello that timed out, and
+the gateway answering 404/502/503/504 for a backend it has not programmed or reached yet. Anything else (a 401/403, a
+protocol error) fails at once with its own error.
 """
 
 from __future__ import annotations
@@ -316,15 +314,12 @@ async def test_a_cancel_during_an_attempt_closes_that_client_and_does_not_retry(
     assert len(made) == 1 and made[0].closed == 1
 
 
-# ---- a caller's asyncio.timeout, and a cancel that does not come from task.cancel() -------------------------------------------
+# a caller's asyncio.timeout, and a cancel that does not come from task.cancel()
 #
-# Ticket 01a11b02 said the connect loop's ``except BaseException`` swallows the CancelledError a cancel or an ``asyncio.timeout``
-# injects and keeps retrying until its own deadline. It does not: the handler closes the failed client and re-raises everything that
-# is not an ``Exception`` (and ``_runtime_not_serving_yet`` is False for a CancelledError anyway). The two tests above pin
-# ``task.cancel()``; these pin the other ways the same thing reaches the loop, so a change to the handler cannot reintroduce the
-# retry-after-cancel without a red test. Every body is bounded by an OUTER ``asyncio.timeout(HARD_BOUND_S)`` that is not the timeout
-# under test, and a second client fails the test at once: under the regression these guard (a retried CancelledError) a bare wait
-# would sit until pytest's per-test timeout killed the xdist worker.
+# The connect loop's handler re-raises everything that is not an ``Exception``, so a CancelledError is not retried.
+# These tests pin that from the other directions a cancel arrives, so a change to the handler cannot reintroduce
+# retry-after-cancel without a red test. Every body is bounded by an OUTER ``asyncio.timeout(HARD_BOUND_S)``; a second
+# client fails the test at once.
 
 
 @BUILDS

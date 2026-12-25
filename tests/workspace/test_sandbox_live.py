@@ -1,23 +1,13 @@
 """Live sandbox tests: a confined command really runs in the platform sandbox.
 
-Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
-section 6. These spawn the REAL sandbox (``sandbox-exec`` on macOS, ``bwrap``
-on Linux) through the three spawn points (the exec tool, the template init
-commands, the terminal) and pin what a non-privileged command can and cannot
-do, plus what a privileged one still can (today's behaviour).
+These spawn the REAL sandbox (``sandbox-exec`` on macOS, ``bwrap`` on Linux) through the three spawn points (the exec
+tool, the template init commands, the terminal) and pin what a non-privileged command can and cannot do, plus what a
+privileged one still can. Skipped where the platform cannot sandbox: the policy level comes from the same detection the
+boot-time policy runs.
 
-Skipped where the platform cannot sandbox: the policy level comes from the
-same detection the boot-time policy runs (``sandbox-exec`` present on macOS;
-``bwrap`` installed with user namespaces on Linux), and an UNAVAILABLE level
-skips the module.
-
-Two harness notes, both learned by probing seatbelt on this platform:
-- every policy path is RESOLVED: seatbelt matches filters against resolved
-  paths, and an unresolved ``/var``-style symlink in a deny silently misses
-  while the broad allow wins (the production home carries no symlink);
-- the fake home sits OUTSIDE the system temp dir: the profile allows the
-  temp dir after the home deny (last-match-wins), so a home under the temp
-  dir would be re-allowed and the denials would prove nothing.
+Two harness notes: every policy path is RESOLVED (seatbelt matches filters against resolved paths, and an unresolved
+``/var``-style symlink in a deny silently misses), and the fake home sits OUTSIDE the system temp dir (the profile
+allows the temp dir after the home deny, last-match-wins, so a home under it would be re-allowed).
 """
 
 from __future__ import annotations
@@ -177,7 +167,7 @@ async def test_a_confined_command_writes_its_workspace(live) -> None:
     assert "hi" in result.output
     assert (env.root / "note.txt").read_text() == "hi\n"
     # The per-workspace HOME exists before the command runs (the mkdir
-    # hand-off from Task 2): a command that writes to $HOME succeeds.
+    # a command that writes to $HOME succeeds.
     home_write = await _exec(env, 'echo home-ok > "$HOME/probe" && cat "$HOME/probe"')
     assert home_write.metadata["exit_code"] == 0, home_write.output
     assert "home-ok" in home_write.output
@@ -302,7 +292,7 @@ async def test_a_command_stops_what_it_started_and_nothing_else(live) -> None:
         outside.wait()
 
 
-# ---- the environment-read gap (spec 2026-12-22-macos-sandbox-environment-read) -----
+# ---- the environment-read gap ------------------------------------------------------------------
 
 
 # A throwaway probe: reads a target pid's argv and environment through the

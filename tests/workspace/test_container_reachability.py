@@ -1,19 +1,12 @@
 """Tests for ContainerWorkspaceBackend.create() reachability handling.
 
-These exercise that the backend honours the provider's reachability mode
-when it asks the runtime adapter to create the container:
+The backend honours the provider's reachability mode when it asks the runtime adapter to create the container:
+``host_port`` publishes 5959 on the configured ``bind_host``, reads the actual mapped port back and feeds it into
+``build_runtime_url``; ``bridge_network`` attaches the container to the named docker network, gives it a stable hostname
+(``workspace-<workspace_id>``) and builds a URL that uses the container name as the host.
 
-* ``host_port`` -- publish 5959 on the configured ``bind_host``, then
-  read the actual mapped port back and feed it into ``build_runtime_url``.
-* ``bridge_network`` -- attach the container to the named docker
-  network, give it a stable hostname (``workspace-<workspace_id>``),
-  and build a URL that uses the container name as the host.
-
-The tests stub the runtime adapter so they exercise the backend's
-plumbing without needing a live Docker daemon. The contract under test
-is the call shape (``create_sandbox`` kwargs + the URL/token threaded
-into the :class:`WSSandbox` it returns) -- not the on-the-wire docker
-API.
+The tests stub the runtime adapter, so the contract under test is the call shape (``create_sandbox`` kwargs plus the
+URL/token threaded into the returned ``WSSandbox``), not the on-the-wire docker API.
 """
 
 from __future__ import annotations

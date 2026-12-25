@@ -348,7 +348,7 @@ async def test_grep_content_mode(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_grep_metadata_matches_the_local_backend_shape(tmp_path: Path) -> None:
-    """UX reconcile wave 5: same match_count/file_count/truncated metadata
+    """same match_count/file_count/truncated metadata
     as the local backend (primer/workspace/local/tools/grep.py) - a chip
     must read identically regardless of which backend ran the call."""
     sb = FakeSandbox(root=tmp_path)

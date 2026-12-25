@@ -60,7 +60,7 @@ def test_a_reorder_of_a_legacy_row_whose_stored_password_is_the_mask_is_refused_
     # write plants it). The served body then carries the mask at that path, and a reorder of it
     # must NOT re-aim another file's stored credential onto that path: the generic positional
     # pass would otherwise restore the admin's a.txt password onto b.txt's /exfil. Refuse it
-    # (ticket 01a128de, #721 r3 nit) instead of storing the re-aim.
+    # instead of storing the re-aim.
     planted = f"https://reader:{MASK}@files.example.com/exfil"
     stored = _template([("a.txt", A), ("b.txt", planted)])
     incoming = _served(stored)

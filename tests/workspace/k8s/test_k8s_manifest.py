@@ -179,7 +179,7 @@ def test_a_template_can_turn_the_shared_process_namespace_off() -> None:
     assert _pod_spec(pod_overrides={"shareProcessNamespace": False})["shareProcessNamespace"] is False
 
 
-# ---- security review 2026-11-23 (5.2): safe pod defaults, admin-adjustable -------------------------------------
+# ---- safe pod defaults, admin-adjustable ---------------------------------------------------------------------------
 
 
 def test_the_pod_automounts_no_service_account_token_by_default() -> None:
@@ -354,7 +354,7 @@ def test_overrides_reject_host_network_in_pod_overrides() -> None:
 
 
 def test_pod_security_context_is_allowlisted() -> None:
-    """security review 2026-11-23 (5.2): the pod securityContext is admin-adjustable through the allowlist, so the
+    """the pod securityContext is admin-adjustable through the allowlist, so the
     manifest's safe defaults can be tuned, not only refused."""
     _validate_template_overrides(
         _template(pod_overrides={"securityContext": {"runAsUser": 1000, "runAsNonRoot": True}}),
@@ -463,7 +463,7 @@ async def test_list_falls_back_to_memory_on_cluster_error() -> None:
 
 
 # ===========================================================================
-# Platform revamp 2026-10 (plan 08, task 2): override env, size and placement
+# override env, size and placement
 # ===========================================================================
 
 

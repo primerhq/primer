@@ -609,7 +609,7 @@ class TestGrep:
     async def test_metadata_carries_the_exact_file_and_match_counts(
         self, workspace_root: Path, ctx: ToolCallContext
     ) -> None:
-        """UX reconcile wave 5: a "searched N files" chip needs the
+        """a "searched N files" chip needs the
         real count, not a client-side parse of the (possibly capped)
         output string - metadata carries it unconditionally."""
         (workspace_root / "a.py").write_text("def foo(): pass\ndef bar(): pass\n")

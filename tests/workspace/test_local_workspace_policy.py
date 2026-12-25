@@ -148,7 +148,7 @@ class _Storage:
         del self.rows[id]
 
     async def find(self, predicate: Any, page: Any) -> Any:
-        """No user names any of these workspaces as a default (``is_user_default_workspace``, access-control spec 6.7)."""
+        """No user names any of these workspaces as a default (``is_user_default_workspace``)."""
         from types import SimpleNamespace
 
         return SimpleNamespace(items=[])

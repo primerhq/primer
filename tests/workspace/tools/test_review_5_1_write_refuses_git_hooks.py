@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 5.1: the local workspace ``write`` tool must not
+"""the local workspace ``write`` tool must not
 create files under ``.state/.git/``.
 
 A local workspace's git repository lives under ``.state/.git``, and the

@@ -105,7 +105,7 @@ async def _call_tool(session, tool_id: str, args: dict):
 
 # The lock-ordering tests below prove "A does not block B" by holding A open on a handshake and showing B completes meanwhile, NOT by
 # racing two wall-clock sleeps (the old shape: ``sleep 0.5`` exec vs a write after ``asyncio.sleep(0.15)`` and ``order ==
-# ["write", "exec"]``, which failed in CI when a loaded runner's fsync took more than the ~340 ms margin: ticket 01a11545). Every wait
+# ["write", "exec"]``, which failed in CI when a loaded runner's fsync took more than the ~340 ms margin. Every wait
 # in the handshake is bounded, so a broken lock FAILS within seconds and never hangs the lane.
 _STARTED_BOUND_S = 10.0       # the held exec must start (a shell spawn on a loaded runner can take a while)
 _WRITE_BOUND_S = 3.0          # a write that is NOT blocked takes milliseconds (measured: p95 under 60 ms, max about 230 ms under load)
@@ -115,19 +115,15 @@ _BODY_BOUND_S = 12.0          # EVERYTHING inside an `async with _exec_held_open
 
 @contextlib.asynccontextmanager
 async def _exec_held_open(session, root: Path, *, workdir: str, access: str):
-    """Run an exec that is PROVABLY in flight until the ``with`` block ends, and yield its task.
+    """Run an exec that is provably in flight until the ``with`` block ends, and yield its task.
 
-    The command touches a ``started`` marker and then loops until a ``release`` marker exists, so inside the block the exec is running
-    (the marker proves it started, nothing but the release lets it end) and the test controls exactly when it ends: no timing assumption.
-    The markers live in ``root``, outside every workdir the tests lock.
+    The command touches a ``started`` marker and then loops until a ``release`` marker exists, so the test controls
+    exactly when the exec ends: no timing assumption. On EVERY path out ``release`` is created, the exec is awaited with
+    a bound, and the markers are removed; a body that failed is never masked, a body that passed fails if the exec
+    errors or does not finish once released.
 
-    On EVERY path out (the body passed, the body failed, the exec never started) ``release`` is created, so the shell loop always exits and
-    cannot be left spinning, the exec is awaited with a bound, and the markers are removed. A body that failed is never masked by how the
-    exec ended; a body that passed fails the test if the exec errors or does not finish once released.
-
-    The BODY is bounded too (``_BODY_BOUND_S``), so no wait inside the block, including one a test makes itself (taking a lock the exec
-    holds, say), can hang the lane: it ends as a failure that says so. The block's own contexts unwind before the cleanup below runs, so a
-    lock the test holds is released before the exec is awaited.
+    The BODY is bounded too (``_BODY_BOUND_S``), so no wait inside the block can hang the lane. The block's own contexts
+    unwind before the cleanup, so a lock the test holds is released before the exec is awaited.
     """
     token = uuid.uuid4().hex[:8]
     started, release = root / f".held-started-{token}", root / f".held-release-{token}"

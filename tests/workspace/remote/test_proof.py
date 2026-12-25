@@ -1,4 +1,4 @@
-"""Machine keys, join tokens and tickets of the remote workspace link (spec 5.2 to 5.5)."""
+"""Machine keys, join tokens and tickets of the remote workspace link."""
 
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 
 Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
 section 5.2. These tests pin the argv/profile construction and the env
-rewrite only; the live spawn tests are Task 3
+rewrite only; the live spawn tests live elsewhere
 (tests/workspace/test_sandbox_live.py).
 
 The macOS profile order is pinned, not just its rules: seatbelt is

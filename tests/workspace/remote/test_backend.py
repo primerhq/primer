@@ -1,4 +1,4 @@
-"""How primer uses a machine (spec 5.4 to 5.6): the remote backend over the machine link.
+"""How primer uses a machine: the remote backend over the machine link.
 
 The primer API, the hub, the runner's control and stream code and the workspace runtime are the real ones; only the
 machine's Docker workspaces are a stand-in.

@@ -1,17 +1,11 @@
-"""The anchored history fold of a session log (compaction controls, task 4).
+"""The anchored history fold of a session log.
 
-``reconstruct_compacted_history_anchored`` folds ``messages.jsonl`` the way
-``reconstruct_compacted_history`` does -- markers supersede earlier history,
-a rewind drops what it names -- and in addition walks the anchor stream:
-every Message line takes the next anchor, every ``history_edit`` replace
-record takes the next anchor (the one its ``summary_anchor`` names, which the
-writer counted the same way), and the edits after the last compaction marker
-are applied in log order. A marker supersedes the edits before it; the
-messages a marker kept verbatim take the ``kept_tail_anchors`` it records,
-and a marker written before that field existed gives them the next anchors
-at the marker's position (deterministic, Review Focus 4). Edits apply
-whatever the agent's setting is now (Review Focus 5): the fold is a pure
-function of the log.
+``reconstruct_compacted_history_anchored`` folds ``messages.jsonl`` the way ``reconstruct_compacted_history`` does
+(markers supersede earlier history, a rewind drops what it names) and in addition walks the anchor stream: every Message
+line takes the next anchor, every ``history_edit`` replace record takes the next anchor (the one its ``summary_anchor``
+names), and the edits after the last compaction marker are applied in log order. A marker supersedes the edits before
+it; the messages a marker kept verbatim take the ``kept_tail_anchors`` it records, and a marker written before that
+field existed gives them the next anchors at the marker's position. The fold is a pure function of the log.
 """
 
 from __future__ import annotations

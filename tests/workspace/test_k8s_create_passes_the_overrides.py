@@ -1,5 +1,4 @@
-"""``KubernetesWorkspaceBackend.create`` hands the per-workspace overrides to the manifest builder (platform revamp 2026-10,
-plan 08 task 2).
+"""``KubernetesWorkspaceBackend.create`` hands the per-workspace overrides to the manifest builder.
 
 ``_build`` used to build the StatefulSet from the template alone: an override's ``env`` reached only the init commands, and the
 manifest had no idea of a per-workspace size. The pod wait is stubbed to fail right after the StatefulSet is created, so the

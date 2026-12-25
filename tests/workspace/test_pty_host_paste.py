@@ -1,4 +1,4 @@
-"""Local workspace terminal (``LocalPtySession``): echo, resize, Ctrl-C, exit and teardown on a real pty (Part 3 Task 119)."""
+"""Local workspace terminal (``LocalPtySession``): echo, resize, Ctrl-C, exit and teardown on a real pty."""
 
 from __future__ import annotations
 

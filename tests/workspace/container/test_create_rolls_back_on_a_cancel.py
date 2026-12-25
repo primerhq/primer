@@ -1,11 +1,12 @@
-"""A container ``create`` that is cancelled, times out or fails after the container exists removes the container and its volume.
+"""A container ``create`` that is cancelled, times out or fails after the container exists removes the container and its
+volume.
 
-The rollback was ``except Exception``: a ``CancelledError`` or a caller's ``asyncio.timeout`` (BaseExceptions) that landed in the
-file writes, an init command, ``materialise`` or the wait for the cache lock left the container running and its volume behind
-with nothing pointing at them, and nothing else reclaims them (there is no orphan sweep, and a caller that did not pin the
-workspace id never learns the generated one). The rollback now runs on its own task (``roll_back_shielded``): a second cancel does
-not abandon it, the caller waits for it at most ``_ROLLBACK_WAIT_S``, and a step that fails is logged and neither masks the error
-that ended the build nor skips the next step.
+The rollback was ``except Exception``: a ``CancelledError`` or a caller's ``asyncio.timeout`` (BaseExceptions) left the
+container running and its volume behind with nothing pointing at them, and nothing else reclaims them (there is no
+orphan sweep, and a caller that did not pin the workspace id never learns the generated one). The rollback now runs on
+its own task (``roll_back_shielded``): a second cancel does not abandon it, the caller waits for it at most
+``_ROLLBACK_WAIT_S``, and a step that fails is logged and neither masks the error that ended the build nor skips the
+next step.
 """
 
 from __future__ import annotations

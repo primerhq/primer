@@ -1,11 +1,11 @@
-"""The workspace container's host config carries the capability isolation (2026-11-14 item, review 5.2).
+"""The workspace container's host config carries the capability isolation.
 
 ``create_sandbox`` built a host_config with only the mounts, the published port and the CPU/memory limits: every
-capability the image's root user could ask for was left on, nothing refused privilege gains, and a template that asked
-for ``network: "none"`` was silently ignored (the branch was a TODO). The host config now drops all capabilities
-(the runtime needs none: it binds port 5959, above 1024, and does no chown/setuid/mount/ptrace) and sets
-``no-new-privileges``. ``network: "none"`` is refused with a ``ConfigError`` (fix round 1): primer reaches the runtime
-only over the network, so such a workspace would be unreachable. No Docker daemon: the aiodocker client is a fake that records what is sent.
+capability the image's root user could ask for was left on, nothing refused privilege gains, and ``network: "none"`` was
+silently ignored. The host config now drops all capabilities (the runtime needs none: it binds port 5959, above 1024,
+and does no chown/setuid/mount/ptrace) and sets ``no-new-privileges``. ``network: "none"`` is refused with a
+``ConfigError``: primer reaches the runtime only over the network. No Docker daemon: the aiodocker client is a fake that
+records what is sent.
 """
 
 from __future__ import annotations

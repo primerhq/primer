@@ -1,15 +1,12 @@
-"""A destroy and a get of the same container workspace no longer restart the container under each other (X3.3, the
-race widened by the 5.6 fix: a re-attach now starts a stopped container, and a destroy of the same id races it).
+"""A destroy and a get of the same container workspace no longer restart the container under each other.
 
-Before the fix, ``destroy`` popped the cached handle and then tore the container down while a concurrent ``get``
-could run the re-attach: the re-attach STARTS the container (the 5.6/W21 behaviour) and caches a fresh handle after
-the destroy already popped, so the caller holds a handle whose container is seconds from being removed, and the
-handle leaks in the cache (the destroy will not evict what it already popped). The backend now fences a
-per-workspace destroy from its pop to its teardown end: a re-attach of a fenced id refuses to start the container
-and to cache a handle (it answers ``None``; the row the registry deletes makes the id 404 to everyone else).
+Before, ``destroy`` popped the cached handle and then tore the container down while a concurrent ``get`` could run the
+re-attach: the re-attach STARTS the container and caches a fresh handle after the destroy already popped, so the caller
+holds a handle whose container is seconds from being removed, and the handle leaks in the cache. The backend now fences
+a per-workspace destroy from its pop to its teardown end: a re-attach of a fenced id refuses to start the container and
+to cache a handle (it answers ``None``).
 
-No Docker daemon: the aiodocker client is a fake and the reconnect/wrapper build are monkeypatched, as in
-``test_stopped_container_evicted_on_get.py`` (the fakes come from there).
+No Docker daemon: the aiodocker client is a fake and the reconnect/wrapper build are monkeypatched.
 """
 
 from __future__ import annotations

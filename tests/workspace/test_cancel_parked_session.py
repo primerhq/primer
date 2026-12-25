@@ -1,32 +1,15 @@
-"""Review 2026-11-23 finding 1.4: cancelling a PARKED session must end it.
+"""Cancelling a PARKED session must end it.
 
-A session parked on an approval or an ask_user answer is RUNNING but
-holds no worker scope: the park dropped its claim lease, so the cancel
-path's RUNNING branch (set cancel_requested + NOTIFY) left the row
-parked until a person answered or ``parked_until`` passed (3600 s
-default). No worker held a scope for it, so nobody ever acted on the
-flag.
+A session parked on an approval or an ask_user answer is RUNNING but holds no worker scope: the park dropped its claim
+lease, so the cancel path's RUNNING branch left the row parked until a person answered or ``parked_until`` passed.
+Nobody ever acted on the flag.
 
-The fix (``primer.workspace.session_factory.cancel_session``): a parked
-RUNNING row gets its park flipped to ``resumable`` (the same guarded
-patch a wake of it lands, fenced on the park it was read from) and its
-lease re-armed as an IDEMPOTENT UPSERT (``engine.mark_resumable``, the
-same re-arm the wake uses) -- a row a wake already flipped is re-armed
-again (a retried cancel restores a lease a failed or crashed re-arm
-lost), a row that ended between the read and the flip gets no lease,
-and a failed re-arm is logged, not raised (the cancel still answers,
-publishes and signals).
+The fix (``primer.workspace.session_factory.cancel_session``): a parked RUNNING row gets its park flipped to
+``resumable`` and its lease re-armed as an IDEMPOTENT UPSERT. A retried cancel restores a lease a failed re-arm lost; a
+row that ended in between gets no lease; a failed re-arm is logged, not raised.
 
-The next claim of the flipped row ends it through the WORKER POOL's
-resumable branch (``primer/worker/pool.py``), which production takes for
-every resumable row -- NOT ``run_one_session_turn``. That branch routes
-a ``cancel_requested`` row to the same full cancelled terminal a normal
-turn's claim-time exit uses (``_end_cancelled_at_claim`` in
-``primer/session/dispatch.py``): the CANCELLED transcript record, the
-tick, the ``session.ended`` event, the ``session:{id}:terminal`` publish
-a webhook hold waits on, and the drain checkpoint. Before the fix the
-branch took the pool's bare ``_end_session`` status write, which ended
-the row silently (review 2026-11-23, K1 round 1).
+The next claim ends the row through the WORKER POOL's resumable branch, which routes a ``cancel_requested`` row to the
+same full cancelled terminal a normal turn's claim-time exit uses.
 """
 
 from __future__ import annotations

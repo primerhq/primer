@@ -1,11 +1,13 @@
 """Seglog ratchet: no module outside the allowed set spells the session log's file name (``messages.jsonl``) in code.
 
-After segmentation the name ``messages.jsonl`` means "segment 0 only". A reader that opens it directly serves a prefix of a rotated log, silently. Every reader
-goes through ``primer.workspace.segments.SessionLog`` instead, so this test counts, per file, the string literals (docstrings excluded) that contain the name, and
-compares them with ``raw_log_path_baseline.json``: a count that goes UP (or a new file) fails, and so does a count that went DOWN without the baseline being lowered
-(a seglog task that migrates a reader lowers it in the same commit). The allowed set is the files that own the layout.
+After segmentation the name ``messages.jsonl`` means "segment 0 only"; a reader that opens it directly serves a prefix
+of a rotated log, silently. Every reader goes through ``primer.workspace.segments.SessionLog``. This test counts, per
+file, the string literals (docstrings excluded) that contain the name and compares them with
+``raw_log_path_baseline.json``: a count that goes UP (or a new file) fails, and so does a count that went DOWN without
+the baseline being lowered. The allowed set is the files that own the layout.
 
-Rewrite the baseline deliberately: ``PRIMER_WRITE_RAW_LOG_BASELINE=1 uv run pytest tests/workspace/test_no_raw_log_path.py``.
+Rewrite the baseline deliberately: ``PRIMER_WRITE_RAW_LOG_BASELINE=1 uv run pytest
+tests/workspace/test_no_raw_log_path.py``.
 """
 
 from __future__ import annotations
@@ -72,6 +74,6 @@ def test_no_module_gains_a_raw_log_path():
 
 
 def test_the_allowed_files_exist_or_are_planned():
-    # segments.py is created by seglog Task 2; the others exist today.
+    # segments.py is new; the others exist today.
     missing = [f for f in ALLOWED if not (ROOT / f).exists() and f != "primer/workspace/segments.py"]
     assert missing == []

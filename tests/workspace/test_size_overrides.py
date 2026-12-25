@@ -1,5 +1,5 @@
 """Which workspace provider can honour which per-workspace size, and the 422 for one it cannot (platform revamp 2026-10,
-plan 08 task 4; master Review Focus 5).
+),
 
 ``overrides.resources`` sizes one workspace (``cpu_cores``, ``memory_bytes``, ``disk_bytes``). Kubernetes takes all three. Docker
 takes CPU and memory but has no disk quota. A Local workspace runs on the server itself and can be sized by none. A size the
@@ -126,12 +126,11 @@ def test_a_provider_kind_with_no_rule_fails_loudly_instead_of_ignoring_the_size(
     refuse_unsupported_resource_overrides("mystery", None)   # nothing asked for, nothing to refuse
 
 
-# ---- lead ruling 17 of plan 08 (from the review of #782): an absurd size the TEMPLATE sets ---------------------------------
+# an absurd size the TEMPLATE sets
 #
-# The override fields carry their caps in the model (a 422 with the field in ``loc``). A template's own CPU and memory are older
-# fields, so a cap cannot go on the model without making a stored row fail to load; instead the size the workspace will really
-# get (the override's, else the template's) is checked at create time, before any backend runs. A template that sets 1e308
-# cores came back as a generic 500 after a rolled-back create.
+# The override fields carry their caps in the model; a template's own CPU and memory are older fields, so a cap cannot
+# go on the model without breaking stored rows. The size the workspace will really get (the override's, else the
+# template's) is checked at create time instead; a template that sets 1e308 cores came back as a generic 500.
 
 
 def _k8s(cpu=None, memory=None) -> WorkspaceTemplate:
@@ -204,12 +203,11 @@ def test_a_local_template_is_not_checked_because_local_ignores_its_size():
     refuse_oversized_template_sizes(local, None)
 
 
-# ---- The template's own disk, and sizes of zero or less ---------------------------------------------------------
+# The template's own disk, and sizes of zero or less
 #
-# ``backend.pvc_size`` was free text that no door checked, and a template CPU or memory of zero or less was accepted (the backend
-# made of it what it did: a pod spec the API server refuses late, as a generic 500 after the rollback). The model now refuses them
-# on every write; a row stored before still loads (the storage reads with STORAGE_LOAD_CONTEXT: read path tolerant, write path
-# strict), so the create checks the size the workspace will really get, the same way it checks the caps.
+# ``backend.pvc_size`` was free text no door checked, and a template CPU or memory of zero or less was accepted (a pod
+# spec the API server refuses late, as a generic 500). The model now refuses them on every write; a row stored before
+# still loads (read path tolerant, write path strict), so the create checks the size the workspace will really get.
 
 
 def _stored(**template) -> WorkspaceTemplate:

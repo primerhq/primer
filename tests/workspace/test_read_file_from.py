@@ -1,4 +1,4 @@
-"""``read_file_from(path, offset)``: the bytes of a file from a byte offset, on every workspace and sandbox that offers it (perf plan Task 13)."""
+"""``read_file_from(path, offset)``: the bytes of a file from a byte offset, on every workspace and sandbox that offers it."""
 from __future__ import annotations
 
 import pytest

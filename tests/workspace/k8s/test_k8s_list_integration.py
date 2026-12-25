@@ -1,26 +1,14 @@
-"""Gated integration test for KubernetesWorkspaceBackend.list() against a
-real cluster.
+"""Gated integration test for KubernetesWorkspaceBackend.list() against a real cluster.
 
-Requires:
-- ``kubernetes-asyncio`` installed (checked via importorskip).
-- ``PRIMER_TEST_K8S_KUBECONFIG`` set to the path of a kubeconfig that reaches
-  the cluster; the namespace is taken from ``$PRIMER_K8S_NAMESPACE``
-  (default ``primer``).
+Requires ``kubernetes-asyncio`` installed and ``PRIMER_TEST_K8S_KUBECONFIG`` set to the path of a kubeconfig that
+reaches the cluster; the namespace is taken from ``$PRIMER_K8S_NAMESPACE`` (default ``primer``).
 
-The cluster settings path is read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``.
-When it is not set the module skips before any Kubernetes import or call, so
-the test never contacts whatever cluster the machine's default Kubernetes
-settings name (``$KUBECONFIG``, ``~/.kube/config`` or the in-cluster
-settings). The coordinator runs this against the k3s setup by pointing the
-variable at that cluster's kubeconfig.
+The cluster settings path is read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``. When it is not set the module skips before
+any Kubernetes import or call, so the test never contacts whatever cluster the machine's default settings name.
 
-What it proves: ``list()`` enumerates workspaces by the
-``app.kubernetes.io/managed-by=primer`` label selector off the live
-StatefulSets -- i.e. it reflects what is actually in the cluster (durable
-across the API/worker split + platform restarts), not just this process's
-in-memory handles. It does NOT create workspaces (that needs the full
-in-cluster runtime image + platform wiring the coordinator owns); it
-asserts the query path works and the result type is correct.
+What it proves: ``list()`` enumerates workspaces by the ``app.kubernetes.io/managed-by=primer`` label selector off the
+live StatefulSets, reflecting what is actually in the cluster. It does NOT create workspaces; it asserts the query path
+works and the result type is correct.
 """
 
 from __future__ import annotations

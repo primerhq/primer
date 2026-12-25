@@ -1,15 +1,11 @@
-"""``RuntimeClient.exec`` tells the runtime to stop the command when it is left early (protocol 1.4 ``exec_cancel``).
+"""``RuntimeClient.exec`` tells the runtime to stop the command when it is left early (protocol ``exec_cancel``).
 
-Before, a consumer that was cancelled (a Stop, a Cancel, a server shutdown) or an ``abort`` that fired only dropped the
-client's stream: the command kept running in the container until its own timeout or until the connection closed, holding
-the workspace write lock. Now the client sends ``exec_cancel`` with the exec's req_id, under the rules the lead set:
-
-* gated on the version the SERVER reported in the handshake (``negotiated_version``), never on the version the client
-  advertised: an older runtime answers an unknown op with EUNSUPPORTED, so it is simply not sent;
-* fire-and-forget, from a SEPARATE task: the task being cancelled must not await the send (a second cancel would
-  interrupt it, and a stalled socket would hold the cancel up);
-* only for an exec that was left before its exit event: a finished exec, and one the runtime rejected, are not cancelled;
-* only on the connection the exec was sent on: after a reconnect the old runtime-side exec is gone with its connection.
+Before, a cancelled consumer or an ``abort`` only dropped the client's stream: the command kept running in the
+container, holding the workspace write lock. Now the client sends ``exec_cancel`` with the exec's req_id: gated on the
+version the SERVER reported in the handshake (an older runtime answers an unknown op with EUNSUPPORTED, so it is not
+sent); fire-and-forget from a SEPARATE task (the cancelled task must not await the send); only for an exec left before
+its exit event; only on the connection the exec was sent on (after a reconnect the runtime-side exec is gone with its
+connection).
 """
 
 from __future__ import annotations

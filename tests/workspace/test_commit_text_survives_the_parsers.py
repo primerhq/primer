@@ -1,12 +1,12 @@
-"""Whatever a commit message is built from, the history parsers read ONE record back with the trailers the writer put there (security ticket 01a11fbc-ffea,
-#680 review round 1, B1-B4).
+"""Whatever a commit message is built from, the history parsers read ONE record back with the trailers the writer put
+there.
 
-The state repo's commit message is read back by two parsers (``LocalStateRepo.history()`` and the in-pod runtime's ``_parse_log_records``) that split on
-``git log --format`` separators: RS (``\\x1e``) between records, US (``\\x1f``) between fields, and lines for the trailers. A caller-controlled value that
-holds any of those, or any control character git or the process would act on, forges or drops records and trailers: a workspace id (caller-chosen, written
-by ``commit_arbitrary`` into ``X-Primer-Workspace``), a trailer value (a failure code, a provider's ``tool_call_id``) and the commit SUBJECT (a session
-rename, a graph node id). These tests commit hostile text through every writer and read it back through BOTH parsers, for every character that is replaced:
-a mutant that leaves one character alone (CR alone, US) passes a check of the raw message and fails here.
+The state repo's commit message is read back by two parsers (``LocalStateRepo.history()`` and the in-pod runtime's
+``_parse_log_records``) that split on ``git log --format`` separators: RS between records, US between fields, and lines
+for the trailers. A caller-controlled value that holds any of those, or any control character git or the process would
+act on, forges or drops records and trailers: a workspace id, a trailer value and the commit SUBJECT are all
+caller-influenced. These tests commit hostile text through every writer and read it back through BOTH parsers: a mutant
+that leaves one character alone passes a check of the raw message and fails here.
 """
 
 from __future__ import annotations

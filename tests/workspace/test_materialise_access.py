@@ -1,4 +1,4 @@
-"""A workspace create needs a USE of the template's provider (access-control P4 Task 5, plan Decision 5).
+"""A workspace create needs a USE of the template's provider.
 
 ``WorkspaceRegistry.materialise`` is the one door every create passes (REST, the ``create_workspace`` tool, the per-user default workspace,
 the bootstrap seed). The creator must be able to use the provider (a use grant, or public; admins any). An unusable provider answers exactly

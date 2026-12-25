@@ -1,4 +1,4 @@
-"""Tests for LocalStateRepo.read_state_file (Task 1.2)."""
+"""Tests for LocalStateRepo.read_state_file."""
 
 from __future__ import annotations
 

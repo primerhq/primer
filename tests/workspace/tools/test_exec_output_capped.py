@@ -1,22 +1,13 @@
-"""Review 2026-11-23 finding 5.3 (local half), fix round 1 part 2:
-``exec`` output is bounded PER STREAM, head AND tail.
+"""``exec`` output is bounded PER STREAM, head AND tail.
 
-``exec`` used to ``communicate()`` the whole of a command's stdout/stderr
-into the API/worker process. A single shared head budget would let one
-stream starve the other (50 KiB of stdout erasing a failing stderr), so
-each stream keeps its own head (``_HEAD_BYTES``, 40 KiB) and tail
-(``_TAIL_BYTES``, 10 KiB -- head + tail = ``TOOL_RESULT_CAP_BYTES``),
-with a ``[... N bytes omitted ...]`` marker between them. The pipes are
-still drained to EOF (a child must never block on a full pipe), and the
-result sets ``truncated=True`` whenever bytes were omitted so the
-runtime skips its outer truncation.
+``exec`` used to ``communicate()`` the whole of a command's stdout/stderr. A single shared head budget would let one
+stream starve the other, so each stream keeps its own head (``_HEAD_BYTES``, 40 KiB) and tail (``_TAIL_BYTES``, 10 KiB;
+head + tail = ``TOOL_RESULT_CAP_BYTES``) with a ``[... N bytes omitted ...]`` marker between them. The pipes are drained
+to EOF and the result sets ``truncated=True`` whenever bytes were omitted.
 
-Fix round 2: the omitted count is only the bytes actually discarded
-(size - head - tail): round 1 counted the tail's kept bytes into it,
-overstating the omission by up to the tail budget and marking a
-head-plus-tail-sized stream (nothing dropped) as truncated. A stream
-that fits its head + tail budgets now comes back whole, unmarked, and
-unflagged.
+The omitted count is only the bytes actually discarded (size - head - tail): counting the tail's kept bytes into it
+would overstate the omission and mark a head-plus-tail-sized stream (nothing dropped) as truncated. A stream that fits
+its budgets comes back whole, unmarked and unflagged.
 """
 
 from __future__ import annotations

@@ -1,14 +1,13 @@
-"""``DockerRuntimeAdapter.create_sandbox`` runs the image the template names (platform revamp 2026-10, plan 08 task 5; design
-14.2 and 20 Q6).
+"""``DockerRuntimeAdapter.create_sandbox`` runs the image the template names.
 
-Until now the adapter ignored the image it was given: it always ran ``primer/workspace-runtime:1.1`` and only recorded the typed
-image in a label, so the form's Image field did nothing. The image a template names is the image that runs now, and it must
-contain the primer workspace runtime (the adapter sets no ``Cmd``: the image's own entrypoint is the runtime server). A template
-that names none runs the published runtime image of the release. The default of earlier releases runs where the host already
-has it and is otherwise replaced by the default, and it is never pulled. A container whose runtime never answers fails with an error that names the
-image (503), and the rollback still removes the container and the volume.
+Until now the adapter ignored the image it was given: it always ran ``primer/workspace-runtime:1.1``, so the form's
+Image field did nothing. The image a template names is the image that runs now, and it must contain the primer workspace
+runtime (the adapter sets no ``Cmd``: the image's own entrypoint is the runtime server). A template that names none runs
+the published runtime image; the default of earlier releases runs where the host already has it and is otherwise
+replaced. A container whose runtime never answers fails with an error that names the image (503), and the rollback still
+removes what the call made.
 
-These run WITHOUT a Docker daemon, on the small stateful fake of ``test_docker_create_sandbox_rolls_back.py``.
+These run WITHOUT a Docker daemon, on the stateful fake of ``test_docker_create_sandbox_rolls_back.py``.
 """
 
 from __future__ import annotations
