@@ -1,4 +1,4 @@
-"""The Person, and the user behind every principal (access-control spec 5.1; plan Task 2).
+"""The Person, and the user behind every principal.
 
 ``Person`` is the identity every access decision runs against. For a live
 request it is derived from ``request.state.actor`` (an API-token caller is
@@ -168,7 +168,7 @@ def test_person_role_properties():
     assert not Person(None, "restricted").is_full_user
 
 
-# ---- person_for_tool: the person behind a tool call (Task 8) -------------------------------------------------
+# ---- person_for_tool: the person behind a tool call -------------------------------------------------
 
 
 def test_person_for_tool_uses_the_run_initiator_when_there_is_a_context():

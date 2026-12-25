@@ -1,4 +1,4 @@
-"""1.5 (review 2026-11-23): turns waiting for a provider's concurrency slot do not hold the worker's claim budget.
+"""1.5: turns waiting for a provider's concurrency slot do not hold the worker's claim budget.
 
 A turn queued behind a saturated limiter (a local model at ``max_concurrency`` 1) holds a worker slot and runs nothing.
 Eight of them used to fill a worker so no other kind of work could be claimed there. Now a waiting turn does not count

@@ -1,4 +1,4 @@
-"""The probe and an offline machine: misses from before and after an outage do not add up (spec 5.9 of the remote provider)."""
+"""The probe and an offline machine: misses from before and after an outage do not add up."""
 
 from __future__ import annotations
 

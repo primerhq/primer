@@ -1,4 +1,4 @@
-"""The SESSION resume fallback keys its record by the gate the decision fired, not by the top-level projection (C-033 PR 2, #673 review round 2, P6).
+"""The SESSION resume fallback keys its record by the gate the decision fired, not by the top-level projection.
 
 An agent session parked inside ``invoke_graph`` on a child superstep with two approval gates (A primary, alice only; B open): the park's top-level ``yielded`` is the
 child's primary (A) but the pending list offers both. bob decides B (``_publish_decision``, the respond route's own helper); ``write_approval_record_for_session`` is

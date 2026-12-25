@@ -1,9 +1,9 @@
-"""A retryable model error leaves an interactive session RESTING instead of ending it (C-024 slice 2, ticket 01a11d23-705d).
+"""A retryable model error leaves an interactive session RESTING instead of ending it.
 
 After the llm layer's own retries are exhausted, a transport failure of the model call (5xx, a 429, a dropped connection, a stall, a generation that
 ran out its total budget) used to END the session ``ended / failed``; a Retry or a new message reopened it as a fresh invocation. The lead's ruling
 (2026-10-09, Option B): an INTERACTIVE session whose turn failed with one of those codes rests (``WAITING``, no ``ended_reason``), the next send
-continues the same invocation, and the row still says the turn failed through ``last_turn_error`` (slice 1). Resting never retries by itself: the pool
+continues the same invocation, and the row still says the turn failed through ``last_turn_error``. Resting never retries by itself: the pool
 re-arms only a ``claimable`` row, and the failed turn left it ``idle``. Everything else keeps ending: a rejection the operator has to fix
 (``auth_error``, ``bad_request``, ``model_not_found``, ``unsupported_content``, ``context_overflow_unrecoverable``), a code nobody classified, a crash
 that is not a model error, and every autonomous, graph or trigger session (a resting one-shot would wedge a ``parallelism="skip"`` gate).

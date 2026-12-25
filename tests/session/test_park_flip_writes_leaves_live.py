@@ -1,4 +1,4 @@
-"""Two wakes of one multi-event park keep both leaves on a live Postgres, with a real row lock (ticket 01a122cc-effa, item 1; C6 of the #707 review).
+"""Two wakes of one multi-event park keep both leaves on a live Postgres, with a real row lock.
 
 Wake A runs the real flip (``durably_mark_session_resumable``) inside an open transaction, so it holds the row lock; wake B, which read the SAME snapshot,
 runs the real flip on another connection and blocks on that lock; then A commits. Under READ COMMITTED Postgres re-checks B's guard against the version A
@@ -53,7 +53,7 @@ _BOUND_S = 30.0
 
 
 def _guard_renders_the_in_sub_select() -> bool:
-    """Whether a multi-valued ``where`` still compiles to ``IN (SELECT ...)``, whose EvalPlanQual re-check refuses a row moved to another allowed value (#723)."""
+    """Whether a multi-valued ``where`` still compiles to ``IN (SELECT ...)``, whose EvalPlanQual re-check refuses a row moved to another allowed value."""
     _, where_sql, _ = compile_postgres(*validate_patch({"x": 1}, {}, {"status": ["a", "b"]}), first_param=2)
     return "IN (SELECT" in where_sql
 
@@ -234,7 +234,7 @@ async def test_two_wakes_of_a_parked_multi_event_park_that_read_one_snapshot_kee
 
 
 async def test_two_decisions_on_one_gate_that_read_one_snapshot_land_once_and_the_first_stands(provider) -> None:
-    """Ticket 01a12606: two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip refuses a wake whose
+    """Two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip refuses a wake whose
     key already holds a leaf, in the statement's own guard, so Postgres re-checks it for B against the version A committed: B is refused, A's decision
     stands, and nothing counts as drift. Before, B's guard (the park, a status it may advance from) still held and B replaced A's decision."""
     sessions = provider.get_storage(WorkspaceSession)

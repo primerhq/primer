@@ -148,7 +148,7 @@ async def test_standard_yielding_tool_still_parks() -> None:
 
 
 async def test_notifying_non_client_tool_obeys_the_same_rule() -> None:
-    """Spec section 7: a NOTIFYING non-client tool follows the same rule.
+    """A NOTIFYING non-client tool follows the same rule.
 
     inform_user is server-side, not client-registered, so its delivery is
     its own channel sink. The class is one concept: the handler still runs
@@ -352,7 +352,7 @@ async def test_standard_calls_emit_no_delivery_event() -> None:
 
 
 async def test_partition_notifying_splits_a_mixed_batch() -> None:
-    """01a0518b: _partition_notifying is the building block the eventual
+    """_partition_notifying is the building block the eventual
     tool-dispatch seam uses to decide which calls in a batch may ever
     become independent ToolCallTask rows (claimable) versus which must
     always dispatch inline regardless of tool_calls_as_claims

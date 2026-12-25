@@ -1,4 +1,4 @@
-"""Deleting a user hands over what they owned (access-control P6 Task 1).
+"""Deleting a user hands over what they owned.
 
 ``hand_over`` removes the user from the ``access`` block of every owned and grantable row that names them: sole-owned rows go to the heir (the deleting
 admin), co-owned rows keep the others, the user's grants go everywhere, other people's grants on the user's rows stay, and the triggers that run as the

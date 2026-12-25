@@ -1,4 +1,4 @@
-"""Event reads and waits only see workspaces the person can read (access-control Phase 2, Task 7).
+"""Event reads and waits only see workspaces the person can read.
 
 ``GET /v1/events`` answers 404 when a non-admin names a workspace they cannot read. A
 non-admin ``wait_for_event`` is pinned to workspaces the run's person can read: an
@@ -157,7 +157,7 @@ async def test_events_feed_is_404_for_a_workspace_the_reader_cannot_read(rest):
     await _seed_workspace(sp, "w-secret", owners=[admin_uid])
     r = await other.get("/v1/events?workspace_id=w-secret")
     assert r.status_code == 404, r.text
-    # A workspace that does not exist answers the same 404 (spec 9).
+    # A workspace that does not exist answers the same 404.
     assert (await other.get("/v1/events?workspace_id=no-such-workspace")).status_code == 404
 
     # Sharing read un-hides the feed for the reader.

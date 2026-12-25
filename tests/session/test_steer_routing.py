@@ -1,4 +1,4 @@
-"""Steer routing and title derivation (S1 P1, plan Task 5).
+"""Steer routing and title derivation.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4 (M5 rule).
 """

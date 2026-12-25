@@ -1,4 +1,4 @@
-"""The inbound channel dispatcher (Task 72: W6, W9, W33, W40, W56b, W56g, W56h, W56i).
+"""The inbound channel dispatcher.
 
 Characterization tests pin how single messages route today; the W-named tests are the fixes:
 - W6: two quick messages in one new conversation start ONE session; the second is steered into it. The get-or-create

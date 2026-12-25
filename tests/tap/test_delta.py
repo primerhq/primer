@@ -1,4 +1,4 @@
-"""Tests for the ephemeral delta stream (Phase 1).
+"""Tests for the ephemeral delta stream.
 
 Covers the load-bearing contracts that the spec pins:
 
@@ -105,7 +105,7 @@ async def _seed(storage_provider, session: WorkspaceSession) -> None:
 
 
 # ---------------------------------------------------------------------------
-# scoped_tool_call_id (Phase 3 stage 7a, 01a0518b) - the shared minting
+# scoped_tool_call_id - the shared minting
 # function the log/tap layer and the future dispatch-seam layer both call,
 # so a fan-out sibling's raw provider call id never collides across the two
 # layers' independently-derived scoped ids.
@@ -273,7 +273,7 @@ def test_translate_feeds_sink_and_stamps_part_id() -> None:
     if not isinstance(records, list):
         records = [records]
 
-    # 01a0518f: the tool part_id is the SCOPED id minted at ToolCallStart
+    # The tool part_id is the SCOPED id minted at ToolCallStart
     # ("x:tool:0:1" - node "x"/None, kind "tool", turn 0, seq 1), not the
     # raw provider id "c1" verbatim - it restarts at the same value every
     # llm.stream() call and can collide across tool-rounds / concurrent

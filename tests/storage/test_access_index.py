@@ -10,7 +10,7 @@ carries a GIN index on ``data->'access'->'members'``. Two layers, the shape of
   ``_hot_field_index_ddl`` renders it.
 * A live ``pg_indexes`` / ``EXPLAIN`` check, gated on
   ``PRIMER_TEST_POSTGRES_URL`` (``tests/pg_gate.py``), proving the index is
-  created on first handle use and the ``visible_predicate`` find (Task 3) is
+  created on first handle use and the ``visible_predicate`` find is
   served by it.
 
 SQLite gets no index (a documented scan; single-process installs).

@@ -3,8 +3,8 @@
 Session-scoped variant of the aggregated ``/workspaces/{wid}/yields/pending``
 (covered by ``tests/api/test_workspace_yields_pending.py``): returns the
 pending yield for a single session so the run-view can render Approve/Deny /
-respond affordances inline in the session's own stream (studio-agents-interact
-§5.4, Task 10). Mirrors ``tests/api/test_session_interrupt.py``'s convention:
+respond affordances inline in the session's own stream
+. Mirrors ``tests/api/test_session_interrupt.py``'s convention:
 seed a ``WorkspaceSession`` row directly into ``fake_storage_provider`` and
 drive the shared ``client``/``app`` fixtures from ``tests/api/conftest.py``.
 """

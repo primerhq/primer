@@ -1,4 +1,4 @@
-"""S6 P1: session_append is a first-class subscription kind.
+"""session_append is a first-class subscription kind.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3.
 """

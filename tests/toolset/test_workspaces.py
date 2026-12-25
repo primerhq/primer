@@ -225,7 +225,7 @@ class _LiveWorkspace:
             )
             for p, c in self._files.items()
         ]
-        # 01a0645c: real backends stop the WALK at max_entries (an
+        # Real backends stop the WALK at max_entries (an
         # islice/early-exit, primer/workspace/{local,sandbox}/
         # workspace.py) - this fake has no real tree to walk, so
         # truncate the flat result the same way to exercise the
@@ -428,13 +428,13 @@ class TestCatalog:
         names = [t.id async for t in toolset.list_tools()]
         # 28 minus watch_files + invoke_graph (both moved to the
         # ``workspace_ext`` toolset) = 26, plus workspace_tap = 27, plus
-        # restart_workspace_session (Task 8) = 28, plus interrupt_workspace_session
+        # restart_workspace_session = 28, plus interrupt_workspace_session
         # (task 01a10871, Stop as a system tool) = 29, plus
         # read_workspace_session_messages (A-22: the supported transcript
         # reader, since raw .state reads are admin-only) = 30, plus
-        # find_sessions (pivot P2) = 31, plus list_workspace_provider_choices
+        # find_sessions = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
-        # and message_session (pivot P3) = 34, plus update_workspace
+        # and message_session = 34, plus update_workspace
         # (workspaces-as-pets design, task 1) = 35, plus get_remote_machine
         # (remote workspace provider, task 9) = 36.
         assert len(names) == 36
@@ -679,7 +679,7 @@ class TestSubResourceHandlers:
             arguments={"workspace_id": seeded, "session_id": "sess-1"},
         )
         assert not got.is_error
-        # pause_workspace_session / resume_workspace_session act on the session ROW (ticket 01a16d3c-9984) and resume needs the
+        # pause_workspace_session / resume_workspace_session act on the session ROW and resume needs the
         # scheduler/claim_engine: covered by TestPauseAndResumeWorkspaceSession below via ``session_toolset``.
         # steer_workspace_session now auto-wakes (needs scheduler/claim_engine
         # + a persisted WorkspaceSession row) — covered by TestSteerWorkspaceSession
@@ -722,7 +722,7 @@ class TestSubResourceHandlers:
     async def test_list_files_reports_truncation_when_the_walk_is_capped(
         self, toolset, seeded,
     ) -> None:
-        """01a0645c: recursive=True used to walk (and report) the tree's
+        """recursive=True used to walk (and report) the tree's
         TRUE size regardless of how small a page was requested - an
         agent reading "total": 8 on a tree that's actually enormous
         could reason falsely from it. The walk is now capped (same
@@ -858,7 +858,7 @@ class TestSubResourceHandlers:
 
     @pytest.mark.asyncio
     async def test_create_workspace_on_a_refused_local_provider_creates_nothing(self, sp) -> None:
-        """Ticket 01a1072f: the tool returns the same refusal the REST route does, as its error text, with no
+        """The tool returns the same refusal the REST route does, as its error text, with no
         backend built and no row written."""
         from primer.model.scheduler import RuntimeMode, SchedulerProviderType
         from primer.workspace.local_policy import LocalWorkspacePolicy
@@ -1764,7 +1764,7 @@ class TestCancelWorkspaceSession:
 
 
 class TestPauseAndResumeWorkspaceSession:
-    """The pause and resume tools take the REST routes' one path (ticket 01a16d3c-9984): they write the session ROW and answer it."""
+    """The pause and resume tools take the REST routes' one path: they write the session ROW and answer it."""
 
     @pytest.mark.asyncio
     async def test_pause_then_resume_writes_the_row_and_arms_the_claim(self, session_toolset, seeded, sp) -> None:
@@ -1813,7 +1813,7 @@ class TestPauseAndResumeWorkspaceSession:
     async def test_a_status_that_moves_under_the_call_twice_is_a_conflict_to_try_again(
         self, session_toolset, seeded, sp, monkeypatch, tool, doing,
     ) -> None:
-        """The other ``conflict`` the descriptors name (review of #904): every fenced write is refused (another writer moved the status each
+        """The other ``conflict`` the descriptors name: every fenced write is refused (another writer moved the status each
         time), so the helper gives up in the REST route's words."""
         from primer.model.workspace_session import SessionStatus, WorkspaceSession
 
@@ -1987,7 +1987,7 @@ async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
 
 
 # ===========================================================================
-# _reconcile_session_info (01a0529c): on-disk slot vs durable row overlay
+# _reconcile_session_info: on-disk slot vs durable row overlay
 # ===========================================================================
 
 
@@ -2004,7 +2004,7 @@ class TestReconcileSessionInfo:
     async def test_clean_rest_waiting_row_overlays_a_running_slot(
         self, toolset, seeded, sp,
     ) -> None:
-        """01a0529c: a clean turn rests the row WAITING without ever
+        """A clean turn rests the row WAITING without ever
         touching the on-disk slot (no AgentSession.set_status call for
         this case - see the closure's docstring). Without the overlay
         this MCP tool would report the session as still "running" even
@@ -2298,7 +2298,7 @@ class TestFindSessions:
 
 
 # ===========================================================================
-# find_sessions time window + offset (spec 7.11)
+# find_sessions time window + offset
 # ===========================================================================
 
 

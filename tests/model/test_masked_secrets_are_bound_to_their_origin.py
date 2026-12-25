@@ -15,7 +15,7 @@ route, with a rule of their own): ``preserve`` entries are written through ``pre
 artifact store, the Kubernetes service-account connection, the HTTP MCP toolset and the vector stores); one entry is written by a route with ITS OWN rule, which this file pins only as the helper's
 rule: ``OIDC provider`` (``_preserve_client_secret_if_blank``, pinned on the route in ``tests/api/test_oidc_client_secret_origin.py``); one is written by NO route and the helper test is the whole
 pin: ``storage provider postgres`` (the storage provider comes from the config file). An earlier version of
-this table presented the OIDC route as covered while it was not bound at all (review of #711, round 1).
+this table presented the OIDC route as covered while it was not bound at all.
 """
 
 from __future__ import annotations

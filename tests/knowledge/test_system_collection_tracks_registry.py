@@ -1,4 +1,4 @@
-"""S5 P4: the tool reference follows the live registry, so the operator cannot rot."""
+"""The tool reference follows the live registry, so the operator cannot rot."""
 from __future__ import annotations
 
 import pytest

@@ -1,4 +1,4 @@
-"""A fixed history and tool catalogue for the per-turn CPU tests (T9): the same objects every call, as the rounds of one turn see them."""
+"""A fixed history and tool catalogue for the per-turn CPU tests: the same objects every call, as the rounds of one turn see them."""
 
 from __future__ import annotations
 

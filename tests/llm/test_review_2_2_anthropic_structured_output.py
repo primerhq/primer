@@ -270,7 +270,7 @@ def _real_tool_use_events(payload: str, name: str = "lookup", block_id: str = "t
 async def test_agent_turn_with_response_format_and_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Round 1: WITH real tools the emulation must NOT raise ConfigError. The
+    """WITH real tools the emulation must NOT raise ConfigError. The
     synthetic structured_output tool is OFFERED ALONGSIDE the caller's tools
     with tool_choice auto, so the real tool runs and the final structured
     answer still arrives as text (the round-0 fix refused the combination)."""
@@ -328,7 +328,7 @@ async def test_agent_turn_with_response_format_and_tools(
 async def test_real_structured_output_tool_not_swallowed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Round 1: a caller's REAL tool named ``structured_output`` WITHOUT
+    """A caller's REAL tool named ``structured_output`` WITHOUT
     response_format must stream as an ordinary tool call, not be swallowed
     into text. The text path is keyed on the emulation flag, not the name."""
     client = _patched_client(monkeypatch)
@@ -371,7 +371,7 @@ async def test_real_structured_output_tool_not_swallowed(
 async def test_real_structured_output_tool_with_response_format_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F2 finding 2: response_format plus a REAL tool named ``structured_output``
+    """response_format plus a REAL tool named ``structured_output``
     would send two same-named tools (a 400 from Anthropic). Raise a clear
     ConfigError naming the clash, before any request."""
     from primer.model.except_ import ConfigError

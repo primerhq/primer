@@ -1,7 +1,7 @@
 """Unit tests for AggregatedLLM (fake-LLM async generators; no SDK/network).
 
 AggregatedLLM's failover ALGORITHM is unchanged by the ModelProfile move
-(01a067c4) -- only its constructor and ``resolve_member`` contract
+ -- only its constructor and ``resolve_member`` contract
 changed shape: a "member" used to be an ``AggregatedMember(provider_id,
 model_name)`` resolved by provider id; it is now a member ModelProfile
 id, resolved (recursively, through ``resolve_llm``) to a ``(LLM,
@@ -179,7 +179,7 @@ async def test_first_event_error_fails_over_no_tokens_emitted():
 
 @pytest.mark.asyncio
 async def test_first_event_error_with_hypothetical_transient_code_fails_over():
-    # 01a08598: no longer hypothetical - every classifier now emits
+    # No longer hypothetical - every classifier now emits
     # code="rate_limit" on a yielded fatal Error for a 429 (previously
     # code=None). Fails over under the default TRANSIENT_AND_CONFIG here;
     # see the dedicated strict-TRANSIENT test below for the invariant
@@ -198,7 +198,7 @@ async def test_first_event_error_with_hypothetical_transient_code_fails_over():
 
 @pytest.mark.asyncio
 async def test_first_event_rate_limit_and_server_error_fail_over_under_transient_only():
-    """01a08598: rate_limit and server_error must stay failover-eligible
+    """rate_limit and server_error must stay failover-eligible
     under the STRICT TRANSIENT policy (not just the default TRANSIENT_
     AND_CONFIG) - identically to the null-code case they replace. This
     is the exact regression 01a082f3's network_error fix had to avoid
@@ -218,7 +218,7 @@ async def test_first_event_rate_limit_and_server_error_fail_over_under_transient
 
 @pytest.mark.asyncio
 async def test_first_event_auth_error_does_not_fail_over_under_transient_only():
-    """01a08598: the fix, end to end. A yielded fatal Error coded
+    """The fix, end to end. A yielded fatal Error coded
     "auth_error" (e.g. a lazily-classified ollama/gemini 401 - see
     aggregated.py's own docstring for why those two adapters can yield
     rather than raise an auth failure) must SURFACE, not fail over,
@@ -485,7 +485,7 @@ def test_yielded_eligibility_policy():
 
 
 def test_yielded_eligibility_network_error_matches_the_null_code_case():
-    """01a082f3: every classifier's NetworkError construction now sets
+    """Every classifier's NetworkError construction now sets
     code="network_error" instead of leaving it None. This must remain
     eligible under BOTH policies, identically to the null-code case it
     replaces - a regression here would make an aggregated-pool network
@@ -498,7 +498,7 @@ def test_yielded_eligibility_network_error_matches_the_null_code_case():
 
 @pytest.mark.asyncio
 async def test_first_event_network_error_fails_over_under_transient_only():
-    """01a082f3: end-to-end companion to the _yielded_eligible unit test
+    """End-to-end companion to the _yielded_eligible unit test
     above - a yielded network_error-coded Error must still fail over to
     the next member under the DEFAULT, narrower TRANSIENT policy (not
     just TRANSIENT_AND_CONFIG)."""
@@ -515,7 +515,7 @@ async def test_first_event_network_error_fails_over_under_transient_only():
 
 
 def test_yielded_eligibility_rate_limit_and_server_error_match_the_null_code_case():
-    """01a08598: every classifier's RateLimitError/ServerError construction
+    """Every classifier's RateLimitError/ServerError construction
     now sets a real code instead of leaving it None. Both must remain
     eligible under BOTH policies, identically to the null-code case they
     replace - a regression here would make an aggregated-pool rate-limit
@@ -754,7 +754,7 @@ async def test_nested_aggregation_raises_bad_request():
         await _drain(outer.stream(model="virtual-1", messages=_MSG))
 
 
-# --- context-overflow exhaustion (01a108b1-2480) ------------------------------------------------------
+# --- context-overflow exhaustion ------------------------------------------------------
 #
 # Failing over past an overflow is right (a later member may have the bigger window). But when EVERY member
 # overflowed the pool did not fail "rate limited": the prompt does not fit anywhere, and the executor's

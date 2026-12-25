@@ -1,4 +1,4 @@
-"""A graph agent node whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round (ticket 01a15327).
+"""A graph agent node whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round.
 
 The reviewer's reproduction of PR #800 (``test_m1_*``, the first case below) showed it: the gate parks the node in the middle of the round's batch, and the
 park kept only the assistant message that holds every tool_use of the round. On resume the result of a call that ran BEFORE the gate was lost, a call

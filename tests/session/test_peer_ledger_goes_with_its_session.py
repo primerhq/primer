@@ -1,4 +1,4 @@
-"""The peer-message ledger does not grow for ever (audit G7-15).
+"""The peer-message ledger does not grow for ever.
 
 ``record_peer_message`` keeps a sender's newest ``PEER_RATE_LIMIT`` rows and trims the rest, but only when that same sender sends again: the rows of a
 session that ended, or was deleted, stayed in the table for good. Now the session delete route deletes the rows of the messages the session sent,
@@ -32,7 +32,7 @@ from primer.session.peer_messages import (
 from tests.session._peer_fakes import World, make_world, seed_session
 
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
-#: The request the route is called with: no actor, and the sessions here name no creator, so the delete's rank rule (ticket 01a16d9f) admits it.
+#: The request the route is called with: no actor, and the sessions here name no creator, so the delete's rank rule admits it.
 _REQ = SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system()))
 BOUND_S = 15.0
 

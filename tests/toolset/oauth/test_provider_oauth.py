@@ -83,7 +83,7 @@ async def test_an_expired_access_token_is_refreshed_on_401(fake_storage_provider
 
 
 async def test_a_server_that_rejects_the_refreshed_token_too_signs_the_toolset_out(fake_storage_provider, mock_oauth_mcp) -> None:
-    """Audit G4-11: the MCP server answers 401, the refresh succeeds, and the server rejects the NEW token as well. The toolset is signed out with
+    """The MCP server answers 401, the refresh succeeds, and the server rejects the NEW token as well. The toolset is signed out with
     TOKEN_REJECTED, so its status stops saying connected, and the next call fails at once instead of spending another refresh token."""
     service = await _service(fake_storage_provider)
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={})

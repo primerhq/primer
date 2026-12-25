@@ -1,4 +1,4 @@
-"""S5 P2: the single boot probe carries the setup fact."""
+"""The single boot probe carries the setup fact."""
 from __future__ import annotations
 
 from primer.bootstrap.setup_state import (

@@ -1,4 +1,4 @@
-"""``primer-runner join``, ``start`` and ``status`` (spec 5.2), against a real local server."""
+"""``primer-runner join``, ``start`` and ``status``, against a real local server."""
 
 from __future__ import annotations
 

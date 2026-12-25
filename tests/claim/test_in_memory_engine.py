@@ -55,7 +55,7 @@ async def test_claim_due_kinds_none_admits_every_kind():
 
 @pytest.mark.asyncio
 async def test_claim_due_kinds_filter_restricts_to_subset():
-    """Phase 3 stage 7a (01a0518b): pool-class separation calls claim_due
+    """Pool-class separation calls claim_due
     twice per iteration - once excluding TOOL_CALL for general capacity,
     once restricted to it for the reserve. The filter must not leak
     other kinds into either slice."""

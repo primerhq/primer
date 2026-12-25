@@ -61,7 +61,7 @@ class TestRecordKinds:
 
 
 class TestBindingEpoch:
-    """Epochs fence writes across a switch (spec section 6)."""
+    """Epochs fence writes across a switch."""
 
     def test_defaults_to_zero(self) -> None:
         assert _session().binding_epoch == 0

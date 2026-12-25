@@ -1,4 +1,4 @@
-"""M5 / KN-15: a document write probes the embedder once per (collection, embedder), skips an unchanged document, and stores its chunks in one write."""
+"""A document write probes the embedder once per (collection, embedder), skips an unchanged document, and stores its chunks in one write."""
 
 from __future__ import annotations
 

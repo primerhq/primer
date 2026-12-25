@@ -1,4 +1,4 @@
-"""Tests for ToolExecutionManager span + metrics instrumentation (Task 7)."""
+"""Tests for ToolExecutionManager span + metrics instrumentation."""
 
 from __future__ import annotations
 
@@ -216,7 +216,7 @@ def _label_names(m) -> set[str]:
 
 @pytest.mark.asyncio
 async def test_invented_tool_names_share_one_unknown_series():
-    """GS-38: a model that invents names adds ONE series, not one per name."""
+    """A model that invents names adds ONE series, not one per name."""
     import primer.observability.metrics as m
     from primer.model.chat import ToolCallPart
     from primer.model.except_ import UnsupportedContentError

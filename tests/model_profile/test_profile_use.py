@@ -1,4 +1,4 @@
-"""``resolve_llm(person=)`` is a USE: the profile the run names and every LLM provider behind it (access-control P4 Task 4).
+"""``resolve_llm(person=)`` is a USE: the profile the run names and every LLM provider behind it.
 
 A grant on an aggregate covers its members, a grant on a member never covers the aggregate, the override (a session's or a graph node's) is
 the profile that is checked, and a provider the person may not use refuses the run whichever profile reaches it.

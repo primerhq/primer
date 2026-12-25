@@ -1,4 +1,4 @@
-"""A workspace the deployment REFUSES is not a workspace that was LOST (ticket 01a1072f).
+"""A workspace the deployment REFUSES is not a workspace that was LOST.
 
 The probe counts any ``get_workspace`` exception as a miss, and three misses flip a row to ``failed`` and end every
 open session on it ``workspace_lost``, which is permanent. A refused local workspace is intact on disk and becomes
@@ -28,7 +28,7 @@ def _row(id_: str, phase: str = "running") -> Workspace:
 def _task(rows: list[Workspace], registry: MagicMock) -> tuple[WorkspaceProbeTask, MagicMock]:
     storage = MagicMock()
     storage.list = AsyncMock(return_value=MagicMock(items=rows))
-    # The probe writes its fields with one fenced patch_if (ticket 01a16d72 ruling 3); a non-None answer is "the guard matched".
+    # The probe writes its fields with one fenced patch_if; a non-None answer is "the guard matched".
     storage.patch_if = AsyncMock(return_value=MagicMock())
     sp = MagicMock()
     sp.get_storage = MagicMock(return_value=storage)

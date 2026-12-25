@@ -1,4 +1,4 @@
-"""OpenAIASR wire shape (S4 P1 Task 6). asr-tts.md section 2 is normative."""
+"""OpenAIASR wire shape. asr-tts.md section 2 is normative."""
 
 from __future__ import annotations
 

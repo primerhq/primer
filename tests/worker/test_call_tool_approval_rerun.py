@@ -1,4 +1,4 @@
-"""The approved re-run of a ``call_tool`` inner tool runs as the resumed run, and the inner role is checked again (pivot P1, task 4).
+"""The approved re-run of a ``call_tool`` inner tool runs as the resumed run, and the inner role is checked again.
 
 ``system__call_tool`` gates the tool it was asked to run and parks with ``via_call_tool = {toolset_id, tool_name}``. When the gate is approved,
 ``primer.worker.yield_runtime.resume_call_tool_dispatch`` runs that inner tool. It goes through the helper the ``call_tool`` handler uses,

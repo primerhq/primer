@@ -1,4 +1,4 @@
-"""A browser sign-in belongs to one person (access-control plan P5 Task 2; spec 6.5): token sets are keyed by (toolset, user).
+"""A browser sign-in belongs to one person: token sets are keyed by (toolset, user).
 
 A call or a listing sends ONLY the token of the person it acts for (``person_for_tool``: the run's ``initiated_by`` when the call carries a
 ``ToolContext``, else the acting person). Nobody known means no browser token: the call answers sign-in required, it never falls back to another
@@ -131,7 +131,7 @@ async def test_listing_sends_the_acting_persons_token(svc, kb, provider, mock_oa
 
 
 async def test_a_runs_listing_sends_the_runs_persons_token(svc, kb, provider, mock_oauth_mcp):
-    """The tool manager lists as the run's person (access-control P5 Task 1), whoever the calling task inherited: B's run sends B's token even
+    """The tool manager lists as the run's person, whoever the calling task inherited: B's run sends B's token even
     inside A's request."""
     from primer.access.acting import acting_as
     from primer.agent.tool_manager import ToolExecutionManager
@@ -321,7 +321,7 @@ ELSEWHERE = "http://evil.example/v1/toolsets/kb/oauth/callback"
 
 
 async def test_a_start_that_may_not_reregister_signs_nobody_out(svc, kb, clock, mock_oauth_mcp, fake_storage_provider):
-    """Review finding 1: B, below FULL, starts from another redirect URI (a forged Host). Re-registering would replace the one client A's tokens
+    """B, below FULL, starts from another redirect URI (a forged Host). Re-registering would replace the one client A's tokens
     name, so A's next refresh would fail and wipe A's sign-in, and A's own sign-in in flight would fail its exchange. B is refused with a 409
     naming the registered origin; the registration, A's tokens and A's pending sign-in all stand."""
     from primer.model.except_ import ConflictError
@@ -382,7 +382,7 @@ async def test_an_unreadable_registration_is_renewed_only_by_full_access(svc, kb
 async def test_with_a_public_url_an_unreadable_or_moved_issuer_registration_is_renewed_only_by_full_access(
     why, kb, fake_storage_provider, mock_oauth_mcp,
 ):
-    """GX-13: with PRIMER_PUBLIC_URL set the redirect cannot differ, but a sign-in still re-registered when the stored client could not be read (a
+    """With PRIMER_PUBLIC_URL set the redirect cannot differ, but a sign-in still re-registered when the stored client could not be read (a
     process with another encryption key) or the issuer changed, replacing the client every person's tokens name and signing them all out. Now
     only someone with full access renews it there too; a moved public URL still re-registers as before (above)."""
     from primer.model.except_ import ConflictError
@@ -408,7 +408,7 @@ async def test_with_a_public_url_an_unreadable_or_moved_issuer_registration_is_r
 
 
 async def test_with_auth_enabled_the_system_person_gets_no_browser_token(fake_storage_provider, clock, kb, mock_oauth_mcp):
-    """Review finding 2: the shared browser row is the system person's only on an auth-disabled install. With auth enabled, a run whose person is
+    """The shared browser row is the system person's only on an auth-disabled install. With auth enabled, a run whose person is
     the system principal (a system-owned trigger's fire, a session made while auth was off and resumed, a graph fallback) gets sign-in required,
     and a sign-in started for nobody while auth was off cannot finish now. Client credentials stay shared for everyone."""
     off = ToolsetOAuthService(storage_provider=fake_storage_provider, secret_box=SecretBox.from_key_material(KEY), clock=clock, auth_enabled=False)

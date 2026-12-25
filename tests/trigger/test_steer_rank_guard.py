@@ -5,7 +5,7 @@
 dispatcher now compares the target session's initiator with :func:`primer.trigger.owner.principal_for_fire` and refuses (a
 failed fire, ``error_code="steer_outranks_fire"``, nothing delivered) when the session outranks the fire.
 
-Before that rank question, the dispatcher asks the access question (access-control P2 T6): the owner recorded on the row must
+Before that rank question, the dispatcher asks the access question: the owner recorded on the row must
 hold full on the target's workspace (:func:`primer.trigger.reach.refuse_fire_out_of_reach`), else the fire is refused as
 ``target_out_of_reach`` and the rank guard is never reached. A ``restricted`` owner holds no level on anything, so a
 restricted fire is refused by that check no matter who started the target.
@@ -41,7 +41,7 @@ async def _seed(sp, *, session_by: PrincipalRef | None, owner: PrincipalRef | No
     trigger_owner = owner if trigger_owner is _UNSET else trigger_owner
     for uid, role in (("u-admin", "admin"), ("u-plain", "user"), ("u-restricted", "restricted")):
         await sp.get_storage(User).create(User(id=uid, username=uid, created_at=NOW, role=role))
-    # The target's workspace, owned by the subscription's owner so the access check (P2 T6) passes and the rank guard is
+    # The target's workspace, owned by the subscription's owner so the access check passes and the rank guard is
     # the question these tests answer. A restricted owner owns it too: the check still refuses, because a restricted person
     # holds no level on anything.
     await sp.get_storage(Workspace).create(Workspace(
@@ -126,7 +126,7 @@ async def test_a_legacy_ownerless_fire_cannot_append_to_a_system_session(monkeyp
 
     res, delivered = await _append(monkeypatch, fake_storage_provider, sub)
 
-    # Refused before the steer rank is asked: an ownerless subscription never fires (access-control P3 Task 4).
+    # Refused before the steer rank is asked: an ownerless subscription never fires.
     assert res.ok is False and res.error_code == "target_out_of_reach", res
     assert delivered == []
 
@@ -168,7 +168,7 @@ async def test_an_admin_fire_still_wakes_a_parked_admin_session(monkeypatch, fak
 
 
 async def test_an_admin_fire_appends_to_a_system_session_and_a_user_fire_does_not(monkeypatch, fake_storage_provider):
-    """Re-pinned (review of #853, round 2): ``system`` used to outrank ``admin`` here too. ``may_drive``, the one rank rule of every path that drives
+    """Re-pinned: ``system`` used to outrank ``admin`` here too. ``may_drive``, the one rank rule of every path that drives
     a session, now ranks an admin with the system principal: an admin clears every role floor, so steering a system session gains nothing, and a
     person could not otherwise act on a session recorded as system at all. A user-ranked fire is still refused."""
     sub = await _seed(fake_storage_provider, session_by=PrincipalRef.system(), owner=_ref("u-admin", "admin"), config=APPEND)
@@ -202,7 +202,7 @@ async def test_an_admin_subscription_on_a_user_trigger_cannot_wake_a_parked_admi
 
 async def test_a_restricted_fire_is_refused_by_the_access_check_before_the_rank_guard(monkeypatch, fake_storage_provider):
     """A restricted owner holds no level on any workspace (not even one it owns), so the access check refuses the fire and the
-    rank guard is never reached (access-control P2 T6)."""
+    rank guard is never reached."""
     restricted = _ref("u-restricted", "restricted")
     sub = await _seed(fake_storage_provider, session_by=None, owner=restricted, config=APPEND)
 

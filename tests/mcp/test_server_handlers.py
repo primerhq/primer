@@ -562,7 +562,7 @@ async def test_invoke_no_policy_runs_with_resolver(
     assert result.is_error is False
 
 
-# ---- _input_validation_error (01a068d7) -------------------------------
+# ---- _input_validation_error -------------------------------
 #
 # mcp 1.x validated tool arguments against inputSchema inside the SDK
 # before dispatch; 2.x dropped that. This restores a protocol-level
@@ -764,7 +764,7 @@ async def test_input_validation_error_marker_for_an_overdeep_arguments(
 async def test_input_validation_error_uses_the_apps_body_cap(
     fake_storage_provider, fake_provider_registry_with_tools,
 ) -> None:
-    """Fix round 1: the pre-check validates against the app's
+    """The pre-check validates against the app's
     request-body cap, not the historical 1 MiB default - a 2 MiB body the
     body-cap middleware admits (up to the 32 MiB cap) is a valid
     call_tool instance, so the marker stays None."""

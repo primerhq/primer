@@ -69,7 +69,7 @@ def calls() -> _Calls:
 @pytest.fixture
 async def sp() -> _SP:
     store = _SP()
-    # The caller's run (``caller``) is in the default workspace (prime): a session outside it may not create a workspace (review of #870, F4).
+    # The caller's run (``caller``) is in the default workspace (prime): a session outside it may not create a workspace.
     await store.set_default_workspace_id(caller().workspace_id)
     providers, templates = store.get_storage(WorkspaceProvider), store.get_storage(WorkspaceTemplate)
     await providers.create(WorkspaceProvider(access=Access(public=True), id="loc", provider=WorkspaceProviderType.LOCAL, config=LocalWorkspaceConfig(root_path="/tmp/x")))
@@ -290,7 +290,7 @@ async def test_a_stored_template_with_a_kubernetes_env_name_still_creates_worksp
     assert len(calls) == 1
 
 
-# ---- the G5 audit: the template's own disk (backend.pvc_size) and sizes of zero or less ----------------------------------------
+# ---- The template's own disk (backend.pvc_size) and sizes of zero or less ----------------------------------------
 
 
 @pytest.mark.parametrize("pvc_size", ["10 Gi", "lots", "-5Gi", "1000Pi"])

@@ -67,7 +67,7 @@ async def test_import_into_system_collection_is_403(client, fake_storage_provide
     assert resp.status_code == 403
 
 
-# ---- FS-04: the archive caps answer 413 problem+json ------------------------
+# ---- The archive caps answer 413 problem+json ------------------------
 
 
 async def test_an_archive_over_the_upload_cap_is_413(client, monkeypatch):
@@ -120,7 +120,7 @@ async def test_an_archive_that_inflates_past_the_cap_is_413(client, monkeypatch)
 
 
 async def test_a_fail_conflict_answers_409_naming_what_was_written(client):
-    """KN-19b: the 409 carries the report of what the import wrote before it stopped."""
+    """The 409 carries the report of what the import wrote before it stopped."""
     cid = await _mk_collection(client)
     await client.post(f"/v1/collections/{cid}/docs", json={"parent": "", "slug": "b", "body": "old"})
     r = await client.post(

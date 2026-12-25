@@ -1,4 +1,4 @@
-"""A field that holds a secret cannot be searched, sorted or sought through a cursor (ticket 01a1212a), on both backends.
+"""A field that holds a secret cannot be searched, sorted or sought through a cursor, on both backends.
 
 A row is stored with its secrets in clear (``dump_for_storage``) and served masked, so a predicate / sort key / cursor seek key on such a field
 compares against the clear value the read hides. The classifier that refuses those paths is :mod:`primer.storage.secret_fields`; these tests pin:

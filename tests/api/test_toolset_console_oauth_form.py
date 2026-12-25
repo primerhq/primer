@@ -1,4 +1,4 @@
-"""The toolset OAuth save contract against the real REST routes (audit G4: G4-03, G4-04, G4-05).
+"""The toolset OAuth save contract against the real REST routes.
 
 The bodies these cases send are the ones the console's toolset form builds
 (the form itself lives in ``web/`` and its own behavior is pinned by the
@@ -69,7 +69,7 @@ CLIENT_CREDENTIALS = {"grant": "client_credentials", "scopes": ["read"], "token_
                       "static_client": {"client_id": "cc", "client_secret": "cc-secret"}}
 
 
-# ---- G4-03: an unchanged save (null or masked secret) keeps the sign-in ---------
+# ---- An unchanged save (null or masked secret) keeps the sign-in ---------
 
 
 async def test_an_unchanged_admin_save_of_a_public_static_client_keeps_the_sign_in(raw_client, app) -> None:
@@ -104,7 +104,7 @@ async def test_an_unchanged_save_of_a_confidential_static_client_keeps_the_sign_
     assert (await _stored_oauth(app)).static_client.client_secret.get_secret_value() == "s1"
 
 
-# ---- G4-04: a browser sign-in sends no token endpoint ----------------------------
+# ---- A browser sign-in sends no token endpoint ----------------------------
 
 
 async def test_switching_client_credentials_to_browser_sign_in_saves_without_the_token_endpoint(raw_client, app) -> None:
@@ -139,7 +139,7 @@ async def test_switching_with_the_masked_secret_kept_is_refused_with_its_reason(
     assert "re-enter the secret" in r.text
 
 
-# ---- G4-05: the server's 422 names its field -------------------------------------
+# ---- The server's 422 names its field -------------------------------------
 
 
 async def test_a_refused_token_endpoint_is_named_under_its_field(raw_client, app) -> None:

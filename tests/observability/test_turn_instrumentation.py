@@ -1,4 +1,4 @@
-"""S7 section 4: turn counters keyed by binding_ref, never by session id."""
+"""Turn counters keyed by binding_ref, never by session id."""
 
 from __future__ import annotations
 

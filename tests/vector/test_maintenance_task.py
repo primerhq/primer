@@ -1,4 +1,4 @@
-"""GI-28: nothing called ``maintain_indexes``; the leader-run task now does, on each provider's ``reindex_cron`` (Lance: nightly)."""
+"""Nothing called ``maintain_indexes``; the leader-run task now does, on each provider's ``reindex_cron`` (Lance: nightly)."""
 
 from __future__ import annotations
 

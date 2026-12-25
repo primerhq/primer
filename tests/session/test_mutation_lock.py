@@ -1,4 +1,4 @@
-"""Unit tests for the per-session lifecycle KeyedLock (T0432)."""
+"""Unit tests for the per-session lifecycle KeyedLock."""
 
 from __future__ import annotations
 

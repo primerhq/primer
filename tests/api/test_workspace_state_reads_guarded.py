@@ -1,4 +1,4 @@
-"""A-22: the raw workspace file routes do not serve the runtime's own
+"""The raw workspace file routes do not serve the runtime's own
 ``.state`` / ``.tmp`` trees to non-admins.
 
 ``.state`` holds every session's messages.jsonl (legacy ERROR rows with
@@ -142,7 +142,7 @@ def _app(role: str) -> tuple[FastAPI, _Registry]:
     )
 
     # The access gates read the workspace row off the storage provider and
-    # the acting person off state.actor (P2 Task 2): a minimal provider
+    # the acting person off state.actor: a minimal provider
     # whose one row is owned by this role's user.
     row = Workspace(
         id="w",
@@ -294,7 +294,7 @@ async def test_the_commit_diff_serves_files_to_an_admin():
 
 
 async def test_a_users_recursive_listing_asks_the_backend_to_skip_the_reserved_trees():
-    """W55c: pruned during the capped walk, not only filtered afterwards."""
+    """Pruned during the capped walk, not only filtered afterwards."""
     resp, registry = await _get("user", "/v1/workspaces/w/files", recursive="true")
 
     assert resp.status_code == 200

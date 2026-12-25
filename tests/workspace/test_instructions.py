@@ -1,4 +1,4 @@
-"""A workspace's agents.md: the loader, the Jinja escape and the prompt part (pivot P2, Task 7).
+"""A workspace's agents.md: the loader, the Jinja escape and the prompt part.
 
 The platform reads ``agents.md`` (falling back to ``AGENTS.md``) from the workspace root every turn and appends
 it to the system prompt of every agent that runs there. The prompt is a Jinja template, so the file text must
@@ -517,7 +517,7 @@ def test_a_file_that_is_only_a_closing_marker_is_not_blank():
 
 
 # ---------------------------------------------------------------------------
-# An agent that opted out (pivot P2, Task 16)
+# An agent that opted out
 # ---------------------------------------------------------------------------
 
 

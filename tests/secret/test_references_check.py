@@ -1,4 +1,4 @@
-"""The write-time check: a credential field may only name a secret its writer can use (spec 5.2).
+"""The write-time check: a credential field may only name a secret its writer can use.
 
 The shared helper the REST pre-write hooks and the system tools run before a write of any row kind in
 spec 2. Every placeholder in every ``SecretStr`` field (a whole-value reference and a mixed

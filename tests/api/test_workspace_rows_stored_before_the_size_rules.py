@@ -1,4 +1,4 @@
-"""A workspace whose stored template snapshot predates the G5 size rules is still served (the review of #869, F1).
+"""A workspace whose stored template snapshot predates the G5 size rules is still served.
 
 The storage reads such a row with the stored-row context, and the new size validators let its value through. But the REST list and get
 built their answer from ``row.model_dump()``, which validated the snapshot again WITHOUT that context: one such row made

@@ -1,7 +1,7 @@
 """Tool entries for the wiki build tests.
 
 The build reads an entry only through ``ToolEntryView``, so these stand-ins and the
-real ``primer.toolset.tool_catalog.ToolEntry`` (pivot P1 task 5) are interchangeable;
+real ``primer.toolset.tool_catalog.ToolEntry`` are interchangeable;
 ``test_reference.py`` pins the ``call_tool`` page through the real catalog.
 
 ``real_entries()`` is the production shape: every tool of the built-in toolsets that

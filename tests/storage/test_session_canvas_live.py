@@ -6,7 +6,7 @@ first one wrote and decides again. The in-memory fake serialises its writers (no
 only a real database shows that this holds: two ``PostgresStorageProvider``s on one throwaway schema stand for the two pods (two
 pools), and a barrier makes both read the row before either writes, so the collision is certain, not likely.
 
-The record rule (audit G8-11) runs here too: an API pod's operator batch, written outside a turn, reserves the next seq of the
+The record rule runs here too: an API pod's operator batch, written outside a turn, reserves the next seq of the
 session log on the ``WorkspaceSession`` row guarded on the turn NOT running, while a worker pod flips that row to running for a turn
 (``primer.session.dispatch._flip_to_running``, guarded on the status only). The database orders the two fenced writes: a flip first
 makes the reservation fail and the record is skipped; a reservation first leaves the flip to land on a row whose ``last_seq`` already
@@ -199,7 +199,7 @@ async def test_two_batches_from_two_processes_both_land(pods: Pods):
     assert row.rev == 3 and sorted([first.rev, second.rev]) == [2, 3]
 
 
-# ---- the record rule with a workspace registry (audit G8-11) ---------------------------------------------------------------------------
+# ---- the record rule with a workspace registry ---------------------------------------------------------------------------
 
 
 async def _seed_idle_session(sp: PostgresStorageProvider, *, last_seq: int) -> WorkspaceSession:

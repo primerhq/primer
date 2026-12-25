@@ -1,5 +1,5 @@
 """Graph-surface boundary (d) - node-qualified resolver + barrier wiring
-(Phase 3 stage 7a, 01a0518b).
+.
 
 ``_make_node_scoped_call_resolver`` is the graph-surface sibling of
 ``primer.session.dispatch._make_scoped_call_resolver``: same two-step
@@ -307,7 +307,7 @@ async def test_resume_agent_node_threads_node_qualified_resolver_no_barrier(
     tool_result_msg = Message(role="tool", parts=[ToolResultPart(id="tc1", output="blue")])
     out_holder: dict = {}
     try:
-        # 01a06933: _resume_agent_node is an async generator (forwards
+        # _resume_agent_node is an async generator (forwards
         # events + reports its NodeOutput via out_holder instead of a
         # return value) - drain it the same way graph/base.py's own
         # caller does.

@@ -123,7 +123,7 @@ async def test_single_event_does_not_accumulate(world):
 
 
 async def test_colliding_fanout_siblings_both_land_and_route(world):
-    """01a0518f: two concurrent fan-out siblings can legitimately share a
+    """Two concurrent fan-out siblings can legitimately share a
     raw provider tool_call_id ("call_0"). Their node-qualified event_keys
     ("<kind>:<session_id>:<node_id>:<tool_call_id>") still differ, and the
     resume_event_payloads dict must key on the FULL disambiguated tail
@@ -142,7 +142,7 @@ async def test_colliding_fanout_siblings_both_land_and_route(world):
 
 
 async def test_mixed_legacy_and_scoped_keys_do_not_cross_route(world):
-    """01a0518f: a multi-event park whose keys are a MIX of the legacy
+    """A multi-event park whose keys are a MIX of the legacy
     bare-tool_call_id shape (a pending item that predates the scoping fix,
     or a non-graph park) and the new node-qualified shape must accumulate
     both under their own distinct dispatch keys, with neither clobbering
@@ -160,7 +160,7 @@ async def test_mixed_legacy_and_scoped_keys_do_not_cross_route(world):
 
 
 async def test_dispatch_key_identical_via_rest_handler_and_bus_listener(world):
-    """01a0518f: the durable flip is one shared function
+    """The durable flip is one shared function
     (durably_mark_session_resumable) - assert directly that calling it
     (the REST handlers' own path) and driving the same event through the
     bus listener produce byte-identical resume_event_payloads keying for

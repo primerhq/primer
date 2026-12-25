@@ -1,4 +1,4 @@
-"""The ``delete_agent`` tool tells the agent what deleting the primer does before it acts (ADM-13).
+"""The ``delete_agent`` tool tells the agent what deleting the primer does before it acts.
 
 Setup completeness is derived live (``primer/bootstrap/setup_state.py``): with the seeded ``primer`` row gone,
 ``GET /v1/auth/status`` reports ``setup_complete: false``, admins are sent to the Finish setup screen and every other user waits on a

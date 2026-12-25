@@ -140,7 +140,7 @@ class TestWorkspaceTurnLogWriter:
 
     @pytest.mark.asyncio
     async def test_failed_read_aborts_the_append_and_is_retried(self):
-        """01a08bfb item 4: a failed read is NOT "brand-new log".
+        """A failed read is NOT "brand-new log".
 
         The old bootstrap swallowed any read error, seeded seq at 0 and
         wrote seq=1 after lines already holding higher seqs (breaking

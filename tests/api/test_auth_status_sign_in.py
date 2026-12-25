@@ -47,7 +47,7 @@ async def test_an_sso_session_reports_the_providers_name(app):
 
 
 async def test_an_sso_session_whose_provider_is_gone_is_signed_out(app):
-    """A cookie lives only as long as the provider that minted it (T112, GS-37)."""
+    """A cookie lives only as long as the provider that minted it."""
     async with await _sso_client(app, "oidc-gone") as c:
         body = (await c.get("/v1/auth/status")).json()
     assert body["authenticated"] is False

@@ -1,4 +1,4 @@
-"""S7 section 4: per-profile LLM call + token counters at the loop seam.
+"""Per-profile LLM call + token counters at the loop seam.
 
 The pre-existing llm_tokens_total keeps its provider-kind view; the gap
 the terrain names is the per-PROFILE dimension (14-s7-terrain.md).

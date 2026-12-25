@@ -1,4 +1,4 @@
-"""The reserved pgvector SSP: deterministic seed + legacy migration (C2).
+"""The reserved pgvector SSP: deterministic seed + legacy migration.
 
 C2 ruling A: the authoritative vector contract is a PERSISTED pgvector
 semantic provider created through the bootstrap path. Deterministic

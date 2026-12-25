@@ -1,4 +1,4 @@
-"""S6 P2: every terminal turn exit announces itself on the bus.
+"""Every terminal turn exit announces itself on the bus.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 9 - the interactive
 webhook hold is an async wait on the completion event, never a poll.
@@ -90,7 +90,7 @@ async def _run(events, sink, last_done_reason=None):
 
 
 async def test_clean_completion_publishes_terminal():
-    """01a0518a: _CLEAN_TURN_RESTS_PARKED defaults True, so a clean stop
+    """_CLEAN_TURN_RESTS_PARKED defaults True, so a clean stop
     now rests the row WAITING (served as session_state="parked") instead
     of ending it - the hold must still be released either way, which is
     this test's actual point (see test_flag_off_clean_completion_still_

@@ -1,4 +1,4 @@
-"""S7 section 6: per-node attribution and C1 delegation nesting."""
+"""Per-node attribution and C1 delegation nesting."""
 
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def test_records_outside_a_node_stay_at_the_root():
 
 
 def test_delegated_records_nest_under_the_delegating_tool_call():
-    """C1: an inline subagent's calls are recorded on the PARENT log."""
+    """An inline subagent's calls are recorded on the PARENT log."""
     lines = [
         _rec(1, "tool_call", T0, id="c1", name="system__invoke_agent",
              arguments="{}"),

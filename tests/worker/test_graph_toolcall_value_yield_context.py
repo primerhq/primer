@@ -269,7 +269,7 @@ async def test_a_hook_that_raises_fails_the_node(is_async: bool):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
 async def test_a_hook_result_marked_is_error_fails_the_node(is_async: bool):
-    """01a10b50: ``ToolResultPart.error`` fails a graph node, as it does in live dispatch: ``_map_toolcall_result`` judges
+    """``ToolResultPart.error`` fails a graph node, as it does in live dispatch: ``_map_toolcall_result`` judges
     the result of every ``tool_call`` path (this one included) and an error result is a failed call, with the hook's
     own text as the message. (It used to end the node with that text as its output and run the rest of the graph.)"""
     name = f"test_vy_is_error_{'async' if is_async else 'sync'}"

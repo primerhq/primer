@@ -32,7 +32,7 @@ from tests.storage.test_storage_contract import provider  # noqa: F401
 
 _STATES = ("waiting", "running", "parked", "ended")
 _PARKED = (None, "parked", "resumable")
-_TURN = ("idle", "arming", "claimable", "running")   # arming: a wake writing the message of the turn it decided (G7-03)
+_TURN = ("idle", "arming", "claimable", "running")   # arming: a wake writing the message of the turn it decided
 # 0 is a session that never completed a turn, 1 is the usual value after ONE turn (the boundary of ``turn_no > 0``), 3 is "several".
 _TURN_NO = (0, 1, 3)
 # Every ``status`` is its own pre-image of the rule, so the matrix below is the

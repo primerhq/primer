@@ -146,7 +146,7 @@ async def _refused_before_the_gate(providers: dict[str, _Provider], policy: Tool
     return json.loads(result.output)
 
 
-# Audit G6-8: the handler looks the inner tool up in its toolset's listing BEFORE the role check and the gate. These two used to park a card with
+# The handler looks the inner tool up in its toolset's listing BEFORE the role check and the gate. These two used to park a card with
 # every argument withheld (the descriptor could not be found); a tool that is not listed cannot run, so there is no call to approve.
 @pytest.mark.asyncio
 async def test_an_inner_tool_the_toolset_does_not_list_is_refused_before_the_gate_and_draws_no_card() -> None:

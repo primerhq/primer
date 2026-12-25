@@ -1,4 +1,4 @@
-"""GR-3 (Task 103), the review's probe inverted: a reply to a multi-event (graph) park that lands WHILE the first reply's resume runs survives
+"""GR-3, the review's probe inverted: a reply to a multi-event (graph) park that lands WHILE the first reply's resume runs survives
 the re-park.
 
 Graph park on two gates A and B. A's approval flips the row resumable; a worker claims it and starts the resume. While it runs, the human

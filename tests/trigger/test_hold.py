@@ -1,4 +1,4 @@
-"""S6 P2: the interactive webhook hold.
+"""The interactive webhook hold.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md sections 4 and 9. The wait
 is an async bus subscription opened BEFORE the fire, so a run that finishes

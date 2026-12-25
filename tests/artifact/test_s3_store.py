@@ -7,9 +7,9 @@ store is initialized.
 The tests that talk to S3 use moto's threaded server on 127.0.0.1 (``tests/artifact/conftest.py``), never a real AWS endpoint, and every one of them
 runs in an environment with no AWS credentials, profile or region of the machine's own (``isolated_aws_env``).
 
-The lead rulings of slice D pinned here: the serves rule compares bucket, prefix, endpoint and region (ruling 4); a half pair of keys is refused,
-never completed from the ambient credentials (ruling 5); the secret is never logged (ruling 7); aiobotocore is imported by nothing but ``initialize``
-(ruling 3).
+The lead rulings of slice D pinned here: the serves rule compares bucket, prefix, endpoint and region; a half pair of keys is refused,
+never completed from the ambient credentials; the secret is never logged; aiobotocore is imported by nothing but ``initialize``
+.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def test_client_kwargs_carry_the_region_the_endpoint_only_when_set_and_both_keys
 
 @pytest.mark.parametrize(("keys", "missing"), [({"access_key": ACCESS_KEY}, "secret_key"), ({"secret_key": SECRET}, "access_key")])
 def test_a_half_pair_of_keys_never_reaches_botocore(keys: dict, missing: str) -> None:
-    """Ruling 5: with one key dropped, botocore would sign with whatever ambient credentials the server has (a pod role, an env pair) and write
+    """With one key dropped, botocore would sign with whatever ambient credentials the server has (a pod role, an env pair) and write
     the operator's files with an identity the operator did not name. A half pair is refused instead."""
     config = S3ArtifactConfig(bucket="b", **keys)
 
@@ -149,7 +149,7 @@ def test_a_built_store_uses_the_rows_config(extra_installed: None) -> None:
 
 
 def test_the_s3_module_and_a_build_import_no_aiobotocore() -> None:
-    """Ruling 3: a core install (no ``s3`` extra) imports the app, builds an S3 store object and never needs aiobotocore or botocore; only
+    """A core install (no ``s3`` extra) imports the app, builds an S3 store object and never needs aiobotocore or botocore; only
     ``initialize`` imports them."""
     code = (
         "import sys\n"
@@ -169,7 +169,7 @@ def test_the_s3_module_and_a_build_import_no_aiobotocore() -> None:
     assert result.returncode == 0, result.stderr[-2000:]
 
 
-# ---- the filename metadata fits S3's 2 KB user-metadata limit (review of #899, item 6) ---------------------------------------------------------
+# ---- the filename metadata fits S3's 2 KB user-metadata limit ---------------------------------------------------------
 
 
 def _well_formed_escapes(encoded: str) -> bool:
@@ -223,7 +223,7 @@ async def test_a_long_non_ascii_filename_is_stored_cut_and_reads_back_with_its_e
     assert blob.data == b"%PDF" and blob.filename.endswith(".pdf") and filename.startswith(blob.filename.removesuffix(".pdf"))
 
 
-# ---- serves: the location a store was built for (ruling 4) --------------------------------------------------------------------------------------
+# ---- serves: the location a store was built for --------------------------------------------------------------------------------------
 
 
 _BUILT_FOR = {"prefix": "media/", "endpoint_url": "http://minio:9000", "region": "eu-west-1", "access_key": ACCESS_KEY, "secret_key": SECRET}
@@ -386,7 +386,7 @@ async def test_without_any_credentials_the_probe_names_put(s3_endpoint: str, s3_
 async def test_a_half_pair_is_refused_even_when_ambient_credentials_would_work(
     s3_endpoint: str, s3_prefix: str, isolated_aws_env: None, monkeypatch: pytest.MonkeyPatch, sp, s3_admin,
 ) -> None:
-    """Ruling 5: the server HAS working ambient credentials here, and a row with one key must still not use them: the probe stops at build,
+    """The server HAS working ambient credentials here, and a row with one key must still not use them: the probe stops at build,
     and nothing reaches the bucket."""
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
@@ -462,7 +462,7 @@ def _without_list_bucket(store: S3ArtifactStorage, monkeypatch: pytest.MonkeyPat
 async def test_a_least_privilege_bucket_passes_the_probe_and_reads_a_missing_key_as_missing(
     store: S3ArtifactStorage, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """GX-12: the probe's "is it gone" read answered AccessDenied, so the store could never pass Test or be made active, and a read of an absent
+    """The probe's "is it gone" read answered AccessDenied, so the store could never pass Test or be made active, and a read of an absent
     artifact answered 500. A 403 counts as missing only when the credentials cannot list the bucket either (one warning names s3:ListBucket)."""
     probed = S3ArtifactStorage(store.config)
     await probed.initialize()
@@ -501,7 +501,7 @@ async def test_a_bucket_that_refuses_every_read_still_fails_the_probe(store: S3A
 
 
 async def test_a_cancelled_put_leaves_no_object(store: S3ArtifactStorage, s3_admin, s3_prefix: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The #890 round-2 rule (item 2) for S3: a put cancelled while its request is in flight (a client that went away) never hands its id to
+    """The #890 round-2 rule for S3: a put cancelled while its request is in flight (a client that went away) never hands its id to
     anyone, and the request may still complete on the server: once it does, the object is removed."""
     entered, release = asyncio.Event(), asyncio.Event()
     real = store._client.put_object
@@ -661,7 +661,7 @@ async def test_a_store_that_was_never_initialized_initializes_on_first_use(s3_en
 async def test_the_secret_is_never_logged(
     s3_endpoint: str, s3_prefix: str, isolated_aws_env: None, caplog: pytest.LogCaptureFixture, sp,
 ) -> None:
-    """Ruling 7: every logger, at DEBUG, through a working round trip, a failed put and a failed probe. The secret appears in no record.
+    """Every logger, at DEBUG, through a working round trip, a failed put and a failed probe. The secret appears in no record.
 
     primer keeps botocore and aiobotocore at INFO (``configure_logging``, the next test), so this test turns their DEBUG on itself: even then,
     with about a hundred records a round trip captured, the secret key is in none (SigV4 sends only a signature derived from it)."""

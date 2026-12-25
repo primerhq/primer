@@ -1,4 +1,4 @@
-"""An agent session parked on a child graph with two approval gates: bob decides the NON-primary gate (C-033 PR 2, #673 review round 2, P5; #683 round 3).
+"""An agent session parked on a child graph with two approval gates: bob decides the NON-primary gate.
 
 Gate A (the child's primary projection) is routed to alice only; gate B is open to anyone. The console, the Inbox and the channels offer both, and the REST respond
 resolves either. bob is refused on A and accepted on B; the session resume then resumes B (not A: the fired key selects the entry), and the resume-time fallback
@@ -130,7 +130,7 @@ async def test_bob_decides_the_non_primary_child_gate(monkeypatch, client, app, 
     raw_a, raw_b = raws
     sessions = app.state.storage_provider.get_storage(WorkspaceSession)
     await sessions.create(await _agent_park(monkeypatch, raw_a, raw_b))
-    # The workspace row the respond route gates on (P2 Task 3): bob holds full on it, so the gate clears
+    # The workspace row the respond route gates on: bob holds full on it, so the gate clears
     # and the gate's own approver spec decides each decision.
     await app.state.storage_provider.get_storage(Workspace).create(
         Workspace(id="ws", template_id="tpl-1", provider_id="local-1", created_at=datetime.now(UTC),

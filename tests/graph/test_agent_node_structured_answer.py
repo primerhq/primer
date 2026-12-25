@@ -29,7 +29,7 @@ def _tool_call() -> ToolCallPart:
 
 @pytest.mark.asyncio
 async def test_the_structured_answer_survives_a_later_plain_text_round() -> None:
-    """Round 1: the real tool call AND the structured answer (streamed as text).
+    """The real tool call AND the structured answer (streamed as text).
     Round 2: the model answers in plain text. The node output keeps the
     structured answer (the most recent assistant message that parses as the
     schema's JSON) and the plain text stays the visible answer."""

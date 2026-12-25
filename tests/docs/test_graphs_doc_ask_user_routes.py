@@ -1,4 +1,4 @@
-"""Workflow 7 of ``docs/agents/graphs.md`` routes on the person's answer (lead ruling 5 of ticket 01a16d48).
+"""Workflow 7 of ``docs/agents/graphs.md`` routes on the person's answer.
 
 The workflow parks a graph on a ``system__ask_user`` ``tool_call`` node and routes on the reply. The node's text is ``{"response": ...}`` (the
 ``ask_user`` resume hook's result), and ``parsed`` is filled only when the node has an ``output_schema``. The page used to route on ``path: ""``

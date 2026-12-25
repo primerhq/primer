@@ -1,4 +1,4 @@
-"""A provider's non-2xx body is scrubbed BEFORE it is cut (ticket 01a12010, #686 review).
+"""A provider's non-2xx body is scrubbed BEFORE it is cut.
 
 The adapters' "unexpected status" branch (a non-200 that is not 401/403/429/5xx) put ``r.text[:200]`` in the message. A vendor's 4xx body that quotes the
 key across offset 200 left the key's prefix in the text, which the tools return to the agent and the services log. The body is now scrubbed whole
@@ -116,7 +116,7 @@ SUCCESS_FALSE = json.dumps({"success": False, "error": "x" * 190 + KEY + " was r
 
 
 async def test_firecrawl_search_scrubs_the_text_of_a_success_false_before_cutting_it() -> None:
-    """A 200 whose body says ``success: false`` raised ``f"firecrawl reported failure: {error}"`` with the vendor's text raw and uncapped (review of #686, round 2)."""
+    """A 200 whose body says ``success: false`` raised ``f"firecrawl reported failure: {error}"`` with the vendor's text raw and uncapped."""
     async with status_server(200, SUCCESS_FALSE) as server:
         adapter = _search_firecrawl(KEY, base_url=server.url)
         try:

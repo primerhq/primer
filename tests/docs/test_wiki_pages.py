@@ -1,4 +1,4 @@
-"""The page tests over the platform wiki sources (pivot P4, task 1).
+"""The page tests over the platform wiki sources.
 
 Every page the wiki will hold is defined by a :class:`PageSpec`
 (``tests/docs/_wiki_specs.py``, merged from the modules of

@@ -167,7 +167,7 @@ async def test_lookup_finds_the_stored_key_for_a_plain_single_park():
 
 @pytest.mark.asyncio
 async def test_lookup_finds_a_node_qualified_graph_event_key():
-    """01a0518f: THE regression this fix closes. A graph agent-node's
+    """THE regression this fix closes. A graph agent-node's
     approval park now stores a node-qualified event_key
     (tool_approval:<session>:<node>:<tcid>) - reconstruction from the
     channel reply alone (which only ever carries session_id + tool_call_id)
@@ -311,7 +311,7 @@ async def test_lookup_falls_back_when_no_pending_entry_matches():
 async def test_lookup_warns_and_resolves_the_first_on_a_genuine_collision(
     caplog,
 ):
-    """01a0518f: two fan-out siblings sharing a raw provider tool_call_id
+    """Two fan-out siblings sharing a raw provider tool_call_id
     still can't be told apart from a channel reply alone (the wire format
     has no other field to disambiguate - same ambiguity the REST respond
     routes already accept). Must not raise or drop the reply - resolves
@@ -443,7 +443,7 @@ def _graph_two_gate_session(sid: str) -> WorkspaceSession:
 
 @pytest.mark.asyncio
 async def test_tool_approval_response_writes_a_durable_record():
-    """01a06b82: the channel surface never wrote a durable record before -
+    """The channel surface never wrote a durable record before -
     a decision answered via Slack/Discord/etc. had none unless the
     session later happened to resume (the resume-time fallback)."""
     from primer.model.storage import OffsetPage
@@ -646,7 +646,7 @@ async def test_a_session_lookup_failure_refuses_the_approval_reply_instead_of_pu
 async def test_gate_captured_before_publish_survives_a_reparked_successor(
     monkeypatch,
 ):
-    """01a07be5 finding 4: a post-publish re-read can resolve a SUCCESSOR
+    """A post-publish re-read can resolve a SUCCESSOR
     gate re-parked under the same tool_call_id if the park has already
     advanced by the time anything reads again. Simulates the race
     directly: publish() triggers (standing in for a listener that

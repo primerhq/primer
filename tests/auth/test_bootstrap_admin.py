@@ -3,7 +3,7 @@
 ``ensure_admin_exists`` runs on every boot (see
 ``primer.api._app_lifespan``). Fresh installs are unaffected — the
 register endpoint already stamps the first account ``role="admin"``
-(Task 2) — but an install that already had users before ``User.role``
+ — but an install that already had users before ``User.role``
 existed would otherwise end up with zero admins after upgrading. This
 promotes the oldest enabled, password-holding user to admin exactly
 once to close that gap.
@@ -177,7 +177,7 @@ async def test_noop_when_no_eligible_user(fake_storage_provider):
 
 @pytest.mark.asyncio
 async def test_the_promotion_writes_only_the_role(fake_storage_provider, monkeypatch):
-    """SEC-05 review: a whole-document write of the row read at boot would put back a session_epoch that a
+    """A whole-document write of the row read at boot would put back a session_epoch that a
     concurrent sign-out-everywhere (another replica, during a rolling deploy) had moved."""
     storage = fake_storage_provider.get_storage(User)
     await storage.create(_make_user(

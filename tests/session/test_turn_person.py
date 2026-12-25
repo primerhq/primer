@@ -1,4 +1,4 @@
-"""The person behind each turn (Phase 2, Task 4; spec section 13 Q1).
+"""The person behind each turn.
 
 A turn runs as the person whose input started it, so the session row carries
 ``turn_person`` (written by the wake that arms the turn, and by a resume of a
@@ -50,7 +50,7 @@ PEER = PrincipalRef(type="user", id="u-peer", display="peer", role="user", sourc
 
 
 async def test_steered_turn_runs_as_the_peer():
-    """Q1: a steer arms its turn as the person who sent it, never the session's creator."""
+    """A steer arms its turn as the person who sent it, never the session's creator."""
     world = make_world(with_bus=True)
     await seed_session(world, sid="s1", status=SessionStatus.WAITING, initiated_by=CREATOR)
     row = await wake_session(
@@ -117,7 +117,7 @@ def _channel_event(text: str = "hello") -> ChannelEvent:
 
 
 async def test_channel_input_runs_as_the_creator(monkeypatch):
-    """Channel-thread senders are not primer users: the turn runs as the session's creator (spec 13 Q1)."""
+    """Channel-thread senders are not primer users: the turn runs as the session's creator."""
     sp = _FakeStorageProvider()
     await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
         id="s1", workspace_id="w1", binding=AgentSessionBinding(agent_id="ag1"),

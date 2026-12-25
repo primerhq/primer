@@ -1,4 +1,4 @@
-"""write_user_fields is a compare-and-set on session_epoch, retried (SEC-05 review).
+"""write_user_fields is a compare-and-set on session_epoch, retried.
 
 Against a real backend (SQLite): a concurrent epoch bump that lands BETWEEN
 the helper's read and its guarded write must make that write miss, and the

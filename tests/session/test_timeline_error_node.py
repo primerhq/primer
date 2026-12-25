@@ -1,4 +1,4 @@
-"""G12-01: a failed turn's timeline names the failure.
+"""A failed turn's timeline names the failure.
 
 A turn that fails before writing any llm_call/tool_call record (an early
 dispatch/LLM-level failure) terminates on an ``error`` record, and the

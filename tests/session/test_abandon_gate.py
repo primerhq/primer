@@ -113,7 +113,7 @@ class TestAbandonGate:
         assert "binding switched" in result["payload"]["output"]
 
     async def test_result_pairs_with_its_tool_call_in_the_timeline(self):
-        """01a05350: an abandoned gate's synthesized TOOL_RESULT must
+        """An abandoned gate's synthesized TOOL_RESULT must
         actually close its TOOL_CALL node in the timeline view, not fall
         through as an unpaired record."""
         from primer.session.timeline import build_turn_timeline
@@ -143,7 +143,7 @@ class TestAbandonGate:
         assert "binding switched" in tool_node["result"]["output"]
 
     async def test_clears_both_park_fields_and_advances_last_seq(self):
-        """M15: leaving parked_state populated would look resumable."""
+        """Leaving parked_state populated would look resumable."""
         row = _row(
             parked_tool_batches=True,
             resumable_at=datetime.now(UTC),

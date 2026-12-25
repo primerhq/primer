@@ -301,7 +301,7 @@ def build_app(registry: ScriptRegistry) -> Starlette:
                 yield _chunk(model, {"tool_calls": tc})
                 if rule.chunk_delay_s:
                     # Real, pollable gap between the tool-calls delta and
-                    # the finish_reason chunk (01a04d91-a7a0): a
+                    # the finish_reason chunk: a
                     # zero-gap pair collapses ToolCallStart+ToolCallEnd
                     # (primer.llm._openai_compat._translate_chunk emits
                     # Start on the delta chunk, End on the finish_reason

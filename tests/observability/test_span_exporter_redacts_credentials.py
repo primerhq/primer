@@ -220,7 +220,7 @@ def test_the_wrapper_passes_the_inner_exporters_result_and_lifecycle_through() -
     assert inner.shut == 1
 
 
-# ---- round 2 (#703 review): default-deny headers, more query names, bytes, the original span -------------------------------------------------------
+# ---- Default-deny headers, more query names, bytes, the original span -------------------------------------------------------
 
 SAFE_HEADERS = [
     "accept", "accept_encoding", "accept_language", "cache_control", "connection", "content_encoding", "content_length", "content_type", "host",
@@ -316,7 +316,7 @@ def test_a_query_value_under_a_credential_name_redact_credentials_does_not_list_
 
 
 def test_the_oauth_callback_state_is_masked(pipeline) -> None:
-    """Audit G4-13: an MCP OAuth callback's ``state`` is a capability while the sign-in is pending; ``code`` was masked already. On the callback
+    """An MCP OAuth callback's ``state`` is a capability while the sign-in is pending; ``code`` was masked already. On the callback
     path only: a ``state`` elsewhere is an ordinary parameter (the test below)."""
     provider, exporter = pipeline
 

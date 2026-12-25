@@ -1,4 +1,4 @@
-"""The five Phase-1 owned models carry the ``Access`` field (spec 6.1, plan Task 4).
+"""The five Phase-1 owned models carry the ``Access`` field.
 
 Each of ``Agent``, ``Graph``, ``Toolset``, ``WorkspaceTemplate`` and ``Channel``
 round-trips a populated ``Access`` through a JSON dump; a model built without

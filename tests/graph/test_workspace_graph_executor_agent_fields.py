@@ -89,7 +89,7 @@ async def test_without_a_workspace_session_the_resolver_is_unchanged() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The workspace's agents.md (pivot P2, Task 8): every node agent gets it after the fragment
+# The workspace's agents.md: every node agent gets it after the fragment
 # ---------------------------------------------------------------------------
 
 
@@ -141,7 +141,7 @@ async def test_a_graph_with_no_holder_session_still_gets_the_instructions() -> N
 
 
 def _opted_out() -> Agent:
-    """Every knob turned, and ``use_workspace_instructions`` off (pivot P2, Task 16)."""
+    """Every knob turned, and ``use_workspace_instructions`` off."""
     return _non_default_agent().model_copy(update={"use_workspace_instructions": False})
 
 

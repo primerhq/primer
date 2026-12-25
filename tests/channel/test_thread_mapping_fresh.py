@@ -1,4 +1,4 @@
-"""S6 P3: a new thread fires the channel trigger and binds the session.
+"""A new thread fires the channel trigger and binds the session.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
 """
@@ -103,7 +103,7 @@ async def test_fresh_thread_maps_and_stamps_the_reply_binding():
 
 
 async def test_non_interactive_trigger_ingests_silently():
-    """S6 section 4: interactive=false suppresses the relay entirely."""
+    """interactive=false suppresses the relay entirely."""
     sp = _FakeStorageProvider()
     await _seed(sp, interactive=False)
     await (await _fire_once(sp)).route_event(
@@ -115,7 +115,7 @@ async def test_non_interactive_trigger_ingests_silently():
 
 
 async def test_a_dm_maps_on_its_dm_anchor_with_no_thread_reply_anchor():
-    """S6 section 5: the DM anchor is a thread for MAPPING purposes only.
+    """The DM anchor is a thread for MAPPING purposes only.
 
     The reply binding keeps anchor=None so the adapter posts to the DM
     channel root instead of trying to resolve 'dm:u9' as a platform thread.

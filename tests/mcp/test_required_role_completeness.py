@@ -74,7 +74,7 @@ async def test_call_tool_meta_dispatcher_never_exposable(
     """Regression pin: ``system__call_tool`` must never pass ``is_exposable``.
 
     WHY THIS MATTERS (read before "fixing" this test): ``call_tool`` is
-    role ``user`` (pivot P1), and its handler
+    role ``user``, and its handler
     (``primer.toolset._system_crud._call_tool_tool``) dispatches the inner
     tool itself, NOT through ``primer.mcp.dispatch``'s ``invoke_exposed``
     path, which is where the MCP RBAC gate lives. The handler checks the

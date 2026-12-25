@@ -2,7 +2,7 @@
 
 ``workspace_ext__sleep`` gains ``mode``: ``"hold"`` (the default) waits
 inside the call and returns, holding the turn and its worker slot - capped
-at 60 seconds (decision 2), a longer hold refused with an error that says to
+at 60 seconds, a longer hold refused with an error that says to
 use ``mode: "wake"``; ``"wake"`` is the detached wait: the handler returns
 its ``Yielded`` as today and the engine (Task 2's detach) answers the call at
 once with a wait and stores the ``SessionWait``.
@@ -71,7 +71,7 @@ async def test_hold_returns_after_the_seconds() -> None:
 
 @pytest.mark.asyncio
 async def test_hold_over_60_seconds_is_refused() -> None:
-    """Decision 2: a hold past 60 seconds is refused with an error that says
+    """A hold past 60 seconds is refused with an error that says
     to use mode wake - a long hold blocks the person exactly as a park
     does."""
     result = await _sleep_handler({"seconds": 61.0}, ctx=_sleep_ctx())

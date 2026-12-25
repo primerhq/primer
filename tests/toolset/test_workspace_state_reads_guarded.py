@@ -35,7 +35,7 @@ async def _toolset():
     registry = _Registry()
     sp = _Provider()
     # The workspace row the tools name: public, so a user (and the initiator-less person, which reads public rows) holds
-    # read on it and the access gate (P2 T6) lets the reserved-path admin check under test answer.
+    # read on it and the access gate lets the reserved-path admin check under test answer.
     await sp.get_storage(Workspace).create(Workspace(
         id="w", template_id="tpl", provider_id="local-1", created_at=NOW,
         runtime_meta=WorkspaceRuntimeMeta(url="ws://w", token="t"),
@@ -114,7 +114,7 @@ async def test_an_admin_or_internal_actor_may_read_reserved_paths(ctx):
     assert "Traceback" in json.loads(result.output)["content"]
 
 
-# ---- the MCP endpoint (no ToolContext): the request's actor decides (ticket 01a11b12) -----------------------------------------------------
+# ---- the MCP endpoint (no ToolContext): the request's actor decides -----------------------------------------------------
 
 RESERVED_FILE = "./.state/sessions/s1/messages.jsonl"
 ALL_ENTRIES = ["src", "src/main.py", ".state", ".state/sessions/s1/messages.jsonl", ".tmp", ".tmp/s1/tool_1.txt"]
@@ -145,7 +145,7 @@ async def test_a_non_admin_mcp_caller_is_refused_a_reserved_path(tool):
 async def test_a_tool_context_with_no_initiator_does_not_inherit_the_mcp_admin(tool):
     ts, registry = await _toolset()
     with as_mcp("admin"):
-        # A run of a session in the workspace it reads: a session reaches only its own workspace (ticket 01a16ad1).
+        # A run of a session in the workspace it reads: a session reaches only its own workspace.
         in_w = dataclasses.replace(_no_initiator_ctx(), workspace_id="w")
         result = await _call(ts, tool, {"workspace_id": "w", "path": RESERVED_FILE}, in_w)
 

@@ -64,7 +64,7 @@ def _encrypted_zip() -> bytes:
 
 
 async def test_an_encrypted_entry_is_a_bad_request(tree):
-    """KN-19b: zipfile raises RuntimeError for an encrypted entry; it is a bad upload (4xx), not a server fault."""
+    """zipfile raises RuntimeError for an encrypted entry; it is a bad upload (4xx), not a server fault."""
     from primer.model.except_ import BadRequestError
 
     with pytest.raises(BadRequestError, match="a.md"):
@@ -72,7 +72,7 @@ async def test_an_encrypted_entry_is_a_bad_request(tree):
 
 
 async def test_a_fail_conflict_reports_what_was_written(tree):
-    """KN-19b: the import stops at the first existing path and says what it had already written."""
+    """The import stops at the first existing path and says what it had already written."""
     await tree.create(collection_id="c1", parent="", slug="b", body="old")
     data = _zip({"a.md": b"A", "b.md": b"B", "c.md": b"C"})
 

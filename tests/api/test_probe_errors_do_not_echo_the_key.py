@@ -279,7 +279,7 @@ class TestAudioEnumeration:
         assert "Illegal header value" in text
 
 
-# ---- round 1 review: an internal newline, an upstream body that holds the key across offset 200, and unchanged messages ----------------------------
+# ---- An internal newline, an upstream body that holds the key across offset 200, and unchanged messages ----------------------------
 
 
 class TestInternalNewline:
@@ -384,7 +384,7 @@ class TestMessagesWithoutACredentialAreUnchanged:
 
 
 class TestRowsStoredBeforeTheFix:
-    """Author's call (#672 review): a ``last_error`` written before the probes masked the key is scrubbed when it is SERVED, with the row's own config,
+    """Author's call: a ``last_error`` written before the probes masked the key is scrubbed when it is SERVED, with the row's own config,
     rather than nulled by a one-off migration: the row keeps the words of the failure, a migration would have to guess which texts held a key, and the
     scrub needs nothing the row does not carry."""
 

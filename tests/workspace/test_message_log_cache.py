@@ -1,4 +1,4 @@
-"""Task 14 stage 1: the session's cached view of messages.jsonl equals a full parse, and reads/parses only what is new."""
+"""The session's cached view of messages.jsonl equals a full parse, and reads/parses only what is new."""
 
 from __future__ import annotations
 

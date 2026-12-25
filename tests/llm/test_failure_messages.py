@@ -1,4 +1,4 @@
-"""A failed model call says which provider failed and what the provider said (C-024, ticket 01a11d23-8e66).
+"""A failed model call says which provider failed and what the provider said.
 
 Every llm adapter turned an SDK exception into a fixed label ("OpenAI server error") that dropped the provider's own message and named OpenAI for
 any OpenAI-compatible endpoint (LM Studio, vLLM, a proxy). The classification code (``server_error``, ``rate_limit``...) is what the console's

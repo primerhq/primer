@@ -420,7 +420,7 @@ async def test_reset_rejects_workspace_lost():
 
 @pytest.mark.asyncio
 async def test_reset_rejects_workspace_lost_while_workspace_still_failed():
-    """01a0533c: the workspace row exists but hasn't healed (phase !=
+    """The workspace row exists but hasn't healed (phase !=
     running) - the probe blip's damage is still permanent for now."""
     row = _ended_row(reason="workspace_lost")
     deps = SessionResetDeps(
@@ -470,7 +470,7 @@ async def test_reset_rejects_force_deleted_even_when_workspace_healthy():
 
 @pytest.mark.asyncio
 async def test_reset_clears_the_last_turn_error():
-    """A reopened session is a new invocation: the failure of the turn before it no longer describes the row (C-024)."""
+    """A reopened session is a new invocation: the failure of the turn before it no longer describes the row."""
     from primer.model.workspace_session import LastTurnError
 
     row = _ended_row(reason="failed")

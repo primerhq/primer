@@ -1,4 +1,4 @@
-"""Every metric family declared in ``primer/observability/metrics.py`` has a writer somewhere under ``primer/`` (ticket 01a11324).
+"""Every metric family declared in ``primer/observability/metrics.py`` has a writer somewhere under ``primer/``.
 
 Removing the per-session WebSocket route left four ``ws_*`` families declared, unit-tested and exported, with no call site: a scrape
 listed their HELP and TYPE lines and never a sample, for as long as nobody looked. This is the guard that stops the next removal leaving the same thing behind. A

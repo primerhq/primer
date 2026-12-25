@@ -1112,7 +1112,7 @@ async def test_a_still_socket_is_closed_after_the_misses_run_out(
 
 def test_a_stat_answer_without_a_mode_still_says_what_the_entry_is() -> None:
     """The runtime always sends the full st_mode; a stand-in for a missing one carries the type bits, or SandboxWorkspace.read_file, which
-    reads only a regular file, would refuse a plain file (the review of #869, F5)."""
+    reads only a regular file, would refuse a plain file."""
     import stat as stat_mod
 
     from primer.workspace.runtime.runtime_client import _parse_file_stat

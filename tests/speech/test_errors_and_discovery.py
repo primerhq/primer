@@ -1,4 +1,4 @@
-"""Speech error mapping + OpenAI-compatible enumeration (S4 P1 Task 5)."""
+"""Speech error mapping + OpenAI-compatible enumeration."""
 
 from __future__ import annotations
 

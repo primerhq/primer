@@ -1,4 +1,4 @@
-"""S6 P1: one steer-delivery path for every machine entrypoint.
+"""One steer-delivery path for every machine entrypoint.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3 (session_append)
 and section 5 (thread reply). Both routes go through this helper so the
@@ -70,7 +70,7 @@ async def test_idle_session_is_woken(monkeypatch):
 
 
 async def test_human_intent_is_forwarded_to_wake_session(monkeypatch):
-    """01a08c08: deliver_steer must forward its caller's human_intent
+    """deliver_steer must forward its caller's human_intent
     verbatim, not decide it -- the trigger subscription and the channel
     reply pass different values through the SAME function on purpose."""
     sp = _FakeStorageProvider()

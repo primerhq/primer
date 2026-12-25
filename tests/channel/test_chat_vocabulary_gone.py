@@ -1,4 +1,4 @@
-"""S6 P5: no chat vocabulary survives in channel/.
+"""No chat vocabulary survives in channel/.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 7.
 """

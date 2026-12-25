@@ -1,4 +1,4 @@
-"""Applying a batch to the session canvas: the fenced write, the record, canvas.updated and the tap frame (pivot P5, Task 6)."""
+"""Applying a batch to the session canvas: the fenced write, the record, canvas.updated and the tap frame."""
 
 from __future__ import annotations
 
@@ -687,7 +687,7 @@ async def test_fence_retry_does_not_rerun_script_check_for_same_html():
 
 
 async def test_the_script_check_runs_before_the_fenced_attempts():
-    """G8-01 and the ruling on G8-04: the V8 work is done before the first fenced attempt reads the row, so no attempt holds it between
+    """The V8 work is done before the first fenced attempt reads the row, so no attempt holds it between
     its read and its write; an attempt the fence rejects reads again and writes without checking again."""
     order: list[str] = []
 
@@ -850,7 +850,7 @@ async def test_two_batches_at_once_both_land():
 async def test_an_existing_canvas_speaks_in_its_own_workspace_never_the_callers():
     """The row says which workspace its session lives in. A caller's idea of it (a route's path segment, a stale context) must not move
     where the canvas announces itself or writes its record: the non-admin event feed is read per workspace, so a wrong id would put one
-    workspace's canvas on another workspace's feed (#790 review)."""
+    workspace's canvas on another workspace's feed."""
     w = make_world()
     await seed_session(w)                                    # session s1 lives in ws-1
     await _apply(w, G("playlist_create.cl"))                 # its canvas is created under ws-1

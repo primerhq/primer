@@ -1,4 +1,4 @@
-"""M10: a waiter at the limit wakes on its key's release announcement, not on a 0.1 s poll; the 1 s poll is only the fallback."""
+"""A waiter at the limit wakes on its key's release announcement, not on a 0.1 s poll; the 1 s poll is only the fallback."""
 
 from __future__ import annotations
 

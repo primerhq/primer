@@ -1,4 +1,4 @@
-"""S5 P2: the setup gate keys on the setup fact, never on users.
+"""The setup gate keys on the setup fact, never on users.
 
 With auth disabled the middleware injects a synthetic admin, so the probe
 must still answer setup_complete=false on an unconfigured install (and the

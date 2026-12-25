@@ -1,4 +1,4 @@
-"""A collection's search providers are USED by the owner who enables search and by everyone who searches (access-control P4 Task 6).
+"""A collection's search providers are USED by the owner who enables search and by everyone who searches.
 
 Enabling needs the embedder, the vector store and (when set) the cross-encoder to be usable by the owner, else the existing not-registered 409.
 A search by a person who may not use them is refused (REST 409, the tool falls back to fulltext on ``auto`` and refuses ``semantic``); grep and the

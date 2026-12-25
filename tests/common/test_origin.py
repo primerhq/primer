@@ -1,4 +1,4 @@
-"""``origin_of``: the scheme, host and port a credential is sent to (ticket 01a1212a).
+"""``origin_of``: the scheme, host and port a credential is sent to.
 
 Two URLs have the same origin when scheme, host and port are equal after the normalisation a client does anyway (the case of the scheme and the host, the default port of the scheme spelled out or
 left out). The path, query, fragment and userinfo are not part of an origin. A value that is not ``scheme://host...`` is its own origin, compared as the text.

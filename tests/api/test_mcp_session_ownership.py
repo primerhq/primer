@@ -147,7 +147,7 @@ async def test_the_owner_can_still_end_its_own_mcp_session(client):
 async def test_the_degrade_path_refuses_sessions_instead_of_serving_unbound(
     monkeypatch,
 ):
-    """Review round 1: when the SDK's principal classes are unavailable
+    """When the SDK's principal classes are unavailable
     (SDK drift), the gate must fail closed. A session it cannot bind to
     its opening credential is refused with 503, never served unbound --
     and the session manager must never run, so no session is created that

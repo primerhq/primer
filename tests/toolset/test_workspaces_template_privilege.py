@@ -80,12 +80,12 @@ _PRIVILEGED = {
         "backend": {"kind": "kubernetes", "image": "alpine:3",
                     "tolerations": [{"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}]},
     },
-    # Lead ruling 15: only the default GPU resource name (nvidia.com/gpu) is user-tier.
+    # Only the default GPU resource name (nvidia.com/gpu) is user-tier.
     "gpu.resource_name": {
         "id": "tpl-k", "provider_id": "p-1", "description": "d",
         "backend": {"kind": "kubernetes", "image": "alpine:3", "gpu": {"count": 1, "resource_name": "amd.com/gpu"}},
     },
-    # Sandboxed workspace exec (spec 2026-12-09, 5.3): a privileged local template runs its commands unwrapped.
+    # Sandboxed workspace exec: a privileged local template runs its commands unwrapped.
     "privileged": {
         "id": "tpl-l", "provider_id": "p-1", "description": "d",
         "backend": {"kind": "local", "privileged": True},
@@ -174,7 +174,7 @@ async def test_a_user_run_may_set_the_user_tier_placement_fields(world) -> None:
 
 @pytest.mark.asyncio
 async def test_a_user_run_may_name_the_default_gpu_resource_but_no_other(world) -> None:
-    """Lead ruling 15: through the tools as on REST, nvidia.com/gpu is user-tier and any other resource name is admin-only."""
+    """Through the tools as on REST, nvidia.com/gpu is user-tier and any other resource name is admin-only."""
     sp, toolset = world
     default = {"id": "tpl-k", "provider_id": "p-1", "description": "d", "backend": {
         "kind": "kubernetes", "image": "alpine:3", "gpu": {"count": 2, "resource_name": "nvidia.com/gpu"}}}

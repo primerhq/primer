@@ -1,4 +1,4 @@
-"""Sign-in gives a full user their private default workspace; /auth/status exposes it (access-control P2 Task 8)."""
+"""Sign-in gives a full user their private default workspace; /auth/status exposes it."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

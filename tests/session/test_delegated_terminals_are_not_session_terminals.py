@@ -1,4 +1,4 @@
-"""A delegated run's terminal record ends the SUBAGENT's turn, never the session's (ticket 01a11232).
+"""A delegated run's terminal record ends the SUBAGENT's turn, never the session's.
 
 A subagent's records are written inline into the parent session's ``messages.jsonl`` (``payload.delegated``), and each
 delegated run ends with a ``done`` of its own. Three readers decided "this record closes a turn" on their own and none
@@ -102,7 +102,7 @@ def test_a_subagents_done_does_not_mark_the_running_parent_turn_completed(seeded
 
 
 def test_a_done_that_says_the_tool_turn_cap_stopped_the_turn_closes_it() -> None:
-    """The capped round's ``done`` carries ``stop_reason="tool_turn_cap"`` (#437). It is NOT ``tool_use``: the run stopped there, so
+    """The capped round's ``done`` carries ``stop_reason="tool_turn_cap"``. It is NOT ``tool_use``: the run stopped there, so
     it ends the turn, and the shared rule must not treat it as one more tool round."""
     capped = {"kind": "done", "payload": {"stop_reason": "tool_turn_cap", "raw_reason": "tool_use"}}
     assert closes_turn(capped) is True

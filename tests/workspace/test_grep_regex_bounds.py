@@ -1,4 +1,4 @@
-"""G6-4: workspace ``grep`` runs the user's pattern bounded in size and time, off the event loop, on both backends.
+"""Workspace ``grep`` runs the user's pattern bounded in size and time, off the event loop, on both backends.
 
 ``grep`` is the session file tool every agent has. Under stdlib ``re`` a pattern such as ``(a|aa)+$`` on one 37-character
 line ran for seconds: inside the coroutine on the sandbox backend, and in a worker thread that still held the GIL on the
@@ -125,7 +125,7 @@ async def test_ordinary_patterns_answer_as_before(tmp_path, backend):
 
 
 
-# ---- round 2, M4: the error names its cause; L1: the dedicated executor; the prefilter keeps the answers ----------------
+# ---- The error names its cause; L1: the dedicated executor; the prefilter keeps the answers ----------------
 
 # \Z tests the string end, so this pattern gets no whole-text prefilter: each line is searched on its own.
 PER_LINE_HOSTILE = r"(a|aa)+\Z"

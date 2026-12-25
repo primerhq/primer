@@ -1,4 +1,4 @@
-"""S5 P1: ``crud`` is a reserved, always-on internal toolset."""
+"""``crud`` is a reserved, always-on internal toolset."""
 from __future__ import annotations
 
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS

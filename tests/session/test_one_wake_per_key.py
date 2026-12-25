@@ -1,4 +1,4 @@
-"""The durable flip lands at most one wake per key of a park (board ticket 01a12606).
+"""The durable flip lands at most one wake per key of a park.
 
 A single-event park already took one: the flip advances it from ``parked`` only. A multi-event park (a graph superstep, ``parked_event_keys`` set) is
 also admitted from ``resumable``, so a reply to ANOTHER of its gates accumulates, and that admitted a second wake on the SAME key too: it rewrote the

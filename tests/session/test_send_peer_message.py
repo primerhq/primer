@@ -144,7 +144,7 @@ def test_the_copy_is_the_plans_character_for_character():
         "Queued: the session is waiting for an event. If it waits for session.messaged, that wait ends now; it reads your message when its turn ends."
     )
     assert peer_messages.NOTE_QUEUED_PAUSED == "Queued: the session is paused; it reads your message after it is resumed."
-    # A graph never reads a message (lead ruling 1 of ticket 01a16d48): a run's input is the stored graph_input alone (executor.invoke([])).
+    # A graph never reads a message: a run's input is the stored graph_input alone (executor.invoke([])).
     assert peer_messages.NOTE_GRAPH == (
         " This restarts the graph: your message is recorded in its transcript, but the graph never reads it."
         " A run takes its input only from the session's stored graph_input (an empty list when it has none)."
@@ -155,8 +155,8 @@ def test_the_copy_is_the_plans_character_for_character():
 
 
 def test_the_copy_the_service_adds_beyond_the_plan():
-    """Four refusals the plan does not quote: the level below full on the target's workspace (access-control P2 T6), a queue that is
-    full (lead ruling R1, review of #788)."""
+    """Four refusals the plan does not quote: the level below full on the target's workspace, a queue that is
+    full."""
     assert peer_messages.REFUSE_NO_FULL == "you hold less than full access to workspace {workspace_id!r}, so you cannot message its sessions"
     assert peer_messages.REFUSE_QUEUE_FULL == "session {session_id!r} is busy and its queue of waiting messages is full; nothing was sent, retry later"
     assert peer_messages.REFUSE_TEXT == "a message is 1 to {limit} characters; write larger outputs to a file and send its path"
@@ -438,7 +438,7 @@ async def test_a_message_from_something_that_is_not_a_session_is_refused():
 
 
 async def test_a_session_without_full_on_the_targets_workspace_is_refused():
-    """The access rule (P2 T6): the sender's person needs full on the target's workspace. No level at all (ws-2 has no row) reads exactly like a
+    """The access rule: the sender's person needs full on the target's workspace. No level at all (ws-2 has no row) reads exactly like a
     session that does not exist, so a session id seen in a shared file or a log never confirms it exists."""
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1)

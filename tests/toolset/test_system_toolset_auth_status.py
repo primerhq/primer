@@ -123,7 +123,7 @@ async def test_the_answer_never_holds_a_token(world) -> None:
     system, storage_provider, oauth = world
     row = make_toolset(URL, oauth={})
     await _store(storage_provider, row)
-    # A browser sign-in is a person's: the tool reads the run's person's row (access-control P5 Task 2).
+    # A browser sign-in is a person's: the tool reads the run's person's row.
     await oauth.store.replace_tokens(token_row(oauth.store, target_of(row, Person("user-1", "user"))))
 
     result, answer = await _call(system, "get_toolset_auth_status", {"toolset_id": "kb"}, ctx=caller("user"))
@@ -153,7 +153,7 @@ async def test_list_toolset_tools_names_the_sign_in() -> None:
 
 
 async def test_describe_tool_names_the_sign_in_as_the_other_tools_do() -> None:
-    """Ticket 01a16f1d ruling 6: ``describe_tool`` answered ``provider-error`` for an MCP toolset that needs a sign-in, where ``list_toolset_tools``
+    """``describe_tool`` answered ``provider-error`` for an MCP toolset that needs a sign-in, where ``list_toolset_tools``
     and ``call_tool`` answer ``sign-in-required`` with the same message."""
     storage_provider = _FakeStorageProvider()
     registry = _registry(storage_provider, toolset_factory=lambda row: _NeedsSignInProvider())

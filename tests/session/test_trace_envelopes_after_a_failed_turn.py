@@ -1,4 +1,4 @@
-"""A failed turn and the turn after it are two envelope runs, not one (ticket 01a11ce4).
+"""A failed turn and the turn after it are two envelope runs, not one.
 
 ``GET /v1/sessions/{sid}/turns/{n}/timeline`` joins window ``n`` to the ``n``-th RUN of turn-log envelopes. The turn log is grouped by ``turn_no``,
 and a failed release does not bump ``turn_no`` (``SessionClaimAdapter.on_release`` bumps on success only), so the turn that follows a failed one

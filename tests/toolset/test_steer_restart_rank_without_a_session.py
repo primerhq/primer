@@ -119,7 +119,7 @@ ADA_THEN = PrincipalRef(type="user", id="u-ada", display="ada", role="admin", so
 @pytest.mark.parametrize("tool", TOOLS)
 async def test_a_person_who_holds_full_may_act_whatever_the_sessions_recorded_creator(tool):
     """Ada was the admin who started the session; her current role is ``user`` and she owns the workspace: her person's level, not the session's
-    recorded creator, decides (access-control P2 T6)."""
+    recorded creator, decides."""
     world = await _world(["u-ada"])
     await _target(world, tool, by=ADA_THEN)
     ada_now = Principal(type="user", id="u-ada", display="ada", role="user", source="local", user_id="u-ada")
@@ -133,7 +133,7 @@ async def test_a_person_who_holds_full_may_act_whatever_the_sessions_recorded_cr
 @pytest.mark.parametrize("tool", TOOLS)
 async def test_a_run_whose_person_holds_no_level_is_not_found(tool):
     """A run carries its initiator's identity at whatever role it was capped to; what it holds on the workspace, not the session's recorded
-    creator, decides (access-control P2 T6)."""
+    creator, decides."""
     world = await _world(["u-root"])
     before = (await _target(world, tool, by=ADA_THEN)).model_dump(mode="json")
     capped = ToolContext(tool_call_id="c1", session_id=None, workspace_id=None, initiated_by=ADA_THEN.model_copy(update={"role": "user"}))
@@ -144,7 +144,7 @@ async def test_a_run_whose_person_holds_no_level_is_not_found(tool):
     assert (await world.sessions.get("ses-b")).model_dump(mode="json") == before
 
 
-# ---- a session recorded as system: the recorded creator is no longer consulted (review of #853, round 2) ---------------------------------
+# ---- a session recorded as system: the recorded creator is no longer consulted ---------------------------------
 
 
 @pytest.mark.parametrize("tool", TOOLS)

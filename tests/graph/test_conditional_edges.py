@@ -201,7 +201,7 @@ async def test_operator_routes_to_end_a_on_match(
 @pytest.mark.asyncio
 async def test_missing_path_routes_via_default_to() -> None:
     """A path absent from the parsed payload makes every operator False
-    (spec §3.1) — the router falls back to ``default_to``."""
+     — the router falls back to ``default_to``."""
     branches = [
         JsonPathBranch(
             conditions=[BranchCondition(path="go", op="eq", value="win")],
@@ -307,7 +307,7 @@ async def test_default_to_fires_when_no_branch_matches() -> None:
 async def test_no_match_no_default_to_emits_routing_failed() -> None:
     """When no branch matches and ``default_to`` is unset, the graph
     ends with ``ended_reason='failed'`` + ``ended_detail='routing_failed'``
-    and a ``_GraphErrorEvent`` is emitted (spec §5.4). Overlaps with
+    and a ``_GraphErrorEvent`` is emitted. Overlaps with
     Phase 3 Task 3.6's coverage; reuse the pattern here to keep this
     file's matrix complete."""
     # Single End topology — the no-default case can't reference end_b

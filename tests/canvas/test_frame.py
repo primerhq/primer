@@ -116,7 +116,7 @@ def test_no_file_of_the_frame_makes_a_frame_the_header_does_not_bind(name):
     text = path.read_text(encoding="utf-8")
     for what, pattern in _ESCAPES.items():
         if what == "a second policy" and name == "renderer.js":
-            # S7: the Html frame's narrowing media policy (CV.htmlSrcdoc), the only one; it only narrows (tests/ui/test_canvas_static_guards.py).
+            # The Html frame's narrowing media policy (CV.htmlSrcdoc), the only one; it only narrows (tests/ui/test_canvas_static_guards.py).
             assert len(pattern.findall(text)) == 1, f"{name} names a policy besides the Html frame's narrowing one"
             continue
         assert not pattern.search(text), f"{name} names {what}"

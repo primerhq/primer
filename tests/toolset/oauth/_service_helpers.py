@@ -34,7 +34,7 @@ INITIALIZE = {
 }
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 #: The person a test acts as when it does not care whose sign-in it is: the system person of an auth-disabled install, whose sign-in is the shared row
-#: under the bare toolset id (access-control plan P5 Task 2).
+#: under the bare toolset id.
 SYSTEM = Person(None, "system")
 
 

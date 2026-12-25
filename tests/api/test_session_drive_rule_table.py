@@ -10,7 +10,7 @@ caller reaches it by:
 * the steer and restart tools with no calling session through the same dispatch with no context and the request's actor on ``current_actor``, as the
   MCP endpoint calls them;
 * the REST steer and restart routes over HTTP, through the auth middleware, as a logged-in user-role account. Those two rows now gate on workspace
-  access (P2 Task 3) instead of the rank rule: carol owns the target workspace on every row but ``outranked``, where she holds no grant at all and the
+  access instead of the rank rule: carol owns the target workspace on every row but ``outranked``, where she holds no grant at all and the
   missing-row 404 (``N``) replaces the rank refusal;
 * the trigger's ``session_append`` dispatcher.
 
@@ -91,7 +91,7 @@ async def _seed(world: World, path: str, scenario: str) -> str:
     kind = TABLE[path][0]
     if scenario == P:
         await world.sp.set_default_workspace_id("ws-1")  # the sender's workspace is prime
-    # The access rule (P2 T6) asks the acting person's level on the target's workspace: u-user (the in-session run's initiator and the no-session
+    # The access rule asks the acting person's level on the target's workspace: u-user (the in-session run's initiator and the no-session
     # token's user) holds full on ws-1 always, and on ws-2 only in ``from prime``; in every other scenario ws-2 belongs to the admin, so the
     # person holds nothing there and the target answers as one that does not exist. The trigger row's owner (u-owner) holds a full grant on
     # every workspace, so its fire gate never refuses and its rank column still reads the target's creator.
@@ -128,7 +128,7 @@ async def _rest_env(app, admin, sp, path: str, scenario: str) -> Env:
     assert login.status_code == 200, login.text
     target_workspace = await _seed(world, path, scenario)
     if path.startswith("REST"):
-        # The target's workspace row (P2 Task 3): carol owns it on every row but ``outranked``,
+        # The target's workspace row: carol owns it on every row but ``outranked``,
         # where the admin owns it and she holds no level, so the gate answers the missing-row 404.
         users = sp.get_storage(User)
         page = await users.find(
@@ -184,7 +184,7 @@ async def _drive(env: Env, path: str, session_id: str = "ses-t") -> tuple[str, d
         return _tool_outcome(await dispatch_inner_tool(
             provider=toolset, toolset_id=WORKSPACES_TOOLSET_ID, tool_name=tool, arguments=arguments, ctx=ctx,
         ))
-    # The no-session tool acts as the token's user (access-control P2 T6): a token with no user behind it holds no level and would answer
+    # The no-session tool acts as the token's user: a token with no user behind it holds no level and would answer
     # not-found everywhere.
     token = current_actor.set(Principal(type="user", id="u-mcp", display="mcp", role="user", source="local", user_id="u-user"))
     try:

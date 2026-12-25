@@ -201,7 +201,7 @@ async def test_create_wait_stores_the_keys_deadline_and_description(world: World
 
 
 def test_wait_call_result_is_the_spec_shape() -> None:
-    """The immediate result's exact shape (spec 5.1)."""
+    """The immediate result's exact shape."""
     from primer.session.waits import SessionWait
 
     wait = SessionWait(

@@ -267,7 +267,7 @@ async def _login_user(client, app, username: str) -> None:
         password_hash=await hash_password(username + "pass1"),
         created_at=datetime.now(timezone.utc), role="user",
     ))
-    # The parked sessions live in these workspaces and inherit their access: a decider needs full on them (access-control P2 T3).
+    # The parked sessions live in these workspaces and inherit their access: a decider needs full on them.
     await grant_full(app.state.storage_provider, "user-" + username)
     login = await client.post(
         "/v1/auth/login",

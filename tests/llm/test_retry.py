@@ -225,7 +225,7 @@ class TestExhaustedRetryWording:
         assert [type(e).__name__ for e in events] == ["StreamStart", "TextDelta", "Done"]
 
     async def test_network_error_coded_terminal_error_is_still_replayed(self) -> None:
-        """01a082f3: every classifier now sets code="network_error" on a
+        """Every classifier now sets code="network_error" on a
         yielded NetworkError instead of leaving it None - _RETRYABLE_CODES
         already listed "network_error" before this change, so this must
         replay identically to the null-code case above. A regression here
@@ -243,7 +243,7 @@ class TestExhaustedRetryWording:
     async def test_rate_limit_and_server_coded_terminal_error_is_still_replayed(
         self, code: str,
     ) -> None:
-        """01a08598: every classifier now sets a real code on a yielded
+        """Every classifier now sets a real code on a yielded
         RateLimitError/ServerError instead of leaving it None -
         _RETRYABLE_CODES already listed both before this change, so this
         must replay identically to the null-code case above. A regression
@@ -261,7 +261,7 @@ class TestExhaustedRetryWording:
     async def test_auth_and_bad_request_coded_terminal_error_is_not_replayed(
         self, code: str,
     ) -> None:
-        """01a08598: this is the sharper half of the auth-exclusion fix -
+        """This is the sharper half of the auth-exclusion fix -
         not just "don't fail over to another pool member" (aggregated.py)
         but "don't retry the SAME bad credentials against the SAME
         provider". Before AuthenticationError/BadRequestError carried a

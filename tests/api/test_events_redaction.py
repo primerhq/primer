@@ -105,7 +105,7 @@ async def test_user_reads_are_scoped_and_allowlisted(client, app) -> None:
         entity_id="s-red", workspace_id="ws-red",
         payload={"session_id": "s-red"},
     )
-    # The canvas is part of every user's chat in the shared install: its events are read like the session's (pivot P5).
+    # The canvas is part of every user's chat in the shared install: its events are read like the session's.
     await store.append(
         event_type="canvas.updated", entity_kind="session", entity_id="s-red", workspace_id="ws-red", session_id="s-red",
         payload={"rev": 2, "source": "agent", "by": "agent", "changed": {"added": ["t"], "updated": ["root"], "removed": []}, "element_count": 1},
@@ -126,7 +126,7 @@ async def test_user_reads_are_scoped_and_allowlisted(client, app) -> None:
     assert bare.status_code in (400, 422), bare.text
 
     # The feed they may read exists as a row the access layer can judge
-    # (Phase 2, Task 7): a named workspace the reader holds no level on is 404.
+    # : a named workspace the reader holds no level on is 404.
     await app.state.storage_provider.get_storage(Workspace).create(Workspace(
         id="ws-red", template_id="t", provider_id="p",
         created_at=datetime.now(timezone.utc),

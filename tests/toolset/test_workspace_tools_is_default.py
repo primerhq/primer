@@ -18,7 +18,7 @@ from tests.conftest import _FakeStorageProvider
 
 
 def _row(wid: str, name: str) -> Workspace:
-    # Public: the actor-less person the tools act as (no MCP actor in this file) holds read (access-control P2 T6); the
+    # Public: the actor-less person the tools act as (no MCP actor in this file) holds read; the
     # flag under test is ``is_default``, not the level held.
     return Workspace(
         id=wid, name=name, template_id="local-default", provider_id="local", created_at=datetime(2026, 1, 1, tzinfo=UTC), phase="running",

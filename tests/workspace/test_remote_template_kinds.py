@@ -1,6 +1,6 @@
 """A remote provider accepts templates of all three kinds, so the per-workspace size rule that applies is the
 TEMPLATE's backend kind, not the provider's own "remote" kind (spec 2026-12-22-remote-workspace-provider-design,
-5.6), and its WorkspaceProviderChoice reads its RunnerMachine for the kinds it currently offers (spec 5.1, 5.11).
+5.6), and its WorkspaceProviderChoice reads its RunnerMachine for the kinds it currently offers.
 """
 
 from __future__ import annotations

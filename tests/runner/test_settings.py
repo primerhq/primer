@@ -1,6 +1,6 @@
 """``load_settings`` reads the machine's own ``runner.yaml`` and refuses everything it cannot honour.
 
-The file is the machine owner's contract (spec 5.8): primer can see its effects but cannot change it, so a bad file
+The file is the machine owner's contract: primer can see its effects but cannot change it, so a bad file
 must fail at start with one plain ValueError that names the file and the key, never a pydantic dump.
 """
 

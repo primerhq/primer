@@ -1,4 +1,4 @@
-"""T126 (GI-22): the REST save door of a semantic-search provider refuses the HNSW settings pgvector refuses."""
+"""The REST save door of a semantic-search provider refuses the HNSW settings pgvector refuses."""
 
 from __future__ import annotations
 

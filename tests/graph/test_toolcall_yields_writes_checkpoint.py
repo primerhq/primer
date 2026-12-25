@@ -257,7 +257,7 @@ async def test_toolcall_yield_carries_original_call_metadata() -> None:
 
 @pytest.mark.asyncio
 async def test_toolcall_yield_carries_original_call_for_fanout_instance() -> None:
-    """01a05935 item 2: a fan-out TOOL_CALL instance's node_id is
+    """A fan-out TOOL_CALL instance's node_id is
     instance-qualified ("worker[1]"), not the graph-definition's bare id
     ("worker"). Both places that rebuild original_call from the node's
     tool_id -- the outer park yield and the checkpoint's pending_dispatch

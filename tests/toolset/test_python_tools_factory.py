@@ -1,4 +1,4 @@
-"""S5 P1: the python-toolset tools are built by a shared, re-scopable factory."""
+"""The python-toolset tools are built by a shared, re-scopable factory."""
 
 from __future__ import annotations
 

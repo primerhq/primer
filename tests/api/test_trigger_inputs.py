@@ -1,4 +1,4 @@
-"""A trigger slug and a subscription's ``parallelism`` are checked where they come in (ticket 01a16ddb, lead ruling 5).
+"""A trigger slug and a subscription's ``parallelism`` are checked where they come in.
 
 * A slug outside ``^[a-z][a-z0-9-]{1,63}$`` was checked only by the ``Trigger`` model the service builds, so ``trigger__create`` (and its twin
   ``crud__create_trigger``) raised an unhandled pydantic error and ``POST /v1/triggers`` failed with a server error. Both now refuse it as their
@@ -148,7 +148,7 @@ async def test_skip_and_queue_are_still_taken_on_update(app, client, value):
     await seed_sub_targets(sp)
     tools = app.state.provider_registry._trigger_toolset_provider
 
-    # The MCP door names the request's person; an admin holds full on the subscription's target workspace (access-control P2 T6).
+    # The MCP door names the request's person; an admin holds full on the subscription's target workspace.
     token = current_actor.set(Principal(type="user", id="u-adm", display="adm", role="admin", source="local", user_id="u-adm"))
     try:
         result = await tools.call(tool_name="update_subscription", arguments={"trigger_id": "tr-in", "subscription_id": "sb-in", "parallelism": value})

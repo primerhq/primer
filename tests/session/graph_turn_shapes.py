@@ -1,11 +1,11 @@
-"""A HAND-BUILT corpus of graph turns for the window scanner's unit cases (ticket 01a11f35). Not the writers' output: the writers are driven by ``test_graph_turn_real_writers.py``.
+"""A HAND-BUILT corpus of graph turns for the window scanner's unit cases. Not the writers' output: the writers are driven by ``test_graph_turn_real_writers.py``.
 
 A graph session turn is a user input, then the records of every node (each carries its ``node_id``), then the run's own end (no ``node_id``). The NODE records are real: they come from a
 real ``GraphExecutor`` fan-out (two workers that call a delegating tool and then answer) through the real ``translate_stream_event``, the delegated runs through the real ``run_subagent`` and
 ``DelegationRecorder`` (the scenes of ``tests/graph/test_fanout_delegation_order.py``, which this module builds on). What is written AROUND them is built here to the shape the writers
 produce: the graph's own end (``primer.session.graph_end``, which session dispatch and the graph resume coordinator append), and, for the shapes that model a worker or an executor that died,
 ``failure_exit`` and ``release_marker`` (``dispatch._end_turn_failed`` and ``claim/adapters/sessions._write_terminal_record``). An earlier version of this module appended a plain ``Done`` and
-called the result "written by the real writers": production wrote no such record, and a rule designed on that corpus never closed a real graph turn (review of #701, round 1).
+called the result "written by the real writers": production wrote no such record, and a rule designed on that corpus never closed a real graph turn.
 """
 
 from __future__ import annotations

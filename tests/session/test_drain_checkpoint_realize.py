@@ -1,4 +1,4 @@
-"""Pending realization at the drain checkpoint (S1 P1, plan Task 6b).
+"""Pending realization at the drain checkpoint.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4. A steer that
 arrived mid-turn was queued instead of written; the checkpoint at the

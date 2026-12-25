@@ -1,4 +1,4 @@
-"""The collection tool doors refuse the ids the platform reserves (ticket 01a16cad), as ``POST /v1/collections`` does.
+"""The collection tool doors refuse the ids the platform reserves, as ``POST /v1/collections`` does.
 
 The tool half of ``tests/api/test_collection_reserved_ids.py``. ``system::create_collection`` runs the same ``check_collection_id`` as the
 REST route, so an id that starts with ``_internal_`` or is the platform wiki's (``system``) is answered ``type=validation-error`` naming

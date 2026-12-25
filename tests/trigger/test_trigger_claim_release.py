@@ -1,4 +1,4 @@
-"""A trigger claim never fires a future tick, and its lease comes back requeued to the next tick (ticket 01a16ddb, review of #915).
+"""A trigger claim never fires a future tick, and its lease comes back requeued to the next tick.
 
 * An early claim (its tick more than ``CLOCK_SKEW``, 5 s, ahead of the worker's clock) fires nothing and hands the lease back untouched
   (``entity_noop``: the release would advance a scheduled trigger past the tick, or disable a delayed one, as if it had fired), requeued to

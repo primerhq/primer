@@ -1,4 +1,4 @@
-"""The programme definition of done, as assertions (S9 section 8).
+"""The programme definition of done, as assertions.
 
 Every item that can be checked from the repo is checked here. The two
 that cannot (all four lanes green on a real CI run, and the reference
@@ -102,7 +102,7 @@ def test_item_4_agents_md_updated() -> None:
 
 
 def test_item_6_reference_deployment_is_in_iac() -> None:
-    """The 2026-08-14 audit item: limits codified, postgres in IaC.
+    """Limits codified, postgres in IaC.
 
     The harness repo is a sibling checkout; skip when it is absent so the
     gate stays runnable in a bare clone.

@@ -1,4 +1,4 @@
-"""Local workspace lifecycle: destroy without a cached handle, the create rollback, and re-attach (review W2, W53, W54).
+"""Local workspace lifecycle: destroy without a cached handle, the create rollback, and re-attach.
 
 * W2: ``destroy`` answered ``NotFoundError`` on a cache miss (right after a boot, or a delete run in a worker process) and the
   registry then deleted the row, so the directory and its ``.state`` history stayed; a later create of the same id (ids are
@@ -95,7 +95,7 @@ async def test_a_cache_miss_destroy_never_follows_an_escaping_id(tmp_path) -> No
     assert (tmp_path / "victim" / "keep.txt").exists()
 
 
-# ---- W2: a destroy without a cached handle removes the directory -----------------------------------------------------------------
+# ---- A destroy without a cached handle removes the directory -----------------------------------------------------------------
 
 
 async def test_a_destroy_in_a_fresh_backend_removes_the_directory_and_a_same_id_create_starts_empty(tmp_path) -> None:
@@ -110,7 +110,7 @@ async def test_a_destroy_in_a_fresh_backend_removes_the_directory_and_a_same_id_
     assert not (ws2.root / "secret.txt").exists()
 
 
-# ---- W53: a failed create keeps a directory it adopted ---------------------------------------------------------------------------
+# ---- A failed create keeps a directory it adopted ---------------------------------------------------------------------------
 
 
 async def test_a_failed_create_over_an_existing_directory_leaves_its_files(tmp_path) -> None:
@@ -122,7 +122,7 @@ async def test_a_failed_create_over_an_existing_directory_leaves_its_files(tmp_p
     assert (tmp_path / "proj" / "precious.txt").read_text() == "from an earlier install"
 
 
-# ---- W54: re-attach keeps the workspace's own env overrides ---------------------------------------------------------------------
+# ---- Re-attach keeps the workspace's own env overrides ---------------------------------------------------------------------
 
 
 async def test_reattach_in_a_fresh_process_keeps_the_override_env(fake_storage_provider, tmp_path) -> None:

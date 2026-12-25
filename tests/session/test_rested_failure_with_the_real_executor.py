@@ -1,4 +1,4 @@
-"""A session that rests after a failed model call can be continued, with the REAL agent executor and slot (C-024 slice 2, review of PR 623).
+"""A session that rests after a failed model call can be continued, with the REAL agent executor and slot.
 
 ``WorkspaceAgentExecutor.invoke`` ends the on-disk slot (``session.json``) on every failed turn. When the row ended too, ``wake_session``'s ENDED
 branch reopened the slot; a row that now RESTS takes the in-place branch, which never does. With the slot still ENDED the next send was a 409

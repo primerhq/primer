@@ -1,4 +1,4 @@
-"""S6 P2: polling a webhook delivery for its result.
+"""Polling a webhook delivery for its result.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4 - same token
 capability, same rate-limit bucket.

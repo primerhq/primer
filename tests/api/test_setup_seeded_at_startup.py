@@ -1,4 +1,4 @@
-"""S5 P3: a booted app has the seeded world (lifespan parity in conftest)."""
+"""A booted app has the seeded world (lifespan parity in conftest)."""
 from __future__ import annotations
 
 from primer.bootstrap.defaults import RESERVED_PRIMER_AGENT

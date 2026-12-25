@@ -75,7 +75,7 @@ def test_a_policy_type_does_not_change_the_shape():
 
 
 def test_every_park_gets_a_fresh_gate_id_even_for_the_same_call():
-    """The provider repeats its tool_call_id across rounds; the gate id is what tells the round-1 gate from the round-3 one (C-033)."""
+    """The provider repeats its tool_call_id across rounds; the gate id is what tells the round-1 gate from the round-3 one."""
     ids = {
         approval_resume_metadata(policy=_policy(), verdict=ApprovalVerdict(required=True), original_call=CALL)["gate_id"]
         for _ in range(5)

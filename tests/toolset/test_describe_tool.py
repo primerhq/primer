@@ -1,4 +1,4 @@
-"""``system__describe_tool`` returns one tool's schema, role, live gate and a call example (pivot P1, task 6).
+"""``system__describe_tool`` returns one tool's schema, role, live gate and a call example.
 
 An agent that carries only ``call_tool`` needs a cheap way to learn the exact arguments of one tool: ``list_toolset_tools`` dumps a whole toolset. This tool answers
 for ONE ``(toolset_id, tool_name)`` from the tool catalog (``primer.toolset.tool_catalog``), so the built-in toolsets, a user-made toolset, the session file tools

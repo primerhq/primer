@@ -1,4 +1,4 @@
-"""Tests for claim engine span + metrics instrumentation (Task 8)."""
+"""Tests for claim engine span + metrics instrumentation."""
 
 from __future__ import annotations
 

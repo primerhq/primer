@@ -1,4 +1,4 @@
-"""The browser runbook (docs/superpowers/plans/2026-12-12-workspace-browser.md, task 3): every
+"""The browser runbook: every
 ``agent-browser`` command in ``runbooks/use-a-browser`` goes through the workspace-local wrapper,
 no password reaches a command line, and the pages that point agents at it actually link it.
 """

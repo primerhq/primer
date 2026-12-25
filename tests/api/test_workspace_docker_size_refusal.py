@@ -1,4 +1,4 @@
-"""A size the Docker daemon itself refuses is a 422 on ``POST /v1/workspaces`` and on the ``create_workspace`` tool (the G5 audit, G5-07).
+"""A size the Docker daemon itself refuses is a 422 on ``POST /v1/workspaces`` and on the ``create_workspace`` tool.
 
 Inside the caps of lead ruling 17, Docker still refuses sizes of its own: more CPUs than the host has, memory under its minimum. The raw
 ``aiodocker.DockerError`` is no ``PrimerError``, so the create used to answer the generic 500 after the rollback, the class the ruling
@@ -143,7 +143,7 @@ async def test_a_template_cpu_docker_refuses_is_a_422_naming_the_template(client
 
 
 async def test_the_create_workspace_tool_answers_validation_error(sp, registry, daemon):
-    # The caller's run (``caller``) is in the default workspace (prime): a session outside it may not create a workspace (review of #870, F4).
+    # The caller's run (``caller``) is in the default workspace (prime): a session outside it may not create a workspace.
     await sp.set_default_workspace_id(caller().workspace_id)
     toolset = build_workspaces_toolset(storage_provider=sp, workspace_registry=registry)
 

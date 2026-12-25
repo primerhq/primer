@@ -1,4 +1,4 @@
-"""Which id the model is shown a tool result under, and which id the transcript records (S1b).
+"""Which id the model is shown a tool result under, and which id the transcript records.
 
 The assistant message in a parked history carries only the PROVIDER's raw id, so every ToolResultPart handed back
 must carry it (``ToolCallTask.call_id``); the durable TOOL_RESULT record keeps the SCOPED id (the transcript's

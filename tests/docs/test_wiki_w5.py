@@ -71,7 +71,7 @@ def test_the_other_patterns_page_pins_the_evidence_backed_surfaces():
 
 def test_the_other_patterns_page_keeps_the_approval_surfaces_apart():
     body = PAGES["collaboration/other-patterns"].body
-    # 01a1bcf3: the two delegation surfaces keep distinct refusal semantics.
+    # The two delegation surfaces keep distinct refusal semantics.
     # Graph side: a rejected or timed-out approval fails the child graph and
     # the caller's answer is an error result. Sub-agent side: the refusal lands
     # on the sub-agent's parked call and its turn may continue, so the outer

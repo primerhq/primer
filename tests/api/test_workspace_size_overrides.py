@@ -342,7 +342,7 @@ async def test_a_name_with_a_newline_is_shown_escaped_in_the_message(client, bac
 
 async def test_a_lone_surrogate_env_name_in_the_overrides_is_a_422_that_encodes(client, backend_calls, sp):
     """A ``\\ud800`` in the name has no UTF-8 encoding: the 422's own ``loc`` carried the raw name and the body failed to
-    encode, so the refusal answered 500 (ticket 01a1506c). The ``loc`` shows the name as its JSON escape and the body is valid
+    encode, so the refusal answered 500. The ``loc`` shows the name as its JSON escape and the body is valid
     JSON. The request is sent pre-encoded: the httpx ``json=`` shorthand cannot encode a lone surrogate itself."""
     body = json.dumps({"template_id": "tpl-loc", "overrides": {"env": {"\ud800": "x"}}}).encode("utf-8")
     r = await client.post("/v1/workspaces", content=body, headers={"Content-Type": "application/json"})
@@ -449,7 +449,7 @@ async def test_good_env_names_still_create_the_workspace(client, backend_calls):
     assert len(backend_calls) == 1
 
 
-# ---- the G5 audit: the template's own disk (backend.pvc_size) and sizes of zero or less, on every door ------------------------
+# ---- The template's own disk (backend.pvc_size) and sizes of zero or less, on every door ------------------------
 
 
 @pytest.mark.parametrize("pvc_size", ["10 Gi", "lots", "-5Gi", "1000Pi"])
@@ -516,7 +516,7 @@ async def test_a_stored_template_with_a_disk_no_workspace_may_have_is_a_422_at_c
 
 @pytest.mark.parametrize(("pvc_size", "status"), [("1Ei", 422), ("0.00001Ei", 201)])
 async def test_ei_is_a_unit_on_the_template_write(client, sp, pvc_size, status):
-    """``Ei`` was read as an exponent and raised ValueError inside the validator (the review of #869, F2)."""
+    """``Ei`` was read as an exponent and raised ValueError inside the validator."""
     r = await client.post("/v1/workspace_templates", json={
         "id": "tpl-ei", "description": "d", "provider_id": "k3s",
         "backend": {"kind": "kubernetes", "image": "rt:1", "pvc_size": pvc_size},
@@ -527,7 +527,7 @@ async def test_ei_is_a_unit_on_the_template_write(client, sp, pvc_size, status):
 
 
 async def test_a_stored_2ei_template_is_the_named_422_at_create(client, backend_calls, sp):
-    """It used to raise ValueError out of refuse_oversized_template_sizes: a 500 at create (the review of #869, F2)."""
+    """It used to raise ValueError out of refuse_oversized_template_sizes: a 500 at create."""
     from primer.model.common import STORAGE_LOAD_CONTEXT
 
     await sp.get_storage(WorkspaceTemplate).create(WorkspaceTemplate.model_validate({

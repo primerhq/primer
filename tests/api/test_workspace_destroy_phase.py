@@ -1,5 +1,5 @@
 """A destroy marks the workspace ``terminating`` before it tears anything down, and a failed teardown leaves a phase that tells the truth
-(lead ruling 3 of ticket 01a16d72).
+.
 
 ``terminating`` was in the model (the probe skips it, the reply-binding route refuses it), but nothing wrote it: a delete
 ran with the row still ``running`` until the row was gone. :meth:`WorkspaceRegistry.destroy` now writes it once the refusals are past (the default
@@ -35,7 +35,7 @@ from primer.toolset.workspaces import build_workspaces_toolset
 from tests._support.keep_destroyed_sessions import keep_destroyed_sessions  # noqa: F401  (the fixture)
 from tests.api.test_workspaces import _provider, _template, sp, wsr  # noqa: F401  (fixtures)
 
-#: The person the tool calls act as (access-control P2 T6): the tool's no-ctx call resolves ``current_actor``, and the run's person must hold
+#: The person the tool calls act as: the tool's no-ctx call resolves ``current_actor``, and the run's person must hold
 #: the level the tool asks (read to read, owner to delete), so the seed makes them the workspace's owner.
 OWNER_TOKEN = Principal(type="user", id="u-del", display="u-del", role="user", source="local", user_id="u-del")
 
@@ -60,7 +60,7 @@ async def wid(sp, wsr) -> str:  # noqa: F811
     await sp.get_storage(WorkspaceProvider).create(_provider())
     await sp.get_storage(WorkspaceTemplate).create(_template())
     row = await wsr.create(template=_template(), workspace_id="ws-del")
-    # The tool's caller (u-del) owns the workspace (access-control P2 T6): a read asks the run's person's read, the delete its owner.
+    # The tool's caller (u-del) owns the workspace: a read asks the run's person's read, the delete its owner.
     await sp.get_storage(Workspace).update(row.model_copy(update={"access": Access(owners=["u-del"])}))
     await sp.get_storage(Workspace).patch_if(row.id, {"phase": "running"}, where={"phase": ["pending"]})
     await sp.get_storage(WorkspaceSession).create(

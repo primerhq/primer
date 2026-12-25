@@ -1,4 +1,4 @@
-"""RBAC include-time router wiring (§6.2).
+"""RBAC include-time router wiring.
 
 An admin-seeded client reaches an admin-gated route; a role='user'
 client is rejected (403 forbidden_role) on the same admin route but

@@ -1,6 +1,6 @@
 """``ModelProfileConfig.reasoning``: the presets and the hand-written custom value.
 
-The presets (``off`` to ``max``) are mapped per wire and model (spec section 4);
+The presets (``off`` to ``max``) are mapped per wire and model;
 the custom value (``{"custom": "..."}``) is a hand-written value sent verbatim
 to the wire's custom reasoning target, with no mapping or clamping.
 """

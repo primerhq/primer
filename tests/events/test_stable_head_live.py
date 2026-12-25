@@ -1,4 +1,4 @@
-"""A wait_for_event on a live Postgres does not skip an event whose transaction commits after a later one (T108, GS-34).
+"""A wait_for_event on a live Postgres does not skip an event whose transaction commits after a later one.
 
 Postgres takes an event id at INSERT, not at COMMIT. Transaction A inserts event 1 and stays open; transaction B inserts event 2 and commits; the
 wait is created now. Seeded at ``max_id()`` (2) its cursor sits above event 1, which then commits and is never delivered. Seeded at the stable head

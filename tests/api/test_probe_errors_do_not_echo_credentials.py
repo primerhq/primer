@@ -1,4 +1,4 @@
-"""A provider probe's failure never carries the Base URL's password (ticket 01a11c0d).
+"""A provider probe's failure never carries the Base URL's password.
 
 ``httpx`` prints the whole request URL, userinfo included, in an error
 (``Server error '500 ...' for url 'http://user:pw@host/v1/models'``), and the

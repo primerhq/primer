@@ -266,7 +266,7 @@ def test_translate_tool_call_carries_name_from_start() -> None:
     )
     assert isinstance(rec, SessionMessageRecord)
     assert rec.kind == SessionMessageKind.TOOL_CALL
-    # 01a0518f: the durable id is the SCOPED id minted at ToolCallStart,
+    # The durable id is the SCOPED id minted at ToolCallStart,
     # not the raw provider id verbatim - it restarts at the same value
     # every llm.stream() call, so bare "tc9" can legitimately collide
     # across tool-rounds and concurrent fan-out siblings.
@@ -308,7 +308,7 @@ class _FakeDeltaSink:
 
 
 def test_tool_call_round_trip_shares_one_scoped_id_across_call_delta_and_result() -> None:
-    """01a0518f: ToolCallStart mints the scoped id; ToolCallDelta's live
+    """ToolCallStart mints the scoped id; ToolCallDelta's live
     delta_sink calls, the durable TOOL_CALL record, and the LATER
     TOOL_RESULT record must all carry that SAME scoped id - not the raw
     provider id verbatim - so live-argument reconciliation and the
@@ -358,7 +358,7 @@ def test_tool_call_round_trip_shares_one_scoped_id_across_call_delta_and_result(
 
 
 def test_two_tool_rounds_on_the_same_node_get_distinct_scoped_ids_for_the_same_raw_id() -> None:
-    """01a0518f: THE bug this fix exists for. The LLM adapter's id
+    """THE bug this fix exists for. The LLM adapter's id
     counter restarts on every llm.stream() call (persistence.py's own
     module comment), so a SECOND tool-calling round on the SAME graph
     node can legitimately reuse "call_0" for an entirely different tool
@@ -394,7 +394,7 @@ def test_two_tool_rounds_on_the_same_node_get_distinct_scoped_ids_for_the_same_r
 
 
 def test_concurrent_fanout_siblings_get_distinct_scoped_ids_for_the_same_raw_id() -> None:
-    """01a0518f: two concurrent fan-out sibling nodes each restart their
+    """Two concurrent fan-out sibling nodes each restart their
     OWN LLM stream call's id counter independently, so they can also
     legitimately share a raw id within the SAME turn/round."""
     from primer.model.chat import ToolCallEnd, ToolCallStart
@@ -891,7 +891,7 @@ def test_agent_only_path_unchanged_node_id_none() -> None:
 
 
 def test_part_id_is_scoped_by_turn_so_a_second_turn_never_collides_with_the_first() -> None:
-    """01a04e02: two SEPARATE turns (fresh _CoalesceState each, mirroring
+    """Two SEPARATE turns (fresh _CoalesceState each, mirroring
     dispatch.run_one_session_turn's per-turn coalesce state - the two
     turns never share state, only the SAME session/node/kind) must
     produce DIFFERENT part_id values for their text part on the same

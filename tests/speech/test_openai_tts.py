@@ -1,4 +1,4 @@
-"""OpenAITTS streams chunks through as they arrive (S4 P1 Task 7)."""
+"""OpenAITTS streams chunks through as they arrive."""
 
 from __future__ import annotations
 

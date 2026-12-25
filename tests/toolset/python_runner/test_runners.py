@@ -102,7 +102,7 @@ def test_missing_seccomp_logs_the_best_effort_note_once(monkeypatch, caplog) -> 
 
 
 def test_sandbox_exec_level_logs_no_best_effort_note(monkeypatch, caplog) -> None:
-    # Round 1 (review M1): on macOS the sandbox-exec profile already carries
+    # On macOS the sandbox-exec profile already carries
     # (deny network*), so the network deny is enforced there without
     # libseccomp and there is nothing to warn about.
     import logging

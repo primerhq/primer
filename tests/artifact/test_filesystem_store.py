@@ -106,7 +106,7 @@ def test_prepare_is_idempotent_and_keeps_the_marker(tmp_path: Path) -> None:
 
 
 def test_a_root_with_a_nul_character_is_refused_by_name(tmp_path: Path) -> None:
-    """``os.mkdir`` raises a bare ``ValueError`` for a NUL in a path, which reached the REST route as a 500 (review of #890, item 1)."""
+    """``os.mkdir`` raises a bare ``ValueError`` for a NUL in a path, which reached the REST route as a 500."""
     bad = str(tmp_path / "x\x00y")
 
     for check in (prepare_root, check_root):
@@ -295,7 +295,7 @@ async def test_delete_removes_both_files(tmp_path: Path) -> None:
     assert _files_under(tmp_path / "root") == []
 
 
-# ---- ruling 1: nothing reads, writes or deletes outside the root -------------------------------------------------------------------------------
+# ---- Nothing reads, writes or deletes outside the root -------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -398,7 +398,7 @@ async def test_a_root_that_is_itself_a_link_is_allowed(tmp_path: Path) -> None:
     assert _blob_path(real, aid).read_bytes() == b"via link"
 
 
-# ---- ruling 2: every file operation runs off the event loop ------------------------------------------------------------------------------------
+# ---- Every file operation runs off the event loop ------------------------------------------------------------------------------------
 
 
 async def test_file_io_runs_off_the_event_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -453,7 +453,7 @@ async def test_a_slow_disk_does_not_block_the_event_loop(tmp_path: Path, monkeyp
 
 
 async def test_a_put_whose_provider_was_deleted_meanwhile_leaves_no_file(tmp_path: Path) -> None:
-    """The routing store reads the provider row again after it writes the record (the G5 audit, G5-03) and, when the row is gone, removes the record
+    """The routing store reads the provider row again after it writes the record and, when the row is gone, removes the record
     and the bytes. With this store the bytes are two files: neither may stay behind."""
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "a.sqlite"))
     await sp.initialize()

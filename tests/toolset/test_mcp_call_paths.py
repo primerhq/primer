@@ -139,7 +139,7 @@ async def test_characterization_an_empty_result_with_no_structured_content_is_st
     assert (result.output, result.is_error, result.extended) == ("", True, None)
 
 
-# ---- W32 -------------------------------------------------------------------------------------------------------------------------------
+# ---- -----------------------------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.timeout(60)

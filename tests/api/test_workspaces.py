@@ -963,7 +963,7 @@ class TestWorkspaceRouter:
         assert got_waiting.ended_reason == "workspace_lost"
         assert got_ended.ended_reason == "completed"
 
-    # ---- the default workspace (prime): never deletable, and flagged on its rows (pivot P2 Task 2) ----
+    # ---- the default workspace (prime): never deletable, and flagged on its rows ----
 
     @staticmethod
     async def _make_workspaces(client, *ids: str) -> None:
@@ -1565,8 +1565,8 @@ class TestWorkspaceRouter:
         assert "last_probe_ok" in body
         assert "failure_reason" in body
         assert "runtime_meta" in body
-        # Every create door writes the same first phase (ticket 01a16d72
-        # ruling 2): "pending" until the probe's first good ping promotes
+        # Every create door writes the same first phase
+        # : "pending" until the probe's first good ping promotes
         # it to "running" (tests/api/test_workspace_one_create_path.py).
         assert body["phase"] == "pending"
         assert body["last_probe_at"] is None
@@ -1721,7 +1721,7 @@ class TestWorkspaceRouter:
 
     @pytest.mark.asyncio
     async def test_workspace_list_includes_session_count(self, client, sp) -> None:
-        """01a06431 c-7: GET /v1/workspaces reports each row's live
+        """GET /v1/workspaces reports each row's live
         session_count (a Platform card fact the mockup expects) - a
         bounded scan + in-memory tally over WorkspaceSession storage,
         mirroring ModelProfileWithUsage's agent_count/graph_node_count
@@ -1770,7 +1770,7 @@ class TestWorkspaceRouter:
 
 
 class TestRefusedLocalWorkspaces:
-    """Ticket 01a1072f: a deployment whose topology forbids local workspaces answers a create with a typed 409,
+    """A deployment whose topology forbids local workspaces answers a create with a typed 409,
     still lets an operator see and abandon the workspaces it refuses, and hands out nothing."""
 
     @pytest.fixture
@@ -1859,7 +1859,7 @@ class TestSessionsSubResource:
     async def test_pause_then_resume(self, client, wsr, app, sp) -> None:
         # Pause/resume moved off the workspace sub-resource onto
         # /v1/workspaces/{wid}/sessions/{sid}/{pause,resume} backed by
-        # the persisted WorkspaceSession row (Task 20). Seed a WorkspaceSession row so the
+        # the persisted WorkspaceSession row. Seed a WorkspaceSession row so the
         # new endpoints have something to look up.
         from primer.model.workspace_session import (
             AgentSessionBinding,
@@ -1885,7 +1885,7 @@ class TestSessionsSubResource:
 
     @pytest.mark.asyncio
     async def test_steer(self, client, wsr, sp) -> None:
-        # Steer now auto-wakes (Task 4): the route requires a persisted
+        # Steer now auto-wakes: the route requires a persisted
         # WorkspaceSession row to re-arm, same seeding as pause/resume above.
         from primer.model.workspace_session import (
             AgentSessionBinding,
@@ -2225,7 +2225,7 @@ class TestDiagnosticEndpoint:
         assert body["exit_code"] == 0
         assert "duration_seconds" in body
         # Default timeout (5.0) wired through.
-        # The route parses the command and hands the backend the argv LIST (A-06), never the raw string.
+        # The route parses the command and hands the backend the argv LIST, never the raw string.
         assert ws.diagnostic_calls == [(["echo", "hello"], 5.0)]
 
     @pytest.mark.asyncio
@@ -2528,12 +2528,12 @@ class TestWorkspacesToolsetRegistration:
             assert name in names, f"missing {name}"
         # 28 minus watch_files + invoke_graph (moved to workspace_ext) = 26,
         # plus workspace_tap (the workspace tap MCP drain tool) = 27, plus
-        # restart_workspace_session (Task 8) = 28, plus interrupt_workspace_session
+        # restart_workspace_session = 28, plus interrupt_workspace_session
         # (task 01a10871, Stop as a system tool) = 29, plus
-        # read_workspace_session_messages (A-22) = 30, plus
-        # find_sessions (P2 Task 11) = 31, plus list_workspace_provider_choices
+        # read_workspace_session_messages = 30, plus
+        # find_sessions = 31, plus list_workspace_provider_choices
         # (platform revamp 2026-10, plan 08 task 7) = 32, plus list_my_sessions
-        # and message_session (pivot P3) = 34, plus update_workspace
+        # and message_session = 34, plus update_workspace
         # (workspaces-as-pets design, Task 1) = 35, plus get_remote_machine
         # (remote workspace provider, task 9) = 36.
         assert len(names) == 36

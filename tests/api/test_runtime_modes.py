@@ -211,7 +211,7 @@ async def test_in_memory_scheduler_with_worker_mode_emits_warning(
     mock_storage_provider: _FakeStorageProvider,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Spec §9.1: an in-memory scheduler in a process that only runs a
+    """An in-memory scheduler in a process that only runs a
     worker has a peer API process with its own claim engine: leases and
     resumable parks are not shared, so it is degraded and logs why."""
     import logging
@@ -247,7 +247,7 @@ async def test_in_memory_scheduler_with_api_plus_worker_mode_is_healthy(
     mock_storage_provider: _FakeStorageProvider,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """C-036 (01a11d04): the default install is one process running the API
+    """The default install is one process running the API
     and the worker over the in-memory scheduler. Every claim is made and
     seen by that one process, so nothing is unshared: it is healthy, says
     what it is, and does not log a warning at every boot."""

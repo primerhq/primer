@@ -1,4 +1,4 @@
-"""The text a canvas event reaches the agent as: the ``<canvas_event>`` block and the ``<canvas_changes>`` digest (pivot P5, Task 12).
+"""The text a canvas event reaches the agent as: the ``<canvas_event>`` block and the ``<canvas_changes>`` digest.
 
 The copy is exact (plan Global Constraints), so the goldens below are the plan's text character for character. Every quoted string writes
 ``<`` as ``\\u003c``, so nothing a user typed (a value, an emit's data) or an agent wrote (a label) can close the block it sits in.

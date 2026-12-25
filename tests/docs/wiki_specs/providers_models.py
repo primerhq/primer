@@ -1,4 +1,4 @@
-"""The providers pages for the model families (pivot P4, task 13).
+"""The providers pages for the model families.
 
 Five admin feature pages: ``llm`` (the provider rows agents talk
 through), ``agent-runtimes`` (the ``claude_code``, ``codex`` and

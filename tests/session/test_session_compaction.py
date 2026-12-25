@@ -1,4 +1,4 @@
-"""Session compaction: guards and the marker write (S1 P2 Task 12).
+"""Session compaction: guards and the marker write.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
 

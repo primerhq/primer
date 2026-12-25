@@ -195,7 +195,7 @@ async def test_an_admin_may_change_the_path_of_a_toolset_url_and_keep_its_masked
 
 
 async def test_an_admin_cannot_move_the_host_of_a_toolset_and_keep_its_masked_secrets(raw_client, app):
-    """The stored secrets are kept only for the origin they were stored for (ticket 01a1212a): the admin gate lets the write through, the origin rule refuses it."""
+    """The stored secrets are kept only for the origin they were stored for: the admin gate lets the write through, the origin rule refuses it."""
     await _admin_creates(raw_client, app, _http("http://mcp.example.com/mcp", SECRET), **NO_PROBE)
     await _login(raw_client, "admin")
 

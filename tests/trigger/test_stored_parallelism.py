@@ -1,6 +1,6 @@
-"""A subscription stored with a ``parallelism`` that is not ``skip`` or ``queue`` still reads, lists and fires (ticket 01a16ddb, review of #915).
+"""A subscription stored with a ``parallelism`` that is not ``skip`` or ``queue`` still reads, lists and fires.
 
-Until the arguments were typed (ruling 5), ``trigger__update_subscription`` and ``PUT .../subscriptions/{sid}`` stored whatever string they
+Until the arguments were typed, ``trigger__update_subscription`` and ``PUT .../subscriptions/{sid}`` stored whatever string they
 were given (``update_subscription`` assigns the field, which pydantic does not validate), and main holds such rows. The model's ``Literal``
 then refused the row on every read: a list, a get or a fire of the trigger failed. A stored row's unknown value now reads as ``skip`` (the
 default; read path tolerant, :func:`primer.model.common.reading_a_stored_row`), a request still gets the refusal, and
@@ -28,7 +28,7 @@ from tests._support.clock import utc_now as _now
 
 @pytest.fixture(autouse=True)
 def _mcp_admin():
-    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as (access-control P2 T6)."""
+    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as."""
     from primer.mcp.server import current_actor
     from primer.model.principal import Principal
 

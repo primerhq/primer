@@ -1,4 +1,4 @@
-"""The write tool's diff stat: exact below the size cap, skipped above it, and never computed on the event loop (W4, ruling D11)."""
+"""The write tool's diff stat: exact below the size cap, skipped above it, and never computed on the event loop."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ async def test_overwrite_reports_the_stat(tmp_path: Path) -> None:
     assert result.metadata == {"additions": 2, "deletions": 1}
 
 
-# --- W4: skipped past the cap, and off the loop ---
+# --- Skipped past the cap, and off the loop ---
 
 
 def test_stat_past_the_cap_is_skipped_and_says_so() -> None:

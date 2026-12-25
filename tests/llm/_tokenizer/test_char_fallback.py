@@ -71,7 +71,7 @@ class TestCountTokensCharFallback:
 
 
 class TestScriptAwareEstimate:
-    """GI-19: chars/4 undercounted CJK about 1.8x, so the 0.90 compaction trigger fired after the window was passed."""
+    """Chars/4 undercounted CJK about 1.8x, so the 0.90 compaction trigger fired after the window was passed."""
 
     ZH = "我们需要在下周之前完成这个项目的所有测试，并把结果发给团队里的每一个人。"
     JA = "来週までにこのプロジェクトのすべてのテストを終わらせてください"

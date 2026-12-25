@@ -160,7 +160,7 @@ async def test_headless_oauth_flow_against_simple_auth(fake_storage_provider) ->
             config=HttpConfig(url=_MCP_URL, oauth=_config()),
         ),
     )
-    # The sign-in belongs to one person, and the provider sends the token of the person it acts for (access-control P5 Task 2).
+    # The sign-in belongs to one person, and the provider sends the token of the person it acts for.
     target = OAuthTarget.from_toolset(toolset, Person("integration-user", "user"))
     assert target is not None
     acting = current_actor.set(Principal(type="user", id="integration-user", display="integration-user", role="user", source="local",
@@ -181,11 +181,11 @@ async def test_headless_oauth_flow_against_simple_auth(fake_storage_provider) ->
         assert q["code_challenge_method"] == ["S256"]
         assert q["state"]
 
-        # Phase 2: script-follow the auth URL (server auto-consents).
+        # Script-follow the auth URL (server auto-consents).
         code, returned_state = await _follow_auth_url_for_code(auth_url)
         assert returned_state == q["state"][0]
 
-        # Phase 3: exchange the code for a token.
+        # Exchange the code for a token.
         await service.complete_sign_in(
             toolset,
             toolset_id=toolset.id,
@@ -196,7 +196,7 @@ async def test_headless_oauth_flow_against_simple_auth(fake_storage_provider) ->
         )
         assert await service.access_token(target)
 
-        # Phase 4: an authenticated MCP tools/call must succeed.
+        # An authenticated MCP tools/call must succeed.
         provider = McpToolsetProvider(
             toolset_id="integration-ts",
             config=toolset.config,

@@ -1,4 +1,4 @@
-"""Session cookies can be revoked (SEC-05).
+"""Session cookies can be revoked.
 
 Each user carries a session generation, ``User.session_epoch``, and every
 signed cookie carries the generation it was minted under. The auth
@@ -380,7 +380,7 @@ async def test_an_admin_edit_held_across_a_logout_all_does_not_undo_it(client, a
     assert not await _authenticated(app, bob_cookie)
 
 
-# ---- review round 2: the guards themselves ----------------------------------------
+# ---- The guards themselves ----------------------------------------
 
 
 def _hold_first(monkeypatch, module, name):

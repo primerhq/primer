@@ -102,7 +102,7 @@ class TestParkedStateRoundTrip:
         assert round_tripped.frames == []
 
     def test_roundtrip_with_scoped_tool_call_id(self, parked_state: ParkedState):
-        # 01a068ea-dc95: the id the paired durable TOOL_CALL record was
+        # The id the paired durable TOOL_CALL record was
         # minted with (persistence.py's ToolCallStart), distinct from
         # ParkedState.tool_call_id (the raw provider id).
         scoped = ParkedState(

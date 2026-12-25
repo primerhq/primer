@@ -131,7 +131,7 @@ def _subagent_pair(workspace_id: str):
 
 
 async def test_the_subagent_prompt_renders_the_manager_part_in_the_prime_workspace():
-    """A delegated run in the default workspace renders the manager part (spec 5)."""
+    """A delegated run in the default workspace renders the manager part."""
     from primer.agent.invoke import _build_subagent_prompt
 
     agent, context = _subagent_pair("ws-prime")

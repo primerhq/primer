@@ -136,7 +136,7 @@ async def test_dispatch_multi_event_sends_one_message_per_pending_node():
 
 @pytest.mark.asyncio
 async def test_dispatch_multi_event_sends_both_fanout_siblings_sharing_a_raw_id():
-    """01a0518f: two concurrent fan-out siblings can legitimately share a
+    """Two concurrent fan-out siblings can legitimately share a
     raw provider tool_call_id. Deduping by tool_call_id alone silently
     dropped one sibling's channel prompt entirely - dedup must be keyed
     by (node_id, tool_call_id), not tool_call_id alone."""

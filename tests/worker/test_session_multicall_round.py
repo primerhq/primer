@@ -1,4 +1,4 @@
-"""An agent session whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round (ticket 01a15327).
+"""An agent session whose model asks for several tool calls in ONE round, one of them approval-gated, answers every call of the round.
 
 The reviewer's reproduction of PR #800 (``test_m2_*``) drove the real ``run_agent_turn``, the park the session stamps and ``inject_resume_and_continue``: the
 gate parked the session in the middle of the round's batch, and the park kept only the assistant message that holds every tool_use of the round. On resume

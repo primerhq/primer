@@ -1,4 +1,4 @@
-"""The system and workspaces list/find tools refuse a secret-bearing field (ticket 01a1212a).
+"""The system and workspaces list/find tools refuse a secret-bearing field.
 
 The tools take ``order_by`` and ``predicate`` straight to storage, so a secret field there is a seek on the clear value a read masks. These tests
 pin ``type=validation-error`` on the refusals and that plain fields still work, against a real SQLite backend.
@@ -266,7 +266,7 @@ async def test_a_storage_fault_in_a_document_tool_collection_lookup_is_storage_e
     tools, monkeypatch, tool, extra
 ) -> None:
     # The lookup that answers not-found for a missing collection reads storage too: a fault there
-    # comes back like a fault in the document find, not raised out of call() (ticket 01a125de-df6f).
+    # comes back like a fault in the document find, not raised out of call().
     await _seed_collection(tools)
     monkeypatch.setattr(tools["sp"].get_storage(Collection), "get", _storage_fault)
     result = await tools["system"].call(

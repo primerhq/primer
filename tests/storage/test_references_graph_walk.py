@@ -1,4 +1,4 @@
-"""The graph walk behind an agent's and a graph's delete block survives a row it cannot read and a row deleted mid-walk (A-09, review).
+"""The graph walk behind an agent's and a graph's delete block survives a row it cannot read and a row deleted mid-walk.
 
 A graph names an agent or another graph through its ``nodes`` list, which the predicate language cannot match into, so
 ``primer.storage.references`` reads every graph a page at a time. Two things the first version did not survive, on a real SQLite

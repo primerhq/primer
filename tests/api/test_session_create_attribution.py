@@ -1,4 +1,4 @@
-"""REST session-create attribution — Layer 3 Task 2 (spec §8.1).
+"""REST session-create attribution — Layer 3 Task 2.
 
 ``POST /v1/workspaces/{workspace_id}/sessions`` must stamp the created
 row's ``initiated_by`` from the authenticated caller

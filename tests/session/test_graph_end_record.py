@@ -1,4 +1,4 @@
-"""The graph's own end: the record, its predicate, and every reader that has to treat it as the verdict of a graph turn (ticket 01a11f35, round 2 of #701).
+"""The graph's own end: the record, its predicate, and every reader that has to treat it as the verdict of a graph turn.
 
 HAND-BUILT records, for the unit cases the real-writer pins (``test_graph_turn_real_writers.py``) cannot reach cheaply: the shape of the record and of ``is_graph_end``, the window scanner's
 rule (the end closes the window, and is a copy of a failure that already closed it), ``session_usage`` (the end is a turn end and not a model call), the timeline's status (a ``done`` that
@@ -274,7 +274,7 @@ def test_a_log_that_does_not_end_in_a_graph_end_is_parsed_as_before() -> None:
     assert [r["seq"] for r in tail] == [5, 6, 7]
 
 
-# ---- round 3: the invocation_divider (hand-built records; the real writers are in test_graph_turn_reopen_paths.py) ---------------------------------------------------
+# ---- The invocation_divider (hand-built records; the real writers are in test_graph_turn_reopen_paths.py) ---------------------------------------------------
 
 
 AGENT_DONE = rec(0, "done", {"stop_reason": "stop", "raw_reason": "stop"})          # an agent turn's own end: no node

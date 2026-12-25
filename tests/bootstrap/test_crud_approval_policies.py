@@ -1,4 +1,4 @@
-"""S5 P1: every crud tool, and every other door to the same writes (audit G6-1), ships an approval gate seeded disabled, and stays operator-editable."""
+"""Every crud tool, and every other door to the same writes, ships an approval gate seeded disabled, and stays operator-editable."""
 from __future__ import annotations
 
 from primer.agent.approval import ApprovalResolver
@@ -150,7 +150,7 @@ async def test_a_tool_that_already_has_a_policy_under_another_id_gets_no_second_
 
 
 async def test_a_fresh_install_does_not_gate_the_read_only_list_python_tools(fake_storage_provider):
-    """Ticket 01a16f1d ruling 4: ``crud__list_python_tools`` only reads (it derives a Python toolset's tools from the stored source and writes
+    """``crud__list_python_tools`` only reads (it derives a Python toolset's tools from the stored source and writes
     nothing), so no shipped gate parks it. The seed gated it ``required`` only because it gated every tool of the crud toolset, whose gates are for
     the builder's platform writes; the two Python toolset writes beside it stay gated."""
     from primer.bootstrap.seed import policy_rows_for

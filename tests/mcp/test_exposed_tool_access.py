@@ -1,4 +1,4 @@
-"""A privately owned toolset's tools never reach an MCP caller (access-control spec 9).
+"""A privately owned toolset's tools never reach an MCP caller.
 
 The MCP surface exposes only the reserved built-in toolsets (``is_exposable``'s
 system-only floor, ``not_system_toolset``); a stored Toolset row, the only kind

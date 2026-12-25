@@ -1,4 +1,4 @@
-"""T123 (GI-16, GI-18): a config toggle within one build rewrites the wiki again; the provider and profile kinds converge the live map; a public workspace
+"""A config toggle within one build rewrites the wiki again; the provider and profile kinds converge the live map; a public workspace
 never names a private template or provider; and the one wiki source ships in the wheel."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _stamp(*, version="1.0.0", content="H2", superseded=("H1",), source="S") -> 
                      written_at=datetime(2026, 1, 1, tzinfo=UTC))
 
 
-# --- GI-16: the stamp ---------------------------------------------------------------------------------------------------------------------------
+# --- The stamp ---------------------------------------------------------------------------------------------------------------------------
 
 def test_a_superseded_hash_may_write_again_within_one_build():
     assert decide(_stamp(), app_version="1.0.0", content_hash="H1", source_hash="S") == "write"
@@ -90,7 +90,7 @@ async def test_canvas_tools_off_then_on_again_brings_the_canvas_pages_back(sp) -
     assert await canvas_pages()
 
 
-# --- GI-16: the live map -----------------------------------------------------------------------------------------------------------------------
+# --- The live map -----------------------------------------------------------------------------------------------------------------------
 
 def _llm(access: Access) -> LLMProvider:
     return LLMProvider(id="prov", provider=LLMProviderType.ANTHROPIC, config=AnthropicConfig(api_key=SecretStr("k")),
@@ -152,7 +152,7 @@ async def test_a_profile_made_private_changes_the_agent_pages_that_name_it(sp) -
     assert "a private profile" in await _read(sp, page) and "`prof`" not in await _read(sp, page)
 
 
-# --- GI-16: a workspace page --------------------------------------------------------------------------------------------------------------------
+# --- A workspace page --------------------------------------------------------------------------------------------------------------------
 
 def _workspace() -> Workspace:
     return Workspace(

@@ -53,7 +53,7 @@ class _ContinuationLLM:
 
 
 class _ReAskingContinuationLLM:
-    """01a06ca4: the resumed turn's OWN continuation yields AGAIN (a
+    """The resumed turn's OWN continuation yields AGAIN (a
     second ask_user) instead of finishing - e.g. the agent needs one more
     piece of information before it can answer."""
     async def list_models(self): return ["m"]
@@ -114,7 +114,7 @@ async def test_agent_node_park_then_resume_completes(tmp_path):
 
 @pytest.mark.asyncio
 async def test_resumed_node_continuation_events_reach_the_caller(tmp_path):
-    """01a06933: _resume_agent_node's own `async for _event in
+    """_resume_agent_node's own `async for _event in
     run_agent_turn(...): pass` used to discard everything the resumed
     node's CONTINUING turn produced -- an awaited call has no way to
     yield through resume_from_checkpoint's own generator, so 01a0690a's
@@ -153,7 +153,7 @@ async def test_resumed_node_continuation_events_reach_the_caller(tmp_path):
 
 @pytest.mark.asyncio
 async def test_resume_agent_node_reyield_reparks_not_fails(tmp_path):
-    """01a06ca4: _resume_agent_node had no `except YieldToWorker` branch -
+    """_resume_agent_node had no `except YieldToWorker` branch -
     a nested re-yield during resume (the resumed turn asks a SECOND
     ask_user before finishing) fell into the generic `except Exception`
     handler in graph/base.py's ay_pending loop and was mapped to a node
@@ -343,7 +343,7 @@ async def test_two_agent_yields_resume_one_reparks_on_other(tmp_path):
 
 
 class _FailingContinuationLLM:
-    """01a070d6: the resumed turn's OWN LLM call ends in a terminal
+    """The resumed turn's OWN LLM call ends in a terminal
     Error (e.g. a connect failure) with no content - run_agent_turn
     raises TurnStreamFailure instead of quietly returning."""
     async def list_models(self): return ["m"]
@@ -357,7 +357,7 @@ class _FailingContinuationLLM:
 
 @pytest.mark.asyncio
 async def test_agent_node_resume_llm_failure_ends_failed_with_code(tmp_path):
-    """01a070d6: before this fix, resume_from_checkpoint's ay_pending
+    """Before this fix, resume_from_checkpoint's ay_pending
     loop hardcoded ended_detail="tool_execution_failed" for EVERY
     exception reaching its generic except-Exception branch - an actively
     wrong label for an LLM stream failure, since nothing about a tool

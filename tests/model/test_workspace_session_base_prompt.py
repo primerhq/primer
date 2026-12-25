@@ -1,4 +1,4 @@
-"""The session row's launch-time base prompt round-trips (Wiki First W4).
+"""The session row's launch-time base prompt round-trips.
 
 ``base_prompt`` is one passive, persisted row field: a normal API-visible
 field (not storage-only, not excluded) written exactly once, by the create.

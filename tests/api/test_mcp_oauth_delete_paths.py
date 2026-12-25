@@ -1,4 +1,4 @@
-"""Every path that deletes a toolset forgets its shared OAuth sign-in (audit G4-02).
+"""Every path that deletes a toolset forgets its shared OAuth sign-in.
 
 The REST delete always did (``_toolset_on_delete``). The system tool ``delete_toolset`` deleted the toolset row only, so its tokens (the refresh token
 among them), its registered client and its pending sign-ins stayed behind, and a toolset created again with the same id and settings was connected on

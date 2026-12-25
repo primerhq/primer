@@ -1,4 +1,4 @@
-"""A NON-fatal stream Error is not the end of a turn (ticket 01a11bf6).
+"""A NON-fatal stream Error is not the end of a turn.
 
 ``chat.Error.fatal`` is documented as "True if no further events will follow this one": ``fatal=False`` is a recoverable error the stream
 reports and then goes on from (the OpenResponses client emits one for an ``error`` event). The persistence layer writes every Error as an

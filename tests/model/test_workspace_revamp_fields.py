@@ -240,7 +240,7 @@ def test_the_default_gpu_resource_name_is_one_constant():
     "requests.example.com/anything",
 ])
 def test_a_gpu_resource_name_the_api_server_rejects_is_a_422(name):
-    """Lead ruling 15: refuse at write time what the API server would refuse at create (it came back as a 500 after a rollback)."""
+    """Refuse at write time what the API server would refuse at create (it came back as a 500 after a rollback)."""
     with pytest.raises(ValidationError) as caught:
         K8sGpu(count=1, resource_name=name)
     (error,) = caught.value.errors()
@@ -343,7 +343,7 @@ def test_the_new_fields_say_who_uses_them_and_who_may_write_them():
 
 
 def test_the_gpu_says_the_count_is_user_tier_and_another_resource_name_is_admin_only():
-    """Lead ruling 15: a user may use only the default resource name; any other is admin-only. (The pin that said `gpu` has no
+    """A user may use only the default resource name; any other is admin-only. (The pin that said `gpu` has no
     admin-only part moved here with it.)"""
     gpu = KubernetesTemplateConfig.model_fields["gpu"].description
     assert "Any user may set the count" in gpu and DEFAULT_GPU_RESOURCE_NAME in gpu and "admin-only" in gpu

@@ -283,7 +283,7 @@ async def test_resume_keeps_a_queued_follow_up_behind_its_continuation(monkeypat
 
 @pytest.mark.asyncio
 async def test_resume_agent_persists_modern_tool_result_record(monkeypatch):
-    """01a04e0a: inject_resume_messages only ever wrote the legacy
+    """inject_resume_messages only ever wrote the legacy
     {role,parts} Message lines the executor reads for LLM context: the
     modern SessionMessageRecord TOOL_RESULT counterpart the messages API
     + live tap read was never written for a resumed tool call. The
@@ -365,7 +365,7 @@ async def test_resume_agent_persists_modern_tool_result_record(monkeypatch):
 async def test_resume_agent_modern_tool_result_uses_scoped_id_when_present(
     monkeypatch,
 ):
-    """01a068ea-dc95: the durable TOOL_CALL record this TOOL_RESULT
+    """The durable TOOL_CALL record this TOOL_RESULT
     answers was minted with the SCOPED id (primer.session.persistence's
     ToolCallStart handler), not the raw provider tool_call_id every id
     in this test file otherwise uses. When the park carries a
@@ -542,7 +542,7 @@ async def test_resume_malformed_parked_state_ends_failed(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_resume_engine_session_tripwire_on_tool_wait_park() -> None:
-    """01a0518b: a tool_wait park must never reach resume_engine_session -
+    """A tool_wait park must never reach resume_engine_session -
     routing lives in WorkerPool._select_resume_handler, which peeks
     parked_state.kind BEFORE this function is ever entered (its own
     ParkedState.from_jsonable assumes a Yielded-shaped blob, which

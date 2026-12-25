@@ -1,4 +1,4 @@
-"""Tap envelopes: usage state (S1 P4 T24).
+"""Tap envelopes: usage state.
 
 The envelope is a DERIVED frame, not a record. It is built from the
 session log, never advances the tap cursor, and carries state rather
@@ -70,7 +70,7 @@ class TestDerivedFrames:
         assert frame["last_output_tokens"] == 10
 
     def test_usage_frame_separates_turns_from_model_calls(self):
-        """01a1138d: ``turns`` is the shared turn rule, ``model_calls`` every done (tool rounds included)."""
+        """``turns`` is the shared turn rule, ``model_calls`` every done (tool rounds included)."""
         from primer.api.routers.tap import build_usage_frame
 
         def rec(seq, kind, **payload):

@@ -197,7 +197,7 @@ def test_the_verifier_still_accepts_body_only_and_refuses_when_legacy_is_off():
 
 
 def test_the_third_and_fourth_submissions_of_a_capture_are_refused_too():
-    """C1: the replay lookup POPPED the entry, so a refusal consumed it and
+    """The replay lookup POPPED the entry, so a refusal consumed it and
     the next copy found no entry and was accepted (accepted, replayed,
     accepted, replayed). The unexpired entry must survive the refusal."""
     webhooks._replayed_signatures.clear()
@@ -276,7 +276,7 @@ async def test_huge_timestamps_are_refused_401_not_500(client, fake_storage_prov
 
 
 def test_one_trigger_cannot_evict_another_trigger_replay_entry(monkeypatch):
-    """M4: the cache was one global bound evicted by insertion order, so a
+    """The cache was one global bound evicted by insertion order, so a
     user with many triggers flooding the cache pushed another trigger's
     still-valid entry out. Evict expired entries first, then trim the
     trigger holding the most entries."""

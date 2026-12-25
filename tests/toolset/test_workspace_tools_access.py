@@ -1,4 +1,4 @@
-"""Tools act with the person's access, not with workspace reach (access-control P2 Task 6).
+"""Tools act with the person's access, not with workspace reach.
 
 A run acts as its turn's person (``person_for_tool``: the run's ``initiated_by`` when a
 ``ToolContext`` is present, the MCP request's actor otherwise), and every workspace tool

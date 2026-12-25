@@ -8,7 +8,7 @@ applies it BEFORE any value is looked at:
 * an argument not allowed is drawn as its name and ``<hidden>`` (``<redacted>`` stays the word for a secret the scrubber FOUND in an allowed value: the two differ on purpose);
 * a hidden value is never read: not stringified, not measured, not iterated (``content=<hidden>``, not ``<N chars>``);
 * the scrubber stays as defense in depth on every allowed value;
-* a row with NO stamp (parked before the field existed, or by a site that does not stamp) takes the default rule by VALUE type (ruling D5): a boolean, a number or ``null``
+* a row with NO stamp (parked before the field existed, or by a site that does not stamp) takes the default rule by VALUE type: a boolean, a number or ``null``
   is shown, a string, an object or a list is not;
 * ``hidden_keys`` names what was withheld (dotted paths, at most 12) and ``preview`` says who decided, so the card can say so.
 
@@ -245,7 +245,7 @@ def test_an_empty_allowlist_reads_nothing() -> None:
     assert got["arguments"] == "a=<hidden>, b=<hidden>"
 
 
-# ---- a row with no stamp takes the default rule by value type (ruling D5) ---------------------------------------------------------------------------------------
+# ---- a row with no stamp takes the default rule by value type ---------------------------------------------------------------------------------------
 
 
 def test_the_default_rule_shows_a_boolean_a_number_and_null_and_withholds_text_and_containers() -> None:

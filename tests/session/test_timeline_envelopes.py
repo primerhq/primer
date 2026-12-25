@@ -1,4 +1,4 @@
-"""S7 section 6: turn-log envelopes joined to a window by turn_no.
+"""Turn-log envelopes joined to a window by turn_no.
 
 A park does not bump turn_no (primer/claim/adapters/sessions.py) but the
 resume injection release does, so one logical turn can span the yielding

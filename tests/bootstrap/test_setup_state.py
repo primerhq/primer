@@ -1,4 +1,4 @@
-"""S5 P2: setup completeness is derived live, never stamped."""
+"""Setup completeness is derived live, never stamped."""
 from __future__ import annotations
 
 from primer.bootstrap.defaults import (

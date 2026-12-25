@@ -1,4 +1,4 @@
-"""W56j: the bot token is sent only to https://files.slack.com; any other url_private is not fetched."""
+"""The bot token is sent only to https://files.slack.com; any other url_private is not fetched."""
 
 from __future__ import annotations
 

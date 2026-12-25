@@ -433,7 +433,7 @@ class TestReindexFailureKeepsOldChunks:
         # Re-index with an embedder that raises mid-pipeline.
         bad_reg = AsyncMock()
         bad_reg.get_embedder = AsyncMock(return_value=_RaisingEmb())
-        # The text is edited: an unchanged document is not re-embedded at all (M5), so there would be no embedder call to fail.
+        # The text is edited: an unchanged document is not re-embedded at all, so there would be no embedder call to fail.
         with pytest.raises(PrimerError):
             await index_document(
                 document=_document(text="\n\n".join(["a" * 800, "b" * 800, "c" * 800])),

@@ -1,4 +1,4 @@
-"""T0432 regression: a resume racing a cancel must not strand a session.
+"""A resume racing a cancel must not strand a session.
 
 The bug: ``resume`` and ``cancel`` each do a non-atomic read-modify-write of
 the session row plus an independent claim-lease mutation. Run concurrently on
@@ -158,7 +158,7 @@ async def test_cancel_in_flight_blocks_resume_then_converges_ended(
 
     resume_task = asyncio.create_task(
         resume_session(
-            # The route takes the request for its access gate (P2 Task 3); the auth-disabled system actor is an admin, which clears it.
+            # The route takes the request for its access gate; the auth-disabled system actor is an admin, which clears it.
             request=SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system())),
             workspace_id="ws-1",
             session_id=sid,
@@ -214,7 +214,7 @@ async def test_resume_in_flight_blocks_cancel_then_cancel_is_honored(
 
     resume_task = asyncio.create_task(
         resume_session(
-            # The route takes the request for its access gate (P2 Task 3); the auth-disabled system actor is an admin, which clears it.
+            # The route takes the request for its access gate; the auth-disabled system actor is an admin, which clears it.
             request=SimpleNamespace(state=SimpleNamespace(actor=PrincipalRef.system())),
             workspace_id="ws-1",
             session_id=sid,

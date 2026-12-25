@@ -1,4 +1,4 @@
-"""Phase 0b: what the ``llm_call`` record carries so the Phase 0 decision rule can be applied to records alone.
+"""What the ``llm_call`` record carries so the Phase 0 decision rule can be applied to records alone.
 
 The Phase 0 histogram has a ``provider_id`` label only, so it mixes tokenizers behind one provider and the members of an
 aggregated profile. The decision rule (docs/superpowers specs, native-token-counting v3.4, section 8) groups ``llm_call``

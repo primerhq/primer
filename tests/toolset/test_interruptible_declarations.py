@@ -54,7 +54,7 @@ transaction, so a cancel between leaves a canvas the transcript and the event fe
 marks the events it showed as seen (one fenced patch of one field): interruptible, a cancel loses the mark at worst and the events are shown again.
 ``canvas_wait`` creates a one-shot subscription and pins its cursor, as ``wait_for_event`` does, and parks: interruptible.
 
-Added with pivot P3 (plan task 7):
+Added with pivot P3:
 
 * ``workspaces`` message_session: the service DELIVERS the message first (the pending row, or the USER_INPUT record, the session row and the claim:
   several writes with no transaction), then writes the peer ledger row the rate limit counts, then emits two events (``session.messaged``, and
@@ -73,11 +73,11 @@ Added with revamp 09 (Tasks 4-7, active artifact store):
   on the provider's store, with no transaction, so a cancel inside the put can leave a stray object; and set_active runs that
   probe and then writes the setting row.
 
-Added with pivot P2 (plan task 10): ``system`` reset_prime_instructions writes prime's ``agents.md`` with ``Workspace.write_file``, which a
+Added with pivot P2: ``system`` reset_prime_instructions writes prime's ``agents.md`` with ``Workspace.write_file``, which a
 local workspace runs in a thread under its scope lock, the hazard of ``workspaces`` write_workspace_file above: one write, but a cancel would
 release the lock while the write still runs.
 
-Examined and left interruptible (pivot P3, plan task 7): ``workspaces`` list_my_sessions is ONE read (a filtered page of session rows) and writes
+Examined and left interruptible: ``workspaces`` list_my_sessions is ONE read (a filtered page of session rows) and writes
 nothing, so a cancel loses nothing. Examined and left interruptible (revamp 09, Tasks 4-7): ``system`` get_active_artifact_store is ONE read
 of the setting row.
 
@@ -137,7 +137,7 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     (SYSTEM_TOOLSET_ID, "delete_collection"),
     # delete_agent left this set with the memory removal: its post-delete memory purge (the collection and its vectors, the
     # settings row, the queued jobs and their leases) is gone, so the delete is now the one row write the docstring above counts as interruptible
-    # task 01a111d1 (D3): delegate to DocumentTreeService: a transaction (entity + content), then the indexer / unindexer
+    # delegate to DocumentTreeService: a transaction (entity + content), then the indexer / unindexer
     (SYSTEM_TOOLSET_ID, "create_document"),
     (SYSTEM_TOOLSET_ID, "delete_document"),
     (WORKSPACES_TOOLSET_ID, "write_workspace_file"),
@@ -156,7 +156,7 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     (WORKSPACES_TOOLSET_ID, "cancel_workspace_session"),
     (WORKSPACES_TOOLSET_ID, "steer_workspace_session"),
     (WORKSPACES_TOOLSET_ID, "restart_workspace_session"),
-    # ticket 01a16d3c-9984: the row write, then the enqueue and the claim lease (the REST resume's path), with no transaction
+    # The row write, then the enqueue and the claim lease (the REST resume's path), with no transaction
     (WORKSPACES_TOOLSET_ID, "resume_workspace_session"),
     # pivot P3: the delivery (the pending row, or the USER_INPUT record, the row and the claim), then the ledger row, then two events, with no transaction
     (WORKSPACES_TOOLSET_ID, "message_session"),

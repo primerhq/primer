@@ -2,7 +2,7 @@
 
 GET /v1/toolsets/{id}/oauth/status read a toolset row (its sign-in state) without asking the caller for read access,
 and PUT /v1/workspaces/{id}/reply_binding named a channel without asking the caller to be able to read it. A row the
-caller holds no level on now answers exactly like a missing one (spec 6.2, 9): the same 404 problem for the toolset,
+caller holds no level on now answers exactly like a missing one: the same 404 problem for the toolset,
 the same 422 ``channel_not_found`` for the channel.
 
 Each exploit runs three ways: user B (a full user holding no level) is refused like a missing id, B may act once the

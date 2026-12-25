@@ -1,4 +1,4 @@
-"""The inner-dispatch helper and the run context of a toolset call (pivot P1, task 1).
+"""The inner-dispatch helper and the run context of a toolset call.
 
 ``system__call_tool`` runs a tool of any toolset for the run that called it. ``primer.agent.inner_dispatch`` is the one place that checks the
 INNER tool's ``required_role`` against the run's principal (``ToolContext.initiated_by``; no context, or a context without one, ranks as an
@@ -294,7 +294,7 @@ async def test_a_placeholder_in_an_inner_call_resolves_for_the_run_and_the_resul
 
 
 async def test_a_result_extras_carrying_the_value_are_redacted_too():
-    """Fix round 3: the inner tool echoes the resolved command into the
+    """The inner tool echoes the resolved command into the
     result's extras (its metadata equivalent) - the write-back must reach
     every string at any depth, not only output."""
     provider = _Echoing()
@@ -449,7 +449,7 @@ async def test_dispatch_hands_the_provider_the_principal_on_its_context():
 
 
 class _EnvTemplateRow(BaseModel):
-    """A workspace template env, the shape the registry resolves at attach (spec 2.4)."""
+    """A workspace template env, the shape the registry resolves at attach."""
 
     env: dict[str, SecretStr] = Field(default_factory=dict)
 

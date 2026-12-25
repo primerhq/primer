@@ -283,7 +283,7 @@ async def test_spec_b_end_to_end_graph_runs_to_completion() -> None:
             if inner_node_id is not None:
                 graph_node_event_ids.append(inner_node_id)
 
-    # 01a0518f: worker events are now ALWAYS tagged with the synthesized,
+    # Worker events are now ALWAYS tagged with the synthesized,
     # fan-out-instance-qualified id ("worker[i]") - _wrap_event no longer
     # collapses concurrent siblings onto the shared base target id
     # ("worker"), which used to make their streamed text/reasoning/

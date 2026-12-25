@@ -1,4 +1,4 @@
-"""A turn LOGS a warning at its start when the agent's output cap fills the model's window (01a10c6b item 2).
+"""A turn LOGS a warning at its start when the agent's output cap fills the model's window.
 
 The executor's guard (``output_cap_never_fits``) is reactive: it acts after a provider rejected the prompt. The first
 call is spent before it, and an operator reading the log would see only the rejection. A turn that starts with a cap that

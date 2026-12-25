@@ -1,4 +1,4 @@
-"""Creating a session without naming an agent (S1 P5 Task 28).
+"""Creating a session without naming an agent.
 
 The API half: omit binding and the system default answers; omit it with
 no default configured and the create is refused with the message that

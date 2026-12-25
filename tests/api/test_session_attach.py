@@ -1,4 +1,4 @@
-"""REST surface for client attachment (S3 spec section 4)."""
+"""REST surface for client attachment."""
 
 from __future__ import annotations
 

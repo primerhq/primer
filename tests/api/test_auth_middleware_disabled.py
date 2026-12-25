@@ -1,4 +1,4 @@
-"""A user disabled AFTER login is unauthenticated on the next request (§9)."""
+"""A user disabled AFTER login is unauthenticated on the next request."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

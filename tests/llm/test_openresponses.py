@@ -633,7 +633,7 @@ class TestExtendedKwargs:
 
     def test_strata_body_keys_go_to_extra_body(self) -> None:
         """Strata's own settings are not parameters of the SDK's create():
-        they travel in the request body (spec section 5, section 8)."""
+        they travel in the request body."""
         out = _extract_extended_kwargs(
             {
                 "reasoning_budget_tokens": 4096,
@@ -1309,7 +1309,7 @@ class TestStream:
     ) -> None:
         """Strata's Responses endpoint refuses conversation state: the
         request carries ``store: false`` and no ``previous_response_id``
-        (spec section 8)."""
+        ."""
         provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)
@@ -1330,7 +1330,7 @@ class TestStream:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A ``reasoning`` output item streams its text as thinking events
-        (spec section 8)."""
+        ."""
         provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)

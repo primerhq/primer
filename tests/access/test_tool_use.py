@@ -1,4 +1,4 @@
-"""``toolset_use`` and ``catalogue_predicate`` (access-control P4 Task 2): which tools of which toolsets a person may use.
+"""``toolset_use`` and ``catalogue_predicate``: which tools of which toolsets a person may use.
 
 A matrix of owner, grantee, public row, public tool only, stranger, restricted, admin and built-in.
 """

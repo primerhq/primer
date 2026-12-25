@@ -1,8 +1,8 @@
-"""The coverage tests over the platform wiki sources (pivot P1, task 13).
+"""The coverage tests over the platform wiki sources.
 
 They read the build ``tests/docs/_wiki.py`` produces from the repo's checked-in
 ``docs/wiki`` sources and the live tool catalog, and pin the content contract
-the feature pages (pivot P4) write to:
+the feature pages write to:
 
 * one generated reference page per registered tool, and no page claims a tool's
   path twice;

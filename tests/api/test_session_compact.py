@@ -384,7 +384,7 @@ async def test_the_fixed_part_counts_the_workspace_instructions(client, app, fak
 
 @pytest.mark.asyncio
 async def test_an_agent_that_opted_out_is_sized_without_the_file(client, app, fake_storage_provider, monkeypatch):
-    """``use_workspace_instructions`` off (pivot P2, Task 16): the executor leaves the file out of the prompt, so the route does too."""
+    """``use_workspace_instructions`` off: the executor leaves the file out of the prompt, so the route does too."""
     ws, _ = await _journey(
         app, fake_storage_provider, monkeypatch, system_prompt=SYSTEM_PROMPT, agents_md=AGENTS_MD, use_workspace_instructions=False,
     )
@@ -504,7 +504,7 @@ async def test_the_openapi_schema_shows_the_compact_response_and_the_413(app):
 
 @pytest.mark.asyncio
 async def test_the_summariser_call_applies_the_profiles_config(client, app, fake_storage_provider, monkeypatch):
-    """Audit G2-05: the route resolved the profile but handed the summariser only its model name and window, so the
+    """The route resolved the profile but handed the summariser only its model name and window, so the
     profile's reasoning level and ``extended`` never reached the call (an in-turn compaction applies them). The call is
     made through the real ``openchat`` adapter and its whole body is read at the HTTP transport."""
     from openai import AsyncOpenAI

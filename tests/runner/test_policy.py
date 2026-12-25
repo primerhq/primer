@@ -1,4 +1,4 @@
-"""``check_container_template`` is the machine's gate on a Docker workspace template (spec 5.8).
+"""``check_container_template`` is the machine's gate on a Docker workspace template.
 
 Every refusal names the setting it came from in brackets, so the owner can find the line in ``runner.yaml`` that
 said no. The check never mutates the template it was given: the returned copy carries the resolved mount hosts, so

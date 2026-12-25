@@ -30,7 +30,7 @@ secret-references read (the console-only ``GET /v1/secrets/{secret_id}/reference
 skipped with no tool because the console reads it for the Secrets page and
 there is no agent surface for it) is the stamp before it on the self-repair
 surface: one operation and one console-only skip, no tools. The self-repair
-restamp (plan Task 7) is the stamp before it on the Task 6 surface: the three
+restamp is the stamp before it on the Task 6 surface: the three
 agent-reachable self-repair operations (preference GET/PUT, patches/{patch_id}/revert POST) are curated
 onto the diagnostics toolset, the patches list and the status become
 console-only skips, the built-in catalogue gains the fourteen diagnostics
@@ -229,9 +229,9 @@ SECRETS_TOOLS = frozenset(
         "secrets__put_access",
     }
 )
-#: The five self-repair operations (spec 5.5/5.9, plan Task 6): the three
+#: The five self-repair operations: the three
 #: agent-reachable ones are curated onto the diagnostics toolset, the
-#: patches list and the status are console-only skips (plan Task 7).
+#: patches list and the status are console-only skips.
 SELF_REPAIR_OPS = frozenset(
     {
         ("get_preference_v1_self_repair_preference_get", "GET", "/v1/self_repair/preference"),
@@ -242,7 +242,7 @@ SELF_REPAIR_OPS = frozenset(
     }
 )
 #: The three self-repair operations the restamp curated onto the diagnostics
-#: toolset (plan Task 7).
+#: toolset.
 SELF_REPAIR_CURATED_OPS = frozenset(
     {
         "get_preference_v1_self_repair_preference_get",
@@ -264,7 +264,7 @@ SELF_REPAIR_TOOL_IDS = frozenset(
     }
 )
 #: The fourteen diagnostics tools the built-in catalogue gains with the
-#: restamp (plan Task 7).
+#: restamp.
 DIAGNOSTICS_TOOL_IDS = frozenset(
     {
         "diagnostics__apply_patch",

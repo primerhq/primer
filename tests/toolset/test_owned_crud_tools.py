@@ -1,6 +1,6 @@
 """Ownership rules on the system, crud and workspaces toolsets' CRUD tools (ACL-P1 T8b).
 
-The same rules the REST ``make_crud_router(owned=True)`` applies (Task 5) apply to the
+The same rules the REST ``make_crud_router(owned=True)`` applies apply to the
 tools: the caller is the run's ``initiated_by`` (or, with no context, the MCP request's
 actor); a list is confined to the caller's visibility predicate; a row the caller may not
 read answers exactly like a missing id; create stamps the caller as owner and ignores any

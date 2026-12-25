@@ -1,6 +1,6 @@
 """``reserve_seq``: the guarded reservation of the next seq of a session's log (S2a PR-12a, plan 3.8 A3).
 
-``reserve_next_seq`` is the same reservation for an advisory record that has no guard of its own (01a11cd8).
+``reserve_next_seq`` is the same reservation for an advisory record that has no guard of its own.
 """
 
 from __future__ import annotations

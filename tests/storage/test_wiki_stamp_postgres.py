@@ -1,4 +1,4 @@
-"""The wiki version stamp on a live Postgres (pivot P1 task 10): claims that really race.
+"""The wiki version stamp on a live Postgres: claims that really race.
 
 SQLite has one connection and a write lock, so the claims in ``tests/knowledge/wiki/test_stamp.py``
 are serialised before they reach the database. On Postgres every claim holds its own pooled

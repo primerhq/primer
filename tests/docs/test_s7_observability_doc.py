@@ -1,4 +1,4 @@
-"""S7 P4: the subsystem doc covers what S7 added.
+"""The subsystem doc covers what S7 added.
 
 The doc is UPDATED, never replaced (2026-08-15 amendment): it already
 documents this surface in eight sections.

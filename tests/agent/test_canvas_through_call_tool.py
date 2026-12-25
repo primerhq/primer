@@ -1,11 +1,11 @@
-"""The canvas tools work through ``call_tool`` (pivot P5, task 11): round-trip pins.
+"""The canvas tools work through ``call_tool``: round-trip pins.
 
-The canvas toolset (P5 S3, PR #795) and the ``call_tool`` door (P1 slice 2, PR #787) are both merged, so a
+The canvas toolset and the ``call_tool`` door are both merged, so a
 USER-role run whose only tool is ``system__call_tool`` reaches the canvas tools and, through them, the
 caller's own session:
 
 * ``canvas_apply`` writes the CALLING session's canvas: ``call_tool`` hands the inner tool the caller's
-  own ``ToolContext`` (P1 task 2), so the canvas is the one of the run, not of some other session;
+  own ``ToolContext``, so the canvas is the one of the run, not of some other session;
 * ``canvas_wait`` parks the turn under the ``call_tool`` call's id, the way the other pausing tools do
   through the same path (P1 task 3, ``tests/agent/test_call_tool_pauses.py``): the inner provider stamps
   the inner tool's name on the ``Yielded``, and the ``YieldToWorker`` carries the outer call's id, so the
@@ -46,7 +46,7 @@ def canvas_ts(fake_storage_provider: Any) -> Any:
 
 @pytest.fixture
 def registry(fake_storage_provider: Any, canvas_ts: Any) -> ProviderRegistry:
-    """The wiring of ``tests/agent/test_call_tool_pauses.py`` (P1 task 3) plus the canvas toolset
+    """The wiring of ``tests/agent/test_call_tool_pauses.py`` plus the canvas toolset
     ``primer/api/_app_lifespan.py`` builds on startup."""
     registry = ProviderRegistry(
         fake_storage_provider,

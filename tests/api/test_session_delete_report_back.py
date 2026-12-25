@@ -1,4 +1,4 @@
-"""Review F1: a delete that removes the rows of a ``report_back`` child delivers the child's pending report INLINE, before the rows go.
+"""A delete that removes the rows of a ``report_back`` child delivers the child's pending report INLINE, before the rows go.
 
 The dispatcher would otherwise deliver the report from the durable ``session.ended`` event asynchronously, and by then the
 source row is gone: the report is lost and the one-shot consumed at INFO. Through the REAL delete route (the force branch

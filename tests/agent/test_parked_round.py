@@ -1,4 +1,4 @@
-"""The tool round a park leaves unfinished, and the helper every resume finishes it with (ticket 01a15327).
+"""The tool round a park leaves unfinished, and the helper every resume finishes it with.
 
 A model asks for several tool calls in ONE round. The loop runs them one after another, and when one of them asks to wait (an approval gate, ``ask_user``)
 the park leaves in the middle of the round: the calls before it ran, the calls after it did not. These cases pin the three pieces the agent session and the
@@ -314,7 +314,7 @@ async def test_a_remaining_call_that_fails_is_answered_with_an_error_and_the_rou
 
     assert [(p.id, p.error) for p in results] == [("call-g", False), ("call-u", True), ("call-s", True), ("call-x", True), ("call-b", False)]
     assert "rec__gone" in results[1].output and "sign in to z first" in results[2].output
-    # The manager answers a raising tool with a fixed text naming it; the exception's own goes to the server log (W16, ruling D1).
+    # The manager answers a raising tool with a fixed text naming it; the exception's own goes to the server log.
     assert "z__bug" in results[3].output and "the tool has a bug" not in results[3].output
     assert _shown(events) == [("tool_result", "call-u"), ("tool_result", "call-s"), ("tool_result", "call-x"), ("tool_result", "call-b")]
     assert _ran(rec) == ["call-b"]

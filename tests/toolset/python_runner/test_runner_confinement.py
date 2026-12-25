@@ -170,7 +170,7 @@ _READ_MARKER_TOOL = (
     "kern_id", [49, 38], ids=["kern_procargs2", "kern_procargs_no_2"]
 )
 async def test_a_python_tool_cannot_read_another_programs_environment(kern_id):
-    """Spec 5.2: the same made-up marker, read unsandboxed first (the
+    """The same made-up marker, read unsandboxed first (the
     control) then attempted from inside a confined python tool call. Tried
     against both the current (``KERN_PROCARGS2``, 49) and the older,
     deprecated (``KERN_PROCARGS``, no "2", 38) system values."""

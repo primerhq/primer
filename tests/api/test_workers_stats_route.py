@@ -1,4 +1,4 @@
-"""S7 section 6: per-lane counters for the workers page.
+"""Per-lane counters for the workers page.
 
 A JSON view over the same in-process instruments: the Prometheus text
 format is a scrape target, not a UI API.

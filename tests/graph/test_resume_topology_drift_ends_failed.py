@@ -1,4 +1,4 @@
-"""A graph edited while it is parked, whose pending ToolCall node is now another kind of node, ends FAILED when it is resumed (ticket 01a125a1-3591, T1 of the #701 round 4 review).
+"""A graph edited while it is parked, whose pending ToolCall node is now another kind of node, ends FAILED when it is resumed.
 
 The resume marks the pending entry's node ``FAILED`` ("topology drifted between checkpoint + resume") but then carried on: the branch is not one of the early exits that save ``ENDED/failed`` and return, so
 the main loop ran to its tail with nothing failed in the superstep and ended the run ``completed``. The thread said ``ENDED/completed``, ``last_done_reason`` was ``graph_ended`` and ``end_graph`` wrote

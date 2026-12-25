@@ -1,6 +1,6 @@
 """_resolve_agent_runtime resolves an agent bound to an aggregated profile.
 
-Rewritten for the ModelProfile move (01a067c4): there is no more
+Rewritten for the ModelProfile move: there is no more
 "aggregated LLMProvider + a profile naming a virtual model on it" pair --
 the aggregated ModelProfile IS what an Agent's model.profile_id names
 directly, and it carries no model_name of its own (see ResolvedModel's

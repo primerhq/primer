@@ -85,7 +85,7 @@ async def test_an_exception_out_of_the_managers_execute_exports_no_credential(ex
 
     monkeypatch.setattr(manager, "_execute_inner", _raises)
 
-    # W16 (ruling D1): the manager answers it as an error result; the span still records the failure, masked.
+    # The manager answers it as an error result; the span still records the failure, masked.
     result = await manager.execute(ToolCallPart(id="c", name="a__foo", arguments={}))
     assert result.error is True
 

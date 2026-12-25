@@ -31,14 +31,14 @@ TOOL = "read_workspace_session_messages"
 
 
 def _run_in_the_workspace():
-    """A user's run in a session of the transcript's own workspace. The access check (access-control P2 T6) asks the run's person on the NAMED
+    """A user's run in a session of the transcript's own workspace. The access check asks the run's person on the NAMED
     workspace, so the context's workspace id is cosmetic here: the public row in ``_setup`` is what lets the read through."""
     return dataclasses.replace(caller("user"), workspace_id=_WID)
 
 
 async def _seed_ws(provider, wid: str) -> None:
     """A workspace row the tool names (``_Provider`` pre-seeds ``_WID``): public, so the person the call acts as (the run's initiator, or the
-    actor-less MCP person) holds read (access-control P2 T6) and the guard under test is the session's own."""
+    actor-less MCP person) holds read and the guard under test is the session's own."""
     from primer.model.access import Access
     from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
     from tests.tap.test_mcp_tap_tool import _NOW

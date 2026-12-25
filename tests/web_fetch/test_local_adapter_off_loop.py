@@ -1,4 +1,4 @@
-"""HTML extraction and the JSON pretty-print run off the event loop (W23); their output is unchanged."""
+"""HTML extraction and the JSON pretty-print run off the event loop; their output is unchanged."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ async def test_json_pretty_print_is_unchanged() -> None:
     assert (page.title, page.content_type) == ("", "application/json")
 
 
-# --- W23 ---
+# --- -
 
 
 async def _ticks_while(coro) -> int:

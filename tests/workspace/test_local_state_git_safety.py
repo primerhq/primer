@@ -1,4 +1,4 @@
-"""W14: a git that times out is stopped so its lock goes with it, a stale lock is cleared, and session.json is replaced atomically."""
+"""A git that times out is stopped so its lock goes with it, a stale lock is cleared, and session.json is replaced atomically."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ async def test_commit_replaces_files_atomically(tmp_path, monkeypatch):
 
 
 async def test_a_materialised_workspace_sweeps_old_tool_outputs_and_stops_on_aclose(tmp_path, monkeypatch):
-    """W41: the retention sweep runs for a workspace nobody ends sessions on, and is cancelled with the handle."""
+    """The retention sweep runs for a workspace nobody ends sessions on, and is cancelled with the handle."""
     import asyncio
     import functools
 

@@ -1,4 +1,4 @@
-"""A batch the workspace never answers must not hold the message writer, or the turn exit behind it (ticket 01a11b58).
+"""A batch the workspace never answers must not hold the message writer, or the turn exit behind it.
 
 ``WorkspaceMessageWriter._do_flush`` keeps the append of a batch in flight as its own task, awaits it behind a shield, and makes every
 later flush wait for it so the file stays in seq order. When the workspace's runtime connection drops, that append never returns: the

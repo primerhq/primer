@@ -1,4 +1,4 @@
-"""GR-10: the three agent re-park builders must carry the parked turn's own decisions.
+"""The three agent re-park builders must carry the parked turn's own decisions.
 
 ``repark_parked_round`` carried both; ``repark_resumed_yield_outcome`` (phase 2 of an
 approved yielding tool) and ``repark_continuation`` (a nested frame re-yielded) rebuild
@@ -39,7 +39,7 @@ def _phase2() -> YieldToWorker:
 
 
 def test_all_repark_builders_carry_the_parked_turn_fields():
-    """GR-10: every agent re-park keeps the parked turn's own decisions: the
+    """Every agent re-park keeps the parked turn's own decisions: the
     client toolset flag and the binding epoch (the final resume rebuilds the
     tool manager with them and the binding-epoch void check stays armed), and
     ``repark_continuation`` stamps its new leaf so the resume hook can compute

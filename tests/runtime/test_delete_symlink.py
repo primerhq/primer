@@ -83,7 +83,7 @@ def test_regular_files_and_empty_directories_still_delete_and_missing_still_rais
         _delete("ghost.txt", tmp_path)
 
 
-# ---- W55a: the runtime's atomic write gives a new file the umask mode too ---------------------------------------------------------------------
+# ---- The runtime's atomic write gives a new file the umask mode too ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("umask, expected", [(0o022, 0o644), (0o077, 0o600)])

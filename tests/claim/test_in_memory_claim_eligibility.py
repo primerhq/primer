@@ -1,4 +1,4 @@
-"""A released or armed lease is claimed on the in-memory engine only when its kind says the entity is due (ticket 01a16e79).
+"""A released or armed lease is claimed on the in-memory engine only when its kind says the entity is due.
 
 One probe per registered claim kind (``ClaimKind``: SESSION, TRIGGER, TOOL_CALL; graph runs ride SESSION, and the scheduler is
 not a claim kind), each on the real adapter over a real SQLite storage provider, the single-process deployment the in-memory engine
@@ -13,7 +13,7 @@ its entity. ``claim_due`` now asks the adapter's twin, ``is_eligible``.
 * The engine contract: eligibility is decided before ``max_count``, a missing entity is never claimed, a kind with no adapter or an
   adapter with no storage stays claimable, an unreadable entity is skipped without failing the claim (logged once per row and error
   type, counted every time) while a bug in an adapter propagates, a row written to while its entity was read is not claimed on that
-  read, and a lease's stamps are read from the clock when they are written (review of #928, round 2).
+  read, and a lease's stamps are read from the clock when they are written.
 """
 
 from __future__ import annotations
@@ -654,7 +654,7 @@ async def test_the_lease_stamps_are_read_from_the_clock_when_they_are_written():
 
 async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_through_the_real_claim_loop(sp, engine):
     """Probe p6 of the review, next to the ``run_one_turn_now`` pin above, with
-    the due-``parked_until`` seed (round 1): boot recovery arms the parked
+    the due-``parked_until`` seed: boot recovery arms the parked
     lease (the timer's auto-resume), and the pool's own claim loop
     (``start()``, a 0.1 s poll) polls it for a second and still runs no turn
     over the park - the armed lease is unclaimable while the row is parked
@@ -717,7 +717,7 @@ def _git_collection(cid: str, *, refresh: int | None = 30, next_fire_at: datetim
 
 
 async def test_collection_sync_a_due_sync_is_claimed_once_across_two_workers(sp, engine):
-    """The single-flight contract (spec 3.2): one worker runs each due sync; the other cannot claim it while held,
+    """The single-flight contract: one worker runs each due sync; the other cannot claim it while held,
     and the release requeues it to the next period (the adapter advances ``next_fire_at`` in the release)."""
     await sp.get_storage(Collection).create(
         _git_collection("g1", next_fire_at=_now() - timedelta(minutes=1)),
@@ -745,7 +745,7 @@ async def test_collection_sync_a_sync_that_is_not_due_is_not_claimed(sp, engine)
 
 
 async def test_collection_sync_a_manual_only_collection_is_never_claimed(sp, engine):
-    """``refresh_minutes`` null = manual only: no schedule, no lease (spec 3.1)."""
+    """``refresh_minutes`` null = manual only: no schedule, no lease."""
     await sp.get_storage(Collection).create(
         _git_collection("g1", refresh=None, next_fire_at=_now() - timedelta(minutes=1)),
     )

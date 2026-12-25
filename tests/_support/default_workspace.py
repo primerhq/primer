@@ -1,4 +1,4 @@
-"""The id of the default workspace, read from the server (pivot P2 Task 3).
+"""The id of the default workspace, read from the server.
 
 The journeys used to open the workspace ``primer`` by name. The default workspace is whichever one the server says it is: ``primer`` on an
 install that predates ``SystemState.default_workspace_id``, ``prime`` on a fresh one. ``GET /v1/workspaces`` marks it with a response-only

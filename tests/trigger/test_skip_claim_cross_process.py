@@ -183,7 +183,7 @@ async def test_an_expired_claim_is_taken_over_and_a_fresh_one_refuses(
 async def test_two_takers_of_one_expired_row_cannot_both_win(
     fake_storage_provider, monkeypatch,
 ):
-    """F1: two fires that read the SAME expired row (interleaved at the read)
+    """Two fires that read the SAME expired row (interleaved at the read)
     must not both take it over: the takeover is one guarded write on the exact
     stale value, so at most one taker's guard can match."""
     from primer.model.trigger_skip_claim import TriggerSkipClaim
@@ -229,7 +229,7 @@ async def test_two_takers_of_one_expired_row_cannot_both_win(
 async def test_a_stale_holder_releasing_cannot_delete_the_takers_claim(
     fake_storage_provider,
 ):
-    """F2: a holder whose dispatch outlived the TTL releases late: its release
+    """A holder whose dispatch outlived the TTL releases late: its release
     must not remove the claim a taker now holds (release is guarded on the
     holder's own generation)."""
     from primer.model.trigger_skip_claim import TriggerSkipClaim
@@ -306,7 +306,7 @@ async def test_two_processes_over_one_sqlite_file_cannot_both_hold_the_claim(tmp
 
 
 # ---------------------------------------------------------------------------
-# X2.1 round 2 (M2): the claim acquire ran OUTSIDE the per-subscription
+# X2.1 round 2: the claim acquire ran OUTSIDE the per-subscription
 # isolation, so a transient store error on the claim aborted the whole fire
 # (the remaining subscriptions never dispatched, and the trigger row never
 # got its last_fired_id marker). A claim error now fails only that

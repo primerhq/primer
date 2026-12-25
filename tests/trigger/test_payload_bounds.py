@@ -43,7 +43,7 @@ def test_template_errors_keep_their_message(template: str, message: str) -> None
     assert exc.value.message == message
 
 
-# --- W24: the bounds ---
+# --- The bounds ---
 
 
 @pytest.mark.parametrize("template", [

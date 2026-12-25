@@ -1,5 +1,5 @@
 """The system ``create_agent`` / ``update_agent`` tools and the builder's ``crud`` toolset refuse a NEW agent whose id is not a name or whose
-description is blank, as ``POST /v1/agents`` does (ticket 01a11c1c).
+description is blank, as ``POST /v1/agents`` does.
 
 ``tests/api/test_agent_id_and_description_rule.py`` covers the route and the reasoning. The BUILDER agent is the principal most likely to
 invent an id like ``Refund Triage``, so both tool surfaces that create agents run the same check and answer the same sentence with the

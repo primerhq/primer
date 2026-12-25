@@ -1,6 +1,6 @@
 """End-to-end FanOut tee: Begin -> FanOut(tee target_node_ids=[a, b, c]) -> each agent.
 Each named target runs once with no synthesized index — its NodeOutput lands at
-``nodes.a`` / ``nodes.b`` / ``nodes.c`` directly (Spec B §2.1)."""
+``nodes.a`` / ``nodes.b`` / ``nodes.c`` directly."""
 
 from __future__ import annotations
 

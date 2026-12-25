@@ -1,4 +1,4 @@
-"""GI-21: an approver named as typed ("Alice") matches the stored username, and a policy naming an unknown role is refused at save."""
+"""An approver named as typed ("Alice") matches the stored username, and a policy naming an unknown role is refused at save."""
 
 from __future__ import annotations
 

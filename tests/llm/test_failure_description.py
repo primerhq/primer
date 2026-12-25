@@ -1,4 +1,4 @@
-"""``describe_failure``: the message of a classified model-call failure (C-024, ticket 01a11d23-8e66).
+"""``describe_failure``: the message of a classified model-call failure.
 
 The adapters call ``describe_failure(classify_*_exception(exc), exc, provider)``. It keeps the classification (class, ``code``, ``status_code``,
 ``cause``) and rewrites the MESSAGE of the four shapes that used to lose the provider's words (server error, rate limit, authentication, network);

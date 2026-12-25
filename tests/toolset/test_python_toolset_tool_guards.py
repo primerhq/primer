@@ -6,7 +6,7 @@ admin-gated) write Toolset rows directly and bypassed every guard of the toolset
 * a reserved scope id (``external`` / ``workspace`` / ``workspace_ext``, claimed by internal toolsets) could be created (REST 409).
 
 The new refusals are TYPED errors (``conflict``, ``is_error`` True), like the other tools'. Registration failures and the unknown-id
-answer keep their existing untyped ``{"ok": false, ...}`` shape (the lead's ruling): the controls below pin that.
+answer keep their existing untyped ``{"ok": false, ...}`` shape: the controls below pin that.
 """
 
 from __future__ import annotations

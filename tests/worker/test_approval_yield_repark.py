@@ -14,7 +14,7 @@ A REJECT still short-circuits to a clean error tool_result (the tool
 never runs) - the existing fail-closed behaviour.
 
 The same two phases hold when the gate was raised by ``system__call_tool`` on
-the tool it was asked to run (pivot P1): the approved re-run runs that tool as
+the tool it was asked to run: the approved re-run runs that tool as
 the resumed run, and a tool that pauses (``ask_user``) re-parks the session
 under the ``call_tool`` call's id, so the answer lands on that call.
 
@@ -114,7 +114,7 @@ def _make_approval_parked_session(
     remaining_calls: list[dict] | None = None,
     remaining_scoped_call_ids: dict[str, str] | None = None,
 ) -> WorkspaceSession:
-    """A session parked (phase 1) on an approval gate guarding a yielding
+    """A session parked on an approval gate guarding a yielding
     tool. resume_metadata carries the original_call so the approved resume
     re-dispatches the real tool. ``yielded`` is the real park of a caller that
     made one (``system__call_tool``'s gate); omitted, a bare gate is built."""
@@ -212,7 +212,7 @@ async def test_approved_yielding_tool_reparks_then_resumes(monkeypatch):
     engine = _build_engine(session_storage)
     pool = _build_pool(storage_provider, engine)
 
-    # The real tool's own yield (phase 2): a timer event, NOT an approval.
+    # The real tool's own yield: a timer event, NOT an approval.
     real_event = Yielded(
         tool_name=real_tool_name,
         event_key=f"timer:{tool_call_id}",
@@ -251,7 +251,7 @@ async def test_approved_yielding_tool_reparks_then_resumes(monkeypatch):
 
     row = await session_storage.get(sid)
     assert row is not None
-    # Phase 2: re-parked on the tool's REAL event key, not ended/failed.
+    # Re-parked on the tool's REAL event key, not ended/failed.
     assert row.status != SessionStatus.ENDED
     assert row.parked_status == "parked"
     assert row.parked_event_key == f"timer:{tool_call_id}"
@@ -264,7 +264,7 @@ async def test_approved_yielding_tool_reparks_then_resumes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_repark_carries_scoped_tool_call_id_through_phase_2(monkeypatch):
-    """01a068ea-dc95: phase 2 re-dispatches the SAME tool call directly
+    """Phase 2 re-dispatches the SAME tool call directly
     (bypass_approval=True), outside the LLM-streaming pipeline that
     mints scoped ids at ToolCallStart - there is no new one to look up
     for the fresh yield, so repark_resumed_yield_outcome must carry the
@@ -331,7 +331,7 @@ async def test_repark_carries_scoped_tool_call_id_through_phase_2(monkeypatch):
     row = await session_storage.get(sid)
     assert row is not None
     assert row.parked_status == "parked"
-    # The re-parked (phase 2) blob still carries the ORIGINAL scoped id,
+    # The re-parked blob still carries the ORIGINAL scoped id,
     # not None and not something re-derived.
     assert row.parked_state["scoped_tool_call_id"] == scoped_id
 
@@ -451,7 +451,7 @@ async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_o
     registry._system_toolset_provider = system_toolset  # type: ignore[attr-defined]
     await storage_provider.get_storage(ToolApprovalPolicy).create(_required_policy("system", "ask_user"))
 
-    # Phase 1: the park the real call_tool handler writes for the gated inner tool.
+    # The park the real call_tool handler writes for the gated inner tool.
     ctx = ToolContext(tool_call_id=tool_call_id, session_id=sid, workspace_id=f"ws-{sid}", initiated_by=USER)
     with pytest.raises(YieldToWorker) as gate:
         await system_toolset.call(tool_name="call_tool", ctx=ctx, arguments=arguments)
@@ -479,7 +479,7 @@ async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_o
 
     await pool._run_engine_session(await _claim_session(engine, sid))
 
-    # Phase 2: the approved ask_user paused the turn. No error result was injected; the session waits for the answer under the call_tool call's id.
+    # The approved ask_user paused the turn. No error result was injected; the session waits for the answer under the call_tool call's id.
     assert fake_executor.injected == [], "the pause was swallowed into an error result instead of parking the session again"
     row = await session_storage.get(sid)
     assert row is not None and row.status != SessionStatus.ENDED

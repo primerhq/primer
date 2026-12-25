@@ -183,7 +183,7 @@ def test_failing_result_overflow_keeps_the_cli_text_as_bad_request():
     assert not is_context_overflow_error(other)
 
 
-# --- Fix round 1: whole-prompt token count + plan-limit text fallback ---
+# --- Whole-prompt token count + plan-limit text fallback ---
 
 def test_usage_sums_cached_prompt_tokens():
     # The API's input_tokens excludes cache reads and cache creation; the
@@ -214,7 +214,7 @@ def test_unrelated_failing_text_is_not_rate_limit():
     assert t.error_for_result({"type": "result", "is_error": True, "result": "Something exploded"}) is None
 
 
-# --- Fix round 2: the CLI's internal StructuredOutput tool (spec 6.7 v1.4) ---
+# --- The CLI's internal StructuredOutput tool (spec 6.7 v1.4) ---
 
 def test_structured_output_is_held_not_emitted_at_block_stop():
     # The fixture is the real-CLI shape: init lists tools ["StructuredOutput"],

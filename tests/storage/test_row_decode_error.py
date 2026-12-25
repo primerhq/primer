@@ -185,7 +185,7 @@ async def test_postgres_redaction_holds_when_the_pydantic_input_is_short_enough_
     ``str(exc)`` truncates the stored value (``s3cret-stored...0``), so a message that appended
     ``str(exc)`` would NOT show it (the #743 M9 survivor). A short row id AND a short stored value
     keep the input_value short enough that ``str(exc)`` shows the full value, so appending
-    ``str(exc)`` leaks it: pin the redaction where the leak is visible (ticket 01a12fa9, #743 M9).
+    ``str(exc)`` leaks it: pin the redaction where the leak is visible.
     """
     short = "k9"
     s = postgres_storage_provider.get_storage(_Drift)

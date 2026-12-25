@@ -1,4 +1,4 @@
-"""GI-20: a new toolset's id must fit a provider tool name (`<id>__<tool>` within 64 of [a-zA-Z0-9_-]); the REST door and the system tool agree."""
+"""A new toolset's id must fit a provider tool name (`<id>__<tool>` within 64 of [a-zA-Z0-9_-]); the REST door and the system tool agree."""
 
 from __future__ import annotations
 

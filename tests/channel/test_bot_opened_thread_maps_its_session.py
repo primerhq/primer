@@ -1,4 +1,4 @@
-"""W35: a thread the bot opens for a session is mapped to it, so a reply there steers that session.
+"""A thread the bot opens for a session is mapped to it, so a reply there steers that session.
 
 Only ask_user used to write the thread-to-session row; a reply in the thread of an inform or approval post
 started a second session in the same thread. A shared anchor (a thread the session did not open) gets no row.

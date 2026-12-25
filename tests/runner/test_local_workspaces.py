@@ -1,4 +1,4 @@
-"""Local workspaces on a machine, with real runtime processes (spec 5.7).
+"""Local workspaces on a machine, with real runtime processes.
 
 Every rule that closes something has its control: the same read or connection works for whoever may make it.
 """

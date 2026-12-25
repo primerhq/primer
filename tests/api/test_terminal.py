@@ -104,7 +104,7 @@ def _login_non_admin(sclient: SyncTestClient, username: str, password: str) -> N
 
 
 def _own_workspace(sp, owner_id: str) -> None:
-    """Seed the ws-1 row the terminal endpoint connects to, owned by ``owner_id`` (P2 Task 2).
+    """Seed the ws-1 row the terminal endpoint connects to, owned by ``owner_id``.
 
     The access gate reads the row off the storage provider; the
     ``terminal_user_access`` flag the tests pin stays on the registry stub.

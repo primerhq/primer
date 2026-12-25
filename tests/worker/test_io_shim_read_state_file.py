@@ -1,5 +1,5 @@
 """_WorkspaceIOShim.read_state_file feeds the turn-log writer's seq bootstrap
-(01a08bfb item 4). It may return ``b""`` only when there is genuinely nothing
+. It may return ``b""`` only when there is genuinely nothing
 to read; every other failure must raise so the writer does not mistake an
 unread log for a brand-new one and restart numbering over existing lines."""
 

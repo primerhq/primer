@@ -1,4 +1,4 @@
-"""A failed release must not need the workspace it failed BECAUSE OF (ticket 01a1072f).
+"""A failed release must not need the workspace it failed BECAUSE OF.
 
 ``on_release`` writes the failure's error record into the session's workspace. When the deployment refuses that
 workspace, resolving it raises again, inside the release transaction: the release itself failed and the lease did not

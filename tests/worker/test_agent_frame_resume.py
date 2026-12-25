@@ -46,7 +46,7 @@ async def test_agent_frame_resume_reyields_reparks():
 
 @pytest.mark.asyncio
 async def test_agent_frame_resume_turn_stream_failure_completes_as_error():
-    """01a070d6: a subagent CONTINUATION whose LLM connection failed must
+    """A subagent CONTINUATION whose LLM connection failed must
     not resolve this frame as a SUCCESSFUL empty-text tool result - the
     parent turn needs to see the failure, not silently believe the
     subagent finished with nothing to say."""

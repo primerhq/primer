@@ -96,7 +96,7 @@ class _FakeWorkspaceForSessions:
         self.message_lines: dict[str, bytes] = {}
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
-        """01a04dde-b331: start_workspace_session now also writes the
+        """start_workspace_session now also writes the
         modern USER_INPUT SessionMessageRecord via WorkspaceMessageWriter
         right after start_session's legacy write, so this fake must
         satisfy the WorkspaceIO surface too."""
@@ -1352,7 +1352,7 @@ async def test_top_level_list_sessions_filtered_by_status(
 async def test_top_level_list_sessions_filtered_by_session_state(
     sessions_client, seeded_workspace, seeded_agent, app,
 ):
-    """C-036 (01a11d04): "running now" is ``session_state=running``, the derived
+    """C-036: "running now" is ``session_state=running``, the derived
     truth, because ``status=running`` also holds a session parked on a yielding
     tool and one queued for a worker. ``status`` keeps its meaning."""
     from primer.model.workspace_session import (
@@ -2042,14 +2042,14 @@ async def test_rename_session_not_found(sessions_client, seeded_workspace):
 
 
 # ===========================================================================
-# GET /v1/sessions/recent (01a06431 c-1) - cross-workspace recents feed
+# GET /v1/sessions/recent - cross-workspace recents feed
 # ===========================================================================
 
 
 async def test_recent_sessions_excludes_orphaned_workspaces(
     app, sessions_client, seeded_workspace, seeded_agent,
 ):
-    """01a06431 c-1: a session whose workspace was destroyed (or never
+    """A session whose workspace was destroyed (or never
     registered) is a real, permanent tombstone row (ended_reason
     "workspace_lost"/"failed") - correct for the generic /sessions/find
     finder, wrong for the palette/rail "recent sessions" feed, which

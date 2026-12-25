@@ -597,7 +597,7 @@ async def test_discord_factory_without_connection_skips_handlers(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# a refused approval is reported to the clicker, and nothing claims it was approved (ticket 01a11b6c)
+# a refused approval is reported to the clicker, and nothing claims it was approved
 # --------------------------------------------------------------------------- #
 NOTICE = "routed to specific approvers"
 

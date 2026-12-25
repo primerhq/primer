@@ -58,7 +58,7 @@ def test_exists_for_present_value() -> None:
 
 
 def test_exists_returns_false_for_null_value() -> None:
-    """Spec §3.1: exists requires a non-None, non-missing value."""
+    """Exists requires a non-None, non-missing value."""
     assert _ev("maybe_null", "exists") is False
 
 
@@ -77,7 +77,7 @@ def test_missing_path_is_always_false(op) -> None:
 
 
 def test_non_numeric_against_numeric_operator_returns_false() -> None:
-    """Spec §3.2: non-numeric on either side makes gt/gte/lt/lte False
+    """Non-numeric on either side makes gt/gte/lt/lte False
     (NOT an error)."""
     assert _ev("tag", "gt", 5) is False
 

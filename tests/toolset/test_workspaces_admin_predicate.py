@@ -38,7 +38,7 @@ STATE_FILE = ".state/sessions/s-1/session.json"
 async def world(tmp_path: Path):
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "t.sqlite"))
     await sp.initialize()
-    # The workspace row the tools name (access-control P2 T6): public, so a user and the initiator-less person
+    # The workspace row the tools name: public, so a user and the initiator-less person
     # hold read on it and the reserved-path admin check under test is the question that answers.
     await sp.get_storage(Workspace).create(Workspace(
         id=WS_ID, template_id="tpl", provider_id="local-1", created_at=datetime.now(UTC),
@@ -81,7 +81,7 @@ def _no_initiator_ctx() -> ToolContext:
 
 
 def _in_the_workspace(ctx: ToolContext | None) -> ToolContext | None:
-    """The run reads the workspace its session is in: a session reaches only its own workspace (ticket 01a16ad1)."""
+    """The run reads the workspace its session is in: a session reaches only its own workspace."""
     return None if ctx is None else dataclasses.replace(ctx, workspace_id=WS_ID)
 
 
@@ -97,7 +97,7 @@ async def _hold_an_admin_only_template(toolset) -> None:
     assert not (await _call(toolset, "create_workspace_template", ctx=_ctx("admin"), entity=_PRIVILEGED["files.secret"]))[0]
 
 
-# ---- A-22: an admin over MCP may read the runtime's own trees ------------------------------------------------------------------------------
+# ---- An admin over MCP may read the runtime's own trees ------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -124,7 +124,7 @@ async def test_an_mcp_admin_lists_the_reserved_state_tree(world) -> None:
     [("user", "forbidden"), ("restricted", "not-found")],
 )
 async def test_a_non_admin_mcp_caller_is_refused_the_reserved_state_tree(world, role, expected) -> None:
-    """A full user holds read on the public workspace (access-control P2 T6), so the reserved-path admin check is the
+    """A full user holds read on the public workspace, so the reserved-path admin check is the
     question that answers (forbidden). A ``restricted`` person holds no level on anything, so the access gate answers
     not-found before the reserved check is ever asked."""
     _, toolset = world
@@ -156,7 +156,7 @@ async def test_an_admin_run_still_reads_the_reserved_state_tree(world) -> None:
 
 @pytest.mark.asyncio
 async def test_a_trigger_run_of_a_user_is_refused_the_reserved_state_tree(world) -> None:
-    """A-20: a ``trigger``-typed actor is ranked by its role like any other (it used to be waved through), so a role=user trigger run is not an admin."""
+    """A ``trigger``-typed actor is ranked by its role like any other (it used to be waved through), so a role=user trigger run is not an admin."""
     _, toolset = world
 
     is_error, answer = await _read_state(toolset, ctx=_ctx("user", kind="trigger"))
@@ -164,7 +164,7 @@ async def test_a_trigger_run_of_a_user_is_refused_the_reserved_state_tree(world)
     assert is_error and answer["type"] == "forbidden", answer
 
 
-# ---- #473: an admin over MCP updates and deletes a template that holds admin-only settings ---------------------------------------------------
+# ---- An admin over MCP updates and deletes a template that holds admin-only settings ---------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -229,7 +229,7 @@ async def test_a_tool_context_with_no_initiator_does_not_inherit_the_mcp_request
         )
         delete_error, delete_answer = await _call(toolset, "delete_workspace_template", ctx=_no_initiator_ctx(), id="tpl-s")
 
-    # Spec 9: a row the caller holds no level on answers exactly like a missing one, so the no-initiator caller is refused here.
+    # A row the caller holds no level on answers exactly like a missing one, so the no-initiator caller is refused here.
     assert update_error and update_answer["type"] == "not-found", update_answer
     assert delete_error and delete_answer["type"] == "not-found", delete_answer
     assert await sp.get_storage(WorkspaceTemplate).get("tpl-s") is not None

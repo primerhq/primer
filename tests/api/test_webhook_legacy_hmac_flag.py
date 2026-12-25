@@ -124,7 +124,7 @@ async def test_an_update_that_sets_the_flag_explicitly_flips_it_either_way(fake_
 
 
 async def test_a_rest_put_omitting_the_flag_keeps_the_stored_value(client, fake_storage_provider):
-    """Round 1 M6: the UI's set-secret dialog PUTs the full config as read,
+    """The UI's set-secret dialog PUTs the full config as read,
     omitting legacy_body_hmac. The stored value must survive both ways."""
     # A fresh trigger stores False; the UI body must keep it False.
     r = await client.post("/v1/triggers", json={

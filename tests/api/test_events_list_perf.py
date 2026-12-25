@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: the events route never starves a page behind filtered rows, and ``max_id`` costs a query only for admins.
+"""PERF-T10 perf: the events route never starves a page behind filtered rows, and ``max_id`` costs a query only for admins.
 
 The answer per caller (same items, same ``max_id``) is pinned by the characterization halves of this file, and they stay green
 through the change wherever the first ``limit`` rows all survive the Python-side filter. The starvation regression (a page whose

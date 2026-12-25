@@ -76,7 +76,7 @@ def test_the_schema_is_self_contained() -> None:
 def test_optional_and_list_types_survive() -> None:
     doc = "Do a thing.\n\nUse when you must.\n\nArgs:\n    a: The a.\n"
     s = _schema("def f(a: list[str] | None = None) -> str: ...", doc)
-    assert s["properties"]["a"]["type"] == ["array", "null"]     # GX-10: JSON Schema has no ``nullable``; null is a type
+    assert s["properties"]["a"]["type"] == ["array", "null"]     # JSON Schema has no ``nullable``; null is a type
     assert s["properties"]["a"]["items"]["type"] == "string"
     assert "nullable" not in s["properties"]["a"]
 

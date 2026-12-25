@@ -1,4 +1,4 @@
-"""GET /v1/audio/models and /v1/audio/voices passthroughs (S4 P1 Task 14)."""
+"""GET /v1/audio/models and /v1/audio/voices passthroughs."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""MCP ``create_workspace_session`` attribution — Layer 3 Task 2 (§6.6, §8.1).
+"""MCP ``create_workspace_session`` attribution — Layer 3 Task 2.
 
 The ``create_workspace_session`` tool is a ctx-taking handler:
 ``InternalToolsetProvider`` injects the enclosing ``ToolContext`` when the
@@ -123,7 +123,7 @@ def _provider() -> WorkspaceProvider:
 @pytest.fixture(autouse=True)
 def _actor():
     """No calling session in this file: the calls act as u-1's MCP token user, whom ``create_workspace`` stamps owner
-    of ``ws-stub`` (access-control P2 T6)."""
+    of ``ws-stub``."""
     token = current_actor.set(Principal(type="user", id="tok-u1", display="u1", role="user", source="local", user_id="u-1"))
     try:
         yield
@@ -150,7 +150,7 @@ def session_toolset(sp, workspace_registry):
 @pytest.fixture
 async def seeded(session_toolset, sp):
     """Seed provider + template + workspace + agent; return the workspace id."""
-    # Straight to storage, public: a provider created through the tool is private (access-control P4 Task 5), and the template below is
+    # Straight to storage, public: a provider created through the tool is private, and the template below is
     # saved by a plain user who must be able to use it.
     await sp.get_storage(WorkspaceProvider).create(_provider())
     await session_toolset.call(

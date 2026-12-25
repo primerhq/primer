@@ -1,4 +1,4 @@
-"""W39: the attribution header of a Telegram HTML post is escaped; a plain-text inform keeps it as is."""
+"""The attribution header of a Telegram HTML post is escaped; a plain-text inform keeps it as is."""
 
 from __future__ import annotations
 

@@ -544,7 +544,7 @@ async def test_invoke_meta_tool_refuses_an_overdeep_instance(
         )
 
 
-# --- Fix round 1: the size bound is the app's request-body cap --------------
+# --- The size bound is the app's request-body cap --------------
 #
 # The body-cap middleware admits MCP posts up to the app's
 # ``limits.max_body_bytes`` (32 MiB by default), so ``call_tool`` must not

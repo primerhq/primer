@@ -108,7 +108,7 @@ async def test_unmapped_session_still_relays_on_clean_completion():
 
 
 async def test_quiet_binding_still_suppresses_a_mapped_session():
-    """S6 section 4: a non-interactive channel trigger ingests silently."""
+    """A non-interactive channel trigger ingests silently."""
     dispatcher = await _run(
         {SESSION_REPLY_BINDING_KEY: {**_BINDING, "quiet": True}}, "stop",
     )
@@ -168,7 +168,7 @@ async def test_a_stopped_turn_does_not_leak_its_partial_text_into_the_next_turns
     stopped = await asyncio.wait_for(first, 3.0)
     assert dispatcher.texts == [], "a stopped turn relays nothing"
     # The worker's release between the two turns (it bumps turn_no). Without it the next claim would be the
-    # re-claim of a completed turn whose release never committed, which takes the no-op path (01a10b05).
+    # re-claim of a completed turn whose release never committed, which takes the no-op path.
     from primer.claim.adapters.sessions import SessionClaimAdapter
 
     await SessionClaimAdapter(session_storage=sessions).on_release(None, "s1", outcome=stopped)

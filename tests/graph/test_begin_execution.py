@@ -1,4 +1,4 @@
-"""Begin execution integration tests (spec §2.1 / §7.3).
+"""Begin execution integration tests.
 
 Drives a Begin -> Agent -> End graph through the full
 :class:`WorkspaceGraphExecutor` for each accepted input shape (string,

@@ -36,7 +36,7 @@ async def test_ask_user_errors_when_no_id():
 
 @pytest.mark.asyncio
 async def test_ask_user_stamps_a_fresh_gate_id_per_yield_even_for_a_repeated_tool_call_id():
-    """A provider repeats "tc1" across rounds; the gate id is what tells one ask_user from the next (C-033)."""
+    """A provider repeats "tc1" across rounds; the gate id is what tells one ask_user from the next."""
     import re
 
     from primer.toolset.system import _ask_user_handler

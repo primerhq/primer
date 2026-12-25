@@ -5,7 +5,7 @@
 * W56c: a Discord reject modal was decided twice (its ``on_submit`` and the ``on_interaction`` fallback).
 * W56d: a Slack reject in a thread lost the tool and args blocks (``conversations.history`` has no thread replies).
 * W56e: a Slack ``thread_broadcast`` reply was dropped by the subtype filter.
-* W56f (D13): a Slack DM is ``surface="dm"``, so the DM continues one session, as on Discord and Telegram.
+* W56f: a Slack DM is ``surface="dm"``, so the DM continues one session, as on Discord and Telegram.
 
 The handlers are driven through the platform test fakes; no live Slack, Discord or Telegram.
 """
@@ -166,7 +166,7 @@ async def test_slack_bot_messages_and_edits_are_still_filtered(monkeypatch):
     route.assert_not_awaited()
 
 
-# ---- W36: an uncorrelated Telegram quote-reply is an ordinary message ------------------------------------------------
+# ---- An uncorrelated Telegram quote-reply is an ordinary message ------------------------------------------------
 
 
 async def test_W36_an_uncorrelated_telegram_quote_reply_is_routed(monkeypatch):
@@ -185,7 +185,7 @@ async def test_W36_an_uncorrelated_telegram_quote_reply_is_routed(monkeypatch):
     assert route.await_args.args[2] is msg
 
 
-# ---- W56a: UTF-16 entity offsets; caption entities --------------------------------------------------------------------
+# ---- UTF-16 entity offsets; caption entities --------------------------------------------------------------------
 
 
 def test_W56a_telegram_mention_offsets_are_utf16():
@@ -206,7 +206,7 @@ async def test_W56a_a_caption_mention_of_the_bot_counts():
     assert router.events[0].text == "\U0001F44B @MyBot look" and router.events[0].mentions_bot is True
 
 
-# ---- W56c: the Discord reject modal is decided once -------------------------------------------------------------------
+# ---- The Discord reject modal is decided once -------------------------------------------------------------------
 
 
 async def test_W56c_a_discord_reject_modal_submit_is_decided_once(monkeypatch):
@@ -230,7 +230,7 @@ async def test_W56c_a_discord_reject_modal_submit_is_decided_once(monkeypatch):
     click.message.edit.assert_awaited_once()
 
 
-# ---- W56d: a Slack reject in a thread keeps the tool and args blocks ---------------------------------------------------
+# ---- A Slack reject in a thread keeps the tool and args blocks ---------------------------------------------------
 
 
 async def test_W56d_a_rejected_slack_thread_reply_keeps_its_tool_and_args_blocks(monkeypatch):
@@ -252,7 +252,7 @@ async def test_W56d_a_rejected_slack_thread_reply_keeps_its_tool_and_args_blocks
     assert blocks[:2] == _APPROVAL_BLOCKS[:2] and blocks[2]["type"] == "context"
 
 
-# ---- W56e: a Slack thread_broadcast reply is routed -------------------------------------------------------------------
+# ---- A Slack thread_broadcast reply is routed -------------------------------------------------------------------
 
 
 async def test_W56e_a_slack_thread_broadcast_reply_is_routed(monkeypatch):
@@ -271,7 +271,7 @@ async def test_W56e_a_slack_thread_broadcast_reply_is_routed(monkeypatch):
     route.assert_awaited_once()
 
 
-# ---- W56f (D13): a Slack DM continues one session ---------------------------------------------------------------------
+# ---- A Slack DM continues one session ---------------------------------------------------------------------
 
 
 async def test_W56f_a_slack_dm_is_surface_dm_and_keys_on_the_sender():

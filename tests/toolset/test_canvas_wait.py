@@ -46,7 +46,7 @@ PROGRAM = (
 async def world() -> World:
     w = make_world()
     # The dispatcher re-checks the park's turn person on the event's workspace at
-    # delivery (access-control Phase 2, Task 7); this suite's session is an
+    # delivery; this suite's session is an
     # admin's, which the re-check never blocks.
     admin = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
     await seed_account_of(w.sp, admin)  # a deleted or disabled person's park takes no wake
@@ -124,7 +124,7 @@ async def test_a_wait_for_a_kind_that_does_not_wake_takes_it(provider, ctx, worl
 
 
 async def test_a_wait_returns_every_unseen_matching_event_and_marks_only_those(provider, ctx, world):
-    """G8-07: the cancel click between the two ok clicks is not what the wait returned, so it stays unread (it used to be swept up by
+    """The cancel click between the two ok clicks is not what the wait returned, so it stays unread (it used to be swept up by
     the high-water mark)."""
     await _event(world, "ok", "click")
     await _event(world, "cancel", "click")
@@ -304,7 +304,7 @@ async def test_a_refused_wait_reads_nothing(provider, ctx, world):
     assert [e["id"] for e in body["events"]] == ["e1"], "the same click ends a wait that names the right id"
 
 
-# ---- a wait that could never end is refused (audit G8-09) --------------------------------------------------------------------------
+# ---- a wait that could never end is refused --------------------------------------------------------------------------
 
 NEVER = "this wait could never end: "
 
@@ -400,7 +400,7 @@ async def test_the_kinds_are_the_kinds_a_canvas_sends(provider):
 
 
 async def test_more_than_8_kinds_are_refused_and_store_nothing(provider, ctx, world):
-    """G8-10: each kind is an alternation of the stored filter, which the shared dispatcher runs for every canvas event of the session."""
+    """Each kind is an alternation of the stored filter, which the shared dispatcher runs for every canvas event of the session."""
     result = await provider.call(tool_name="canvas_wait", arguments={"kinds": ["click"] * 9}, ctx=ctx)
     assert result.is_error and json.loads(result.output)["type"] == "validation-error"
     assert await _subscriptions(world) == []

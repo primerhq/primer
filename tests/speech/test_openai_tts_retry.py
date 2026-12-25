@@ -1,4 +1,4 @@
-"""Retry only when nothing was yielded (S4 P1 Task 8). asr-tts.md section 5."""
+"""Retry only when nothing was yielded. asr-tts.md section 5."""
 
 from __future__ import annotations
 

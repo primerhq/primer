@@ -94,7 +94,7 @@ class TestSessionDetail:
         assert SessionDetail(**_row().model_dump()).pending_messages == []
 
     def test_defaults_usage_and_context_length_to_none(self):
-        """01a052a5 item 2: both derived server-side per request (see
+        """Both derived server-side per request (see
         get_session_by_id), never stored on the row - a bare construction
         with no override carries no opinion either way."""
         detail = SessionDetail(**_row().model_dump())

@@ -1,4 +1,4 @@
-"""A PUT cannot move a channel onto another channel's (provider_id, external_id) pair (ticket 01a11598-e1d7-7060-8fe9-d483dec4cf09).
+"""A PUT cannot move a channel onto another channel's (provider_id, external_id) pair.
 
 Create refused a second channel on a pair (409) from the start, but the update paths never looked at the pair: a PUT moved a channel onto
 another channel's pair and answered 200, leaving two rows on one pair. Inbound events are dispatched by ``external_id`` through a plain

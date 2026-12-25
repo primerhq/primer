@@ -3,8 +3,8 @@
 ``_stream_agent_node`` and ``_resume_agent_node`` called ``run_agent_turn`` without ``capped_out``, so the loop's cap
 trip (every call of the capped round answered ``not executed: tool-turn cap reached`` and the turn returned) looked like
 an ordinary finish: the node ended COMPLETED with whatever text the last round had, the graph carried on with a
-half-done result, and its End node rendered it. The same class as a tool that failed (#423) or a child graph that
-failed (#414): a node that did not finish is not a success.
+half-done result, and its End node rendered it. The same class as a tool that failed or a child graph that
+failed: a node that did not finish is not a success.
 
 The node now fails with ``ended_detail="tool_turn_cap"`` (a ``_GraphErrorEvent`` with that code, the run ends
 ``failed``), on the live path and on the resume path. Its turn's history is still persisted (every call answered), so the

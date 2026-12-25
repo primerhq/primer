@@ -54,7 +54,7 @@ async def test_the_old_body_was_refused(client) -> None:
 
 
 async def test_a_served_web_row_puts_back_unchanged(client, fake_storage_provider) -> None:
-    """The edit path end to end (the #762 review): a served web search row
+    """The edit path end to end: a served web search row
     (its key masked, ``provider_type`` and ``config.type`` set) goes back
     unchanged on a PUT: 200, the row as it was served, and the stored key
     is still the real one (the server restored the secret it served

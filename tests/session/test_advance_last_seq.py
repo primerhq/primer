@@ -2,7 +2,7 @@
 
 ``dispatch._persist_last_seq`` and ``_ResumeDrainTap.finish`` re-read the row and only advanced ``last_seq``, but wrote it back with
 ``update(fresh.model_copy(...))``: a whole-document write from a snapshot. A writer that moved the row between the read and the write (a steer
-that took a higher seq, a park) had its fields erased, ``last_seq`` included: the "advance-only" row went DOWN. The standard (#397) is a
+that took a higher seq, a park) had its fields erased, ``last_seq`` included: the "advance-only" row went DOWN. The standard is a
 ``patch_if`` of the one field, fenced on the value the caller read; a rejected fence re-reads and decides again.
 
 The race is injected the way it happens: another writer advances the row right after the code under test has read it.

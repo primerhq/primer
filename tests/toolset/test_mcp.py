@@ -836,7 +836,7 @@ class TestSessionRequestErrors:
 
 
 class TestBrokenStdioHandshake:
-    """Regression (2026-08-23): a stdio command that is not an MCP server.
+    """Regression: a stdio command that is not an MCP server.
 
     ``echo`` launches fine, prints nothing JSONRPC, and exits; the mcp
     client's own task group then CANCELS ``initialize()``, so the failure

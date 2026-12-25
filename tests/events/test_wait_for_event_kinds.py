@@ -65,7 +65,7 @@ async def test_an_admin_may_wait_on_any_kind(sp, who, glob):  # noqa: F811
     assert [s.filter.event_types for s in await _subscriptions(sp)] == [[glob]]
 
 
-# A canvas wait from a non-admin must also name the workspace or the session it is for (audit G8-08): this matcher does.
+# A canvas wait from a non-admin must also name the workspace or the session it is for: this matcher does.
 SESSION_SCOPE = [{"path": "session_id", "op": "eq", "value": "sess-1"}]
 
 
@@ -80,7 +80,7 @@ async def test_a_non_admin_may_wait_on_the_kinds_the_feed_shows_it(sp, glob):  #
     assert [s.filter.event_types for s in await _subscriptions(sp)] == [[glob]]
 
 
-# ---- canvas events: a non-admin names the workspace or the session (audit G8-08) ---------------------------------------------------
+# ---- canvas events: a non-admin names the workspace or the session ---------------------------------------------------
 
 CANVAS_GLOBS = ["canvas.event", "canvas.updated", "canvas.*", "canvas.e?ent"]
 
@@ -266,7 +266,7 @@ async def test_even_an_admin_may_not_store_an_expr_that_references_the_opa_packa
 
 @pytest.mark.parametrize("who", [ADMIN, PrincipalRef.system()], ids=["admin", "system"])
 async def test_even_an_admin_regex_is_capped_and_checked_in_the_matching_dialect(sp, who):  # noqa: F811
-    """G6-11: the field regex is compiled by the engine that matches it, and capped at 1000 characters."""
+    """The field regex is compiled by the engine that matches it, and capped at 1000 characters."""
     too_long = [{"path": "payload.path", "op": "regex", "value": "g" * 1001}]
     result = await make_wait_for_event_handler(sp)(
         {"event_types": ["collection.document_pushed"], "fields": too_long}, ctx=_ctx(who),

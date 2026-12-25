@@ -1,4 +1,4 @@
-"""Read-only guard for git-backed collections (spec 3.2) and ``pending_changes`` on the writable ones.
+"""Read-only guard for git-backed collections and ``pending_changes`` on the writable ones.
 
 A read-only git collection (``source.writable`` false) refuses every document write with 403 ``forbidden`` and the
 spec message, while reads stay open. A writable one accepts the writes and marks ``source.state.pending_changes``.
@@ -161,7 +161,7 @@ async def test_writable_git_collection_writes_mark_pending_changes(env):
 
 
 async def test_writable_git_collection_source_settings_stay_editable(env):
-    """Spec 3.1: the schedule and the write settings are the client's to edit; only the documents are guarded."""
+    """The schedule and the write settings are the client's to edit; only the documents are guarded."""
     await _seed(env, writable=True, push_mode="direct")
 
     src = _source(writable=True, push_mode="direct", refresh_minutes=60)

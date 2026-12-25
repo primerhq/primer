@@ -1,4 +1,4 @@
-"""S7 section 6: fold one turn's records into a tree."""
+"""Fold one turn's records into a tree."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def test_errored_tool_result_marks_the_call():
 
 
 def test_tool_call_with_no_arguments_key_defaults_to_empty_dict():
-    """01a052a5 item 3: the trace panel's expand toggle always has a dict
+    """The trace panel's expand toggle always has a dict
     to JSON.stringify, never undefined - a call record predating this
     field (or one for a no-arg tool) must not break that."""
     lines = [
@@ -150,7 +150,7 @@ def _node_rec(seq, kind, ts, node_id, **payload):
 
 
 def test_fanout_siblings_sharing_a_raw_tool_call_id_do_not_overwrite_each_other():
-    """01a0518f: THE regression this task exists for, reproduced at the
+    """THE regression this task exists for, reproduced at the
     timeline level. Two concurrent fan-out sibling nodes can legitimately
     mint the identical raw provider tool_call_id ("call_0" restarts every
     llm.stream() call - persistence.py's own module comment). Before the

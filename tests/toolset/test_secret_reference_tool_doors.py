@@ -62,7 +62,7 @@ def _refused(result: object) -> dict:
     return body
 
 
-# ---- the trigger tool doors (finding 1) ------------------------------------
+# ---- the trigger tool doors ------------------------------------
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_the_trigger_create_tool_lets_an_admin_reference_any_secret() -> N
     assert row.config.hmac_secret.get_secret_value() == BOB_REF
 
 
-# ---- the trigger tool doors stamp the referrer (review T2, finding 1) ----------
+# ---- the trigger tool doors stamp the referrer ----------
 
 
 @pytest.mark.asyncio
@@ -198,7 +198,7 @@ async def test_a_trigger_update_that_changes_the_reference_records_the_new_write
     assert row.secret_referrer == "user-1"
 
 
-# ---- the create_workspace tool door (finding 2) -----------------------------
+# ---- the create_workspace tool door -----------------------------
 
 
 @pytest.mark.asyncio
@@ -230,7 +230,7 @@ async def test_the_create_workspace_tool_lets_an_admin_reference_any_secret() ->
     await _seed_secret(sp)
     toolset = _workspace_toolset(sp, workspace_registry)
 
-    # The caller's run is in the default workspace: a session outside it may not create a workspace (review of #870, F4).
+    # The caller's run is in the default workspace: a session outside it may not create a workspace.
     await sp.set_default_workspace_id(ADMIN_CALLER.workspace_id)
     await toolset.call(
         tool_name="create_workspace_provider",

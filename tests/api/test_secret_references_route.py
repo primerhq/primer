@@ -1,8 +1,8 @@
-"""The per-secret "rows that reference it" read (spec 5.6).
+"""The per-secret "rows that reference it" read.
 
 ``GET /v1/secrets/{id}/references`` answers the section-2 rows whose credential field names the
 secret, scoped to the rows the caller may see. A secret the caller may not see answers a 404 exactly
-like a missing one (spec 9) - never a 403 that would name it. The scan itself (whole-value, mixed and
+like a missing one - never a 403 that would name it. The scan itself (whole-value, mixed and
 dict-field references, per-person scoping) is unit-tested in tests/secret/test_usage.py.
 """
 

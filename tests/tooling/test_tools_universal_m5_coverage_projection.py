@@ -69,7 +69,7 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
 
     Decision 3 keeps ``mount_auth``/``rbac_class`` out of the production
     projection; the projection is compared against the manifest, so the
-    manifest's own classification must stay exactly as reviewed (section 1).
+    manifest's own classification must stay exactly as reviewed.
     """
     rows = manifest["rows"]
     parked, = (row for row in rows if row["declared_generated_tool_id"] == "sessions__set_parked_session_priority")

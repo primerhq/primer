@@ -1,4 +1,4 @@
-"""Tests for primer.claim.tool_call_lookup (Phase 3 stage 7a, 01a0518b).
+"""Tests for primer.claim.tool_call_lookup.
 
 Pins the "fail loudly on mismatch, no silent scan-fallback" ruling: a
 task's record_seq pointer must resolve to a TOOL_CALL record whose own
@@ -117,7 +117,7 @@ async def test_raises_on_id_mismatch_no_silent_fallback() -> None:
 
 @pytest.mark.asyncio
 async def test_a_session_qualified_task_matches_the_transcript_record_by_its_scoped_id() -> None:
-    """S1b: the row id is ``<session_id>/<scoped id>`` while the transcript's TOOL_CALL record carries the scoped id. Two
+    """The row id is ``<session_id>/<scoped id>`` while the transcript's TOOL_CALL record carries the scoped id. Two
     sessions have a record with the SAME scoped id at the same seq; each task reads its own session's log and matches."""
     io = _FakeWorkspaceIO()
     for sid, tool in (("sess-1", "tool_one"), ("sess-2", "tool_two")):

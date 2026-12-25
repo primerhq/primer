@@ -1,4 +1,4 @@
-"""WorkspaceAgentExecutor puts the workspace's agents.md in the agent's system prompt (pivot P2, Task 8).
+"""WorkspaceAgentExecutor puts the workspace's agents.md in the agent's system prompt.
 
 The part comes after the workspace fragment, reaches the model literally, and is re-read every turn (the worker
 builds one executor per turn and loads the file for each; ``tests/worker/test_executor_builders_instructions.py``
@@ -89,7 +89,7 @@ async def test_the_registry_agent_is_not_changed(tmp_path: Path) -> None:
 
 
 async def test_an_agent_that_opted_out_gets_the_fragment_and_not_the_file(tmp_path: Path) -> None:
-    """``use_workspace_instructions`` off (pivot P2, Task 16): the workspace fragment stays, the agents.md part does not, and the
+    """``use_workspace_instructions`` off: the workspace fragment stays, the agents.md part does not, and the
     flag itself is carried over like every other field."""
     backend, _ws, session = await _build_session(tmp_path)
     try:

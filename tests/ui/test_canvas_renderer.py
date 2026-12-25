@@ -2,7 +2,7 @@
 
 Every assertion runs ``ui/canvas/renderer.js`` itself in MiniRacer (``var window = globalThis;`` then the file): the media policy, the
 inline markup, links, the theme, Select options, the console's messages and the Html frames' messages, and the small machines behind the
-click gate (audit G8-05), the outgoing bucket and the setValue throttle. The DOM side (``CV.boot``) is
+click gate, the outgoing bucket and the setValue throttle. The DOM side (``CV.boot``) is
 ``tests/ui/test_canvas_renderer_dom.py``.
 """
 
@@ -124,7 +124,7 @@ def test_a_source_the_renderer_cannot_load_is_missing(ctx, src):
 
 
 def test_media_is_keyed_on_the_file_path_not_the_url(ctx):
-    """The lead's ruling after S6: the key of a file is ``file:<path>`` (URLs are re-minted every window)."""
+    """The key of a file is ``file:<path>`` (URLs are re-minted every window)."""
     assert call(ctx, "mediaKey", "file:a/b.mp3") == "file:a/b.mp3"
     assert call(ctx, "mediaKey", "FILE:a/b.mp3") == "file:a/b.mp3"
     assert call(ctx, "mediaKey", "https://x.example/a.mp3") == "https://x.example/a.mp3"

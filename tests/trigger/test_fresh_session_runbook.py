@@ -1,4 +1,4 @@
-"""A trigger's fresh session carries a runbook and a priority (spec 7.9).
+"""A trigger's fresh session carries a runbook and a priority.
 
 ``AgentFreshSubConfig`` may name a system runbook page and a priority. On
 save, the runbook path is validated the way a session create validates it

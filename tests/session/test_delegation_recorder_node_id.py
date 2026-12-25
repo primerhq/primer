@@ -1,4 +1,4 @@
-"""``DelegationRecorder`` stamps the graph node that delegated to a run (ticket 01a11cca).
+"""``DelegationRecorder`` stamps the graph node that delegated to a run.
 
 A delegated run's records say which CALL delegated to them by its raw provider id, and raw ids are not unique: two fan-out siblings (graph nodes ``A`` and ``B``) whose providers
 synthesise ``call_0`` both delegate under ``call_0``. The parent's own call rows carry their node (``node_id``), the delegated records had none, so a reader could not tell whose run a

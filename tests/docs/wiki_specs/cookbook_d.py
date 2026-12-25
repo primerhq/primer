@@ -1,4 +1,4 @@
-"""The last four cookbook recipes: the research graph, discovery, MCP and prime (pivot P4, task 21).
+"""The last four cookbook recipes: the research graph, discovery, MCP and prime.
 
 One :class:`PageSpec` per recipe: the planned path, the exact frontmatter
 (title, summary, order), the scoped tools the recipe calls and the related

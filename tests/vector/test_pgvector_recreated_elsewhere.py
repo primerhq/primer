@@ -1,4 +1,4 @@
-"""KN-18: a pgvector store whose cached catalogue entry went stale (another process dropped and re-created the collection, perhaps at another width)
+"""A pgvector store whose cached catalogue entry went stale (another process dropped and re-created the collection, perhaps at another width)
 evicts it and resolves once more instead of failing until restart."""
 
 from __future__ import annotations

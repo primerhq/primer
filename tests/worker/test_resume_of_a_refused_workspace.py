@@ -1,4 +1,4 @@
-"""Resuming a park whose workspace the deployment REFUSES keeps the park and the session (ticket 01a1072f).
+"""Resuming a park whose workspace the deployment REFUSES keeps the park and the session.
 
 The resume branch of ``WorkerPool._run_engine_session`` used to let the refusal reach the generic ``except``: the lease
 was released as a failure, the session adapter cleared the park (so the approval or answer the human gave was lost) and

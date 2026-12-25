@@ -104,7 +104,7 @@ async def test_state_repo_git_timeout_raises(tmp_path: Path, monkeypatch):
             await repo._run_git_bytes("init", "--initial-branch=main")
 
     assert "timed out" in str(exc_info.value).lower()
-    # SIGTERM first (git removes its own index.lock on it); a git that exits on it is not killed (W14).
+    # SIGTERM first (git removes its own index.lock on it); a git that exits on it is not killed.
     mock_proc.terminate.assert_called_once()
     mock_proc.kill.assert_not_called()
 

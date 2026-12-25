@@ -1,11 +1,11 @@
-"""A steer queued on a session is realized when the engine path ENDS that session (ticket 01a1120e).
+"""A steer queued on a session is realized when the engine path ENDS that session.
 
 ``route_steer`` counts a PARKED session as busy, so a steer sent to it is stored as a ``PendingSessionMessage`` (no
 USER_INPUT, no seq) and realized only by a terminal checkpoint. Every terminal exit of ``dispatch.py`` (a failed turn, a
 completed turn, ``_land_cancelled_turn``) applies a queued switch and then realizes ONE queued steer. The pool's
 ``_end_session`` (a resume that failed, a cancelled park, a finished graph resume) has no turn behind it and so no
 checkpoint: the session ended, the user's message stayed queued, and it ran only after some LATER message reopened the
-session (after the newer one), or never. Lead's ruling (2026-10-07): realize on failed, completed AND cancelled, like
+session (after the newer one), or never. Lead's ruling: realize on failed, completed AND cancelled, like
 dispatch's exits (a steer sent after a cancel is a deliberate new instruction).
 
 Driven through the REAL ``WorkerPool`` (``_end_session`` and the real resume handler's failure exit), the in-memory claim

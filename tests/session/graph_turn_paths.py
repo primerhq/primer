@@ -1,4 +1,4 @@
-"""The paths a graph session's log can take, produced by the REAL writers (ticket 01a11f35, round 3 of #701). A helper module for the tests that read those logs, not a test.
+"""The paths a graph session's log can take, produced by the REAL writers. A helper module for the tests that read those logs, not a test.
 
 Everything here drives ``run_one_session_turn`` with a real ``WorkspaceGraphExecutor`` (and, for the park, a real park through dispatch), writes ``turns.jsonl`` through the real ``WorkspaceTurnLogWriter`` and
 opens each invocation the way ``create_session`` / ``wake_session`` / ``restart_session`` do (a reopen is an ``invocation_divider``, then a ``user_input`` unless the session was restarted with no input). What the harness

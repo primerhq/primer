@@ -1,4 +1,4 @@
-"""``set_access(use_only=True)``: the shape of grantable infrastructure (access-control P4 Task 3, spec 6.1, 6.2).
+"""``set_access(use_only=True)``: the shape of grantable infrastructure.
 
 No owners, only ``read`` grants (meaning *use*), no per-tool flags; admins hold ``owner`` by role so only they change it; a grantee reads
 the view; a stranger answers not found. Run against a model profile and an LLM provider (both grantable kinds).

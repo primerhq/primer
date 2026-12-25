@@ -1,4 +1,4 @@
-"""The rest of a failed turn and the wake of a rested session are fenced in the DATA, not by an in-process lock (C-024 slice 2, review round 3 of PR 623).
+"""The rest of a failed turn and the wake of a rested session are fenced in the DATA, not by an in-process lock.
 
 ``session_lifecycle_lock`` is per process. The stuck-session sweeper is leader-elected and in k3s can run on another pod than the API that wakes a
 session, a Cancel can be set by another API process, and the pool's re-arm after a release takes no lock at all. So:

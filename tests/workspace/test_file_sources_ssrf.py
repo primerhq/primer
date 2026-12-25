@@ -291,7 +291,7 @@ def test_the_opt_in_is_off_by_default_and_read_from_config(monkeypatch) -> None:
 
 def test_the_e2e_bringup_opts_in_through_the_config_file() -> None:
     """tests/_support/restart.py relaunches with the same config.yaml, so a config field survives a restart where a
-    bringup-only environment variable would not (#478)."""
+    bringup-only environment variable would not."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]

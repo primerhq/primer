@@ -1,4 +1,4 @@
-"""Every executor the worker builds loads the workspace's agents.md as it builds (pivot P2, Task 8).
+"""Every executor the worker builds loads the workspace's agents.md as it builds.
 
 The worker builds one agent executor per turn, one graph executor per graph run and one child executor per graph an
 agent invokes, and each reads the file at that moment: an edit between two turns reaches the second one, and a file

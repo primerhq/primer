@@ -675,7 +675,7 @@ class TestWorkspaceFiles:
     async def test_list_files_recursive_max_entries_bounds_the_walk(
         self, provider: LocalWorkspaceBackend
     ) -> None:
-        """01a0644b: recursive=True used to materialise the whole subtree
+        """recursive=True used to materialise the whole subtree
         before any caller got to page/slice it - expensive on a large
         tree regardless of how few entries were actually wanted.
         max_entries caps the walk itself, not just a post-hoc slice."""
@@ -1080,7 +1080,7 @@ class TestWorkspaceAclose:
     async def test_end_all_sessions_goes_on_past_a_session_that_cannot_be_ended(
         self, provider: LocalWorkspaceBackend, caplog,
     ) -> None:
-        """#488 review: the sandbox variant logs one session's failure and carries on; a destroy must not stop ending the rest
+        """The sandbox variant logs one session's failure and carries on; a destroy must not stop ending the rest
         because the first session's state repo is already broken."""
         import logging
 
@@ -1331,7 +1331,7 @@ class TestDiagnosticExec:
     async def test_shell_syntax_is_refused_not_executed(
         self, provider: LocalWorkspaceBackend, payload: str
     ) -> None:
-        """A-06: the command used to run through ``/bin/sh -c`` with the route's first-token whitelist as the only guard."""
+        """The command used to run through ``/bin/sh -c`` with the route's first-token whitelist as the only guard."""
         ws = await provider.create(_template())
         assert isinstance(ws, LocalWorkspace)
 
@@ -1343,7 +1343,7 @@ class TestDiagnosticExec:
     async def test_the_command_does_not_see_the_primer_processs_environment(
         self, provider: LocalWorkspaceBackend, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A-06: the diagnostic ran with ``{**os.environ, **workspace env}``, so a command in it could read whatever
+        """The diagnostic ran with ``{**os.environ, **workspace env}``, so a command in it could read whatever
         secrets the primer process holds. It now sees PATH and the workspace's own env only."""
         monkeypatch.setenv("PRIMER_DIAGNOSTIC_PROBE_SECRET", "topsecret")
         ws = await provider.create(_template())

@@ -213,7 +213,7 @@ class TestDiscoverGemini:
     @pytest.mark.asyncio
     async def test_googles_400_for_a_bad_key_is_the_key_message(self, client) -> None:
         """Google answers a bad key with HTTP 400 INVALID_ARGUMENT, reason API_KEY_INVALID (its Gemini API errors page), not
-        a 401: the probe used to answer "Gemini discover failed: HTTP 400 {json}" for the common case (audit G2-19)."""
+        a 401: the probe used to answer "Gemini discover failed: HTTP 400 {json}" for the common case."""
         respx.get(f"{GEMINI_BASE_URL}/models").mock(return_value=httpx.Response(400, json={"error": {
             "code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT",
             "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID", "domain": "googleapis.com",
@@ -512,7 +512,7 @@ class TestProbeStateStamping:
 
 
 class TestTheProbeStampWritesOnlyItsOwnFields:
-    """Audit G2-10: the saved-row probe can run for seconds, and its stamp used to write back the WHOLE row read before the
+    """The saved-row probe can run for seconds, and its stamp used to write back the WHOLE row read before the
     probe, so an edit saved meanwhile (a rotated key, a new URL, new limits) was reverted. The stamp is now a field-scoped
     ``patch_if`` of ``last_probe_at`` / ``last_probe_ok`` / ``last_error``. Run on a real SQLite store, whose ``patch_if``
     evaluates the guard in the database, with the PUT sent through the REST route while the probe is held open."""

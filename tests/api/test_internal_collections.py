@@ -4,7 +4,7 @@ Covers:
 
 * Config CRUD (PUT/GET/DELETE).
 * Bootstrap endpoint - enables semantic search on the system collection.
-* The per-entity ``/search`` routes are gone (D18).
+* The per-entity ``/search`` routes are gone.
 * Cascade: ``DELETE /v1/internal_collections/config`` disables search on
   the system collection.
 """
@@ -645,7 +645,7 @@ class TestBootstrap:
 class TestSearchEndpoints:
     @pytest.mark.asyncio
     async def test_the_per_entity_search_routes_are_gone(self, client) -> None:
-        """D18 / GI-17: the four ``POST /v1/{agents,graphs,collections,tools}/search`` routes answered ``[]`` (or 503) from a subsystem nothing
+        """The four ``POST /v1/{agents,graphs,collections,tools}/search`` routes answered ``[]`` (or 503) from a subsystem nothing
         wrote to; they are removed, and the system collection's search (``collections.semantic_search``) is the live path."""
         for entity in ("agents", "graphs", "collections", "tools"):
             resp = await client.post(f"/v1/{entity}/search", json={"query": "anything"})
@@ -724,7 +724,7 @@ async def test_find_tools_discovers_the_internal_collections_subsystem_before_bo
 
 
 async def test_system_collection_exists_without_ic_activation(client):
-    # M12: regeneration is unconditional; no embedder, no IC config needed.
+    # Regeneration is unconditional; no embedder, no IC config needed.
     r = await client.get("/v1/collections/system")
     assert r.status_code == 200
     assert r.json()["system"] is True
@@ -732,7 +732,7 @@ async def test_system_collection_exists_without_ic_activation(client):
         "/v1/collections/system/docs", params={"parent": "", "depth": 1}
     )
     assert docs.status_code == 200
-    # Slice 6: the live map lives under this-install/; the wiki roots
+    # The live map lives under this-install/; the wiki roots
     # (index, reference) only appear when a hand-written wiki is present.
     roots = {n["slug"] for n in docs.json()["nodes"]}
     assert "this-install" in roots

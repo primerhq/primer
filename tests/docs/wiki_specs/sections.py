@@ -1,4 +1,4 @@
-"""The sixteen section index pages (pivot P4, task 1).
+"""The sixteen section index pages.
 
 One :class:`PageSpec` per section: the planned path, the exact frontmatter
 (title, summary, audience, order) and the ``section`` kind. The section

@@ -206,7 +206,7 @@ async def test_the_delete_tool_refuses_an_offline_machine_and_takes_forget(regis
 async def test_a_message_to_a_session_on_an_offline_machine_is_refused_and_stores_nothing(
     client, sp, backend, workspace, registry,
 ) -> None:
-    """Spec 5.9: a message sent to a session on an offline machine is refused with the same 503. Nothing is stored, the session does not
+    """A message sent to a session on an offline machine is refused with the same 503. Nothing is stored, the session does not
     change, and the console keeps the typed text (the error map alone does this)."""
     # The session on the offline machine: a steer writes the instruction into its slot first, and the slot's write is where the machine's
     # absence shows (the remote backend raises MachineOfflineError from its methods; the steer's writes are inside a PrimerError pass-through
@@ -244,7 +244,7 @@ async def test_a_message_to_a_session_on_an_offline_machine_is_refused_and_store
     assert refused.status_code == 503, refused.text
     assert refused.json()["type"] == "/errors/machine-offline", refused.text
     assert refused.json()["extensions"]["machine_name"] == "mac-mini", refused.text
-    # Nothing is stored and the session does not change (spec 5.9): no message was written to the workspace, nothing was queued, and the
+    # Nothing is stored and the session does not change: no message was written to the workspace, nothing was queued, and the
     # session was neither woken nor resumed. The one field the arm's seq reservation leaves is ``last_seq`` (a reservation, not a delivery:
     # the message write failed before it stored anything, and the finally gave the turn back).
     after_row, after_session = await _state(sp, workspace)

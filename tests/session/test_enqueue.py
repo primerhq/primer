@@ -439,7 +439,7 @@ async def test_paused_session_resumes_and_clears_pause():
     assert out.pause_requested is False
     assert slot.appended == []  # no instruction supplied
     assert sched.enqueued == ["sess-1"]
-    # 01a08c08: clearing a real pause must never be silent, even for the
+    # Clearing a real pause must never be silent, even for the
     # human-intent case where clearing is the right call.
     records = _decode_records(ws)
     superseded = [r for r in records if r["kind"] == "pause_superseded"]
@@ -449,7 +449,7 @@ async def test_paused_session_resumes_and_clears_pause():
 
 @pytest.mark.asyncio
 async def test_paused_session_non_human_wake_queues_and_holds_pause():
-    """01a08c08 ruling: a non-human wake (trigger fire, agent-to-agent
+    """A non-human wake (trigger fire, agent-to-agent
     steer, a queued message's own replay) must NOT clear an operator's
     pause. The instruction is queued as a PendingSessionMessage instead,
     and the row's request flags and status are left as they were (only last_seq moves,

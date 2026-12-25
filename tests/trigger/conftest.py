@@ -90,7 +90,7 @@ class _FakeWorkspace:
         )
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
-        """01a04dde-b331: start_workspace_session now also writes the
+        """start_workspace_session now also writes the
         modern USER_INPUT SessionMessageRecord via WorkspaceMessageWriter
         right after start_session's legacy write, so this fake must
         satisfy the WorkspaceIO surface too."""

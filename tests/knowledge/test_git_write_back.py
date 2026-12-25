@@ -1,4 +1,4 @@
-"""Write-back for git-backed collections (spec 3.4): ``pending_changes``, direct push and pull request.
+"""Write-back for git-backed collections: ``pending_changes``, direct push and pull request.
 
 A local bare repository created in the test plays the remote. The pull-request tests point
 ``source.url`` at the bare repo and stand in for the GitHub remote by patching
@@ -130,7 +130,7 @@ async def _pending(provider, collection_id: str) -> int:
 
 
 async def test_user_writes_mark_pending_changes(env):
-    """Every user write to a writable git collection is one local edit not yet pushed (spec 3.4)."""
+    """Every user write to a writable git collection is one local edit not yet pushed."""
     await env.syncer.sync(CID)  # readme, docs/guide
     assert await _pending(env.provider, CID) == 0
 
@@ -380,7 +380,7 @@ async def test_github_repo_parses_github_removes_only():
 
 
 async def test_push_refuses_meta_paths_that_escape_the_repository(env):
-    """C1: meta.git.path is client-writable; an absolute, parent-climbing, or any-casing .git path
+    """meta.git.path is client-writable; an absolute, parent-climbing, or any-casing .git path
     fails the push with a bad-request naming the document, and no file outside the repository
     (or in its .git) changes (fix round 2: a casefolded .GIT component is the metadata dir on a
     case-insensitive file system, and it is not only the first component that counts)."""
@@ -410,7 +410,7 @@ async def test_push_refuses_meta_paths_that_escape_the_repository(env):
 
 
 async def test_push_refuses_a_meta_path_through_a_symlink_in_the_repository(env):
-    """C1: a symlink in the cache repository pointing outside it is refused the same way (the resolved
+    """A symlink in the cache repository pointing outside it is refused the same way (the resolved
     file must stay inside the repository), and nothing outside is written."""
     await env.syncer.sync(CID)
     outside = env.cache.parent / "outside"
@@ -462,7 +462,7 @@ async def test_samefile_walk_refuses_a_dot_git_alias_the_string_rule_misses(tmp_
     (repo / "docs").mkdir()
     _unsafe_repo_path(repo, "docs/a.md", "document 'a'")  # a regular path stays allowed
     with pytest.raises(BadRequestError):
-        _unsafe_repo_path(repo, "link/newdir/x", "document 'x'")  # round 3: missing intermediates
+        _unsafe_repo_path(repo, "link/newdir/x", "document 'x'")  # Missing intermediates
 
 
 async def test_push_refuses_an_alias_to_dot_git_with_missing_intermediate_dirs(env):
@@ -527,7 +527,7 @@ async def test_push_while_the_sync_lock_is_held_is_a_conflict(env):
 
 
 async def test_forge_truncates_a_title_longer_than_githubs_limit():
-    """M6: GitHub refuses a pull request title over 256 characters with a bare 422; the generated
+    """GitHub refuses a pull request title over 256 characters with a bare 422; the generated
     message is truncated to the limit instead."""
     from primer.knowledge import git_forge
 

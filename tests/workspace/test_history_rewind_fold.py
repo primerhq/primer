@@ -1,4 +1,4 @@
-"""Rewind folding in the shared history reader (S1 P2).
+"""Rewind folding in the shared history reader.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
 

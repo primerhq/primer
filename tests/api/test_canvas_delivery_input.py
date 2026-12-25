@@ -1,7 +1,7 @@
-"""What a user entered on a canvas stays in its session's own input, whichever way the event is delivered (pivot P5 S5, the lead's ruling 1).
+"""What a user entered on a canvas stays in its session's own input, whichever way the event is delivered.
 
 A session's row is read through the session's workspace's access: ``GET /v1/sessions/{id}`` serves every reader of that workspace the row, its
-``parked_state`` and its queued steers, and ``GET /v1/events`` serves a non-admin the canvas events without their input (#872). The
+``parked_state`` and its queued steers, and ``GET /v1/events`` serves a non-admin the canvas events without their input. The
 delivery (``primer.canvas.delivery``) adds copies of each event: the queued steer's attribution, the USER_INPUT's ``payload.canvas_event``
 and ``payload.canvas_digest``, the ``canvas_event`` record, what a wake stamps on the row or publishes. None of them may carry a click's
 ``value`` or an Html emit's ``data``; only the TEXT the owning session's agent reads does (the ``<canvas_event>`` block and the
@@ -89,7 +89,7 @@ async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
     provider = SqliteStorageProvider(SqliteConfig(path=str(tmp_path / "delivery.sqlite")))
     await provider.initialize()
     await provider.get_event_store().ensure_schema()
-    # The workspace as a row the access layer can judge (Phase 2, Task 7): a
+    # The workspace as a row the access layer can judge: a
     # non-admin may read its event feed only when they hold a level on it.
     await provider.get_storage(Workspace).create(Workspace(
         id=WORKSPACE, template_id="t", provider_id="p",

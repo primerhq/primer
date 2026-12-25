@@ -4,7 +4,7 @@ The fired run is the subscription owner's, and a run whose creator is deleted, d
 refused at its first turn (``resolve_run_principal``, lead ruling 2 of the G7 fixes). ``principal_for_fire`` fails closed to
 ``user`` for such an owner, so the ``agent_fresh_session`` and ``graph_fresh_session`` dispatchers used to make a session that
 then failed unseen while the fire reported ``ok``. They now answer ``ok=False``, ``error_code="owner_unresolvable"``, and make
-no session, so the failure shows on the subscription. The access check (P2 T6) runs before it: the owner's person must hold full on
+no session, so the failure shows on the subscription. The access check runs before it: the owner's person must hold full on
 the target workspace statically (a role the person still carries), and the owner resolution here is what catches the gone user or
 token the static role cannot see.
 """
@@ -33,7 +33,7 @@ TOKEN = PrincipalRef(type="api_token", id="tok-1", display="ci", role="admin", s
 
 
 async def _ws(sp) -> None:
-    """The target workspace, owned by the suite's user: the access check (P2 T6) passes statically, so the owner-resolution
+    """The target workspace, owned by the suite's user: the access check passes statically, so the owner-resolution
     question these tests ask is the one that decides."""
     await sp.get_storage(Workspace).create(Workspace(
         id="ws-1", template_id="local-default", provider_id="local", created_at=NOW,

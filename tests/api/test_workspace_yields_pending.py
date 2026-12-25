@@ -1031,7 +1031,7 @@ def _approval_state(tcid: str, original_call: dict | None, *, tool_name: str = "
 
 
 def _stamped(state: dict, *paths: str, source: str = "tool") -> dict:
-    """``state`` with the allowlist the park stamps (design 01a11cd3-66b0): these tests are about how the card LINE is composed, not about what it may show; the stamp
+    """``state`` with the allowlist the park stamps: these tests are about how the card LINE is composed, not about what it may show; the stamp
     and the unstamped default rule are tests/api/test_inbox_preview_allowlist.py."""
     state["yielded"]["resume_metadata"]["preview"] = {"paths": list(paths), "source": source}
     return state
@@ -1158,7 +1158,7 @@ class TestApprovalPreview:
         assert got == {"tool_name": "t", "arguments": "raw string", "truncated": False, "argument_keys": []}
 
     def test_secret_looking_arguments_are_redacted_and_the_preview_says_something_was_left_out(self) -> None:
-        """The preview shows in every console's rail without anyone asking; a key or a header must not (review of PR 503)."""
+        """The preview shows in every console's rail without anyone asking; a key or a header must not."""
         got = self._preview({"name": "http_get", "arguments": {
             "url": "https://x.test/a", "api_key": "sk-123", "Authorization": "Bearer abc", "password": "hunter2",
             "client_secret": "s", "access_token": "t", "private-key": "k", "credentials": "c", "user": "ana",

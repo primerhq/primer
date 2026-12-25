@@ -664,7 +664,7 @@ async def test_copy_installation_writes_the_package_into_the_workspace(
 
 
 class _RefusingDeleteWorkspace(_FakeWorkspace):
-    """The workspace file API double that refuses every delete (M1)."""
+    """The workspace file API double that refuses every delete."""
 
     async def delete_file(self, path: str, *, recursive: bool = False) -> None:
         from primer.model.except_ import PrimerError
@@ -675,7 +675,7 @@ class _RefusingDeleteWorkspace(_FakeWorkspace):
 async def test_copy_installation_a_failing_delete_answers_a_tool_error(
     toolset: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A PrimerError mid-delete answers the fixed tool error instead of escaping the handler (M1)."""
+    """A PrimerError mid-delete answers the fixed tool error instead of escaping the handler."""
     _provider, fixtures = toolset
     from primer.toolset.diagnostics import tools as dtools
 
@@ -694,7 +694,7 @@ async def test_copy_installation_a_failing_delete_answers_a_tool_error(
 
 
 async def test_error_messages_are_redacted(toolset: Any) -> None:
-    """A secret planted in the error text leaves masked: the err path shares the mask (M2)."""
+    """A secret planted in the error text leaves masked: the err path shares the mask."""
     provider, _ = toolset
     token = "sk-bearer-ABCDEFGH12345678"
     result = await provider.call(tool_name="logs", arguments={"since": f"Bearer {token}"})

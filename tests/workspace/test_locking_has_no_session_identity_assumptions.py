@@ -1,4 +1,4 @@
-"""Workspace locks do not depend on session identity (S1 P5 Task 31).
+"""Workspace locks do not depend on session identity.
 
 The mandatory audit before mount deletion. Once a session's binding is
 mutable, any lock keyed on WHO is running would be silently released or

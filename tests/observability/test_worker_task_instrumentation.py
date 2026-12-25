@@ -1,4 +1,4 @@
-"""S7 section 4: per-lane worker task counters, bounded by lease kind."""
+"""Per-lane worker task counters, bounded by lease kind."""
 
 from __future__ import annotations
 

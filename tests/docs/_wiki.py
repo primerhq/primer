@@ -1,4 +1,4 @@
-"""The wiki build over the checked-in docs/wiki sources, for the coverage tests (pivot P1, task 13).
+"""The wiki build over the checked-in docs/wiki sources, for the coverage tests.
 
 ``tool_entries`` is the live catalog the tests share: the tools of the built-in
 toolsets that ``tests/docs/_live_toolsets.py`` builds, plus the session file

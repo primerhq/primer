@@ -1,4 +1,4 @@
-"""The triggers pages (pivot P4, task 8).
+"""The triggers pages.
 
 One :class:`PageSpec` per page of the section: triggers (the four kinds and
 their CRUD), subscriptions (what a fire does), firing a trigger now (and the

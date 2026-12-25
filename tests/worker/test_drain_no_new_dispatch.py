@@ -119,7 +119,7 @@ async def test_reserve_and_dispatch_returns_leases_untouched_once_stopping():
         for key in ("a", "b"):
             assert engine._leases[(KIND, key)].claimed_by is None
         assert adapter.released == []
-        # the same-worker duplicate of an in-flight key is NOT touched (#312): still claimed by us
+        # the same-worker duplicate of an in-flight key is NOT touched: still claimed by us
         assert engine._leases[(KIND, "dup")].claimed_by == "wrk-test"
         snap = pool.metrics_snapshot()
         assert snap["primer_worker_claims_returned_on_drain_total"] == 2

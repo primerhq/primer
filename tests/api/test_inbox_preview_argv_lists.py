@@ -1,10 +1,10 @@
-"""A list of strings is a command line, and the Inbox preview scrubs it as one (ticket 01a11cd3-55b6).
+"""A list of strings is a command line, and the Inbox preview scrubs it as one.
 
 The scrubber's flag rules look at TEXT: ``mysql ... -phunter2``, ``curl -u admin:hunter2``, ``deploy --pass hunter2``. A tool whose command is an argv
 array (``["mysql", "-u", "root", "-phunter2"]``) was walked member by member, so each rule saw one word and none matched: the password sat in the
 preview in the clear. The same list in a JSON string, in a list of commands, or as the whole ``arguments`` leaked the same way.
 
-Safe by construction (review of #618, round 3). Two earlier designs let the line pass REPLACE a word's scrub, and each leaked something main's per-member scrub hid
+Safe by construction. Two earlier designs let the line pass REPLACE a word's scrub, and each leaked something main's per-member scrub hid
 (shlex quoting; then a joined-line version that lost the quoted-value rules, and a string fallback built from the line alone). Now:
 
 * every word of the list is the FLOOR: exactly what the member-by-member walk always gave it (``_redact`` of the member), and nothing else is ever shown for it;

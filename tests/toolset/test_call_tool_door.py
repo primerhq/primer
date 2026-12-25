@@ -1,4 +1,4 @@
-"""``system__call_tool`` is the door to every platform tool for a user-role run, and it is not an escalation path (pivot P1, task 2).
+"""``system__call_tool`` is the door to every platform tool for a user-role run, and it is not an escalation path.
 
 ``call_tool`` is role ``user``: the tool manager's RBAC floor only ever sees this OUTER tool, so the handler checks the INNER tool's
 ``required_role`` against the run's principal itself (``primer.agent.inner_dispatch``), BEFORE the approval gate, so a refused call never
@@ -66,7 +66,7 @@ class _Registry:
 
 @pytest.fixture
 async def sp(fake_storage_provider):
-    """The conftest's in-memory storage, whose ``find`` honours the predicate (audit G6-12).
+    """The conftest's in-memory storage, whose ``find`` honours the predicate.
 
     The neighbouring ``tests/toolset/test_system.py`` fake answers every ``find`` with every row, so a gate lookup under the WRONG
     ``(toolset_id, tool_name)`` still found the policy there and a test of the key could not fail.
@@ -361,7 +361,7 @@ async def test_an_unknown_toolset_is_not_found_before_the_role_check_or_the_gate
 
 
 async def test_the_gate_reads_the_inner_tools_own_key_and_no_other(system_toolset, sp, recorder):
-    """The gate is looked up under the INNER ``(toolset_id, tool_name)``. On a storage whose ``find`` honours the predicate (audit G6-12), a policy
+    """The gate is looked up under the INNER ``(toolset_id, tool_name)``. On a storage whose ``find`` honours the predicate, a policy
     on another tool of the same toolset, or on ``call_tool`` itself (the tool manager's gate on the OUTER call, not this handler's), leaves the
     inner call ungated: the suite's old fake returned every row for every lookup, so a lookup under the wrong key passed there."""
     store = sp.get_storage(ToolApprovalPolicy)
@@ -372,7 +372,7 @@ async def test_the_gate_reads_the_inner_tools_own_key_and_no_other(system_toolse
     assert [name for name, *_ in recorder.calls] == ["user_x"]
 
 
-# ---- the gate's context: the run's agent (audit G6-7) ---------------------------------------------------------------------------------------------------
+# ---- the gate's context: the run's agent ---------------------------------------------------------------------------------------------------
 
 _BUILDER_ONLY = (
     "package primer.tool_approval\n"
@@ -424,7 +424,7 @@ def test_the_context_carries_the_bound_sessions_agent():
     assert bare.context_for("c1") is None
 
 
-# ---- the inner tool is looked up in its toolset's listing first (audit G6-8) ---------------------------------------------------------------------------
+# ---- the inner tool is looked up in its toolset's listing first ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("principal_ref", [USER, ADMIN], ids=["user", "admin"])
@@ -511,7 +511,7 @@ def test_the_lookup_waits_as_long_as_a_turn_waits_for_the_same_listing():
     assert tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S > LIST_TIMEOUT_S
 
 
-# ---- the lookup's listing is kept per toolset and principal (review of #851) ------------------------------------------------------------------------------
+# ---- the lookup's listing is kept per toolset and principal ------------------------------------------------------------------------------
 
 
 async def _call(toolset, principal: str | None, tool_name: str = "user_x"):

@@ -66,7 +66,7 @@ async def _ledger_rows(world, sender: str | None = None) -> list[PeerMessage]:
     return [r for r in rows if sender is None or r.from_session_id == sender]
 
 
-# ---- the hop limit (task 5) -------------------------------------------------------------------------------------------------------
+# ---- the hop limit -------------------------------------------------------------------------------------------------------
 
 
 def test_a_person_started_turn_sends_hop_one():
@@ -113,7 +113,7 @@ def test_the_refusal_copy_is_the_plans():
     assert (PEER_RATE_LIMIT, PEER_RATE_WINDOW) == (20, timedelta(minutes=10)), "REFUSE_RATE says ten minutes in words"
 
 
-# ---- the rate ledger (task 5) -----------------------------------------------------------------------------------------------------
+# ---- the rate ledger -----------------------------------------------------------------------------------------------------
 
 
 async def test_the_twenty_first_message_in_ten_minutes_is_refused():
@@ -209,7 +209,7 @@ def test_a_ledger_row_gets_a_pmsg_id_and_refuses_a_bad_hop_count_or_delivery():
         _ledger("", NOW)
 
 
-# ---- the default workspace (task 5) -----------------------------------------------------------------------------------------------
+# ---- the default workspace -----------------------------------------------------------------------------------------------
 
 
 def _workspace_row(workspace_id: str) -> Workspace:
@@ -247,7 +247,7 @@ async def test_without_a_record_or_a_legacy_workspace_there_is_no_default():
     assert await resolve_default_workspace_id(make_world().sp) is None
 
 
-# ---- what a parked session waits on (task 5) --------------------------------------------------------------------------------------
+# ---- what a parked session waits on --------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("key", "label"), [
@@ -290,7 +290,7 @@ def test_a_park_with_no_key_is_named_unknown_not_blank():
     assert parked_on(_session(parked_status="parked")) == "unknown"
 
 
-# ---- the prefix (task 5) ----------------------------------------------------------------------------------------------------------
+# ---- the prefix ----------------------------------------------------------------------------------------------------------
 
 
 def test_the_prefix_names_the_sender_session_and_its_agent_or_graph():

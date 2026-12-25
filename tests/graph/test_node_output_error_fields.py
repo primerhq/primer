@@ -1,5 +1,5 @@
 """NodeOutput gains optional `error` and `ended_detail` fields populated only
-on the on_failure='collect' path (Spec B §1.2)."""
+on the on_failure='collect' path."""
 
 from __future__ import annotations
 

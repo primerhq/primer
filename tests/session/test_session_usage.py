@@ -1,4 +1,4 @@
-"""Per-session usage folded from the record ledger (S1 P2 T14).
+"""Per-session usage folded from the record ledger.
 
 Spec section 7. The records are already the ledger, so usage is folded
 at read time rather than kept in a counter column: a second source of

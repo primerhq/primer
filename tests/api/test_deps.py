@@ -128,7 +128,7 @@ async def test_per_model_storage_helpers_resolve_correct_handles(
     assert response.json() == {"llm": True, "emb": True, "ce": True, "ts": True}
 
 
-# --- Background-execution scheduler/worker helpers (Task 18) ----------------
+# --- Background-execution scheduler/worker helpers ----------------
 
 
 def _fake_request(app: FastAPI):

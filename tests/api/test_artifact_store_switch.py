@@ -349,7 +349,7 @@ async def test_a_store_that_does_not_answer_is_reported_after_the_timeout(caplog
 
 
 def test_the_lifespan_runs_the_check_in_the_background() -> None:
-    """Ruling 2: the boot never waits for the check. It is started as a task, after the invalidation bus is bound (a store it caches is evicted by
+    """The boot never waits for the check. It is started as a task, after the invalidation bus is bound (a store it caches is evicted by
     a later edit in any process), and cancelled at shutdown."""
     src = (Path(__file__).resolve().parents[2] / "primer" / "api" / "_app_lifespan.py").read_text(encoding="utf-8")
 

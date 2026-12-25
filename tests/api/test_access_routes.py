@@ -1,4 +1,4 @@
-"""The access sub-resource and the user lookup (access-control plan, Phase 1 Task 6).
+"""The access sub-resource and the user lookup.
 
 A minimal app: the error handlers, a test-only middleware that turns an ``X-Test-User: <id>:<role>`` header into
 ``request.state.actor``, a tiny owned model on a real SQLite provider, and the routers under test.

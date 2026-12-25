@@ -10,7 +10,7 @@ carried through a park, so they apply on resume). An agent without the
 setting stays byte-identical (no tools, no anchors, no note, no record;
 the subagent half of that pair lives in
 ``tests/agent/test_subagent_soft_compaction.py``). A session's launch-time
-base prompt (Wiki First W4) leads every node agent's system prompt and the
+base prompt leads every node agent's system prompt and the
 soft layer never touches it: unanchored, and byte-identical before and
 after an edit over the whole anchored range.
 """
@@ -146,7 +146,7 @@ def _ask_user_park(tool_call_id: str, event_key: str):
     return _raise
 
 
-# The session's launch-time base prompt (Wiki First W4): a distinctive,
+# The session's launch-time base prompt: a distinctive,
 # metacharacter-free string, so the node's system render is byte-identical
 # to the text as written.
 BASE_PROMPT = "BASE-PROMPT-SENTINEL-731"
@@ -243,7 +243,7 @@ async def test_node_with_setting_gets_tools_anchors_and_note_without_hard_senten
 @pytest.mark.asyncio
 async def test_node_with_base_prompt_keeps_it_unanchored_and_byte_identical_after_an_edit(tmp_path):
     """The session's launch-time base prompt leads every node agent's system
-    prompt (Wiki First W4): the soft layer leaves it unanchored, so a replace
+    prompt: the soft layer leaves it unanchored, so a replace
     over the whole anchored range cannot touch it. The system message is
     byte-identical before the edit, on the next call and on the node's next
     turn (the workspace-session half of this pin lives in

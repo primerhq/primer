@@ -9,7 +9,7 @@ Every consumer keeps calling ``get_default()`` and gets one object that routes b
 
 The world is a real SQLite storage (the records are real rows), an in-memory backend registered as ``mem-1`` (like the filesystem and S3 stores it
 needs a record) and a database-kind provider registered as ``db-2`` (it needs none). Both have provider rows: a put reads the row again after it
-writes the record (the G5 audit, G5-03).
+writes the record.
 """
 
 from __future__ import annotations
@@ -227,7 +227,7 @@ async def test_a_record_that_committed_before_the_put_failed_is_removed_too(
 ) -> None:
     """The record INSERT commits and the call still fails (a cancel from a client that went away, a connection lost after the commit).
     The bytes were removed but the record stayed, so the provider counted an artifact it did not hold and refused every delete and move
-    with "holds 1 artifact(s)", which no one could clear: no id was handed out and no route lists the records (the G5 audit, G5-05)."""
+    with "holds 1 artifact(s)", which no one could clear: no id was handed out and no route lists the records."""
     await _activate(world.sp, "mem-1")
     real_create = world.locations.create
 
@@ -266,7 +266,7 @@ async def test_a_failed_record_removal_is_logged_and_the_bytes_are_still_removed
         await _put(world)
 
     assert "records table down" in caplog.text, "the record cleanup failure is logged"
-    # Worded for any failure after the bytes were written, not only a failed record write (the review of #869, F8).
+    # Worded for any failure after the bytes were written, not only a failed record write.
     assert "failed, and removing its location record also failed" in caplog.text
     assert world.mem.blobs == {}, "the bytes are removed whatever the record cleanup did"
 
@@ -289,7 +289,7 @@ class _GatedStore(MemStore):
 async def test_a_put_in_flight_when_its_provider_is_deleted_records_nothing_and_fails(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     """An upload is in flight to ``mem-1``; an admin switches the active store back to the database and deletes ``mem-1``: the delete check passes
     (not active, 0 records). The put used to record its artifact on the deleted provider and hand back an id that reads as missing, with the bytes
-    orphaned on the backend (the G5 audit, G5-03). It reads the provider row again after the record, finds it gone, removes the record and the
+    orphaned on the backend. It reads the provider row again after the record, finds it gone, removes the record and the
     bytes, and fails with a 409 that says to try again."""
     gated = _GatedStore()
     real_resolve = world.routing._resolve                                      # noqa: SLF001

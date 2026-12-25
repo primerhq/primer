@@ -134,7 +134,7 @@ async def test_a_normal_snapshot_and_transaction_still_work_and_release_the_lock
     assert not provider._write_lock.locked(), "the write lock must be free after the units"
 
 
-# ---- review round: a real cancel while BEGIN is queued, and a rollback that itself fails ----------------------------------------
+# ---- A real cancel while BEGIN is queued, and a rollback that itself fails ----------------------------------------
 
 
 @pytest.mark.parametrize("entry", ["read_snapshot", "transaction"])

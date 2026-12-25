@@ -1,4 +1,4 @@
-"""#859 round 3: a guard against a ``regex`` release that changes what one expansion unit costs to compile.
+"""A guard against a ``regex`` release that changes what one expansion unit costs to compile.
 
 The expansion cap prices a pattern from the engine's parse tree, in units calibrated against ``regex`` 2026.9.3: a plain
 near-cap pattern compiles in about 2 ms and 3 MB, and the costly leaves are weighted to match (``\\X`` 8, a set 1 per

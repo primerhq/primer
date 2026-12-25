@@ -1,4 +1,4 @@
-"""The page specs of the platform wiki (pivot P4, task 1).
+"""The page specs of the platform wiki.
 
 A wiki page is written from its spec, not freehand. A :class:`PageSpec` is the
 contract of one page: its planned path, the exact title and summary the

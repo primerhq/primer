@@ -1,4 +1,4 @@
-"""S7 section 6: GET /v1/sessions/{id}/turns/{n}/timeline.
+"""GET /v1/sessions/{id}/turns/{n}/timeline.
 
 Pure derivation over the on-disk record, so it works on any historical
 session with no new write path.

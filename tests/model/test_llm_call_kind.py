@@ -1,4 +1,4 @@
-"""S7 section 5: the llm_call record kind and its tap mirror."""
+"""The llm_call record kind and its tap mirror."""
 
 from __future__ import annotations
 

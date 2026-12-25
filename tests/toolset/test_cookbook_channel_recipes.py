@@ -1,4 +1,4 @@
-"""Every cookbook recipe's channel steps run through the real system tools exactly as printed (ticket 01a11526). Five recipes printed a
+"""Every cookbook recipe's channel steps run through the real system tools exactly as printed. Five recipes printed a
 ``system::create_channel`` body without the required ``provider`` and failed as written, and nothing noticed because the cookbook
 tests check headings only. This is the guard: it extracts each recipe's ``create_channel_provider`` and ``create_channel`` json
 bodies and executes them. A recipe that names a provider it does not create (the digest recipe assumes ``slack-1`` exists) gets one

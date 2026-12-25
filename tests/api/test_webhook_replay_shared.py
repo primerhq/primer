@@ -121,7 +121,7 @@ async def test_expired_entries_are_pruned_on_the_next_accept(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_prune_is_bounded_per_accept():
-    """F3: a burst after a quiet period must not add an unbounded number of
+    """A burst after a quiet period must not add an unbounded number of
     round trips to one request's latency: one accept deletes at most the
     bound of expired rows; the rest wait for the next accept."""
     from primer.api.routers.webhooks import _claim_signature

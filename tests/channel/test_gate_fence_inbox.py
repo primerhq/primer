@@ -142,7 +142,7 @@ async def test_a_reply_naming_the_pending_gate_decides_it(world, token) -> None:
 
 @pytest.mark.asyncio
 async def test_the_channel_decision_record_is_keyed_by_the_gate(world) -> None:
-    """C-033 PR 2: the audit record's key names the gate (``<event_key>@<gate_id>``), so a later gate under the same raw id keeps its own record."""
+    """The audit record's key names the gate (``<event_key>@<gate_id>``), so a later gate under the same raw id keeps its own record."""
     await world.sp.get_storage(WorkspaceSession).create(_approval_session("i-key", gate_id=G1))
 
     await world.inbox.handle_response(_reply("i-key", gate_id=G1[:12]))
@@ -236,7 +236,7 @@ async def test_a_reply_to_a_replaced_question_is_refused_as_stale_and_answers_no
 @pytest.mark.asyncio
 async def test_a_reply_naming_no_question_answers_the_pending_one_and_is_counted_as_absent(world) -> None:
     """A thread reply whose correlation row predates gate ids has no token: it still answers what is pending in the thread, and is counted, so the
-    flip to refusing tokenless replies can be scheduled from one number (round 2 of the C-033 review)."""
+    flip to refusing tokenless replies can be scheduled from one number."""
     await world.sp.get_storage(WorkspaceSession).create(_ask_user_session(session_id="q-bare", tool_call_id="tc-1", gate_id=G1))
 
     await world.inbox.handle_response(_reply("q-bare", gate_id=None, kind="ask_user"))
@@ -260,7 +260,7 @@ async def test_a_tokenless_reply_to_nothing_pending_is_not_counted(world) -> Non
 @pytest.mark.parametrize("via", ["agent", "tool_call"])
 async def test_a_reply_to_the_second_of_two_sibling_questions_is_published_to_that_questions_own_key(world, via) -> None:
     """Two graph nodes ask under one raw id with node-scoped keys. The fence judged the gate the reply named, but the key it was published to was the FIRST
-    sibling's: the lookup that follows matched by the raw id alone and took the first (round 2 of the C-033 review, PR 3)."""
+    sibling's: the lookup that follows matched by the raw id alone and took the first."""
     from tests.api.test_gate_fence_round2 import _graph_ask_user_session
 
     await world.sp.get_storage(WorkspaceSession).create(_graph_ask_user_session(session_id="q-sib", via=via))
@@ -273,7 +273,7 @@ async def test_a_reply_to_the_second_of_two_sibling_questions_is_published_to_th
 
 @pytest.mark.asyncio
 async def test_the_published_decision_names_the_gate_it_resolved(world) -> None:
-    """The wake of a channel decision carries the id of the gate it resolved (named or not), so a redelivery cannot decide a later gate (PR 4)."""
+    """The wake of a channel decision carries the id of the gate it resolved (named or not), so a redelivery cannot decide a later gate."""
     await world.sp.get_storage(WorkspaceSession).create(_approval_session("i-wake", gate_id=G1))
 
     await world.inbox.handle_response(_reply("i-wake", gate_id=None))

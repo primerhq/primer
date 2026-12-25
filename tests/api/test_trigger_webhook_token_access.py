@@ -52,7 +52,7 @@ async def _setup(client, app) -> None:
 
 
 async def _share_read(client, app, tid: str) -> None:
-    """The admin shares the trigger with the user to read (access-control P3 Task 4): a trigger nobody shared answers 404."""
+    """The admin shares the trigger with the user to read: a trigger nobody shared answers 404."""
     owners = (await _stored(app, tid)).access.owners
     resp = await client.put(f"/v1/triggers/{tid}/access", json={"owners": owners, "grants": {"user-tok": "read"}})
     assert resp.status_code == 200, resp.text

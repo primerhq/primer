@@ -1,4 +1,4 @@
-"""Task 11: regeneration writes the wiki behind the stamp, the live map under this-install/.
+"""Regeneration writes the wiki behind the stamp, the live map under this-install/.
 
 The platform wiki (the hand-written pages plus the generated reference
 pages) is the versioned part: a build writes it only when the stamp lets
@@ -561,7 +561,7 @@ async def test_prune_live_does_not_keep_stale_slug_matching_hashed_entity_id(sp,
         await _read(sp, f"this-install/agents/{entity_id}")
 
 
-# ---- the generated providers feed the wiki (M3) ----------------------------------------------------------
+# ---- the generated providers feed the wiki ----------------------------------------------------------
 #
 # The nine curated toolsets below are only the floor: the real boot wires the whole reserved
 # union (curated + every generated REST-backed provider) onto the registry, and the wiki's

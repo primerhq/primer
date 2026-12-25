@@ -2,7 +2,7 @@
 
 What the lead's rulings on S7 pin here, through the real wiring rather than the pure helpers:
 
-1. (G8-05) an Html emit, copy or open_link passes only while the RENDERER's ``navigator.userActivation.isActive`` holds, the element's
+1. an Html emit, copy or open_link passes only while the RENDERER's ``navigator.userActivation.isActive`` holds, the element's
    frame is the renderer's ``activeElement`` and the page is visible, at most 3 per activation (a stubbed ``userActivation``);
 3. media is keyed on ``file:<path>``: a re-minted URL never restarts a playing Audio (nor reloads an Image);
 4. every message handler checks who sent it and its shape: the console's handshake only from ``window.parent``, the first wins, every
@@ -56,7 +56,7 @@ def errors(ctx):
     return [m["message"] for m in js(ctx, "FD.sent()") if m["type"] == "error"]
 
 
-# --- ruling 4: who may speak ---------------------------------------------------------------------------------------------------------
+# --- Who may speak ---------------------------------------------------------------------------------------------------------
 
 
 def test_the_handshake_is_taken_only_from_the_parent_and_the_first_wins(ctx):
@@ -174,7 +174,7 @@ def test_select_changes_send_the_chosen_value(ctx):
     assert js(ctx, "FD.find('one', 'select').selectedIndex") == 2, "a refetch that does not hold the change yet keeps the person's choice"
 
 
-# --- ruling 3: media keyed on the file path --------------------------------------------------------------------------------------------
+# --- Media keyed on the file path --------------------------------------------------------------------------------------------
 
 
 def test_a_playing_audio_never_restarts_on_a_new_file_url(ctx):
@@ -252,7 +252,7 @@ def test_links_open_through_the_console_with_their_host_shown(ctx):
     assert events(ctx) == [{"type": "open_link", "element": "ok", "url": "https://docs.example/a?b=1"}]
 
 
-# --- ruling 5: inert Html and Run ---------------------------------------------------------------------------------------------------
+# --- Inert Html and Run ---------------------------------------------------------------------------------------------------
 
 
 def test_html_is_inert_until_run_unless_the_console_says_this_viewer_may_run_it(ctx):
@@ -293,7 +293,7 @@ def test_html_frames_are_keyed_on_their_content_not_the_rev(ctx):
     assert js(ctx, "FD.find('w', 'iframe') === frame") is False
 
 
-# --- ruling 1: the click gate lives in the renderer ----------------------------------------------------------------------------------
+# --- The click gate lives in the renderer ----------------------------------------------------------------------------------
 
 
 def _html_ready(ctx, *ids: str):

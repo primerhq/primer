@@ -1,4 +1,4 @@
-"""Use grants on model profiles and providers over REST (access-control P4 Task 3, spec 6.1, 6.2).
+"""Use grants on model profiles and providers over REST.
 
 ``client`` is the suite's admin; ``_user_client`` signs in a plain user. Creating and editing a row stays admin-only; the use grant is
 the ``/access`` sub-resource, readable by a grantee and changed only by an admin; the choices lists show a user only the rows they may use.

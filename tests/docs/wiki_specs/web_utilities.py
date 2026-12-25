@@ -1,8 +1,8 @@
-"""The web and utilities pages (pivot P4, task 16).
+"""The web and utilities pages.
 
 Four user-tier feature pages. ``web/search-and-fetch`` and
 ``web/http-and-downloads`` own the ``web`` toolset's four tools; the
-``providers/web-search-and-fetch`` page (task 14) owns the admin side of
+``providers/web-search-and-fetch`` page owns the admin side of
 the web settings. ``utilities/time-ids-hashes-math`` owns the four
 ``misc`` tools. ``utilities/sleep-and-watch-files`` owns the two
 yielding ``workspace_ext`` tools.

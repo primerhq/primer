@@ -1,4 +1,4 @@
-"""A new workspace arrives with a session to talk in (S1 P5 Task 29).
+"""A new workspace arrives with a session to talk in.
 
 "main" is an ORDINARY session: deletable, no reserved id, no flag, and
 no special-casing downstream. Its only distinction is that it exists,

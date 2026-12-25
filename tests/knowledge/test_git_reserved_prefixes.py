@@ -1,4 +1,4 @@
-"""Reserved prefixes on a git source (spec 4.2).
+"""Reserved prefixes on a git source.
 
 A sync never deletes or rewrites the documents under a reserved prefix and a
 push never sends the files under one: they are documents the platform itself

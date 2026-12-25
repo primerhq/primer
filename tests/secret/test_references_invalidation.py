@@ -1,4 +1,4 @@
-"""Spec 5.7: a secret change refreshes every build that references it.
+"""A secret change refreshes every build that references it.
 
 On a secret update, delete, access change (and rename: the old and the new name) the cached builds of
 every row whose credential field names the secret are dropped, so the next build resolves again and
@@ -324,7 +324,7 @@ def _secret_body(sid: str, name: str = "MINE_KEY", value: str = V2) -> dict:
 
 
 # ===========================================================================
-# A secret change drops every cached build that references it (spec 5.7)
+# A secret change drops every cached build that references it
 # ===========================================================================
 
 

@@ -1,4 +1,4 @@
-"""A small fake DOM to run the canvas renderer's DOM side (``CV.boot``) in MiniRacer (pivot P5, S7).
+"""A small fake DOM to run the canvas renderer's DOM side (``CV.boot``) in MiniRacer.
 
 MiniRacer has no DOM, no ``MessageChannel`` and no ``navigator.userActivation``, so this file gives the renderer just the surface it uses:
 elements with children, attributes, properties, styles and listeners; text nodes; a document with ``activeElement`` and

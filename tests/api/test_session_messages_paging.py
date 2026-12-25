@@ -1,4 +1,4 @@
-"""Paged session message reads, raw and folded (S1 P4 Task 25).
+"""Paged session message reads, raw and folded.
 
 tail-first paging was already shipped; this pins it and adds the
 visible filter. The two answers are deliberately both available: the

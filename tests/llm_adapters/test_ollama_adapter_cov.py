@@ -717,7 +717,7 @@ class TestStream:
     async def test_first_iteration_auth_error_yields_coded_chat_error(
         self, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """01a08598: the scenario test_pre_stream_error_reraised does NOT
+        """The scenario test_pre_stream_error_reraised does NOT
         cover, and the one that actually matters for the aggregated-pool
         fix. The real ollama SDK's `_request(stream=True)` returns an
         un-started async generator (`return inner()`) with zero awaits in
@@ -764,7 +764,7 @@ class TestStream:
         ]
         assert isinstance(events[0], StreamStart)
         assert isinstance(events[-1], ChatError) and events[-1].fatal is True
-        # 01a08598: the classifier's code="rate_limit" must reach the
+        # The classifier's code="rate_limit" must reach the
         # actually-yielded ChatError, not just the classifier's own
         # return value.
         assert events[-1].code == "rate_limit"
@@ -772,7 +772,7 @@ class TestStream:
     async def test_mid_stream_network_error_yields_coded_chat_error(
         self, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """01a082f3: the classifier's code="network_error" must actually
+        """The classifier's code="network_error" must actually
         reach the yielded ChatError (yield ChatError(..., code=err.code,
         ...)), not just the classifier's own return value - this is what
         the retry/aggregated-pool/ended_detail consumers all read."""

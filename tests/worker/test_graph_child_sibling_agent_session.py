@@ -177,7 +177,7 @@ async def test_an_approval_of_the_non_primary_child_sibling_decides_that_sibling
 async def test_the_resume_time_record_of_a_non_primary_child_sibling_names_that_sibling(monkeypatch) -> None:
     _still, records, a_key, b_key, _g = await _answer(monkeypatch, "approval", APPROVED)
     assert all(not key.startswith(a_key) for key, _args, _d in records), f"an audit record says A was approved: {records}"
-    assert [key for key, _args, _d in records] == [f"{b_key}@{GB}"], records      # the gate's own event key, suffixed with its gate id (C-033 PR 2)
+    assert [key for key, _args, _d in records] == [f"{b_key}@{GB}"], records      # the gate's own event key, suffixed with its gate id
     assert [args for _key, args, _d in records] == [{"id": "B"}], "the record describes B's gated call, not A's"
 
 

@@ -1,4 +1,4 @@
-"""The graph's own failure surfaces carry no credential: the turn log's generic branch and the session ERROR record (#678 review round 1).
+"""The graph's own failure surfaces carry no credential: the turn log's generic branch and the session ERROR record.
 
 ``err_text`` also travels outside the stored node state. The turn log of a node that failed with an exception goes through ``to_problem_details`` (the
 generic 500 branch), which masked URL credentials only: a Bearer or Basic token an upstream quoted stayed in ``TurnLogFailed.error.detail``, and

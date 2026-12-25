@@ -1,4 +1,4 @@
-"""W10: tools/list and tools/call never enumerate a user toolset.
+"""Tools/list and tools/call never enumerate a user toolset.
 
 User toolsets are never exposable (``safety.is_exposable``: ``not_system_toolset``), yet every tools/list,
 every tools/call pre-check and every routing-map build walked them: one stdio MCP server that never answers

@@ -233,7 +233,7 @@ class TestCompactionOnAClaudeModelThatRefusesSampling:
             assert sent["output_config"] == {"effort": "low"}
 
 
-# ---- OpenAI reasoning models, captured at the HTTP transport (audit G2-02, G2-03) ----------------------------------------------
+# ---- OpenAI reasoning models, captured at the HTTP transport ----------------------------------------------
 
 _SSE = (
     b'data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"the summary"},"finish_reason":null}]}\n\n'

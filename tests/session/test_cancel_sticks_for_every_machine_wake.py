@@ -30,7 +30,7 @@ OWNER = PrincipalRef(type="user", id="u-admin", display="u-admin", role="admin",
 
 async def _subscription(world) -> Subscription:
     """An admin's trigger and ``session_append`` subscription aimed at ``ses-b``: the fire out-ranks the session, so only the cancel can stop it."""
-    # The fire gate (P2 T6) asks the subscription owner's full on the target's workspace row, so the row must exist.
+    # The fire gate asks the subscription owner's full on the target's workspace row, so the row must exist.
     await seed_workspace(world, "ws-1", owners=["u-admin"])
     await world.sp.get_storage(User).create(User(id="u-admin", username="u-admin", created_at=NOW, role="admin"))
     await world.sp.get_storage(Trigger).create(Trigger.model_validate({
@@ -162,7 +162,7 @@ async def test_a_trigger_message_queued_before_the_cancel_does_not_reopen_the_se
 
 async def test_a_persons_steer_held_by_a_pause_and_realized_stays_a_persons_steer():
     """The drain replays a person's queued steer as a non-human wake (``human_intent=False``: it must not clear the pause), and the pause holds it
-    again. It is still a person's message: the queue stores it without the machine mark, so the cancelled exit realizes it later (ticket 01a1120e)."""
+    again. It is still a person's message: the queue stores it without the machine mark, so the cancelled exit realizes it later."""
     from primer.session.dispatch import realize_queued_steer
     from primer.session.pending_messages import store_pending_steer
 

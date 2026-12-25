@@ -414,7 +414,7 @@ async def test_the_registry_still_forwards_an_id_that_passes_the_rule(
     fake_storage_provider, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rec = _RecordingBackend()
-    # A real storage provider: past the id rule, materialise reads the template's provider row (ticket 01a16d72).
+    # A real storage provider: past the id rule, materialise reads the template's provider row.
     reg = WorkspaceRegistry(storage_provider=fake_storage_provider)
 
     async def _fake_get_backend(provider_id):

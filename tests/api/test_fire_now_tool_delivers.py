@@ -1,4 +1,4 @@
-"""``trigger__fire_now`` (the tool) delivers like ``POST /v1/triggers/{id}/fire_now`` (ticket 01a16ddb, lead ruling 1).
+"""``trigger__fire_now`` (the tool) delivers like ``POST /v1/triggers/{id}/fire_now``.
 
 Both surfaces fire through :func:`primer.trigger.service.fire_now`; the tool used to build its ``ServiceDeps`` with no workspace registry and no
 scheduler (its factory was given none), so every ``agent_fresh_session``, ``graph_fresh_session`` and ``session_append`` subscription answered
@@ -62,7 +62,7 @@ async def test_the_tool_delivers_a_session_append_like_the_rest_route(app, clien
     [rest_result] = rest.json()["results"]
     assert rest_result["ok"] is True and rest_result["artefact_id"] == "sess-busy", rest_result
 
-    # The MCP door names the request's person; an admin holds full on the subscription's target workspace (access-control P2 T6).
+    # The MCP door names the request's person; an admin holds full on the subscription's target workspace.
     token = current_actor.set(Principal(type="user", id="u-adm", display="adm", role="admin", source="local", user_id="u-adm"))
     try:
         tool = await tools.call(tool_name="fire_now", arguments={"id": "tr-tool"})

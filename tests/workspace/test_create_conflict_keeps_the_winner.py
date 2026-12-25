@@ -1,4 +1,4 @@
-"""The loser of two creates of one explicit workspace id never deletes the winner's files (round 2 of #917, item 10).
+"""The loser of two creates of one explicit workspace id never deletes the winner's files.
 
 ``WorkspaceRegistry.create`` writes the row last and, when the row write fails, tears the live instance down so it is not orphaned. With an
 explicit id the doors check that the id is free first, but two creates can both pass that check: both materialise, and the second row write
@@ -37,7 +37,7 @@ async def world(tmp_path: Path):
     await sp.get_storage(WorkspaceProvider).create(
         WorkspaceProvider(
             id="local-1", provider=WorkspaceProviderType.LOCAL, config=LocalWorkspaceConfig(root_path=str(tmp_path)),
-            access=Access(public=True),  # usable by the anonymous caller too (access-control P4 Task 5)
+            access=Access(public=True),  # usable by the anonymous caller too
         )
     )
     # Public: the tool is called with no context (an anonymous caller), which reads only public templates.

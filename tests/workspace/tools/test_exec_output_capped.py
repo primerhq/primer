@@ -210,7 +210,7 @@ async def test_a_printing_command_is_reaped_on_timeout(tmp_path: Path) -> None:
 async def test_a_head_plus_tail_sized_stream_is_returned_whole_untagged(
     tmp_path: Path,
 ) -> None:
-    """Round 2: a stream of exactly head + tail size (45 KiB = 40960 +
+    """A stream of exactly head + tail size (45 KiB = 40960 +
     10240) drops NOTHING, so it comes back whole, unmarked, and NOT
     flagged truncated -- round 1 counted the tail-kept bytes into
     'dropped' and falsely reported 5120 omitted bytes."""
@@ -235,7 +235,7 @@ async def test_a_head_plus_tail_sized_stream_is_returned_whole_untagged(
 async def test_the_omitted_count_is_exactly_the_discarded_middle(
     tmp_path: Path,
 ) -> None:
-    """Round 2: for a 1 MiB stream the omitted count is size - head -
+    """For a 1 MiB stream the omitted count is size - head -
     tail (997376), not size - head (1007616) -- round 1 counted the
     tail's kept bytes as dropped too."""
     total = 1048576

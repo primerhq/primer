@@ -1,4 +1,4 @@
-"""Git-backed collections: the sync engine (spec 3.2, 3.3).
+"""Git-backed collections: the sync engine.
 
 A local bare repository created in the test plays the remote. A spy on
 ``asyncio.create_subprocess_exec`` captures every git argv and env so the

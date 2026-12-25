@@ -1,4 +1,4 @@
-"""The terminal route opens the PTY only once the socket is accepted, inside the block that always closes it (review W55k).
+"""The terminal route opens the PTY only once the socket is accepted, inside the block that always closes it.
 
 The route opened the PTY (for a container workspace: a ``pty_open`` on the runtime, with its stream) BEFORE ``accept()`` and
 outside the ``try/finally`` that closes it, so a client that went away before the accept left a shell running in the
@@ -113,7 +113,7 @@ def test_a_pty_that_ends_is_closed_and_reports_its_exit(fake_storage_provider, f
     assert [(p.started, p.closed) for p in opened] == [(1, 1)]
 
 
-# ---- W55k: a client gone before the accept leaves no PTY behind ------------------------------------------------------------------
+# ---- A client gone before the accept leaves no PTY behind ------------------------------------------------------------------
 
 
 class _SocketGoneBeforeAccept:

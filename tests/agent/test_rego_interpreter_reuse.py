@@ -1,4 +1,4 @@
-"""M4: a policy is compiled once per version; every evaluation after that only sets the input and queries."""
+"""A policy is compiled once per version; every evaluation after that only sets the input and queries."""
 
 from __future__ import annotations
 

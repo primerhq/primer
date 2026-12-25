@@ -1,4 +1,4 @@
-"""History split and text rendering for the agent-runtime replay (spec 6.4)."""
+"""History split and text rendering for the agent-runtime replay."""
 
 from __future__ import annotations
 

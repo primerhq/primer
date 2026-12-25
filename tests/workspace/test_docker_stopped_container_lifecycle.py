@@ -1,4 +1,4 @@
-"""The Docker adapter starts a stopped workspace container, and removes one it could not hand out (review W21, W19).
+"""The Docker adapter starts a stopped workspace container, and removes one it could not hand out.
 
 * W21: ``get_sandbox`` answered None for an exited container (and the container had no restart policy), so after a dockerd
   restart or a host reboot every container workspace went ``failed`` for good, while the backend's comment said the adapter
@@ -75,7 +75,7 @@ async def test_a_container_in_a_state_a_start_cannot_fix_is_not_handed_out(monke
     container.start.assert_not_awaited()
 
 
-# ---- W21: a stopped container is started, then reconnected ----------------------------------------------------------------------
+# ---- A stopped container is started, then reconnected ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("state", ["exited", "created"])
@@ -102,7 +102,7 @@ async def test_a_stopped_container_without_a_token_is_not_started(monkeypatch) -
     container.start.assert_not_awaited()
 
 
-# ---- W19: remove by name ---------------------------------------------------------------------------------------------------------
+# ---- Remove by name ---------------------------------------------------------------------------------------------------------
 
 
 def _docker_for_removal(*, container_error: Exception | None = None, volume: bool = True,

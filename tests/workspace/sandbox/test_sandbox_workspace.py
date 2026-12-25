@@ -154,7 +154,7 @@ async def test_read_file_refuses_fifo_before_blocking(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_read_file_refuses_a_socket_as_a_bad_request(tmp_path: Path) -> None:
-    """Anything that is not a regular file is refused before the runtime is asked (the review of #869, F5): a socket or a device used to
+    """Anything that is not a regular file is refused before the runtime is asked: a socket or a device used to
     reach the read, whose failure came back as a raw error (a 500), not a 400."""
     import socket
 
@@ -233,7 +233,7 @@ async def test_list_files_recursive(tmp_path: Path) -> None:
 async def test_list_files_recursive_max_entries_bounds_the_walk(
     tmp_path: Path,
 ) -> None:
-    """01a0644b: _walk's naive unbounded recursion otherwise visits every
+    """_walk's naive unbounded recursion otherwise visits every
     file/subdirectory before returning - max_entries stops both
     appending AND descending further the moment the cap is hit."""
     sb = FakeSandbox(root=tmp_path)
@@ -609,7 +609,7 @@ async def test_diagnostic_exec_delegates_to_sandbox(tmp_path: Path) -> None:
     assert result.stdout == "hello\n"
     assert result.exit_code == 0
     assert result.duration_seconds == 0.02
-    # An argv list (A-06): a string would be wrapped in ``/bin/sh -c`` by the runtime client.
+    # An argv list: a string would be wrapped in ``/bin/sh -c`` by the runtime client.
     assert captured["command"] == ["echo", "hello"]
     assert captured["timeout_seconds"] == 3.0
     # workdir should be the workspace root inside the sandbox
@@ -812,7 +812,7 @@ async def _diagnostic_ws(tmp_path: Path, captured: dict):
 
 @pytest.mark.asyncio
 async def test_diagnostic_exec_hands_the_sandbox_an_argv_list_never_a_shell_string(tmp_path: Path) -> None:
-    """A-06: a string command is wrapped in ``/bin/sh -c`` by the runtime client (``runtime_client.py``), so the
+    """A string command is wrapped in ``/bin/sh -c`` by the runtime client (``runtime_client.py``), so the
     diagnostic must send the sandbox an argv LIST, which the runtime executes directly."""
     captured: dict = {}
     ws = await _diagnostic_ws(tmp_path, captured)
@@ -912,7 +912,7 @@ async def test_end_all_sessions_ends_what_is_live_and_one_failure_does_not_skip_
 
 @pytest.mark.asyncio
 async def test_a_second_listing_makes_no_history_call_and_skips_slotless_ids(tmp_path: Path) -> None:
-    """W42: the console pages the listing; a repeat within the TTL does not reread the commit history or ask again about an id with no slot."""
+    """The console pages the listing; a repeat within the TTL does not reread the commit history or ask again about an id with no slot."""
     sb = FakeSandbox(root=tmp_path)
     ws_api = await SandboxWorkspace.materialise(
         workspace_id="ws-ttl", template=_template(), sandbox=sb, backend_kind="container", runtime_meta=_runtime_meta(),

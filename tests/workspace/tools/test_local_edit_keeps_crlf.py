@@ -1,4 +1,4 @@
-"""W18: a local edit keeps a CRLF file CRLF; old_string still matches on ``\\n``."""
+"""A local edit keeps a CRLF file CRLF; old_string still matches on ``\\n``."""
 
 from __future__ import annotations
 

@@ -81,7 +81,7 @@ def test_a_malformed_example_is_an_error() -> None:
 
 
 def test_a_wrapped_arg_description_with_a_colon_is_kept_whole_in_a_cleaned_docstring() -> None:
-    """GX-11: registration parses ``ast.get_docstring`` output, where names sit at 4 and continuations at 8; a continuation holding a colon
+    """Registration parses ``ast.get_docstring`` output, where names sit at 4 and continuations at 8; a continuation holding a colon
     (a URL, a time, "Note:") was read as a new argument."""
     parsed = parse_docstring(
         "Do a thing.\n\n"

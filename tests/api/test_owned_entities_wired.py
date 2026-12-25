@@ -1,4 +1,4 @@
-"""Ownership wiring for the five owned entities (access-control plan, Phase 1 Task 7).
+"""Ownership wiring for the five owned entities.
 
 Two real users (created over the admin user route, each logged in with their
 own session cookie) drive the real app: user A owns one row per plural

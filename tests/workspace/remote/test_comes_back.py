@@ -1,4 +1,4 @@
-"""Sessions come back by themselves after an outage (spec 5.9): the handle asks the machine again at once, and the
+"""Sessions come back by themselves after an outage: the handle asks the machine again at once, and the
 health check resumes what paused while the machine stayed connected.
 
 The primer API, hub, registry, probe, runner control and stream code and the workspace runtime are the real ones.

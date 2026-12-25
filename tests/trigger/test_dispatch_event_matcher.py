@@ -120,7 +120,7 @@ async def test_matching_sub_dispatches_non_matching_skipped(
     assert by_id["sb-cmd"]["error_code"] == "skipped_no_match"
 
 
-# ---- G6-5: one match-time budget per channel event, across subscriptions and triggers ---------------------------------
+# ---- One match-time budget per channel event, across subscriptions and triggers ---------------------------------
 
 _HOSTILE = r"(a|aa)+$"  # passes the save-time nested-repeat check; exponential in both engines
 
@@ -239,7 +239,7 @@ async def test_a_subscription_without_a_text_pattern_still_matches_after_the_bud
     assert by_id["tr-mixed-sb-zz-plain"]["error_code"] == "skipped_no_match"
 
 
-# ---- round 2, M1: one owner's slow subscriptions cannot starve another owner's -----------------------------------------
+# ---- One owner's slow subscriptions cannot starve another owner's -----------------------------------------
 
 
 @pytest.mark.asyncio
@@ -405,7 +405,7 @@ async def test_many_tokens_of_one_user_cannot_starve_another_user(
 
 @pytest.mark.asyncio
 async def test_the_router_reads_each_triggers_subscriptions_once(tmp_path, async_closers, monkeypatch):
-    """R2-11: the subscriptions the router read for the owner shares reach fire_trigger; they are not read twice."""
+    """The subscriptions the router read for the owner shares reach fire_trigger; they are not read twice."""
     import primer.channel.event_dispatch as event_dispatch_module
     import primer.trigger.dispatch as dispatch_module
     from primer.channel.correlation import CorrelationStore

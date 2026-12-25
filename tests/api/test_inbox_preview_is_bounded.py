@@ -93,7 +93,7 @@ _HOSTILE = {
     "partial secret words": "passw" * 8000,
     "key flags": "--key " * 6600,
     "dashes": "-" * 40000,
-    # the shapes the pass/pw, mysql -p and -u user:password rules could be tripped by (ticket 01a11b7d)
+    # the shapes the pass/pw, mysql -p and -u user:password rules could be tripped by
     "pass words": "pass" * 10000,
     "pass components": "pass-" * 8000,
     "pass assignments": "db_pass " * 5000,
@@ -111,7 +111,7 @@ _HOSTILE = {
     "user flags": "-u a:" * 10000,
     "user flags with values": "--user a:b " * 3600,
     "user flags without a colon": "-u ab " * 6600,
-    # the shapes the review of the first version found (PR 577): '=' in the user part, quotes, attached values, a long mysql window
+    # the shapes the review of the first version found: '=' in the user part, quotes, attached values, a long mysql window
     "user flags with equals": "-u=" * 20000,
     "long user flags with equals": "--user=" * 8000,
     "a quote opener per user flag": '-u"' * 13000,
@@ -295,7 +295,7 @@ def test_a_container_at_the_cap_exactly_is_not_marked() -> None:
     assert changed is False and len(got) == 50
 
 
-# --- the bounds themselves are pinned, not only their effect on speed (review of PR 503 round 3) ------------------------------------
+# --- the bounds themselves are pinned, not only their effect on speed ------------------------------------
 # Every pattern is linear now, so a missing bound would no longer show up as a slow test; it shows up as a scrubber that is handed text it was
 # never meant to see. These watch what the scrubber is given.
 

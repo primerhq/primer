@@ -1,4 +1,4 @@
-"""Access on workspaces and their sessions (access-control spec 6.2, 6.7, 6.8; plan P2 Task 1).
+"""Access on workspaces and their sessions.
 
 ``workspace_level`` resolves a person's level on one workspace row;
 ``require_workspace`` / ``require_session`` enforce a minimum level, with the
@@ -8,7 +8,7 @@ exactly like a missing one; an insufficient level answers ``AccessDeniedError``)
 (``None`` for admins: no filter). The index pins: the ``workspace`` table
 carries the derived-members GIN index like the other owned tables, and
 ``sessions`` and the ``events`` log get btree indexes on ``workspace_id`` so
-the readable-set filter and the event scoping (Task 7) run off an index.
+the readable-set filter and the event scoping run off an index.
 """
 
 from __future__ import annotations
@@ -175,7 +175,7 @@ async def test_require_workspace_refuses_an_unreadable_row_like_a_missing_one(
         await require_workspace(sp, STRANGER, "ws-owned", AccessLevel.READ)
     with pytest.raises(NotFoundError) as missing:
         await require_workspace(sp, STRANGER, "no-such-workspace", AccessLevel.READ)
-    # The unreadable row answers with its own missing-row text (spec 9).
+    # The unreadable row answers with its own missing-row text.
     assert str(stranger.value) == "Workspace 'ws-owned' does not exist"
     assert str(missing.value) == "Workspace 'no-such-workspace' does not exist"
 

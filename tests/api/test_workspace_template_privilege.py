@@ -86,9 +86,9 @@ _GATED_BODIES = {
     "pod_overrides": _k8s(pod_overrides={"dnsPolicy": "ClusterFirst"}),
     "service_account_name": _k8s(service_account_name="runner"),
     "tolerations": _k8s(tolerations=[{"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}]),
-    # Lead ruling 15: only the default GPU resource name (nvidia.com/gpu) is user-tier.
+    # Only the default GPU resource name (nvidia.com/gpu) is user-tier.
     "gpu.resource_name": _k8s(gpu={"count": 1, "resource_name": "amd.com/gpu"}),
-    # Sandboxed workspace exec (spec 2026-12-09, 5.3): a privileged local template runs its commands unwrapped.
+    # Sandboxed workspace exec: a privileged local template runs its commands unwrapped.
     "privileged": _local(privileged=True),
     "files.secret": {"id": "tpl-s", "provider_id": "p-1", "description": "d", "files": [_SECRET_FILE]},
 }
@@ -142,8 +142,8 @@ async def test_a_user_cannot_grant_the_terminal(app, user) -> None:  # noqa: F81
 
     r = await user.put("/v1/workspaces/ws-term/terminal_access", json={"enabled": True})
 
-    # P2 Task 2: the grant needs the owner; a non-owner answers the missing-row
-    # text (spec 9) and the flag never moves.
+    # The grant needs the owner; a non-owner answers the missing-row
+    # text and the flag never moves.
     assert r.status_code == 404, r.text
     assert r.json()["type"] == "/errors/not-found", r.text
     row = await app.state.storage_provider.get_storage(Workspace).get("ws-term")
@@ -211,7 +211,7 @@ async def test_a_user_may_set_node_selector_gpu_and_pull_policy(app, user) -> No
 
 @pytest.mark.asyncio
 async def test_a_user_may_name_the_default_gpu_resource_explicitly(app, user) -> None:  # noqa: F811
-    """Lead ruling 15: the default (nvidia.com/gpu) is the user-tier GPU, written or left out."""
+    """The default (nvidia.com/gpu) is the user-tier GPU, written or left out."""
     r = await user.post("/v1/workspace_templates", json=_k8s(gpu={"count": 2, "resource_name": "nvidia.com/gpu"}))
 
     assert r.status_code == 201, r.text
@@ -457,7 +457,7 @@ async def test_a_user_may_still_write_a_template_without_admin_only_fields(app, 
 
 
 # ---------------------------------------------------------------------------
-# The Kubernetes allowlist holds for an admin too (INJ-02)
+# The Kubernetes allowlist holds for an admin too
 # ---------------------------------------------------------------------------
 
 

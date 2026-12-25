@@ -88,7 +88,7 @@ async def test_grep_endpoint(client):
 
 
 async def test_grep_endpoint_bounds_a_catastrophic_pattern(client, monkeypatch):
-    """G6-4: GET /grep is user tier; a catastrophic pattern answers 400 with the cause, it does not hold the loop."""
+    """GET /grep is user tier; a catastrophic pattern answers 400 with the cause, it does not hold the loop."""
     import time
 
     import primer.knowledge.grep as grep_module
@@ -135,7 +135,7 @@ async def test_put_document_by_path_accepts_a_body_at_the_cap(client):
 
 
 async def test_put_document_by_path_refuses_a_body_over_the_cap(client):
-    """KN-12 / D5: the path-addressed door holds the same 1 MiB cap, counted in UTF-8 bytes."""
+    """The path-addressed door holds the same 1 MiB cap, counted in UTF-8 bytes."""
     cid = await _mk_collection(client)
     r = await client.put(f"/v1/collections/{cid}/documents", params={"path": "big"}, json={"content": "é" * (512 * 1024) + "x"})
     assert r.status_code == 413, r.text[:300]

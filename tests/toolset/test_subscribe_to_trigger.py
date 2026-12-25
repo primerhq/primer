@@ -11,7 +11,7 @@ Covers:
   (session_id, tool_call_id).
 * Calling from a chat-only context (no session id on the
   :class:`ToolContext`) is rejected with ``unsupported-surface``, as
-  ``system__wait_for_event`` rejects it (ticket 01a16ddb, ruling 6).
+  ``system__wait_for_event`` rejects it.
 """
 
 from __future__ import annotations
@@ -211,7 +211,7 @@ class TestChatOnlyRejected:
         )
         assert result.is_error
         body = json.loads(result.output)
-        assert body["type"] == "unsupported-surface"  # no session to park (ticket 01a16ddb, ruling 6)
+        assert body["type"] == "unsupported-surface"  # no session to park
 
         subs_storage = fake_storage_provider.get_storage(Subscription)
         page = await subs_storage.list(OffsetPage(offset=0, length=10))

@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: ``enabled_subscriptions`` pushes the enabled flag into the storage predicate, so disabled rows are never read.
+"""PERF-T10 perf: ``enabled_subscriptions`` pushes the enabled flag into the storage predicate, so disabled rows are never read.
 
 The answer (every and only the enabled subscriptions of the trigger, in storage order) is pinned by the
 characterization half of this file and stays green through the change. The perf half is RED on the

@@ -1,4 +1,4 @@
-"""A pending read stops offering a gate as soon as its decision is stamped on the row (ticket 01a16ca6).
+"""A pending read stops offering a gate as soon as its decision is stamped on the row.
 
 A respond stamps the decision on the session row (``parked_status='resumable'`` plus the wake under the gate's own event key) and leaves the gate in
 ``parked_state`` until a worker claims the row. The pending reads used to keep serving the DECIDED gate in that window, so a poller answered it again:
@@ -78,7 +78,7 @@ def _shape(response: httpx.Response) -> tuple[int, str | None, str | None]:
 
 
 async def _assert_nothing_pending(client: httpx.AsyncClient, sessions, *, route: str, session_id: str) -> None:
-    """``route`` answers for ``session_id`` exactly as it answers for a session that is parked on nothing (lead ruling 1)."""
+    """``route`` answers for ``session_id`` exactly as it answers for a session that is parked on nothing."""
     reference_id = f"{session_id}-unparked"
     if await sessions.get(reference_id) is None:
         await sessions.create(_unparked_session(reference_id))

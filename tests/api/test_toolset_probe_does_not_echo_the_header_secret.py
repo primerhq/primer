@@ -73,7 +73,7 @@ async def test_the_catalogue_does_not_serve_the_secret_as_the_unavailable_reason
     await _create_toolset(client, port, "ts-cat", f"Bearer {KEY}\n")
 
     # INFO and above: what a deployment emits. The HTTP library's own DEBUG trace (``httpcore2.http11``) repeats the refused header value in its
-    # ``send_request_headers.failed`` line; primer does not turn that on, and it is the log filter's job (ticket 01a1201c-8918), not the catalogue's.
+    # ``send_request_headers.failed`` line; primer does not turn that on, and it is the log filter's job, not the catalogue's.
     with caplog.at_level(logging.INFO):
         r = await client.get("/v1/tools")
 

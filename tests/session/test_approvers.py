@@ -1,4 +1,4 @@
-"""The shared approver enforcement (ticket 01a11b64): who may decide a gate, for every surface that answers one."""
+"""The shared approver enforcement: who may decide a gate, for every surface that answers one."""
 
 from __future__ import annotations
 

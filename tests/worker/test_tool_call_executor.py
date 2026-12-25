@@ -643,7 +643,7 @@ async def test_takeover_of_a_crashed_holder_reaches_the_retry_cap():
 
 @pytest.mark.asyncio
 async def test_a_tool_that_raises_is_done_with_an_error_result_on_its_first_attempt():
-    """W16 (ruling D1): a tool that raises is answered by the tool manager as an error result, so the task is DONE on its first
+    """A tool that raises is answered by the tool manager as an error result, so the task is DONE on its first
     attempt carrying that result (the model sees its own error under its own tool_use), and it is not retried: a retry would run
     the tool, and whatever it did before raising, again."""
     config = WorkerConfig(

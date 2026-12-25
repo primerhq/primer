@@ -1,4 +1,4 @@
-"""``Agent.use_workspace_instructions`` through the agent tools: the ``system`` toolset and the builder's ``crud`` toolset (pivot P2, Task 16).
+"""``Agent.use_workspace_instructions`` through the agent tools: the ``system`` toolset and the builder's ``crud`` toolset.
 
 Both surfaces build their ``create_agent`` / ``update_agent`` schemas from the ``Agent`` model, so an agent (the builder, an operator using
 ``call_tool``) sees the flag, its default and what it does, and can set it. Run on a real SQLite store, as the other agent tool suites are;

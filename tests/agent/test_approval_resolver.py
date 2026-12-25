@@ -82,7 +82,7 @@ async def test_resolver_invalidate_clears_cache():
     assert storage.find_calls == 2
 
 
-# ---- duplicate enabled policies for one (toolset_id, tool_name) (ticket 01a11354) ----------------------------------------------
+# ---- duplicate enabled policies for one (toolset_id, tool_name) ----------------------------------------------
 #
 # Uniqueness is refused at write time (REST and the system tools share ``check_policy_unique``) but is not a storage constraint, so a
 # raced pair of creates or a row that predates the check can leave two ENABLED policies for one tool. The resolver took the first row
@@ -215,7 +215,7 @@ async def test_on_real_storage_a_raced_duplicate_never_weakens_the_gate(tmp_path
         await sp.aclose()
 
 
-# ---- who may decide: a duplicate must not widen it (review of #531) -------------------------------------------------------------
+# ---- who may decide: a duplicate must not widen it -------------------------------------------------------------
 #
 # A conditional policy can route a call to specific approvers PER CALL (the verdict's `approvers`), and a row has its own `approvers`.
 # Failing closed on the gate by replacing the approval with `required` discards the per-call routing, and a duplicate with

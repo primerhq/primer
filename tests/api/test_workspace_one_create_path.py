@@ -84,7 +84,7 @@ async def _rows(sp) -> list[Workspace]:  # noqa: F811
     return list(page.items)
 
 
-# ---- ruling 1: the agent_sandbox refusal ---------------------------------------------------------------------------------------------------
+# ---- The agent_sandbox refusal ---------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -152,7 +152,7 @@ async def test_the_tool_says_it_refuses_the_variant(toolset) -> None:
     assert "nothing is created" in description.split("agent_sandbox", 1)[1]
 
 
-# ---- ruling 2: one first phase -------------------------------------------------------------------------------------------------------------
+# ---- One first phase -------------------------------------------------------------------------------------------------------------
 
 
 async def _local_template(sp) -> None:  # noqa: F811
@@ -207,7 +207,7 @@ async def test_the_first_good_probe_makes_a_new_workspace_running(client, toolse
 
 @pytest.mark.asyncio
 async def test_a_new_workspace_that_never_answers_is_failed_and_its_sessions_end(client, sp, wsr) -> None:  # noqa: F811
-    """Lead ruling (round 2 of #917): ``pending`` counts probe misses like ``running`` (three misses: failed, its open sessions ended
+    """``pending`` counts probe misses like ``running`` (three misses: failed, its open sessions ended
     ``workspace_lost``); a ``pending`` workspace whose runtime died before its first good probe no longer stays ``pending`` for ever."""
     from datetime import datetime, timezone
 

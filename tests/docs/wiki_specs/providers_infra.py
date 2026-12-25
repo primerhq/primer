@@ -1,4 +1,4 @@
-"""The providers pages for the infrastructure families (pivot P4, task 14).
+"""The providers pages for the infrastructure families.
 
 Three admin feature pages. ``semantic-search`` is the vector-store family
 (the ``invalidate_`` tool is a live tool, not a conditional one).

@@ -1,4 +1,4 @@
-"""SpeechToTextProvider / TextToSpeechProvider row shape (S4 P1 Task 1)."""
+"""SpeechToTextProvider / TextToSpeechProvider row shape."""
 
 from __future__ import annotations
 

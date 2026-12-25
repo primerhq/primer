@@ -185,7 +185,7 @@ async def test_a_confined_command_writes_its_workspace(live) -> None:
 
 @pytest.mark.asyncio
 async def test_a_confined_command_runs_git_and_python(live) -> None:
-    """Spec 6: a confined command runs ``git status`` and ``python -c``."""
+    """A confined command runs ``git status`` and ``python -c``."""
     env, _ = live
     subprocess.run(["git", "init", "-q", str(env.root)], check=True)
     git = await _exec(env, "git status --porcelain")
@@ -197,7 +197,7 @@ async def test_a_confined_command_runs_git_and_python(live) -> None:
 
 @pytest.mark.asyncio
 async def test_a_confined_command_reaches_a_loopback_server(live) -> None:
-    """Spec 6: it reaches a loopback server the test started for it (the
+    """It reaches a loopback server the test started for it (the
     server's port is not one of the policy's denied ports)."""
     env, _ = live
     server, port, thread = _loopback_server()
@@ -224,7 +224,7 @@ async def test_the_terminal_shell_gets_the_workspace_home(live) -> None:
 
 @pytest.mark.asyncio
 async def test_a_confined_command_cannot_read_what_it_must_not(live) -> None:
-    """Spec 6: the config, the database, ``~/.ssh`` and another workspace
+    """The config, the database, ``~/.ssh`` and another workspace
     are unreadable to a confined command, and their contents never reach
     its output."""
     env, _ = live
@@ -238,7 +238,7 @@ async def test_a_confined_command_cannot_read_what_it_must_not(live) -> None:
 
 @pytest.mark.asyncio
 async def test_a_privileged_command_reads_what_the_confined_one_cannot(live) -> None:
-    """Spec 6: a privileged workspace's command reads those paths -- today's
+    """A privileged workspace's command reads those paths -- today's
     behaviour, unwrapped."""
     env, _ = live
     result = await _exec(env, f"cat {env.config}", privileged=True)
@@ -248,7 +248,7 @@ async def test_a_privileged_command_reads_what_the_confined_one_cannot(live) -> 
 
 @pytest.mark.asyncio
 async def test_macos_cannot_connect_to_the_server_port(live, monkeypatch) -> None:
-    """Spec 5.4/6: on macOS a connection to the server's loopback port is
+    """On macOS a connection to the server's loopback port is
     refused (the per-port deny)."""
     if sys.platform != "darwin":
         pytest.skip("the per-port deny is a macOS profile rule")
@@ -277,7 +277,7 @@ async def test_macos_cannot_connect_to_the_server_port(live, monkeypatch) -> Non
 
 @pytest.mark.asyncio
 async def test_macos_ps_cannot_list_processes(live) -> None:
-    """Spec 6: a confined command cannot list other processes (macOS: the
+    """A confined command cannot list other processes (macOS: the
     ``ps`` exec is refused outright)."""
     if sys.platform != "darwin":
         pytest.skip("the process-list limit is pinned per platform")
@@ -339,7 +339,7 @@ print("yes" if raw and needle in raw else "no")
     "kern_id", [49, 38], ids=["kern_procargs2", "kern_procargs_no_2"]
 )
 async def test_macos_cannot_read_another_programs_environment(live, kern_id) -> None:
-    """Spec 5.2: a made-up marker in a throwaway program's own environment is
+    """A made-up marker in a throwaway program's own environment is
     readable unsandboxed (the control, so the test cannot pass by accident)
     but not from a confined command. Tried against both the current
     (``KERN_PROCARGS2``, 49) and the older, deprecated (``KERN_PROCARGS``, no
@@ -380,7 +380,7 @@ async def test_macos_cannot_read_another_programs_environment(live, kern_id) -> 
 
 @pytest.mark.asyncio
 async def test_macos_lsof_still_lists_the_commands_own_files(live) -> None:
-    """Spec 5.2: the same-sandbox allow keeps ``lsof`` working on the
+    """The same-sandbox allow keeps ``lsof`` working on the
     command's own shell. No pipe: a piped ``head`` would mask ``lsof``'s own
     exit code, and the FD column must actually show the shell's own
     ``cwd`` entry, not just any zero exit."""
@@ -395,7 +395,7 @@ async def test_macos_lsof_still_lists_the_commands_own_files(live) -> None:
 
 @pytest.mark.asyncio
 async def test_linux_the_proc_environ_attempt_finds_nothing(live) -> None:
-    """Spec 5.2: on Linux the same attempt through ``/proc`` finds nothing;
+    """On Linux the same attempt through ``/proc`` finds nothing;
     a confined command already has its own PID namespace there. The
     unsandboxed control reads ``/proc/<pid>/environ`` directly first, so the
     test cannot pass by accident if ``/proc`` or the marker setup is wrong."""

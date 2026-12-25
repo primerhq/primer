@@ -1,4 +1,4 @@
-"""``resolve_default_workspace_id`` (pivot P2 Task 1): the one reader of the default workspace.
+"""``resolve_default_workspace_id``: the one reader of the default workspace.
 
 The recorded ``system_state.default_workspace_id`` wins. While it is unset, the legacy ``primer`` row (what an
 install created before the field existed has) is the default; with neither, there is no default yet. Nothing
@@ -94,7 +94,7 @@ async def test_clearing_the_record_returns_to_the_fallback(fake_storage_provider
     assert await resolve_default_workspace_id(fake_storage_provider) == "primer"
 
 
-# ---- adopting an install that predates the record (task 4) ----------------------------------------------------------------------
+# ---- adopting an install that predates the record ----------------------------------------------------------------------
 
 
 async def test_adoption_records_the_legacy_row_and_renames_it_for_display(fake_storage_provider):

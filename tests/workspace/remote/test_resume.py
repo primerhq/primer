@@ -1,4 +1,4 @@
-"""``resume_after_outage`` (spec 5.9): when a machine comes back, the sessions its workspaces
+"""``resume_after_outage``: when a machine comes back, the sessions its workspaces
 paused on a workspace refusal are resumed, one failure never stops the rest.
 """
 

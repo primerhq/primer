@@ -42,7 +42,7 @@ def test_dispatches_to_tool_wait_builder_for_toolwaitpark() -> None:
     )
     repark.graph_checkpoint = {
         "pending_tool_waits": [
-            # as the park materializer stores it: the session-qualified form (S1b)
+            # as the park materializer stores it: the session-qualified form
             {"node_id": "A", "outstanding_task_ids": ["gs-1/A:tool:0:1"], "notifying_results": []},
         ],
     }
@@ -56,7 +56,7 @@ def test_dispatches_to_tool_wait_builder_for_toolwaitpark() -> None:
     assert outcome.park.parked_event_keys == ["tool_wait:gs-1:0:A"]
     assert outcome.park.parked_until is None  # its jobs wake it, so a round has no deadline
     parked_state = ToolWaitParkedState.from_jsonable(outcome.park.parked_state)
-    # the park exception carries SCOPED ids; the blob names the rows by the session-qualified form (S1b)
+    # the park exception carries SCOPED ids; the blob names the rows by the session-qualified form
     assert parked_state.outstanding_task_ids == ["gs-1/A:tool:0:1"]
     assert parked_state.graph_checkpoint == repark.graph_checkpoint
 

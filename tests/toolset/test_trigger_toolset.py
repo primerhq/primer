@@ -59,7 +59,7 @@ def _result_body(result) -> dict:
 
 @pytest.fixture(autouse=True)
 def _mcp_admin():
-    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as (access-control P2 T6)."""
+    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as."""
     from primer.mcp.server import current_actor
     from primer.model.principal import Principal
 
@@ -265,7 +265,7 @@ class TestSubscriptions:
     async def test_create_subscription_session_append(
         self, toolset, fake_storage_provider,
     ):
-        # The save asks the subscription owner's full on the target's workspace (access-control P2 T6): the MCP admin holds it on a row
+        # The save asks the subscription owner's full on the target's workspace: the MCP admin holds it on a row
         # that exists.
         now = datetime.now(timezone.utc)
         await fake_storage_provider.get_storage(Workspace).create(Workspace(
@@ -313,7 +313,7 @@ class TestSubscriptions:
     ):
         """A-20 pin: a caller who does not manage a subscription sees only
         the owner's display and role, never the owner's type or id."""
-        # The save asks the subscription owner's full on the target's workspace (access-control P2 T6): the target session and a workspace
+        # The save asks the subscription owner's full on the target's workspace: the target session and a workspace
         # row the owner owns must exist.
         now = datetime.now(timezone.utc)
         await fake_storage_provider.get_storage(Workspace).create(Workspace(
@@ -493,7 +493,7 @@ async def test_trigger_tools_conform(toolset) -> None:
 
 
 def test_the_create_descriptor_documents_all_four_config_kinds() -> None:
-    """G11-09: the body accepts the 4-kind TriggerConfig union, so the
+    """The body accepts the 4-kind TriggerConfig union, so the
     descriptor's config guidance must name all four shapes, not just the
     two (an agent reading it otherwise has no way to create a webhook or
     a channel trigger without reading args_schema or the other tools)."""

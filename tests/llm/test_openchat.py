@@ -518,7 +518,7 @@ class TestExtendedKwargs:
 
     def test_strata_body_keys_go_to_extra_body(self) -> None:
         """Strata's own settings are not parameters of the SDK's create():
-        they travel in the request body (spec section 5, section 8)."""
+        they travel in the request body."""
         out = _extract_extended_kwargs(
             {
                 "reasoning_budget_tokens": 4096,
@@ -1093,7 +1093,7 @@ class TestStream:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Strata streams its thinking as ``delta.reasoning_content``; the
-        parser already reads it into thinking events (spec section 8)."""
+        parser already reads it into thinking events."""
         llm = OpenChatLLM(
             _make_provider(
                 flavor=OpenChatFlavor.STRATA,
@@ -1332,7 +1332,7 @@ class TestStream:
     async def test_openai_reasoning_sends_a_forced_tool_choice_unchanged(
         self, monkeypatch: pytest.MonkeyPatch, forced_choice: str
     ) -> None:
-        """No vendor source says OpenAI Chat Completions refuses a forced choice while reasoning is on (audit G2-11), so the
+        """No vendor source says OpenAI Chat Completions refuses a forced choice while reasoning is on, so the
         adapter no longer turns it into ``auto``; a refusal would reach the stream-open guard like any other."""
         llm = OpenChatLLM(_make_provider())
         client = _patched_client(monkeypatch)

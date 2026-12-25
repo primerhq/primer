@@ -1,4 +1,4 @@
-"""Sandbox workspaces refuse the reserved trees however the path is spelled (FS-07).
+"""Sandbox workspaces refuse the reserved trees however the path is spelled.
 
 ``SandboxWorkspace`` used to compare the RAW path string against
 ``.state`` / ``.tmp``, so ``./.state/x``, ``x/../.state/x`` or

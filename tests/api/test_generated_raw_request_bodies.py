@@ -64,7 +64,7 @@ async def test_generated_webhook_preserves_signed_bytes_and_query(app, fake_stor
 
 
 async def test_generated_webhook_timestamp_argument_reaches_the_header(app, fake_storage_provider):
-    """Round 1 M6: the generated tool's `timestamp` argument must reach the
+    """The generated tool's `timestamp` argument must reach the
     X-Primer-Timestamp header end to end. The trigger below requires the
     timestamped scheme, so a dropped header cannot be papered over by the
     legacy body-only fallback - it would answer 401."""

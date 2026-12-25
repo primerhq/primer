@@ -1,4 +1,4 @@
-"""Open-turn detection by terminal counting (S1 P1, plan Task 3).
+"""Open-turn detection by terminal counting.
 
 Plan: docs/superpowers/plans/2026-08-16-s1-core-session-model.md
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4.

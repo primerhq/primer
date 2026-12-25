@@ -34,7 +34,7 @@ def _owner(row) -> tuple:
 
 
 async def _seed_ws1(provider) -> None:
-    """The subscription's target workspace (access-control P2 T6): the save path refuses for an owner that holds no full there."""
+    """The subscription's target workspace: the save path refuses for an owner that holds no full there."""
     from primer.model.access import Access
     from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 
@@ -46,7 +46,7 @@ async def _seed_ws1(provider) -> None:
 
 
 async def test_the_trigger_tools_record_and_refresh_the_owner(fake_storage_provider) -> None:
-    # The save asks the subscription owner's full on the target workspace (access-control P2 T6): user-1 owns ws-1.
+    # The save asks the subscription owner's full on the target workspace: user-1 owns ws-1.
     await _seed_ws1(fake_storage_provider)
     await fake_storage_provider.set_default_workspace_id(caller().workspace_id)
     tools = build_trigger_toolset_provider(storage_provider=fake_storage_provider)
@@ -86,14 +86,14 @@ async def test_a_call_without_an_identity_records_no_owner(fake_storage_provider
     tid = json.loads(created.output)["id"]
     stored = await fake_storage_provider.get_storage(Trigger).get(tid)
     assert stored.owner is None
-    # Nobody known owns nothing (access-control P3 Task 4): the row is admin-only, so the same caller cannot subscribe to it.
+    # Nobody known owns nothing: the row is admin-only, so the same caller cannot subscribe to it.
     assert stored.access == Access()
     sub = await tools.call(tool_name="create_subscription", arguments={"trigger_id": tid, "config": SUB_CONFIG}, ctx=None)
     assert sub.is_error and json.loads(sub.output)["type"] == "trigger_not_found", sub.output
 
 
 async def test_the_mcp_door_records_the_mcp_principal_as_owner(fake_storage_provider) -> None:
-    """Ticket 01a16ee4: the MCP endpoint's own call (no ``ToolContext``) records the MCP person's actor, so what it saves fires at
+    """The MCP endpoint's own call (no ``ToolContext``) records the MCP person's actor, so what it saves fires at
     most at the person's rank. A call inside a delegated run (a subagent started over MCP, ``_RUN_ID`` set) is not the MCP person
     holds none of the person's levels (it is unattributed, as the lead ruled on #927), so it cannot even see the person's trigger."""
     from primer.agent.invoke import _RUN_ID
@@ -124,7 +124,7 @@ async def test_the_mcp_door_records_the_mcp_principal_as_owner(fake_storage_prov
 
 
 async def test_create_channel_binding_records_the_owner(fake_storage_provider) -> None:
-    # The save asks the caller's full on the target workspace (access-control P2 T6): user-1 owns ws-1.
+    # The save asks the caller's full on the target workspace: user-1 owns ws-1.
     await _seed_ws1(fake_storage_provider)
     await fake_storage_provider.set_default_workspace_id(caller().workspace_id)
     # The trigger fires from chan-1, a channel the caller holds full on (access P3, decision 5 refuses the admin-only provider-wide form).
@@ -138,7 +138,7 @@ async def test_create_channel_binding_records_the_owner(fake_storage_provider) -
     await fake_storage_provider.get_storage(Trigger).create(Trigger(
         id="trg-ch-1", slug="ch-trigger", name="ch", created_at=datetime.now(timezone.utc),
         config=ChannelTriggerConfig(provider_id="cp-1", channel_id="chan-1"),
-        access=Access(owners=["user-1"]),  # binding needs full on the trigger (access-control P3 Task 4)
+        access=Access(owners=["user-1"]),  # binding needs full on the trigger
     ))
     registry = ProviderRegistry(
         fake_storage_provider, llm_factory=lambda p: object(), embedder_factory=lambda p: object(),
@@ -170,7 +170,7 @@ async def _admin_webhook(tools, sp) -> tuple[str, str]:
     )
     assert not created.is_error, created.output
     body = json.loads(created.output)
-    # Shared publicly: these tests are about who sees the token and the owner's details, not who may read the row (P3 Task 4).
+    # Shared publicly: these tests are about who sees the token and the owner's details, not who may read the row.
     triggers = sp.get_storage(Trigger)
     row = await triggers.get(body["id"])
     await triggers.update(row.model_copy(update={"access": Access(owners=row.access.owners, grants=row.access.grants, public=True)}))
@@ -258,7 +258,7 @@ async def test_two_unattributed_callers_are_not_the_same_owner(fake_storage_prov
     )
     assert not created.is_error, created.output
     tid = json.loads(created.output)["id"]
-    # Shared publicly: nobody known owns nothing, so the row is readable only once it is public (access-control P3 Task 4).
+    # Shared publicly: nobody known owns nothing, so the row is readable only once it is public.
     triggers = fake_storage_provider.get_storage(Trigger)
     await triggers.update((await triggers.get(tid)).model_copy(update={"access": Access(public=True)}))
     stored = await triggers.get(tid)

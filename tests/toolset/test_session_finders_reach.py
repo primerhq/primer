@@ -45,7 +45,7 @@ class _Live:
 
 async def _world(*, ws2: dict | None = None, prime: dict | None = None):
     """The four sessions over three workspaces: u1 owns ws-1 (the run's person, ``USER``), u2 owns the other two, so u1 holds no level on them
-    unless the caller adds a grant or opens the row (access-control P2 T6)."""
+    unless the caller adds a grant or opens the row."""
     world = make_world()
     await world.sp.set_default_workspace_id("ws-prime")
     await seed_workspace(world, "ws-1", owners=["u1"])
@@ -85,7 +85,7 @@ async def test_find_sessions_spans_only_the_workspaces_the_run_s_person_can_read
 
 async def test_find_sessions_naming_another_workspace_answers_as_a_workspace_that_does_not_exist():
     """A workspace the person holds no level on answers the access gate's not-found: the same type and empty page as a workspace that does
-    not exist, with the named id in the message (access-control P2 T6)."""
+    not exist, with the named id in the message."""
     world = await _world()
     _, other = await _call(world, "find_sessions", {"workspace_id": "ws-2"}, _ctx("ses-a", "ws-1"))
     _, unknown = await _call(world, "find_sessions", {"workspace_id": "ws-nope"}, _ctx("ses-a", "ws-1"))
@@ -95,7 +95,7 @@ async def test_find_sessions_naming_another_workspace_answers_as_a_workspace_tha
 
 async def test_find_sessions_from_a_person_who_reads_every_workspace_finds_them_all():
     """Where the old 'from prime reaches everything' rule lived: a person holding read on every workspace finds every session, whatever
-    workspace the calling session sits in (access-control P2 T6)."""
+    workspace the calling session sits in."""
     world = await _world(ws2={"grants": {"u1": "read"}}, prime={"grants": {"u1": "read"}})
     _, body = await _call(world, "find_sessions", {}, _ctx("ses-p", "ws-prime"))
     assert _ids(body) == ["ses-p", "ses-x", "ses-b", "ses-a"]
@@ -105,7 +105,7 @@ async def test_find_sessions_from_a_person_who_reads_every_workspace_finds_them_
 
 async def test_find_sessions_with_no_session_finds_only_the_public_workspaces():
     """Where the old 'MCP reaches everything' rule lived: a call with no calling session (the MCP endpoint, no actor) acts as an unknown
-    person and reads only the public workspaces (access-control P2 T6)."""
+    person and reads only the public workspaces."""
     world = await _world(ws2={"public": True})
     _, body = await _call(world, "find_sessions", {}, None)
     assert _ids(body) == ["ses-x"]

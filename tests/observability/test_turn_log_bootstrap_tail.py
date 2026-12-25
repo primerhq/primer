@@ -1,4 +1,4 @@
-"""T117 (GS-18): a new turn-log writer seeds its seq from the file's tail, not by parsing the whole log on the loop.
+"""A new turn-log writer seeds its seq from the file's tail, not by parsing the whole log on the loop.
 
 The pool builds a writer per claim, so every turn used to read the whole ``turns.jsonl`` and parse every line on the event loop.
 """

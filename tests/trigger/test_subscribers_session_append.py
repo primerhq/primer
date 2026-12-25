@@ -1,4 +1,4 @@
-"""S6 P1: the session_append dispatcher.
+"""The session_append dispatcher.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3. The dispatcher
 owns only the result envelope; the routing decision lives in
@@ -123,7 +123,7 @@ async def test_absent_workspace_registry_fails_loudly():
     assert res.error_code == "dispatch_failed"
 
 
-# ---- the real routing, not a stubbed deliver_steer (ticket 01a11b55) --------------------------------------------------------------
+# ---- the real routing, not a stubbed deliver_steer --------------------------------------------------------------
 #
 # The stubbed tests above only see what the dispatcher PASSES to deliver_steer. A mutant that hard-coded `parallelism="queue"` there left
 # them green while the docs say a skip subscription skips a busy target. These run the real `deliver_steer` over a real busy row: the

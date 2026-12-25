@@ -191,7 +191,7 @@ async def test_small_toolset_result_unchanged() -> None:
 
 @pytest.mark.asyncio
 async def test_error_toolset_result_capped_with_session() -> None:
-    """Round 1: an error result over the envelope gets the SAME head/spill
+    """An error result over the envelope gets the SAME head/spill
     treatment as a success, keeping ``error=True`` (round 0 left errors raw
     -- ``test_error_toolset_result_not_capped`` locked that in -- and its
     rebuild flipped the flag to ``False``)."""
@@ -210,7 +210,7 @@ async def test_error_toolset_result_capped_with_session() -> None:
 
 @pytest.mark.asyncio
 async def test_error_toolset_result_capped_without_session() -> None:
-    """Round 1: the chat-path error cap is a byte-bounded head and tail,
+    """The chat-path error cap is a byte-bounded head and tail,
     with the error-aware note."""
     output = "e" * 200_000
     result = await _run_toolset(_toolset_manager(output, session=None, is_error=True))
@@ -406,7 +406,7 @@ async def test_single_giant_line_result_capped() -> None:
 
 
 def test_tail_preview_starts_on_a_line_boundary() -> None:
-    """Round 1: the tail slices output[-MAX:] first and drops the slice's
+    """The tail slices output[-MAX:] first and drops the slice's
     leading partial line (the cut lands mid-line)."""
     lines = [f"line {i:04d}" for i in range(4000)]
     output = "\n".join(lines)
@@ -425,7 +425,7 @@ def test_preview_line_count_bound_holds() -> None:
     assert head.splitlines()[-1] == "line 49"
 
 
-# --- F2 finding 1: a self-bounded tool (read/exec) that cut NOTHING --------
+# --- A self-bounded tool (read/exec) that cut NOTHING --------
 
 
 @pytest.mark.asyncio

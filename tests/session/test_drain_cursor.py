@@ -33,7 +33,7 @@ class _Sessions:
         self.updates += 1
 
     async def patch_if(self, sid, patch=None, *, where, set_paths=None, conn=None):
-        # The cursor is one guarded field patch now (audit G7-03, review M5); the reference semantics.
+        # The cursor is one guarded field patch now; the reference semantics.
         from tests.storage._patch_reference import patch_model
 
         updated = patch_model(self.row, patch, where=where, set_paths=set_paths)

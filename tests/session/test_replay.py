@@ -1,4 +1,4 @@
-"""Read-time replay: compaction and rewind folding (S1 P2).
+"""Read-time replay: compaction and rewind folding.
 
 Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
 

@@ -168,7 +168,7 @@ async def test_full_wake_loop_through_the_dispatcher(sp):
     assert await sp.get_storage(EventSubscription).get(sub_id) is None
 
 
-# --- SEC-04: a woken wait never hands the agent a stored secret ---------
+# --- A woken wait never hands the agent a stored secret ---------
 
 _SECRETS = ("Bearer HDR-SECRET-1", "OAUTH-CLIENT-SECRET-2", "ENV-SECRET-3")
 

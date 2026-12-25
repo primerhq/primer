@@ -1,4 +1,4 @@
-"""One dead runtime no longer freezes the health probe for every workspace (review W1).
+"""One dead runtime no longer freezes the health probe for every workspace.
 
 The probe pinged the workspaces one after another, and a ping on a workspace whose runtime could not be reached (a stopped
 container: every reconnect refused) never returned, so ``tick`` never finished: no workspace was failed, recovered or

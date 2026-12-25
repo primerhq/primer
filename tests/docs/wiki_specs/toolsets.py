@@ -1,4 +1,4 @@
-"""The four toolsets feature pages (pivot P4, task 12).
+"""The four toolsets feature pages.
 
 The built-in toolsets page names every reserved toolset id (its drift guard
 lives in ``tests.docs._wiki_specs.DRIFT_GUARDS``), the MCP and Python pages

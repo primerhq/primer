@@ -1,4 +1,4 @@
-"""The graphs pages (pivot P4, task 6).
+"""The graphs pages.
 
 Four user-tier feature pages. ``graphs/what-a-graph-is`` owns no tool and
 carries the drift guard for the node and edge kinds. ``graphs/create-and-edit``

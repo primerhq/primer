@@ -1,4 +1,4 @@
-"""Mid-turn steering: the source, its wiring and its guarantees (plan Task 3).
+"""Mid-turn steering: the source, its wiring and its guarantees.
 
 Spec docs/superpowers/specs/2026-12-09-mid-turn-steering-design.md sections
 5.2 and 5.3. ``MidTurnSteers`` reads this session's qualifying
@@ -131,7 +131,7 @@ def _io_steer_records(io: _FakeWorkspaceIO, session_id: str = "s1") -> list[dict
 
 
 # ---------------------------------------------------------------------------
-# 1. The qualification rules (spec 5.2)
+# 1. The qualification rules
 # ---------------------------------------------------------------------------
 
 

@@ -1,4 +1,4 @@
-"""W55f: a grep ``glob`` holding ``/`` matches the path relative to the search root; one without ``/`` the basename."""
+"""A grep ``glob`` holding ``/`` matches the path relative to the search root; one without ``/`` the basename."""
 
 from __future__ import annotations
 

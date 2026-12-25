@@ -428,7 +428,7 @@ async def test_fanin_upstream_failed_reaches_session_as_error_record(
 async def test_llm_connect_failure_reaches_session_as_error_record(
     tmp_path: Path,
 ) -> None:
-    """01a070d6: an agent node's LLM stream ending in a terminal Error
+    """An agent node's LLM stream ending in a terminal Error
     (e.g. a connect failure) raises TurnStreamFailure out of
     run_agent_turn -> _GraphErrorEvent(code=<the classifier's code>) ->
     ERROR record. Before the fix, the generic except-BaseException path

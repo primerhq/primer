@@ -1,4 +1,4 @@
-"""Over REST on a real SQLite store: a masked secret is kept only for the origin it was stored for, and a served mask is refused on create (ticket 01a1212a).
+"""Over REST on a real SQLite store: a masked secret is kept only for the origin it was stored for, and a served mask is refused on create.
 
 ``PUT`` is a full replace, ``GET`` serves the secret masked, and ``preserve_masked_secrets`` swapped the mask back for the stored value whatever the base URL became: an update of
 ``{url: "https://attacker.example/v1", api_key: "<the mask>"}`` stored the real key next to the attacker's host. It answers a 422 now (``re-enter the secret: the stored one is kept only for the same

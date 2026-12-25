@@ -1,4 +1,4 @@
-"""W5: outbound posts fit each platform's limit; a long inform arrives as several posts, in order, in one thread.
+"""Outbound posts fit each platform's limit; a long inform arrives as several posts, in order, in one thread.
 
 Each fake sender refuses a post over the platform's documented limit, as the platform does (Discord 2000
 characters of content, Telegram 4096 UTF-16 units of text, Slack 40000 characters of text and 3000 per

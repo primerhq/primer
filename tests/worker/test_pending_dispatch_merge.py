@@ -85,7 +85,7 @@ def test_empty_checkpoint_yields_empty_list():
 
 
 def test_derived_agent_yield_entries_carry_node_id():
-    """01a0518f: node_id must survive into the merged dispatch entry so
+    """node_id must survive into the merged dispatch entry so
     the channel dedup can key on (node_id, tool_call_id) instead of
     tool_call_id alone - two fan-out siblings can share a raw id."""
     checkpoint = {

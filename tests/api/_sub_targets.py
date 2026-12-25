@@ -1,4 +1,4 @@
-"""The workspace and session a subscription points at, as rows (access-control P2 T6).
+"""The workspace and session a subscription points at, as rows.
 
 A subscription's owner must hold full on its target workspace, and a target that does not exist is refused in the words of one the owner holds
 nothing on, so a test that saves a subscription seeds the rows it names. An admin clears the level check; a plain user is passed as an owner.

@@ -176,7 +176,7 @@ async def test_the_refusal_is_documented_in_the_openapi_schema(app):
 
 
 def test_only_the_first_refusal_of_a_wait_is_announced(clock):
-    """The route logs a refusal once per wait: a client hammering a locked key must not write a line per request (review of #466)."""
+    """The route logs a refusal once per wait: a client hammering a locked key must not write a line per request."""
     throttle = LoginThrottle(clock=clock)
     who = ("alice", "10.0.0.1")
     assert _attempts(throttle, 5) == [0] * 5

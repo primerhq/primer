@@ -1,4 +1,4 @@
-"""The Access value and the Owned mixin (access-control spec 6.1).
+"""The Access value and the Owned mixin.
 
 ``members`` is derived from the other fields and never trusted from a
 client body; a grant for a user who is also an owner is dropped.

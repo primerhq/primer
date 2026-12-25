@@ -1,6 +1,6 @@
 """Unit tests for primer.model.tool_call_task.ToolCallTask.
 
-Phase 3 stage 7a (01a0518b). Pins the record_seq ordering invariant
+Phase 3 stage 7a. Pins the record_seq ordering invariant
 (see the field's own docstring): a ToolCallTask cannot be constructed
 without a record_seq, because it cannot be constructed until the
 TOOL_CALL record it points at is already durable.
@@ -120,7 +120,7 @@ def test_the_new_fields_round_trip_through_the_stored_json() -> None:
     ) == task
 
 
-# ---- session-qualified identity (S1b) -------------------------------------------------------------------
+# ---- session-qualified identity -------------------------------------------------------------------
 
 
 def test_the_row_id_is_the_session_qualified_scoped_id_and_the_qualification_is_idempotent() -> None:

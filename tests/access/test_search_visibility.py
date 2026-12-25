@@ -1,4 +1,4 @@
-"""Search returns only what the person can read (access-control P5 Task 5).
+"""Search returns only what the person can read.
 
 The per-entity search routes (``POST /v1/{agents,graphs,collections,tools}/search``) stay admin-only; the wiki search and the live map
 (``this-install/``) are public, so they list only public rows (private ones leave them the moment they turn private, join when they turn public); and
@@ -37,7 +37,7 @@ async def test_entity_search_routes_are_admin_only(client, app, plural) -> None:
 
     r = await client.post(f"/v1/{plural}/search", json={"query": "anything"})
 
-    # The routes were removed (D18): nothing answers a non-admin with results, and a re-added route must refuse one.
+    # The routes were removed: nothing answers a non-admin with results, and a re-added route must refuse one.
     assert r.status_code in (401, 403, 404, 405), (plural, r.status_code, r.text)
 
 

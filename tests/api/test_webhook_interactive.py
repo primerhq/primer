@@ -1,4 +1,4 @@
-"""S6 P2: interactive webhooks hold, cap, and stay backward compatible.
+"""Interactive webhooks hold, cap, and stay backward compatible.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4.
 """

@@ -1,4 +1,4 @@
-"""S5 P3: explicit seeding and the primer reset affordance."""
+"""Explicit seeding and the primer reset affordance."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -247,7 +247,7 @@ async def test_seed_uses_the_configured_default_template(client, app):
     assert (row.template_id, row.provider_id, row.name) == ("cluster-default", "k3s", "prime")
     assert registry.seen == [("cluster-default", "prime")]
     assert (await sp.get_system_state()).default_workspace_id == "prime"
-    # The same seed writes prime's shipped agents.md into the workspace it created (pivot P2 task 9).
+    # The same seed writes prime's shipped agents.md into the workspace it created.
     assert r.json()["errors"] == []
     assert registry.live["prime"].files == {"agents.md": shipped_prime_agents_md()}
 
@@ -300,7 +300,7 @@ async def test_seed_adopts_a_legacy_primer_workspace(client, app):
 
 
 async def test_reset_agents_iterates_the_factory_mapping(client, app, monkeypatch):
-    """Audit G7-11: the reset's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
+    """The reset's roster is SEEDED_AGENT_FACTORIES, not a list of its own."""
     from primer.bootstrap.primer_defaults import (
         SEEDED_AGENT_FACTORIES,
         primer_agent,
@@ -320,7 +320,7 @@ async def test_reset_agents_iterates_the_factory_mapping(client, app, monkeypatc
     assert probe_row.system_prompt == ["probe"]
 
 
-# ---- POST /v1/setup/reset_prime_instructions (pivot P2 task 10) ------------------------------------------------------------------
+# ---- POST /v1/setup/reset_prime_instructions ------------------------------------------------------------------
 
 
 async def _recorded_prime(app, *, agents_md: bytes | None = b"mine") -> _RecordingRegistry:
@@ -448,7 +448,7 @@ async def test_on_a_real_workspace_the_seed_keeps_an_edit_and_only_the_reset_res
 
 
 async def test_reset_agents_keeps_a_share_that_lands_between_its_read_and_write(client, app):
-    """GS-22: the reset patches only its three fields, fenced on access.rev, so a concurrent share is not overwritten."""
+    """The reset patches only its three fields, fenced on access.rev, so a concurrent share is not overwritten."""
     from primer.model.access import Access
 
     agents = app.state.storage_provider.get_storage(Agent)
@@ -478,7 +478,7 @@ async def test_reset_agents_keeps_a_share_that_lands_between_its_read_and_write(
 
 
 async def test_live_check_reads_the_default_profiles_provider_by_id(client, app, monkeypatch):
-    """GS-25: the provider is one `get`, not a page of the listing, and nothing else is probed."""
+    """The provider is one `get`, not a page of the listing, and nothing else is probed."""
     from primer.api.routers import setup as setup_router
     from primer.model.provider import LLMProvider
     from tests._support.model_profiles import seed_profile

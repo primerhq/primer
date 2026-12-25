@@ -260,7 +260,7 @@ async def test_message_session_maps_a_refusal_to_its_error_type(target, error_ty
 
 
 async def test_message_session_refuses_a_target_workspace_the_senders_person_lacks_full_on():
-    """The creator's rank no longer decides (access-control P2 T6): the sender's person's level on the target's workspace does."""
+    """The creator's rank no longer decides: the sender's person's level on the target's workspace does."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1, initiated_by=ADMIN, created_at=T0 + timedelta(minutes=5))
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx())

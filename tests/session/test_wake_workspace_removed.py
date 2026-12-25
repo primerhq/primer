@@ -216,7 +216,7 @@ async def _assert_still_ended(world) -> None:
 
 
 async def test_a_refused_database_connection_on_the_session_row_update_is_not_a_removal():
-    """The reopen's row writes are guarded field patches now (audit G7-03): the first of them meets the refused pool connection."""
+    """The reopen's row writes are guarded field patches now: the first of them meets the refused pool connection."""
     world = make_world()
     await _seed_ended(world)
 

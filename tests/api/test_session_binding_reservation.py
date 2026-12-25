@@ -198,7 +198,7 @@ async def test_a_timeout_after_the_gate_was_closed_says_the_gate_is_closed(clien
 
 @pytest.mark.asyncio
 async def test_the_busy_queue_write_does_not_regress_last_seq_below_a_marker_the_checkpoint_wrote(client, app):
-    """The busy-queue write of switch_session_binding is a field-scoped patch_if (PR-12b).
+    """The busy-queue write of switch_session_binding is a field-scoped patch_if.
 
     A busy session (a turn claimable or running) with a switch A queued. POST /binding B reads the row, then the checkpoint applies A
     under the lock (reserves seq 7, writes the marker at 7, closes with last_seq 7). The route's queue write writes ONLY the queued

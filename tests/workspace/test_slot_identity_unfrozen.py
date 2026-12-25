@@ -1,4 +1,4 @@
-"""Session slot identity is no longer frozen (S1 P5 Task 30).
+"""Session slot identity is no longer frozen.
 
 P3 made switching legal; this makes it durable. The slot on disk was
 written once at create and its constructor rejected any later

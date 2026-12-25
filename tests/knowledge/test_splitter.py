@@ -54,7 +54,7 @@ def test_empty_input():
     assert split_text("") == []
 
 
-# ---- KN-19i: fences close only on their own kind; CRLF paragraphs split like LF ones -------------------------------------------------
+# ---- Fences close only on their own kind; CRLF paragraphs split like LF ones -------------------------------------------------
 
 
 def _lf_doc() -> str:

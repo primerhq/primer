@@ -426,7 +426,7 @@ async def test_refresh_after_401_without_a_refresh_token_signs_out(svc, kb, targ
 
 
 async def test_a_rejected_refreshed_token_signs_out_the_version_that_holds_it(svc, kb, target, store):
-    """Audit G4-11: the server rejected the token a refresh had just stored, too."""
+    """The server rejected the token a refresh had just stored, too."""
     await connect(svc, kb)
     before = await store.get_tokens("kb")
     access, _ = await _tokens(store)
@@ -564,7 +564,7 @@ async def test_a_reconnect_during_a_refresh_wins(svc, kb, target, store, mock_oa
 async def test_refresh_paths_never_log_a_token(caplog, svc, kb, target, store, mock_oauth_mcp, clock):
     caplog.set_level(logging.DEBUG)
     # configure_logging (tests/test_log.py, earlier in the same process) pins httpcore and httpx at INFO; the root level alone would leave their
-    # DEBUG traces, where a token or a code would show, out of the checked log (audit G4-19).
+    # DEBUG traces, where a token or a code would show, out of the checked log.
     for name in ("httpcore", "httpx"):
         caplog.set_level(logging.DEBUG, logger=name)
     await connect(svc, kb)

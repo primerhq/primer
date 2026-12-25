@@ -223,7 +223,7 @@ async def test_toolcall_dispatcher_raises_maps_to_tool_execution_failed() -> Non
 
 @pytest.mark.asyncio
 async def test_toolcall_dispatcher_returns_an_error_result_fails_the_node() -> None:
-    """01a10b50: a tool that RETURNS an error result fails the node like one that raises, with its own output as the
+    """A tool that RETURNS an error result fails the node like one that raises, with its own output as the
     message. Before, the node ended with the error text as ``text`` and ``error`` None, and the next node ran on it."""
     from primer.graph.base import _GraphErrorEvent
     from primer.model.workspace_session import SessionStatus

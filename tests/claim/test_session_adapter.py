@@ -83,7 +83,7 @@ class FakeWorkspaceIO:
 
 
 class FakeWorkspaceRegistry:
-    """01a068ea: the adapter resolves I/O per-session via a registry (a
+    """The adapter resolves I/O per-session via a registry (a
     workspace's I/O is not a single process-wide value) -- this fake mirrors
     WorkspaceRegistry.get_workspace's shape (one FakeWorkspaceIO per
     workspace_id, lazily created)."""
@@ -228,7 +228,7 @@ async def test_on_release_failure_does_not_bump_turn_no() -> None:
 
 @pytest.mark.asyncio
 async def test_terminal_record_seeds_past_existing_history() -> None:
-    """01a068ea: the default start_seq=0 landed the terminal error record at
+    """The default start_seq=0 landed the terminal error record at
     seq=1, silently overwriting whatever real message already held that seq
     on a session that errors out after messages exist. Pre-seed a real
     seq-1 line, then trigger a failure release and assert the error record
@@ -257,7 +257,7 @@ async def test_terminal_record_seeds_past_existing_history() -> None:
 
 @pytest.mark.asyncio
 async def test_terminal_record_publishes_tick() -> None:
-    """01a068ea: a durable-but-unticked write is invisible to a live client
+    """A durable-but-unticked write is invisible to a live client
     until its next poll -- the terminal-error write needs the same tick
     publish every other durable append in this codebase gets."""
     sess = _make_session("s8")

@@ -131,7 +131,7 @@ def test_the_pending_defaults():
 
 
 def test_the_browser_binding_is_optional_and_round_trips():
-    """A row written before the binding existed (audit G4-01) still loads, with no binding; one written with it keeps it."""
+    """A row written before the binding existed still loads, with no binding; one written with it keeps it."""
     assert _pending().browser_binding is None
     row = _pending(browser_binding="b" * 64)
     assert McpOAuthPendingSignIn.model_validate(dump_for_storage(row)).browser_binding == "b" * 64

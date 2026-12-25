@@ -93,7 +93,7 @@ async def test_workspace_execution_context_identity(tmp_path: Path) -> None:
 async def test_workspace_executor_threads_tool_calls_as_claims_flag(
     tmp_path: Path,
 ) -> None:
-    """01a0518b: the executor stores the top-level flag exactly as given -
+    """The executor stores the top-level flag exactly as given -
     the run_agent_turn wiring itself is covered by loop.py's own tests;
     this pins the executor's own construction-time propagation, the seam
     executor_builders.py actually calls through."""

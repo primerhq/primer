@@ -1,4 +1,4 @@
-"""The 1 MiB document body cap holds at every user door (KN-12, ruling D5).
+"""The 1 MiB document body cap holds at every user door.
 
 User doors: REST ``POST``/``PATCH /docs`` (already capped, 422), REST ``PUT /documents?path=`` (tests/api), the collections
 ``create_document`` / ``update_document`` tools, the system ``put_document`` tool and the zip import. Internal writers (the system

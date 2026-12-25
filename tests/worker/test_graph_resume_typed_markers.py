@@ -281,7 +281,7 @@ async def _the_deadline_passes(storage) -> None:
 async def _bus_delivery(storage, event_key: str, payload: dict) -> None:
     """What the timeout sweeper's or the yields-cancel route's publish reaches: the shared bus-side flip.
 
-    The sweeper publishes a timeout marker only for a park past its ``parked_until`` and the flip refuses one whose deadline is still ahead (ticket 01a1208d),
+    The sweeper publishes a timeout marker only for a park past its ``parked_until`` and the flip refuses one whose deadline is still ahead,
     so a timeout marker is delivered once the deadline has passed.
     """
     if is_timeout_payload(payload):

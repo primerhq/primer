@@ -1,7 +1,7 @@
-"""A turn's terminal write treats a concurrently deleted row as already absent (ticket 01a1134b).
+"""A turn's terminal write treats a concurrently deleted row as already absent.
 
 The rest of a turn (a WAITING write, or PAUSED under a pause) uses a field-scoped ``patch_if`` of ``status`` and already
-treats a vanished row like read-time absence (ticket 01a16d9f). ENDED writes use ``update_unless`` so the first terminal
+treats a vanished row like read-time absence. ENDED writes use ``update_unless`` so the first terminal
 reason wins; they must provide the same missing-row behavior without swallowing any other storage failure.
 
 ``_transition_session_status`` reads the row, decides, and then writes with ``update_unless`` (a conditional write that
@@ -66,7 +66,7 @@ def _delete_the_row_between_the_helpers_read_and_write(storage, session_id: str)
             raise
 
     async def patch_if(entity_id, patch=None, **kwargs):
-        # a turn's rest is one field-scoped write of ``status`` (ticket 01a16d9f)
+        # a turn's rest is one field-scoped write of ``status``
         if "status" in (patch or {}):
             await delete_first()
         try:

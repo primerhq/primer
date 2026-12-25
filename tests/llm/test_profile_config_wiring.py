@@ -113,7 +113,7 @@ class TestEachAdapterTranslatesForItsOwnWire:
         (ReasoningLevel.MEDIUM, "medium"), (ReasoningLevel.HIGH, "high"),
     ])
     def test_openchat_ollama_takes_reasoning_effort(self, level, effort) -> None:
-        """Audit G2-12: Ollama's /v1 reads ``reasoning_effort`` ("none" turns thinking off) and ignores
+        """Ollama's /v1 reads ``reasoning_effort`` ("none" turns thinking off) and ignores
         ``chat_template_kwargs``, so the template switch left thinking on for a profile set to off."""
         llm = OpenChatLLM(_openchat(OpenChatFlavor.OLLAMA))
         assert llm.profile_extended(_cfg(level, seed=3), model="qwen3:8b") == {"seed": 3, "reasoning_effort": effort}
@@ -559,7 +559,7 @@ class TestTheKnobsReachTheWire:
         assert len(hits) == 1
 
     async def test_a_remembered_refusal_is_logged_at_warning_once_with_names_not_values(self, monkeypatch, caplog) -> None:
-        """Audit G2-11c: a refused profile setting is retried without the profile's settings and remembered for the life of
+        """A refused profile setting is retried without the profile's settings and remembered for the life of
         the adapter, which turns the profile's reasoning off for that model. That used to be on record only at DEBUG; it is
         now a WARNING naming the provider, the model and the settings dropped, never a value, once per remembered refusal.
         The retry semantics are unchanged (refused, retried plain, the next call plain)."""

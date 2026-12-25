@@ -148,7 +148,7 @@ async def test_resume_approved_writes_record(monkeypatch):
     assert rec.approval_type == "required"
     assert rec.gate_reason == "always-on"
     assert rec.requested_at is not None
-    # 01a068da: threaded from ParkedState.yielded.event_key so a respond-
+    # Threaded from ParkedState.yielded.event_key so a respond-
     # time write and this resume-time fallback dedupe against the same
     # gate via the field's unique index.
     assert rec.gate_event_key == "tool_approval:sess-rec-approve:tc1"

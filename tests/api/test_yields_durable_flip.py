@@ -224,7 +224,7 @@ async def test_tool_approval_respond_flips_row_without_listener(app, client):
 async def test_tool_approval_respond_writes_a_durable_record_immediately(
     app, client,
 ):
-    """01a068da: the ONE write site used to be the eventual resume
+    """The ONE write site used to be the eventual resume
     (session_resume_coordinator.py, best-effort) - a crash between this
     respond and that resume lost the audit record entirely. Now the
     respond route itself writes it durably, before this test's session

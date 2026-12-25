@@ -227,7 +227,7 @@ async def test_transition_records_land_in_messages_jsonl(tmp_path: Path) -> None
 
 
 # ---------------------------------------------------------------------------
-# Resume-path EXIT balance (Spec B §2.3 / §2.6).
+# Resume-path EXIT balance.
 #
 # When a tool node parks for approval the superstep loop emits its ``enter``
 # but SKIPS the ``exit`` ("their exit lands on the resume path"). These tests
@@ -277,7 +277,7 @@ async def _drain_transitions(
 async def test_resume_emits_balanced_exit_on_approve() -> None:
     """A tool node parked-for-approval then APPROVED emits a balanced
     enter/exit pair: enter on the first (parking) run, exit on the resume
-    path with status='completed' (Spec B §2.6)."""
+    path with status='completed'."""
     graph = _begin_tool_end_graph()
     yielded_obj = Yielded(
         tool_name="_approval", event_key="tool_approval:sid:tc-approve",
@@ -342,7 +342,7 @@ async def test_resume_emits_balanced_exit_on_approve() -> None:
 async def test_resume_emits_balanced_exit_on_reject() -> None:
     """A tool node parked-for-approval then REJECTED emits a balanced
     enter/exit pair: enter on the first (parking) run, exit on the resume
-    path with status='failed' (Spec B §2.6 / §4.8)."""
+    path with status='failed'."""
     graph = _begin_tool_end_graph()
     yielded_obj = Yielded(
         tool_name="_approval", event_key="tool_approval:sid:tc-reject",

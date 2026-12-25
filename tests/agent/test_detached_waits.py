@@ -138,7 +138,7 @@ def _detached(result: Any) -> dict:
     return body
 
 
-# --- the converted kinds (spec 5.2) -----------------------------------------
+# --- the converted kinds -----------------------------------------
 
 
 @pytest.mark.asyncio
@@ -271,7 +271,7 @@ async def test_a_python_yielding_tool_stub_detaches(sp: _FakeStorageProvider) ->
 
 @pytest.mark.asyncio
 async def test_invoke_graph_is_unchanged(sp: _FakeStorageProvider) -> None:
-    """Spec decision 7: invoke_graph is not a yield - the child graph runs
+    """invoke_graph is not a yield - the child graph runs
     inside the caller's turn - so the engine leaves it exactly as it was:
     the tool's own result, and no wait stored."""
     provider = _StubProvider("workspace_ext", "invoke_graph", result=ToolCallResult(output="the graph's answer"))
@@ -317,7 +317,7 @@ async def test_an_approval_still_parks(sp: _FakeStorageProvider) -> None:
 
 @pytest.mark.asyncio
 async def test_a_client_tool_still_parks(sp: _FakeStorageProvider) -> None:
-    """Decision 3: a client tool (the console runs it and answers in
+    """A client tool (the console runs it and answers in
     seconds) stays blocking."""
     provider = _StubProvider(
         "client", "client_tool",
@@ -335,7 +335,7 @@ async def test_a_client_tool_still_parks(sp: _FakeStorageProvider) -> None:
 
 @pytest.mark.asyncio
 async def test_a_call_inside_a_graph_node_still_parks(sp: _FakeStorageProvider) -> None:
-    """Decision 1: a graph node has no conversation to keep free - inside a
+    """A graph node has no conversation to keep free - inside a
     node even a converted kind parks as today."""
     entered = set_current_graph_node_id("node-1")
     try:

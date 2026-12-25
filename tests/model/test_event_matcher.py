@@ -141,7 +141,7 @@ def test_text_pattern_allows_bounded_nested_repetition():
 
 def test_legacy_pathological_text_pattern_times_out_as_no_match(monkeypatch):
     # (a|aa)+$ passes the nested-repeat check and backtracks exponentially in
-    # both engines (about 90 s here unbounded): the 10 ms bound (#812) answers
+    # both engines (about 90 s here unbounded): the 10 ms bound answers
     # "no match" instead of stalling the inbound path.
     import primer.common.user_regex as user_regex
 
@@ -164,7 +164,7 @@ def test_legacy_pathological_text_pattern_times_out_as_no_match(monkeypatch):
     assert 0.009 <= elapsed < 0.1, elapsed
 
 
-# ---- G6-5: the pattern's size, its compile cost and its dialect -------------------------------------------------------
+# ---- The pattern's size, its compile cost and its dialect -------------------------------------------------------
 
 
 def test_text_pattern_is_capped_at_1000_characters():

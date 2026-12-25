@@ -1,4 +1,4 @@
-"""The wire error shape of the console-facing refusals (G15-01 / G15-02 / G15-04).
+"""The wire error shape of the console-facing refusals.
 
 The problem handler reduces an object ``detail`` to the envelope's string ``detail``
 (primer/api/errors.py ``_detail_from_mapping``): it prefers a ``message`` key and
@@ -17,7 +17,7 @@ problem+json envelope, and the 503s name the registry while keeping the
 /errors/subsystem-inactive type URI. RED at the base commit (the shapes are the
 bare-code / raw-json ones); GREEN once the message rides with the refusal.
 
-Audit: /var/tmp/revamp/audit/G15.md (G15-01, G15-02, G15-04).
+Audit: /var/tmp/revamp/audit/G15.md.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def _gated_app() -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-# ---- G15-01: the wire detail is the sentence, the code stays in extensions -------------------------------------------
+# ---- The wire detail is the sentence, the code stays in extensions -------------------------------------------
 
 
 def test_auth_required_ships_the_session_sentence_with_the_code_in_extensions():
@@ -165,7 +165,7 @@ async def test_invalid_credentials_ships_the_login_sentence_with_the_code_in_ext
     assert body["extensions"]["error"] == "invalid_credentials"
 
 
-# ---- G15-02: the API-token refusals ride the problem+json envelope ------------------------------------------------------
+# ---- The API-token refusals ride the problem+json envelope ------------------------------------------------------
 
 
 def _token_problem(r, *, status: int, type_uri: str, title: str, code: str, message: str) -> None:
@@ -243,7 +243,7 @@ async def test_rename_conflict_refusal_is_the_problem_envelope(client):
     )
 
 
-# ---- G15-04: the subsystem-inactive 503s name the registry and keep the type URI ----------------------------------------
+# ---- The subsystem-inactive 503s name the registry and keep the type URI ----------------------------------------
 
 
 def _subsystem_probe(dep) -> TestClient:

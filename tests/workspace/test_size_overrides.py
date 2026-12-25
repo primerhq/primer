@@ -204,7 +204,7 @@ def test_a_local_template_is_not_checked_because_local_ignores_its_size():
     refuse_oversized_template_sizes(local, None)
 
 
-# ---- the G5 audit: the template's own disk, and sizes of zero or less ---------------------------------------------------------
+# ---- The template's own disk, and sizes of zero or less ---------------------------------------------------------
 #
 # ``backend.pvc_size`` was free text that no door checked, and a template CPU or memory of zero or less was accepted (the backend
 # made of it what it did: a pod spec the API server refuses late, as a generic 500 after the rollback). The model now refuses them
@@ -341,8 +341,8 @@ def test_a_local_or_docker_templates_unused_resources_are_not_capped_but_must_be
 
 @pytest.mark.parametrize(("pvc_size", "refused"), [("1Ei", True), ("2Ei", True), ("0.00001Ei", False), ("1E", True), ("1E3", False)])
 def test_ei_is_a_unit_and_never_an_exponent(pvc_size, refused):
-    """``Ei`` (exbibytes) used to be read as an exponent and raised ValueError: a 500 at create from a stored ``2Ei`` template (the
-    review of #869, F2)."""
+    """``Ei`` (exbibytes) used to be read as an exponent and raised ValueError: a 500 at create from a stored ``2Ei`` template
+    ."""
     if refused:
         with pytest.raises(pydantic.ValidationError, match="more than the 64 TiB"):
             KubernetesTemplateConfig(image="rt:1", pvc_size=pvc_size)
@@ -410,7 +410,7 @@ def test_both_storage_backends_decode_a_row_as_a_stored_row():
 
 async def test_each_stored_row_is_read_with_a_fresh_read_only_context(tmp_path):
     """Every validator of a row sees the context object: a shared, writable dict would let one row's validator change what the next row
-    reads (the review of #869, F10). The backends pass a fresh read-only mapping per row."""
+    reads. The backends pass a fresh read-only mapping per row."""
     from collections.abc import Mapping
 
     from pydantic import ValidationInfo, field_validator

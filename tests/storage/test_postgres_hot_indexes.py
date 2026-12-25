@@ -219,7 +219,7 @@ def test_sessions_status_index_is_a_plain_btree_on_the_scalar():
 
 
 def test_sessions_workspace_id_index_is_a_plain_btree_on_the_scalar():
-    """The cross-workspace list filters (access-control P2) push
+    """The cross-workspace list filters push
     ``workspace_id IN <readable>`` into the sessions query; index-backed."""
     (suffix, unique, expr), = [
         e for e in _HOT_FIELD_INDEXES["sessions"] if e[0] == "workspace_id"
@@ -230,7 +230,7 @@ def test_sessions_workspace_id_index_is_a_plain_btree_on_the_scalar():
 
 
 def test_document_collection_id_index_is_a_plain_btree_on_the_scalar():
-    """Collection reads and the flat document lists (access-control P3) filter
+    """Collection reads and the flat document lists filter
     documents on ``collection_id``; index-backed."""
     (suffix, unique, expr), = [e for e in _HOT_FIELD_INDEXES["document"] if e[0] == "collection_id"]
     assert suffix == "collection_id"
@@ -505,6 +505,6 @@ async def test_terminal_tool_wait_query_uses_marker_and_id_order_index(postgres_
 
 @pytest.mark.parametrize("table", ["toolapprovalrecord", "externaltoolcall"])
 def test_the_cross_workspace_lists_have_a_workspace_id_index(table):
-    """The records and external call lists push ``workspace_id IN <readable>`` into the query (access-control P2 Task 5); index-backed."""
+    """The records and external call lists push ``workspace_id IN <readable>`` into the query; index-backed."""
     (suffix, unique, expr), = (e for e in _HOT_FIELD_INDEXES[table] if e[0] == "workspace_id")
     assert (suffix, unique, expr) == ("workspace_id", False, "((data->>'workspace_id'))")

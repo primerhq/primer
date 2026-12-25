@@ -1,4 +1,4 @@
-"""PERF-T10 (M9) perf: the user refs of a row's owners and grants resolve in one query, not one ``get`` per id.
+"""PERF-T10 perf: the user refs of a row's owners and grants resolve in one query, not one ``get`` per id.
 
 The view's answer is pinned by ``tests/access/test_use_grants.py`` (the view a grantee reads, the shape
 admins get) and stays green through the change; the unknown-id half of this file pins the rest (an id

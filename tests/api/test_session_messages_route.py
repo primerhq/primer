@@ -240,7 +240,7 @@ async def test_after_seq_poll_never_returns_backfilled_legacy_content(
 async def test_non_user_legacy_lines_pass_through_unchanged(
     client, app, fake_storage_provider,
 ):
-    """Scoping decision (01a04dde-b331): only role="user" legacy lines
+    """Scoping decision: only role="user" legacy lines
     are reconciled. Assistant/tool-role legacy lines (e.g. a
     parked-then-resumed tool result, which has no modern counterpart
     either - a separate, not-yet-fixed write-side gap) are passed

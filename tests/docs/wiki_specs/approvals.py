@@ -1,4 +1,4 @@
-"""The approvals page (pivot P4, task 15).
+"""The approvals page.
 
 ``approvals/policies`` is the admin home of the six approval-policy tools of the
 ``system`` toolset and carries the approval-types drift guard

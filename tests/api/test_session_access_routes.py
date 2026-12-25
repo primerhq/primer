@@ -1,4 +1,4 @@
-"""Access gates on the session REST surface (access-control spec 9; plan P2 Task 3).
+"""Access gates on the session REST surface.
 
 A session inherits the access of the workspace it lives in, and the rank rule
 of the routes that act on a session (the caller ranks at least as high as its
@@ -368,7 +368,7 @@ def _carol_ref(c: SimpleNamespace) -> PrincipalRef:
 
 
 async def test_a_peers_ask_user_answer_runs_the_resumed_turn_as_the_peer(world, app, client, cast):
-    """Final access review F6 (lead ruling): an answer is model input, like a steer, so a full peer's answer re-attributes the resumed turn to
+    """Final access review F6: an answer is model input, like a steer, so a full peer's answer re-attributes the resumed turn to
     the peer (``turn_person``), and the resume-time workspace check then judges them, never the owner's identity; the owner's own answer keeps it."""
     from primer.worker.executor_builders import session_run_principal
 

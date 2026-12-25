@@ -1,4 +1,4 @@
-"""``GET /v1/agents/{id}/status`` WARNS about an output cap that fills the model's window (01a10c6b item 2).
+"""``GET /v1/agents/{id}/status`` WARNS about an output cap that fills the model's window.
 
 With ``max_output_tokens >= context_length`` no prompt fits beside the cap, so a provider that checks the cap rejects
 every request. The agent still SAVES (some servers clamp an oversized cap instead of rejecting it, so a refusal would

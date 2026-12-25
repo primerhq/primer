@@ -202,7 +202,7 @@ class TestResolvedAdvertiseUrl:
 
 
 class TestLocalUrl:
-    """The address a process reaches itself on: loopback for a wildcard bind (spec 5.5)."""
+    """The address a process reaches itself on: loopback for a wildcard bind."""
 
     @pytest.mark.parametrize(
         "host, expected",

@@ -1,6 +1,6 @@
 """Where a channel session's posts go, and which room messages start sessions (ticket 01a16e37-b98e, items 4 to 7).
 
-The tests began as the measurement probes of the ticket (ruling 1) and were turned into red-first tests where the item changes.
+The tests began as the measurement probes of the ticket and were turned into red-first tests where the item changes.
 A fake Slack message event drives the real Slack factory handler, the real (never connected) adapter, the real inbound router
 and the real ``fire_trigger`` on real SQLite. The outbound side runs the real dispatcher, registry, relay and adapter
 ``post_prompt`` against a fake Slack web client that records each post with the room and the thread it went to.
@@ -150,7 +150,7 @@ class _World:
             await sp.get_storage(Subscription).create(sub)
 
     async def message(self, text: str, *, thread_ts: str | None = THREAD, ts: str = "1700000001.000001", room: str = "C01") -> None:
-        """A person posts ``text`` in ``room`` (C01): in the thread ``thread_ts``, or as a room post when it is None."""
+        """A person posts ``text`` in ``room``: in the thread ``thread_ts``, or as a room post when it is None."""
         event = {"channel": room, "ts": ts, "user": "U7", "text": text}
         if thread_ts is not None:
             event["thread_ts"] = thread_ts
@@ -221,7 +221,7 @@ async def test_a_session_started_from_a_thread_keeps_its_whole_conversation_in_t
 
 
 async def test_a_workspace_reply_binding_with_an_anchor_posts_into_that_thread(monkeypatch, sp) -> None:
-    """Item 5: ``system__set_reply_binding``'s anchor was dropped when the binding was resolved, so every session opened its own thread.
+    """``system__set_reply_binding``'s anchor was dropped when the binding was resolved, so every session opened its own thread.
     Round 2, finding 1: the anchor is a SHARED one, so an ask_user question opens the session's own thread (with its own row) and only the
     other posts go into the anchor."""
     world = _World(monkeypatch, sp)
@@ -373,7 +373,7 @@ async def test_discord_a_shared_anchor_question_opens_the_sessions_own_thread() 
     assert shared.sent == ["half way there"]
 
 
-# ---------------------------------------------------------------- round 2, finding 1: a shared anchor is not a conversation
+# ---------------------------------------------------------------- A shared anchor is not a conversation
 
 
 async def test_a_shared_anchor_keeps_each_sessions_questions_in_its_own_thread(monkeypatch, sp) -> None:
@@ -413,7 +413,7 @@ async def test_a_shared_anchor_keeps_each_sessions_questions_in_its_own_thread(m
     assert [s.id for s in await world.sessions()] == before
 
 
-# ---------------------------------------------------------------- round 2, finding 2: the binding written after the turn loaded the row
+# ---------------------------------------------------------------- The binding written after the turn loaded the row
 
 
 async def test_a_binding_written_after_the_turn_loaded_the_row_still_mutes_the_first_turn(monkeypatch, sp) -> None:
@@ -438,7 +438,7 @@ async def test_a_binding_written_after_the_turn_loaded_the_row_still_mutes_the_f
     assert world.posts("ch-sl") == []
 
 
-# ---------------------------------------------------------------- item 4: the binding's reply_target
+# ---------------------------------------------------------------- The binding's reply_target
 
 
 async def _started_by(world, text: str, *, thread_ts: str | None = THREAD) -> WorkspaceSession:
@@ -483,7 +483,7 @@ async def test_source_thread_answers_a_room_post_in_its_room(monkeypatch, sp) ->
 
 async def test_with_no_reply_target_a_room_post_still_answers_through_the_workspace_binding(monkeypatch, sp) -> None:
     """The default is unchanged: a room post maps nothing, and its session uses the workspace's reply binding. The binding's anchor is a
-    SHARED one (round 2, finding 1), so the question opens the session's own thread and the other posts go into the anchor."""
+    SHARED one, so the question opens the session's own thread and the other posts go into the anchor."""
     world = _World(monkeypatch, sp)
     await world.seed(ws_binding=WorkspaceChannelLink(channel_id="ch-other", anchor=OTHER_ANCHOR))
     session = await _started_by(world, "deploy please", thread_ts=None)
@@ -549,7 +549,7 @@ async def test_a_stored_dm_sender_still_loads_and_answers_in_the_source_thread_w
     assert len(warnings) == 1, [r.getMessage() for r in warnings]
 
 
-# ---------------------------------------------------------------- item 6: chats.enabled gates the bindings that start a session
+# ---------------------------------------------------------------- chats.enabled gates the bindings that start a session
 
 
 USER = PrincipalRef(type="user", id="u-1", display="dee", role="user", source="local")
@@ -572,7 +572,7 @@ def _skipped_room_disabled() -> float:
 
 
 def _room_disabled_warnings(caplog) -> list[str]:
-    """The once-per-room warnings the router logs when it drops session-starting bindings (round 2 of #932, item 4)."""
+    """The once-per-room warnings the router logs when it drops session-starting bindings."""
     records = [r for r in caplog.records if r.name == "primer.channel.event_dispatch" and r.levelno >= 30]
     return [r.getMessage() for r in records]
 
@@ -651,7 +651,7 @@ async def test_a_room_with_no_listener_is_not_heard_on_the_providers_shared_conn
     assert await world.sessions() == []
 
 
-# ---------------------------------------------------------------- item 7: relay_mode is gone; the trigger decides
+# ---------------------------------------------------------------- relay_mode is gone; the trigger decides
 
 
 @pytest.mark.parametrize("interactive", [True, False])

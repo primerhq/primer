@@ -387,7 +387,7 @@ async def test_apply_tool_results_records_an_error_result_as_completed_with_is_e
 
 
 # ---------------------------------------------------------------------------
-# apply_tool_results: the leaf and the row each result reaches (#707 review, round 2)
+# apply_tool_results: the leaf and the row each result reaches
 # ---------------------------------------------------------------------------
 
 

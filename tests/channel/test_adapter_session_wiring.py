@@ -1,4 +1,4 @@
-"""S6 P3: the inbound channel path carries live session collaborators.
+"""The inbound channel path carries live session collaborators.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5. A thread that
 creates a session needs a workspace_registry to allocate its on-disk slot,

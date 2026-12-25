@@ -1,4 +1,4 @@
-"""M2: the hot fields of sessions, subscriptions, identities and the event log are indexed, on the expression the queries use."""
+"""The hot fields of sessions, subscriptions, identities and the event log are indexed, on the expression the queries use."""
 
 from __future__ import annotations
 

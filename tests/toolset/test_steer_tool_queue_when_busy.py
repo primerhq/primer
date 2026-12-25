@@ -1,4 +1,4 @@
-"""steer_workspace_session follows the queue-when-busy rule and emits ``session.steered`` (pivot P3, plan task 3).
+"""steer_workspace_session follows the queue-when-busy rule and emits ``session.steered``.
 
 The tool used to call ``wake_session`` directly, so a steer to a session that had a turn open wrote a SECOND user message (and pulsed the
 scheduler) instead of queueing, and the one action emitted no event while the REST steer route did. It now goes through ``deliver_steer``, the
@@ -439,7 +439,7 @@ async def test_session_steered_names_the_target_and_the_caller_and_carries_the_d
 
 async def test_a_steer_with_no_known_caller_is_refused_and_sends_nothing():
     """No user caller is known (the MCP actor is unset, or the context carries no initiator): the person holds no level on any
-    workspace (access-control P2 T6), so the steer answers as a workspace that does not exist and sends nothing. The unattributed
+    workspace, so the steer answers as a workspace that does not exist and sends nothing. The unattributed
     steer that used to deliver as ``system`` is the hole the level closes."""
     world = await _world(with_bus=True)
     await seed_session(world, sid="ses-b", turn_no=1)
@@ -452,8 +452,8 @@ async def test_a_steer_with_no_known_caller_is_refused_and_sends_nothing():
 
 
 async def test_session_steered_on_the_mcp_endpoint_is_attributed_to_the_requests_actor():
-    """No ToolContext is the MCP endpoint: the access check asks the token's user (access-control P2 T6), and the event names that
-    user, never the token (access-control P5 Task 1)."""
+    """No ToolContext is the MCP endpoint: the access check asks the token's user, and the event names that
+    user, never the token."""
     actor = Principal(type="api_token", id="tok-1", display="ci", role="user", source="internal", user_id="u1")
     world = await _world(with_bus=True)
     await seed_session(world, sid="ses-b", turn_no=1)

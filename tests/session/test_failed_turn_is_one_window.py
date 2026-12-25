@@ -1,4 +1,4 @@
-"""A failed turn is ONE window, whatever the number of records it wrote (ticket 01a11ca5).
+"""A failed turn is ONE window, whatever the number of records it wrote.
 
 One failed user turn leaves up to four terminal-looking records: the stream's own (an ``error``, or ``done`` with ``stop_reason: "error"``
 for OpenResponses), dispatch's failure exit ERROR, the claim adapter's release marker, and, for a graph, one ERROR per failing node.

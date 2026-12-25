@@ -78,7 +78,7 @@ def system_toolset(sp: _SP, pr: ProviderRegistry):
 
 
 def _make_workspace(ws_id: str = "ws-1", *, owner: str | None = None) -> Workspace:
-    """A workspace row the tool names (access-control P2 T6): its access row names ``owner`` when given, else holds no level."""
+    """A workspace row the tool names: its access row names ``owner`` when given, else holds no level."""
     return Workspace(
         id=ws_id,
         template_id="tpl-1",
@@ -93,12 +93,12 @@ def _make_workspace(ws_id: str = "ws-1", *, owner: str | None = None) -> Workspa
     )
 
 
-#: The MCP actor the no-ctx reply-binding calls act as (access-control P2 T6): its user owns the workspace row under test.
+#: The MCP actor the no-ctx reply-binding calls act as: its user owns the workspace row under test.
 
 
 @pytest.fixture(autouse=True)
 def _mcp_admin():
-    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as (access-control P2 T6)."""
+    """These tools run with no calling session: the MCP endpoint, whose live actor is the person they act as."""
     from primer.mcp.server import current_actor
     from primer.model.principal import Principal
 
@@ -129,7 +129,7 @@ async def _seed_channel_trigger(sp: _SP, trigger_id: str = "trg-ch-1") -> Trigge
         name="Channel trigger",
         config=ChannelTriggerConfig(provider_id="slack-1", channel_id="chan-1"),
         created_at=datetime.now(timezone.utc),
-        # A binding is a subscription of the trigger (access-control P3 Task 4): u-owner owns it (full, to bind), u-other reads it (to list).
+        # A binding is a subscription of the trigger: u-owner owns it (full, to bind), u-other reads it (to list).
         access=Access(owners=["u-owner"], grants={"u-other": "read"}),
     )
     # The trigger fires from chan-1: saving anything onto it asks read on that channel (access P3, decision 5), so the row must exist.
@@ -188,7 +188,7 @@ async def test_create_channel_binding_creates_subscription_on_channel_trigger(
 
 @pytest.mark.asyncio
 async def test_create_channel_binding_refuses_dm_sender(sp: _SP, system_toolset):
-    """Ticket 01a16e37-b98e, ruling 2: no channel can post to a person's direct messages, so the target is refused by name."""
+    """No channel can post to a person's direct messages, so the target is refused by name."""
     await _seed_channel_trigger(sp)
 
     result = await system_toolset.call(
@@ -449,7 +449,7 @@ def _ctx(initiated_by: PrincipalRef) -> ToolContext:
 
 
 async def _create_binding(sp: _SP, system_toolset, owner: PrincipalRef):
-    # The save asks the owner's full on the target session's workspace (access-control P2 T6): seed the rows that hold it.
+    # The save asks the owner's full on the target session's workspace: seed the rows that hold it.
     await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
         id="sess-1", workspace_id="ws-1", binding=AgentSessionBinding(agent_id="ag-1"),
         status=SessionStatus.RUNNING, created_at=datetime.now(timezone.utc),
@@ -469,7 +469,7 @@ async def _create_binding(sp: _SP, system_toolset, owner: PrincipalRef):
 async def test_list_channel_bindings_hides_owner_details_from_a_non_manager(
     sp: _SP, system_toolset
 ):
-    """A-20: a caller who does not manage the binding sees only the
+    """A caller who does not manage the binding sees only the
     owner's display name and role, like trigger__list_subscriptions."""
     await _seed_channel_trigger(sp)
     await _create_binding(sp, system_toolset, _principal("u-owner"))

@@ -1,4 +1,4 @@
-"""A disabled or deleted trigger leaves no claim lease (ticket 01a16ede).
+"""A disabled or deleted trigger leaves no claim lease.
 
 The claim loop reads the stored row of every armed lease on every poll and decides eligibility from it. A disabled trigger's lease is
 ineligible forever, and a deleted trigger's lease outlives its row: without a ``delete_lease`` on the way out, both keep paying a per-poll

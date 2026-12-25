@@ -115,7 +115,7 @@ async def test_claimable_non_running_is_recovered_without_enqueue(fake_storage_p
 
 @pytest.mark.asyncio
 async def test_resting_parked_session_is_not_recovered(fake_storage_provider):
-    """01a0518a: a session that cleanly finished a turn and now rests at
+    """A session that cleanly finished a turn and now rests at
     WAITING/idle (session_state="parked") has no pending work - it must
     NOT be re-armed on every restart. wake_session already re-arms it
     itself the moment a real new message actually arrives."""

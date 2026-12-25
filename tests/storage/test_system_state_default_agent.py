@@ -1,4 +1,4 @@
-"""The system default_agent_id (S1 P5 Task 27).
+"""The system default_agent_id.
 
 Where "which agent answers when nobody named one" is persisted. S5
 later stamps it during bootstrap; this task only makes it storable, so

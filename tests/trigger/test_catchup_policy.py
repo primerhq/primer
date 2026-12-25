@@ -1,4 +1,4 @@
-"""A claimed scheduled trigger fires its due tick exactly once and catches up per its policy (ticket 01a16ddb, ruling 3).
+"""A claimed scheduled trigger fires its due tick exactly once and catches up per its policy.
 
 The policy (``docs/dev/subsystems/triggers.md``, ``catchup`` on a ``scheduled`` trigger): ``none`` skips the missed ticks, ``one`` fires one
 catch-up for them (the most recent missed tick), ``all`` fires each missed tick once (at most 64, oldest first); in every policy the due tick (the
@@ -118,7 +118,7 @@ async def test_a_worker_clock_a_little_behind_still_fires_the_tick_it_was_claime
 
 
 # ---------------------------------------------------------------------------
-# A claim delivered again after a lost release fires only what it did not fire (review of #915)
+# A claim delivered again after a lost release fires only what it did not fire
 # ---------------------------------------------------------------------------
 
 

@@ -1,4 +1,4 @@
-"""GR-11: a resume failure whose error text carries a credential must not hand it to the model or the transcript.
+"""A resume failure whose error text carries a credential must not hand it to the model or the transcript.
 
 The three "resume failed" syntheses (``session_resume_coordinator.py``:
 ``continuation resume failed`` / ``resume failed``, and
@@ -49,7 +49,7 @@ def leaky_resume_hook(request):
 
 @pytest.mark.asyncio
 async def test_resume_hook_error_does_not_leak_credentials_in_the_tool_result(monkeypatch, leaky_resume_hook):
-    """GR-11: a resume hook whose error text carries a URL with userinfo must
+    """A resume hook whose error text carries a URL with userinfo must
     not reach the model or the transcript: the synthesized tool_result's
     reason is redacted (``redact_credentials`` at the call site; the
     ``ToolResultPart`` model masks error outputs too)."""

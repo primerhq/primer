@@ -1,4 +1,4 @@
-"""Access gates on the workspace REST surface (access-control spec 6.2, 9; plan P2 Task 2).
+"""Access gates on the workspace REST surface.
 
 The house multi-identity pattern (tests/api/test_crud_owned.py): a minimal
 app with the error handlers, a test-only actor middleware that turns the
@@ -241,7 +241,7 @@ async def _seed_base(env: _Env) -> None:
         )
     )
     await env.sp.get_storage(WorkspaceTemplate).create(
-        # Public: creating from a template needs read on it (Phase 1); this test is about the workspace's own access.
+        # Public: creating from a template needs read on it; this test is about the workspace's own access.
         WorkspaceTemplate(id=TPL, description="dev workspace", provider_id="local-1", access=Access(public=True))
     )
 

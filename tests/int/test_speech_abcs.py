@@ -1,4 +1,4 @@
-"""The ASR / TTS ABCs follow the int/llm.py template (S4 P1 Task 4)."""
+"""The ASR / TTS ABCs follow the int/llm.py template."""
 
 from __future__ import annotations
 

@@ -69,7 +69,7 @@ async def test_create_channel_trigger_and_matched_subscription(client):
 
 @pytest.mark.asyncio
 async def test_dm_sender_is_refused_on_create_and_update_and_an_explicit_target_round_trips(client):
-    """Ticket 01a16e37-b98e, ruling 2: no channel can post to a person's direct messages, so ``dm_sender`` is refused (422 naming
+    """No channel can post to a person's direct messages, so ``dm_sender`` is refused (422 naming
     ``reply_target``) and nothing is stored or changed. ``none`` and an explicit ``{channel_id, anchor}`` are kept as sent."""
     r = await client.post("/v1/triggers", json={"slug": "ch-dm", "name": "Channel", "config": {"kind": "channel", "provider_id": "cp-1"}})
     assert r.status_code == 201, r.text

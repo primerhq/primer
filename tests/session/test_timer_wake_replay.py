@@ -56,7 +56,7 @@ async def _flip(row: WorkspaceSession, payload: dict, key: str = SHARED):
 
 @pytest.mark.asyncio
 async def test_two_sessions_sleeping_under_the_same_provider_id_wait_on_different_keys() -> None:
-    # mode "wake" (Task 2): the detached wait is the one that parks on a
+    # mode "wake": the detached wait is the one that parks on a
     # timer key; the default hold waits inside the call and no longer
     # yields one. The key-scoping the test checks is the wake key's.
     first = await _sleep_handler({"seconds": 60, "mode": "wake"}, ctx=ToolContext(tool_call_id="call_0", session_id="s1", workspace_id=None))

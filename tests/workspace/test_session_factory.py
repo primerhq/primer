@@ -2,7 +2,7 @@
 
 Mirrors the core persist + auto-start + claim-register semantics of
 ``POST /v1/workspaces/{wid}/sessions`` so the trigger dispatcher
-(Phase 4+) can build fresh sessions without going through HTTP.
+ can build fresh sessions without going through HTTP.
 Spec §12.5.
 """
 
@@ -849,7 +849,7 @@ async def test_start_workspace_session_missing_workspace_raises_not_found(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phase", ["pending", "running", "failed"])
 async def test_a_session_starts_in_a_workspace_that_is_not_terminating(fake_storage_provider, fake_scheduler, fake_claim_engine, phase):
-    """A new workspace (``pending``) is usable at once (ticket 01a16d72 ruling 2): only ``terminating`` refuses a start."""
+    """A new workspace (``pending``) is usable at once: only ``terminating`` refuses a start."""
     await _seed_workspace(fake_storage_provider, phase=phase)
     await _seed_agent(fake_storage_provider)
     live = _FakeLiveWorkspace()
@@ -1160,7 +1160,7 @@ async def test_cancel_session_workspace_mismatch_raises_not_found(
 async def test_report_back_create_is_all_or_nothing_when_the_subscription_write_fails(
     fake_storage_provider, fake_scheduler, fake_claim_engine, monkeypatch,
 ):
-    """Review F2: a report subscription write that fails after the row commits leaves no session: the just-written
+    """A report subscription write that fails after the row commits leaves no session: the just-written
     row is deleted and the error is returned, so the caller never sees a session that exists and never reports, and
     a retry duplicates nothing."""
     from primer.model.event import EventSubscription

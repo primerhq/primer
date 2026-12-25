@@ -1,4 +1,4 @@
-"""The journeys read the default workspace's id from the server instead of naming it (pivot P2 Task 3).
+"""The journeys read the default workspace's id from the server instead of naming it.
 
 A journey used to open ``primer`` by name. The default workspace is whatever ``is_default`` says it is: ``primer`` on an install that
 predates the column, ``prime`` on a fresh one. So the e2e and ui_e2e journeys ask the server (``GET /v1/workspaces``, one row has

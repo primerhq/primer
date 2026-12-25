@@ -1,4 +1,4 @@
-"""The destroy's ``terminating`` mark carries the time it was written, so the probe can tell a stale one (review W52).
+"""The destroy's ``terminating`` mark carries the time it was written, so the probe can tell a stale one.
 
 A process that crashed in the middle of a destroy left the row ``terminating``, which nothing ever moved again (the probe
 skips such a row). The probe now fails a mark older than its staleness bound

@@ -12,7 +12,7 @@ Toolset's dict[str, SecretStr] env, ArtifactStorageProvider's plain
 SecretStr) through the real HTTP router + storage layer - the exhaustive
 mask-recognition logic itself is unit-tested in tests/test_common.py.
 
-The reference round trips (task 3) add the other half of the served
+The reference round trips add the other half of the served
 shape: a field whose whole value is exactly one ${secret:NAME} reference
 is served as that text, and a PUT that sends it back unchanged keeps the
 reference in the stored row.
@@ -201,7 +201,7 @@ async def test_optional_secret_blank_on_put_still_nulls(client, app):
 
 
 # ---------------------------------------------------------------------------
-# Reference round trips (task 3): a served reference is kept as the
+# Reference round trips: a served reference is kept as the
 # reference, exactly like a mask keeps a stored literal
 # ---------------------------------------------------------------------------
 

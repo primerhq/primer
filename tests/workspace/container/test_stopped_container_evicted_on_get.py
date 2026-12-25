@@ -1,6 +1,6 @@
 """A Docker workspace whose container has stopped no longer stays dead until primer restarts (review 5.6).
 
-The adapter already started a stopped container on re-attach (W21), but the backend's cache kept handing out the old
+The adapter already started a stopped container on re-attach, but the backend's cache kept handing out the old
 handle in the meantime: a container that stopped but still exists never makes its runtime client ``gone`` (only a 404
 handshake sets that; a stopped container just refuses every reconnect), so the cache miss that would run the re-attach
 never came. The backend now checks the container's state on every ``get`` and evicts a cached handle whose container

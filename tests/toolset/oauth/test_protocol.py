@@ -230,7 +230,7 @@ LEGACY_AS_DOC = {**AS_DOC, "issuer": "https://m.example", "authorization_endpoin
     httpx.Response(500, json={"error": "server_error"}),
 ], ids=["unreachable", "not_json", "no_authorization_servers", "server_error"])
 async def test_an_unusable_protected_resource_document_falls_back_to_the_servers_origin(http, answer):
-    """Audit G4-18: a protected-resource document that cannot be reached, is not JSON, or names no authorization server is passed over, and the
+    """A protected-resource document that cannot be reached, is not JSON, or names no authorization server is passed over, and the
     sign-in goes on in the 2025-03-26 shape: the authorization server is the MCP server's origin, and no resource indicator is sent."""
     with respx.mock(assert_all_called=False) as router:
         challenged = router.get("https://m.example/prm")
@@ -506,7 +506,7 @@ async def test_probe_challenge_reads_the_401_header(http):
         assert await probe_challenge(MCP, headers={}, http=http) is None
 
 
-# ---- answer bodies are read to a cap (audit G4-15) ------------------------------------------------------------------------------------------------------------------------
+# ---- answer bodies are read to a cap ------------------------------------------------------------------------------------------------------------------------
 
 MIB = 1024 * 1024
 

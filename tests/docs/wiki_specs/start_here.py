@@ -1,6 +1,6 @@
 """The start-here index, its five pages and the two audience entry points.
 
-P1 wrote the pages (pivot P1, task 14); this task pins them: the exact
+P1 wrote the pages; this task pins them: the exact
 frontmatter the build must hold, the tools each page documents and shows in a
 worked call, the related paths and the strings the body must say. The pages
 keep P1's facts and gain the section map, the decision order, the rank

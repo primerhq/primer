@@ -1,4 +1,4 @@
-"""S6 P1: a delayed trigger with a session_append sub steers its target.
+"""A delayed trigger with a session_append sub steers its target.
 
 Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3. This is the
 fire-level contract Task 10's interactive hold reads: results carry the
@@ -30,7 +30,7 @@ from tests.conftest import _FakeStorageProvider
 
 async def test_fire_steers_the_target_session(monkeypatch):
     sp = _FakeStorageProvider()
-    # The target session's workspace: the subscription's owner must hold full on it when it is saved (access-control P2 T6).
+    # The target session's workspace: the subscription's owner must hold full on it when it is saved.
     await sp.get_storage(Workspace).create(Workspace(
         id="w1", template_id="t", provider_id="p", created_at=datetime.now(UTC),
         runtime_meta=WorkspaceRuntimeMeta(url="ws://w1", token="t"),
@@ -66,7 +66,7 @@ async def test_fire_steers_the_target_session(monkeypatch):
         config=SessionAppendSubConfig(session_id="s-target"),
         payload_template="status check",
         parallelism="queue",
-        owner=PrincipalRef.system(),  # a fire of an ownerless subscription is refused (access-control P3 Task 4)
+        owner=PrincipalRef.system(),  # a fire of an ownerless subscription is refused
         deps=deps,
     )
 

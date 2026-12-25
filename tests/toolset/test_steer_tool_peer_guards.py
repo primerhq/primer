@@ -1,4 +1,4 @@
-"""steer_workspace_session called from inside a workspace session is a message from that session, and gets the peer guards (pivot P3, lead ruling 3).
+"""steer_workspace_session called from inside a workspace session is a message from that session, and gets the peer guards.
 
 The REST steer route and a call with no calling session (the MCP endpoint, a chat) are a person or an API client steering: they are unchanged
 (``tests/toolset/test_steer_tool_queue_when_busy.py`` pins them). An AGENT in a session that calls the tool is another session putting a message into
@@ -221,7 +221,7 @@ async def test_a_steer_and_a_message_share_the_senders_allowance():
 
 
 async def test_the_senders_persons_level_decides_not_the_targets_creator():
-    """The creator's rank is no longer consulted (access-control P2 T6): the sender's person's level on the target's workspace is the whole rule."""
+    """The creator's rank is no longer consulted: the sender's person's level on the target's workspace is the whole rule."""
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1, initiated_by=ADMIN, created_at=T0 + timedelta(minutes=5))
     result, body = await _steer(world, "ses-b", ctx=_ctx())
@@ -321,7 +321,7 @@ async def test_a_steer_into_a_workspace_the_senders_person_holds_no_level_on_is_
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _steer(world, "ses-x", workspace_id="ws-2", ctx=_ctx())
-    # The gate is asked before the row lookup (access-control P2 T6), so a no-level workspace answers in its own words and confirms no session id.
+    # The gate is asked before the row lookup, so a no-level workspace answers in its own words and confirms no session id.
     assert result.is_error and body == {"type": "not-found", "message": "Workspace 'ws-2' does not exist"}
     _, unknown = await _steer(world, "ses-nope", workspace_id="ws-2", ctx=_ctx())
     assert unknown == {"type": "not-found", "message": "Workspace 'ws-2' does not exist"}

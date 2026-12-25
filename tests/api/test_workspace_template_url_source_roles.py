@@ -1,4 +1,4 @@
-"""What a role=user caller may do with a template's masked url file source, and how the files are matched (ticket 01a11d32, round 2 of #721).
+"""What a role=user caller may do with a template's masked url file source, and how the files are matched.
 
 The restore is the admin's credential handed back to whoever sends the served body. The lead's ruling on the round 1 review: a NON-ADMIN caller gets the stored password back only when the WHOLE URL is
 unchanged (any other change that still carries the mask is a 422, "re-enter the password"), because a user who may edit a template that holds no admin-only setting could otherwise re-aim the admin's
