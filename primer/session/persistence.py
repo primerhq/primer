@@ -89,6 +89,9 @@ _SEQ_LEASE_ATTEMPTS = 5
 #: writer takes one seq, has the record in the file, and only then lets go. Its own lock, not the session's lifecycle lock: a
 #: slow workspace write must not queue a Stop or a steer behind it.
 _APPEND_ORDER = KeyedLock()
+#: A job holds it from the look at its row to the append of its result, and a round's resume while it reads which results the log
+#: holds: a call ended in between gets one record. Not across worker processes: there the log may show both, the later one counts.
+TOOL_RESULT_ORDER = KeyedLock()
 
 # How long a request may stay unanswered, from the moment it is SENT (the backend has taken the session's messages_lock; see
 # ``primer.session.write_clock``), before a flush stops waiting for its batch and abandons it. A write that takes this long means the
