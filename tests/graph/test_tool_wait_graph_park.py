@@ -376,19 +376,12 @@ async def test_iteration_bumps_once_per_drained_superstep_not_per_partial_resume
 async def test_completed_sibling_is_not_re_executed_on_final_resume(
     monkeypatch,
 ) -> None:
-    """7a gate review (verdict R2-2, FLAG-OFF REGRESSION): a superstep
-    where node A parks (tool_wait) while sibling node B completes
-    NORMALLY in the SAME original dispatch ({A parks, N completes}).
-    f705bc5c's ready-union fix kept ``ready`` as the FULL
-    originally-dispatched set across every resume - before the R2-2
-    exclusion fix, B's id would still be sitting in that set once the
-    drain finally completes, and the final dispatch call would re-run
-    B's WHOLE turn a second time: duplicate LLM call, duplicate tool
-    side effects, duplicate gate prompts.
+    """A superstep where node A parks (tool_wait) while sibling node B
+    completes NORMALLY in the SAME original dispatch must not re-run B's
+    WHOLE turn a second time on the final resume.
 
     B's own successor ("D") runs too: B settled beside A's park, and the
-    park folds a settled sibling's successors into the checkpoint
-    
+    park folds a settled sibling's successors into the checkpoint.
     """
     call_counts: dict[str, int] = {}
     parked_once: set[str] = set()
