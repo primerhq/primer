@@ -1,24 +1,13 @@
-"""Inline subagent runs record into the delegating session transcript.
+"""Inline subagent runs record into the delegating session transcript. The dispatch loop publishes a recorder through a
+contextvar and the invoke loops feed it every subagent stream event. Attribution rides payload["delegate_tool_call_id"],
+the anchor the trace view and the transcript both nest on, plus a per-run id and depth (payload["delegate_run_id"],
+["delegate_parent_run_id"], ["delegate_depth"]) for the readers that must tell nested runs apart when the raw call ids
+collide.
 
-run_subagent and resume_subagent execute INSIDE the delegating turn and
-own no writer, so until now a delegated run left no trace: the parent
-transcript showed one opaque invoke_agent tool call and its final text,
-and everything the subagent actually did was invisible.
-
-The dispatch loop publishes a recorder through a contextvar and the
-invoke loops feed it every subagent stream event. Attribution rides
-payload["delegate_tool_call_id"], which is the anchor the trace view
-and the transcript both nest on, plus a per-run id and depth
-(payload["delegate_run_id"], ["delegate_parent_run_id"],
-["delegate_depth"]) for the readers that must tell nested runs apart
-when the raw call ids collide.
-
-What the recorder writes are SessionMessageRecord event-log lines, so
-they are excluded from prompt rebuilding by construction: the history
-reader admits only role/parts Message lines
-(primer/workspace/session.py). That is the property that makes this
-safe. A delegated run becomes visible to readers without its chatter
-being replayed back into the parent's next turn.
+What the recorder writes are SessionMessageRecord event-log lines, so they are excluded from prompt rebuilding by
+construction: the history reader admits only role/parts Message lines (primer/workspace/session.py). That is the
+property that makes this safe: a delegated run becomes visible to readers without its chatter being replayed back into
+the parent's next turn.
 """
 
 from __future__ import annotations
@@ -74,11 +63,11 @@ def _abandoned() -> bool:
 class DelegationRecorder:
     """Translate subagent stream events into parent-session records.
 
-    Carries a coalescing state PER RUN (keyed by the run id, else the delegating call's id), so one subagent's text deltas accumulate independently of the
-    parent turn's AND of every other run's, rather than interleaving into one another's buffers. Text only becomes a record at a ``Done`` or a tool call;
-    a run that ends otherwise would lose what it had streamed, so a fatal ``Error`` flushes the run's buffers ahead of its own ERROR record (the
-    translator does it), and :meth:`finish_run` does the same for a run that ended by an exception or a Stop (the invoke loops call it in a ``finally``). Before this the state was
-    shared: a failed subagent's text surfaced later glued to the next run's, under the wrong run id (ticket 01a11ca9).
+    Carries a coalescing state PER RUN (keyed by the run id, else the delegating call's id), so one subagent's text
+    deltas accumulate independently of the parent turn's AND of every other run's. Text only becomes a record at a
+    ``Done`` or a tool call; a run that ends otherwise would lose what it had streamed, so a fatal ``Error`` flushes the
+    run's buffers ahead of its own ERROR record (the translator does it), and :meth:`finish_run` does the same for a run
+    that ended by an exception or a Stop (the invoke loops call it in a ``finally``).
     """
 
     def __init__(
@@ -99,13 +88,12 @@ class DelegationRecorder:
         return self._session_id
 
     async def append_turn_record(self, kind: SessionMessageKind, payload: dict[str, Any]) -> int | None:
-        """Append one record of the session's own to the turn's log, through the turn's writer, and return its seq.
-
-        For something the TURN does that is not a stream event: an agent applying a canvas batch from a tool call (pivot P5). The
-        record takes the next seq of the turn's counter, so it lands in order with the turn's other records, and a tick is
-        published for it. Unlike a delegated record it carries no delegation stamp (it is the turn's, not a subagent's), only the
-        graph node the turn is running (``node_id``) when it runs inside one. ``None`` when the call this runs inside was abandoned
-        by a Stop: nothing may be appended after the call's "interrupted" answer.
+        """Append one record of the session's own to the turn's log, through the turn's writer, and return its seq. For
+        something the TURN does that is not a stream event: an agent applying a canvas batch from a tool call. The
+        record takes the next seq of the turn's counter, so it lands in order with the turn's other records, and a tick
+        is published for it. Unlike a delegated record it carries no delegation stamp, only the graph node the turn is
+        running (``node_id``) when it runs inside one. ``None`` when the call this runs inside was abandoned by a Stop:
+        nothing may be appended after the call's "interrupted" answer.
         """
         if _abandoned():
             return None
@@ -153,17 +141,15 @@ class DelegationRecorder:
         delegate_depth: int | None = None,
         delegate_node_id: str | None = None,
     ) -> None:
-        """Record one event of a delegated run.
-
-        ``delegate_tool_call_id`` is the delegating call's RAW provider id, which is not unique (providers that synthesise ids
-        restart the numbering every stream, so a child's call and its parent's can be the same string). What tells two runs
-        apart is ``delegate_run_id``, minted when the run starts and kept across a park/resume;
-        ``delegate_parent_run_id`` is the run whose call delegated to this one (absent when the parent turn itself did), and
-        ``delegate_depth`` the nesting depth (1 is a direct delegation of the parent turn, the number ``AgentFrame.depth``
-        carries). ``delegate_node_id`` is the graph node (the fan-out-instance-qualified id, ``worker[0]``) whose agent made
-        the delegating call, the id the parent's own call row carries as its ``node_id``: two fan-out siblings that both
-        delegate under the same raw call id are told apart by it (ticket 01a11cca); it is absent outside a graph. Each is
-        stamped only when given: a record written before this carried none, and the readers fall back to the call id.
+        """Record one event of a delegated run. ``delegate_tool_call_id`` is the delegating call's RAW provider id,
+        which is not unique (providers that synthesise ids restart the numbering every stream, so a child's call and its
+        parent's can be the same string). What tells two runs apart is ``delegate_run_id``, minted when the run starts
+        and kept across a park/resume; ``delegate_parent_run_id`` is the run whose call delegated to this one (absent
+        when the parent turn itself did), and ``delegate_depth`` the nesting depth (1 is a direct delegation of the
+        parent turn). ``delegate_node_id`` is the graph node (the fan-out-instance-qualified id, ``worker[0]``) whose
+        agent made the delegating call: two fan-out siblings that both delegate under the same raw call id are told
+        apart by it; it is absent outside a graph. Each is stamped only when given: a record written before this carried
+        none, and the readers fall back to the call id.
         """
         # Stop slice B1: once a Stop has given up on the tool call this runs inside (or on a call that call is nested
         # in), nothing it emits may be appended after the call's "interrupted" answer, whatever delegate id the event
@@ -196,15 +182,15 @@ class DelegationRecorder:
         delegate_node_id: str | None = None,
         flush: bool = True,
     ) -> None:
-        """A run is over, however it ended: write what it streamed and never got to flush, and forget its coalescing state.
+        """A run is over, however it ended: write what it streamed and never got to flush, and forget its coalescing
+        state. Called by the invoke loops in a ``finally``, so a run that raised, was stopped, or parked still leaves
+        its text as its own record. A call that was abandoned by a Stop writes nothing. Best effort: a failure to write
+        must not replace the exception the run is already ending with.
 
-        Called by the invoke loops in a ``finally``, so a run that raised, was stopped, or parked still leaves its text as its own record (a run that
-        reached its ``Done`` has nothing buffered and writes nothing). A call that was abandoned by a Stop writes nothing (stop slice B1). Best effort: a
-        failure to write must not replace the exception the run is already ending with.
-
-        ``flush=False`` only forgets the run. The invoke loops pass it when the run ends by a CANCELLATION: a lost lease, a cancel the row does not flag, a
-        force-deleted row all require the log to be left alone (the session may belong to another worker now), and when the cancel is one the turn does land,
-        dispatch's cancelled exit decides what partial output is the turn's to write.
+        ``flush=False`` only forgets the run. The invoke loops pass it when the run ends by a CANCELLATION: a lost
+        lease, a cancel the row does not flag, a force-deleted row all require the log to be left alone (the session may
+        belong to another worker now), and when the cancel is one the turn does land, dispatch's cancelled exit decides
+        what partial output is the turn's to write.
         """
         state = self._states.pop(self._run_key(delegate_tool_call_id, delegate_run_id), None)
         if state is None or not flush or _abandoned():
