@@ -1,0 +1,41 @@
+name: Capture the compaction golden
+on:
+  push:
+    branches: [trial/compaction-golden]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - run: |
+          uv sync --all-extras --dev --group docs
+          uv pip install --no-deps ./runtime
+      - name: Capture
+        run: >-
+          uv run python scripts/capture_off_golden.py --expect-changed 1,2,3,4,5,6 --reason
+          "the tool texts name only the errors that say more than the general ones, and the session prompt explains the
+          general errors once: every call's system message and tool dump moved, and the markers' figures with them; the
+          scenario is untouched"
+      - name: Digests
+        run: |
+          uv run python - <<'PY'
+          import json
+          from tests._support.golden_compare import call_sha256, unit_sha256
+          g = json.load(open("tests/agent/fixtures/off_mode_golden.json"))
+          print("TURN_1", unit_sha256(g, 1))
+          print("CALL_0", call_sha256(g, 0))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: golden
+          path: tests/agent/fixtures/off_mode_golden.json
+      - name: The tests of the pins
+        run: >-
+          uv run pytest tests/agent/test_off_mode_golden.py tests/agent/test_fixed_overhead_compaction.py
+          tests/mcp/test_meta_prompt_budget.py -o addopts= -n 0 -q
