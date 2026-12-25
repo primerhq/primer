@@ -54,12 +54,12 @@ def test_flag_default_and_schema_description_keep_the_capability_guardrails() ->
     assert schema["default"] is False
     assert schema["description"] == description
     for marker in (
-        "Agent-session rounds can run as jobs",
+        "Rounds of agent sessions and of a graph's agent nodes can run as jobs",
         "a batch with at least one claimable call takes the claims path only when",
         "born-terminal row for each notifying sibling",
         "all-notifying batch stays in-process and creates no ToolCallTask rows",
         "Default OFF",
-        "graph binding executor is unsupported",
+        "The rounds of a subagent or of a child graph run inside the turn",
         "Exact boot and leader-periodic reconciliation repairs marked terminal-batch wake loss",
         "pre-marker rows retain the 3600-second park-timeout compatibility boundary",
     ):
@@ -89,18 +89,10 @@ def test_all_notifying_batches_are_documented_as_staying_out_of_the_claims_path(
         assert "no `ToolCallTask` rows" in content
 
 
-def test_docs_name_every_surface_that_keeps_the_flag_off() -> None:
+def test_docs_name_the_rounds_that_stay_inside_the_turn() -> None:
     claim_doc = _read("docs/dev/architecture/claim-machine.md")
-    for marker in (
-        "graph binding executor is unsupported",
-        "cancel fan-out",
-        "nested subagent",
-    ):
-        assert marker in claim_doc
+    assert "The rounds of a nested subagent or of a child graph run inside the turn" in claim_doc
     assert "Exact terminal-batch wake reconciliation is now implemented" in claim_doc
     assert "pre-marker rows retain the 3600-second timeout boundary" in claim_doc
 
-    graphs_doc = _read("docs/dev/subsystems/graphs.md")
-    sessions_doc = _read("docs/dev/subsystems/sessions.md")
-    assert "unsupported, and broken" in graphs_doc
-    assert "default-off flag despite its built standalone executor" in sessions_doc
+    assert "Subgraph children never get `tool_calls_as_claims_enabled`" in _read("docs/dev/subsystems/graphs.md")
