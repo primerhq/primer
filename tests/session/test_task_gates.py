@@ -212,6 +212,9 @@ class _Engine:
     async def mark_resumable(self, kind: ClaimKind, entity_id: str) -> None:
         self.woken.append((kind, entity_id))
 
+    async def lease_exists(self, kind: ClaimKind, entity_ids: list[str]) -> set[str]:
+        return set(entity_ids)
+
 
 def _reply(key: str, decision: str = "approved") -> dict:
     return {"event_key": key, "payload": {"decision": decision}}

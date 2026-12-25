@@ -26,7 +26,7 @@ from primer.api._app_lifespan_phases import sweep_orphaned_tool_call_tasks
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.postgres import PostgresClaimEngine
-from primer.claim.tool_wait_reconcile import verify_and_mark_batch_resumable
+from primer.claim.tool_wait_reconcile import reconcile_terminal_tool_wait_parks, verify_and_mark_batch_resumable
 from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimKind, PostReleaseWake
 from primer.model.agent import Agent, AgentModel
 from primer.model.provider import PoolConfig, PostgresConfig
@@ -241,3 +241,28 @@ async def test_terminal_batch_repair_uses_committed_rows_and_rearms_session(pg_s
     assert repaired is not None and repaired.parked_status == "resumable"
     assert repaired.resumable_at is not None
     assert await engine.has_lease(ClaimKind.SESSION, _SESSION_ID)
+
+
+@_needs_pg
+@pytest.mark.asyncio
+async def test_the_repair_gives_a_job_back_its_lease(pg_storage):
+    """A parked round whose queued and running jobs have no lease row: the boot repair creates them on this engine too."""
+    task_storage = pg_storage.get_storage(ToolCallTask)
+    session_storage = pg_storage.get_storage(WorkspaceSession)
+    ids = [f"{_SESSION_ID}/x:tool:0:{n}" for n in (1, 2)]
+    session = _session_row(SessionStatus.RUNNING, _park_blob(ids))
+    session.parked_tool_batches = True
+    await session_storage.create(session)
+    for task_id, state in zip(ids, (ToolCallTaskState.QUEUED, ToolCallTaskState.RUNNING)):
+        await task_storage.create(ToolCallTask(
+            id=task_id, session_id=_SESSION_ID, turn_no=0, tool_name="workspace__write", state=state,
+            claim_token="w:1:a" if state is ToolCallTaskState.RUNNING else None, record_seq=1, created_at=_now(),
+        ))
+    engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={
+        ClaimKind.SESSION: SessionClaimAdapter(session_storage=session_storage),
+        ClaimKind.TOOL_CALL: ToolCallClaimAdapter(task_storage=task_storage),
+    })
+
+    await reconcile_terminal_tool_wait_parks(pg_storage, engine, source="boot")
+
+    assert await engine.lease_exists(ClaimKind.TOOL_CALL, ids) == set(ids)

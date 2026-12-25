@@ -1,4 +1,4 @@
-"""Exact repair of terminal tool-call batches whose post-release wake was lost."""
+"""Repair of rounds of tool jobs from stored state: a lost wake, a lost list of gates, a lost lease, a session that is gone."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
 import primer.observability.metrics as _metrics
-from primer.int.claim import ClaimKind, PostReleaseWake
+from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimKind, PostReleaseWake
 from primer.model.storage import CursorPage
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
+from primer.session.end_jobs import end_unanswered_jobs, open_jobs
 from primer.session.task_gates import project_task_gates
 from primer.session.tool_wait_batches import (
     is_tool_wait_park,
@@ -245,32 +246,79 @@ async def reconcile_terminal_tool_wait_parks(
     source: Literal["boot", "periodic"],
     cursor: str | None = None,
 ) -> tuple[str | None, int]:
-    """Process one bounded keyset page and return its continuation cursor."""
+    """Repair one bounded page of parked rounds, by session id, and return the cursor of the next page.
 
+    A periodic cycle starts by ending the jobs of sessions that are gone. A session that fails is logged and skipped.
+    """
     session_storage = storage_provider.get_storage(WorkspaceSession)
     task_storage = storage_provider.get_storage(ToolCallTask)
-    predicate = _terminal_tool_wait_candidate_predicate()
-    page = await session_storage.find(
-        predicate, CursorPage(cursor=cursor, length=RECONCILE_PAGE_SIZE),
+    if source == "periodic" and cursor is None:
+        await _end_jobs_of_gone_sessions(storage_provider, engine)
+    # Ids only, so one row that cannot be read does not fail the page it is on.
+    found = await session_storage.find_ids(_terminal_tool_wait_candidate_predicate())
+    ids = sorted(session_id for session_id, _access in found if cursor is None or session_id > cursor)
+    page = ids[:RECONCILE_PAGE_SIZE]
+    for session_id in page:
+        try:
+            await _repair_round(session_id, session_storage, task_storage, engine, source)
+        except Exception:  # noqa: BLE001 - one bad session must not stop the others
+            logger.exception("tool-wait reconciliation failed for session %s", session_id)
+    _metrics.tool_wait_reconcile_candidates_total.labels(source).inc(len(page))
+    return (page[-1] if len(ids) > len(page) else None), len(page)
+
+
+async def _repair_round(
+    session_id: str, session_storage: "Storage[WorkspaceSession]", task_storage: "Storage[ToolCallTask]",
+    engine: "ClaimEngine", source: Source,
+) -> None:
+    outcome = await verify_and_mark_batch_resumable(
+        session_id=session_id,
+        session_storage=session_storage,
+        task_storage=task_storage,
+        engine=engine,
+        source=source,
     )
-    for session in page.items:
-        outcome = await verify_and_mark_batch_resumable(
-            session_id=session.id,
-            session_storage=session_storage,
-            task_storage=task_storage,
-            engine=engine,
-            source=source,
-        )
-        if outcome == "corrupt":
-            logger.warning(
-                "tool-wait reconciliation refused corrupt batch proof for session %s",
-                session.id,
-            )
-        elif outcome == "not_ready":
-            # Jobs are still open, so the row may list their gates: repair a list that lags behind their rows.
-            await project_task_gates(session_storage, task_storage, session.id, only_if_changed=True)
-    _metrics.tool_wait_reconcile_candidates_total.labels(source).inc(len(page.items))
-    return page.next_cursor, len(page.items)
+    if outcome == "corrupt":
+        logger.warning("tool-wait reconciliation refused corrupt batch proof for session %s", session_id)
+    elif outcome == "not_ready":
+        # Jobs are still open, so the row may list their gates: repair a list that lags behind their rows.
+        await project_task_gates(session_storage, task_storage, session_id, only_if_changed=True)
+    await _arm_open_jobs(task_storage, engine, session_id)
+
+
+async def _arm_open_jobs(task_storage: "Storage[ToolCallTask]", engine: "ClaimEngine", session_id: str) -> None:
+    """Give a lease back to a job that should run and has none (a restart, or a crash between the row and its lease)."""
+    jobs = [job for job in await open_jobs(task_storage, session_id) if job.state is not ToolCallTaskState.GATED]
+    if not jobs:
+        return
+    leased = await engine.lease_exists(ClaimKind.TOOL_CALL, [job.id for job in jobs])
+    for job in jobs:
+        if job.id not in leased:
+            await engine.upsert(ClaimKind.TOOL_CALL, job.id, priority=CLAIM_PRIORITY_RESUME)
+
+
+async def _end_jobs_of_gone_sessions(storage_provider: "StorageProvider", engine: "ClaimEngine") -> None:
+    """End every open job whose session is missing or ended: nothing else will."""
+    task_storage = storage_provider.get_storage(ToolCallTask)
+    session_storage = storage_provider.get_storage(WorkspaceSession)
+    query = Q(ToolCallTask).where_in("state", [
+        ToolCallTaskState.QUEUED.value, ToolCallTaskState.GATED.value, ToolCallTaskState.RUNNING.value,
+    ]).build()
+    owners: set[str] = set()
+    cursor: str | None = None
+    while True:
+        page = await task_storage.find(query, CursorPage(cursor=cursor, length=RECONCILE_PAGE_SIZE))
+        owners.update(job.session_id for job in page.items)
+        if page.next_cursor is None or page.next_cursor == cursor:
+            break
+        cursor = page.next_cursor
+    for session_id in sorted(owners):
+        try:
+            session = await session_storage.get(session_id)
+            if session is None or session.status is SessionStatus.ENDED:
+                await end_unanswered_jobs(storage_provider, session_id, claim_engine=engine)
+        except Exception:  # noqa: BLE001 - one bad session must not stop the others
+            logger.exception("tool-wait reconciliation could not check the jobs of session %s", session_id)
 
 
 __all__ = [
