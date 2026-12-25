@@ -156,6 +156,7 @@ from primer.workspace.template_privilege import (
 )
 from primer.workspace.template_secrets import restore_template_secrets
 from primer.bus.watch_notify import wake_watchers_best_effort
+from primer.session.end_jobs import end_unanswered_jobs
 from primer.session.mutation_lock import KeyedLock, session_lifecycle_lock
 from primer.model.yield_ import gate_id_of, with_wake_park
 from primer.session.pending_gates import asks_a_person, gate_parked_at, undecided_pending_gates
@@ -2294,6 +2295,8 @@ async def switch_session_binding(
                 row=fresh,
                 reason="binding switched",
             )
+            # A graph step can hold jobs beside its gate: they belong to the turn just closed.
+            await end_unanswered_jobs(storage_provider, session_id, claim_engine=getattr(app_state, "claim_engine", None))
             return await _apply_switch_in_lock(
                 sessions=sessions, workspace_io=io_shim, row=abandoned, request=request,
                 resolve_snapshot=_resolve, guard={"parked_status": [None]},

@@ -120,10 +120,10 @@ async def end_open_jobs(
     return ended
 
 
-async def end_jobs_of_ended_session(
+async def end_unanswered_jobs(
     storage_provider: "StorageProvider", session_id: str, *, claim_engine: "ClaimEngine | None" = None,
 ) -> None:
-    """An ended session answers no job: end the open ones. Best effort, as the end it rides on has already landed."""
+    """End every open job nobody will answer (its session or its turn is over). Best effort: what it follows has landed."""
     from primer.agent.loop import _PARK_STOPPED_REFUSAL, _STOPPED_REFUSAL
 
     try:
@@ -135,4 +135,4 @@ async def end_jobs_of_ended_session(
         logger.warning("session %s: its open tool-call jobs were not ended", session_id, exc_info=True)
 
 
-__all__ = ["end_jobs_of_ended_session", "end_open_jobs", "job_never_started", "open_jobs"]
+__all__ = ["end_unanswered_jobs", "end_open_jobs", "job_never_started", "open_jobs"]

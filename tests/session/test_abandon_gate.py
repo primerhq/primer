@@ -92,6 +92,18 @@ class TestAbandonGate:
         )
         assert [rec["seq"] for rec in _records(io)] == [6, 7]
 
+    async def test_seqs_come_from_the_row_so_a_record_written_beside_it_is_not_repeated(self):
+        """A job of the same graph step can write a record after the row was read."""
+        row = _row()
+        sessions = _Sessions(row)
+        sessions.row = row.model_copy(update={"last_seq": 6})
+        io = _IO()
+        updated = await abandon_session_gate(
+            sessions=sessions, workspace_io=io, row=row, reason="binding switched",
+        )
+        assert [rec["seq"] for rec in _records(io)] == [7, 8]
+        assert updated.last_seq == 8
+
     async def test_result_is_an_error_carrying_the_gate_tool_call_id(self):
         io = _IO()
         await abandon_session_gate(

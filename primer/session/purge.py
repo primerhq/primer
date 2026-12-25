@@ -17,7 +17,7 @@ from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
-from primer.session.end_jobs import end_jobs_of_ended_session
+from primer.session.end_jobs import end_unanswered_jobs
 from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ async def delete_session_rows(
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: waits cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     # The session's tool-call jobs: end the open ones first, so a worker running one stops, then drop the rows.
-    await end_jobs_of_ended_session(storage_provider, session_id)
+    await end_unanswered_jobs(storage_provider, session_id)
     try:
         await _delete_job_rows(storage_provider, session_id)
     except Exception as exc:  # noqa: BLE001
