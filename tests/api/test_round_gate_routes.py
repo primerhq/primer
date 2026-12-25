@@ -46,6 +46,29 @@ async def _round(app, session_id: str, *gates: dict, workspace_id: str = "ws-x")
     ))
 
 
+async def _graph_park(app, session_id: str, *gates: dict) -> str:
+    """A graph parked at node ``y``'s own question while node ``x``'s jobs wait on ``gates``; returns the own key."""
+    own_key = f"ask_user:{session_id}:y:c1"
+    metadata = {"gate_id": _gate_id(9), "tool_call_id": "c1", "prompt": "the graph's question?"}
+    own = {"node_id": "y", "tool_call_id": "c1", "resume_metadata": metadata}
+    checkpoint = {
+        "pending_agent_yields": [{**own, "event_key": own_key, "tool_name": "ask_user"}],
+        "pending_dispatch": [{**own, "kind": "ask_user"}],
+        "pending_tool_waits": [{"node_id": "x", "outstanding_task_ids": [g["task_id"] for g in gates], "notifying_results": []}],
+    }
+    await app.state.storage_provider.get_storage(WorkspaceSession).create(WorkspaceSession(
+        id=session_id, workspace_id="ws-x", binding=AgentSessionBinding(agent_id="ag-x"),
+        status=SessionStatus.RUNNING, created_at=datetime.now(UTC), parked_status="parked",
+        parked_at=datetime.now(UTC), parked_event_key=own_key,
+        parked_event_keys=[own_key, *[gate["event_key"] for gate in gates]],
+        parked_state={
+            "yielded": {"tool_name": "_approval", "event_key": own_key, "resume_metadata": metadata},
+            "tool_call_id": "c1", "graph_checkpoint": checkpoint, "pending_task_gates": list(gates),
+        },
+    ))
+    return own_key
+
+
 async def _replies(app, session_id: str) -> dict:
     row = await app.state.storage_provider.get_storage(WorkspaceSession).get(session_id)
     return row.parked_state.get("resume_event_payloads") or {}
@@ -98,6 +121,34 @@ async def test_a_wait_of_a_job_is_cancelled_by_its_call(app, client):
 
     assert resp.status_code == 202, resp.text
     assert await _answered(app, "r-cancel") == [question["event_key"]]
+
+
+async def test_a_graphs_question_and_a_jobs_are_each_answered_by_its_gate_id(app, client):
+    job = _entry("r-both", 1, "ask_user")
+    own_key = await _graph_park(app, "r-both", job)
+
+    asked = []
+    for answer in ("blue", "red"):
+        pending = (await client.get("/v1/sessions/r-both/ask_user/pending")).json()
+        asked.append(pending["gate_id"])
+        resp = await client.post(
+            "/v1/sessions/r-both/ask_user/respond",
+            json={"tool_call_id": "c1", "gate_id": pending["gate_id"], "response": answer},
+        )
+        assert resp.status_code == 202, resp.text
+
+    assert asked == [_gate_id(1), _gate_id(9)], "the job's question, then the graph's own"
+    assert sorted(await _answered(app, "r-both")) == sorted([job["event_key"], own_key])
+
+
+async def test_a_jobs_wait_beside_a_graphs_own_question_is_cancelled_by_its_gate_id(app, client):
+    job = _entry("r-gc", 1, "ask_user")
+    await _graph_park(app, "r-gc", job)
+
+    resp = await client.post("/v1/sessions/r-gc/yields/c1/cancel", json={"gate_id": _gate_id(1)})
+
+    assert resp.status_code == 202, resp.text
+    assert await _answered(app, "r-gc") == [job["event_key"]]
 
 
 async def test_an_answer_for_a_gate_that_has_gone_is_not_pending(app, client):
