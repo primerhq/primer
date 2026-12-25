@@ -1,4 +1,4 @@
-"""Runtime streams: exec output, watches, lifecycle subscribers and archive (Part 3 Task 121: GI-7, GI-9, GI-12, GI-13).
+"""Runtime streams: exec output, watches, lifecycle subscribers and archive.
 
 The stream helpers are driven directly (``run_exec``, ``start_watch``, ``EventBroadcaster``), and the platform client
 against the in-process server where the wire matters.

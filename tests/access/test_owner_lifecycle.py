@@ -1,4 +1,4 @@
-"""Demoted, disabled and deleted owners (access-control P6 Task 2, Decision 6).
+"""Demoted, disabled and deleted owners.
 
 A demotion or a disable keeps the rows, grants and sign-ins; ``level_of`` already gives a restricted or disabled person nothing. ``set_access`` validates only
 the people an update ADDS, so the remaining owners can still re-share a row that names a restricted or disabled user (dropping them is the owners' call), while

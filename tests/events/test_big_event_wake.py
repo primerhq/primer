@@ -1,4 +1,4 @@
-"""A wait_for_event wake does not depend on the event fitting a NOTIFY payload (core review finding 3).
+"""A wait_for_event wake does not depend on the event fitting a NOTIFY payload.
 
 The dispatcher published the whole redacted event on the bus; on Postgres the NOTIFY body is capped (about 8 KB), so a large event (an
 ``agent.updated`` carries the full row) failed five times and was skipped: the parked run never woke although its event happened. A big

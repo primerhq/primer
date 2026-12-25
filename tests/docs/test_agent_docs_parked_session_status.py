@@ -114,7 +114,7 @@ def test_the_cookbook_and_graphs_docs_point_to_the_row_for_the_park() -> None:
 
 
 def test_the_graph_wiki_pages_say_a_parked_graph_session_reads_running() -> None:
-    """Ticket 01a16f1d item 8 (from #934): two wiki pages said a graph session waiting on a question or an approval reads ``status: waiting``. A park
+    """Two wiki pages said a graph session waiting on a question or an approval reads ``status: waiting``. A park
     leaves ``status`` alone (the first test above), so it reads ``running``; the pages now say how to see the park, as the monitor recipe does."""
 
     from tests.docs._wiki import repo_wiki

@@ -1,4 +1,4 @@
-"""${secret:NAME} placeholders: find, resolve, redact, the redaction context, and provider-row resolution (design 2026-12-03, sections 2.2 and 2.4)."""
+"""${secret:NAME} placeholders: find, resolve, redact, the redaction context, and provider-row resolution."""
 
 import logging
 
@@ -291,7 +291,7 @@ def test_secret_not_available_names_the_secret() -> None:
     assert "API_KEY" in str(SecretNotAvailableError("API_KEY"))
 
 
-# ---- redact_exception_message (spec 2.4: an exception's message is a text that comes back) ----
+# ---- redact_exception_message ----
 
 
 def test_a_primer_error_message_loses_the_value_but_keeps_its_type() -> None:

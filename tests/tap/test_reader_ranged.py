@@ -1,4 +1,4 @@
-"""The tap reads only the bytes a session log gained since its last tick (perf plan Task 13, finding M6).
+"""The tap reads only the bytes a session log gained since its last tick.
 
 ``read_session_since`` fetched the whole ``messages.jsonl`` every tick and sliced off what it had seen, so a long session cost O(file) per tick and
 O(n^2) bytes in all. A workspace whose IO offers ``read_file_from(path, offset)`` is asked for the tail only; one that does not is read whole, as

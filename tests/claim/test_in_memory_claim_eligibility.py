@@ -1,19 +1,12 @@
 """A released or armed lease is claimed on the in-memory engine only when its kind says the entity is due.
 
-One probe per registered claim kind (``ClaimKind``: SESSION, TRIGGER, TOOL_CALL; graph runs ride SESSION, and the scheduler is
-not a claim kind), each on the real adapter over a real SQLite storage provider, the single-process deployment the in-memory engine
-serves. Each probe runs a release (or an arm) the way the kind's producer does and asks ``claim_due`` whether the lease comes back,
-against what the Postgres engine's claim query answers: a lease is claimable there only when the kind's ``eligibility_sql`` holds for
-its entity. ``claim_due`` now asks the adapter's twin, ``is_eligible``.
+One probe per registered claim kind (``ClaimKind``: SESSION, TRIGGER, TOOL_CALL), each on the real adapter over a real
+SQLite storage provider. Each probe runs a release (or an arm) the way the kind's producer does and asks ``claim_due``
+whether the lease comes back, against what the Postgres engine's claim query answers. ``claim_due`` now asks the
+adapter's twin, ``is_eligible``.
 
-* The ``due`` probes pin what must stay claimable (a resumed session's continuation, a retried tool call).
-* The ``not due`` probes pin what the Postgres engine would not claim. Three of them were red before the engine applied eligibility (the
-  ticket's measurement): the boot-recovery lease of a parked session, a trigger released without a requeue, and a tool-call task failed
-  by an invalid retry release.
-* The engine contract: eligibility is decided before ``max_count``, a missing entity is never claimed, a kind with no adapter or an
-  adapter with no storage stays claimable, an unreadable entity is skipped without failing the claim (logged once per row and error
-  type, counted every time) while a bug in an adapter propagates, a row written to while its entity was read is not claimed on that
-  read, and a lease's stamps are read from the clock when they are written.
+* The ``due`` probes pin what must stay claimable.
+* The ``not due`` probes pin what the Postgres engine would not claim.
 """
 
 from __future__ import annotations
@@ -137,9 +130,7 @@ async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_over
     by boot recovery (the timer's auto-resume, review 2026-11-23 finding 1.8),
     and the ORIGINAL guarantee these tests pinned still holds: with the lease
     ARMED, the claim path still runs no turn over the park, because the
-    eligibility predicate admits no ``parked`` row. (Round 1: the earlier
-    versions seeded no ``parked_until``, so boot armed no lease and "no turn
-    ran" was trivially true; the due seed restores the armed-lease premise.)
+    eligibility predicate admits no ``parked`` row.
     The resume event flips the row to "resumable" and re-arms the lease
     (``mark_resumable``), which is when it becomes claimable."""
     from primer.model.scheduler import WorkerConfig
@@ -153,7 +144,7 @@ async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_over
 
     await recover_sessions(engine, SimpleNamespace(enqueue=_noop), sp)
 
-    assert await engine.has_lease(ClaimKind.SESSION, "s1"), "a due parked_until is the timer's auto-resume: boot recovery arms it (review 2026-11-23 finding 1.8)"
+    assert await engine.has_lease(ClaimKind.SESSION, "s1"), "a due parked_until is the timer's auto-resume: boot recovery arms it"
     pool = WorkerPool(
         config=WorkerConfig(concurrency=1), scheduler=SimpleNamespace(enqueue=_noop),  # type: ignore[arg-type]
         storage=sp, workspace_registry=None, provider_registry=None, engine=engine,  # type: ignore[arg-type]
@@ -190,7 +181,7 @@ async def test_session_boot_recovery_over_a_parked_session_with_an_undue_parked_
                  parked_until=_now() + timedelta(hours=1)),
     )
     await recover_sessions(engine, SimpleNamespace(enqueue=_noop), sp)
-    assert not await engine.has_lease(ClaimKind.SESSION, "s1"), "a park whose parked_until has not passed has nothing to resume: no lease at boot (review 2026-11-23 finding 1.8)"
+    assert not await engine.has_lease(ClaimKind.SESSION, "s1"), "a park whose parked_until has not passed has nothing to resume: no lease at boot"
 
 
 async def _noop(*_args, **_kwargs) -> None:
@@ -672,7 +663,7 @@ async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_thro
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     await recover_sessions(engine, scheduler, sp)
-    assert await engine.has_lease(ClaimKind.SESSION, "s1"), "a due parked_until is the timer's auto-resume: boot recovery arms it (review 2026-11-23 finding 1.8)"
+    assert await engine.has_lease(ClaimKind.SESSION, "s1"), "a due parked_until is the timer's auto-resume: boot recovery arms it"
 
     turns: list[str] = []
 

@@ -42,7 +42,7 @@ PARENT = "ses-b"
 WORKSPACE = "ws-1"
 PREFIX = f"[from session {CHILD} (agent planner)]"
 
-#: The exact final-answer suffix the cut report carries (design 3.2).
+#: The exact final-answer suffix the cut report carries.
 CUT_SUFFIX = " (cut; read the full transcript with workspaces__read_workspace_session_messages)"
 
 

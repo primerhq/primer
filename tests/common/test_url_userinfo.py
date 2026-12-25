@@ -1,4 +1,4 @@
-"""Masking the password of a URL's userinfo, and restoring it (ticket 01a11cdf part 3, option A; lead rulings of 2026-10-09).
+"""Masking the password of a URL's userinfo, and restoring it.
 
 A provider's Base URL may carry ``user:password@`` (an operator's reverse proxy): httpx sends it as Basic auth, pydantic accepts it, and the API served it back in clear next to a
 masked ``api_key``. ``mask_userinfo`` is what every JSON-mode dump of such a URL writes; ``restore_userinfo`` is what a full-replace PUT of the served body uses to put the stored

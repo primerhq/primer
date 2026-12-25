@@ -1,4 +1,4 @@
-"""The claude_code provider config (the claude_code plan, task 1).
+"""The claude_code provider config.
 
 The provider drives the operator's logged-in ``claude`` CLI as a model
 backend, so the row carries no credential of its own: just the CLI path

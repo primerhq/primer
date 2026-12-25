@@ -1,4 +1,4 @@
-"""Every CRUD and action event names the real person (access-control plan P5 Task 1, Decision 9; spec 6.4).
+"""Every CRUD and action event names the real person.
 
 The event actor is ``user:<user id>`` of the acting person (for a bearer call the token's owner, never the token), and ``system`` for the system
 person or when nobody acts (worker internals). The storage layer's CRUD events and ``EventRecorder.emit`` read it; an explicit ``actor=`` still wins.

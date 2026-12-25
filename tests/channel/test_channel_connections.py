@@ -1,4 +1,4 @@
-"""Channel connections (Part 2 Task 73: W7, W8, W37, W38).
+"""Channel connections.
 
 * W8: an adapter held its provider's shared connection twice (the factory and the registry both called ``initialize()``),
   so ``invalidate`` never closed it and a rotated bot token was ignored until a restart; and once closed, a reopened

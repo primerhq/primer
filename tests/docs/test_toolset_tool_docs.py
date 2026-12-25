@@ -1,4 +1,4 @@
-"""The docs say what the toolset tools do (ticket 01a16f1d, from #933's source corrections).
+"""The docs say what the toolset tools do.
 
 * Ruling 1: an edit that changes a Python toolset's source refuses a call parked in one of its tools (``PythonToolsetProvider.resume_tool``); the
   agent doc said the call "still resumes against the version that parked it".

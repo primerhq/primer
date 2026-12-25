@@ -3,7 +3,7 @@
 The platform refuses a FIFO before it asks the runtime (``SandboxWorkspace.read_file`` stats the path first), but that is two runtime
 round trips, and the runtime's own read was ``stat`` then ``open(path)``: a process in the workspace that swaps a FIFO in between pins
 the reading thread in ``open()`` (a FIFO with no writer blocks there), and the platform's 5 s timeout only abandons the thread, so enough
-of them exhaust the pool (ticket ce24). The runtime now opens with ``O_NONBLOCK`` and ``fstat``s the descriptor.
+of them exhaust the pool. The runtime now opens with ``O_NONBLOCK`` and ``fstat``s the descriptor.
 
 Every read here is bounded, and a reader the code under test left blocked in ``open()`` is released by opening the FIFO for writing, so
 a regression fails these tests instead of hanging the lane. The op and its error are looked up on the module at call time and the error

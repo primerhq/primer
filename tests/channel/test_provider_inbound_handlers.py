@@ -1,4 +1,4 @@
-"""Channel provider inbound handlers (Part 2 Task 75: W36, W56a, W56c, W56d, W56e, W56f).
+"""Channel provider inbound handlers.
 
 * W36: a Telegram quote-reply that answers no open question and no reject prompt was dropped.
 * W56a: Telegram entity offsets count UTF-16 code units, and a caption's entities are ``caption_entities``.

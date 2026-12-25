@@ -1,4 +1,4 @@
-"""The canvas frame's trusted renderer, its pure part (pivot P5, Task 16; design 8.6, plan Decisions 6 and 10).
+"""The canvas frame's trusted renderer, its pure part.
 
 Every assertion runs ``ui/canvas/renderer.js`` itself in MiniRacer (``var window = globalThis;`` then the file): the media policy, the
 inline markup, links, the theme, Select options, the console's messages and the Html frames' messages, and the small machines behind the

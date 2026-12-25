@@ -1,38 +1,14 @@
-"""Scenario 6 — Auto-bootstrap exclusivity across racing API processes.
+"""Auto-bootstrap exclusivity across racing API processes.
 
-Both API processes start simultaneously on a fresh schema (no existing
-rows).  Each process runs its own bootstrap check on startup. Because
-the bootstrap uses a combination of an idempotent ``INSERT … ON
-CONFLICT DO NOTHING`` guard and a ``system_state.bootstrap_completed_at``
-marker, only one of the two startup sequences should write the four
+Both API processes start simultaneously on a fresh schema. Each process runs its own bootstrap check on startup. Because
+the bootstrap uses an idempotent guard and a marker, only one of the two startup sequences should write the four
 reserved-id rows even under a simultaneous race.
 
-What we assert
---------------
-After both APIs are healthy (cluster ready):
+What we assert: after both APIs are healthy, the marker was stamped by exactly one winner, and each of the four
+bootstrapped provider tables has exactly one row with the reserved id. A count of 2 would indicate a bug in the
+exclusivity guard.
 
-1. ``system_state.bootstrap_completed_at IS NOT NULL`` — the marker
-   was stamped by exactly one winner.
-
-2. The four bootstrapped provider tables each have exactly **one** row
-   with the reserved id:
-
-   * ``embeddingprovider`` — id = ``'huggingface'``
-   * ``workspaceprovider`` — id = ``'local'``
-   * ``semanticsearchprovider`` — id = ``'lance'``
-   * ``crossencoderprovider`` — id = ``'huggingface-ce'``
-
-   A count of 2 would indicate that two simultaneous bootstrap runs
-   each wrote the row before either saw the other's write — a bug in
-   the exclusivity guard.
-
-The ``fresh_cluster_2x2`` fixture (defined in ``conftest.py``) starts
-both API processes with ``PRIMER_AUTO_BOOTSTRAP=true`` on a brand-new
-schema, making this an end-to-end exclusivity test.
-
-Requires:
-- A live Postgres container + Docker for testcontainers.
-- The distributed marker (``pytest -m distributed``).
+Requires: a live Postgres container + Docker for testcontainers, and the distributed marker.
 """
 
 from __future__ import annotations

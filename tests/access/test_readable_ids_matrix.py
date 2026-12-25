@@ -1,4 +1,4 @@
-"""The ids a person may read, over many visible rows (perf plan Task 4, finding H1): the answers every list door builds on must not change.
+"""The ids a person may read, over many visible rows: the answers every list door builds on must not change.
 
 ``readable_ids`` / ``readable_workspace_ids`` / ``scope_to_readable_workspaces`` / ``readable_documents`` decide which workspaces, sessions, collections and documents a
 non-admin lists. The expected answer here is an ORACLE: every row read in full and judged by ``level_of``, independent of how the implementation

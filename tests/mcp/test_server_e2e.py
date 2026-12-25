@@ -1,28 +1,15 @@
-"""End-to-end SDK e2e — Spec §14.
+"""End-to-end SDK e2e.
 
-Drives the lowlevel :class:`Server` returned by
-:func:`primer.mcp.server.build_mcp_server` through the MCP SDK's
-in-memory transport. This exercises the full request/response loop —
-JSON-RPC framing, ``initialize`` handshake, ``tools/list`` +
-``tools/call`` dispatch — without spinning up an HTTP server.
+Drives the lowlevel :class:`Server` returned by :func:`primer.mcp.server.build_mcp_server` through the MCP SDK's
+in-memory transport. This exercises the full request/response loop: JSON-RPC framing, ``initialize`` handshake,
+``tools/list`` + ``tools/call`` dispatch, without spinning up an HTTP server.
 
-The unit-level handler tests in ``test_server_handlers.py`` already
-pin down the dispatch + audit + error-mapping contract; this file
-proves the SDK glue is correct: handler return shapes round-trip
-through the protocol, the allowlist filters ``tools/list``, and
-calling a disallowed tool surfaces as a JSON-RPC error (mapped to
-``MCPError`` on the client) rather than a successful response.
+The unit-level handler tests already pin down the dispatch + audit + error-mapping contract; this file proves the SDK
+glue is correct: handler return shapes round-trip through the protocol, the allowlist filters ``tools/list``, and
+calling a disallowed tool surfaces as a JSON-RPC error.
 
-``_connected_client_session`` wires client + server with a pair of
-in-memory anyio streams and runs the server in a background task; the
-test body sees a ready-to-use ``ClientSession`` with ``initialize()``
-already called. mcp>=2.0 dropped the SDK's own all-in-one
-``mcp.shared.memory.create_connected_server_and_client_session``
-helper in favour of the lower-level ``create_client_server_memory_streams``
-primitive; ``mcp.client._memory.InMemoryTransport`` (private module,
-used by the SDK's own test suite for exactly this purpose) wraps that
-primitive with the server-lifecycle/shutdown handling this helper
-would otherwise have to reimplement.
+``_connected_client_session`` wires client + server with a pair of in-memory anyio streams and runs the server in a
+background task; the test body sees a ready-to-use ``ClientSession``.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The canvas frame: a console learns the canvas changed over the session's delta channel (pivot P5, Task 6; design 8.5).
+"""The canvas frame: a console learns the canvas changed over the session's delta channel.
 
 The frame carries no content, only the state the canvas is in (``rev`` and ``event_seq``): the panel refetches the snapshot from REST.
 It rides ``session:{sid}:delta`` like the phase frame, and like it is best effort.

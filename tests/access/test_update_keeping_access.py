@@ -1,4 +1,4 @@
-"""An edit never undoes a sharing change made between its read and its write (security review finding 5)."""
+"""An edit never undoes a sharing change made between its read and its write."""
 
 from __future__ import annotations
 

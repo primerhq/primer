@@ -1,4 +1,4 @@
-"""No span leaves the process with a credential in it (security ticket 01a12171-2d5a; #697 security review).
+"""No span leaves the process with a credential in it.
 
 ``tracing.span`` masks the failures of Primer's own spans, but the spans the AUTO-instrumentors create are exported as they are when ``otlp_endpoint`` is set:
 

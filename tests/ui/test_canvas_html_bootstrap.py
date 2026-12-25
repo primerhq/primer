@@ -1,4 +1,4 @@
-"""Html elements: the bootstrap, the narrowing media policy and the srcdoc (pivot P5, Task 17; design 8.6, plan Decision 10).
+"""Html elements: the bootstrap, the narrowing media policy and the srcdoc.
 
 The bootstrap (``ui/canvas/html-bootstrap.js``) runs first inside each Html element's own opaque frame and gives the agent's code
 ``window.primer``. Its checks are advisory (audit G8-05: the agent's code shares its realm); the renderer's gate is the control and is

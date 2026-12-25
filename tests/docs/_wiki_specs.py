@@ -1,26 +1,13 @@
 """The page specs of the platform wiki.
 
-A wiki page is written from its spec, not freehand. A :class:`PageSpec` is the
-contract of one page: its planned path, the exact title and summary the
-frontmatter must carry, the audience and order, the scoped tool ids the page
-must document and show, the conditional tools it must show only if they are
-live, the related paths, the strings the body must say and the length cap.
-The specs live in the modules of ``tests/docs/wiki_specs/`` (one module per
-section; task 1 adds ``sections.py`` with the sixteen section rows, and each
-content task adds its own), and :func:`all_specs` merges them: a path defined
-twice is an ``AssertionError``, not a race.
+A wiki page is written from its spec, not freehand. A :class:`PageSpec` is the contract of one page: its planned path,
+the exact title and summary the frontmatter must carry, the audience and order, the scoped tool ids the page must
+document and show, the conditional tools it must show only if they are live, the related paths, the strings the body
+must say and the length cap. The specs live in the modules of ``tests/docs/wiki_specs/`` and :func:`all_specs` merges
+them: a path defined twice is an ``AssertionError``, not a race.
 
-``render_frontmatter`` is the head printer: it writes exactly the frontmatter
-a spec implies (title, summary, audience when admin, order, the expected
-tools and the related paths) and every page starts from its printed head.
-``tests/docs/test_wiki_pages.py`` checks every built page against its spec:
-the frontmatter matches, the template headings are in order, every tool the
-spec lists exists and is linked to its reference page and shown in a worked
-call, a recipe calls exactly the tools it lists in a sound order
-(:data:`RECIPE_ORDER`), the related paths resolve, and the drift guards
-(:data:`DRIFT_GUARDS`) keep a page naming everything the code defines.
-
-``PLANNED_PATHS`` is the required core page paths: a spec outside that set is a bug. ``STRICT`` is True: every required page must exist. Additional runbooks have focused contracts, and every source page participates in the full link/schema/tool coverage checks.
+``render_frontmatter`` writes exactly the frontmatter a spec implies. ``tests/docs/test_wiki_pages.py`` checks every
+built page against its spec.
 """
 
 from __future__ import annotations

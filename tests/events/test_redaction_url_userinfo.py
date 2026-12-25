@@ -1,4 +1,4 @@
-"""CRUD event payloads do not carry a provider Base URL's password (ticket 01a11cdf part 3, option A).
+"""CRUD event payloads do not carry a provider Base URL's password.
 
 A CRUD event carries the stored row's own dump, and storage unwraps ``SecretStr`` to plaintext before persisting, so the event holds the real ``config.url`` of a provider with
 ``user:password@`` in it. ``redact_payload`` masks by KEY NAME and by the model registry of ``SecretStr`` fields, and a ``url`` is neither, so it passed through. Every event read now

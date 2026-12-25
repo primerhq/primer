@@ -1,19 +1,13 @@
 """The built-in toolsets, built once with test fakes, for the docs-vs-registry checks.
 
-Built with every optional collaborator wired (the real app wires them): a tool that exists only then, such as ``web::download``, which needs a
-workspace registry, is a real tool. A name is stale only if no wiring has it.
+Built with every optional collaborator wired: a tool that exists only then, such as ``web::download``, is a real tool. A
+name is stale only if no wiring has it.
 
-``built_in_providers()`` maps ``toolset id -> provider`` for all ten curated toolsets (``collections`` included: a
-check that left one out would pass for every document that names its tools; ``canvas`` joined with pivot P5, design 8.3),
-built with fixture fakes for the collaborators the checks that use it do not exercise. ``live_providers()`` is the
-same reserved union built the way the boot builds it: ``create_test_app`` wires the curated ten against the test storage
-production-shaped and compiles every generated REST-backed provider onto the same registry, and the boot's own seam
-(``seed.builtin_toolset_providers``) resolves the union from it. ``reserved_tools()`` is the whole live catalogue the
-docs may cite: that union plus the session and client scopes (``collect_tool_entries`` adds them, as the boot does).
-``built_in_tools()`` maps ``toolset id -> {spelling -> Tool}`` and derives from the fakes; ``reserved_tools()`` derives
-the same for the live catalogue.
-A tool is reachable under every spelling the docs use: its registered (bare) id and the catalog's scoped id (a call's
-``tool_name`` is the bare id, ``list``; the docs name the tool by its scoped id, ``trigger__list``).
+``built_in_providers()`` maps toolset id to provider for all ten curated toolsets. ``live_providers()`` is the same
+reserved union built the way the boot builds it. ``reserved_tools()`` is the whole live catalogue the docs may cite.
+``built_in_tools()`` maps toolset id to spelling-to-Tool.
+
+A tool is reachable under every spelling the docs use: its registered (bare) id and the catalog's scoped id.
 """
 
 from __future__ import annotations

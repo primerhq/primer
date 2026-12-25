@@ -1,4 +1,4 @@
-"""The shared "rows that reference a secret" scan (spec 5.6; the invalidation caller's twin).
+"""The shared "rows that reference a secret" scan.
 
 ``rows_referencing`` walks every spec section 2 row kind's ``SecretStr`` credential fields and names
 the rows that carry a ``${secret:NAME}`` placeholder - whole-value or mixed. With a person it is scoped

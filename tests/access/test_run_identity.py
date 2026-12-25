@@ -1,4 +1,4 @@
-"""Every run carries the composite identity ``{user, actor}`` (access-control P4 Task 1, spec 6.3, plan Decision 8).
+"""Every run carries the composite identity ``{user, actor}``.
 
 The user is the run's person (the turn person of a steered turn, the token's owner for an API-token run); the actor is the innermost acting
 entity: the session's agent, a graph agent node's agent, a sub-agent, a ToolCall node's graph or a child graph. The builders set it on the

@@ -1,4 +1,4 @@
-"""Runtime server: terminal I/O, file writes, teardown and liveness over the real WebSocket (Part 3 Task 119).
+"""Runtime server: terminal I/O, file writes, teardown and liveness over the real WebSocket.
 
 The server runs in-process (aiohttp ``TestServer``) and the tests speak the raw protocol, so every frame is visible.
 """

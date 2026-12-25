@@ -1,4 +1,4 @@
-"""A provider's Base URL is not served with its password (ticket 01a11cdf part 3, option A; lead rulings of 2026-10-09).
+"""A provider's Base URL is not served with its password.
 
 A provider ``url`` may carry ``user:password@`` (a reverse proxy in front of an LLM server): pydantic accepts it, httpx sends it as Basic auth, and every API response, event and
 tool result carried it in clear next to a masked ``api_key``. The ``url`` of the LLM, embedding and speech configs is now a field type whose JSON-mode dump masks the password
@@ -247,8 +247,7 @@ def test_a_non_str_stored_value_for_a_str_url_field_is_refused_not_a_type_error(
 
     A str URL field's stored value is always str or None in practice (the model coerces it), so
     this pins the defensive path: plant a non-str whose str() is a valid URL (a type mismatch the
-    model cannot produce) and confirm the mask is a clean refusal, not a crash (ticket 01a13264,
-    #746 N2: the predicted SURVIVOR is the guard removed, which lets the non-str reach _split).
+    model cannot produce) and confirm the mask is a clean refusal, not a crash.
     """
 
     class _URLStr:  # a non-str whose str() is a valid URL

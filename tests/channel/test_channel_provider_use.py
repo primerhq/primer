@@ -1,4 +1,4 @@
-"""A channel provider is USED when a channel is saved on it and when a channel on it is bound (access-control P4 Task 6, plan Decision 5).
+"""A channel provider is USED when a channel is saved on it and when a channel on it is bound.
 
 The saver of a channel must be able to use its provider (an unusable one reads like a missing one, a provider the channel already names is not
 re-checked on an edit), and so must the binder of a channel (a workspace's reply binding, a channel trigger): a channel on an unusable provider

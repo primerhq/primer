@@ -1,4 +1,4 @@
-"""The shape of the Postgres claim query (perf plan Task 3, finding H4). Pure SQL-text tests: they run without a database.
+"""The shape of the Postgres claim query. Pure SQL-text tests: they run without a database.
 
 The old per-kind CTE filtered ``(claimed_by IS NULL OR expires_at < now())``. The OR can match rows the partial index on unclaimed leases does not
 hold, so the planner could not use it. Each kind now selects two disjoint branches, unclaimed and expired, each ordered and limited and each locked in

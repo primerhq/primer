@@ -1,4 +1,4 @@
-"""A tap selector evaluates with SQL semantics and is validated before a stream starts (Part 2 Task 76: W26, W57a).
+"""A tap selector evaluates with SQL semantics and is validated before a stream starts.
 
 A comparison the data cannot satisfy is simply false, never an exception: ``LIKE`` on a value that is not text, ordering against a missing value or
 across incomparable types. An exception inside the match killed the SSE stream after its 200 (the console reconnects and dies again) and wedged the

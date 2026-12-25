@@ -1,24 +1,15 @@
-"""A session wake never carries what a user ENTERED on a canvas (audit G8-08, the lead's rulings on #872).
+"""A session wake never carries what a user ENTERED on a canvas.
 
-A ``canvas.event``'s ``value`` and ``data`` never leave the session they belong to through the event log. A wake is such a door twice:
-the flip stamps the published envelope on the waiting row (``parked_state.resume_event_payload``, which ``GET /v1/sessions/{id}``
-serves to every reader of the session's workspace), and the resume makes it the run's tool result,
-its transcript. So the dispatcher removes the two keys from EVERY wake before it publishes, whoever waits:
+A ``canvas.event``'s ``value`` and ``data`` never leave the session they belong to through the event log. A wake is such
+a door twice: the flip stamps the published envelope on the waiting row, and the resume makes it the run's tool result.
+So the dispatcher removes the two keys from EVERY wake before it publishes, whoever waits:
 
-* a non-admin ``wait_for_event`` (scoped to its readable workspaces since #856, and this workspace is shared with it at read, so it can wake on
-  another user's click), on another session's canvas or its own;
-* an admin's ``wait_for_event``: an admin who needs another session's input reads ``GET /v1/events``, where an admin gets the full event;
-* ``canvas_wait`` on the calling session's own canvas: its resume restores the input from the stored event on that canvas, so the
-  agent still gets what its user entered. An event the canvas ring evicted before the resume comes back without it, beside the canvas's
-  current ``values``.
+* a non-admin ``wait_for_event``, on another session's canvas or its own;
+* an admin's ``wait_for_event``: an admin who needs another session's input reads ``GET /v1/events``;
+* ``canvas_wait`` on the calling session's own canvas: its resume restores the input from the stored event on that
+  canvas.
 
-``wait_for_event``'s resume hook removes the keys again (defence in depth). A non-admin canvas wait may not match on the input either
-(``payload.value``, ``payload.data`` or the whole ``payload``, also through the payload fallback, ``value``): whether the wait wakes would
-tell the run what was entered. An admin's matchers are not limited.
-
-Everything runs on the real SQLite storage: the real tool handlers, the park the worker writes, ``CanvasService.record_event`` appending
-the real ``canvas.event``, the real dispatcher and its durable flip, the registered
-resume hooks and the real router read by another non-admin user.
+``wait_for_event``'s resume hook removes the keys again (defence in depth).
 """
 
 from __future__ import annotations

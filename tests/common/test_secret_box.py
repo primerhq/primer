@@ -1,4 +1,4 @@
-"""SecretBox: Fernet sealing of a secret value at rest (plan 07, Task 4; design 12.6).
+"""SecretBox: Fernet sealing of a secret value at rest.
 
 The OAuth tokens and client secrets primer stores are sealed with a key derived from one piece of key material (``PRIMER_ENCRYPTION_KEY``, or the session
 secret as a fallback). Every server process derives the same key from the same material, so a token one pod sealed another pod opens. What these tests

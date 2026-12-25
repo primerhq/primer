@@ -1,4 +1,4 @@
-"""SemanticSearchProvider.config union resolution (platform wave P3 follow-up).
+"""SemanticSearchProvider.config union resolution.
 
 PgVectorScaleConfig extends PgVectorConfig's own base
 (_PgVectorBaseConfig) purely by adding optional fields, so a config

@@ -27,7 +27,7 @@ WIKI_DIR = REPO / "docs" / "wiki"
 
 
 def wiki_dir() -> Path:
-    """The platform wiki the tests read (task 3.2 step B).
+    """The platform wiki the tests read.
 
     The wiki no longer ships in this repository: ``docs/wiki`` is the ``pages/``
     tree that ``scripts/fetch_wiki.sh`` copies in from ``primerhq/primer-wiki``.
@@ -37,7 +37,7 @@ def wiki_dir() -> Path:
     if not WIKI_DIR.is_dir():
         raise FileNotFoundError(
             "docs/wiki is missing: the platform wiki no longer ships in this "
-            "repository (task 3.2 step B). Run `bash scripts/fetch_wiki.sh` to "
+            "repository. Run `bash scripts/fetch_wiki.sh` to "
             "copy its pages/ tree in from primerhq/primer-wiki, then re-run the "
             "suite."
         )

@@ -1,4 +1,4 @@
-"""The log filter masks Bearer and Basic tokens, not only URL credentials (security ticket 01a1201c-8918, item 1; #676 security review).
+"""The log filter masks Bearer and Basic tokens, not only URL credentials.
 
 ``_UrlSecretFilter`` applied ``redact_url_secrets`` only, so a tool failure's warning (``extra={"error": str(exc)}``), a ``%s`` that formats an exception,
 a ``logger.exception`` traceback or a record whose message IS an exception kept the ``Authorization`` header a library echoed back. It applies

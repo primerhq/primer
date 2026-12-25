@@ -1,4 +1,4 @@
-"""The boot wiki with the canvas toolset on by default (pivot P5, S8: the canvas panel ships).
+"""The boot wiki with the canvas toolset on by default.
 
 ``canvas.agent_tools_enabled`` now ships on, so the seed holds the canvas in the built-in providers and the wiki build writes the
 canvas reference pages on every install. The setting still lets an operator switch the canvas tools off; a build with it off prunes

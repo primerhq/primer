@@ -1,17 +1,11 @@
-"""Static guards on the canvas frame's code (pivot P5, Tasks 16 and 17; the plan's Global Constraints; the lead's rulings 2 and 6 on S7).
+"""Static guards on the canvas frame's code.
 
-* The renderer never parses an agent's (or the console's) string as HTML in the outer frame, and runs no string as code: agent HTML exists
-  only as an Html element's ``srcdoc``, which is written once, from ``CV.htmlSrcdoc``.
-* No file under ``ui/`` gives a frame ``allow-same-origin`` (the one
-  exemption the legacy tree carried, ``docs-embed-directive-test.html``, was
-  deleted with the legacy ``ui/`` tree at the 6B cutover, so the set is empty).
-* Every attribute the renderer writes is a literal name from a short list (never an ``on*`` handler, ``href``, ``src``, ``srcdoc`` or
-  ``style``); a media ``src`` is only ever a URL ``CV.mediaDecision`` returned; no ``<style>``, ``<script>`` or ``<link>`` is created and
-  no CSS text is written in the outer frame (the theme goes through ``CV.themeCss``'s rules, one ``setProperty`` per variable).
-* Ruling 2: every Html frame inherits the header's policy, and the one ``<meta>`` policy ``CV.htmlSrcdoc`` adds only
-  narrows it: it names only ``img-src``, ``media-src`` and ``font-src``, and every source it lists is one the header's same directive
-  already allows. The browser pin (a script from a host that is not allowed raises a CSP violation inside an Html frame) is Task 26's
-  journey (lead-scheduled).
+* The renderer never parses an agent's string as HTML in the outer frame, and runs no string as code: agent HTML exists
+  only as an Html element's ``srcdoc``.
+* No file under ``ui/`` gives a frame ``allow-same-origin``.
+* Every attribute the renderer writes is a literal name from a short list; a media ``src`` is only ever a URL
+  ``CV.mediaDecision`` returned; no ``<style>``, ``<script>`` or ``<link>`` is created.
+* Every Html frame inherits the header's policy, and the one ``<meta>`` policy ``CV.htmlSrcdoc`` adds only narrows it.
 """
 
 from __future__ import annotations

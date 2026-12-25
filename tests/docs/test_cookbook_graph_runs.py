@@ -1,18 +1,12 @@
-"""The documented graphs are runnable, route on structured output, and the research cookbook's graph actually loops (review of #512, B1).
+"""The documented graphs are runnable, route on structured output, and the research cookbook's graph actually loops.
 
-``test_docs_tool_call_bodies.py`` validates the SHAPE of every documented call against its tool's input schema. That accepted a cookbook graph whose
-``json_path`` router read a node with no ``response_format`` (so ``parsed`` is never set and the router always took ``default_to``: the loop back to the
-researcher could never happen) and that carried a cycle without ``max_iterations`` (it saves as a draft and is refused when a session binds to it).
-Both are meaning, not shape. This file checks the meaning:
+``test_docs_tool_call_bodies.py`` validates the SHAPE of every documented call against its tool's input schema. That
+accepted a cookbook graph whose router could never loop and that carried a cycle without ``max_iterations``. This file
+checks the meaning:
 
-* every documented ``create_graph`` / ``update_graph`` call (``system::`` or ``crud::``) is runnable (``Graph.assert_runnable``) and every
-  ``json_path`` router in it reads an agent node that has a ``response_format``;
-* the research cookbook's graph, read from the page itself, is run through the real ``GraphExecutor`` with scripted agents: a failed source sends the
-  run back to the researcher with the failure listed in its input, a clean verdict goes to the writer, a verdict that is not JSON does not loop, and
-  a run that never validates lands on the writer at the iteration cap instead of failing.
-
-What this does NOT check: that a real model follows the prompts (the agents are scripted), the tool calls the researcher and fact-checker would make
-(the executor here has no tool manager), or graph bodies that appear in the docs outside a documented ``create_graph`` / ``update_graph`` call.
+* every documented ``create_graph`` / ``update_graph`` call is runnable and every ``json_path`` router reads an agent
+  node that has a ``response_format``;
+* the research cookbook's graph is run through the real ``GraphExecutor`` with scripted agents.
 """
 
 from __future__ import annotations

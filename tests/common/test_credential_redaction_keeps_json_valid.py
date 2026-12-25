@@ -1,4 +1,4 @@
-"""Masking credentials in text that is already a JSON envelope leaves valid JSON (#676 review round 1, B2).
+"""Masking credentials in text that is already a JSON envelope leaves valid JSON.
 
 The query-key value class of ``redact_url_secrets`` was ``[^&#\\s'"<>]+``: it ate the backslash of an escaped quote, so ``...?api_key=K\\"`` became
 ``...?api_key=[REDACTED]`` and the closing quote's escape was gone: the envelope ``invoke_agent`` returns, ``ChildGraphFailed.result_json()`` and a tool's

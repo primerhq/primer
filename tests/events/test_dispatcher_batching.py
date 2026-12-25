@@ -1,4 +1,4 @@
-"""The event dispatcher delivers what it always did, to every subscription, with a bounded number of store reads (perf plan Task 1, finding H5).
+"""The event dispatcher delivers what it always did, to every subscription, with a bounded number of store reads.
 
 The characterization tests pin today's observable behaviour (they pass on the unchanged dispatcher and stay green after the change); the
 201-subscription test is the correctness bug the review found (only the first 200 subscriptions were ever processed); the perf tests assert

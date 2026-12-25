@@ -1,4 +1,4 @@
-"""Runtime state commits and single-shot ops (Part 3 Task 120: GI-5, GI-6, GI-10).
+"""Runtime state commits and single-shot ops.
 
 The handlers are called directly against a real git repo, and over the in-process server (``TestServer``) where the
 connection matters.

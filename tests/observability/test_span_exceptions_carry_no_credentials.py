@@ -1,4 +1,4 @@
-"""A failed span exports no credential (security ticket 01a1201c-8918, item 2; #676 security review).
+"""A failed span exports no credential.
 
 ``tracer.start_as_current_span`` records the exception that escapes its ``with`` block (type, MESSAGE and STACKTRACE as a span event, and the message again as
 the status description), and the tool and LLM spans also called ``span.record_exception(exc)`` themselves. With an OTLP exporter configured the raw text of a

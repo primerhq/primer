@@ -1,4 +1,4 @@
-"""Unit tests for primer.observability.log_buffer (self-repair Task 1)."""
+"""Unit tests for primer.observability.log_buffer."""
 
 from __future__ import annotations
 

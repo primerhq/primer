@@ -1,4 +1,4 @@
-"""No doc names the ``search`` toolset or the ``_internal_ai_docs`` collection: neither exists (revamp 06 Task 7).
+"""No doc names the ``search`` toolset or the ``_internal_ai_docs`` collection: neither exists.
 
 There is no ``search`` toolset (``ProviderRegistry.get_toolset`` has no case for it and there is no ``primer/toolset/search.py``), yet the agent docs
 sent agents to ``search::search_agents``, ``search_graphs``, ``search_collections``, ``search_tools`` and ``search_ai_docs``, and said the docs live

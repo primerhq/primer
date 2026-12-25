@@ -204,7 +204,7 @@ async def test_a_resumable_row_awaiting_its_resume_holds_without_counting_failur
     may still make a wait under this key before its release, so the pass is
     pending, NOT a failure - it used to fall to the failure counter and the
     one-shot could be collected by max_failures while the resume was still
-    queued for a worker (review 2026-11-23, I1)."""
+    queued for a worker."""
     store = sp.get_event_store()
     sid, new_key = "s-await-resume", "evwait:s-await-resume:tc-2"
     await _alive_session(sp, sid)
@@ -239,7 +239,7 @@ async def test_a_paused_resumable_row_still_counts_failures(sp) -> None:
     """A pause can land on a 'resumable' row between the flip and the claim;
     the row may sit paused indefinitely, so it must not hold the cursor
     forever: it falls to the failure count and the one-shot is collected
-    (review 2026-11-23, I1)."""
+   ."""
     store = sp.get_event_store()
     sid, key = "s-paused", "evwait:s-paused:tc-2"
     await _alive_session(sp, sid)

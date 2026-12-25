@@ -1,4 +1,4 @@
-"""The system collection is a git-backed collection (Task 3.2 step A, spec 4.2).
+"""The system collection is a git-backed collection.
 
 On first boot the ``system`` collection is created with a git source pointing
 at the wiki repository (read-only, manual-only refresh) and its documents are

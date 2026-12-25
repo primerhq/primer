@@ -1,4 +1,4 @@
-"""The dispatcher never moves a cursor past an event id that may still commit (core review finding 2).
+"""The dispatcher never moves a cursor past an event id that may still commit.
 
 Postgres ids come from a sequence at INSERT, not at COMMIT: a transaction that inserted event N and commits after N+1 left a hole the cursor had
 already passed, so event N was never delivered. A gap below the next event now holds the cursor until the transactions that were in flight when the

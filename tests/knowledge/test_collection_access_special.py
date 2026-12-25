@@ -1,4 +1,4 @@
-"""The special collections and the platform writers of collection rows (access-control plan P3 Task 3, Decisions 7-8).
+"""The special collections and the platform writers of collection rows.
 
 ``system`` is public (every full user reads it; the wiki tools depend on it) and stays write-protected through its system
 flag; ``_internal_*`` collections carry no owners and are not public, so only admins reach them; the ``this-install/`` live

@@ -1,4 +1,4 @@
-"""Where a channel session's posts go, and which room messages start sessions (ticket 01a16e37-b98e, items 4 to 7).
+"""Where a channel session's posts go, and which room messages start sessions.
 
 The tests began as the measurement probes of the ticket and were turned into red-first tests where the item changes.
 A fake Slack message event drives the real Slack factory handler, the real (never connected) adapter, the real inbound router

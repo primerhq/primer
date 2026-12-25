@@ -1,4 +1,4 @@
-"""The URL fields stored as plain strings serve their userinfo password masked (ticket 01a1294c, the 01a11d32 remainder).
+"""The URL fields stored as plain strings serve their userinfo password masked.
 
 The MCP toolset ``config.url`` and the OIDC ``discovery_url`` are plain ``str`` (a URL is compared and keyed as typed, and a git URL may be a ``file://`` under the operator opt-in), so neither is an ``HttpUrl``; the OpenRouter ``app_url`` is an
 ``HttpUrl | None``. All three used to serve ``user:password@`` in clear next to a masked secret. They serve ``user:**********@`` now (the username stays because a password is present; a lone ``https://TOKEN@host`` is masked whole), a

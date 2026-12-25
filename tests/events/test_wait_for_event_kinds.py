@@ -1,4 +1,4 @@
-"""What a run whose principal is not an admin may ask ``wait_for_event`` for (pivot P1, the lead's rulings on #764).
+"""What a run whose principal is not an admin may ask ``wait_for_event`` for.
 
 ``system__wait_for_event`` is role user. A non-admin run is held to three limits, each refused with ``type=forbidden`` before anything is
 stored; an admin, and the system principal, keep all three except that no principal may reference the host ``opa`` package from an expr.
@@ -35,7 +35,7 @@ ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", s
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
 
 # Every way of naming what the feed shows a non-admin: an exact lifecycle type, a prefix glob, the four exact kinds. The canvas events are
-# visible like the session events (pivot P5, the lead's ruling after S2: the canvas is part of every user's chat in the shared install).
+# visible like the session events.
 LIFECYCLE = [
     "session.ended", "session.*", "session.?arked", "workspace.file_changed", "workspace.*",
     "canvas.updated", "canvas.event", "canvas.*", "canvas.e?ent",

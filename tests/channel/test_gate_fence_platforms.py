@@ -1,4 +1,4 @@
-"""Each platform keeps the gate id with the button or the message it posted, and brings it back with the click (console review C-033).
+"""Each platform keeps the gate id with the button or the message it posted, and brings it back with the click.
 
 * Telegram: ``callback_data`` is capped at 64 bytes, so the id cannot ride in it. The tag is hashed over the gate id as well (one tag per gate, so a
   later prompt under the same tool_call_id no longer overwrites the earlier button's entry) and the full id lives in the tag's cache entry; a prompt

@@ -1,4 +1,4 @@
-"""A channel reply names the gate it answers, like the REST respond routes (console review C-033, ticket 01a11f52-9d98).
+"""A channel reply names the gate it answers, like the REST respond routes.
 
 A provider repeats its tool_call_id across rounds, so an Approve button left in a chat from round 1 decided whatever gate was pending under the
 same id later. The prompt envelope now carries the gate's ``gate_id``; each platform keeps it with the button (a ``#<token>`` suffix on the
