@@ -1,12 +1,18 @@
-"""Agents, a state repository and a subgraph service for the graph tests."""
+"""Agents, executors, a state repository and a subgraph service for the graph tests."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+from primer.graph.executor import GraphExecutor
 from primer.graph.invoke_graph import GraphInvocationServices
+from primer.graph.router import RouterRegistry
 from primer.model.agent import Agent, AgentModel
+from primer.model.graph import Graph, GraphNodeMessage, GraphThread
 from primer.workspace.local.state import LocalStateRepo as StateRepo
+from tests._support.resolved_models import resolved_model
+from tests.conftest import _InMemoryStorage
 
 
 def unprompted_graph_agent(agent_id: str) -> Agent:
@@ -53,3 +59,62 @@ def subgraph_service(build):
         workspace_id="w",
         graph_session_id="gs",
     )
+
+
+async def build_executor(*, graph: Graph, llm: Any):
+    """An in-memory executor in which every agent is answered by `llm`."""
+
+    async def agent_resolver(agent_id: str) -> Agent:
+        return unprompted_graph_agent(agent_id)
+
+    async def llm_resolver(agent: Agent):
+        return (llm, resolved_model())
+
+    thread_storage: _InMemoryStorage[GraphThread] = _InMemoryStorage(GraphThread)
+    message_storage: _InMemoryStorage[GraphNodeMessage] = _InMemoryStorage(
+        GraphNodeMessage
+    )
+    thread = await GraphExecutor.open_thread(
+        graph=graph,
+        thread_storage=thread_storage,  # type: ignore[arg-type]
+        title="t",
+    )
+    executor = GraphExecutor(
+        graph=graph,
+        agent_resolver=agent_resolver,
+        llm_resolver=llm_resolver,  # type: ignore[arg-type]
+        thread_storage=thread_storage,  # type: ignore[arg-type]
+        message_storage=message_storage,  # type: ignore[arg-type]
+        graph_thread_id=thread.id,
+        router_registry=RouterRegistry(),
+    )
+    return executor, thread, thread_storage
+
+
+async def build_agentless_executor(*, graph: Graph):
+    """An in-memory executor for a graph that must not reach an agent or an LLM."""
+
+    async def agent_resolver(_agent_id: str):
+        raise KeyError("no agents in this graph")
+
+    async def llm_resolver(_agent):
+        raise KeyError("no LLM in this graph")
+
+    thread_storage: _InMemoryStorage[GraphThread] = _InMemoryStorage(GraphThread)
+    message_storage: _InMemoryStorage[GraphNodeMessage] = _InMemoryStorage(
+        GraphNodeMessage
+    )
+    thread = await GraphExecutor.open_thread(
+        graph=graph,
+        thread_storage=thread_storage,  # type: ignore[arg-type]
+        title="t",
+    )
+    executor = GraphExecutor(
+        graph=graph,
+        agent_resolver=agent_resolver,
+        llm_resolver=llm_resolver,  # type: ignore[arg-type]
+        thread_storage=thread_storage,  # type: ignore[arg-type]
+        message_storage=message_storage,  # type: ignore[arg-type]
+        graph_thread_id=thread.id,
+    )
+    return executor, thread, thread_storage

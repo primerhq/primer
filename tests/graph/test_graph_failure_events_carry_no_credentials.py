@@ -27,7 +27,8 @@ from primer.model.graph import (
 )
 from primer.observability.turn_log_writer import to_problem_details
 from primer.session.persistence import _CoalesceState, translate_stream_event
-from tests.graph.test_executor_error_emission import _build_executor, _InMemoryStorage
+from tests.conftest import _InMemoryStorage
+from tests.graph.test_executor_error_emission import _build_executor
 
 URL = "https://svc-user:hunter2pw@gateway.internal/v1/x?api_key=SKSECRET123456"
 BEARER = "sk-abcdefgh12345678"
