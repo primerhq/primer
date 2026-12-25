@@ -1,19 +1,10 @@
 """The console's canvas routes: read, apply, clear and click, through the real routers and auth middleware.
 
-``client`` is the first registered account (an admin, ``testuser``); ``carol`` is a user-role account the admin creates. The workspace is
-the canvas suite's recording fake, so the transcript records and the instructions a wake hands the session's slot are read back.
-
-The lead's rulings on S6 pinned here:
-
-1. ``POST .../canvas/events`` drives a session like a steer: full on the session's workspace before anything is read or written,
-   an admin never refused, a token acting as its owner, the workspace's access deciding who acts (the WHO table). The operator's writes
-   (``POST .../canvas/ops``, ``DELETE .../canvas``) put input into the session too and follow the same gate. It hands off to
-   ``deliver_canvas_event`` and never writes the input into a structured copy.
-2. ``GET .../canvas`` serves the values and the newest events WITH their input to a holder of read on the session's workspace (the shared
-   session read; a stranger gets the session's missing-row 404), while the event feed keeps removing it for a non-admin.
-3. The cap on events that do not wake the agent answers 429 ``silent_rate_limited`` and records nothing.
+The lead's rulings pinned here:
+1. ``POST .../canvas/events`` drives a session like a steer.
+2. ``GET .../canvas`` serves the values WITH their input to a holder of read.
+3. The cap on events that do not wake the agent answers 429.
 """
-
 from __future__ import annotations
 
 import json

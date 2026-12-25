@@ -1,30 +1,8 @@
-"""One rule table governs every path that drives another session (lead rulings 1 to 3 of the G7 fixes; audit G7-01, G7-05, G7-06; the tools' column re-asked
-against the access rule, access-control P2 T6).
+"""One rule table governs every path that drives another session.
 
-A path drives a session when it puts input into it; the session then runs a turn at its creator's rank. The table in
-``docs/dev/subsystems/sessions.md`` (section 9, "One rule table") is pinned here row by row: every path runs every scenario, through the code a real
-caller reaches it by:
+A path drives a session when it puts input into it; the session then runs a turn at its creator's rank. The table is pinned here row by row: every path runs every scenario, through the code a real caller reaches it by.
 
-* the three in-session tools (``message_session``, and ``steer_workspace_session`` and ``restart_workspace_session`` called from a session) through
-  :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, the way ``system__call_tool`` reaches a tool;
-* the steer and restart tools with no calling session through the same dispatch with no context and the request's actor on ``current_actor``, as the
-  MCP endpoint calls them;
-* the REST steer and restart routes over HTTP, through the auth middleware, as a logged-in user-role account. Those two rows now gate on workspace
-  access instead of the rank rule: carol owns the target workspace on every row but ``outranked``, where she holds no grant at all and the
-  missing-row 404 (``N``) replaces the rank refusal;
-* the trigger's ``session_append`` dispatcher.
-
-The actor ranks ``user`` on every path. Scenarios: the target was started by an admin (``outranked``); by a user (``same rank``); it is in another
-workspace than the sending session's (``out of reach``; the sender is not in the default workspace); an operator cancelled it (``cancelled``); the
-sending session's turn is already 8 hops from a person (``hop limit``); the sending session is in the default workspace and the target in another
-(``from prime``). A refused drive writes nothing to the target.
-
-The tools no longer rank the caller: the run's person (its ``initiated_by`` in a session, the token's user with no calling session) must hold full on
-the target's workspace, and a workspace the person holds no level on answers ``not-found`` as an unknown id. The in-session rows therefore deliver even
-an ``outranked`` target (``outranked`` names the target's creator, which no longer refuses the caller), and ``out of reach`` is refused because the
-person holds no level on ``ws-2`` (it belongs to the admin there, and to the person in ``from prime``). The no-session rows act as a token with no user
-behind it and so hold no level anywhere. The REST rows keep the rank rule, and a trigger's fire asks the subscription OWNER's level on the target (a
-grant the seed gives it on every workspace) and, as before, the fire's own rank against the target's creator (``outranked``).
+The tools no longer rank the caller: the run's person must hold full on the target's workspace, and a workspace the person holds no level on answers ``not-found`` as an unknown id.
 """
 
 from __future__ import annotations
@@ -64,7 +42,7 @@ P = "from prime"  # the sending session is in the default workspace, the target 
 #: path -> (kind of drive, what each scenario answers). The columns are the table's. The in-session and no-session TOOL rows are the access
 #: rule: the run's person (its ``initiated_by`` in a session, the token's user with no session) must hold full on the target's workspace, so
 #: ``outranked`` delivers (the target's creator no longer refuses the caller) and ``out of reach`` is not-found (no level on ws-2 there). The
-#: REST rows follow the workspace access the session inherits (P2 Task 3: the caller's level on the target's workspace); the trigger row asks the subscription owner's level (a grant the seed gives it) and then the fire's rank.
+#: REST rows follow the workspace access the session inherits (the caller's level on the target's workspace); the trigger row asks the subscription owner's level (a grant the seed gives it) and then the fire's rank.
 TABLE: dict[str, tuple[str, dict[str, str]]] = {
     "message_session":            ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": H, P: D}),
     "steer tool, in a session":   ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": H, P: D}),

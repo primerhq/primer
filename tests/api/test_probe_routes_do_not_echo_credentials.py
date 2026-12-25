@@ -1,12 +1,6 @@
-"""The draft ``_test`` routes of the speech and web providers do not echo a credential back (ticket 01a11cdf part 1; found in the review of #580).
+"""The draft ``_test`` routes of the speech and web providers do not echo a credential back.
 
-``POST /v1/stt_providers/_test`` and ``/v1/tts_providers/_test`` (admin-only, nothing persisted) answered ``{"ok": false, "error": "HTTPStatusError: ... for url
-'http://svc:s3cr3t-pw@...'"}``: httpx prints the whole request URL, userinfo included, and the route returned ``f"{type(exc).__name__}: {exc}"``. The web search and web fetch
-routes have the same shape. The LLM and embedding probes already clean this text (``_probe_failure``, #580); these four go through the same cleaning now.
-
-The draft that does not even validate echoed too: pydantic prints ``input_value=<the value as typed>``, cut to the first 25 and the last 24 characters of a long
-value, which removes the ``@`` and leaves a slice of the password readable, so the text of a validation error is the layout WITHOUT its input
-(``validation_detail``, shared with the LLM and embedding probes).
+``POST /v1/stt_providers/_test`` and ``/v1/tts_providers/_test`` answered with the whole request URL, userinfo included. These four go through the same cleaning as the LLM and embedding probes.
 """
 
 from __future__ import annotations

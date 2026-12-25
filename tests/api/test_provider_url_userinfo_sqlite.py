@@ -1,4 +1,4 @@
-"""The Base URL's password over REST with a REAL SQLite store (ticket 01a11cdf part 3, review of #691).
+"""The Base URL's password over REST with a REAL SQLite store.
 
 The other REST and tool tests keep their rows in memory, so their "stored real" checks cannot see a regression of the storage dump (a row written through the masked JSON form would
 read back with the mask as its password). Here the app runs on ``SqliteStorageProvider``: a credentialed provider is created, served masked, kept through a PUT of the served body and

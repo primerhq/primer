@@ -1,9 +1,6 @@
-"""``GET /v1/artifact_storage_providers/_types`` serves the form metadata of the artifact-storage class (board ticket 01a1214c, found by the #668 round-2 a11y sweep).
+"""``GET /v1/artifact_storage_providers/_types`` serves the form metadata of the artifact-storage class.
 
-The provider classes with a console form serve it from ``/{plural}/_types`` (docs/dev/architecture/provider-pattern.md; ``channel_providers`` and ``workspace_providers`` have their own panels and serve none), and the console carries no field table of its own. The artifact-storage router had only
-the CRUD routes, so the console's Register provider menu on Providers > Artifact storage said "No kinds available." and no artifact-storage provider could be registered from the page. These
-tests hold the served shape to the pydantic models it describes (``primer/model/providers/artifact.py``), the way the model-family tests hold theirs to the enums, and prove that a form built from it
-creates a row.
+The artifact-storage router had only the CRUD routes, so the console's Register provider menu said "No kinds available." These tests hold the served shape to the pydantic models it describes.
 """
 
 from __future__ import annotations
@@ -85,7 +82,7 @@ async def test_a_row_built_from_the_served_form_is_accepted(client, tmp_path, ki
     """What the console posts: ``provider`` is the kind, ``config`` holds the REQUIRED fields it was told to ask for. If the served form asked for too little the create would come back 422, and for too much
     the model would refuse a field it does not have.
 
-    A filesystem root is a real absolute folder in ``tmp_path``: since plan 09 Task 8 a create prepares the root, and refuses a relative one (as it should)."""
+    A filesystem root is a real absolute folder in ``tmp_path``: a create prepares the root, and refuses a relative one (as it should)."""
     meta = (await _types(client))[kind]
 
     def value(field: dict[str, Any]) -> str:
@@ -128,7 +125,7 @@ CONFIG_FIELDS = {
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", sorted(CONFIG_OF))
 async def test_a_kind_the_factory_cannot_build_says_so_in_its_label_and_one_it_can_does_not(client, monkeypatch, kind: str) -> None:
-    """B1: the menu must not offer as working a backend that is stored and never used. ``build_artifact_storage`` builds every kind since plan 09 Task 9 (``s3``); a kind the factory refused would
+    """B1: the menu must not offer as working a backend that is stored and never used. ``build_artifact_storage`` builds every kind (``s3``); a kind the factory refused would
     have to say 'not implemented yet: stored, never used' in its label (this test flips by itself when a kind loses or gains its builder).
 
     Every optional extra reads as installed here: a kind whose extra is missing (``s3`` without aiobotocore) is refused with "needs the optional 's3' extra", which the console shows as not
@@ -169,7 +166,7 @@ async def test_the_filesystem_label_and_help(client) -> None:
 
 @pytest.mark.asyncio
 async def test_the_s3_label_and_help(client) -> None:
-    """Plan 09 Task 9: the S3 store is built, and the form says how the prefix is used, when the endpoint is needed, and that the keys go together
+    """The S3 store is built, and the form says how the prefix is used, when the endpoint is needed, and that the keys go together
     (a half pair is refused with ``artifact_s3_keys_incomplete``; both blank use the server's own credentials)."""
     meta = (await _types(client))["s3"]
     fields = {f["key"]: f for f in meta["config_fields"]}
@@ -185,7 +182,7 @@ async def test_the_s3_label_and_help(client) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("role", ["user", "restricted"])
 async def test_the_types_gate_by_role(raw_client, app, role: str) -> None:
-    """N1, re-pinned (ACL-P4 Task 9): ``_types`` is global-settings metadata, so a full user reads it; a restricted user still gets nothing."""
+    """``_types`` is global-settings metadata, so a full user reads it; a restricted user still gets nothing."""
     from tests.api.test_require_user_admin import _login, _seed
 
     await _seed(app, uid=f"u-{role}", username=role, role=role)

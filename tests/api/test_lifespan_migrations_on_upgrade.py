@@ -1,4 +1,4 @@
-"""The lifespan decides "fresh install" from the data, never from the bootstrap marker alone (core review finding 5).
+"""The lifespan decides "fresh install" from the data, never from the bootstrap marker alone.
 
 An install whose ``bootstrap_completed_at`` is empty (``auto_bootstrap=False``, or a first boot whose bootstrap had errors) used to count as
 fresh on EVERY boot, so an upgrade stamped the latest schema version without running its pending data migrations. An install that was ever

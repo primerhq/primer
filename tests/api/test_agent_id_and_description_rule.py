@@ -1,24 +1,12 @@
-"""A NEW agent's id must be a name and its description must not be blank, in the backend (ticket 01a11c1c, ADM-14 follow-up).
+"""A NEW agent's id must be a name and its description must not be blank, in the backend.
 
-#566 made the console refuse, before it posts, an id that is not ``^[a-z0-9][a-z0-9_-]{0,62}$`` and a blank description. That was a UI
-convention only: ``POST /v1/agents`` answered 201 for ``Bad Name!`` or for a description of spaces, and so did the system ``create_agent``
-tool and the ``crud`` toolset's ``create_agent``. The rule is now one shared check (``primer/agent/agent_checks.py``) behind all three.
+The console refused a bad id and a blank description, but that was a UI convention only:
+``POST /v1/agents`` answered 201 for both. The rule is now one shared check
+(``primer/agent/agent_checks.py``) behind the route and both create paths.
 
-* the id is checked on CREATE only: an existing row keeps whatever id it has (it is immutable, and a deployment may hold ids older than
-  the rule), and the seeded agents are written straight to storage, not through the check. An omitted id is generated
-  as ``agent-<hex>``, which satisfies the rule;
-* a blank description is refused on create, and on an update that MAKES it blank. An update that leaves an already blank description
-  alone is accepted, like every other pre-write check (only what the update adds is refused);
-* on the route the refusal is a request-validation 422 whose error is at ``body.id`` / ``body.description``, the shape the console's
-  ``fieldErrors`` display already reads (the other checks' ``{error, field, message}`` has no entry there); the tools answer
-  ``validation-error`` with the field in front.
-
-The id appears in URLs (``/v1/agents/{id}``), in a graph agent node, a session binding and a trigger subscription. It is never part of a
-qualified ``<toolset>__<tool>`` name (that is a TOOLSET id), but two underscores in a row are RESERVED: they are the scoped-tool-id
-separator (the toolset is the part before the LAST ``__``), and an id like ``acme__assistant`` would be indistinguishable from the
-tool ``assistant`` of toolset ``acme``.
+The id is checked on CREATE only (an existing row keeps its id); a blank description is
+refused on create and on an update that MAKES it blank.
 """
-
 from __future__ import annotations
 
 import re

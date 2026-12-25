@@ -251,26 +251,10 @@ class TestAggregatedLLMResolution:
 
     @pytest.mark.asyncio
     async def test_flush_mid_lookup_is_not_resurrected(self) -> None:
-        """01a067c4 gate MAJOR: get_aggregated_llm used to take an
-        already-fetched row instead of re-fetching inside its own lock,
-        so its _cache_generation sample was vacuous - zero awaits stood
-        between the sample and the cache insert, and the real race span
-        (the CALLER's row fetch, entirely outside this method and its
-        lock) was uncovered. A stale flush/invalidation landing there
-        would leave a permanently stale AggregatedLLM (old
-        members/strategy) cached forever.
+        """get_aggregated_llm re-fetches its row inside its own lock.
 
-        Single-key invalidate_aggregated_llm can't actually race this
-        method at all post-fix: both it and get_aggregated_llm hold the
-        SAME asyncio.Lock for their entire bodies, including the row
-        fetch, so they're mutually exclusive by construction (same as
-        get_llm/invalidate_llm already were). The genuine race is
-        against _flush_caches_local - the ONE lock-free path (it must
-        run synchronously from the bus-reconnect hook, per its own
-        docstring) - landing while THIS call's in-lock row fetch is
-        still in flight. This pins that: the generation-guard must
-        refuse to cache the adapter built from what is now a stale
-        generation.
+        The generation-guard must refuse to cache the adapter built from what is now a stale
+        generation. The genuine race is against _flush_caches_local, the ONE lock-free path.
         """
         sp = _FakeStorageProvider()
         profile = _make_aggregated_profile()

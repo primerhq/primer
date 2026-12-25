@@ -1,14 +1,6 @@
 """A session's access is the access of the workspace it lives in: the rank rule is gone.
 
-``POST /v1/workspaces/{wid}/sessions/{sid}/steer`` and ``.../restart`` used to check the caller's rank against the session's creator's rank
-(lead ruling 2 of the G7 fixes, audit G7-06): a user-role account could put "call_tool <admin tool> ..." into an admin's session and its turn
-ran at the admin's rank. The gate now is the workspace access the session inherits: the caller must hold full on the workspace the session
-lives in, before anything is routed, written or announced. A stranger to that workspace answers the session's missing-row 404 (spec 9,
-indistinguishable from a missing id); a holder of a lower level answers 403 with the level named. There is no own-session bypass: a creator
-whose grant is revoked loses access (the access probes pin it). Admins and the system principal clear every gate.
-
-Run against the real routes and the real auth middleware: the default ``client`` is the first registered user (an admin), and ``carol`` is a
-user-role account the admin creates.
+The gate now is the workspace access the session inherits: the caller must hold full on the workspace the session lives in. A stranger to that workspace answers the session's missing-row 404; a holder of a lower level answers 403 with the level named.
 """
 
 from __future__ import annotations
@@ -202,7 +194,7 @@ async def test_an_admin_acts_on_a_system_recorded_session_and_a_stranger_gets_th
     assert r.status_code == 200, r.text
 
 
-# ---- the human-input paths (ticket 01a16a35, from the review of #853) -------------------------------------------------------------------
+# ---- the human-input paths -------------------------------------------------------------------
 #
 # A person's answer to a session's ask_user and a person's resume of it put that person's input into a run, so they follow the same gate as
 # the steer: full on the session's workspace. The gate is also a floor on every decision of an approval gate, the respond

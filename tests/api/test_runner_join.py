@@ -1,4 +1,4 @@
-"""``POST /v1/runners/join`` (spec 2026-12-22-remote-workspace-provider-design, 5.2 and 5.14)."""
+"""``POST /v1/runners/join``."""
 
 from __future__ import annotations
 

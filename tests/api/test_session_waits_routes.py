@@ -1,20 +1,6 @@
-"""The waits routes: list a session's waits and cancel one (non-blocking waits, Task 5).
+"""The waits routes: list a session's waits and cancel one.
 
-``GET /v1/sessions/{session_id}/waits`` lists the session's waits (the waiting
-ones by default, ``?state=`` one of the other states) oldest first;
-``POST /v1/sessions/{session_id}/waits/{wait_id}/cancel`` ends one waiting wait
-(no message, the reason kept as its end note); a wait that is not waiting any
-more answers 409, and a wait that is not the session's - and an unknown id -
-answers the missing-row 404. Both apply the access rule of the yields cancel
-route: full on the workspace the session lives in, a holder of a
-lower level a 403 with the level named, a stranger the session's missing-row
-404.
-
-Runs against the real routes and the real auth middleware (the house pattern
-of tests/api/test_session_access_routes.py): ``client`` is the first registered
-user (an admin); the other clients are user-role accounts the admin creates.
-Workspaces, sessions and waits are seeded the way the routes read them: direct
-storage writes.
+``GET /v1/sessions/{session_id}/waits`` lists the session's waits oldest first; ``POST .../cancel`` ends one waiting wait. Both apply the access rule of the yields cancel route.
 """
 
 from __future__ import annotations
@@ -197,7 +183,7 @@ async def test_cancel_an_unknown_wait_answers_not_found(app, client, world, cast
 
 
 # ===========================================================================
-# The access rule (the yields cancel rule, P2 Task 3)
+# The access rule (the yields cancel rule)
 # ===========================================================================
 
 

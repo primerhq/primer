@@ -187,7 +187,7 @@ async def test_unknown_id_raises():
         await reg.get_provider("asp-missing")
 
 
-# ---- the invalidation bus (plan 09, Task 3; the artifact half of ticket 01a11358) ----------------------------------------------------------------
+# ---- the invalidation bus ----------------------------------------------------------------
 #
 # The registry caches one live store per provider row in EACH process. A REST edit used to clear only the cache of the process that served it, and a
 # system tool (which runs in whichever process executes the session, a worker in the k3s split) cleared nothing. The registry now publishes on the

@@ -1,4 +1,4 @@
-"""The /v1/secrets write surface: the value is accepted in plaintext and never served back (task 1.3, spec 2.1).
+"""The /v1/secrets write surface: the value is accepted in plaintext and never served back.
 
 A minimal app in the house style of test_access_routes: a test middleware that turns an
 ``X-Test-User: <id>:<role>`` header into the actor, a real SQLite provider, and the secrets

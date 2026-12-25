@@ -168,7 +168,7 @@ class TestHelperRoutesBeatTheIdPattern:
         assert r.json()["ok"] is False
         assert "invalid draft" in r.json()["error"]
 
-    # ---- a partial draft: the Register overlay's "Next" has only the connection fields (platform revamp, plan 02 task 5) ----
+    # ---- a partial draft: the Register overlay's "Next" has only the connection fields ----
 
     @pytest.mark.asyncio
     async def test_stt_test_needs_only_the_connection_fields(self, client, monkeypatch) -> None:

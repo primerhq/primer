@@ -1,16 +1,6 @@
 """Model probes resolve ${secret:NAME} credentials before they reach the upstream.
 
-Spec 2.4: a provider credential field may hold ``${secret:NAME}``. Every registry build
-resolves the reference (the registry's ``get_*``, spec 5.3 as the row's recorded referrer);
-the model-probe endpoints of the provider router skip the registry and sent the placeholder
-literally as the bearer: the saved LLM probe answered the gateway's 401 and stamped
-``last_probe_ok=false``, and the draft probes probed the upstream with ``Bearer ${secret:...}``.
-
-The real routes, driven against stub upstreams (respx): nothing here reaches a real gateway
-or the real Hugging Face Hub. The saved probe resolves the reference as the referrer the row
-recorded (the registry's own shape); the draft probes resolve it as the person making the
-request. A name the resolving identity may not use is the probe's own error (naming the
-secret): nothing is sent upstream, and the resolved value never reaches the answer.
+A provider credential field may hold ``${secret:NAME}``. The model-probe endpoints of the provider router skipped the registry and sent the placeholder literally as the bearer.
 """
 
 from __future__ import annotations

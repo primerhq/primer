@@ -1,4 +1,4 @@
-"""The two REST side doors the access review found (ACL-P1-HARD-A, security review findings 1 and 3).
+"""The two REST side doors the access review found.
 
 GET /v1/toolsets/{id}/oauth/status read a toolset row (its sign-in state) without asking the caller for read access,
 and PUT /v1/workspaces/{id}/reply_binding named a channel without asking the caller to be able to read it. A row the

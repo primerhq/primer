@@ -1,4 +1,4 @@
-"""RBAC HTTP deps require_user / require_admin — Spec §6.4.
+"""RBAC HTTP deps require_user / require_admin.
 
 Mounts two throwaway endpoints on the shared test app — one guarded by
 ``require_user``, one by ``require_admin`` — then drives them as an admin,

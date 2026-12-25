@@ -1,4 +1,4 @@
-"""The codex discovery branch and the runtime_status route (the codex plan, task 5).
+"""The codex discovery branch and the runtime_status route.
 
 Discovery probes the CLI on the host this worker runs on (scrubbed child env,
 pass_env passed through) and answers the app-server's model list with the

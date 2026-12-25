@@ -1,11 +1,11 @@
 """GET /v1/tools/catalogue returns the platform's flat tool catalogue.
 
-Spec B §3.4 — consumed by the Phase 9 graph editor's ToolCall picker.
+Consumed by the graph editor's ToolCall picker.
 
 Lives at ``/tools/catalogue`` (not the bare ``/tools``) to avoid colliding
 with the pre-existing per-toolset-grouped catalogue at ``GET /v1/tools``
 that the operator console's existing tool/agent pages already consume.
-Phase 9's editor consumes the flat shape via the new path.
+The editor consumes the flat shape via the new path.
 """
 
 from __future__ import annotations

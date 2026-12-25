@@ -1,4 +1,4 @@
-"""Tests for the workspace integrated-terminal WebSocket (Studio spec §6.5).
+"""Tests for the workspace integrated-terminal WebSocket.
 
 The endpoint (``WS /v1/workspaces/{wid}/terminal``) is exercised with a
 REAL :class:`LocalPtySession` injected via the ``app.state.terminal_pty_resolver``
@@ -209,7 +209,7 @@ def test_non_admin_admitted_when_terminal_user_access_on(
 ):
     """The other half of the regression: once the flag is properly
     readable from the persisted row, flipping it on actually admits a
-    ``user``-role (non-admin) caller (bob owns the workspace, P2 Task 2)."""
+    ``user``-role (non-admin) caller (bob owns the workspace)."""
     app = _build_app(
         fake_storage_provider, fake_provider_registry, root=str(tmp_path),
         terminal_user_access=True,

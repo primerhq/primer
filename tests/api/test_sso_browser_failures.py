@@ -1,14 +1,6 @@
 """A failed SSO sign-in in a browser ends on the login screen, not on a raw JSON page.
 
-``GET /v1/auth/sso/<id>/login`` and ``/callback`` are TOP-LEVEL browser navigations: the login button sets
-``window.location`` and the IdP sends the browser back. Every refusal there used to answer an RFC7807 JSON document
-(502 ``provider_unreachable``, 403 ``sso_jit_disabled`` for a person with no account, 400 ``missing_code`` for a
-consent the user cancelled), a bare page with no way back but the browser button.
-
-A request that asks for HTML (what a navigation sends) now gets a ``303`` to ``/console/?sso_error=<code>``, which the
-login screen turns into a sentence. Any other request (an API client, a test, ``curl``) keeps the JSON answer and its
-status. Only the closed set of error codes this module defines is put in the URL, never the exception text. Link mode
-(an authenticated user attaching an identity) is not a login and keeps its JSON.
+A request that asks for HTML now gets a ``303`` to ``/console/?sso_error=<code>``. Any other request keeps the JSON answer and its status.
 """
 
 from __future__ import annotations

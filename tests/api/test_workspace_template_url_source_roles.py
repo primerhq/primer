@@ -1,10 +1,6 @@
 """What a role=user caller may do with a template's masked url file source, and how the files are matched.
 
-The restore is the admin's credential handed back to whoever sends the served body. The lead's ruling on the round 1 review: a NON-ADMIN caller gets the stored password back only when the WHOLE URL is
-unchanged (any other change that still carries the mask is a 422, "re-enter the password"), because a user who may edit a template that holds no admin-only setting could otherwise re-aim the admin's
-credential at ANY path on the same origin and read the answer through a workspace; an admin keeps the origin rule (the same scheme, host, port and user). The files are matched by their PATH, not by their
-position: a reorder keeps every password, and a mask on a path the stored template did not hold is a 422. The 403 for a template that holds an admin-only setting comes BEFORE any restore. A served-body
-PUT also keeps the template's ``env`` values (they are ``SecretStr`` and are restored by key).
+A NON-ADMIN caller gets the stored password back only when the WHOLE URL is unchanged. The files are matched by their PATH, not by their position.
 """
 
 from __future__ import annotations

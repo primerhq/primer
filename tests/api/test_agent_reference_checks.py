@@ -1,23 +1,12 @@
-"""Creating or updating an agent that names a model profile or a toolset that does not exist is refused (finding A-09, the create/update half).
+"""Creating or updating an agent that names a model profile or a toolset that does not exist is refused.
 
-``POST /v1/agents`` answered 201 for an agent whose ``model.profile_id`` and ``tools`` named things that did not exist; ``GET
-/v1/agents/{id}/status`` then said so, and the agent failed at its first turn. The rule is now one shared check
-(``primer/agent/agent_checks.py``) behind the REST router, the system ``create_agent`` / ``update_agent`` tools and the builder's
-``crud`` toolset, and it is the same question ``/status`` asks:
+``POST /v1/agents`` answered 201 for an agent whose ``model.profile_id`` and ``tools`` named
+things that did not exist; the agent failed at its first turn. The rule is now one shared
+check (``primer/agent/agent_checks.py``) behind the REST router, the system tools and the
+builder's ``crud`` toolset.
 
-* ``model.profile_id`` must name a stored ModelProfile;
-* every toolset a tool id names (the part before the last ``__``; a tool id with no ``__`` is its own toolset) must resolve: either an
-  in-process built-in (``system``, ``workspaces``, ``misc``, ``web``, ``trigger``, ``collections``, ``crud``, ``canvas``, including
-  their legacy ``_``-prefixed aliases) or a stored Toolset row;
-* when the check is called with a provider registry (the REST route), a scoped tool id whose tool name the toolset does not list is refused
-  (code ``tool_not_found_in_toolset``, field ``tools``): an in-process built-in's tool list is static and known at write time, so a typo'd
-  name was once accepted and then silently dropped at turn time. On an UPDATE only the ids the update NEWLY names are checked, like the
-  other rules. Toolsets that are stored rows (python / mcp) resolve their tools at turn time, so their names are left to that.
-
-An UPDATE refuses only a reference it ADDS: an agent that already names a toolset which has since been deleted can still have its
-description edited; changing the profile to a missing one, or adding a tool of a missing toolset, is refused.
+An UPDATE refuses only a reference it ADDS.
 """
-
 from __future__ import annotations
 
 import pytest

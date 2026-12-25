@@ -1,11 +1,6 @@
-"""Creating or changing an MCP ``stdio`` toolset requires an admin (architecture review A-02).
+"""Creating or changing an MCP ``stdio`` toolset requires an admin.
 
-A stdio toolset names a command that the primer process launches on the server host when the toolset is probed or called.
-Provider configuration (LLM, embedding, SSO, web search, ...) is admin-only because it is system configuration; this is the same
-class of power, but toolsets sit on the user tier ("an authoring feature"), so any non-restricted user could run any command (RUN:
-``POST /v1/toolsets`` with ``/bin/sh -c id`` answered 201). The REST route now refuses a create or update that involves a stdio
-toolset (on either side of an update) unless the caller is an admin; every other toolset stays user-tier, and deleting stays as it
-was. The system ``create_toolset`` / ``update_toolset`` tools are pinned in ``tests/toolset/test_system_toolset_stdio_admin.py``.
+A stdio toolset names a command that the primer process launches on the server host. The REST route now refuses a create or update that involves a stdio toolset unless the caller is an admin.
 """
 
 from __future__ import annotations

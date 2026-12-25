@@ -1,13 +1,6 @@
-"""A url file source's password cannot be searched, sorted or sought through a cursor by a role=user caller (ticket 01a11d32, the B1 of the #721 review).
+"""A url file source's password cannot be searched, sorted or sought through a cursor by a role=user caller.
 
-A template's ``files`` and a workspace's ``overrides`` hold ``kind=url`` sources whose password the read serves masked (``MaskedUserinfoUrl``) while the stored row keeps it. A predicate, an
-``order_by`` or a cursor's seek key is compared with the STORED document, so before #725 classified a field that holds a masked type anywhere in its tree, ``POST /v1/workspace_templates/find``
-with ``files ILIKE '%s3cr3t%'`` was a prefix oracle and ``?order_by=files`` a sort oracle on the password. Against the REAL app over SQLite, as role=user (the template routes are user-tier):
-
-* a find predicate on ``files`` / ``overrides`` answers 422 and names no password;
-* ``?order_by=files`` / ``?order_by=overrides`` answer 422;
-* a forged cursor naming ``files`` answers 400 and serves no row;
-* a plain field (``provider_id``) still finds and sorts.
+A predicate, an ``order_by`` or a cursor's seek key is compared with the STORED document, so a find predicate or order_by on the masked field answers 422 and names no password.
 """
 
 from __future__ import annotations
@@ -96,7 +89,7 @@ async def ctx(tmp_path: Path) -> AsyncIterator[dict]:
                 ),
                 runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:1/", token=SecretStr("t")),
                 # Public so the role=user client of this file can read it
-                # (P2 Task 2: an out-of-access workspace answers 404).
+                # (an out-of-access workspace answers 404).
                 access=Access(public=True),
             )
         )

@@ -1,13 +1,6 @@
-"""The REST pre-write validators answer with byte-identical problem bodies (task 01a111d1, D5 phase 2b, lead's addition (a)).
+"""The REST pre-write validators answer with byte-identical problem bodies.
 
-The routers' pre-create / pre-update validators were turned into one-line adapters over shared check functions
-(``primer/agent/approval_checks.py``, ``primer/toolset/toolset_checks.py``, ``primer/model_profile/checks.py``,
-``primer/channel/checks.py``) that raise ``EntityCheckError``. Each adapter must re-raise EXACTLY the exception the router raised
-before, so the wire body cannot change. The router tests assert status codes and a field or two; this pins the WHOLE response:
-status, content type and the raw body, for the same bad entity through each adapted hook.
-
-``GOLDEN`` was captured by running these exact requests against the code BEFORE the change (main b53af70a, where the validators
-were still inline in the routers), then the same file was run against the change. A failure here means a wire body moved.
+Each adapter must re-raise EXACTLY the exception the router raised before, so the wire body cannot change. ``GOLDEN`` was captured by running these exact requests against the code BEFORE the change.
 """
 
 from __future__ import annotations

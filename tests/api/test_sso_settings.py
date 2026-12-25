@@ -1,7 +1,7 @@
 """HTTP-surface tests for the admin SSO settings route (/v1/admin/sso-settings).
 
 Covers the two ``system_state`` knobs that gate SSO JIT provisioning
-(Task 2's ``sso_jit_enabled`` / ``sso_default_access`` setters): GET
+(the ``sso_jit_enabled`` / ``sso_default_access`` setters): GET
 reads the current values, PUT updates both, and PUT rejects
 ``sso_default_access="admin"`` (or any value other than
 ``"restricted"``/``"user"``/``null``) with 422 — the input-boundary

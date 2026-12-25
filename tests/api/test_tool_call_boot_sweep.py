@@ -1,4 +1,4 @@
-"""The boot sweep of orphaned ToolCallTask rows (BPF wave 1, the executor's step 9).
+"""The boot sweep of orphaned ToolCallTask rows.
 
 The sweep runs in the lifespan recovery phase, before the pool starts, and
 voids (terminal FAILED + delete lease) every non-terminal row the shared

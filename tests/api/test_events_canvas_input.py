@@ -1,18 +1,10 @@
 """``GET /v1/events`` gives a non-admin a ``canvas.event`` without what the user ENTERED.
 
-A session and its transcript are read through the workspace's access, so every reader of the workspace may open the session and
-read the transcript. What the event feed carried that nothing else does is the input of a canvas interaction, a Select's ``value`` and an Html
-element's emit ``data``. So a non-admin reader gets every ``canvas.event`` with those two payload keys REMOVED (absent, not masked), and
-everything else as an admin sees it: the envelope, the element, the kind, the emit ``name``, who did it, the ids, seq, rev and times.
-The rule is one rule: it does not look at whose session the event is from, so a non-admin's own session is stripped too. An admin reads
-the full event, as before. ``canvas.updated`` carries no input and is the same for both.
+A non-admin reader gets every ``canvas.event`` with the input payload keys REMOVED
+(absent, not masked), and everything else as an admin sees it.
 
-The app runs on the real SQLite storage and the events are the real ones: ``CanvasService.record_event`` validates each interaction,
-writes it to the canvas and appends the ``canvas.event`` to the SQLite event log, as production does. Every query shape the console uses
-is read: the workspace feed, an exact type, a glob, a ``since`` window, and the log polled one event at a time (each ``after_id`` is the
-last id read, the way a tail follows the log; there is no SSE stream of the event log).
+The app runs on the real SQLite storage and the events are the real ones.
 """
-
 from __future__ import annotations
 
 import asyncio

@@ -1,12 +1,6 @@
-"""The path-addressed document surface un-indexes on delete and rewrites chunk paths on move (ticket 01a1131f "DocumentService never un-indexes").
+"""The path-addressed document surface un-indexes on delete and rewrites chunk paths on move.
 
-``DocumentService`` (``DELETE`` / ``POST .../move`` on ``/v1/collections/{id}/documents``, and the system toolset's ``put_document`` /
-``get_document_content``) took an ``indexer`` but no unindexer and no path rewriter: ``unindex`` appeared nowhere in the module. Deleting a
-document by path removed the entity and content rows and stopped, so the document kept being returned by collection search; moving one left
-every chunk's ``meta.path`` pointing at the old path. ``DocumentTreeService`` (the ``/docs`` routes and the collections toolset) and the generic
-``/v1/documents`` route already did both, so which answer a deleted document got depended on which door it was deleted through.
-
-The service now takes the same best-effort unindexer and path rewriter, and every place that builds one passes them.
+``DocumentService`` took an ``indexer`` but no unindexer and no path rewriter. The service now takes the same best-effort unindexer and path rewriter.
 """
 
 from __future__ import annotations

@@ -1,11 +1,6 @@
-"""A decision's wake names the gate it decided, so a wake delivered again cannot decide a later gate (console review C-033 round 2, PR 4).
+"""A decision's wake names the gate it decided, so a wake delivered again cannot decide a later gate.
 
-The wake of a human decision is delivered by event key alone and at least once (the bus and the event log's dispatcher both replay): a ``session.wake``
-redelivered after the session resumed and PARKED AGAIN under the same provider id (same event key, a new gate) flipped the NEW gate with the old decision.
-Every human-decision wake now carries ``__yield_gate_id__`` (the id of the gate that was resolved when the decision was made, whether or not the request
-named it), and ``durably_mark_session_resumable`` refuses a wake whose id is set and is not the pending gate's. A wake with no id (written before this
-release) and a pending gate with no id are judged as before. The key has the primer-internal ``__yield_`` prefix, so the resume classification strips it
-and no hook or approval classifier ever sees it.
+The wake of a human decision is delivered by event key alone and at least once. Every human-decision wake now carries ``__yield_gate_id__``, and ``durably_mark_session_resumable`` refuses a wake whose id is set and is not the pending gate's.
 """
 
 from __future__ import annotations

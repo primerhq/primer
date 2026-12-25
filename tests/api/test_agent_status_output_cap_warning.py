@@ -1,13 +1,6 @@
 """``GET /v1/agents/{id}/status`` WARNS about an output cap that fills the model's window.
 
-With ``max_output_tokens >= context_length`` no prompt fits beside the cap, so a provider that checks the cap rejects
-every request. The agent still SAVES (some servers clamp an oversized cap instead of rejecting it, so a refusal would
-break setups that work), and the guard in the executor is reactive (``output_cap_never_fits``): the first call, and any
-tool rounds before it, are spent before it acts. The status endpoint is the place the console already reads after a
-save, so it carries a ``warnings`` list next to ``issues``: a warning does not make ``ok`` false.
-
-For an AGGREGATED profile the check uses the LARGEST member window (a cap between the windows can still be taken by the
-larger member), so it warns only when no member could ever take the call.
+With ``max_output_tokens >= context_length`` no prompt fits beside the cap. The status endpoint carries a ``warnings`` list next to ``issues``: a warning does not make ``ok`` false.
 """
 
 from __future__ import annotations

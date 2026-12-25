@@ -37,7 +37,7 @@ async def test_status_names_only_the_workspace_as_missing(client, app):
     ``create_test_app`` builds a real ``WorkspaceRegistry`` over the fake
     storage (app.py:176-177) but the fixture seeds no WorkspaceProvider /
     WorkspaceTemplate rows, so ``ensure_default_workspace`` defers rather
-    than materialising (Task 11's third case). Everything else IS seeded,
+    than materialising. Everything else IS seeded,
     so the one remaining code is the honest answer, not a bug: a test that
     asserted ``setup_complete is True`` here would only be asserting that
     the predicate lies.

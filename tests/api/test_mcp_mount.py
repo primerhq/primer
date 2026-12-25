@@ -1,30 +1,11 @@
-"""MCP HTTP mount: auth gate + GZip bypass -- Spec Sec.4-5.
+"""MCP HTTP mount: auth gate + GZip bypass.
 
-The ``client`` / ``raw_client`` fixtures in tests/api/conftest.py start
-the MCP session manager + mount the /v1/mcp gate during test setup,
-so we can drive the gate end-to-end.
+The connect-time gate now authenticates ONLY: anonymous callers are still rejected with
+401, but the ``mcp`` scope and the ``restricted`` role floor moved to per-call enforcement.
 
-The connect-time gate now authenticates ONLY -- anonymous callers are
-still rejected with 401, but the ``mcp`` scope and the ``restricted``
-role floor moved to per-call enforcement (see primer/mcp/dispatch.py
-`invoke_exposed`). So at connect time:
-
-* anonymous -> 401 with WWW-Authenticate
-* cookie session -> not 401/403 (passes through to SDK, full authority)
-* bearer with mcp scope -> not 401/403
-* bearer without mcp scope -> not 401/403 (CONNECTS; the tool CALL is
-  what gets denied, per call, as a fixed tool_unavailable envelope: the
-  scope gate runs at the discovery seam, so the unscoped catalogue is
-  empty and no scope wording reaches the wire)
-* restricted role -> not 401/403 (CONNECTS; a role-gated tool is hidden
-  from the caller's catalogue and a call_tool for it answers
-  tool_unavailable)
-
-A handful of tests below drive a real ``tools/call`` through the mount
-(over an in-process ASGI transport, no live socket) to prove the call-
-level outcome, not just the connect-level status code.
+A handful of tests drive a real ``tools/call`` through the mount to prove the call-level
+outcome.
 """
-
 from __future__ import annotations
 
 import json

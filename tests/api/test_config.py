@@ -163,7 +163,7 @@ class _FakeUdpSocket:
 
 
 class TestResolvedAdvertiseUrl:
-    """Spec 2026-12-22-remote-workspace-provider-design 5.5: owner_url another primer process dials."""
+    """owner_url another primer process dials."""
 
     def test_the_setting_wins_when_given(self) -> None:
         cfg = AppConfig(advertise_url="https://primer.example.com", host="0.0.0.0")

@@ -1,4 +1,4 @@
-"""Workspace streams and the internal routes (spec 2026-12-22-remote-workspace-provider-design, 5.4 and 5.5)."""
+"""Workspace streams and the internal routes."""
 
 from __future__ import annotations
 

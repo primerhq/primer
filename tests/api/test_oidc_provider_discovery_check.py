@@ -1,20 +1,14 @@
-"""An SSO provider can only be ENABLED once its discovery document answers (ADM-24 of the 2026-10-08 admin review).
+"""An SSO provider can only be ENABLED once its discovery document answers.
 
-``POST /v1/admin/oidc-providers`` used to store any discovery URL, even ``not-a-url``, enabled by default, and every enabled provider
-is listed on the signed-out login screen as "Sign in with <name>". One typo in the admin form therefore put a button on the login
-page for everyone, and pressing it navigated the browser to ``/v1/auth/sso/<id>/login`` and a bare JSON 502 page.
+``POST /v1/admin/oidc-providers`` used to store any discovery URL, enabled by default, and
+every enabled provider is listed on the signed-out login screen. One typo put a button on
+the login page for everyone.
 
-The rule now: a discovery URL must be a full http(s) URL (always, no network); a provider that is ENABLED, or is being enabled, or whose
-URL changed while enabled, must have its discovery document fetched and parsed through the same ``oidc.discover`` the login flow uses.
-A DISABLED provider saves with no network call, and an unrelated edit to an enabled provider does not refetch, so an IdP outage never
-blocks a rename.
+The rule now: a provider that is ENABLED, or is being enabled, must have its discovery
+document fetched and parsed. A DISABLED provider saves with no network call.
 
-The IdP is faked with respx at the HTTP level. ``primer.auth.oidc.discover`` caches a document per URL for an hour, process-wide, so
-every test starts with an empty cache (an autouse fixture), and a test that depends on whether a save REACHES the IdP clears it
-between its steps: a stored provider's create step fetches and caches the document, and a refetch after that is answered from the
-cache, never reaching the route the test is watching. (The first version of the rename test missed exactly that.)
+The IdP is faked with respx at the HTTP level.
 """
-
 from __future__ import annotations
 
 import uuid

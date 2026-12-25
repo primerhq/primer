@@ -1,4 +1,4 @@
-"""MCP exposure REST endpoints — Spec §10.
+"""MCP exposure REST endpoints.
 
 Cover:
 

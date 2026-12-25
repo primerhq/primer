@@ -411,7 +411,7 @@ async def test_healthy_double_reply_still_repairs_idempotently(app, client):
     """The repair is an idempotent upsert, so an ordinary double-reply (lease
     already healthy) stays harmless: the lease is upserted again and the first
     reply stands. The second reply is a DIFFERENT answer, which was never
-    applied, so it is refused 409 ``already_decided`` (ticket 01a12606; it
+    applied, so it is refused 409 ``already_decided`` (it
     used to be answered 202)."""
     sess = _make_ask_user_parked_session(session_id="d-2x", tool_call_id="tc2x")
     storage = app.state.storage_provider.get_storage(WorkspaceSession)
@@ -470,19 +470,9 @@ async def test_flip_never_arms_a_lease_on_a_row_that_already_ended(app):
 
 @pytest.mark.asyncio
 async def test_flip_rejects_a_row_ended_after_the_caller_snapshotted_it(app):
-    """The narrower TOCTOU the test above does NOT cover: a row that ends
-    IN THE GAP between a caller's read and this write, not before it.
+    """The narrower TOCTOU: a row that ends IN THE GAP between a caller's read and this write.
 
-    Simulates the interleaving directly: `sess` is the caller's own
-    snapshot, taken while the row was still RUNNING (not ENDED) - so the
-    OLD snapshot-check (`if session.status == ENDED: return False`) would
-    have read False and let the write through. Between that read and this
-    call, a DIFFERENT worker independently ends the row in storage. The
-    fix is the flip's one `patch_if`, guarded on a status that is not
-    ENDED (beside the park it read, `parked_at`, and a `parked_status` it
-    may advance from), which the backend evaluates against the row's
-    CURRENT value at write time, not the stale `sess` argument - so this
-    must still reject even though `sess.status` says RUNNING.
+    The fix is the flip's one `patch_if`, guarded on a status that is not ENDED, which the backend evaluates against the row's CURRENT value at write time.
     """
     sess = _make_ask_user_parked_session(session_id="d-race", tool_call_id="tcz")
     storage = app.state.storage_provider.get_storage(WorkspaceSession)

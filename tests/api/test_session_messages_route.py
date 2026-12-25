@@ -123,7 +123,7 @@ async def test_unknown_session_404(client, app, fake_storage_provider):
 
 
 # ---------------------------------------------------------------------------
-# 01a04dde-b331 - messages.jsonl dual-write reconciliation
+# messages.jsonl dual-write reconciliation
 # ---------------------------------------------------------------------------
 
 
@@ -135,7 +135,7 @@ async def test_new_session_shows_the_instruction_immediately(
     created with initial_instructions, its turn genuinely still running
     (no assistant output yet) - GET must show the user's message from
     the very first poll, not just once a modern record for something
-    ELSE happens to land. Post-fix (01a04dde-b331 write-side symmetry),
+    ELSE happens to land. Post-fix (write-side symmetry),
     a real create now writes both shapes; this proves the read side
     serves exactly one copy of the message, not the pre-fix "only the
     legacy line" gap OR a duplicate from naive pass-through."""
@@ -317,7 +317,7 @@ async def test_wake_persists_one_user_input_retrievable_via_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# A-08 (architecture review 2026-10-08): a workspace that cannot be READ is not an empty conversation
+# a workspace that cannot be READ is not an empty conversation
 # ---------------------------------------------------------------------------
 
 

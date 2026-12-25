@@ -194,7 +194,7 @@ async def test_purge_dead_requires_auth(raw_client, app):
     assert len(workers) == 1
 
 
-# ---- A-01 (architecture review 2026-10-08): the three mutating routes are ADMIN-only --------------------------------
+# ---- the three mutating routes are ADMIN-only --------------------------------
 #
 # drain / purge_dead / delete were gated by ``require_auth`` alone, so any logged-in role, a ``restricted`` user
 # included, could drain a worker or empty the registry (observed: 204 / 200 / handler reached). The router stays public

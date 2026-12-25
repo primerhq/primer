@@ -1,19 +1,6 @@
 """The /v1/tools catalogue must survive a toolset that never answers.
 
-The route's docstring already promised this: a broken toolset "is reported
-with ``available: false`` and the failure reason instead of bringing down
-the whole catalogue". That was implemented as a ``try/except`` around each
-toolset's ``list_tools`` -- which covers a toolset that *fails*, but not one
-that *hangs*.
-
-An MCP server whose process is wedged still accepts the TCP connection and
-then never replies. Nothing is raised, so the ``except`` never runs and the
-request blocks forever, taking the Toolsets and Tools pages with it. Seen in
-production: a Deployment reporting 1/1 Running whose endpoint answered
-neither POST nor GET.
-
-These pin the bound rather than the exception handling, because the bound is
-what was missing.
+An MCP server whose process is wedged still accepts the TCP connection and then never replies. The request blocks forever, taking the Toolsets and Tools pages with it.
 """
 
 from __future__ import annotations

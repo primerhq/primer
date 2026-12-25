@@ -1,12 +1,6 @@
-"""A client that disconnects from a stream before its first chunk is not an unhandled exception (console review 2026-10-08, C-010).
+"""A client that disconnects from a stream before its first chunk is not an unhandled exception.
 
-Every closed workspace-tap connection logged ``unhandled exception in API request`` at ERROR with a full traceback: the stream's first chunk is late, the client goes
-away, the app finishes without sending a response, and each of the three ``@app.middleware("http")`` layers (``BaseHTTPMiddleware``) raised
-``RuntimeError("No response returned.")``, which reached the unhandled-exception handler. A disconnect is normal and silent. The middlewares now turn "no
-response" into an empty 499 when the client really is gone (nobody receives it), and still raise it when the client is there (a real bug stays loud).
-
-These use the production installers for the three middlewares plus the gzip layer in front of them, with a route whose first chunk is slow, driven with a
-``receive`` that reports the disconnect.
+Every closed workspace-tap connection logged ``unhandled exception in API request`` at ERROR. The middlewares now turn "no response" into an empty 499 when the client really is gone.
 """
 
 from __future__ import annotations

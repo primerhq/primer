@@ -1,16 +1,12 @@
 """``POST /v1/ssp/_test`` does not echo the typed database password in its validation error.
 
-The draft route builds a transient ``SemanticSearchProvider`` and, when the config does not validate, answered ``{"ok": false, "error": "draft SSP config failed validation: <str(exc)>"}``.
-pydantic's ``str(ValidationError)`` prints ``input_value=<the value as typed>``. For a MISSING field that value is the whole config dict (cut to its first 25 and last 24 characters), so a
-draft with a missing field and the operator's real password in the same body came back with the password's tail in the 200 response; a wrong port prints only the port as typed, which is
-why that case is a guard on the layout, not the leak. It is not a 422, so the app-wide drop of ``input`` from the 422 envelope never touches it: this route renders the
-text itself. It now uses the layout of the error WITHOUT its input (``draft_error``, shared with the speech, web and embedding probes since #645): the person still learns WHICH field
-is wrong and why.
+The draft route built a transient ``SemanticSearchProvider`` and, when the config did not
+validate, answered with ``str(ValidationError)`` which prints ``input_value=<the value as
+typed>``. It now uses the layout of the error WITHOUT its input.
 
-The probe's own failure (``asyncpg.connect`` raising) goes through ``probe_error`` with the config, which also masks the password the row holds (defence in depth: a library's text for a
-failed connect may print a secret that is not in URL form), on the draft route AND on the saved row's ``GET /v1/ssp/{id}/_test``.
+The probe's own failure goes through ``probe_error`` with the config, which also masks the
+password the row holds.
 """
-
 from __future__ import annotations
 
 import pytest

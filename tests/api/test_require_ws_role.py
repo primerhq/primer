@@ -1,4 +1,4 @@
-"""RBAC WS deps require_user_ws / require_role_ws — Spec §6.4.
+"""RBAC WS deps require_user_ws / require_role_ws.
 
 Pure-function unit tests: a minimal websocket stand-in carries a
 ``state.user`` (a real ``User`` or ``None``); the role gate returns the

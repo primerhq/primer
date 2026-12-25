@@ -1,4 +1,4 @@
-"""The yield cancel is a durable wake that never overrides a decided gate (Part 3 Task 109, GS-6).
+"""The yield cancel is a durable wake that never overrides a decided gate.
 
 Characterization (pinned before the change, with the bus listener running): a cancel of a pending ask_user or approval answers
 202 and the session resumes with today's cancelled payload. Then, inverted from the coverage-gap probe: with NO listener the

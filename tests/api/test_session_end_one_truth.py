@@ -1,12 +1,6 @@
-"""How a session ended has ONE truth, the durable row, on every route that tells it (architecture review A1).
+"""How a session ended has ONE truth, the durable row, on every route that tells it.
 
-RUN on k3s (sess-852add518082): ``GET /v1/sessions/{sid}`` said ended / ``failed`` / ``never_started`` (the row), while
-``GET /v1/workspaces/{wid}/sessions/{sid}`` said ended / ``completed`` with no detail. The second route serves the runtime-side
-slot (``.state/sessions/<sid>/session.json``) as it is, with no look at the row, and the slot can disagree with the row in three
-ways, each pinned below: it can say ``completed`` for a row that ended otherwise (the dispatch mirror writes ``completed`` for any
-reason it does not know, and a closed workspace handle ends every cached slot as ``completed``); it can still say ``running`` for a
-row that was ended by a path that never touches the slot (the stuck-session sweeper); and it can say ``ended`` for a row that is
-alive (a handle closed under a parked session). The row wins in every case: a slot is only what is left of the session on disk.
+The second route serves the runtime-side slot as it is, with no look at the row, and the slot can disagree with the row. The row wins in every case: a slot is only what is left of the session on disk.
 """
 
 from __future__ import annotations

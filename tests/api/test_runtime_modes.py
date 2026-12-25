@@ -1,11 +1,11 @@
 """Tests for runtime_mode lifespan wiring + mount-mode awareness.
 
-Covers Task 23 of the background-execution-scheduler plan: the API
+Covers the background-execution-scheduler plan: the API
 lifespan must build + attach the scheduler and worker pool to
 ``app.state``, must drain on shutdown, and ``_mount_routers`` must skip
 entity routers when running in pure ``WORKER`` mode.
 
-Task 9 update: ``scheduler=None`` no longer raises ConfigError; instead
+``scheduler=None`` no longer raises ConfigError; instead
 the lifespan defaults to an in-memory scheduler when runtime_mode
 requires a worker.
 """

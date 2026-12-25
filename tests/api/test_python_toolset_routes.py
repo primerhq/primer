@@ -248,7 +248,7 @@ async def test_runtime_reports_which_tools_yield(client) -> None:
     assert "yields" in by_id["ask"], "the badge reads this key"
     assert by_id["ask"]["yields"] is True
     assert by_id["plain"]["yields"] is False
-    # Platform wave P2 (#28): the other three y/w/r/n badges ride the
+    # the other three y/w/r/n badges ride the
     # same Tool.catalogue_flags() seam as yields - pin all four here so
     # a future flag never silently drifts back to one route again.
     for key in ("requires_workspace", "tool_class", "required_role"):
@@ -262,7 +262,7 @@ async def test_runtime_reports_which_tools_yield(client) -> None:
 async def test_a_source_over_the_registrar_cap_is_a_422_naming_the_limit(
     client,
 ) -> None:
-    """Review round 1 (4.2): the admin save path refuses a source one byte
+    """The admin save path refuses a source one byte
     over MAX_PYTHON_TOOLSET_SOURCE_BYTES with the registrar's 422 (the
     create path accepts no source the validate route would not), the
     message names the limit, and the toolset row is not created."""

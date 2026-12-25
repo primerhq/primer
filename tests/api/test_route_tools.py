@@ -671,11 +671,11 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     # after the git-collection sync and push routes, 385 after the secrets
     # routes, 390 after the self-repair routes (five more structural parts),
     # 391 after the secrets references read route, 392 after the graph node
-    # thread read route (session audit view, Task 1), 394 after the egress
+    # thread read route (session audit view), 394 after the egress
     # policy routes (GET /v1/egress_policy, PUT /v1/egress_policy), 396
     # after the waits routes (GET /v1/sessions/{session_id}/waits,
     # POST /v1/sessions/{session_id}/waits/{wait_id}/cancel), 399 after the
-    # three remote-machine admin routes (remote workspace provider, Task 9:
+    # three remote-machine admin routes (remote workspace provider:
     # POST .../join_token, GET .../machine, DELETE .../machine), 400 after
     # DELETE .../machine/leftovers/{workspace_id}.
     # The 363 module-level declarations hit the identity cache. Only the 33

@@ -1,14 +1,6 @@
-"""A webhook trigger's token is served and changed only by its owner or an admin (lead review of #491, round 2).
+"""A webhook trigger's token is served and changed only by its owner or an admin.
 
-The token is the webhook's only credential, and a webhook POST renders its body into the first message of every run the
-trigger's subscriptions start, at the owners' rank. Before this, any ``role=user`` account could read an admin's token from
-``GET /v1/triggers`` (or mint a fresh one with ``rotate_token``) and inject a payload into an admin-ranked run. Now:
-
-* list / get show everyone else the mask (a user the trigger is shared with to read);
-* since access-control P3 Task 4 the levels decide: a reader's ``rotate_token`` (owner needed) and ``PUT`` (full needed)
-  answer 403 ``access_denied``; an accepted ``PUT`` makes the caller the run-as owner;
-* a ``PUT`` that hands a webhook trigger to a different owner mints a new token, so nobody who knew the old one rides along;
-* the mask sent back in a ``PUT`` body keeps the stored token.
+The token is the webhook's only credential. Before this, any ``role=user`` account could read an admin's token and inject a payload into an admin-ranked run.
 """
 
 from __future__ import annotations
@@ -136,7 +128,7 @@ async def test_a_user_cannot_put_an_admin_webhook_trigger(client, app):
 
     for resp in (renamed, chosen):
         assert resp.status_code == 403, resp.text
-        # A reader may not save (full needed, access-control P3 Task 4).
+        # A reader may not save (full needed).
         assert _code(resp) == "access_denied"
         assert token not in resp.text
     after = await _stored(app, tid)

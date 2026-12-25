@@ -1,25 +1,10 @@
-"""The rule table's rows for the paths that act on a session without putting input into it (review of #853, the lead's EXTEND ruling).
+"""The rule table's rows for the paths that act on a session without putting input into it.
 
-The TOOL rows (access-control P2 T6, where the reach and rank rules lived for the tools): the run's person acts, and must hold the level the tool
-needs on the workspace it names (full for the control tools, read for the reads, owner for the delete): a workspace the person holds no level on
-answers exactly as one that does not exist (``not-found``), a level below what the tool needs answers ``forbidden``, and the session's recorded
-creator is no longer consulted. A call with no calling session (the MCP endpoint) is checked as the token's user; a token with no user behind it
-names no person and answers not-found. The REST rows of cancel, resume, pause and interrupt (Stop), the DELETE of a session, the binding switch and the canvas routes follow the
-workspace access the session inherits instead: the request's actor at or above full on the target's workspace acts, a stranger answers
-the session's missing-row 404 and a holder of a lower level the 403 that names the level. The drive rows are pinned by ``tests/api/test_session_drive_rule_table.py``; these are the rest of
-``docs/dev/subsystems/sessions.md`` section 9's table.
+The TOOL rows: the run's person acts, and must hold the level the tool needs on the workspace it names. The REST rows follow the workspace access the session inherits instead.
 
-The tool rows go through :func:`primer.agent.inner_dispatch.dispatch_inner_tool`, as ``system__call_tool`` reaches a tool (with the request's actor
-on ``current_actor`` and no context for the MCP rows); the REST rows go over HTTP through the auth middleware as a user-role account.
+The next section holds the rows of the tools that name a WORKSPACE rather than a session.
 
-The next section holds the rows of the tools that name a WORKSPACE rather than a session: delete, get and list a workspace, its
-tap, its log and its files. They follow the same reach rule and are driven through the real tool manager (by name and through ``system__call_tool``).
-
-The last section holds the follow-ups of #870 (tickets 01a16ba1-da9b and 01a16ba1-e2d1): a trigger subscription or a channel binding (created,
-updated, and fired by the worker's trigger handler), the reply-binding tools, ``delete_workspace``'s rank rule, ``create_workspace`` from a session
-outside prime, and the tools of a graph session that has no holder slot. Then who may fire a trigger now: the REST route and
-the tool follow the rank rule against the trigger's owner, after the reach rule. Then the subscription reads and the single-subscription deletes:
-a session outside prime lists, gets and deletes only the subscriptions whose target it reaches.
+The last section holds the trigger subscription and channel binding rows.
 """
 
 from __future__ import annotations
@@ -152,7 +137,7 @@ TOOLS = {
 
 
 def _ws_row(wid: str, access: Access) -> Workspace:
-    """The workspace row a REST row's target session lives in (the session inherits its access, P2 Task 3)."""
+    """The workspace row a REST row's target session lives in (the session inherits its access)."""
     return Workspace(
         id=wid, template_id="tpl-1", provider_id="local-1", created_at=NOW,
         runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token=SecretStr("stub-token")), access=access,
@@ -298,7 +283,7 @@ async def _drive(env: Env, path: str) -> tuple[str, dict]:
 
 
 async def _delivered(env: Env, path: str) -> bool:
-    """Read off the session ROW, where every one of these paths writes (the pause and resume tools too, since ticket 01a16d3c-9984)."""
+    """Read off the session ROW, where every one of these paths writes (the pause and resume tools too)."""
     row = await env.world.sessions.get("ses-t")
     if path in CANVAS_REST:
         canvas = await env.world.sp.get_storage(SessionCanvas).get("ses-t")
@@ -355,7 +340,7 @@ async def _check(env: Env, path: str, scenario: str) -> None:
         assert seen == json.dumps(unknown).replace("ws-nope", "<ws>").replace("ses-nobody", "<id>"), (body, unknown)
     if outcome == F:
         if path.startswith("REST"):
-            # The reader's refusal names the level it needs (the 403 side of spec 9); the tool rows' wording is asserted by their own tests.
+            # The reader's refusal names the level it needs; the tool rows' wording is asserted by their own tests.
             assert body.get("detail") == "Session 'ses-t' needs full access", (body,)
 
 
@@ -1035,7 +1020,7 @@ async def test_list_workspaces_lists_only_what_the_person_holds_a_level_on(own, 
     assert body["total"] == len(listed)
 
 
-# ---- The follow-ups of #870 (tickets 01a16ba1-da9b and 01a16ba1-e2d1) --------------------------------------------------------------------
+# ---- The follow-ups --------------------------------------------------------------------
 #
 # The doors the review of #870 found still open from a session outside prime. Every row goes through the real tool manager (the tool by its scoped
 # name, and ``system__call_tool``) or as the MCP endpoint calls it; the fire rows go through the worker's trigger handler
@@ -1383,7 +1368,7 @@ async def test_delete_workspace_goes_on_when_the_person_holds_owner(case, own, d
 
 @pytest.mark.usefixtures("keep_destroyed_sessions")
 async def test_the_rest_delete_of_a_workspace_is_decided_by_its_access(app, client, fake_storage_provider):
-    """F3 over REST, access edition (P2 Task 2/3): the gate is the workspace's OWNER access, not a rank scan of its open sessions. The owner
+    """F3 over REST, access edition: the gate is the workspace's OWNER access, not a rank scan of its open sessions. The owner
     deletes even while an admin's session is open in it (the destroy ends that session, as it always has); a stranger to the workspace gets
     its missing-row 404 and nothing is torn down; an admin bypasses the gate."""
     world = await _ws_world()

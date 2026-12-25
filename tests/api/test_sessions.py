@@ -297,8 +297,8 @@ async def seeded_agent(app):
 async def seeded_graph(app):
     """Insert a minimal Begin → End Graph row directly via Storage[Graph].
 
-    The fixture exposes a factory so Task 5.2 tests can mount a Begin
-    node with an ``input_schema`` while Task 5.1's test can use the
+    The fixture exposes a factory so the tests can mount a Begin
+    node with an ``input_schema`` while another test can use the
     plain no-schema shape. Calling ``await seeded_graph()`` with no
     arguments returns a graph with id ``gr-seed`` and no input_schema;
     callers that want a schema pass ``input_schema=...`` and optionally
@@ -490,7 +490,7 @@ async def test_create_session_unknown_agent_422(
         f"/v1/workspaces/{seeded_workspace.id}/sessions",
         json={"binding": {"kind": "agent", "agent_id": "does-not-exist"}},
     )
-    # Spec §11.4 step 2: binding-level validation failure → 422.
+    # binding-level validation failure → 422.
     assert resp.status_code == 422, resp.text
 
 
@@ -628,7 +628,7 @@ async def test_create_session_no_schema_accepts_string(
 
 
 # ===========================================================================
-# Task 20 — resume / pause / cancel + top-level list / get / find
+# resume / pause / cancel + top-level list / get / find
 # ===========================================================================
 
 
@@ -1243,7 +1243,7 @@ async def test_create_session_allocates_on_disk_slot(
 ):
     """The create handler must call ``Workspace.start_session(..., id=sid)``
     so the persisted WorkspaceSession row and the on-disk slot share the same id
-    (spec §11.4 step 5).
+    (step 5).
     """
     resp = await sessions_client.post(
         f"/v1/workspaces/{seeded_workspace.id}/sessions",
@@ -1309,7 +1309,7 @@ async def test_create_session_graph_binding_allocates_holder_slot(
 async def test_top_level_list_sessions_filtered_by_status(
     sessions_client, seeded_workspace, seeded_agent, app,
 ):
-    """Top-level GET /v1/sessions must honour ``?status=`` from §11.2."""
+    """Top-level GET /v1/sessions must honour ``?status=``."""
     from primer.model.workspace_session import WorkspaceSession, SessionStatus
 
     # Two sessions: one CREATED (default), one auto-started → RUNNING.
@@ -1672,7 +1672,7 @@ async def test_claim_engine_delete_lease_on_cancel(
 
 
 # ===========================================================================
-# Task 11 — turn_status + last_seq + cancel_requested_at + pause_requested_at
+# turn_status + last_seq + cancel_requested_at + pause_requested_at
 #            on detail GET
 # ===========================================================================
 
@@ -2190,7 +2190,7 @@ async def test_recent_sessions_serves_graph_bound_qualifier(
 
 
 # ===========================================================================
-# PATCH .../sessions/{sid} - a rename cannot carry control characters (#680 review round 1, B4)
+# PATCH .../sessions/{sid} - a rename cannot carry control characters
 # ===========================================================================
 
 

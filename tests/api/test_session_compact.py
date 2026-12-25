@@ -1,8 +1,9 @@
 """REST tests for POST /v1/workspaces/{wid}/sessions/{sid}/compact.
 
-The guards, then compaction itself with a stub LLM wired into the in-process app: the summariser, the marker, what
-the next load rebuilds, a steer that lands during the call, the audit read afterwards, and the 422 for nothing to
-summarise.
+The journey (the summariser, the marker, what the next load rebuilds, a steer
+that lands during the call, the 422 for nothing to summarise) is covered here with a stub LLM wired into the
+in-process app: ``tests/e2e/test_session_compact_journey.py`` has the same journey, but the e2e lane is skipped
+unless ``PRIMER_RUN_E2E=1``, so these are the ones a plain unit run exercises.
 """
 
 from __future__ import annotations

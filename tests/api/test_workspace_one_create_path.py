@@ -1,17 +1,12 @@
-"""The REST create and the ``create_workspace`` tool are one create path (lead rulings 1 and 2 of ticket 01a16d72).
+"""The REST create and the ``create_workspace`` tool are one create path.
 
-``POST /v1/workspaces`` refused a Kubernetes provider with ``variant: agent_sandbox`` (501): the variant is accepted on a provider but no backend
-builds it. The tool had no such check, so it built a StatefulSet on that provider as if it were ``system``. The refusal now lives in
-:meth:`WorkspaceRegistry.materialise`, the one point every create passes (both doors and the bootstrap seed), before any backend is built, and
-both doors answer it in the same words: REST 501 ``not_implemented``, the tool ``type=not-implemented``.
+``POST /v1/workspaces`` refused a Kubernetes provider with ``variant: agent_sandbox`` but
+the tool had no such check. The refusal now lives in :meth:`WorkspaceRegistry.materialise`,
+the one point every create passes.
 
-The two doors also wrote different first phases: REST ``running`` (``materialise`` returned a live handle), the tool the model's default
-``pending``, which the probe promotes at its first good ping. Both now build the row with :func:`new_workspace_row` (the bootstrap seed too), whose
-phase is :data:`NEW_WORKSPACE_PHASE`: ``pending`` until the first good probe, which is what the probe is built for. No reader depends on
-``running`` at create: no session start, wake or turn tells ``pending`` from ``running``, the console reads the phase only for its ``failed``
-banner, and the one ``running`` check (reopening a ``workspace_lost`` session) concerns a workspace that existed before.
+Both doors now build the row with :func:`new_workspace_row`, whose phase is
+:data:`NEW_WORKSPACE_PHASE`: ``pending`` until the first good probe.
 """
-
 from __future__ import annotations
 
 import json

@@ -986,7 +986,7 @@ async def test_delete_identity_unlinks(client, app):
 
 @pytest.mark.asyncio
 async def test_delete_identity_answers_an_empty_204(client, app):
-    """The unlink answered ``JSONResponse(status_code=204, content=None)``, whose body is the four bytes ``null``: uvicorn refuses a body on a 204 (board task 01a12350-941b)."""
+    """The unlink answered ``JSONResponse(status_code=204, content=None)``, whose body is the four bytes ``null``: uvicorn refuses a body on a 204."""
     provider = await app.state.storage_provider.get_storage(OidcProvider).create(
         OidcProvider(
             name="Test IdP",

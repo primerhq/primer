@@ -1,4 +1,4 @@
-"""The embedding provider routes validate the config as the class the provider names (ticket 01a11cdf part 2).
+"""The embedding provider routes validate the config as the class the provider names.
 
 Before: ``POST /v1/embedding_providers`` accepted an ``openai`` row with no url (it validated as a Gemini config with the url dropped), and
 ``POST /v1/embedding_providers/_discover_models`` went on to send the raw typed string to httpx, whose ``InvalidURL: Invalid port`` text returned a password segment of a

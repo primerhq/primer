@@ -1,18 +1,11 @@
-"""The reserved default artifact provider must stay the database backend (ticket 01a1226f, from the #706 review).
+"""The reserved default artifact provider must stay the database backend.
 
-``artifact-storage-default`` is the row ``ArtifactStorageRegistry.get_default()`` reads, and ``build_artifact_storage`` builds only the ``db`` backend
-(``filesystem`` and ``s3`` are accepted enum values whose construction raises ``ConfigError``). Only the DELETE of the reserved row was guarded, so a PUT that
-switched its ``provider`` (an admin API call, or an agent with the system tools) answered 200, and then every consumer of the default failed: channel media on
-the Telegram, Slack and Discord adapters, ``agent/inform.py``, the artifact serve route, the workspace routes, ``event_dispatch``, ``yield_runtime`` and
-``executor_builders``. The console cannot do it (its edit form cannot change the kind).
+Only the DELETE of the reserved row was guarded, so a PUT that switched its ``provider``
+answered 200, and then every consumer of the default failed.
 
-A create was the way around (B2 of the #708 review): with the row missing (a boot whose seed failed, since the seed logs and carries on; a removal outside the
-API; a restore without it) a POST stored the default with such a kind, and the boot seed, which only creates a MISSING row, never repaired it.
-
-The check is shared (``primer/artifact/checks.py``, the D3/D5 pattern): the REST route answers 422 and the system tool a ``validation-error``, on a create as on
-an update, and a default that was already switched can be switched back.
+The check is shared (``primer/artifact/checks.py``): the REST route answers 422 and the
+system tool a ``validation-error``, on a create as on an update.
 """
-
 from __future__ import annotations
 
 import pytest

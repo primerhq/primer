@@ -1,19 +1,6 @@
 """The /console static mount: strict CSP, asset caching, SPA fallback, config.json.
 
-Builds a minimal FastAPI app with the production installers
-(:func:`_install_console_csp` + :func:`_mount_console`) against a tmp_path
-"build output", and checks the mount contract:
-
-* ``/console/`` serves ``index.html`` under ``_CONSOLE_CSP``, and the
-  policy carries neither 'unsafe-eval' nor 'unsafe-inline' in ``script-src``;
-* content-hashed ``assets/*`` files get the immutable year-long cache header;
-* an unknown path that does not look like a static asset falls back to
-  ``index.html`` (SPA history routes survive a page reload), while a missing
-  asset is a real 404;
-* ``/console/config.json`` serves the server config with ``no-cache``;
-* ``/console/canvas/*`` answers 404 (the canvas frame source is served only
-  via ``GET /canvas/frame``);
-* the old ``/console-next`` bookmarks get a 307 redirect to ``/console``.
+Builds a minimal FastAPI app with the production installers against a tmp_path "build output", and checks the mount contract.
 """
 
 from __future__ import annotations

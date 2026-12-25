@@ -1,18 +1,12 @@
 """What a user entered on a canvas stays in its session's own input, whichever way the event is delivered.
 
-A session's row is read through the session's workspace's access: ``GET /v1/sessions/{id}`` serves every reader of that workspace the row, its
-``parked_state`` and its queued steers, and ``GET /v1/events`` serves a non-admin the canvas events without their input. The
-delivery (``primer.canvas.delivery``) adds copies of each event: the queued steer's attribution, the USER_INPUT's ``payload.canvas_event``
-and ``payload.canvas_digest``, the ``canvas_event`` record, what a wake stamps on the row or publishes. None of them may carry a click's
-``value`` or an Html emit's ``data``; only the TEXT the owning session's agent reads does (the ``<canvas_event>`` block and the
-``<canvas_changes>`` digest), and a queued steer's text is that block.
+The delivery (``primer.canvas.delivery``) adds copies of each event. None of them may
+carry a click's ``value`` or an Html emit's ``data``; only the TEXT the owning session's
+agent reads does.
 
-Each path the delivery takes (``wait``, ``woken``, ``queued``, ``recorded``) runs on the real SQLite storage, with the real
-``CanvasService``, delivery, ``wake_session``, queue, record writer and, for ``wait``, the real ``canvas_wait`` tool, dispatcher and
-flip. Another signed-in non-admin then reads the session and the event feed through the real routers. The workspace (the session's
-``messages.jsonl`` and slot) is the canvas suite's recording fake, which is where the session's own input text is read back.
+Each path the delivery takes runs on the real SQLite storage, with the real
+``CanvasService``.
 """
-
 from __future__ import annotations
 
 import asyncio

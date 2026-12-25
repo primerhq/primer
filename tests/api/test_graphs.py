@@ -1,20 +1,6 @@
 """CRUD coverage for the /v1/graphs router with Begin/End topology.
 
-Spec §7.1 acceptance: the REST surface accepts/rejects the new node
-shapes (Begin / End) and preserves conditional edges with
-:class:`BranchCondition` lists across save+load round-trips.
-
-NOTE (runnability split): graph *creation* is a draft operation — empty
-and partial graphs (including topologies that aren't yet runnable: two
-Begin nodes, no End, an unreachable End) are accepted with 201. The
-"is this graph runnable?" invariants are enforced later, at session-start
-(``Graph.assert_runnable`` via the session factory), NOT at POST /graphs.
-Only *referential* problems (bad edge endpoints, duplicate ids, malformed
-JSON Schema) still 422 at creation.
-
-Uses the shared ``client`` fixture from ``tests/api/conftest.py``:
-in-memory storage + auto-registered test user. Each test posts a fresh
-graph body and asserts the public-API contract.
+The REST surface accepts/rejects the new node shapes (Begin / End) and preserves conditional edges with :class:`BranchCondition` lists across save+load round-trips.
 """
 
 from __future__ import annotations
@@ -249,14 +235,14 @@ async def test_put_updates_branch_conditions(client) -> None:
 
 
 # ===========================================================================
-# JSON Schema validation at graph save time (Task 10.2 surface area)
+# JSON Schema validation at graph save time
 # ===========================================================================
 
 
 @pytest.mark.asyncio
 async def test_create_with_invalid_input_schema_returns_422(client) -> None:
     """A malformed JSON Schema on Begin.input_schema is rejected at the
-    REST layer with 422 — the model-level validator (Task 10.2) raises
+    REST layer with 422: the model-level validator raises
     ValidationError, which FastAPI translates to 422."""
     body = _minimal_begin_end_body("g-bad-schema")
     # `type` must be a string or list of strings — passing an int is a

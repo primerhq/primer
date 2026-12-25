@@ -333,7 +333,7 @@ async def test_a_run_of_another_graph_is_not_served_under_this_graph(
     client: httpx.AsyncClient, fake_storage_provider,
 ):
     """The route's READ check is on the path's graph, so a run of ANOTHER graph must answer like a missing run
-    (security review finding 6): otherwise a reader of graph A reads graph B's transcripts by pairing ids."""
+    otherwise a reader of graph A reads graph B's transcripts by pairing ids."""
     from primer.model.graph import Graph, GraphThread
 
     graphs = fake_storage_provider.get_storage(Graph)

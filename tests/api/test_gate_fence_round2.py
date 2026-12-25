@@ -1,12 +1,7 @@
-"""The gate fence, round 2 (console review C-033, ticket 01a11f52-9d98): the order of its checks and the places it reaches.
+"""The gate fence, round 2: the order of its checks and the places it reaches.
 
-* A stale card is refused (409 ``approval_stale``) BEFORE the approver check (403), and a token that names the pending gate does NOT bypass the
-  approver check: on ``tool_approval/respond`` and on the cancel route, which classifies an approval cancel as a rejection. A refused decision is
-  not counted as a ``matched`` one.
-* The cancel route takes the optional ``expected_tool_name`` of the yield the card was drawn from: a yield that is not a human gate (sleep,
-  watch_files, an external wait) has no gate id, so a Skip left open for one must not cancel a DIFFERENT kind of yield that reused the raw id.
-* The graph ``ask_user`` branches of the respond route (an agent node's ``pending_agent_yields`` entry, and a tool_call node's
-  ``pending_toolcalls`` entry behind ``pending_dispatch``) judge the token against their own entry, as the approval branch does.
+* A stale card is refused (409 ``approval_stale``) BEFORE the approver check (403).
+* The cancel route takes the optional ``expected_tool_name`` of the yield the card was drawn from.
 """
 
 from __future__ import annotations

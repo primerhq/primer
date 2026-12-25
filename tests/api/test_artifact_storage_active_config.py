@@ -70,7 +70,7 @@ async def test_the_active_store_cannot_be_deleted(client) -> None:
 
 @pytest.mark.parametrize("role", ["user", "restricted"])
 async def test_the_selection_gate_by_role(raw_client, app, role: str) -> None:
-    """Re-pinned (ACL-P4 Task 9): the active selection is global settings, so a full user reads it; the PUT stays the admin's, and restricted gets nothing."""
+    """Re-pinned The active selection is global settings, so a full user reads it; the PUT stays the admin's, and restricted gets nothing."""
     from tests.api.test_require_user_admin import _login, _seed
 
     await _seed(app, uid=f"u-active-{role}", username=role, role=role)

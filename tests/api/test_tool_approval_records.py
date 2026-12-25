@@ -103,7 +103,7 @@ async def test_records_list_bad_status_422(client):
 
 @pytest.mark.asyncio
 async def test_records_list_filter_by_session_id(client, app):
-    # uiv2 Wave 3: the session-detail transcript's resolved-card
+    # the session-detail transcript's resolved-card
     # renderer needs exactly one session's history, not a client-side
     # filter over a page of the whole instance's records.
     await _seed(app)

@@ -1,14 +1,11 @@
 """The OIDC client secret is kept only for the discovery origin it was stored for, through the ROUTE.
 
-OIDC providers are written through ``/v1/admin/oidc-providers`` whose ``on_pre_update`` is ``_preserve_client_secret_if_blank``, NOT through ``preserve_masked_secrets``: a client that sends the
-mask, ``""``, ``null`` or no ``client_secret`` at all means "unchanged", and the stored secret was put back whatever ``discovery_url`` had become. The login flow fetches that document and POSTs
-``client_id:client_secret`` as Basic auth to the ``token_endpoint`` it names, so an update that pointed the discovery URL at a host of the caller's choosing and left the secret blank made the
-server hand the real secret to that host (the reviewer's end-to-end probe). A blank secret under a MOVED origin is a 422 now, naming no secret and leaving the row untouched; the same host with
-another path keeps the secret as before; a secret the person typed is theirs. Before this file the family table called ``preserve_masked_secrets`` on an ``OidcProvider`` directly, which no route does.
+An update that pointed the discovery URL at a host of the caller's choosing and left the
+secret blank made the server hand the real secret to that host. A blank secret under a
+MOVED origin is a 422 now.
 
-Every provider here is created DISABLED, so no discovery document is fetched (these tests are about the secret, not about discovery: ``test_oidc_provider_discovery_check.py`` is).
+Every provider here is created DISABLED, so no discovery document is fetched.
 """
-
 from __future__ import annotations
 
 import pytest

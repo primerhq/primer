@@ -1,4 +1,4 @@
-"""A DELETE that answers 204 has no body (board task 01a12350-941b, found in the ui-e2e server log of run 37988249822 attempt 3).
+"""A DELETE that answers 204 has no body.
 
 Five routes returned ``JSONResponse(status_code=204, content=None)``. Starlette renders ``None`` as the four bytes ``null`` and gives a 204 no ``content-length``, so uvicorn expects ZERO body bytes and raises
 ``Response content longer than Content-Length``: an ERROR logged for every such delete (``unhandled exception in API request``) and a keep-alive connection that is broken for the client's next request. The client

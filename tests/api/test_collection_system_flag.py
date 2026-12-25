@@ -1,12 +1,6 @@
-"""A client cannot create a system collection, or turn the flag on or off (review of #497, the bypass of the system-collection guard).
+"""A client cannot create a system collection, or turn the flag on or off.
 
-``Collection.system`` was an ordinary writable field of the generic CRUD routes. ``DELETE`` refuses a system collection (403), but
-``PUT /v1/collections/{id}`` with ``"system": false`` returned 200, so a client sent that and then the DELETE, and the delete cascade
-(``tests/api/test_collection_delete_cascades.py``) emptied a collection the platform regenerates. ``POST`` with ``"system": true`` returned 201
-too, which let a client plant a read-only collection under an id of its choosing. The platform writes its system collections straight to
-storage (``primer/internal_collections.py``, ``primer/catalog``, ``primer/knowledge/system_collection.py``), never through these routes, so the
-routes now refuse any write that sets the flag on create or changes it on update. The system tools are pinned in
-``tests/toolset/test_system_collection_system_flag.py``.
+``Collection.system`` was an ordinary writable field of the generic CRUD routes. The routes now refuse any write that sets the flag on create or changes it on update.
 """
 
 from __future__ import annotations

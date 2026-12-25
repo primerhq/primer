@@ -344,7 +344,7 @@ class TestToolsetSmoke:
                 tool.requires_workspace = tn == "bar"
                 tool.tool_class = "standard"
                 tool.required_role = None
-                tool.interruptible = tn != "bar"       # stop slice B1: a Stop may not cancel "bar"
+                tool.interruptible = tn != "bar"       # a Stop may not cancel "bar"
                 yield tool
 
         provider_mock = MagicMock()
@@ -404,20 +404,9 @@ class TestToolsetSmoke:
 
 
 class TestProbeUrlStringification:
-    """``config["url"]`` is typed ``HttpUrl`` on OllamaConfig / the shared
-    ``_HttpApiKeyConfig`` (OpenResponsesConfig, OpenChatConfig) -
-    ``model_dump()`` (mode="python", the default) hands back the HttpUrl
-    OBJECT itself, not a string. Reproduced directly:
-    ``OllamaConfig(url=...).model_dump()["url"]`` is a
-    ``pydantic.networks.HttpUrl``, and passing it straight into
-    ``ollama.AsyncClient(host=...)`` raises ``AttributeError: 'HttpUrl'
-    object has no attribute 'partition'`` (the ollama SDK calls str-only
-    methods on ``host`` internally); httpx's URL handling has the same
-    failure mode on `f"{url}/models"` building via an un-stringified
-    join. Both probes must stringify the url defensively regardless of
-    whether the caller passes a raw request-body dict (already a plain
-    str, JSON has no URL type) or a dict derived from a validated config
-    model's dump (an HttpUrl).
+    """``config["url"]`` is typed ``HttpUrl`` on OllamaConfig / the shared ``_HttpApiKeyConfig``.
+
+    Both probes must stringify the url defensively regardless of whether the caller passes a raw request-body dict or a dict derived from a validated config model's dump.
     """
 
     @pytest.mark.asyncio

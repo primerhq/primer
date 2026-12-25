@@ -388,7 +388,7 @@ class TestFileTree:
 
     @pytest.mark.asyncio
     async def test_tree_caps_a_huge_directory_and_says_so(self, client, wsr, monkeypatch) -> None:
-        """Review 2026-11-23 8.4: a directory of tens of thousands of entries is capped (dirs first) with ``truncated`` and ``total``."""
+        """A directory of tens of thousands of entries is capped (dirs first) with ``truncated`` and ``total``."""
         import primer.api.routers.workspaces as ws_routes
 
         monkeypatch.setattr(ws_routes, "_MAX_TREE_ITEMS", 5)

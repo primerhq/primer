@@ -1,4 +1,4 @@
-"""ModelProfile list-route reference counts (platform wave P2, #19).
+"""ModelProfile list-route reference counts.
 
 GET /v1/model_profiles enriches each item with agent_count/
 graph_node_count so a profile card can render "bound by N agents" from

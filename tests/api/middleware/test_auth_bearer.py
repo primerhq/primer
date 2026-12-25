@@ -1,4 +1,4 @@
-"""Bearer-fallback path in AuthMiddleware — Spec §5.
+"""Bearer-fallback path in AuthMiddleware.
 
 Reuses the existing ``client`` / ``raw_client`` / ``fake_storage_provider``
 fixtures from ``tests/api/conftest.py``. ``client`` auto-registers a
@@ -323,7 +323,7 @@ async def test_touch_last_used_error_is_logged(client, fake_storage_provider, mo
     )
 
 
-# --- Review round 1 part 2 (4.6: the throttle must not stack writes) -------
+# --- The throttle must not stack writes -------
 #
 # The row stamp only moved when a write completed, so a slow or failing
 # store started a fresh write task on EVERY bearer request (the task set

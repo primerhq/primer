@@ -1,4 +1,4 @@
-"""A policy's ``preview_args`` is checked against the tool it gates, on the REST route (design note 01a11cd3-66b0, slice 1 condition (c)).
+"""A policy's ``preview_args`` is checked against the tool it gates, on the REST route.
 
 The check is the shared one (``primer/agent/approval_checks.py``); the router re-raises it as the 422 the console's policy modal already reads, a ``body.preview_args``
 field error. These are wire goldens in the style of ``tests/api/test_rest_validator_wire_bodies.py``: status, content type and the raw problem body, byte for byte, with only

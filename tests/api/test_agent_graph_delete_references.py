@@ -1,13 +1,6 @@
-"""Deleting an agent or a graph that something still uses is refused with 409 ``in_use_by`` (finding A-09 of the 2026-10-08 review).
+"""Deleting an agent or a graph that something still uses is refused with 409 ``in_use_by``.
 
-``DELETE /v1/agents/{id}`` answered 204 although a graph node, a live session and a trigger subscription named the agent: the graph's
-``/status`` then reported "references missing Agent", the session stayed bound to a deleted agent and failed at its next turn, and a
-trigger's next fire failed, none of them hinting at the cause at the point of deletion. Only four routers declared reference blocks.
-
-The blockers, in the order they are looked for (the first one found is named in the answer):
-
-* an AGENT is named by a graph's agent node, by a session that is not ended and is bound to it, and by a trigger subscription;
-* a GRAPH is named by another graph's sub-graph node, by a session that is not ended and is bound to it, and by a trigger subscription.
+``DELETE /v1/agents/{id}`` answered 204 although a graph node, a live session and a trigger subscription named the agent.
 
 An ENDED session is history, not a user: it never blocks. A graph naming itself is not a blocker for its own delete.
 """

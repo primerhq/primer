@@ -73,7 +73,7 @@ async def test_openrouter_marks_its_key_required(client) -> None:
 
 @pytest.mark.asyncio
 async def test_discoverable_flag_matches_the_probe_helper(client) -> None:
-    """Platform wave P2 addendum (A): _types' discoverable flag must
+    """_types' discoverable flag must
     agree with what _probe_llm_models (primer/api/routers/providers.py)
     actually supports - its own docstring names ollama, openresponses,
     openchat, openrouter, anthropic and gemini as having a live
@@ -89,7 +89,7 @@ async def test_discoverable_flag_matches_the_probe_helper(client) -> None:
         LLMProviderType.OPENROUTER.value,
         LLMProviderType.ANTHROPIC.value,
         LLMProviderType.GEMINI.value,
-        # Deliberate exception (the claude_code plan, task 1): claude_code is
+        # Deliberate exception: claude_code is
         # marked discoverable in _types ahead of its adapter; _probe_llm_models
         # still answers a clean 400 for it until the CLI-based probe lands.
         LLMProviderType.CLAUDE_CODE.value,

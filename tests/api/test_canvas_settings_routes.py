@@ -1,4 +1,4 @@
-"""``GET`` and ``PUT /v1/canvas_settings`` (pivot P5, Task 15; Decision 14): the admin's canvas settings, one row, replaced whole."""
+"""``GET`` and ``PUT /v1/canvas_settings``: the admin's canvas settings, one row, replaced whole."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ async def test_an_invalid_body_is_422_and_stores_nothing(client, fake_storage_pr
 
 
 async def test_reads_open_to_users_writes_admin_only(client, carol, fake_storage_provider):
-    # ACL-P4 Task 9: canvas settings are global settings - a full user reads
+    # canvas settings are global settings - a full user reads
     # them; the PUT stays the admin's.
     assert (await carol.get("/v1/canvas_settings")).status_code == 200
     r = await carol.put("/v1/canvas_settings", json={"strict_mode": True})

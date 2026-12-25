@@ -1,24 +1,13 @@
-"""Security review 2026-10-08 (INJ-01, AUTHZ-02, INJ-02, AUTHZ-05, SSRF-06): what a role=user caller may write.
+"""What a role=user caller may write.
 
-The workspace template, workspace and terminal-access routes are on the user tier. Before this change a role=user caller
-could:
+The workspace template, workspace and terminal-access routes are on the user tier. Before
+this change a role=user caller could grant themselves the admin-only integrated terminal,
+write a template whose container ``extra_mounts`` bind a host path, or mark a local
+template ``privileged``.
 
-* grant themselves the admin-only integrated terminal (``PUT /workspaces/{id}/terminal_access``);
-* write a template whose container ``extra_mounts`` bind a host path, or whose Kubernetes ``extra_volumes``,
-  ``extra_volume_mounts``, ``pod_overrides`` or ``container_security_context_overrides`` reach the node or the cluster;
-* mark a local template ``privileged`` so its commands run unwrapped, off the platform sandbox (spec 2026-12-09
-  sandboxed workspace exec, 5.3);
-* mount any ``PRIMER_SECRET_*`` secret into a workspace through a ``kind=secret`` file source, on a template or in the
-  per-workspace overrides.
-
-Each of those is admin-only now: a non-admin write that sets one of them, or changes it from the stored value, answers
-403 ``forbidden_role``. The rest of a template stays user-tier, and an admin may still write all of it. A Kubernetes overlay
-outside the allowlist is refused for an admin too (422).
-
-Platform revamp 2026-10 (design 14.2): the Kubernetes ``service_account_name`` and ``tolerations``, typed template fields
-now, are admin-only the same way; ``node_selector``, ``gpu`` and ``image_pull_policy`` stay user-tier.
+Each of those is admin-only now: a non-admin write that sets one of them answers
+403 ``forbidden_role``.
 """
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -93,7 +82,7 @@ _GATED_BODIES = {
     "files.secret": {"id": "tpl-s", "provider_id": "p-1", "description": "d", "files": [_SECRET_FILE]},
 }
 # ``container_security_context_overrides`` is admin-only, and the user's 403 lands before the allowlist runs (the value is a valid v1
-# container securityContext key now, security review 2026-11-23, 5.2, so it is what an admin would set).
+# container securityContext key now, so it is what an admin would set).
 _USER_GATED_BODIES = {
     **_GATED_BODIES,
     "container_security_context_overrides": _k8s(container_security_context_overrides={"readOnlyRootFilesystem": True}),

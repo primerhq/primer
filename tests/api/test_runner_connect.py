@@ -1,4 +1,4 @@
-"""The control connection, ``WS /v1/runners/connect`` (spec 2026-12-22-remote-workspace-provider-design, 5.3 and 5.5)."""
+"""The control connection, ``WS /v1/runners/connect``."""
 
 from __future__ import annotations
 

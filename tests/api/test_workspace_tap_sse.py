@@ -1,29 +1,10 @@
-"""Tests for the workspace tap SSE endpoint:
+"""Tests for the workspace tap SSE endpoint.
 
-    GET /v1/workspaces/{workspace_id}/tap
+Exercises the first real surface over the tap spine, in-process, through the real FastAPI
+app + the fake in-memory storage provider + the real :class:`InMemoryEventBus`.
 
-Exercises the first real surface over the Phase-1 tap spine, in-process,
-through the real FastAPI app + the fake in-memory storage provider + the real
-:class:`InMemoryEventBus`:
-
-* a tick on the bus drives ``TapEvent`` frames out the SSE stream in order,
-  each carrying an ``id:`` cursor and ``data:`` JSON with the right ``class``;
-* an ``events: class == tool_call`` selector filters the stream;
-* reconnect with the last frame's ``Last-Event-ID`` does NOT re-deliver
-  earlier events (gap-free continuation);
-* live-from-connect: connecting with NO cursor does not replay pre-existing
-  records — only records appended after connect.
-
-httpx's ``ASGITransport`` (0.28) buffers the whole response before returning,
-so it cannot drive an open-ended SSE stream. We therefore drive the ASGI app
-directly in the test's own event loop via :class:`_SSEConnection`: it runs the
-real app (routing → auth middleware → the StreamingResponse generator) as a
-task, captures ``http.response.body`` chunks as they are produced, and lets the
-test interleave ``bus.publish`` with frame reads — all in ONE loop, so the bus,
-the :class:`WorkspaceTapRouter`, and the generator share it (no cross-thread
-hazard). Auth uses a real cookie obtained through a normal ASGITransport login.
+httpx's ``ASGITransport`` buffers the whole response, so we drive the ASGI app directly.
 """
-
 from __future__ import annotations
 
 import asyncio
@@ -218,7 +199,7 @@ async def _ensure_workspace(app, workspace_registry, wid: str) -> _FakeWorkspace
                 runtime_meta=WorkspaceRuntimeMeta(
                     url="ws://127.0.0.1:5959/", token=SecretStr("t")
                 ),
-                # Public so a role=user caller (P2 Task 2's tap READ gate)
+                # Public so a role=user caller (the tap READ gate)
                 # can open the stream; the admin/system callers here bypass.
                 access=Access(public=True),
             )
@@ -428,22 +409,7 @@ async def _wait_subscribed(
 ) -> None:
     """Block until the tap SSE generator has registered its workspace subscriber.
 
-    This closes the subscribe-race the old ``await asyncio.sleep(0.05)`` guesses
-    papered over. ``_SSEConnection._started`` fires when the ASGI
-    ``http.response.start`` message is sent, but Starlette's
-    ``StreamingResponse`` sends that BEFORE it first iterates the body
-    generator -- so ``_stream_tap`` has not yet reached
-    ``router.subscribe(workspace_id)`` (which runs only after an ``await`` on
-    the initial in-scope resolution). Awaiting the connection open is therefore
-    NOT proof the workspace subscriber exists.
-
-    If a test publishes a tick before the generator subscribes,
-    :meth:`WorkspaceTapRouter._publish` finds no subscriber for the workspace
-    and DROPS the tick (ticks are advisory pointers), and the later
-    ``read_frames`` then starves until ``_FRAME_TIMEOUT`` -- the observed flake.
-    We instead poll the router's real subscriber registry (the authoritative
-    signal that ``subscribe`` has run), so every publish is strictly ordered
-    after the subscription with zero timing guesswork.
+    We poll the router's real subscriber registry (the authoritative signal that ``subscribe`` has run), so every publish is strictly ordered after the subscription.
     """
 
     async def _poll() -> None:
@@ -540,7 +506,7 @@ async def test_tap_event_selector_filters_class(app, workspace_registry):
 @pytest.mark.asyncio
 async def test_tap_event_selector_filters_graph_transition(app, workspace_registry):
     """An ``events: class == graph_transition`` selector receives only the
-    graph-runtime node transition records (spec §2.6 / plan Task 3.1)."""
+    graph-runtime node transition records."""
     wid, sid = "w-gt", "s-gt"
     ws = await _ensure_workspace(app, workspace_registry, wid)
     await _seed_session(app, workspace_id=wid, session_id=sid, last_seq=0)
@@ -818,7 +784,7 @@ async def test_tap_ends_at_the_first_batch_after_a_revoke(app, workspace_registr
 
 @pytest.mark.asyncio
 async def test_a_selector_with_an_unknown_event_field_is_a_400_before_any_stream(app, workspace_registry):
-    """Part 2 Task 76: it used to pass the check and kill the stream at the first record."""
+    """It used to pass the check and kill the stream at the first record."""
     from urllib.parse import quote
 
     wid = "w-badfield"
@@ -836,7 +802,7 @@ async def test_a_selector_with_an_unknown_event_field_is_a_400_before_any_stream
 
 @pytest.mark.asyncio
 async def test_a_sessions_predicate_the_store_cannot_evaluate_is_a_400_before_any_stream(app, workspace_registry):
-    """Part 2 Task 76: the sessions predicate is resolved before the 200, so its failure is an answer, not a dead stream."""
+    """The sessions predicate is resolved before the 200, so its failure is an answer, not a dead stream."""
     from urllib.parse import quote
 
     from primer.model.except_ import BadRequestError

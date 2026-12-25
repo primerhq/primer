@@ -57,11 +57,11 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # after the secrets addition (the four generated secrets route tools), 240
     # after the self-repair routes (five generated route tools), 235 after the
     # self-repair routes became curated and console-only, 236 after the graph
-    # node thread read (session audit view, Task 1), 238 after the egress
+    # node thread read (session audit view), 238 after the egress
     # policy routes (two generated egress route tools), 240 after the waits
-    # routes (two generated waits route tools; non-blocking waits, Task 5),
+    # routes (two generated waits route tools; non-blocking waits),
     # 239 after PATCH /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1).
+    # workspaces__update_workspace (workspaces-as-pets design).
     assert len(generated) == 239
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
@@ -89,7 +89,7 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
     # 137 after the harnesses removal, 142 after the self-repair routes (all
     # five admin tier), 144 after the egress policy routes (both admin tier),
     # 147 after the three remote-machine admin routes (remote workspace
-    # provider, Task 9: all admin tier), 148 after the leftover delete.
+    # provider: all admin tier), 148 after the leftover delete.
     assert hidden == expected_hidden and len(hidden) == 148
     admin_items = {i["id"]: i for i in admin["items"]}
     redacted = 0
@@ -120,7 +120,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # the two self-repair console-only skips sit on admin-tier mounts, so a
     # non-admin picker never sees them (primer/api/routers/tools.py: 227),
     # and neither do the three remote-machine admin skips (remote workspace
-    # provider, Task 9, and the leftover delete).
+    # provider, and the leftover delete).
     user_skips = (await _catalogue(user))["skips"]
     assert {(r["method"], r["path"]) for r in user_skips} == {
         (r["method"], r["path"]) for r in body["skips"]
@@ -139,11 +139,11 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     # (236 generated, 19 skips) after the graph node thread read route, 394/137
     # (238 generated, 19 skips) after the egress policy routes, 396/137
     # (240 generated, 19 skips) after the waits routes (non-blocking waits,
-    # Task 5), 396/138 (239 generated, 19 skips) after PATCH
+    # 396/138 (239 generated, 19 skips) after PATCH
     # /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1),
+    # workspaces__update_workspace (workspaces-as-pets design),
     # 399/139 (239 generated, 21 skips) after the three remote-machine admin
-    # routes (remote workspace provider, Task 9), 400/139 (22 skips) after the
+    # routes (remote workspace provider), 400/139 (22 skips) after the
     # leftover delete.
     assert body["coverage_counts"] == {"operations": 400, "generated": 239, "curated": 139, "skip": 22}
     items = {i["id"]: i for i in body["items"]}
@@ -247,11 +247,11 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # tools, 459 after the self-repair routes (five generated route tools),
     # 468 after the self-repair restamp (the fourteen diagnostics tools join,
     # the five generated self_repair tools leave), 469 after the graph node
-    # thread read (session audit view, Task 1), 473 after the egress policy
+    # thread read (session audit view), 473 after the egress policy
     # routes (two generated egress route tools and two curated system tools),
     # 477 after the waits routes (two generated waits route tools and two
-    # curated system tools; non-blocking waits, Task 5), 478 after the
-    # remote-machine status tool (remote workspace provider, Task 9).
+    # curated system tools; non-blocking waits), 478 after the
+    # remote-machine status tool (remote workspace provider).
     assert len(reviewed) == 478
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:

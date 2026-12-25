@@ -1,4 +1,4 @@
-"""require_scope dep — Spec §6.
+"""require_scope dep.
 
 Mounts a tiny ``/v1/_test_scope`` endpoint behind ``require_scope("mcp")``
 on the same test app the cookie/bearer tests already exercise. Three

@@ -1,11 +1,6 @@
 """A size the Docker daemon itself refuses is a 422 on ``POST /v1/workspaces`` and on the ``create_workspace`` tool.
 
-Inside the caps of lead ruling 17, Docker still refuses sizes of its own: more CPUs than the host has, memory under its minimum. The raw
-``aiodocker.DockerError`` is no ``PrimerError``, so the create used to answer the generic 500 after the rollback, the class the ruling
-removed, and the tool's ``except PrimerError`` let it through too. These run the real chain: the real ``DockerRuntimeAdapter`` (over the
-small stateful fake daemon of ``tests/workspace/test_docker_create_sandbox_rolls_back.py``) inside the real ``ContainerWorkspaceBackend``,
-behind the real router and the real tool. The refusal names the field where the size came from, nothing is left behind (no row, no
-volume), and the rollback runs as for any other failure.
+The raw ``aiodocker.DockerError`` is no ``PrimerError``, so the create used to answer the generic 500 after the rollback.
 """
 
 from __future__ import annotations

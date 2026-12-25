@@ -410,7 +410,7 @@ class TestAskUserRespond:
     async def test_respond_to_ask_user_entry_in_a_mixed_checkpoint(
         self, app, client,
     ):
-        """01a06b82 gate-review R2: a checkpoint with an agent-node
+        """A checkpoint with an agent-node
         ask_user yield (pending_agent_yields) AND a ToolCall-node
         approval gate (pending_toolcalls) pending at the SAME time --
         the mixed case commit 1 headline-claims (enumerate_pending_gates
@@ -713,7 +713,7 @@ class TestCancelYieldedTool:
 
     async def test_the_cancel_of_a_non_gate_yield_names_the_park_it_read(self, app, client):
         """A cancel is delivered by key alone and at least once; one for an earlier park, delivered after the session re-parked under the same key, must not
-        cancel the new one (ticket 01a1208d, #702 review B2)."""
+        cancel the new one."""
         sess = _make_sleep_session(session_id="sess-cs", tool_call_id="tc-cs")
         await _seed_session(app, sess)
         resp = await client.post("/v1/sessions/sess-cs/yields/tc-cs/cancel", json={"reason": "operator skipped"})

@@ -1,16 +1,6 @@
-"""Review 2026-11-23 4.4 (webhook part): the 1 MB body limit was checked only AFTER reading the body.
+"""The 1 MB body limit was checked only AFTER reading the body.
 
-``receive_webhook`` buffered whatever the app handed it (``await request.body()``,
-up to the app-wide cap) and only then compared the length. The route's own
-1 MB check now happens before the read: a declared ``Content-Length`` over
-1 MB is refused without reading a single byte, and a streamed (chunked) body
-is read only until it crosses 1 MB, then refused - never buffered in full.
-These tests count the bytes the app actually pulls from ``receive`` through
-the real middleware chain. Each test registers a user on its client (the
-register response sets the session cookie, exactly like the shared
-``client`` fixture), so the app-wide body cap is the authenticated 32 MiB
-and the ROUTE's own 1 MB check is what must fire (an anonymous caller
-would hit the middleware's 1 MiB cap first, which is covered by lane B).
+The route's own 1 MB check now happens before the read: a declared ``Content-Length`` over 1 MB is refused without reading a single byte.
 """
 
 from __future__ import annotations

@@ -115,7 +115,7 @@ def test_primer_error_maps_to_problem_details(
 def test_config_error_maps_to_503() -> None:
     """ConfigError should map to 503 (service unavailable / not ready).
 
-    See spec docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md §12.
+    See the background-execution-scheduler design doc.
     """
     app = _make_app()
     _mount_raiser(app, "/raise", ConfigError("scheduler not configured"))

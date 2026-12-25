@@ -1,17 +1,10 @@
-"""A probe's failure never carries the configured API key, whatever the key looks like (security ticket 01a11eda-2031).
+"""A probe's failure never carries the configured API key, whatever the key looks like.
 
-A key pasted with a trailing newline, space or tab is not a valid header value. ``h11`` refuses it before the request leaves
-(``LocalProtocolError: Illegal header value b'Bearer sk-...\\n'``) and the message holds the key whole. The probes interpolated that into the 400
-they raise (``OpenRouter discover network error: LocalProtocolError: ...``), and that text went on to the ``POST .../_discover_models`` answer, the
-``last_error`` the saved-provider route stamps on the stored row (kept until the next probe), the ``llm_provider`` predicate of ``GET /v1/setup/state``
-and the ``{"ok": false, "error": ...}`` of the draft ``_test`` routes of the speech and web providers.
+A key pasted with a trailing newline is not a valid header value. ``h11`` refuses it and
+the message holds the key whole. The probes interpolated that into the 400 they raise.
 
-``_probe_failure`` masked URL credentials only. Every probe/discovery exit now masks the provider's CONFIGURED credentials as well, with the same rules
-the adapters' in-stream failures use (``primer.llm._failure``), whatever shape the key has: itself, its escaped form (the ``\\n`` an error prints for a
-real newline) and its normalised form. These tests drive the real routes and the real httpx/h11 error: nothing is mocked, so a stand-in transport
-cannot hide the wrapper (respx replaces the transport h11 sits in, so it is not used here).
+Every probe/discovery exit now masks the provider's CONFIGURED credentials as well.
 """
-
 from __future__ import annotations
 
 import asyncio

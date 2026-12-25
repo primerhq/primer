@@ -1,4 +1,4 @@
-"""A workspace template may name only a provider its SAVER may use (access-control P4 Task 5, plan Decision 4).
+"""A workspace template may name only a provider its SAVER may use.
 
 An unusable provider reads like a missing one; an unchanged provider is not re-checked, so an edit by a full grantee checks only what it adds.
 The ``create_workspace_template`` tool answers as the route does.

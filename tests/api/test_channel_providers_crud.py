@@ -43,7 +43,7 @@ async def test_create_channel_and_delete_provider(client):
 async def test_channel_provider_delete_blocked_by_channel(client):
     """ChannelProvider DELETE must 409 while a Channel references it.
 
-    Regression guard for the §3 cascade-block (ReferenceCheck on
+    Regression guard for the cascade-block (ReferenceCheck on
     ``Channel.provider_id``) that was collaterally dropped in commit
     ddb91310 when the WorkspaceChannelAssociation routers were removed.
     """
@@ -152,7 +152,7 @@ async def test_a_mask_with_nothing_stored_to_restore_is_refused_and_never_stored
 
 @pytest.mark.asyncio
 async def test_the_refusal_after_the_restore_is_answered_at_its_field(client, fake_storage_provider) -> None:
-    """Ticket 01a16b64 R5: the 422 of the restore-then-validate hook names the field it refuses, as the request-validation envelope at
+    """The 422 of the restore-then-validate hook names the field it refuses, as the request-validation envelope at
     that field's body path (the shape the routers answer for a refused body field), where it used to be a plain detail with no field."""
     from primer.common.url_userinfo import MASK
 

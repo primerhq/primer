@@ -1,12 +1,6 @@
 """``exec_isolation`` of a workspace that lives on a remote machine.
 
-A workspace of a remote provider is built by the machine, so the level its commands achieve is the level the
-MACHINE's runner reported (``RunnerReport.sandbox``), never the level this server achieves: before this change the
-helper asked this host's boot policy, so a Linux server named ``bwrap`` for a macOS machine and a macOS server
-named ``sandbox-exec`` for a Linux one. Unknown or absent (a machine that never reported, a report with no
-sandbox field, a machine row that is gone) is ``null``; a privileged local template is ``privileged`` whatever
-the machine reports; a container or Kubernetes template on a machine stays ``null`` (the container is the
-boundary). The list route reads the machine rows in ONE query for the whole page (never one per row).
+A workspace of a remote provider is built by the machine, so the level its commands achieve is the level the MACHINE's runner reported, never the level this server achieves.
 """
 
 from __future__ import annotations

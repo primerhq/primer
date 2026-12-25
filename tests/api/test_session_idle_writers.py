@@ -1,25 +1,12 @@
 """Rename, the response-format PUT and resume write only their own fields; delete still refuses a running session.
 
-Each of these routes reads the session row and then writes it. They used to write the WHOLE row they read
-(``sessions.update(row)``), so whatever another writer committed between the read and the write was put back: a park
-the turn committed (``parked_status``, ``parked_state`` and the rest revert to the snapshot's no-park values, and the
-parked assistant message, which lives only in ``parked_state``, is lost), the hook's ``parked -> resumable`` flip, a
-cancel that ended the row. Each now writes one field-scoped ``patch_if`` of the fields it changes:
+Each of these routes reads the session row and then writes it. They used to write the
+WHOLE row they read, so whatever another writer committed between the read and the write
+was put back. Each now writes one field-scoped ``patch_if`` of the fields it changes.
 
-* rename and the response-format PUT patch their ONE field, fenced on ``workspace_id`` (immutable, so the fence always
-  holds): a running or parked session still renames, and nothing is refused that was not refused before;
-* resume patches ``status``, ``pause_requested`` and ``started_at`` (only when the row it read has none), fenced on the
-  status it read ALONE (no park term: the hook flips ``parked`` to ``resumable`` under a PAUSED row resume has just
-  read). It arms (``scheduler.enqueue`` and the lease upsert) only after a write that LANDED; a rejected write re-reads
-  once (ENDED is 409, RUNNING is the idempotent no-op, any other resumable status retries once, a second rejection is
-  409).
-
-The races run on a REAL SQLite storage: the in-memory fakes hand back the stored object itself, so the route's
-mutation of its snapshot would be the stored row before any write and no race could happen. The competing write is
-committed by a wrapper around the session storage handle at the moment the route's write arrives (after the route's
-read, before its write), through the real storage; the wrapper also counts the route's write attempts.
+The races run on a REAL SQLite storage: the in-memory fakes hand back the stored object
+itself, so no race could happen there.
 """
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable

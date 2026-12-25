@@ -1,21 +1,12 @@
-"""The Inbox preview scrubber's known heuristic misses (ticket 01a11b7d, found in the review of PR 503 round 3).
+"""The Inbox preview scrubber's known heuristic misses.
 
-The preview is shoulder-surfing protection, not access control: "show all" and the session's own pending-yields route return the whole call.
-It is a heuristic and errs towards hiding (a false positive costs a click on "show all", a false negative leaks a key). Three misses were
-known and are closed here, each with the false positives it must NOT create:
+The preview is shoulder-surfing protection, not access control. It is a heuristic and errs
+towards hiding. Three misses were closed, each with the false positives it must NOT create:
+a name that is a credential without any of the secret words, ``mysql -phunter2``, and
+``curl -u admin:hunter2``.
 
-* a name that is a credential without any of the secret words: ``DB_PASS``, ``PASS``, ``LOGIN_PW``, ``--pass x`` (``pass`` and ``pw`` count
-  as whole name components, never inside another word: ``bypass``, ``compass``, ``passenger``);
-* ``mysql -phunter2`` (the attached short flag, only after a mysql-family command: ``ssh -p22`` and ``find -print`` are not passwords);
-* ``curl -u admin:hunter2`` (a ``user:password`` after ``-u`` / ``--user``: ``git push -u origin`` and ``docker run -u 1000:1000`` are not).
-
-Still NOT caught, on purpose: a secret with no recognisable shape and no telling name (``{"note": "correct horse battery staple"}``), and a
-40-character base64 secret that contains ``/`` and ``+`` and sits under a harmless name (adding ``/`` to the blob rule would redact long paths,
-which are what the approver needs to read). The structural answer is the per-tool allowlist (``tests/api/test_inbox_preview_allowlist.py``): a name the tool or
-the policy did not allow is never drawn, whatever its value looks like; the misses above stay open for a tool that declares nothing and for a free-text
-argument that is allowed on purpose.
+The structural answer is the per-tool allowlist (``tests/api/test_inbox_preview_allowlist.py``).
 """
-
 from __future__ import annotations
 
 import pytest

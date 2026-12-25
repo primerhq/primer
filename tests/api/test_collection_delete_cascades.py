@@ -1,22 +1,12 @@
-"""Deleting a collection deletes what it owns: its documents, their content rows and its vector chunks (ticket 01a1131f "F").
+"""Deleting a collection deletes what it owns: its documents, their content rows and its vector chunks.
 
-RUN through the system tool on real sqlite (D3 probe, scenario F): after ``delete_collection`` of a collection holding documents the
-collection row was gone but every document, every content row (``UNIQUE(collection_id, path)``) and every vector chunk was still there,
-and the chunks were still searchable. ``collection_router`` is a bare ``make_crud_router``; nothing cascaded. Worse, a collection created
-later under the same id (ids are chosen by the caller) found the old documents and chunks waiting for it.
+After ``delete_collection`` of a collection holding documents the collection row was gone
+but every document and every vector chunk was still there, and the chunks were still
+searchable.
 
-The cascade runs BEFORE the collection row is removed and in this order: the vector namespace (one ``drop_collection``, so the cost does not
-grow with the collection), then the documents with their content rows in batches of one transaction each, the namespace again and a last look
-at the documents (a write in flight during the delete recreates the namespace or adds a document; bounded rounds, then a 409), a sweep of the
-content rows by collection id, then the row. It is synchronous:
-collections are text-only and bounded (a 1 MiB cap per document), the vector side is one call, and the caller learns the outcome from the
-response, as ``PUT .../search`` (the backfill) already does. A vector store that cannot be reached REFUSES the delete (502) and changes
-nothing, because swallowing it would leave chunks that resurface under a reused id; a provider or namespace that is simply gone does not block
-it. To delete a collection whose vector store is permanently broken, ``DELETE .../search`` first (it always works), then delete.
-
-The tool side is pinned in ``tests/toolset/test_system_collection_delete.py``.
+The cascade runs BEFORE the collection row is removed. A vector store that cannot be
+reached REFUSES the delete (502) and changes nothing.
 """
-
 from __future__ import annotations
 
 from types import SimpleNamespace

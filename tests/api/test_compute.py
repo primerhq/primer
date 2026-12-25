@@ -125,7 +125,7 @@ class TestAgentStatus:
 
 
 class TestAgentStatusAggregatedProfile:
-    """01a067c4 gate finding #3: an aggregated profile has no provider_id
+    """An aggregated profile has no provider_id
     of its own, so the plain single-profile chain check
     (llm_providers.get(profile.provider_id)) phantom-fails every
     aggregated agent with "LLMProvider None does not exist". Covers the

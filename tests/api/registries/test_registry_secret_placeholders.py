@@ -1,4 +1,4 @@
-"""Spec 2.4 provider credentials: every provider row's ``SecretStr`` field may
+"""Provider credentials: every provider row's ``SecretStr`` field may
 hold ``${secret:NAME}``; the registry resolves it when the provider is built
 (a process-level build holds no run identity, so only public and env secrets
 read), and a name it may not use fails closed with a ``ConfigError`` naming

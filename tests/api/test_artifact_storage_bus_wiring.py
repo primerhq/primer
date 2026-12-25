@@ -1,12 +1,6 @@
-"""An edit of an artifact-storage provider evicts the cached store in EVERY process (plan 09 Task 3; the artifact half of ticket 01a11358).
+"""An edit of an artifact-storage provider evicts the cached store in EVERY process.
 
-``ArtifactStorageRegistry`` caches one live store per provider row in each process. Before this, a REST edit cleared only the cache of the process that
-served it, and a system tool (it runs in whichever process executes the session, a worker in the k3s split) cleared nothing, which is why the
-``update_`` / ``delete_`` descriptors said the change waited for a restart. Both paths now go through ``registry.invalidate``, which publishes on the
-``artifact_storage_provider`` topic when the lifespan bound the registry to the coordinator's bus.
-
-The unit tests of the registry itself are in ``tests/api/test_artifact_storage_registry.py``; this file pins the WIRING: the system toolset, the REST
-router and the lifespan.
+``ArtifactStorageRegistry`` caches one live store per provider row in each process. Both paths now go through ``registry.invalidate``, which publishes on the ``artifact_storage_provider`` topic.
 """
 
 from __future__ import annotations
