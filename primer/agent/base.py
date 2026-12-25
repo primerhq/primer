@@ -357,13 +357,10 @@ class _BaseAgentExecutor(ABC):
                         "detail": cap_warning,
                     },
                 )
-        # Bracket the pre-turn compaction region with the window hooks so a steer arriving mid-compaction is deferred
-        # (workspace surface). The snapshot is taken inside _open_compaction_window under the messages lock (atomic with
-        # setting the compacting flag); the base no-op returns None and we fall back to _load_history unchanged. Listing
-        # a remote toolset can take up to its bound, and the Stop event is read by the loop, which has not started: so
-        # the listing is inside the Stop scope, and a Stop ends the turn here at once, before a model call. Nothing has
-        # run and there is nothing to persist. ``_run_loop`` is what resets the outcomes of the latest invoke and it is
-        # not reached, so they are reset here. An event that is already set returns before a listing starts.
+        # The pre-turn compaction runs inside the window hooks, so a steer arriving meanwhile is deferred. Listing a
+        # remote toolset can take up to its bound before the loop reads the Stop event, so it is inside the Stop scope:
+        # a Stop ends the turn here, with nothing run and nothing to persist. ``_run_loop`` is not reached then, so the
+        # outcomes of the last invoke are reset here.
         try:
             async with interruptible(self._interrupt_event):
                 tools = await self._tool_manager.list_tools(principal=self._principal)
@@ -1067,12 +1064,9 @@ class _BaseAgentExecutor(ABC):
                 await self._emit(event)
                 yield event
         except YieldToWorker as exc:
-            # The tool engine raised mid-turn. ``full_turn_messages`` already contains the assistant message that
-            # carried the tool_use, but ``_persist_turn`` hasn't run yet (we only persist on a clean end-of-stream
-            # below). Stamp the delta onto the exception so the worker's park hook can preserve it in the parked_state
-            # blob -- load-bearing for the resume path's [assistant_tool_use, tool_result] history injection. The slice
-            # strips ``new_messages`` (which the executor's caller already has) so the stamp is just what this turn
-            # accumulated up to the yield point.
+            # The assistant message with the tool_use is in ``full_turn_messages`` but not persisted yet, so the turn's
+            # delta (without the caller's own messages) goes onto the exception: the resume needs it before the tool's
+            # result.
             exc.llm_messages = list(full_turn_messages[record.inputs:])
             refuse_compaction_summaries(exc.llm_messages, "a parked state")
             raise

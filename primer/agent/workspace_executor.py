@@ -799,12 +799,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                         last_done_reason = ev.stop_reason  # type: ignore[union-attr]
                     yield ev
         except (YieldToWorker, ToolWaitPark):
-            # A park (tool approval, ask_user, subscribe_to_trigger, watch_files, sleep) is NOT a failure: the base
-            # executor raises YieldToWorker to hand the turn back to the worker, which parks the session row for resume.
-            # Let it propagate WITHOUT marking the on-disk session slot ENDED/failed -- otherwise the slot is killed at
-            # the gate and the resuming claim hits "cannot commit state on ENDED session" on inject_resume_messages.
-            # ToolWaitPark (a claimable tool batch parked by the 7a flag) is the same kind of hand-back, and is a plain
-            # Exception: without this arm it fell through to the failure branch below.
+            # A park is NOT a failure: the turn goes back to the worker. Marking the slot ENDED here would kill it at
+            # the gate, and the resume could not write to it. ToolWaitPark is a plain Exception, so without this arm it
+            # would fall into the failure branch below.
             raise
         except Exception:
             try:
@@ -819,12 +816,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
                 )
             raise
 
-        # A max_tool_turns trip ends on the model's Done(tool_use) like a turn that is mid-chain, and so does a
-        # max_turn_seconds trip (the turn ends between rounds, on whatever the last round's Done carried): nothing will
-        # queue a continuation after either, so publish the trip itself, or the status mapper reads "tool_use" as
-        # RUNNING and the row rests RUNNING with no lease, which boot recovery re-arms and resumes with no user input.
-        # The wall trip wins the attribution if both were ever set (its check runs at the round boundary, before the
-        # cap's).
+        # Both limits end the turn on whatever the last Done carried, and nothing queues a continuation. The trip itself
+        # is published, or "tool_use" would read as RUNNING and boot recovery would resume the row with no user input.
+        # The wall clock wins if both are set: its check runs first.
         if self.hit_turn_wall_clock:
             last_done_reason = "turn_wall_clock"
         elif self.hit_tool_turn_cap:

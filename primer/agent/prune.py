@@ -1,25 +1,8 @@
-"""Pure, synchronous pruning of tool results in an outgoing prompt ("tier 1b"). The one entry point is
-:func:`prune_prompt`. It always starts from the RAW messages and a sticky :class:`PruneSet`, so the caller never has to
-reason about already-reduced text:
-
-* **Sticky.** A prune is identified by a position-stable key (:func:`result_keys`: tool-call id, a hash of the output,
-  and the occurrence index of that exact pair among the prompt's tool results) and collected in a :class:`PruneSet`. A
-  caller that records the set passes it back on every later prompt and the same results are reduced again, whatever any
-  size signal says then.
-* **Position-stable.** Adapters mint ``call_0`` per stream, so the id alone is not unique; the hash alone is not either.
-  The occurrence index tells the fresh repeat from the result that was pruned, so a recorded prune never lands on a
-  fresh identical result.
-* **Valid for one append-only raw sequence.** A key's occurrence index is counted in prompt order. It is NOT valid
-  across a history rewrite (a compaction, a rewind, anything that removes or inserts an earlier tool result with the
-  same id and output): the indices shift, and a recorded key can then land on a different, fresh result. The caller must
-  discard the set at any such rewrite.
-* **Sized by the caller.** How big a result is, is the caller's function (:data:`SizeFn`). How much to give back is a
-  token amount (``shed_tokens``), not a ratio scaled from a different content mix.
-* **Envelope-preserving.** Only a result's ``output`` text is replaced. ``force=True`` may still TRUNCATE (head and tail
-  kept, the cut marked) an oversized result in the newest rounds. A truncation is recorded in the set like any prune and
-  is re-applied wherever it lands.
-
-"Already reduced" is decided by the :class:`PruneSet` the caller passes, never by looking at the text of an output.
+"""Pure, synchronous pruning of tool results in an outgoing prompt; :func:`prune_prompt` is the one entry point. It
+starts from the RAW messages and a sticky :class:`PruneSet`, which alone says what is already reduced, never the text of
+an output. A prune is recorded by a position-stable key (:func:`result_keys`), because adapters mint ``call_0`` per
+stream. The keys hold for one append-only sequence: the caller MUST discard the set at a compaction, a rewind or any
+other history rewrite, or a prune lands on a fresh result.
 """
 
 from __future__ import annotations
