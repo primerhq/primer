@@ -108,20 +108,23 @@ async def test_an_idle_worker_keeps_beating(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_drain_changes_only_the_status(client: httpx.AsyncClient) -> None:
+async def test_drains_at_once_and_again_change_only_the_status(client: httpx.AsyncClient) -> None:
     before = await _workers(client)
     worker = next((w for w in before.values() if w["status"] == "active"), next(iter(before.values())))
     assert worker["status"] in ("active", "draining"), worker
     capacity = (await _health(client))["worker_pool"]["capacity"]
 
-    drained = await client.post(f"/v1/workers/{worker['id']}/drain")
-    assert drained.status_code == 204, drained.text
-
-    after = (await _workers(client))[worker["id"]]
-    assert after["status"] == "draining", after
-    assert set(after) == set(worker), after
-    for field in ("host", "pid", "started_at", "capacity"):
-        assert after[field] == worker[field], (field, after)
+    drain = f"/v1/workers/{worker['id']}/drain"
+    at_once = await asyncio.gather(client.post(drain), client.post(drain))
+    assert [r.status_code for r in at_once] == [204, 204], [r.text for r in at_once]
+    for _ in range(2):
+        after = (await _workers(client))[worker["id"]]
+        assert after["status"] == "draining", after
+        assert set(after) == set(worker), after
+        for field in ("host", "pid", "started_at", "capacity"):
+            assert after[field] == worker[field], (field, after)
+        again = await client.post(drain)
+        assert again.status_code == 204, again.text
     assert (await _health(client))["worker_pool"]["capacity"] == capacity
 
 
