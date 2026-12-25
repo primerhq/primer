@@ -2,15 +2,13 @@
 
 Two router kinds are supported (per spec):
 
-* :class:`primer.model.graph._JsonPathRouter` -- branch routing by
-  evaluating each :class:`BranchCondition` against a node's parsed
-  structured output. The matching function is :func:`first_matching_branch`,
-  built on :func:`evaluate_branch_condition`.
-* :class:`primer.model.graph._CallableRouter` -- looks up a Python
-  callable in a :class:`RouterRegistry` and delegates routing to it.
+* :class:`primer.model.graph._JsonPathRouter` - branch routing by evaluating each :class:`BranchCondition` against a
+  node's parsed structured output. The matching function is :func:`first_matching_branch`, built on
+  :func:`evaluate_branch_condition`.
+* :class:`primer.model.graph._CallableRouter` - looks up a Python callable in a :class:`RouterRegistry` and delegates
+  routing to it.
 
-The graph executor (G2/G3) consumes both via the same dispatch
-surface. Callable routers may be sync or async; the registry
+The graph executor consumes both via the same dispatch surface. Callable routers may be sync or async; the registry
 normalises both into an awaitable resolve call.
 """
 
@@ -40,11 +38,9 @@ _SEGMENT_RE = _re.compile(r"([^.\[\]]+)|\[(\d+)\]")
 def _resolve_path(root: Any, dotted: str) -> tuple[bool, Any]:
     """Walk a dotted + bracket-indexed path through nested dict/list.
 
-    Returns ``(found, value)``. ``found=False`` means a segment didn't
-    resolve (missing dict key, list index out of range, wrong-type
-    intermediate). A path landing on a literal ``None`` is still
-    ``found=True`` -- that distinction matters for the
-    missing-path-False rule on BranchCondition operators.
+    Returns ``(found, value)``. ``found=False`` means a segment didn't resolve (missing dict key, list index out of
+    range, wrong-type intermediate). A path landing on a literal ``None`` is still ``found=True`` - that distinction
+    matters for the missing-path-False rule on BranchCondition operators.
     """
     current: Any = root
     pos = 0
@@ -77,10 +73,8 @@ def evaluate_branch_condition(
 ) -> bool:
     """Apply one BranchCondition against a parsed payload.
 
-    Returns True iff the condition holds. Missing path => False for
-    every operator (use `exists` to test presence). Non-numeric on
-    either side of gt/gte/lt/lte => False (not an error). `in`/`not_in`
-    with a non-list `value` => False.
+    Returns True iff the condition holds. Missing path => False for every operator (use `exists` to test presence).
+    Non-numeric on either side of gt/gte/lt/lte => False. `in`/`not_in` with a non-list `value` => False.
     """
     from primer.model.graph import BranchCondition  # local to avoid cycle
 
@@ -188,10 +182,8 @@ class RouterRegistry:
     ) -> str:
         """Look up the router and call it; return the destination node id.
 
-        Raises :class:`ConfigError` if ``callable_id`` is not
-        registered. The router callable's return value is type-checked
-        only by the caller (graph executor verifies the returned
-        string maps to a real node).
+        Raises :class:`ConfigError` if ``callable_id`` is not registered. The router callable's return value is
+        type-checked only by the caller.
         """
         if callable_id not in self._routers:
             raise ConfigError(
