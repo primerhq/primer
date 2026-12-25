@@ -542,6 +542,8 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     from primer.model.workspace_session import WorkspaceSession
     from primer.session.delegation import delegation_sink
     from primer.session.tool_wait_batches import task_is_live_for_session
+    from primer.graph._node_identity import as_graph_node
+    from primer.worker.executor_builders import build_job_executor
     from primer.worker.job_gates import job_scope, park_job_on_gate, resume_job
     from primer.worker.job_stop import run_job_call
 
@@ -720,11 +722,10 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
     # job was made for: another one's input may have moved the session since.
     runner = session if claimed_row.run_as is None else session.model_copy(update={"turn_person": claimed_row.run_as})
     try:
-        executor = await pool._build_agent_executor(runner, workspace)
+        base, node_id = await build_job_executor(pool, runner, workspace, task)
     except Exception as exc:  # noqa: BLE001 - the build is one failure class here (RunRefused included)
         await _transient_tool_call_failure(pool, engine_lease, token, claimed_row.attempts, exc)
         return
-    base = getattr(executor, "_executor", executor)
     tool_manager = getattr(base, "_tool_manager", None)
     if tool_manager is None:
         await _transient_tool_call_failure(
@@ -739,7 +740,7 @@ async def run_engine_tool_call(pool: "WorkerPool", engine_lease: "ClaimLease") -
 
     log, recorder = _job_log(pool, session, workspace, record.node_id)
     try:
-        with delegation_sink(recorder), gate_scoped(job_scope(claimed_row, token)):
+        with delegation_sink(recorder), gate_scoped(job_scope(claimed_row, token)), as_graph_node(node_id):
             result = await run_job_call(
                 pool, task=claimed_row, token=token, call=call, tool_manager=tool_manager,
                 run=lambda: tool_manager.execute(call, principal=None),

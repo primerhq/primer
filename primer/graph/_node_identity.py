@@ -30,6 +30,8 @@ additive.
 from __future__ import annotations
 
 import contextvars
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 _NODE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "primer_graph_node_instance_id", default=None,
@@ -63,6 +65,16 @@ def reset_current_graph_node_id(entered: _Entered) -> None:
 def current_graph_node_id() -> str | None:
     """The ambient graph node instance id, if one is active on this task."""
     return _NODE_ID.get()
+
+
+@contextmanager
+def as_graph_node(node_id: str | None) -> Iterator[None]:
+    """Run the block as node ``node_id`` (``None``: no node), for a call made outside the node's own task."""
+    entered = set_current_graph_node_id(node_id)
+    try:
+        yield
+    finally:
+        reset_current_graph_node_id(entered)
 
 
 # 01a11faa: the same shape for a ToolCall NODE's dispatch, as a SEPARATE value from ``_NODE_ID`` on purpose. ``_NODE_ID`` is also folded into the approval gate's event_key
@@ -136,6 +148,7 @@ def current_node_run() -> NodeRun | None:
 
 __all__ = [
     "NodeRun",
+    "as_graph_node",
     "current_node_run",
     "enter_node_run",
     "current_graph_node_id",

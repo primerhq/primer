@@ -17,6 +17,7 @@ import asyncio
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 from primer.model.access import Access
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
+from primer.graph._node_identity import current_graph_node_id
 from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimAdapter, ClaimKind
 from primer.int.toolset import ToolsetProvider
 from primer.model.agent import Agent, AgentModel
@@ -36,6 +38,7 @@ from primer.model.tool_call_task import (
 )
 from primer.model.workspace_session import (
     AgentSessionBinding,
+    GraphSessionBinding,
     SessionMessageKind,
     SessionMessageRecord,
     SessionStatus,
@@ -45,6 +48,7 @@ from primer.scheduler.in_memory import InMemoryScheduler
 from primer.session.pending_gates import enumerate_pending_gates
 from primer.session.task_gates import forward_task_wakes
 from primer.session.yields import durably_mark_session_resumable, tool_wait_event_key
+from primer.worker import engine_handlers
 from primer.worker.pool import WorkerPool
 from primer.worker.yield_runtime import ToolWaitParkedState
 from tests.conftest import _InMemoryStorage
@@ -284,6 +288,7 @@ def _parked_session(
     *,
     outstanding_task_ids: list[str],
     agent_tools: list[str] | None = None,
+    binding: GraphSessionBinding | None = None,
 ) -> WorkspaceSession:
     wake_key = tool_wait_event_key(SESSION_ID, scoped_task_id=outstanding_task_ids[0])
     parked_state = ToolWaitParkedState(
@@ -297,7 +302,7 @@ def _parked_session(
     session = WorkspaceSession(
         id=SESSION_ID,
         workspace_id="ws-1",
-        binding=AgentSessionBinding(
+        binding=binding or AgentSessionBinding(
             agent_id="agent-1",
             agent_snapshot=Agent(id="agent-1", access=Access(public=True),
                 model=AgentModel(profile_id="profile-1"),
@@ -330,6 +335,7 @@ async def _build_pool(
     scoped_tool_name: str | None = None,
     agent_tools: list[str] | None = None,
     workspace_tools: list | None = None,
+    binding: GraphSessionBinding | None = None,
 ):
     """A flag-on pool whose reserved tool slice could claim ``TASK_ID``.
 
@@ -356,6 +362,7 @@ async def _build_pool(
         session_rows,
         outstanding_task_ids=outstanding_task_ids,
         agent_tools=agent_tools,
+        binding=binding,
     )
     session_storage = provider.get_storage(WorkspaceSession)
     await session_storage.create(session)
@@ -855,6 +862,7 @@ class _ApprovalToolManager:
 
     def __init__(self, *, then_ask: bool = False, then_die: bool = False, then_same_key: bool = False) -> None:
         self.calls: list[bool] = []
+        self.nodes: list[str | None] = []
         self.then_ask = then_ask
         self.then_die = then_die
         self.then_same_key = then_same_key
@@ -864,6 +872,7 @@ class _ApprovalToolManager:
 
         approved = bool(kwargs.get("bypass_approval"))
         self.calls.append(approved)
+        self.nodes.append(current_graph_node_id())
         if approved and self.then_same_key:
             raise YieldToWorker(
                 Yielded(tool_name="ask_user", event_key=self.first_key, resume_metadata={"prompt": "again?"}),
@@ -896,15 +905,27 @@ class _ApprovalToolManager:
         return ToolResultPart(id=call.id, output="ran after approval", error=False)
 
 
-async def _job_pool(tool_manager):
-    """A pool whose one job runs its call through ``tool_manager``."""
-    built = await _build_pool(outstanding_task_ids=[TASK_ID])
+async def _job_pool(tool_manager, *, of_a_graph_node: bool = False):
+    """A pool whose one job runs its call through ``tool_manager``: the session's agent's, or its graph node's."""
+    built = await _build_pool(
+        outstanding_task_ids=[TASK_ID],
+        binding=GraphSessionBinding(graph_id="g-1") if of_a_graph_node else None,
+    )
     pool = built[0]
 
     async def _executor(session, workspace):
         return _executor_with(tool_manager)
 
-    pool._build_agent_executor = _executor  # type: ignore[method-assign]
+    async def _tool_manager_for_node(node_id):
+        return tool_manager
+
+    async def _graph_executor(session, workspace):
+        return SimpleNamespace(_executor=SimpleNamespace(tool_manager_for_node=_tool_manager_for_node))
+
+    if of_a_graph_node:
+        pool._build_graph_executor = _graph_executor  # type: ignore[method-assign]
+    else:
+        pool._build_agent_executor = _executor  # type: ignore[method-assign]
     return built
 
 
@@ -930,13 +951,26 @@ def _job(provider) -> ToolCallTask:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("of_a_graph_node", [False, True], ids=["agent", "graph node"])
 @pytest.mark.parametrize(
     "decision, runs, output",
     [("approved", [False, True], "ran after approval"), ("rejected", [False], "rejected")],
 )
-async def test_a_job_goes_on_with_the_answer_to_its_gate(decision, runs, output):
+async def test_a_job_goes_on_with_the_answer_to_its_gate(decision, runs, output, of_a_graph_node, monkeypatch):
+    """A graph node's job makes both calls as that node ("x" of its id), and its result is the node's."""
     tool_manager = _ApprovalToolManager()
-    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(
+        tool_manager, of_a_graph_node=of_a_graph_node,
+    )
+    node = "x" if of_a_graph_node else None
+    written: list[str | None] = []
+    write_job_result = engine_handlers._write_job_result  # noqa: SLF001
+
+    async def _write(pool, log, task_storage, task, token, node_id, result):
+        written.append(node_id)
+        await write_job_result(pool, log, task_storage, task, token, node_id, result)
+
+    monkeypatch.setattr(engine_handlers, "_write_job_result", _write)
     try:
         await pool.start()
         await _until(lambda: bool(_open_gates(provider)), "the job never gated")
@@ -951,6 +985,7 @@ async def test_a_job_goes_on_with_the_answer_to_its_gate(decision, runs, output)
 
         job = _job(provider)
         assert tool_manager.calls == runs
+        assert (tool_manager.nodes, written) == ([node] * len(runs), [node])
         assert output in job.result_state["output"]
         assert job.gate is None
         assert (ClaimKind.TOOL_CALL, TASK_ID) not in engine._leases  # noqa: SLF001
