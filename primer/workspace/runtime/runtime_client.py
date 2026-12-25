@@ -828,8 +828,8 @@ class RuntimeClient:
         from primer.workspace.runtime.protocol import serialize
 
         frame = serialize(msg)
-        # The runtime drops the whole connection on a frame past its limit, the same as ours (GI-4): fail this request
-        # alone. The frame is ASCII JSON, so its length is its size in bytes.
+        # The runtime drops the whole connection on a frame past its limit, the same as ours: fail this request alone.
+        # The frame is ASCII JSON, so its length is its size in bytes.
         if len(frame) > _MAX_WS_MSG_SIZE:
             raise RuntimeError(
                 ErrorCode.EPROTOCOL,

@@ -1,11 +1,9 @@
 """OIDC SSO login, callback and account linking (``/v1/auth/sso``); only ``sso_router`` is public.
 
-Security boundary: an account resolves strictly by ``(provider_id, sub)`` from the verified id_token, and a disabled user is
-rejected. Email is NEVER used to match or link, and is stored only when ``email_verified`` is exactly ``True``. New
-accounts need ``sso_jit_enabled``.
-
-Linking reuses ``/callback``: the signed state carries ``mode="link"`` and the current user's id (never a URL
-parameter), so it never creates a user or swaps the session. Another user's identity is a 409.
+Security boundary: an account resolves strictly by ``(provider_id, sub)`` from the verified id_token, and a disabled
+user is rejected. Email is NEVER used to match or link, and is stored only when ``email_verified`` is exactly ``True``.
+New accounts need ``sso_jit_enabled``. Linking reuses ``/callback`` with a signed state carrying ``mode="link"`` and the
+current user's id, so it never creates a user or swaps the session; another user's identity is a 409.
 """
 
 from __future__ import annotations

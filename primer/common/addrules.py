@@ -14,7 +14,8 @@ _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
 _IPV4_TRANSLATED = ipaddress.IPv6Network("::ffff:0:0:0/96")
 
-#: Cloud metadata endpoints that are not (all) link-local: refused even when an operator turns the private-destination refusal off (ruling D19).
+#: Cloud metadata endpoints that are not (all) link-local: refused even when an operator turns the private-destination
+#: refusal off.
 _METADATA = frozenset(
     ipaddress.ip_address(a)
     for a in ("169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254")
@@ -73,8 +74,9 @@ def is_public(ip: IPAddress) -> bool:
 
 
 def is_link_local_or_metadata(ip: IPAddress) -> bool:
-    """Whether ``ip`` (unwrapped) is link-local (``169.254.0.0/16``, ``fe80::/10``) or a cloud metadata address: the destinations no opt-in
-    opens (ruling D19)."""
+    """Whether ``ip`` (unwrapped) is link-local (``169.254.0.0/16``, ``fe80::/10``) or a cloud metadata address: the
+    destinations no opt-in opens.
+    """
     ip = unwrap(ip)
     return ip.is_link_local or ip in _METADATA
 

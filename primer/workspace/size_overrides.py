@@ -1,9 +1,9 @@
 """Which provider can honour which per-workspace size, and the 422 for one it cannot.
 
 Kubernetes takes CPU, memory and disk; Docker CPU and memory (no disk quota); Local none. A size the provider cannot
-honour is REFUSED, never ignored, before anything is built (:func:`refuse_unsupported_resource_overrides`). The caps are
-in ``primer.model.workspace``; a stored template row may predate them, so :func:`refuse_oversized_template_sizes` checks
-the size the workspace will really get. A size the runtime itself refuses is a :class:`ProviderSizeRefused`.
+honour is REFUSED, never ignored, before anything is built. The caps are in ``primer.model.workspace``; a stored
+template row may predate them, so :func:`refuse_oversized_template_sizes` checks the size the workspace will really get.
+A size the runtime itself refuses is a :class:`ProviderSizeRefused`.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """The model profiles a signed-in user may see: id, description, kind and context length, never the provider or the
-config (audit G3-02). ``GET /v1/model_profiles`` is admin-only because a profile is provider configuration; the
-console's agent form and user-role agent writers need the ids, so ``GET /v1/model_profiles/choices`` and the
+config. ``GET /v1/model_profiles`` is admin-only because a profile is provider configuration; the console's agent form
+and user-role agent writers need the ids, so ``GET /v1/model_profiles/choices`` and the
 ``system::list_model_profile_choices`` tool answer from here.
 """
 

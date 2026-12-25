@@ -1,19 +1,15 @@
-"""TapCursor — opaque per-session seq-vector cursor.
+"""TapCursor - opaque per-session seq-vector cursor.
 
-The cursor tracks the last-consumed sequence number for each session so that
-SSE consumers can resume a tap stream without replaying already-seen events.
-It is transmitted as a URL-safe, base64url-encoded (no padding) JSON token
+The cursor tracks the last-consumed sequence number for each session so that SSE consumers can resume a tap stream
+without replaying already-seen events. It is transmitted as a URL-safe, base64url-encoded (no padding) JSON token
 suitable for use in SSE ``Last-Event-ID`` headers and query parameters.
 
-The cursor also carries a per-session **byte offset** (``offsets``) used by
-:func:`~primer.tap.reader.read_batch` to skip already-consumed bytes in the
-append-only session log.  Every record past an offset is new, whatever its
-number; ``seq > resume_seq`` filters only a session with no offset (a token
-reduced to its numbers, or a first read).
+The cursor also carries a per-session **byte offset** (``offsets``) used by :func:`~primer.tap.reader.read_batch` to
+skip already-consumed bytes in the append-only session log. Every record past an offset is new, whatever its number;
+``seq > resume_seq`` filters only a session with no offset.
 
-Assumption: the log is append-only across its segments (no rewrite or compaction), so
-the offsets, which are LOGICAL (into the concatenation of the segments, the bytes the
-single file would hold), recorded in the cursor remain valid across calls and rotations.
+Assumption: the log is append-only across its segments (no rewrite or compaction), so the offsets, which are LOGICAL
+(into the concatenation of the segments), remain valid across calls and rotations.
 """
 
 from __future__ import annotations
@@ -77,9 +73,8 @@ class TapCursor(BaseModel):
     def resume_seq(self, session_id: str) -> int:
         """Return the last-consumed seq for *session_id*, or ``0`` if unseen.
 
-        A return value of ``0`` means the consumer has never seen this session
-        and should replay from the very beginning (seq 1 is the first real
-        event).
+        ``0`` means the consumer has never seen this session and should replay from the very beginning (seq 1 is the
+        first real event).
         """
         return self.seqs.get(session_id, 0)
 
@@ -135,16 +130,13 @@ class TapCursor(BaseModel):
     def encode(self, keep: Collection[str] | None = None) -> str:
         """Return a URL-safe, unpadded base64url token representing this cursor.
 
-        The token is safe for SSE ``Last-Event-ID`` headers and query
-        parameters (no ``+``, ``/``, ``=``, or whitespace characters).
+        The encoded payload includes ``offsets`` and ``drained_as_of`` alongside ``seqs`` and ``known_as_of``; older
+        decoders that do not recognise them will ignore the fields and fall back to seq-only resume (harmless re-read).
 
-        The encoded payload includes ``offsets`` and ``drained_as_of`` alongside ``seqs`` and
-        ``known_as_of``; older decoders that do not recognise them will ignore the fields and fall
-        back to seq-only resume (harmless re-read; a watermark-less token skips nothing).
-
-        ``keep`` bounds the token: only those sessions' entries are written (the live SSE stream passes its most recently active sessions so a
-        long-lived stream's ``Last-Event-ID`` does not grow with every session it ever saw). A session left out is replayed from ``known_as_of``
-        by a client that reconnects with the token (at-least-once; the client dedupes by ``(session_id, seq)``). ``None`` writes every entry.
+        ``keep`` bounds the token: only those sessions' entries are written (the live SSE stream passes its most
+        recently active sessions so a long-lived stream's ``Last-Event-ID`` does not grow with every session it ever
+        saw). A session left out is replayed from ``known_as_of`` by a client that reconnects with the token
+        (at-least-once; the client dedupes by ``(session_id, seq)``). ``None`` writes every entry.
         """
         seqs, offsets = self.seqs, self.offsets
         if keep is not None:
@@ -165,14 +157,12 @@ class TapCursor(BaseModel):
     def decode(cls, token: str | None, *, max_chars: int | None = None) -> TapCursor:
         """Decode a cursor token produced by :meth:`encode`.
 
-        Tolerant: ``None``, an empty string, or any undecodable / malformed
-        input returns an empty cursor (``seqs={}``, ``offsets={}``) without
-        raising; so does one longer than ``max_chars`` when that is given.  This allows callers to pass ``Last-Event-ID`` directly
-        without pre-checking.
+        Tolerant: ``None``, an empty string, or any undecodable / malformed input returns an empty cursor without
+        raising; so does one longer than ``max_chars`` when that is given. This allows callers to pass ``Last-Event-ID``
+        directly without pre-checking.
 
-        Backward-compatible: a token that does not contain ``offsets`` (e.g.
-        produced by an older encoder) decodes with ``offsets={}`` so the drain
-        falls back to seq-only resume with a full re-read from byte 0.
+        Backward-compatible: a token that does not contain ``offsets`` decodes with ``offsets={}`` so the drain falls
+        back to seq-only resume with a full re-read from byte 0.
         """
         if not token or not token.strip() or (max_chars is not None and len(token) > max_chars):
             return cls(seqs={}, known_as_of=_EPOCH)

@@ -372,8 +372,7 @@ def guarded_async_client(
 ) -> httpx.AsyncClient:
     """An :class:`httpx.AsyncClient` whose connections all pass :func:`vet_host`.
 
-    ``network_backend`` is for tests. The explicit transport also makes httpx ignore ``HTTP(S)_PROXY``, so the guard sees
-    the real destination.
+    The explicit transport also makes httpx ignore ``HTTP(S)_PROXY``, so the guard sees the real destination.
     """
     transport = guarded_transport(network_backend=network_backend, verify=verify, trust_env=trust_env)
     return httpx.AsyncClient(transport=transport, trust_env=trust_env, **client_kwargs)

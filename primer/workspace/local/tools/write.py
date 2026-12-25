@@ -175,15 +175,9 @@ _DIFF_STAT_MAX_PAIRS = 4_000_000
 def _diff_stat(
     old_lines: list[str] | None, new_lines: list[str]
 ) -> dict[str, int]:
-    """Exact added/deleted line counts, without materialising a diff
-    string - SequenceMatcher.get_opcodes() is exactly what
-    difflib.unified_diff itself walks internally to build one, so this
-    is the same algorithm edit.py's own diff already relies on, just
-    summed instead of rendered. Unreadable old content returns {}
-    (falsy, matches ToolResult.metadata's own empty-dict default) rather
-    than a misleading all-additions stat. Past ``_DIFF_STAT_MAX_PAIRS``
-    line pairs the stat is skipped and says so (W4, ruling D11): the
-    matcher's cost there runs to minutes.
+    """summed instead of rendered. Unreadable old content returns {} (falsy, matches ToolResult.metadata's own
+    empty-dict default) rather than a misleading all-additions stat. Past ``_DIFF_STAT_MAX_PAIRS`` line pairs the stat
+    is skipped and says so: the matcher's cost there runs to minutes.
     """
     if old_lines is None:
         return {}

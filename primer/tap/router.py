@@ -5,14 +5,13 @@ subscribers keyed by *workspace*: resolving each session's ``workspace_id`` thro
 against the session store. It owns the sole ``session:*:tick`` bus subscription; the durable per-session log is the
 source of truth, so a tick is only a "there is new data up to seq N" pointer.
 
-Lifecycle (mirrors the app lifespan): constructed with the bus + the ``Storage[WorkspaceSession]`` handle, stashed on
-``app.state``; :meth:`start` spawns the consume task, :meth:`aclose` cancels it; SSE handlers call
-:meth:`subscribe(workspace_id)` and ``aclose()`` it on disconnect.
+Lifecycle: constructed with the bus + the ``Storage[WorkspaceSession]`` handle, stashed on ``app.state``; :meth:`start`
+spawns the consume task, :meth:`aclose` cancels it; SSE handlers call :meth:`subscribe(workspace_id)` and ``aclose()``
+it on disconnect.
 
 Overflow policy: each subscriber gets a *bounded* queue. On overflow we **drop the oldest** queued tick rather than
 blocking the consume loop or dropping the newest. A dropped tick is safe: it is only a "new data up to seq N" pointer,
-and the SSE reader catches up from the durable log via its cursor. Dropping oldest also means the most recent (highest)
-seq is always retained.
+and the SSE reader catches up from the durable log via its cursor.
 """
 
 from __future__ import annotations
@@ -107,7 +106,7 @@ class WorkspaceTapRouter:
         self._subs: dict[str, set[asyncio.Queue[WorkspaceTick]]] = {}
         self._delta_subs: dict[str, set[asyncio.Queue]] = {}
         # sid -> wid resolution cache (refresh-on-miss from storage). Bounded LRU: one entry per session id ever ticked
-        # would leak in a long-lived process. sid/wid are tiny strings, so the cap is generous.
+        # would leak in a long-lived process.
         self._wid_by_sid: OrderedDict[str, str] = OrderedDict()
         self._sub = None
         self._task: asyncio.Task[None] | None = None

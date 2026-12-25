@@ -2,11 +2,10 @@
 secrets.
 
 Container ``extra_mounts``; the Kubernetes overlays, ``service_account_name``, ``tolerations`` and a non-default
-``gpu.resource_name``; the local ``privileged`` flag; and ``kind=secret`` file sources (also in per-workspace
-overrides). A non-admin write that sets or changes one is refused (403), and a template that HOLDS one is not
-user-editable or deletable. That does not stop a user creating a workspace FROM it, so an admin must not put
-host-privileged mounts, secrets or a service account with real permissions in a template ordinary users may
-instantiate. Kubernetes overlays are also allowlisted for every caller (``primer.workspace.k8s.backend``).
+``gpu.resource_name``; the local ``privileged`` flag; and ``kind=secret`` file sources. A non-admin write that sets or
+changes one is refused (403), and a template that HOLDS one is not user-editable or deletable. That does not stop a user
+creating a workspace FROM it, so an admin must not put host-privileged mounts, secrets or a service account with real
+permissions in a template ordinary users may instantiate.
 """
 
 from __future__ import annotations

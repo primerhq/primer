@@ -44,14 +44,14 @@ class ParkRequest:
     # Multi-event park: the full set of keys the session waits on (any one
     # firing wakes it). None for the common single-event park.
     parked_event_keys: list[str] | None = None
-    # A graph re-park (GR-3): the ``resume_event_payloads`` keys the resume that built it read from its claim-time row, all drained. The session
-    # adapter carries every OTHER entry whose key the new park still waits on (a reply accepted while the resume ran) and makes the row
-    # ``resumable``. None (every first park): nothing is carried.
+    # A graph re-park: the ``resume_event_payloads`` keys the resume that built it read from its claim-time row, all
+    # drained. The session adapter carries every OTHER entry whose key the new park still waits on (a reply accepted
+    # while the resume ran) and makes the row ``resumable``. None (every first park): nothing is carried.
     drained_reply_keys: frozenset[str] | None = None
 
 
-#: Claim priorities (lower is claimed first). Three named values instead of scattered literals: a
-#: priority is a scheduling contract, and the 7a TOOL_CALL arm sites must say which one they mean.
+#: Claim priorities (lower is claimed first). A priority is a scheduling contract, and the TOOL_CALL arm sites must say
+#: which one they mean.
 CLAIM_PRIORITY_OPERATOR = 10  #: an operator asked for it (trigger seeding)
 CLAIM_PRIORITY_RESUME = 50    #: resume-from-park (``mark_resumable``'s default), and every TOOL_CALL arm
 CLAIM_PRIORITY_FRESH = 100    #: fresh work (``upsert``'s default)
@@ -64,42 +64,31 @@ class ReleaseOutcome:
     last_error: str | None = None
     drop_lease: bool = False
     park: ParkRequest | None = None
-    # When True, on_release leaves the entity's park columns (parked_status,
-    # parked_state, parked_event_keys, parked_at) untouched; it still bumps
-    # turn_no on success (the session adapter's preserve-park branch). Used
-    # by the pause-while-parked path: the operator paused a resumable session,
-    # so the lease drops but the park is retained for a later /resume to
-    # replay. Three producers set it: the pause exit of run_one_session_turn
-    # (primer/session/dispatch.py), WorkerPool._pause_session
-    # (primer/worker/pool.py), and the completed-turn guard's PAUSED no-op
-    # (_release_settled_row in primer/session/dispatch.py). Mutually exclusive
-    # with ``park`` (which re-parks instead).
+    # When True, on_release leaves the entity's park columns (parked_status, parked_state, parked_event_keys, parked_at)
+    # untouched; it still bumps turn_no on success (the session adapter's preserve-park branch). Used by the
+    # pause-while-parked path: the operator paused a resumable session, so the lease drops but the park is retained for
+    # a later /resume to replay. Mutually exclusive with ``park`` (which re-parks instead).
     preserve_park: bool = False
-    # When True, the ENGINE gives the lease back (drop it with ``drop_lease``, or requeue it) and
-    # does NOT call the kind's ``adapter.on_release`` at all: the entity row is not read or written.
-    # For a lease that never reached its handler (a claim that landed after shutdown began) or one the
-    # handler is handing back without having touched the entity. Any ``on_release`` is wrong there:
-    # the session adapter's non-park branch would clear a resumable session's park and bump
-    # ``turn_no`` for a turn that never ran. Honoured by every engine, so no adapter needs to know.
-    # Lease-neutral on a requeue: ``attempt_count`` and ``last_error`` are left as they were (a hand-back
-    # is not a run, successful or not), and so is ``next_attempt_at`` unless ``requeue_after`` is given.
-    # Cannot be combined with ``park`` or ``preserve_park`` (those are entity writes).
+    # When True, the ENGINE gives the lease back (drop it with ``drop_lease``, or requeue it) and does NOT call the
+    # kind's ``adapter.on_release`` at all: the entity row is not read or written. For a lease that never reached its
+    # handler. Any ``on_release`` is wrong there: the session adapter's non-park branch would clear a resumable
+    # session's park and bump ``turn_no`` for a turn that never ran. Lease-neutral on a requeue: ``attempt_count`` and
+    # ``last_error`` are left as they were, and so is ``next_attempt_at`` unless ``requeue_after`` is given. Cannot be
+    # combined with ``park`` or ``preserve_park``.
     entity_noop: bool = False
-    # Fields the adapter writes onto the entity in the SAME fenced release transaction,
-    # as one field-scoped ``Storage.patch_if`` (never a whole-document update). Which keys
-    # an adapter accepts is its own contract; ``ToolCallClaimAdapter`` validates them PER
-    # BRANCH (terminal: ``result_state``, ``attempts``, ``last_error``; retry: ``attempts``,
-    # ``last_error``; gated: none). Any other key, or a value the model refuses, FAILS THE TASK
-    # terminally (through the same fence) rather than raising inside the release transaction, and
-    # a handler can never overwrite ``state``, ``claim_token`` or ``finished_at``.
+    # Fields the adapter writes onto the entity in the SAME fenced release transaction, as one field-scoped
+    # ``Storage.patch_if``. Which keys an adapter accepts is its own contract; ``ToolCallClaimAdapter`` validates them
+    # PER BRANCH. Any other key, or a value the model refuses, FAILS THE TASK terminally (through the same fence) rather
+    # than raising inside the release transaction, and a handler can never overwrite ``state``, ``claim_token`` or
+    # ``finished_at``.
     entity_update: Mapping[str, Any] | None = None
     # The per-claim token the releaser holds. ``ToolCallClaimAdapter`` writes the entity only
     # while the row still carries it, and refuses the write when it is ``None``: a ``None``
     # token never matches, so a token-less release cannot move a row someone else now owns.
     claim_token: str | None = None
-    # A TRIGGER claim's due tick (the ``scheduled_for`` of its last fire): ``TriggerClaimAdapter.on_release`` advances ``next_fire_at``
-    # from it, not from the release's clock, so a tick that passed while the fire ran is still due to the next claim (W47). ``None``: from
-    # the release's clock.
+    # A TRIGGER claim's due tick (the ``scheduled_for`` of its last fire): ``TriggerClaimAdapter.on_release`` advances
+    # ``next_fire_at`` from it, not from the release's clock, so a tick that passed while the fire ran is still due to
+    # the next claim. ``None``: from the release's clock.
     fired_tick: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -113,71 +102,21 @@ class ReleaseOutcome:
 
 @dataclass(frozen=True)
 class PostReleaseWake:
-    """Optional signal ``ClaimAdapter.on_release`` returns to ask the
-    ENGINE to wake something else AFTER this release's own transaction
-    commits (01a0518b review - the mixed-park wake seam's hazard fix).
+    """Optional signal ``ClaimAdapter.on_release`` returns to ask the ENGINE to wake something else AFTER this release's
+    own transaction commits. The engine owns transaction boundaries, adapters don't: an adapter calling worker-layer
+    code directly would run that write on a SEPARATE connection that could commit BEFORE the release's own transaction
+    does, so a worker claiming the newly-resumable session could observe THIS release's own entity-state write in a
+    stale, pre-commit state. Returning this signal defers the wake until the engine's transaction has fully committed
+    (see ``ClaimEngine.bind_post_release_hook``).
 
-    The engine owns transaction boundaries, adapters don't: an adapter
-    has no "my transaction just committed" hook of its own to call
-    worker-layer code from. ``ToolCallClaimAdapter.on_release`` calling
-    ``primer.session.yields.durably_mark_session_resumable`` directly
-    (an earlier draft) would run that write on a SEPARATE connection
-    that could commit BEFORE the release's own surrounding
-    ``conn.transaction()`` does - a worker claiming the newly-resumable
-    session could then observe THIS release's own entity-state write in
-    a stale, pre-commit state. Returning this signal instead defers the
-    actual wake call until the engine's own transaction has fully
-    committed (see ``ClaimEngine.bind_post_release_hook``).
+    ``required_terminal_task_ids`` is the optional post-commit readiness fence used by tool-call batches. The adapter
+    cannot safely decide that it released the last sibling inside its READ COMMITTED transaction: two final siblings can
+    each still see the other's uncommitted row. It returns the batch ids with every terminal release, and the hook
+    re-reads them after commit before waking the session. An empty tuple keeps the unconditional-wake contract.
 
-    ``session_id`` / ``event_key`` / ``payload`` mirror
-    ``durably_mark_session_resumable``'s own parameters, minus the
-    ``session`` row itself - the bound hook re-reads it fresh, since a
-    row snapshotted INSIDE the now-committed transaction could itself
-    already be stale by the time the hook actually runs.
-
-    ``required_terminal_task_ids`` is the optional post-commit readiness
-    fence used by tool-call batches. The adapter cannot safely decide that
-    it released the last sibling inside its READ COMMITTED transaction:
-    two final siblings can each still see the other's uncommitted row. It
-    therefore returns the batch ids with every terminal release, and the
-    factory-bound hook re-reads them after commit before waking the session.
-    An empty tuple keeps the original unconditional-wake contract for any
-    other producer.
-
-    Every adapter OTHER than ``ToolCallClaimAdapter`` returns ``None``
-    (the default for a function with no ``return`` statement) - this is
-    purely additive, no other adapter's ``on_release`` contract changes.
-
-    Accepted crash window: if the process dies AFTER this release's
-    transaction commits but BEFORE the bound hook actually runs, the
-    task goes terminal but this hook never wakes the session: the boot and
-    leader-periodic reconciliation (``primer.claim.tool_wait_reconcile``)
-    re-arms any tool_wait park whose batch is already terminal.
-
-    Why not just thread ``conn`` into ``durably_mark_session_resumable``
-    instead of this signal split (the option considered and rejected
-    before this shape landed): that only fixes HALF the hazard. Even
-    with the row-flip conn-scoped into the release's own transaction,
-    ``ClaimEngine.mark_resumable`` (the lease re-arm) has NO ``conn``
-    parameter on Postgres at all - it always acquires a fresh connection
-    and each statement auto-commits outside any transaction. That means
-    the lease could still be armed and immediately claimable WHILE the
-    release's own transaction (containing the row-flip) is still open.
-    Traced concretely: a worker claiming that lease reads the session
-    row fresh: if the flip hasn't committed yet, ``parked_status`` still
-    reads ``"parked"``, ``WorkerPool``'s claim-dispatch (pool.py
-    ~654-680) falls through its ``else`` branch and runs an ORDINARY,
-    FRESH turn via ``run_one_session_turn`` - for a graph session this
-    means restarting the WHOLE GRAPH FROM ITS BEGIN NODE while the real
-    park-write is still mid-flight. Not a benign no-op-and-repoll; an
-    active correctness risk, worse than a plain lost wake. Extending
-    ``conn`` all the way into ``mark_resumable`` too (making the ENTIRE
-    wake fully transactional) was also considered and rejected: it buys
-    nothing this post-commit-signal design doesn't already have (zero
-    exposure to the hazard, by construction - nothing runs until after
-    the release's transaction has already committed), at real added
-    plumbing cost (a new engine-level API on the Postgres connection
-    surface, for both engines).
+    Accepted crash window: if the process dies AFTER the release's transaction commits but BEFORE the hook runs, the
+    task goes terminal but the session is never woken: the boot and leader-periodic reconciliation
+    (``primer.claim.tool_wait_reconcile``) re-arms any tool_wait park whose batch is already terminal.
     """
 
     session_id: str
@@ -187,12 +126,12 @@ class PostReleaseWake:
 
 
 class EligibilityReadError(Exception):
-    """The entity behind a lease could not be read to decide its eligibility: the storage read, or the decode of the row.
+    """The entity behind a lease could not be read to decide its eligibility: the storage read, or the decode of the
+    row.
 
-    Raised by :func:`read_for_eligibility` with the original error as its ``__cause__``. The in-memory engine catches THIS
-    and nothing else around :meth:`ClaimAdapter.is_eligible`: an unreadable row is skipped for that claim (and logged once,
-    and counted), while a programming error in an adapter (an ``AttributeError``, a ``TypeError``) is not mistaken for one
-    and propagates out of ``claim_due``.
+    Raised by :func:`read_for_eligibility` with the original error as its ``__cause__``. The in-memory engine catches
+    THIS and nothing else around :meth:`ClaimAdapter.is_eligible`: an unreadable row is skipped for that claim, while a
+    programming error in an adapter propagates out of ``claim_due``.
     """
 
 
@@ -235,38 +174,24 @@ class ClaimAdapter(ABC):
     async def is_eligible(self, entity_id: str, now: datetime) -> bool:
         """The in-process twin of :meth:`eligibility_sql`: whether a lease of this entity may be claimed at ``now``.
 
-        The Postgres engine joins each lease to its entity row and applies :meth:`eligibility_sql` in the claim query; the
-        in-memory engine has no SQL, so it asks this instead, for every lease that is otherwise due (unclaimed or expired,
-        ``next_attempt_at`` reached). The two are one rule in two languages and must agree; a parity test runs both over the
-        same rows (``tests/claim/test_eligibility_parity.py``). ``now`` is the engine's clock, standing in for the SQL ``now()``.
+        The Postgres engine applies :meth:`eligibility_sql` in the claim query; the in-memory engine asks this instead,
+        for every lease that is otherwise due. The two are one rule in two languages and must agree (a parity test runs
+        both).
 
-        An adapter answers False for an entity that is missing, as the claim query's inner join does. One that cannot read its
-        entity (it has no storage) answers True, and so does this default: the lease stays claimable, as it was before the
-        in-memory engine applied eligibility at all (``is_dead`` makes the opposite, equally conservative choice for a prune).
-
-        Read the entity through :func:`read_for_eligibility`, so a failed read or decode reaches the engine as
-        :class:`EligibilityReadError` (skipped for that claim) and anything else the adapter raises reaches it as the bug it is.
+        An adapter answers False for a missing entity. One that cannot read its entity answers True (the lease stays
+        claimable). Read the entity through :func:`read_for_eligibility` so a failed read or decode reaches the engine
+        as :class:`EligibilityReadError`.
         """
         return True
 
     async def on_claim(self, conn, lease: Lease) -> None:
-        """Called by the engine once per lease it claims, after the lease is
-        stamped with ``lease.claimed_by`` and before it is handed to the
-        claiming worker (the turn has not run yet).
+        """Called by the engine once per lease it claims, after the lease is stamped with ``lease.claimed_by`` and
+        before it is handed to the claiming worker.
 
-        Default: no-op, in the shape of :meth:`is_eligible` / :meth:`is_dead`
-        - a kind whose adapter owns no claim-scoped entity field (trigger,
-        tool call) has nothing to stamp. The session adapter
-        overrides it: the claiming worker's own id (``lease.claimed_by``) is
-        stamped onto the row field-scoped and fenced, on the claim's own
-        connection, so a first turn in flight already shows its worker (the
-        session list's worker column, ``GET /v1/sessions?worker_id=``) and a
-        re-claim by another worker overwrites the stamp (last toucher wins).
-        The write keeps the adapter's release-branch discipline: one
-        field-scoped ``Storage.patch_if`` fenced on the row's current state,
-        never a whole-document update. A hook that raises fails the claim;
-        the leases it already stamped are re-claimed at their TTL, as an
-        orphaned claim always is.
+        Default: no-op. The session adapter overrides it: the claiming worker's own id is stamped onto the row
+        field-scoped and fenced, on the claim's own connection. The write keeps the adapter's release-branch discipline:
+        one field-scoped ``Storage.patch_if`` fenced on the row's current state, never a whole-document update. A hook
+        that raises fails the claim; the leases it already stamped are re-claimed at their TTL.
         """
         return
 
@@ -291,11 +216,11 @@ class ClaimAdapter(ABC):
     def dead_lease_sql(self) -> str | None:
         """SQL predicate marking a lease of this kind as garbage, or ``None`` (the default).
 
-        A predicate over an EXISTING entity row aliased ``e`` (like :meth:`eligibility_sql`), true when the
-        entity is finished and its lease can never usefully be claimed again. The engine adds the
-        missing-entity case itself (no row at all), so the predicate never has to name it. ``None`` opts the
-        kind out: nothing of it is ever pruned, missing entities included. :meth:`is_dead` is the same
-        rule, missing entity included, for engines with no SQL, and the two must agree.
+        A predicate over an EXISTING entity row aliased ``e`` (like :meth:`eligibility_sql`), true when the entity is
+        finished and its lease can never usefully be claimed again. The engine adds the missing-entity case itself, so
+        the predicate never has to name it. ``None`` opts the kind out: nothing of it is ever pruned, missing entities
+        included. :meth:`is_dead` is the same rule, missing entity included, for engines with no SQL, and the two must
+        agree.
         """
         return None
 
@@ -310,14 +235,9 @@ class ClaimAdapter(ABC):
 
 
 class ClaimEngine(ABC):
-    # 01a0518b review: class-level default (not set in __init__) so
-    # neither concrete engine's constructor needs to change - binding is
-    # optional and post-construction, same shape as every other bind_*
-    # setter this arc introduced. The engine itself never imports the
-    # worker-layer function the hook eventually calls (durably_mark_
-    # session_resumable) - the pool/factory closes over whatever
-    # storage/engine references THAT needs and hands the engine only a
-    # plain callable, keeping this module free of worker-layer imports.
+    # Binding is optional and post-construction (class-level default, same shape as every other bind_* setter). The
+    # engine never imports the worker-layer function the hook calls; the pool/factory closes over whatever
+    # storage/engine references THAT needs and hands the engine only a plain callable.
     _post_release_hook: (
         "Callable[[PostReleaseWake], Awaitable[None]] | None"
     ) = None
@@ -339,15 +259,10 @@ class ClaimEngine(ABC):
     ) -> list[Lease]:
         """Claim up to ``max_count`` due leases and return them.
 
-        ``kinds``: restrict eligibility to this subset of adapters
-        (default ``None`` = every registered kind, byte-identical to
-        every existing caller). Phase 3 stage 7a (01a0518b) pool-class
-        separation: the worker pool calls this twice per iteration when
-        a reserved tool-call slice is configured — once excluding
-        ``ClaimKind.TOOL_CALL`` for the general capacity, once
-        restricted to it for the reserve — so a burst of tool-call
-        tasks cannot starve session/trigger claiming, or vice
-        versa.
+        ``kinds`` restricts eligibility to a subset of adapters (default ``None`` = every registered kind). The worker
+        pool calls this twice per iteration when a reserved tool-call slice is configured: once excluding
+        ``ClaimKind.TOOL_CALL`` for general capacity, once restricted to it for the reserve, so a burst of tool-call
+        tasks cannot starve session/trigger claiming.
         """
         ...
 
@@ -389,31 +304,23 @@ class ClaimEngine(ABC):
     async def has_lease(self, kind: ClaimKind, entity_id: str, *, work_priority: int | None = None) -> bool:
         """Whether a lease ROW exists for ``(kind, entity_id)``: armed, claimed or expired.
 
-        When a priority is supplied, an enabled engine also compares the armed snapshot.
-        Distinct from :meth:`has_live_lease`, which is true only while a worker holds an
-        unexpired claim. A row that exists is work in the queue (an unclaimed one waits for
-        the next free worker, an expired one is reclaimed once its entity is eligible), so its
-        entity is queued, not lost. The
-        absence of a row is what a lost claim actually looks like. Answers "is this entity
-        waiting for a worker?", which ``has_live_lease`` cannot: an armed lease nobody has
-        claimed yet reads False there.
+        Distinct from :meth:`has_live_lease`, which is true only while a worker holds an unexpired claim. A row that
+        exists is work in the queue (an unclaimed one waits for the next free worker, an expired one is reclaimed once
+        its entity is eligible). The absence of a row is what a lost claim actually looks like.
 
-        Concrete, not abstract, and the default is ``True`` on purpose, for the same reason
-        as :meth:`has_live_lease`: callers use this to decide whether something is stuck
-        and may act destructively, so an engine that cannot answer must make them do
-        nothing.
+        Concrete, not abstract, and the default is ``True`` on purpose: callers use this to decide whether something is
+        stuck and may act destructively, so an engine that cannot answer must make them do nothing.
         """
         return True
 
     async def lease_exists(self, kind: ClaimKind, entity_ids: Sequence[str]) -> set[str]:
         """The subset of ``entity_ids`` that has a lease ROW of ``kind``: armed, claimed or expired.
 
-        The batch form of :meth:`has_lease` (one query, not one per id), for a caller deciding which
-        of a set of QUEUED entities still needs arming.
+        The batch form of :meth:`has_lease` (one query, not one per id), for a caller deciding which of a set of QUEUED
+        entities still needs arming.
 
-        Concrete, not abstract, and the default is ALL of ``entity_ids`` on purpose, for the same
-        reason as :meth:`has_lease`: the caller acts on the ids that are NOT in the answer (it arms
-        them), so an engine that cannot answer must make it do nothing.
+        Concrete, not abstract, and the default is ALL of ``entity_ids`` on purpose: the caller acts on the ids that are
+        NOT in the answer (it arms them), so an engine that cannot answer must make it do nothing.
         """
         return set(entity_ids)
 
@@ -430,14 +337,11 @@ class ClaimEngine(ABC):
     async def has_live_lease(self, kind: ClaimKind, entity_id: str) -> bool:
         """Whether a worker currently holds an unexpired lease on (kind, entity_id).
 
-        This is the only honest "a turn is running right now" signal in the system.
-        ``sessions.turn_no`` is not one: it is bumped on RELEASE, so a first turn that
-        has been executing for hours still reads 0, indistinguishable from a turn that
-        was never claimed.
+        This is the only honest "a turn is running right now" signal in the system. ``sessions.turn_no`` is not one: it
+        is bumped on RELEASE, so a first turn that has been executing for hours still reads 0.
 
-        Concrete, not abstract, and the default is ``True`` on purpose. The sole caller
-        is :class:`~primer.bus.scheduler_tasks.StuckSessionSweeper`, whose failure mode
-        is ending a session out from under a live worker. An engine that cannot answer
-        must therefore make the sweeper do nothing rather than make it reap.
+        Concrete, not abstract, and the default is ``True`` on purpose. The sole caller is
+        :class:`~primer.bus.scheduler_tasks.StuckSessionSweeper`, whose failure mode is ending a session out from under
+        a live worker. An engine that cannot answer must make the sweeper do nothing.
         """
         return True

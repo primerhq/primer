@@ -79,7 +79,7 @@ def _is_closed(node: Any, root: dict, depth: int = 0) -> bool:
 
 
 def closed_set_names(schema: dict) -> list[str]:
-    """The top-level arguments of ``schema`` safe to show with no declaration, in schema order (design ruling D2)."""
+    """The top-level arguments of ``schema`` safe to show with no declaration, in schema order."""
     if not isinstance(schema, dict):
         return []
     properties = schema.get("properties")

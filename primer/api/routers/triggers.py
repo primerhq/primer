@@ -1,9 +1,8 @@
 """REST router for triggers and their subscriptions.
 
-Errors are ``HTTPException(detail={"code": ...})``, so callers dispatch on the code. Access: no level on a trigger is a
-404 ``trigger_not_found``, like an unknown id; too low a level is a 403 ``access_denied``. Read: get, list, subscription
-reads. Full: ``PUT``, ``fire_now``, subscription writes. Owner: ``DELETE``, ``rotate_token``, ``/access``. Non-managers
-see a webhook token masked.
+Errors are ``HTTPException(detail={"code": ...})``, so callers dispatch on the code. No level on a trigger is a 404
+``trigger_not_found``; too low a level is 403 ``access_denied``. Full covers ``PUT``, ``fire_now`` and subscription
+writes; Owner covers ``DELETE``, ``rotate_token`` and ``/access``. Non-managers see a webhook token masked.
 """
 
 from __future__ import annotations
@@ -235,8 +234,8 @@ async def list_triggers_endpoint(
 ) -> dict[str, Any]:
     deps = _deps(sp, claim_engine, event_bus)
     items = await list_triggers(kind=kind, enabled=enabled, person=person_from_request(request), deps=deps)
-    # A webhook token is served only to the trigger's owner or an admin:
-    # it is the credential that drives the trigger's runs (A-20 round 2).
+    # A webhook token is served only to the trigger's owner or an admin: it is the credential that drives the trigger's
+    # runs.
     caller = _owner(request)
     return {
         "items": [await _served(t, request, sp) for t in items],

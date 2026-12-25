@@ -103,7 +103,7 @@ _OnListEnrichHook = Callable[[Any, Request], Awaitable[Any]] | None
 
 
 def _refuse_oversized(entity: Any, existing: Any | None) -> None:
-    """422 at the field when a free-text field is over its cap and is not the stored row's own value (D21, GI-26)."""
+    """422 at the field when a free-text field is over its cap and is not the stored row's own value."""
     try:
         check_text_caps(entity, existing)
     except EntityCheckError as exc:
@@ -151,26 +151,17 @@ def make_crud_router(
     no row. ``row_guard`` and ``list_filter`` give a kind access inherited from a parent row. ``extra_*_responses`` only
     document.
 
-    Parameters
-    ----------
-    scope_field / parent_path_segment
-        Set together (else ValueError): routes nest under ``/{parent_path_segment}/{parent_id}`` and the row must match.
-    managed_by_field
-        CREATE rejects a non-null value (422); UPDATE and DELETE of a managed row are 409.
-    references
-        Pre-delete reference checks, run before the caller's hook.
-    cdc_kind
-        Registers the kind, so storage emits CRUD events and ``system-cdc`` converges the system collection.
-    owned
-        Unscoped routes enforce :mod:`primer.access`: the creator is owner and the body's ``access`` ignored; GET needs
-        read (none is a 404), PUT full, DELETE owner; LIST and FIND filter in the query.
-    grantable
-        Infrastructure behind an admin router: create stamps a private ``access``, update keeps the stored one.
-    base_predicate / access_of
-        A predicate ANDed into every LIST and FIND; and the access an ``owned`` check runs against, for a row that
-        answers to another row's.
-    enrich_list / search_fields
-        A per-page hook (keep it N+1-free), and the fields ``?q=`` matches case-insensitively.
+    ``scope_field`` / ``parent_path_segment`` set together nest routes under ``/{parent_path_segment}/{parent_id}`` with
+    the row matching. ``managed_by_field``: CREATE rejects a non-null value (422); UPDATE and DELETE of a managed row
+    are 409. ``references`` are pre-delete reference checks, run before the caller's hook. ``cdc_kind`` registers the
+    kind so storage emits CRUD events and ``system-cdc`` converges the system collection.
+
+    ``owned``: unscoped routes enforce :mod:`primer.access`: the creator is owner and the body's ``access`` ignored; GET
+    needs read (none is a 404), PUT full, DELETE owner; LIST and FIND filter in the query. ``grantable``: infrastructure
+    behind an admin router: create stamps a private ``access``, update keeps the stored one. ``base_predicate`` /
+    ``access_of``: a predicate ANDed into every LIST and FIND; and the access an ``owned`` check runs against.
+    ``enrich_list`` / ``search_fields``: a per-page hook (keep it N+1-free), and the fields ``?q=`` matches
+    case-insensitively.
     """
 
     # Validate scope params: both must be set together or not at all.

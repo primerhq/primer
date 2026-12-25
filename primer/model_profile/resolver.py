@@ -46,9 +46,8 @@ async def _flatten(storage, row: ModelProfile) -> ResolvedModel:
             context_length=row.context_length,
             config=row.config,
         )
-    # aggregated: no single provider/model to report (see ResolvedModel's
-    # docstring); context_length is the MIN over members so a caller
-    # never overpromises the window.
+    # aggregated: no single provider/model to report; context_length is the MIN over members so a caller never
+    # overpromises the window.
     assert row.members is not None
     member_lengths: list[int] = []
     for member_id in row.members:
@@ -58,13 +57,9 @@ async def _flatten(storage, row: ModelProfile) -> ResolvedModel:
                 f"ModelProfile {row.id!r} member {member_id!r} does not exist"
             )
         if member.kind != "single" or member.context_length is None:
-            # CRUD-time validation on the model_profiles router rejects a
-            # non-single member eagerly (v1: no nested aggregation), so
-            # this should be unreachable in normal operation. Raising
-            # rather than recursing keeps that invariant enforced here
-            # too instead of silently computing a wrong number if it is
-            # ever violated (e.g. by a future write path that forgets
-            # the check).
+            # CRUD-time validation on the model_profiles router rejects a non-single member eagerly (v1: no nested
+            # aggregation), so this should be unreachable in normal operation. Raising rather than recursing keeps that
+            # invariant enforced here too instead of silently computing a wrong number if it is ever violated.
             raise ConfigError(
                 f"ModelProfile {row.id!r} member {member_id!r} is not a "
                 f"single-kind profile; nested aggregation should have "
@@ -101,7 +96,7 @@ async def resolve_model(
 async def require_profile_use(storage_provider: StorageProvider, person: Person, row: ModelProfile) -> None:
     """Raise :class:`~primer.authz.ProfileUnusable` unless ``person`` may use ``row`` AND every LLM provider it resolves
     to. The use grant is on the profile the run names: a grant on an aggregate covers its members; a grant on a member
-    never covers the aggregate (plan Decision 6).
+    never covers the aggregate.
     """
     from primer.authz import ProfileUnusable
 
@@ -130,7 +125,7 @@ async def require_named_profile(
     """The session create/switch gate: ``profile_id`` must name a stored ModelProfile ``person`` may use.
 
     An unreadable profile answers the same missing-row 404 as a missing one, so the answer never leaks that the row
-    exists. Mirrors the agent and graph checks (access-control P4 Task 4).
+    exists. Mirrors the agent and graph checks.
     """
     from primer.authz import ProfileUnusable
 

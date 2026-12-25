@@ -48,9 +48,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---- Per-request context --------------------------------------------------- The auth gate sets these before the SDK's
-# session manager dispatches into the handlers; the handlers read them back so the audit + provider-call chain knows who
-# the caller is. The defaults are ``None`` so unit tests can call the handlers directly.
+# The auth gate sets these before the SDK's session manager dispatches into the handlers; the handlers read them back so
+# the audit and provider-call chain knows who the caller is. The defaults are ``None`` so unit tests can call the
+# handlers directly.
 current_principal: ContextVar[str | None] = ContextVar(
     "primer_mcp_principal", default=None,
 )

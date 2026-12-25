@@ -1,36 +1,19 @@
-"""Workspace tap — read-only SSE stream of :class:`TapEvent` frames.
+"""Workspace tap: a read-only SSE stream of :class:`TapEvent` frames.
 
-Spec: ``docs/superpowers/specs/2026-06-30-workspace-tap-design.md`` §2.2,
-§2.3, §3, §8. Plan: ``docs/superpowers/plans/2026-06-30-workspace-tap.md``
-Task 2.1.
+``GET /v1/workspaces/{workspace_id}/tap`` opens a Server-Sent Events stream over the tap spine.
 
-``GET /v1/workspaces/{workspace_id}/tap`` opens a Server-Sent Events stream.
-It is the first real surface over the Phase-1 tap spine and validates it
-end-to-end:
+* **Auth** is the cookie auth of the rest of the API; a missing ``request.state.user`` is HTTP 401.
+* **Selector** arrives as an optional ``?selector=`` query parameter carrying a base64url- or raw-JSON-encoded
+  :class:`TapSelector`; a GET stream has no body, so the query keeps it cacheable and reconnect-friendly.
+* **Cursor / reconnect** comes from the ``Last-Event-ID`` header and falls back to ``?cursor=``; the header wins. Both
+  decode via :meth:`TapCursor.decode`.
+* **Live-from-connect:** with no cursor the stream starts from each in-scope session's current ``last_seq``, so history
+  is not replayed; with a cursor it is used as-is for gap-free catch-up.
 
-* **Auth** is the cookie auth of the rest of the API: the auth middleware
-  populates ``request.state.user`` from the signed ``primer_session`` cookie;
-  we reject with HTTP 401 when it is absent (the HTTP analogue of the
-  terminal WebSocket's 4401 close).
-* **Selector** arrives as an optional ``?selector=`` query parameter carrying a
-  base64url- or raw-JSON-encoded :class:`TapSelector`. A GET stream has no
-  body, so a query parameter keeps the surface cacheable, reconnect-friendly,
-  and trivial for any client to build: append ``?selector=``.
-* **Cursor / reconnect** comes from the ``Last-Event-ID`` request header
-  (SSE-native, set automatically by browsers/`httpx-sse` on reconnect) and
-  falls back to ``?cursor=``; the header wins. Both decode via the tolerant
-  :meth:`TapCursor.decode`.
-* **Live-from-connect:** with NO cursor the stream starts from each in-scope
-  session's current ``last_seq`` high-water mark, so history is not replayed.
-  With a cursor it is used as-is for gap-free per-session catch-up.
-
-The stream loop subscribes to ``app.state.workspace_tap_router`` and, on each
-:class:`WorkspaceTick`, incrementally reads the in-scope session's durable log
-via :func:`read_session_since`, advances the multi-session cursor by
-``event.seq``, stamps each frame's ``id:`` with the encoded cursor token, and
-yields ``id: <cursor>\\ndata: <json>\\n\\n``. Idle connections get periodic
-``: keepalive`` comments so proxies do not reap them. The endpoint is strictly
-read-only — controls (interrupt/approve/cancel) stay on their REST endpoints.
+The loop subscribes to ``app.state.workspace_tap_router`` and, on each :class:`WorkspaceTick`, reads the in-scope
+session's durable log via :func:`read_session_since`, advances the multi-session cursor by ``event.seq``, stamps each
+frame's ``id:`` with the cursor token, and yields the frame. Idle connections get periodic ``: keepalive`` comments. The
+endpoint is strictly read-only: controls stay on their REST endpoints.
 """
 
 from __future__ import annotations
@@ -106,13 +89,10 @@ def _decode_selector(raw: str | None) -> TapSelector:
 def _parse_selector(raw: str | None) -> TapSelector:
     """Decode the ``?selector=`` parameter into a :class:`TapSelector`.
 
-    Accepts either raw JSON or a base64url-encoded JSON blob (padding
-    optional) so the value is safe to drop straight into a URL. A missing or
-    empty value yields an empty (pass-through) selector. A present-but-invalid
-    value is a client error → HTTP 400.
+    Accepts either raw JSON or a base64url-encoded JSON blob (padding optional) so the value is safe to drop into a URL.
+    A missing or empty value yields an empty (pass-through) selector; a present-but-invalid value is HTTP 400.
 
-    Precedence: raw JSON is tried first so that a plain-JSON value that
-    happens to also be valid base64url-of-valid-JSON is never mis-routed;
+    Precedence: raw JSON is tried first, so a plain-JSON value that is also valid base64url-of-JSON is never mis-routed;
     base64url is only attempted when the raw text does not parse as JSON.
     """
     if raw is None or not raw.strip():
@@ -222,7 +202,7 @@ _ERROR_RETRY_MS = 3_600_000
 
 
 def _error_frame(type_: str, detail: str) -> str:
-    """A named ``error`` SSE event (no ``id:``: it never moves the cursor), with a long ``retry:`` (round 2, L4)."""
+    """A named ``error`` SSE event (no ``id:``: it never moves the cursor), with a long ``retry:``."""
     data = json.dumps({"type": type_, "detail": detail})
     return f"retry: {_ERROR_RETRY_MS}\nevent: error\ndata: {data}\n\n"
 
@@ -340,18 +320,13 @@ async def _stream_tap(
 ):
     """Async generator yielding SSE frames for a workspace tap.
 
-    ``watch`` re-checks the person's level (final access review F8) before every batch (a tick) and keepalive, and at most once a
-    second between deltas: once it fails, the stream sends the refusal a fresh connect would get as an error frame and ends.
+    ``watch`` re-checks the person's level before every batch (a tick) and keepalive, and at most once a second between
+    deltas; once it fails, the stream sends the refusal a fresh connect would get as an error frame and ends.
 
-    Maintains ``in_scope`` as ``sid -> (session_row, byte_offset)`` — only
-    positive (confirmed-in-scope) entries.  On each tick for a ``sid`` NOT in
-    ``in_scope``, :func:`_resolve_single_in_scope` is called to check whether
-    it has entered scope; if it has, it is added and processed; if not, the tick
-    is skipped WITHOUT caching the negative so a future tick re-evaluates (this
-    correctly handles a session whose ``status`` transitions into scope after the
-    initial snapshot). On each in-scope tick it incrementally reads the session
-    log, advances the cursor by ``event.seq``, stamps each frame's cursor token,
-    and yields the frame.
+    Maintains ``in_scope`` as ``sid -> (session_row, byte_offset)``, only positive entries. On each tick for a ``sid``
+    NOT in ``in_scope``, :func:`_resolve_single_in_scope` checks whether it has entered scope; if so it is added and
+    processed, else the tick is skipped WITHOUT caching the negative, so a future tick re-evaluates. On each in-scope
+    tick it reads the session log, advances the cursor by ``event.seq``, stamps the frame's cursor token, and yields it.
     """
     # sid -> (row, byte_offset); only positive entries — no negative cache.
     in_scope: dict[str, tuple[WorkspaceSession, int]] = {}

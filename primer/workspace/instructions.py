@@ -1,9 +1,8 @@
 """A workspace's ``agents.md``: re-read each turn and appended to the system prompt of every agent that runs there.
 
-``Agent.use_workspace_instructions`` opts an agent out. The text is literal (:func:`jinja_literal`: the prompt is a
-Jinja template), bounded (size and read time), never fatal, and framed by headings it cannot close early. A workspace is
-a trust boundary: whoever can write its files steers every agent there, the shared default workspace included. The
-framing is mitigation only, and the file grants nothing.
+``Agent.use_workspace_instructions`` opts an agent out. The text is literal, bounded, never fatal, and framed by
+headings it cannot close early. A workspace is a trust boundary: whoever can write its files steers every agent there,
+the shared default workspace included. The framing is mitigation only, and the file grants nothing.
 """
 
 from __future__ import annotations

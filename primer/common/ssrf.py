@@ -45,8 +45,9 @@ def blocked_reason(address: str) -> str | None:
 
 
 def _refused(address: str) -> str | None:
-    """Why a connection to ``address`` is refused NOW: :func:`blocked_reason`, except that with the operator's opt-in on only link-local and
-    cloud-metadata addresses are still refused (ruling D19)."""
+    """Why a connection to ``address`` is refused NOW: :func:`blocked_reason`, except that with the operator's opt-in on
+    only link-local and cloud-metadata addresses are still refused.
+    """
     reason = blocked_reason(address)
     if reason is None or reason == "not an IP address":
         return reason

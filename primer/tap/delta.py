@@ -8,14 +8,13 @@ when it arrives.
 
 * **Ephemeral**: never written to ``messages.jsonl``, never read by ``read_session_since``, never advanced by the tap
   cursor. A reconnect re-derives from the durable log, not from deltas.
-* **Best-effort**: a bus publish failure is swallowed; the UI falls back to final-record behaviour. The durable record
-  always completes the part.
+* **Best-effort**: a bus publish failure is swallowed; the UI falls back to final-record behaviour.
 * **Id-keyed**: every frame carries ``part_id``; the client accumulates deltas per part and replaces the part when the
   durable record arrives.
 
 Sync/async split (load-bearing): ``translate_stream_event`` is synchronous, so the buffer splits into a sync half
-(``on_delta`` / ``close``: mutate per-part state) and an async half (``flush`` / ``aclose``: publish). The worker starts
-a periodic flush timer and calls :meth:`aclose` at turn end.
+(``on_delta`` / ``close``) and an async half (``flush`` / ``aclose``). The worker starts a periodic flush timer and
+calls :meth:`aclose` at turn end.
 
 The bus channel is ``session:{sid}:delta``, distinct from the ``session:{sid}:tick`` pointer. PostgresEventBus carries
 it across pods, InMemoryEventBus within a process, one path either way.
@@ -47,9 +46,8 @@ DELTA_EVENT_SUFFIX = ":delta"
 # bytes.
 _MAX_DELTA_BYTES = 7600
 
-# Flush cadence for the periodic batch (spec section 9.2-A2). Aligns with the
-# WorkspaceMessageWriter 100 ms buffer (primer/session/persistence.py) so a
-# delta and its eventual durable record land in the same ~100 ms window.
+# Flush cadence for the periodic batch. Aligns with the WorkspaceMessageWriter 100 ms buffer
+# (primer/session/persistence.py) so a delta and its eventual durable record land in the same ~100 ms window.
 _FLUSH_INTERVAL_S = 0.100
 
 # The three content kinds a part can carry. Used as plain strings so the
@@ -196,8 +194,7 @@ def part_id(node_id: str | None, kind: str, turn_no: int) -> str:
 
     Turn-scoped because the frontend keeps ``store.parts`` alive for the WHOLE SESSION (scrollback needs a finished
     turn's parts to still render): node_id + kind alone repeats across turns on the same node, so turn 2's part landed
-    on turn 1's finalized entry and its deltas were silently dropped. The backend's DeltaBuffer is already per-turn, so
-    it never hit this: the collision was frontend cross-turn key reuse.
+    on turn 1's finalized entry and its deltas were silently dropped.
     """
     return f"{node_id or 'x'}:{kind}:{turn_no}"
 
@@ -208,12 +205,12 @@ def scoped_tool_call_id(node_id: str | None, turn_no: int, seq: int) -> str:
     Same node/kind/turn-scoping as :func:`part_id`, plus a per-node per-turn ``seq`` (1-based, caller-maintained) since
     a single node can make several tool calls in one turn; ``part_id`` alone would collide them onto one part.
 
-    Originally minted only by the log/tap coalescing layer (primer/session/persistence.py, for the durable ``TOOL_CALL``
-    record's ``id`` and its live delta frames). The dispatch seam needs the SAME id at the ``ToolCallTask.id`` scope
-    (the seam qualifies it with the session, the approval-gate ``event_key``, resume matching): raw provider call ids
-    collide across fan-out siblings and multi-round turns. Extracted here as the single source of truth so both layers
-    mint byte-identical ids: they consume the same ordered stream of ``ToolCallStart`` events per node per turn, so an
-    independently-maintained ``seq`` counter incremented in that order lines up between the two callers.
+    Originally minted only by the log/tap coalescing layer (primer/session/persistence.py). The dispatch seam needs the
+    SAME id at the ``ToolCallTask.id`` scope (the seam qualifies it with the session, the approval-gate ``event_key``,
+    resume matching): raw provider call ids collide across fan-out siblings and multi-round turns. Extracted here as the
+    single source of truth so both layers mint byte-identical ids: they consume the same ordered stream of
+    ``ToolCallStart`` events per node per turn, so an independently-maintained ``seq`` counter incremented in that order
+    lines up between the two callers.
     """
     return f"{node_id or 'x'}:{KIND_TOOL}:{turn_no}:{seq}"
 
@@ -261,10 +258,7 @@ class DeltaBuffer:
     :meth:`close` when the durable record for a part is produced. The bus publish happens on the async :meth:`flush`
     (periodic timer) and :meth:`aclose`, so the translator never blocks on I/O.
 
-    :param session_id: the session the frames belong to.
-    :param publish: the EventBus publish (``event_key, payload``); failures are swallowed (a degraded bus must not error
-    the turn).
-    :param now: clock, injectable for tests.
+    ``publish`` failures are swallowed (a degraded bus must not error the turn).
     """
 
     def __init__(

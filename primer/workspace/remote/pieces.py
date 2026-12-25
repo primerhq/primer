@@ -1,12 +1,9 @@
 """Cut runtime messages into pieces for the machine link, and join them back.
 
-A message (str or bytes) is cut into fixed-size pieces for the wire. Each
-piece is one marker byte followed by at most PIECE_BYTES payload bytes. The
-marker's low bit is set on the last piece of a message; its next bit is set
-when the message is text (as opposed to binary). No other bit may be set.
-
-cut() and Joiner carry no socket type, so the same reassembly logic serves
-both the aiohttp client side (PieceSocket, below) and a Starlette server side.
+A message (str or bytes) is cut into fixed-size pieces for the wire. Each piece is one marker byte followed by at most
+PIECE_BYTES payload bytes. The marker's low bit is set on the last piece of a message; its next bit is set when the
+message is text. No other bit may be set. cut() and Joiner carry no socket type, so the same reassembly logic serves
+both the aiohttp client side (PieceSocket) and a Starlette server side.
 """
 
 from __future__ import annotations

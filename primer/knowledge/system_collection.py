@@ -1047,9 +1047,9 @@ async def _converge_providers(storage_provider, *, provider_registry=None, seman
         return False
 
 
-# --- coalescing -------------------------------------------------------------------------- A bulk change fires one
-# event per entity, and each used to rewrite the whole subtree index: O(N^2). The index is a function of the FINAL
-# state, so the rewrite is deferred per (storage, kind) and runs once, ``_INDEX_DEBOUNCE_S`` after the last change.
+# --- coalescing -------------------------------------------------------------------------------------------------------
+# A bulk change fires one event per entity. The index is a function of the FINAL state, so its rewrite is deferred per
+# (storage, kind) and runs once, ``_INDEX_DEBOUNCE_S`` after the last change.
 
 #: Quiet time after the last change of a burst before the index of its kind is rebuilt.
 _INDEX_DEBOUNCE_S = 0.25

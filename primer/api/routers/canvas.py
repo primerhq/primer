@@ -2,8 +2,7 @@
 
 ``canvas_public_router`` (outside ``/v1``, no auth, never in WORKER mode) serves the sandboxed frame shell and
 capability URLs of workspace files: the frame's origin sends no cookie, so a file URL is its own credential, and every
-refusal is the same 404.
-``canvas_router``: reading a session's canvas (its entered input too) is part of the session read and marks no event
+refusal is the same 404. ``canvas_router``: reading a session's canvas is part of the session read and marks no event
 read; writing it or clicking puts input into the session and needs full on its workspace. ``canvas_settings_router`` is
 the admin's.
 """

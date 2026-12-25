@@ -43,7 +43,7 @@ from primer.model.provider import (
 
 
 def _refuse_out_of_range(entity) -> None:
-    """422 for an HNSW setting pgvector refuses (GI-22): saved, it would fail every vector operation of the provider."""
+    """422 for an HNSW setting pgvector refuses: saved, it would fail every vector operation of the provider."""
     sentence = ssp_save_violation(entity)
     if sentence is not None:
         raise HTTPException(status_code=422, detail={"code": "hnsw_out_of_range", "message": sentence})
