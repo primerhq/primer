@@ -67,7 +67,7 @@ async def test_only_an_offset_page_states_a_total(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("plural", ["toolsets", "llm_providers"])
+@pytest.mark.parametrize("plural", ["toolsets", "llm_providers", "collections"])
 async def test_a_crud_list_counts_its_rows(client: httpx.AsyncClient, plural: str) -> None:
     resp = await client.get(f"/v1/{plural}?limit=10&offset=0")
     assert resp.status_code == 200, resp.text

@@ -1,154 +1,55 @@
-"""E2E: CrossEncoderProvider /models endpoint contract pins.
-
-T0154 (CRUD round-trip with invalidate) was pruned — the same walk
-is exercised by test_full_journey_no_llm.py which creates +
-lists + queries /models + deletes a CrossEncoderProvider as part
-of the multi-subsystem operator journey. The remaining tests pin
-behaviours specific to this provider family that the journey doesn't
-assert: row-cached /models echo, invalidate/models asymmetry
-on missing rows, and PUT-replaces-models propagation.
-"""
+"""The reranker provider routes: what ``/models`` answers, before and after a replace, and for an unknown id."""
 
 from __future__ import annotations
 
 import httpx
 import pytest
 
+from tests._support.problem_answers import problem
 from tests._support.smk import smk
 
-
-# ============================================================================
-# T0234 — CrossEncoderProvider /models echoes configured names
-# ============================================================================
+_BGE = "BAAI/bge-reranker-v2-m3"
+_MARCO = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
 
-@pytest.mark.asyncio
-async def test_t0234_cross_encoder_models_endpoint_is_row_cached(
-    client: httpx.AsyncClient, unique_suffix: str,
-) -> None:
-    """Mirror of T0025 (LLM) and T0175 (Embedder) for the
-    CrossEncoder family: GET /v1/cross_encoder_providers/{id}/models
-    must echo the configured model names without touching the network.
-    """
-    entity_id = f"ce-row-{unique_suffix}"
-    body = {
-        "id": entity_id,
-        "provider": "huggingface",
-        "models": [
-            {"name": "BAAI/bge-reranker-v2-m3"},
-            {"name": "cross-encoder/ms-marco-MiniLM-L-6-v2"},
-        ],
-        "config": {"token": None},
-        "limits": {"max_concurrency": 1},
+def _provider(entity_id: str, models: list[str], concurrency: int) -> dict:
+    return {
+        "id": entity_id, "provider": "huggingface", "models": [{"name": name} for name in models],
+        "config": {"token": None}, "limits": {"max_concurrency": concurrency},
     }
-    create = await client.post("/v1/cross_encoder_providers", json=body)
-    assert create.status_code == 201, create.text
-
-    try:
-        resp = await client.get(
-            f"/v1/cross_encoder_providers/{entity_id}/models",
-            timeout=httpx.Timeout(15.0, connect=5.0),
-        )
-        assert resp.status_code == 200, resp.text
-        body_out = resp.json()
-        assert "models" in body_out, body_out
-        assert sorted(body_out["models"]) == sorted([
-            "BAAI/bge-reranker-v2-m3",
-            "cross-encoder/ms-marco-MiniLM-L-6-v2",
-        ]), body_out
-    finally:
-        await client.delete(f"/v1/cross_encoder_providers/{entity_id}")
-
-
-# ============================================================================
-# T0235 — CrossEncoderProvider /invalidate asymmetry with /models
-# ============================================================================
-
-
-@pytest.mark.asyncio
-async def test_t0235_cross_encoder_invalidate_and_models_asymmetry(
-    client: httpx.AsyncClient, unique_suffix: str,
-) -> None:
-    """Mirror of T0187 + T0188 for the CrossEncoder family:
-    /invalidate on a missing row is silent 204 (unconditional cache
-    drop), while /models on the same missing id is 404. Pins the
-    asymmetric contract is consistent across all three provider families.
-    """
-    missing_id = f"missing-ce-{unique_suffix}"
-
-    inv = await client.post(
-        f"/v1/cross_encoder_providers/{missing_id}/invalidate",
-    )
-    assert inv.status_code == 204, (
-        f"invalidate on missing CE row should be 204; got "
-        f"{inv.status_code}: {inv.text}"
-    )
-    assert inv.content == b"", inv.content
-
-    models = await client.get(
-        f"/v1/cross_encoder_providers/{missing_id}/models",
-    )
-    assert models.status_code == 404, models.text
-    envelope = models.json()
-    assert envelope["type"] == "/errors/not-found", envelope
-
-
-# ============================================================================
-# T0263 — PUT /v1/cross_encoder_providers/{id} replaces row; /models updates
-# ============================================================================
 
 
 @smk("SMK-PRV-05")
 @pytest.mark.asyncio
-async def test_t0263_put_cross_encoder_replaces_models_list(
+async def test_models_lists_the_stored_names_and_follows_a_replace(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """Mirror of T0032/T0262 for the cross-encoder family.
-    PUT replaces the row's `models` list; subsequent /models reflects
-    the new list. Closes the shared-CRUD PUT pin across all 3
-    provider families.
-    """
     entity_id = f"ce-put-{unique_suffix}"
-    initial = {
-        "id": entity_id,
-        "provider": "huggingface",
-        "models": [{"name": "BAAI/bge-reranker-v2-m3"}],
-        "config": {"token": None},
-        "limits": {"max_concurrency": 1},
-    }
-    create = await client.post("/v1/cross_encoder_providers", json=initial)
-    assert create.status_code == 201, create.text
-
+    url = f"/v1/cross_encoder_providers/{entity_id}"
+    created = await client.post("/v1/cross_encoder_providers", json=_provider(entity_id, [_BGE], 1))
+    assert created.status_code == 201, created.text
     try:
-        replacement = {
-            "id": entity_id,
-            "provider": "huggingface",
-            "models": [
-                {"name": "BAAI/bge-reranker-v2-m3"},
-                {"name": "cross-encoder/ms-marco-MiniLM-L-6-v2"},
-            ],
-            "config": {"token": None},
-            "limits": {"max_concurrency": 2},
-        }
-        put = await client.put(
-            f"/v1/cross_encoder_providers/{entity_id}", json=replacement,
-        )
-        assert put.status_code == 200, put.text
+        before = await client.get(f"{url}/models")
+        assert before.status_code == 200 and before.json()["models"] == [_BGE], before.text
 
-        # Invalidate then read /models
-        inv = await client.post(
-            f"/v1/cross_encoder_providers/{entity_id}/invalidate",
-        )
-        assert inv.status_code == 204, inv.text
+        replaced = await client.put(url, json=_provider(entity_id, [_BGE, _MARCO], 2))
+        assert replaced.status_code == 200, replaced.text
+        assert (await client.post(f"{url}/invalidate")).status_code == 204
 
-        models = await client.get(
-            f"/v1/cross_encoder_providers/{entity_id}/models",
-        )
-        assert models.status_code == 200, models.text
-        names = sorted(models.json()["models"])
-        assert names == sorted([
-            "BAAI/bge-reranker-v2-m3",
-            "cross-encoder/ms-marco-MiniLM-L-6-v2",
-        ]), models.json()
+        after = await client.get(f"{url}/models")
+        assert after.status_code == 200, after.text
+        assert sorted(after.json()["models"]) == sorted([_BGE, _MARCO])
     finally:
-        await client.delete(f"/v1/cross_encoder_providers/{entity_id}")
+        await client.delete(url)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_provider_can_be_invalidated_but_has_no_models(
+    client: httpx.AsyncClient, unique_suffix: str,
+) -> None:
+    url = f"/v1/cross_encoder_providers/missing-ce-{unique_suffix}"
+
+    dropped = await client.post(f"{url}/invalidate")
+
+    assert (dropped.status_code, dropped.content) == (204, b""), dropped.text
+    problem(await client.get(f"{url}/models"), 404, "/errors/not-found")
