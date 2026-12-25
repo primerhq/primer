@@ -10,7 +10,6 @@ must fail with the ended_detail instead of resting as a silent success).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 
 import pytest
 
@@ -27,6 +26,7 @@ from primer.model.chat import (
     TurnStreamFailure,
 )
 from tests._support.resolved_models import small_window_model as _model
+from tests._support.fake_llms import ReplayLLM as _ScriptedLLM
 
 
 def _agent() -> Agent:
@@ -48,27 +48,6 @@ class _NoToolManager:
 
     async def execute(self, call, *, principal=None):
         raise AssertionError("no tool call expected in these scenarios")
-
-
-class _ScriptedLLM:
-    """Replays one fixed event list per call, advancing through a script."""
-
-    def __init__(self, *rounds: list[StreamEvent]) -> None:
-        self._rounds = list(rounds)
-        self.calls = 0
-
-    def stream(self, *, model, messages, **kwargs):
-        events = self._rounds[self.calls]
-        self.calls += 1
-
-        async def _gen() -> AsyncIterator[StreamEvent]:
-            for ev in events:
-                yield ev
-
-        return _gen()
-
-    async def aclose(self):
-        return None
 
 
 async def _drive(llm, *, messages_out=None) -> list[StreamEvent]:

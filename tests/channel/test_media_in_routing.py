@@ -25,6 +25,7 @@ from primer.session.steer_delivery import SteerDelivery
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
 from tests._support.channel_rows import telegram_channel as _channel
+from tests._support.fake_workspaces import WrittenFilesWorkspace as _FakeWorkspace
 
 
 class _Part:
@@ -33,14 +34,6 @@ class _Part:
         self.filename = filename
         self.data = data
         self.artifact_id = None
-
-
-class _FakeWorkspace:
-    def __init__(self) -> None:
-        self.files: dict[str, bytes] = {}
-
-    async def write_file(self, path: str, content: bytes) -> None:
-        self.files[path] = content
 
 
 class _FakeRegistry:

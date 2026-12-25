@@ -48,6 +48,7 @@ from primer.workspace import (
 )
 from tests._resume_hook_fakes import drain as _drain
 from tests._support.resolved_models import resolved_model as _model
+from tests._support.fake_llms import RecordingScriptedLLM as _FakeLLM
 
 
 pytestmark = pytest.mark.skipif(
@@ -59,30 +60,6 @@ pytestmark = pytest.mark.skipif(
 # ===========================================================================
 # Fakes
 # ===========================================================================
-
-
-class _FakeLLM:
-    """Stub :class:`LLM` returning scripted streams turn-by-turn."""
-
-    def __init__(self, *, scripts: list[list[StreamEvent]]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(self, *, model, messages, **kwargs) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._stream_impl(self._scripts[idx])
-
-    async def _stream_impl(
-        self, events: list[StreamEvent]
-    ) -> AsyncIterator[StreamEvent]:
-        for ev in events:
-            yield ev
 
 
 # ===========================================================================

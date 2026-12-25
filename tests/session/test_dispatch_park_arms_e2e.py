@@ -34,15 +34,7 @@ from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from tests.conftest import _FakeStorageProvider
 from tests._support.clock import utc_now as _now
 from tests._support.fake_bus import FakeEventBus as _FakeEventBus
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = {}
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        key = (session_id, "messages.jsonl")
-        self._data[key] = self._data.get(key, b"") + line
+from tests._support.fake_workspaces import AppendOnlyWorkspaceIO as _FakeWorkspaceIO
 
 
 class _RecordingClaimEngine:

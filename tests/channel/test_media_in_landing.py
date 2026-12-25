@@ -7,6 +7,7 @@ under media/<fire_id>/<filename> and the steer text references the paths.
 from __future__ import annotations
 
 from primer.channel.media_in import compose_steer_text, land_media_in_workspace
+from tests._support.fake_workspaces import WrittenFilesWorkspace as _FakeWorkspace
 
 
 class _Blob:
@@ -22,14 +23,6 @@ class _FakeArtifacts:
     async def get(self, artifact_id: str):
         raw = self._blobs.get(artifact_id)
         return _Blob(raw) if raw is not None else None
-
-
-class _FakeWorkspace:
-    def __init__(self) -> None:
-        self.files: dict[str, bytes] = {}
-
-    async def write_file(self, path: str, content: bytes) -> None:
-        self.files[path] = content
 
 
 class _Part:

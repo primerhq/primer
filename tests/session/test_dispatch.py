@@ -11,7 +11,6 @@ then verifies:
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,6 +42,7 @@ from primer.workspace.runtime.runtime_client import ConnectionLost
 from tests._support.segmented_io import ListsFiles
 from tests._support.clock import utc_now as _now
 from tests._support.leases import make_lease as _make_lease
+from tests._support.fake_workspaces import FakeWorkspaceIO
 
 
 # ---------------------------------------------------------------------------
@@ -53,24 +53,6 @@ from tests._support.leases import make_lease as _make_lease
 # ---------------------------------------------------------------------------
 # FakeWorkspaceIO  (local copy — mirrors tests/session/test_persistence.py)
 # ---------------------------------------------------------------------------
-
-
-class FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = defaultdict(bytes)
-        # Count of append_message_line calls — each non-empty
-        # WorkspaceMessageWriter.flush() produces exactly one, so this is
-        # a proxy for "how many separate I/O writes happened" independent
-        # of how many records ended up batched into each one.
-        self.append_calls: int = 0
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.append_calls += 1
-        self._data[(session_id, "messages.jsonl")] += line
-
-    def read_lines(self, session_id: str, filename: str = "messages.jsonl") -> list[str]:
-        raw = self._data.get((session_id, filename), b"")
-        return [ln for ln in raw.decode().splitlines() if ln.strip()]
 
 
 # ---------------------------------------------------------------------------

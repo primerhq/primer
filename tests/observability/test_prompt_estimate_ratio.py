@@ -34,6 +34,7 @@ from primer.model.chat import (
 )
 from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
+from tests._support.fake_llms import RoundsLLM as _FakeLLM
 
 
 @pytest.fixture(autouse=True)
@@ -42,22 +43,6 @@ def _reset_metrics():
     m.reset_for_test()
     yield
     m.reset_for_test()
-
-
-class _FakeLLM:
-    def __init__(self, rounds):
-        self._rounds = list(rounds)
-        self.sent: list[list[Message]] = []
-
-    def stream(self, *, messages, **_kwargs):
-        self.sent.append(list(messages))
-        events = self._rounds.pop(0)
-
-        async def _gen():
-            for ev in events:
-                yield ev
-
-        return _gen()
 
 
 def _model(provider_id: str | None = "prov-1") -> ResolvedModel:

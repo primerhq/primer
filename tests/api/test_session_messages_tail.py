@@ -12,16 +12,7 @@ from __future__ import annotations
 import json
 
 from primer.api.routers.sessions import _read_workspace_turn_log
-
-
-class _FakeWorkspace:
-    """Minimal workspace stub exposing the async ``read_file`` the reader uses."""
-
-    def __init__(self, raw: bytes) -> None:
-        self._raw = raw
-
-    async def read_file(self, _relative_path: str) -> bytes:
-        return self._raw
+from tests._support.fake_workspaces import BytesWorkspace as _FakeWorkspace
 
 
 def _log(n: int) -> bytes:

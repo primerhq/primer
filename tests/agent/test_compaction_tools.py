@@ -8,7 +8,6 @@ from __future__ import annotations
 from primer.model_profile import ResolvedModel
 from primer.model.model_profile import ModelProfileConfig
 
-from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -18,7 +17,6 @@ from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
     Done,
     ExtendedEvent,
-    Message,
     StreamEvent,
     TextDelta,
     TextPart,
@@ -29,6 +27,7 @@ from primer.model.chat import (
     ToolResultPart,
 )
 from tests._support.off_golden import assistant_message as _a, user_message as _u
+from tests._support.fake_llms import RoundsThenStopLLM as _ScriptedLLM
 
 
 # --- fakes + helpers --------------------------------------------------------
@@ -49,30 +48,6 @@ def _model(context_length: int = 1000) -> ResolvedModel:
 
 # 6 turns; with tail_turns=1 the head is non-empty so tier-2 summarisation runs.
 HISTORY = [m for i in range(1, 7) for m in (_u(f"q{i}"), _a(f"a{i}"))]
-
-
-class _ScriptedLLM:
-    """Yields a distinct scripted event list per ``stream()`` call."""
-
-    def __init__(self, rounds: list[list[StreamEvent]]) -> None:
-        self._rounds = list(rounds)
-        self.calls: list[dict[str, Any]] = []
-
-    def stream(
-        self, *, model: str, messages: list[Message], **kwargs: Any
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"messages": list(messages), **kwargs})
-        script = (
-            self._rounds.pop(0)
-            if self._rounds
-            else [Done(stop_reason="stop", raw_reason="stop")]
-        )
-
-        async def _gen() -> AsyncIterator[StreamEvent]:
-            for ev in script:
-                yield ev
-
-        return _gen()
 
 
 class _FakeToolManager:

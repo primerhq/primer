@@ -25,20 +25,7 @@ from primer.model.chat import (
 from primer.model.model_profile import ModelProfileConfig
 from primer.model_profile import ResolvedModel
 from tests._support.resolved_models import numbered_model as _model
-
-
-class _ScriptedLLM:
-    def __init__(self, rounds):
-        self._rounds = list(rounds)
-
-    def stream(self, **_kwargs):
-        events = self._rounds.pop(0)
-
-        async def _gen():
-            for ev in events:
-                yield ev
-
-        return _gen()
+from tests._support.fake_llms import RoundsLLM as _ScriptedLLM
 
 
 def _aggregated_model() -> ResolvedModel:

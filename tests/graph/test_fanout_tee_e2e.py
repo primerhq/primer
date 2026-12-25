@@ -4,17 +4,8 @@ Each named target runs once with no synthesized index — its NodeOutput lands a
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from typing import Any
-
 import pytest
 
-from primer.model.chat import (
-    Done,
-    Message,
-    StreamEvent,
-    TextDelta,
-)
 from primer.model.graph import (
     FanOutSpec,
     Graph,
@@ -27,32 +18,7 @@ from primer.model.graph import (
 from primer.model.storage import CursorPage
 from tests._support.async_waits import drain as _drain
 from tests._support.graph_builders import build_executor as _build_executor
-
-
-class _ScriptedLLM:
-    def __init__(self, scripts: list[str]) -> None:
-        self._scripts = scripts
-        self._cursor = 0
-        self.calls: list[dict[str, Any]] = []
-
-    async def list_models(self):
-        return ["m"]
-
-    def stream(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        **kwargs: Any,
-    ) -> AsyncIterator[StreamEvent]:
-        self.calls.append({"model": model, "messages": list(messages), **kwargs})
-        idx = min(self._cursor, len(self._scripts) - 1)
-        self._cursor += 1
-        return self._stream_impl(self._scripts[idx])
-
-    async def _stream_impl(self, text: str) -> AsyncIterator[StreamEvent]:
-        yield TextDelta(text=text, index=0)
-        yield Done(stop_reason="stop", raw_reason="stop")
+from tests._support.fake_llms import TextScriptLLM as _ScriptedLLM
 
 
 @pytest.mark.asyncio

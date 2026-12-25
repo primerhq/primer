@@ -22,22 +22,7 @@ from primer.toolset.workspace_ext import (
     WORKSPACE_EXT_TOOLSET_ID,
     build_workspace_ext_toolset,
 )
-
-
-class _SP:
-    async def get_system_state(self):
-        from primer.model.system_state import SystemState
-
-        return SystemState()
-
-    """Minimal storage_provider stub.
-
-    Only ``subscribe_to_trigger`` touches storage and these tests never
-    dispatch it, so a no-op ``get_storage`` suffices.
-    """
-
-    def get_storage(self, model):  # pragma: no cover - never dispatched here
-        return None
+from tests._support.fake_storage import EmptyStorageProvider as _SP
 
 
 def _provider():

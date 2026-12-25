@@ -45,25 +45,12 @@ from primer.model.tool_approval import (
 from primer.model.yield_ import YieldToWorker
 from tests._support.fake_engines import OneObjectStore as _Store
 from tests._support.fake_toolsets import YieldingToolsetProvider as _YieldingToolsetProvider
+from tests._support.fake_llms import EventsLLM as _FakeLLM
 
 
 # ===========================================================================
 # Fakes
 # ===========================================================================
-
-
-class _FakeLLM:
-    """Stub LLM emitting a single scripted tool-calling stream."""
-
-    def __init__(self, *, events: list) -> None:
-        self._events = events
-
-    def stream(self, *, model, messages, **kwargs):  # noqa: ANN001
-        async def _gen() -> AsyncIterator:
-            for ev in self._events:
-                yield ev
-
-        return _gen()
 
 
 #: The calling run's principal ``invoke_agent`` hands ``run_subagent`` (an admin's: the fake tools below are admin-only). A run that names no

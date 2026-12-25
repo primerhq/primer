@@ -31,15 +31,7 @@ from primer.session.persistence import WorkspaceMessageWriter
 
 from tests.conftest import _FakeStorageProvider
 from tests._support.clock import utc_now as _now
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = {}
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        key = (session_id, "messages.jsonl")
-        self._data[key] = self._data.get(key, b"") + line
+from tests._support.fake_workspaces import AppendOnlyWorkspaceIO as _FakeWorkspaceIO
 
 
 class _FakeEventBus:

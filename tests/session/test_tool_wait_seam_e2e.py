@@ -53,21 +53,7 @@ from tests.conftest import _FakeStorageProvider
 from tests._support.async_waits import async_return as _async_return
 from tests._support.clock import utc_now as _now
 from tests._support.fake_bus import FakeEventBus as _FakeEventBus
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self._data: dict[tuple[str, str], bytes] = {}
-        self.append_calls = 0
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.append_calls += 1
-        key = (session_id, "messages.jsonl")
-        self._data[key] = self._data.get(key, b"") + line
-
-    def read_lines(self, session_id: str) -> list[str]:
-        raw = self._data.get((session_id, "messages.jsonl"), b"")
-        return [ln for ln in raw.decode().splitlines() if ln.strip()]
+from tests._support.fake_workspaces import FakeWorkspaceIO as _FakeWorkspaceIO
 
 
 class _RecordingClaimEngine:

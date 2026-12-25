@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tests.session.test_dispatch import FakeWorkspaceIO
+    from tests._support.fake_workspaces import FakeWorkspaceIO
 
 
 def record_line(seq, kind, **payload):

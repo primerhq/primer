@@ -3,22 +3,13 @@
 from __future__ import annotations
 
 from primer.toolset._python_tools import build_python_toolset_tools
+from tests._support.fake_storage import EmptyStorageProvider as _SP
 
 PY_TOOLS = {
     "create_python_toolset",
     "update_python_toolset_source",
     "list_python_tools",
 }
-
-
-class _SP:
-    async def get_system_state(self):
-        from primer.model.system_state import SystemState
-
-        return SystemState()
-
-    def get_storage(self, model):  # pragma: no cover - never dispatched here
-        return None
 
 
 def test_factory_returns_the_three_tools_scoped_to_the_requested_toolset() -> None:

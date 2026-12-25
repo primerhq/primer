@@ -13,6 +13,7 @@ from primer.model.agent import Agent
 from primer.model.chat import Done, Message, TextDelta, TextPart, Usage
 from primer.agent.tool_manager import ToolExecutionManager
 from tests._support.resolved_models import numbered_model as _model
+from tests._support.fake_llms import RoundsLLM as _FakeLLM
 
 
 @pytest.fixture(autouse=True)
@@ -21,20 +22,6 @@ def _reset_metrics():
     m.reset_for_test()
     yield
     m.reset_for_test()
-
-
-class _FakeLLM:
-    def __init__(self, rounds):
-        self._rounds = list(rounds)
-
-    def stream(self, **_kwargs):
-        events = self._rounds.pop(0)
-
-        async def _gen():
-            for ev in events:
-                yield ev
-
-        return _gen()
 
 
 def _agent() -> Agent:

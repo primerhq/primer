@@ -29,14 +29,7 @@ from primer.worker import graph_resume_coordinator
 from tests._support.async_waits import async_return as _async_return
 from tests._support.fake_bus import FakeEventBus as _FakeEventBus
 from tests._support.fake_workspaces import RacingWorkspace as _RacingWorkspace
-
-
-class _FakeWorkspaceIO:
-    def __init__(self) -> None:
-        self.lines: list[tuple[str, bytes]] = []
-
-    async def append_message_line(self, session_id: str, line: bytes) -> None:
-        self.lines.append((session_id, line))
+from tests._support.fake_workspaces import SessionLineIO as _FakeWorkspaceIO
 
 
 class _FakeSessionStorage:

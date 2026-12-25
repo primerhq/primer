@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.session.test_dispatch import FakeWorkspaceIO
+from tests._support.fake_workspaces import FakeWorkspaceIO
 
 
 class Slot:
