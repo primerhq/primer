@@ -1,8 +1,8 @@
 """SMK-DST-06 — a parked workspace session resumes cluster-wide.
 
 This is the DISTRIBUTED counterpart of the hermetic ask_user park ->
-respond -> resume cycle (T0862,
-``tests/e2e/test_ask_user_resume_cycle_journey.py``). Where the hermetic
+respond -> resume cycle
+(``tests/e2e/test_park_answers.py``). Where the hermetic
 test runs everything in one process against the in-memory bus, this test
 runs the genuine multi-process path:
 
