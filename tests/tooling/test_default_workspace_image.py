@@ -60,7 +60,9 @@ def test_the_release_workflow_runs_the_version_the_pattern_was_read_from() -> No
 
 
 def test_every_entry_is_checked_here() -> None:
-    assert sorted(PYPROJECT["tool"]["semantic_release"]["version_variables"]) == sorted(EXPECTED)
+    release = PYPROJECT["tool"]["semantic_release"]
+    assert sorted(release["version_variables"]) == sorted(EXPECTED)
+    assert release["version_toml"] == ["pyproject.toml:project.version", "runtime/pyproject.toml:project.version"]
 
 
 @pytest.mark.parametrize("entry", sorted(EXPECTED))
