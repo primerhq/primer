@@ -34,11 +34,12 @@ def _beat(worker: dict) -> datetime:
 
 
 def _counters(metrics: dict, prefix: str = "") -> dict[str, int]:
+    """The ``_total`` values by path; the others (slots in use, sessions by status) are gauges and may go down."""
     found: dict[str, int] = {}
     for key, value in metrics.items():
         if isinstance(value, dict):
             found.update(_counters(value, f"{prefix}{key}."))
-        elif isinstance(value, int):
+        elif isinstance(value, int) and "_total" in f"{prefix}{key}":
             found[f"{prefix}{key}"] = value
     return found
 
@@ -73,6 +74,7 @@ async def test_health_keeps_its_shape_and_counters_over_100_reads(client: httpx.
             for key, value in _counters(body[part]["metrics"], f"{part}.").items():
                 assert value >= seen.get(key, value), (key, seen[key], value)
                 seen[key] = value
+    assert seen
 
 
 @pytest.mark.asyncio
