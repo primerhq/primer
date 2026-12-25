@@ -18,6 +18,12 @@ from primer.workspace.session_factory import SessionInterruptDeps, interrupt_ses
 from tests.claim.test_job_gate_answers import NOW, _Engine, _Round, parked  # noqa: F401  (the fixture is used by name)
 
 
+@pytest.fixture
+def own_gate() -> bool:
+    """The shared ``parked`` fixture's park is a round here: a Stop of a graph park with its own gate is refused."""
+    return False
+
+
 class _Leases:
     """Records the session claims it is asked to arm."""
 
@@ -72,9 +78,10 @@ async def test_a_pause_keeps_the_turn_number_of_a_round(parked: _Round) -> None:
     assert (await parked.row()).turn_no == 0
 
 
+@pytest.mark.parametrize("own_gate", [False, True], ids=["round park", "graph park with its own gate"])
 @pytest.mark.parametrize("paused", [False, True], ids=["released", "paused"])
-async def test_the_release_that_takes_a_rounds_park_takes_its_phase(parked: _Round, paused: bool) -> None:  # noqa: F811
-    await _set(parked, agent_phase="executing")  # written by a job after the Stop cleared it
+async def test_the_release_that_takes_a_park_with_jobs_takes_its_phase(parked: _Round, paused: bool) -> None:  # noqa: F811
+    await _set(parked, agent_phase="executing")  # as a job leaves it, after a Stop cleared it
 
     await SessionClaimAdapter(session_storage=parked.sessions).on_release(
         None, parked.session_id, outcome=ReleaseOutcome(success=True, drop_lease=True, preserve_park=paused),
