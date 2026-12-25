@@ -16,6 +16,7 @@ import pytest
 from httpx import ASGITransport
 
 from primer.api.routers.auth import LOGIN_ADDRESS_FREE_ATTEMPTS
+from primer.auth.throttle import LoginThrottle
 from tests.api.conftest import raw_client as client, app, fake_provider_registry  # noqa: F401
 
 pytestmark = pytest.mark.asyncio
@@ -125,6 +126,8 @@ async def test_another_address_is_not_affected_by_a_spraying_one(client, app):
 async def test_a_username_refusal_does_not_double_count_against_the_address(client, app):
     """Hammering ONE locked username must not also burn the address budget (the refused attempt was never examined)."""
     await _register(client)
+    # A clock that stands still: alice's 2 second lock must not run out between two requests on a slow machine.
+    app.state.login_throttle = LoginThrottle(clock=lambda: 100.0)
     async with _from(app, "198.51.100.25") as c:
         for _ in range(FREE):
             await _login(c, "alice")
