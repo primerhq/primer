@@ -21,7 +21,7 @@ from primer.session.responder_attribution import (
     project_reservation,
     responder_source,
 )
-from primer.session.yields import durably_wake_session
+from primer.session.yields import durably_wake_session, wake_with_answer
 from tests.conftest import _FakeStorageProvider
 
 NOW = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
@@ -212,6 +212,42 @@ async def test_moved_park_refuses_without_ledger_mutation():
     assert after.parked_status == "parked"
     assert (after.responder_seq, after.responder_reservation_version) == (0, 1)
     assert after.responder_reservations == {}
+
+
+@pytest.mark.parametrize(
+    ("change", "lands"),
+    [
+        ({}, True),
+        ({"turn_status": "running", "last_seq": 4}, True),
+        ({"cancel_requested": True}, False),
+        ({"parked_state": _park(gate_id="2" * 32).parked_state}, False),
+        ({"parked_status": "resumable"}, False),
+    ],
+    ids=["the-gate-is-still-open", "the-turn-moved-too", "cancelled", "another-gate", "decided"],
+)
+async def test_an_answer_follows_its_open_gate_onto_the_next_park(change, lands):
+    """A graph parks again when another of its nodes goes on, and keeps this gate open: nobody has decided it."""
+    row = _park()
+    storage = await _store(row)
+    moved = NOW + timedelta(minutes=1)
+    assert await storage.patch_if(
+        "s", {"parked_at": moved.isoformat().replace("+00:00", "Z"), **change},
+        where={"parked_at": [NOW.isoformat().replace("+00:00", "Z")]},
+    ) is not None
+    before = await storage.get("s")
+    payload = with_wake_gate({"response": "yes"}, "1" * 32)
+
+    assert await wake_with_answer(
+        row, event_key=row.parked_event_key, payload=payload, session_storage=storage, engine=None,
+        domain="ask_user", person=CREATOR,
+    ) is lands
+
+    after = await storage.get("s")
+    if not lands:
+        assert after == before
+        return
+    assert (after.parked_status, after.parked_at, after.responder_seq) == ("resumable", moved, 1)
+    assert after.parked_state["resume_event_payload"] == payload
 
 
 async def test_durable_generation_race_is_not_retried_as_a_gate_leaf_race():

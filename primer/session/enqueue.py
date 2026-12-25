@@ -452,7 +452,7 @@ async def wake_session(
                     from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
                     queued = queued_message_id is None and not reopened and await has_queued_messages(deps.storage_provider, session_id)
-                    # The owner's person message to a session parked on ask_user IS the answer (spec 5.6): it resolves
+                    # The owner's person message to a session parked on ask_user IS the answer: it resolves
                     # the park with the person's text instead of queueing behind the question. A peer's message, a
                     # trigger's message, an approval park and a graph session all keep queueing (the guard below is
                     # False for each). When a concurrent answer won the park, the guard's resolution returns False and
@@ -870,7 +870,7 @@ def _pending_question(row: WorkspaceSession) -> tuple[str, dict[str, Any]] | Non
 def _owner_message_answers_ask_user(
     row: WorkspaceSession, *, by: PrincipalRef | None, peer: PeerAttribution | None, sent_by_a_person: bool,
 ) -> bool:
-    """Whether this wake's message is the owner's person answering the ask_user the row is parked on (spec 5.6).
+    """Whether this wake's message is the owner's person answering the ask_user the row is parked on.
 
     True only when a question is pending for the message (:func:`_pending_question`), the session is not a graph session
     (a graph node keeps its park, so a person's message to one still queues - Review Focus 4), the message is a person's
@@ -898,8 +898,7 @@ async def _answer_pending_ask_user(
     """
     from primer.events.wake import emit_session_wake
     from primer.model.yield_ import ASK_USER_PERSON_SAID_KEY, gate_id_of, with_wake_gate
-    from primer.session.responder_attribution import classic_gate_responder_decision
-    from primer.session.yields import durably_wake_session
+    from primer.session.yields import wake_with_answer
 
     question = _pending_question(row)
     if question is None or not question[0]:
@@ -909,16 +908,9 @@ async def _answer_pending_ask_user(
     payload = with_wake_gate({ASK_USER_PERSON_SAID_KEY: instruction}, gate_id_of(metadata))
     # Record the answer the way the respond route does: the person's responder decision
     # (domain "ask_user"), so the message answer is indistinguishable from a console answer.
-    responder_decision = None
-    decision_person = person_ref(by)
-    if decision_person is not None:
-        responder_decision = classic_gate_responder_decision(
-            row, domain="ask_user", event_key=event_key,
-            gate_id=gate_id_of(metadata), payload=payload, person=decision_person,
-        )
-    did = await durably_wake_session(
+    did = await wake_with_answer(
         row, event_key=event_key, payload=payload, session_storage=sessions,
-        engine=deps.claim_engine, by=None, responder_decision=responder_decision,
+        engine=deps.claim_engine, domain="ask_user", person=person_ref(by),
     )
     if not did:
         return False
