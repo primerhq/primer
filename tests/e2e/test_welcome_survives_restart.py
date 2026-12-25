@@ -1,8 +1,4 @@
-"""Real users retain role welcome state across the CI bringup server restart.
-
-The live lane owns execution. This uses the existing restart helper and never
-starts or restarts dogfood; collection alone performs no network/process work.
-"""
+"""Each user's welcome state survives a server restart and follows a role change."""
 
 import httpx
 

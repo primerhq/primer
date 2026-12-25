@@ -1,14 +1,7 @@
-"""The real primer agent plans, creates a workspace and launches its sessions.
+"""The primer agent plans a request, creates a workspace, launches its sessions and reports their state.
 
-Only model answers are scripted. Wiki reads, meta-dispatch, the live gate
-resolver, workspace materialization, claiming, ask_user park/resume and
-bookkeeper reads use the running server. The fixture provisions existing
-worker agents; it never disables approval policies or injects session state.
-CI owns execution, serially with the rest of the live-server suite.
-
-Primer-only roster: the planner specialist was retired by the removal,
-so the moderator plans inline (its own turn delivers the plan as its
-final answer) and a second steer builds what the plan named.
+Only model answers are scripted. The agent plans inline (its turn's final answer is the plan), then a second
+steer builds what the plan named. Gates and session state are read from the running server, never set up.
 """
 
 from __future__ import annotations
@@ -69,11 +62,11 @@ async def _wait_text(client: httpx.AsyncClient, sid: str, marker: str) -> None:
 @pytest.mark.asyncio
 async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.AsyncClient, mock_llm, unique_suffix: str):
     registry, mock_url = mock_llm
-    target = f"w6-request-{unique_suffix}"
-    provider = f"w6-llm-{unique_suffix}"
-    models = {role: f"w6-{role}-{unique_suffix}" for role in ("primer", "parked", "running")}
+    target = f"mod-request-{unique_suffix}"
+    provider = f"mod-llm-{unique_suffix}"
+    models = {role: f"mod-{role}-{unique_suffix}" for role in ("primer", "parked", "running")}
     profiles = {role: profile_id_for(provider, model) for role, model in models.items()}
-    parked_agent, running_agent = f"w6-parked-{unique_suffix}", f"w6-running-{unique_suffix}"
+    parked_agent, running_agent = f"mod-parked-{unique_suffix}", f"mod-running-{unique_suffix}"
     moderate = f"MODERATE-{unique_suffix}"
     build = f"BUILD-{unique_suffix}"
     survey = f"BOOKKEEP-{unique_suffix}"
@@ -88,43 +81,43 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         )
 
     registry.register(models["primer"], [
-        AfterTool("w6_running_read", emit_text=surveyed),
-        step("w6_parked_read", "w6_running_read", "workspaces", "find_sessions", {"state": "running", "limit": 20}),
-        step("w6_workspaces", "w6_parked_read", "workspaces", "find_sessions", {"state": "parked", "limit": 20}),
+        AfterTool("mod_running_read", emit_text=surveyed),
+        step("mod_parked_read", "mod_running_read", "workspaces", "find_sessions", {"state": "running", "limit": 20}),
+        step("mod_workspaces", "mod_parked_read", "workspaces", "find_sessions", {"state": "parked", "limit": 20}),
         # The runbook's own limit (20): the primer agent's read stays inside the
         # 50 KiB tool-result envelope even in a busy environment, and the
         # just-created target workspace is newest-first within that window.
-        step("w6_status_wiki", "w6_workspaces", "workspaces", "list_workspaces", {"limit": 20, "order_by": ["created_at:desc"]}),
+        step("mod_status_wiki", "mod_workspaces", "workspaces", "list_workspaces", {"limit": 20, "order_by": ["created_at:desc"]}),
         Rule(when_last_user_contains=survey, emit_tool="system__wiki_read",
-             emit_args={"path": "runbooks/workspace-status"}, emit_tool_call_id="w6_status_wiki"),
+             emit_args={"path": "runbooks/workspace-status"}, emit_tool_call_id="mod_status_wiki"),
         # Build steer (the plan was delivered on the moderate steer, inline):
         # execute what the plan named, starting from the create_workspace
         # describe (the meta-dispatch the plan's step 1 needs to see).
-        AfterTool("w6_launched", emit_text=moderated),
-        step("w6_running_session", "w6_launched", "workspaces", "list_workspace_sessions", {"workspace_id": target, "limit": 20}),
-        step("w6_parked_session", "w6_running_session", "workspaces", "create_workspace_session", {
+        AfterTool("mod_launched", emit_text=moderated),
+        step("mod_running_session", "mod_launched", "workspaces", "list_workspace_sessions", {"workspace_id": target, "limit": 20}),
+        step("mod_parked_session", "mod_running_session", "workspaces", "create_workspace_session", {
             "workspace_id": target, "binding": {"kind": "agent", "agent_id": running_agent},
             "initial_instructions": "Work until cancelled", "autonomous": True, "auto_start": True,
         }),
-        step("w6_workspace", "w6_parked_session", "workspaces", "create_workspace_session", {
+        step("mod_workspace", "mod_parked_session", "workspaces", "create_workspace_session", {
             "workspace_id": target, "binding": {"kind": "agent", "agent_id": parked_agent},
             "initial_instructions": "Ask for the user's decision", "autonomous": True, "auto_start": True,
         }),
-        step("w6_templates", "w6_workspace", "workspaces", "create_workspace", {"id": target, "template_id": "local-default"}),
-        step("w6_gate", "w6_templates", "workspaces", "list_workspace_templates", {"limit": 200}),
+        step("mod_templates", "mod_workspace", "workspaces", "create_workspace", {"id": target, "template_id": "local-default"}),
+        step("mod_gate", "mod_templates", "workspaces", "list_workspace_templates", {"limit": 200}),
         Rule(when_last_user_contains=build, emit_tool="system__call_tool",
              emit_args={"tool": "system__describe_tool",
                         "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace"}},
-             emit_tool_call_id="w6_gate"),
+             emit_tool_call_id="mod_gate"),
         # Moderate steer: the moderator plans INLINE (no planner agent). It
         # reads its runbook, then delivers the plan as its own final answer.
-        AfterTool("w6_moderator_wiki", emit_text=plan),
+        AfterTool("mod_moderator_wiki", emit_text=plan),
         Rule(when_last_user_contains=moderate, emit_tool="system__wiki_read",
-             emit_args={"path": "runbooks/moderate-a-request"}, emit_tool_call_id="w6_moderator_wiki"),
+             emit_args={"path": "runbooks/moderate-a-request"}, emit_tool_call_id="mod_moderator_wiki"),
     ])
     registry.register(models["parked"], [
         Rule(when_tool_result=True, emit_text=resumed),
-        Rule(emit_tool="system__ask_user", emit_args={"prompt": f"Approve the next step? {unique_suffix}"}, emit_tool_call_id="w6_question"),
+        Rule(emit_tool="system__ask_user", emit_args={"prompt": f"Approve the next step? {unique_suffix}"}, emit_tool_call_id="mod_question"),
     ])
     registry.register(models["running"], [Rule(emit_text="working " * 160, text_chunk_words=1, chunk_delay_s=0.5)])
 
@@ -141,7 +134,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         # can sit there; only a steer's first call keeps the steer match.
         # The worker roles are API-created agents without soft compaction.
         response = await client.post("/v1/model_profiles", json={
-            "id": profiles[role], "description": "W6 scripted profile", "provider_id": provider,
+            "id": profiles[role], "description": "Moderator journey profile", "provider_id": provider,
             "model_name": model, "context_length": 64000 if role == "primer" else 32000,
         })
         assert response.status_code in (200, 201), response.text
@@ -160,7 +153,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
             assert response.status_code == 200, response.text
             originals[agent_id] = response.json()
         primer_prompt = "\n".join(originals["primer"]["system_prompt"])
-        # the manager part (the W6 moderator/bookkeeper behavior) is the
+        # the manager part (moderating and bookkeeping) is the
         # guarded prime-workspace section; the journey exercises it from the
         # prime workspace, so the guard and its text are present in the raw
         # prompt (spec 5's primer prompt names the behavior, not the runbooks)
@@ -186,13 +179,14 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         await _wait_text(client, primer_sid, plan)
         response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": build})
         assert response.status_code in (200, 201, 202), response.text
-        observed = await _wait_result(registry, models["primer"], "w6_gate")
+        observed = await _wait_result(registry, models["primer"], "mod_gate")
         assert observed["scoped_id"] == "workspaces__create_workspace"
         assert observed["approval"] == {"gated": False}, observed  # observed live state, not a presumed approval park
         await _wait_text(client, primer_sid, moderated)
         results = _results(registry, models["primer"])
-        assert results["w6_workspace"]["id"] == target
-        assert {item["binding"]["agent_id"] for item in results["w6_launched"]["items"]} == {parked_agent, running_agent}
+        assert results["mod_workspace"]["id"] == target
+        launched = {item["binding"]["agent_id"] for item in results["mod_launched"]["items"]}
+        assert launched == {parked_agent, running_agent}
 
         # Reread persisted rows independently of the primer agent's context.
         deadline = asyncio.get_running_loop().time() + 60
@@ -210,8 +204,8 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         assert response.status_code in (200, 201, 202), response.text
         await _wait_text(client, primer_sid, surveyed)
         results = _results(registry, models["primer"])
-        assert target in {item["id"] for item in results["w6_workspaces"]["items"]}
-        for role, call_id in ((parked_agent, "w6_parked_read"), (running_agent, "w6_running_read")):
+        assert target in {item["id"] for item in results["mod_workspaces"]["items"]}
+        for role, call_id in ((parked_agent, "mod_parked_read"), (running_agent, "mod_running_read")):
             found = next(item for item in results[call_id]["items"] if item["id"] == worker_rows[role]["id"])
             assert found["workspace_id"] == target
             assert found["session_state"] == worker_rows[role]["session_state"]

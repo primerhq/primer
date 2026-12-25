@@ -42,7 +42,7 @@ async def test_user_ingests_and_searches_a_collection_with_approvals_and_access(
     collection, embedder, ssp = (f"runbook-{kind}-{unique_suffix}" for kind in ("knowledge", "embedder", "vectors"))
     text = f"# Cedar on-call\nCedar escalation uses the blue pager {unique_suffix}.\n"
     enable = {"collection_id": collection, "body": {
-        "embedder": {"provider_id": embedder, "model": "w7-embedding"}, "vector_store_provider_id": ssp,
+        "embedder": {"provider_id": embedder, "model": "runbook-embedding"}, "vector_store_provider_id": ssp,
     }}
     upload = {"collection_id": collection, "parent": "", "conflict": "fail", "body": {"file": zip_body(text)}}
     disable = {"collection_id": collection}
