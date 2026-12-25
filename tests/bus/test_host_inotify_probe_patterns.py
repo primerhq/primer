@@ -1,4 +1,4 @@
-"""Review 2026-11-23 6.7: the host probe matches directories, globs and the whole workspace the way ``watch_files`` documents them."""
+"""The host probe matches directories, globs and the whole workspace the way ``watch_files`` documents them."""
 
 from __future__ import annotations
 

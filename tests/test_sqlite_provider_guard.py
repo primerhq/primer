@@ -1,4 +1,5 @@
-"""The root guard that fails a test which leaves a ``SqliteStorageProvider`` open (ticket 01a11a8b); see ``tests/_support/sqlite_guard.py``."""
+"""The root guard that fails a test which leaves a ``SqliteStorageProvider``
+open; see ``tests/_support/sqlite_guard.py``."""
 
 from __future__ import annotations
 

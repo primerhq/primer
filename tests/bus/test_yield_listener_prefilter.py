@@ -205,7 +205,7 @@ async def test_mailbox_overflow_logs_the_drop_count_and_reads_no_rows(world, cap
 async def test_the_listener_reads_the_subscription_drop_counter(world, caplog) -> None:
     """The listener reads the subscription's public ``dropped`` counter, not a
     private mailbox attribute: a subscription exposing only the public counter
-    still reports its count (review 2026-11-23, I1)."""
+    still reports its count."""
     storage, engine = world
     bus = InMemoryEventBus()
     await bus.initialize()
@@ -228,7 +228,7 @@ async def test_suppressed_overflow_is_logged_at_the_window_end(world, monkeypatc
     """Drops that land INSIDE the log interval used to be logged only when the
     NEXT loss arrived; a consumer that stays stalled never reads again, so its
     drops went unlogged. They are logged at the interval's end instead
-    (review 2026-11-23, I1)."""
+    instead of when the next loss arrives."""
     monkeypatch.setattr("primer.bus.listener._LOSS_LOG_INTERVAL_SECONDS", 0.3)
     storage, _ = world
     await storage.create(_parked("s1", "ask_user:s1:tc1"))

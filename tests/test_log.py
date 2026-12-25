@@ -354,7 +354,7 @@ class TestUrlSecretRedaction:
         assert "401 Unauthorized" in out
         assert _GEMINI_KEY not in out
 
-    # The password a Base URL carries (ticket 01a11c0d): httpx prints the
+    # The password a Base URL carries: httpx prints the
     # whole URL, userinfo included, in an error ("Server error '500 ...' for
     # url 'http://user:pw@host/v1/models'") and in its INFO request line.
     @pytest.mark.parametrize("userinfo", [

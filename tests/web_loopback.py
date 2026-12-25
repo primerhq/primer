@@ -1,4 +1,5 @@
-"""Loopback servers for the hermetic tests of the keyed web adapters (ticket 01a12010): nothing leaves 127.0.0.1, no real host is involved.
+"""Loopback servers for the hermetic tests of the keyed web adapters: nothing
+leaves 127.0.0.1, no real host is involved.
 
 ``closing_server`` accepts a connection and closes it (httpcore connects before h11 checks a header, and an adapter that refuses to send a key makes no
 connection at all: ``connections`` counts them). ``status_server`` answers every request with one canned status and body.

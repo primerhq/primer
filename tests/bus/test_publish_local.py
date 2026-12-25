@@ -1,4 +1,4 @@
-"""``publish_local``: deliver to this process's subscribers without a NOTIFY (perf plan Task 7, finding M7).
+"""``publish_local``: deliver to this process's subscribers without a NOTIFY.
 
 A token delta rides the bus only so the tap/SSE reader can show it live. When the publisher and every reader are the same process, a NOTIFY is
 pure cost (Postgres serialises NOTIFYs cluster-wide and sends each payload to every listening backend). ``publish_local`` hands the event to

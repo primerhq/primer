@@ -151,7 +151,7 @@ async def test_host_inotify_probe_returns_relative_path(tmp_path) -> None:
     assert change.path == "relative.txt"
 
 
-# review 2026-11-23, I2, M-5: the root watch sees the runtime's own state
+# The root watch sees the runtime's own state
 # tree (.state) git churn, which the container runtime's file events and the
 # REST-write wakes never fire on - a "." watch must not either. A spec that
 # names the state tree (or a path under it) opts in.

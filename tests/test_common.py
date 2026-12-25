@@ -77,7 +77,7 @@ def test_round_trip_through_storage_helper() -> None:
 
 
 # ===========================================================================
-# preserve_masked_secrets (01a05198: mask-sentinel preservation)
+# preserve_masked_secrets (mask-sentinel preservation)
 # ===========================================================================
 
 

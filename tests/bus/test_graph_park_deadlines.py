@@ -1,14 +1,11 @@
-"""A graph park's keys end on their own deadlines (GR-4, Task 103).
+"""A graph park's keys end on their own deadlines.
 
-A graph superstep can park on several waits at once (approval gates, ask_user, a ``sleep``). Each pending entry of the checkpoint carries its
-own absolute ``deadline``; ``TimerScheduler`` fires a ``timer:`` key at its deadline and ``TimeoutSweeper`` times out any other key at its
-deadline, whichever key of the park is primary, and a fire on a non-primary ``timer:`` key is delivered by the membership fallback.
+A graph superstep can park on several waits at once (approval gates, ask_user, a ``sleep``). Each pending entry of the
+checkpoint carries its own absolute ``deadline``; ``TimerScheduler`` fires a ``timer:`` key at its deadline and
+``TimeoutSweeper`` times out any other key at its deadline.
 
-Characterization (passes before Task 103 and after it): agent parks are swept on the row's ``parked_until`` as before; a graph park written
-before entries carried a deadline times out its primary key only, at ``parked_until``; the ask_user and tool_approval membership fallback
-answers as before.
-
-The review's probe ``g1_graph_timer_park.py`` (its sweep and flip half) is inverted here.
+Characterization: agent parks are swept on the row's ``parked_until`` as before; a graph park written before entries
+carried a deadline times out its primary key only, at ``parked_until``.
 """
 
 from __future__ import annotations

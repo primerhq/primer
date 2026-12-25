@@ -1,4 +1,4 @@
-"""Bus fan-out: who receives what, how many connections it takes, and how much a slow subscriber may hold (perf plan Task 6, finding H3).
+"""Bus fan-out: who receives what, how many connections it takes, and how much a slow subscriber may hold.
 
 Characterization (both buses, pass on the unchanged code): a published event reaches every subscriber that should see it exactly once and nobody
 else, in publish order; a subscription opened after a publish sees nothing of it; a closed subscription frees its registry entry.

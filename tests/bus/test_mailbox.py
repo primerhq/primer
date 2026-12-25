@@ -1,4 +1,4 @@
-"""The bounded mailbox behind a bus subscription: its close and its loss signal (perf plan Task 6, review fixes)."""
+"""The bounded mailbox behind a bus subscription: its close and its loss signal."""
 from __future__ import annotations
 
 import asyncio

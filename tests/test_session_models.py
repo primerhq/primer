@@ -339,7 +339,7 @@ class TestSessionEntity:
 
 
 class TestSessionMessageKind:
-    """Verify SessionMessageKind enum variants (Task 3)."""
+    """SessionMessageKind enum variants."""
 
     def test_steer_kind_value(self):
         from primer.model.workspace_session import SessionMessageKind
@@ -353,7 +353,7 @@ class TestSessionMessageKind:
             "user_input",
             # A message delivered inside the running turn (mid-turn
             # steering): neither a USER_INPUT nor a terminal, so the turn
-            # pairing is unchanged (spec 5.4).
+            # pairing is unchanged.
             "steer",
             "assistant_token",
             # Model reasoning text (S1 v2 transcript parity with chats).
@@ -380,9 +380,9 @@ class TestSessionMessageKind:
             "compaction_note",
             # An operator's pause touched by an incoming wake: cleared by a
             # human message, or held while an automated one was queued or
-            # dropped (01a08c08).
+            # dropped.
             "pause_superseded",
-            # The agent canvas (pivot P5, design 8.5): an applied batch and a
+            # The agent canvas: an applied batch and a
             # user interaction are appended to the session record log. Display
             # only, never history. The pin follows the design, which adds two.
             "canvas_op",
@@ -392,11 +392,10 @@ class TestSessionMessageKind:
             "done",
             "cancelled",
             "error",
-            # Graph-runtime node enter/exit transition (spec §2.6 /
-            # plan Task 3.1). Shared 1:1 with TapEventClass.GRAPH_TRANSITION.
+            # Graph-runtime node enter/exit transition.
+            # Shared 1:1 with TapEventClass.GRAPH_TRANSITION.
             "graph_transition",
-            # Reset-same-session ENDED->CREATED marker (studio-agents-interact
-            # §5.2 / plan Task 6).
+            # Reset-same-session ENDED->CREATED marker.
             "invocation_divider",
             # Compaction summary marker: keeps messages.jsonl append-only so the
             # event log survives, while the compacted view is reconstructed at
@@ -413,7 +412,7 @@ class TestSessionMessageKind:
 
 
 class TestSessionMessageRecord:
-    """Verify SessionMessageRecord round-trip serialisation (Task 3)."""
+    """SessionMessageRecord round-trip serialisation."""
 
     def test_session_message_record_round_trip(self):
         from primer.model.workspace_session import SessionMessageKind, SessionMessageRecord
@@ -430,7 +429,7 @@ class TestSessionMessageRecord:
 
 
 class TestWorkspaceSessionStreamingFields:
-    """Verify streaming lifecycle fields default correctly (Task 2)."""
+    """Streaming lifecycle fields default correctly."""
 
     def test_workspace_session_streaming_fields_default(self):
         sess = WorkspaceSession(
@@ -447,8 +446,7 @@ class TestWorkspaceSessionStreamingFields:
 
 
 class TestSessionState:
-    """session_state (01a04d91-a7a0, PHASE 1 of the execution-lifecycle
-    revamp): one served truth derived from (status, parked_status,
+    """session_state: one served truth derived from (status, parked_status,
     turn_status), computed fresh on every serialisation - never stored,
     never accepted as input."""
 
@@ -516,7 +514,7 @@ class TestSessionState:
         assert reloaded.session_state == "running"
 
     def test_resting_after_a_completed_turn_reads_parked(self):
-        # 01a0518a: _CLEAN_TURN_RESTS_PARKED leaves a clean stop at
+        # _CLEAN_TURN_RESTS_PARKED leaves a clean stop at
         # WAITING (not ENDED) with turn_no already bumped past 0 - this
         # is the "parked" case the flip introduces. Covers all three
         # WAITING-producing reasons (clean rest, assistant-asked-a-
