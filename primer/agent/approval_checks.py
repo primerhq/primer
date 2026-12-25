@@ -1,12 +1,9 @@
-"""Pre-write checks for :class:`~primer.model.tool_approval.ToolApprovalPolicy`, shared by the REST router and the system tools
-(task 01a111d1, D5 phase 2b).
-
-Moved out of ``primer/api/routers/tool_approval.py``, where they were bound to a ``Request``: one function per check over
-``(entity, storage_provider)`` raising :class:`~primer.common.entity_checks.EntityCheckError`. The router's hooks re-raise the exact
-exceptions they always raised (``ConflictError`` for a clash, a ``RequestValidationError`` with a ``body.*`` loc for a bad config),
-the system ``create_`` / ``update_tool_approval_policy`` tools answer ``conflict`` / ``validation-error``.
-
-The order is the router's: the toolset id, then uniqueness, then the approval config.
+"""Pre-write checks for :class:`~primer.model.tool_approval.ToolApprovalPolicy`, shared by the REST router and the
+system tools. One function per check over ``(entity, storage_provider)`` raising
+:class:`~primer.common.entity_checks.EntityCheckError`. The router's hooks re-raise the exact exceptions they always
+raised (``ConflictError`` for a clash, a ``RequestValidationError`` with a ``body.*`` loc for a bad config), the system
+``create_`` / ``update_tool_approval_policy`` tools answer ``conflict`` / ``validation-error``. The order is the
+router's: the toolset id, then uniqueness, then the approval config.
 """
 
 from __future__ import annotations
@@ -122,9 +119,9 @@ async def check_approval_config(entity: ToolApprovalPolicy, *, storage_provider:
             raise EntityCheckError(
                 "validation", f"unknown LLM provider {cfg.provider_id!r}", field="approval.provider_id",
             )
-        # An LLM provider no longer carries a models[] list: what it serves is its ModelProfile rows. The judge calls the adapter
-        # with a bare model name (no agent, so no profile to resolve), so the check stays "is this name published by that
-        # provider" -- it just reads the profiles to answer it.
+        # An LLM provider no longer carries a models[] list: what it serves is its ModelProfile rows. The judge calls
+        # the adapter with a bare model name (no agent, so no profile to resolve), so the check stays "is this name
+        # published by that provider", reading the profiles to answer it.
         names = await published_model_names(storage_provider, cfg.provider_id)
         if cfg.model not in names:
             raise EntityCheckError(

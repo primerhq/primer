@@ -1,15 +1,9 @@
-"""Jinja renderer for agent system prompts (surface-aware via ExecutionContext).
-
-Mirrors the sandbox / StrictUndefined surface of :mod:`primer.graph.template`
-so agent system prompts and graph node templates share one Jinja vocabulary.
-The ``system_prompt`` list is joined with ``"\n\n"`` (unchanged join semantics)
-and rendered against the :class:`ExecutionContext`, exposed to the template as
-``ctx`` -- so a prompt can branch on ``ctx.surface`` ("chat" vs "workspace")
-and interpolate ``ctx.artifact_dir`` etc.
-
-The Jinja env is intentionally a sibling of the graph node-template env rather
-than a shared import: ``agent/`` must not import ``graph/`` (``graph/`` imports
-``agent/``). A future refactor may extract a common env factory.
+"""Jinja renderer for agent system prompts (surface-aware via ExecutionContext). Mirrors the sandbox / StrictUndefined
+surface of :mod:`primer.graph.template` so agent system prompts and graph node templates share one Jinja vocabulary. The
+``system_prompt`` list is joined with ``"\n\n"`` and rendered against the :class:`ExecutionContext`, exposed to the
+template as ``ctx`` -- so a prompt can branch on ``ctx.surface`` and interpolate ``ctx.artifact_dir`` etc. The Jinja env
+is intentionally a sibling of the graph node-template env rather than a shared import: ``agent/`` must not import
+``graph/`` (``graph/`` imports ``agent/``).
 """
 
 from __future__ import annotations
@@ -69,8 +63,9 @@ _ENV.filters["strip_fences"] = _strip_fences
 
 @lru_cache(maxsize=256)
 def _compiled(joined: str):
-    """The compiled template for a joined prompt text: a turn renders the same text every round, so it is compiled once. A syntax error is
-    raised (and, as an exception, never cached)."""
+    """The compiled template for a joined prompt text: a turn renders the same text every round, so it is compiled once.
+    A syntax error is raised, never cached.
+    """
     try:
         return _ENV.from_string(joined)
     except TemplateSyntaxError as exc:
@@ -101,14 +96,11 @@ def render_system_prompt(
 def render_system_prompt_or_raw(
     system_prompt: list[str], ctx: ExecutionContext
 ) -> str:
-    """Render ``system_prompt`` against ``ctx``; on a render/syntax error log a
-    warning and fall back to the raw ``"\\n\\n".join(...)`` (§8.5 always-render +
-    fallback). This is the single entry point every assembly site uses so the
-    fallback behaviour is uniform across the chat, agent, subagent, and graph
-    paths. NOTE (§8.5): this bounds only the CRASH case — a well-formed
-    ``{# comment #}`` or ``{{ "literal" }}`` renders *differently* with no error
-    and cannot be caught here; agent prompts are Jinja-rendered so ``{{``, ``{%``,
-    and ``{#`` are significant.
+    """Render ``system_prompt`` against ``ctx``; on a render/syntax error log a warning and fall back to the raw
+    ``"\\n\\n".join(...)`` (always-render + fallback). This is the single entry point every assembly site uses so the
+    fallback behaviour is uniform across the chat, agent, subagent, and graph paths. NOTE: this bounds only the CRASH
+    case -- a well-formed ``{# comment #}`` or ``{{ "literal" }}`` renders *differently* with no error and cannot be
+    caught here; agent prompts are Jinja-rendered so ``{{``, ``{%``, and ``{#`` are significant.
     """
     try:
         return render_system_prompt(system_prompt, ctx)

@@ -1,18 +1,7 @@
-"""Agent runtime — executors, compaction, tool dispatch, streaming taps.
-
-Public surface added by sub-project F1 (Foundation):
-
-* :class:`ToolExecutionManager` -- central tool dispatcher.
-* :func:`tail_split` -- compaction helper for splitting history into
-  ``(head, tail)``.
-* :data:`DEFAULT_COMPACTION_PROMPT` -- system-default compaction
-  instructions used when an agent has no
-  :attr:`Agent.compaction_prompt`.
-* :class:`AgentEventSubscriber`, :class:`Subscription` -- streaming-tap
-  scaffolding.
-
-F2/F4 add :class:`CompactionStrategy` and
-:class:`WorkspaceAgentExecutor` (plus their dependencies).
+"""Agent runtime - executors, compaction, tool dispatch, streaming taps. Public surface: :class:`ToolExecutionManager`
+(central tool dispatcher), :func:`tail_split` (compaction helper), :data:`DEFAULT_COMPACTION_PROMPT` (used when an agent
+has no :attr:`Agent.compaction_prompt`), :class:`AgentEventSubscriber` / :class:`Subscription` (streaming-tap
+scaffolding), plus :class:`CompactionStrategy` and :class:`WorkspaceAgentExecutor`.
 """
 
 from primer.agent.base import _BaseAgentExecutor
