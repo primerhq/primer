@@ -1,8 +1,6 @@
-"""Run ONE tool call so that a Stop can reach it (stop slice B1).
+"""Run ONE tool call so that a Stop can reach it.
 
-The loop used to await ``tool_manager.execute`` inline, so a Stop that landed while a call ran could only wait for it:
-a command, an MCP call or a subagent ran to its end however many times the operator pressed Stop. :func:`run_stoppable`
-runs the call as its OWN task and races it against the Stop event. (Not the same-task scope that
+:func:`run_stoppable` runs the call as its OWN task and races it against the Stop event. (Not the same-task scope that
 :mod:`primer.agent.interrupt` uses for a model stream: inside the turn task the MCP handshake's uncancel loop would
 swallow the Stop's cancel, and neither a grace period nor abandoning a call is possible there.)
 
@@ -19,14 +17,12 @@ The rules, in the order they apply:
   for, up to :data:`NON_INTERRUPTIBLE_GRACE_S`.
 * A call that will not go is ABANDONED: its :class:`~primer.agent.call_scope.CallScope` is flipped first (the delegation
   recorder then drops whatever the call, and every subagent it started, still emits), the task is kept in a strong set
-  (asyncio holds tasks only weakly, so an unreferenced one can be collected mid-flight) and a done-callback retrieves and
-  logs its exception.
+  and a done-callback retrieves and logs its exception.
 * A hard Cancel of the turn cancels the call, waits for it (shielded, bounded) so its cleanup has run when the turn task
-  ends, and re-raises: a ``CancelledError`` is never swallowed. A call that still has not gone is abandoned the same way.
+  ends, and re-raises: a ``CancelledError`` is never swallowed.
 
-The call runs in a COPY of the caller's context (``create_task`` does that); every primer context variable
-(``delegation._SINK``, ``invoke._DEPTH``, the node identity, the MCP principal) is set and reset inside one call, so
-nothing a call sets is expected back in the turn.
+The call runs in a COPY of the caller's context (``create_task`` does that); every primer context variable is set and
+reset inside one call, so nothing a call sets is expected back in the turn.
 """
 
 from __future__ import annotations
@@ -66,7 +62,6 @@ async def run_stoppable(
     name: str = "tool call",
 ) -> T | None:
     """Run ``call()`` as its own task; return its result, or None when the Stop fired and there is no usable result.
-
     ``interruptible`` is asked only once the Stop has fired, so a turn that is never stopped pays nothing for it. None
     means "the Stop fired and the call did not produce a result": the caller records the synthetic one. A call that is
     abandoned (on the Stop path AND on the hard-Cancel path) has its scope flipped BEFORE this returns or the
@@ -74,8 +69,7 @@ async def run_stoppable(
 
     The call runs inside its own :class:`~primer.agent.call_scope.CallScope`, bound in the call task's context and so
     inherited by everything the call starts; abandoning the call flips it, and the delegation recorder drops what any of
-    that still emits. That is why abandonment follows the call's task tree and not an id: a subagent that delegated tags its
-    events with its INNER call's id.
+    that still emits.
     """
     loop = asyncio.get_running_loop()
     scope = CallScope(parent=current_call_scope(), interrupt=interrupt)

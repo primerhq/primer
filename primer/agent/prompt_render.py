@@ -69,8 +69,9 @@ _ENV.filters["strip_fences"] = _strip_fences
 
 @lru_cache(maxsize=256)
 def _compiled(joined: str):
-    """The compiled template for a joined prompt text: a turn renders the same text every round, so it is compiled once. A syntax error is
-    raised (and, as an exception, never cached)."""
+    """The compiled template for a joined prompt text: a turn renders the same text every round, so it is compiled once.
+    A syntax error is raised, never cached.
+    """
     try:
         return _ENV.from_string(joined)
     except TemplateSyntaxError as exc:

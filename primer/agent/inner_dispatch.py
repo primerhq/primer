@@ -136,9 +136,8 @@ async def dispatch_inner_tool(
                 is_error=True,
             )
     with acting_as(person_for_tool(ctx)) if ctx is not None else nullcontext():
-        # While the inner call is in flight the value is masked in log records
-        # (the log filter reads the in-flight set), and it is written back out
-        # of the result before it answers.
+        # While the inner call is in flight the value is masked in log records (the log filter reads the in-flight set),
+        # and written back out of the result before it answers.
         with secret_redaction([value for _name, value in used]) if used else nullcontext():
             try:
                 result = await provider.call(
